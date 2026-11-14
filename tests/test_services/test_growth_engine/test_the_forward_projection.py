@@ -11,13 +11,12 @@ import pytest
 
 from app.enums import EmployerContributionTypeEnum
 from app.services.growth_engine import (
-    ProjectedBalance,
     growth_rate_for_days,
     project_balance,
     span_return_rate,
     ZERO,
 )
-from app.services.pay_calendar import PayCalendar, PayCalendarError, PeriodWindow
+from app.services.pay_calendar import PayCalendar, PeriodWindow
 from app.utils.money import round_money
 
 from tests._test_helpers import biweekly_window, derived_window, eras_of, window_head

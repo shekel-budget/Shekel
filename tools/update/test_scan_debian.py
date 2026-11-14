@@ -2,7 +2,9 @@
 paragraph on what it saw; ruling plan#4063): dpkg's status file read as dpkg writes it, and the
 refusal of a scan whose distro is not the release the image's os-release names, or whose
 catalog's Debian packages are not those dpkg lists as installed; and each installed package's
-source package, as its stanza's ``Source`` names it (ruling plan#4166).  ``recorded/status`` is a
+source package, as its stanza's ``Source`` names it (ruling plan#4166), and the refusal of a
+scan whose catalog reads a package as built from another source, or at another version of it
+(rulings plan#4163, plan#4180).  ``recorded/status`` is a
 trimmed copy of a real status file: the stanzas of the four Debian packages the recorded
 catalog lists (``recorded/catalog.json``), each whole, at the versions it lists them, from an
 image the Dockerfile built 2026-11-13; ``recorded/os-release`` is that image's os-release.
@@ -21,11 +23,12 @@ from tools.update import scan, scan_seen
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
 CATALOGUED, STATUS = RECORDED.with_name("catalog.json"), RECORDED.with_name("status")
 #: The packages the recorded status file lists as installed: the four Debian packages the
-#: recorded catalog lists, at its versions, each with the source package its stanza names.
-_INSTALLED = frozenset({("libc-bin", "2.41-12+deb13u4", "glibc"),
-                        ("libkrb5-3", "1.21.3-5+deb13u1", "krb5"),
-                        ("openssl", "3.5.7-1~deb13u3", "openssl"),
-                        ("perl", "5.40.1-6+deb13u1", "perl")})
+#: recorded catalog lists, at its versions, each with the source package its stanza names, at
+#: the package's own version, as none names its source at another.
+_INSTALLED = frozenset({("libc-bin", "2.41-12+deb13u4", "glibc", "2.41-12+deb13u4"),
+                        ("libkrb5-3", "1.21.3-5+deb13u1", "krb5", "1.21.3-5+deb13u1"),
+                        ("openssl", "3.5.7-1~deb13u3", "openssl", "3.5.7-1~deb13u3"),
+                        ("perl", "5.40.1-6+deb13u1", "perl", "5.40.1-6+deb13u1")})
 #: The Debian that image runs, as its python reports it (measured 2026-11-14: os-release's
 #: ``ID`` ``debian``, ``VERSION_ID`` ``13``).
 _RUNS = scan_seen.Release("debian", "13", _INSTALLED)
@@ -131,8 +134,8 @@ def _versioned(name: str, version: str) -> dict:
     (_versioned("openssl", "3.5.7-1~deb13u4"), _RUNS,
      "missing from it, as dpkg lists them installed: openssl 3.5.7-1~deb13u3; in it, but not "
      "installed as dpkg lists it: openssl 3.5.7-1~deb13u4"),
-    (_catalog(), scan_seen.Release("debian", "13",
-                                   _INSTALLED - {("perl", "5.40.1-6+deb13u1", "perl")}),
+    (_catalog(), scan_seen.Release("debian", "13", _INSTALLED - {
+        ("perl", "5.40.1-6+deb13u1", "perl", "5.40.1-6+deb13u1")}),
      "in it, but not installed as dpkg lists it: perl 5.40.1-6+deb13u1"),
 ], ids=["a_package_missing", "a_package_at_another_version", "a_package_dpkg_does_not_list"])
 def test_a_catalog_whose_debian_packages_are_not_dpkg_s_is_refused(catalog, release, said):
@@ -175,7 +178,7 @@ def test_a_package_is_listed_installed_where_dpkg_s_state_is_installed(status, c
     2026-11-14), which a scan is then refused for."""
     text = _with_status("Package: perl\nStatus: install ok installed\n",
                         f"Package: perl\nStatus: {status}\n")
-    perl = {("perl", "5.40.1-6+deb13u1", "perl")}
+    perl = {("perl", "5.40.1-6+deb13u1", "perl", "5.40.1-6+deb13u1")}
     assert scan_seen.installed(text) == (_INSTALLED if counted else _INSTALLED - perl)
 
 
@@ -297,9 +300,9 @@ def test_a_scan_of_an_image_reporting_another_release_is_refused_before_uv_runs(
 def test_a_stanza_s_source_is_the_name_it_names_whatever_version_follows(package, old, new,
                                                                           source):
     """Ruling plan#4166: a ``Source`` names the source package, then, where the source's version
-    is not the package's, that version in parentheses (Debian Policy 5.6.1), which is not read:
-    the source is the name alone, the package's own where the stanza names that, as a
-    rebuild of the source at a later binary version does."""
+    is not the package's, that version in parentheses (Debian Policy 5.6.1), which the source
+    the card names does not hold: the source is the name alone, the package's own where the
+    stanza names that, as a rebuild of the source at a later binary version does."""
     sources = scan_seen.Release("debian", "13",
                                 scan_seen.installed(_with_status(old, new))).sources
     assert sources[package] == source
@@ -332,3 +335,135 @@ def test_the_release_s_sources_are_each_installed_package_s():
     names, or its own name (ruling plan#4166): the map the scan's result carries."""
     assert _RUNS.sources == {"libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl",
                              "perl": "perl"}
+
+
+def test_a_stanza_s_source_version_is_read_where_it_names_one():
+    """Ruling plan#4180: an installed package is listed with the version its ``Source`` names
+    the source at, the package's own where it names none, as Grype searches Debian's records
+    at it (measured 2026-11-14: ``libacl1 2.3.2-2+b1``, its ``Source`` ``acl (2.3.2-2)``,
+    searched as ``acl 2.3.2-2``)."""
+    text = _with_status("Source: glibc\n", "Source: glibc (2.41-12)\n").replace(
+        "Package: perl\n", "Package: perl\nSource: perl (5.40.1-6)\n")
+    assert scan_seen.installed(text) == {
+        ("libc-bin", "2.41-12+deb13u4", "glibc", "2.41-12"),
+        ("libkrb5-3", "1.21.3-5+deb13u1", "krb5", "1.21.3-5+deb13u1"),
+        ("openssl", "3.5.7-1~deb13u3", "openssl", "3.5.7-1~deb13u3"),
+        ("perl", "5.40.1-6+deb13u1", "perl", "5.40.1-6")}
+
+
+def test_a_source_version_that_cannot_be_listed_is_refused():
+    """A source's version is read as data, as its name is."""
+    with pytest.raises(scan.NotAScan, match="^the image's dpkg status file's stanza 0's source's "
+                                            "version is '2.41`12', which cannot be listed$"):
+        scan_seen.installed(_with_status("Source: glibc\n", "Source: glibc (2.41`12)\n"))
+
+
+def test_the_recorded_catalog_reads_each_debian_package_s_source_as_its_stanza_names_it():
+    """Grype's catalog names a Debian package's source, and that source's version, only where
+    its stanza does (measured 2026-11-14 on ``shekel:plan3429``): ``glibc`` and ``krb5`` for
+    the two whose stanzas name them, neither at a version, and nothing for the two naming none."""
+    found = scan.catalogued(CATALOGUED.read_bytes())
+    assert {item.package: (item.source, item.source_version)
+            for item in found if item.kind == scan_seen.DEB} == {
+        "libc-bin": ("glibc", None), "libkrb5-3": ("krb5", None), "openssl": (None, None),
+        "perl": (None, None)}
+
+
+def _read_from(name: str, source: str | None, version: str | None) -> dict:
+    """The recorded catalog with its component named ``name`` read as built from ``source`` at
+    ``version``, each named by no property where it is None."""
+    catalog = _catalog()
+    found, = (item for item in catalog["components"] if item["name"] == name)
+    named = (("syft:metadata:source", source), ("syft:metadata:sourceVersion", version))
+    found["properties"] = [item for item in found["properties"]
+                           if item["name"] not in dict(named)] + [
+        {"name": key, "value": value} for key, value in named if value is not None]
+    return catalog
+
+
+#: The recorded status file with ``libc-bin``'s source named at a version, as a rebuilt
+#: package's is (``libacl1``'s ``acl (2.3.2-2)``, measured 2026-11-14).
+_GLIBC_AT = _with_status("Source: glibc\n", "Source: glibc (2.41-12)\n")
+#: The recorded status file with ``perl``'s source named as its own, at a version, as a rebuilt
+#: package of a source of its own name's is (``bash``'s ``bash (5.2.37-2)``, measured
+#: 2026-11-14): its name alone compared, a Grype that lost the version would pass.
+_PERL_AT = _with_status("Package: perl\n", "Package: perl\nSource: perl (5.40.1-6)\n")
+
+
+@pytest.mark.parametrize(("status", "catalog", "recorded", "read"), [
+    (_status(), _read_from("libc-bin", None, None),
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12+deb13u4", "libc-bin 2.41-12+deb13u4 from "
+     "libc-bin 2.41-12+deb13u4"),
+    (_status(), _read_from("libc-bin", "eglibc", None),
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12+deb13u4", "libc-bin 2.41-12+deb13u4 from "
+     "eglibc 2.41-12+deb13u4"),
+    (_status(), _read_from("perl", "perl5", None),
+     "perl 5.40.1-6+deb13u1 from perl 5.40.1-6+deb13u1", "perl 5.40.1-6+deb13u1 from perl5 "
+     "5.40.1-6+deb13u1"),
+    (_GLIBC_AT, _catalog(), "libc-bin 2.41-12+deb13u4 from glibc 2.41-12",
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12+deb13u4"),
+    (_PERL_AT, _catalog(), "perl 5.40.1-6+deb13u1 from perl 5.40.1-6",
+     "perl 5.40.1-6+deb13u1 from perl 5.40.1-6+deb13u1"),
+    (_PERL_AT, _read_from("perl", "perl", None), "perl 5.40.1-6+deb13u1 from perl 5.40.1-6",
+     "perl 5.40.1-6+deb13u1 from perl 5.40.1-6+deb13u1"),
+    (_GLIBC_AT, _read_from("libc-bin", "glibc", "2.41-11"),
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12", "libc-bin 2.41-12+deb13u4 from glibc 2.41-11"),
+    (_status(), _read_from("libc-bin", "glibc", "2.41-12"),
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12+deb13u4",
+     "libc-bin 2.41-12+deb13u4 from glibc 2.41-12"),
+], ids=["no_source", "another_source", "a_source_dpkg_names_none_of", "no_source_version",
+        "its_own_name_at_a_version_lost", "its_own_name_kept_its_version_lost",
+        "another_source_version", "a_source_version_dpkg_names_none_of"])
+def test_a_catalog_reading_a_package_s_source_otherwise_than_dpkg_is_refused(status, catalog,
+                                                                             recorded, read):
+    """Rulings plan#4163, plan#4180: Grype searches a Debian package's records under the source
+    it read it as built from, at that source's version, so a catalog reading either otherwise
+    than the stanza names it, the package's own name and version standing in for each the
+    stanza or the catalog names none of, is refused, naming the package as dpkg records it and
+    as the catalog reads it."""
+    with pytest.raises(scan.NotAScan, match=(
+            "^Grype's catalog reads not each of the image's Debian packages as built from the "
+            "source dpkg records, at that source's version, so the scan did not search Debian's "
+            f"records under each package's source: missing from it, as dpkg records them: "
+            f"{re.escape(recorded)}; in it, but not as dpkg records it: {re.escape(read)}$")):
+        _seen(None, catalog, scan_seen.Release("debian", "13", scan_seen.installed(status)))
+
+
+@pytest.mark.parametrize(("status", "catalog"), [
+    (_GLIBC_AT, _read_from("libc-bin", "glibc", "2.41-12")),
+    (_PERL_AT, _read_from("perl", "perl", "5.40.1-6")),
+    (_status(), _read_from("perl", "perl", None)),
+    (_status(), _read_from("libc-bin", "glibc", "2.41-12+deb13u4")),
+], ids=["another_name_at_a_version", "its_own_name_at_a_version", "its_own_name_written",
+        "its_own_version_written"])
+def test_a_catalog_reading_each_source_as_dpkg_records_it_is_read(status, catalog):
+    """A source, and its version, read as the stanza names them, the real shapes of
+    ``libacl1``'s and ``bash``'s (measured 2026-11-14), are read; so is a catalog naming a
+    package's own name, or its own version, where its stanza names none, as Grype then searches
+    the same records (ruling plan#4180)."""
+    _seen(None, catalog, scan_seen.Release("debian", "13", scan_seen.installed(status)))
+
+
+@pytest.mark.parametrize(("key", "said"), [
+    ("syft:metadata:source", "names its package's source 2 times"),
+    ("syft:metadata:sourceVersion", "names its package's source's version 2 times"),
+], ids=["source", "source_version"])
+def test_a_component_naming_its_source_twice_is_refused(key, said):
+    """Read as data: a component naming its source, or that source's version, twice is no
+    catalog as Grype writes one (measured 2026-11-14: each once), never read as either."""
+    catalog = _read_from("libc-bin", "glibc", "2.41-12")
+    found, = (item for item in catalog["components"] if item["name"] == "libc-bin")
+    found["properties"].append({"name": key, "value": "glibc"})
+    with pytest.raises(scan.NotAScan, match=f"^the catalog's component [0-9]+ {said}$"):
+        scan.catalogued(json.dumps(catalog).encode())
+
+
+@pytest.mark.parametrize(("source", "version", "said"), [
+    ("gli`bc", None, "the source of the Debian package libc-bin the catalog lists is 'gli`bc'"),
+    ("glibc", "2.41`12",
+     "the version of the source of the Debian package libc-bin the catalog lists is '2.41`12'"),
+], ids=["a_source", "a_source_version"])
+def test_a_source_the_catalog_names_that_cannot_be_listed_is_refused(source, version, said):
+    """A source the catalog names, and its version, are read as data, as a package's name is."""
+    with pytest.raises(scan.NotAScan, match=f"^{re.escape(said)}, which cannot be listed$"):
+        _seen(None, _read_from("libc-bin", source, version))

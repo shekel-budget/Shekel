@@ -25,7 +25,8 @@ commit the image was built from is read from the scanner's own record of the fil
 2026-11-13 on production's image: the save, a 98 MB archive, in 0.8 s; the load in 2 s and
 the image's python's run in 2 s; and the scan, its database downloaded fresh, in 42 s.
 
-**What it saw** (rulings plan#3788, plan#3875, plan#3876, plan#4063).  Grype's JSON lists only
+**What it saw** (rulings plan#3788, plan#3875, plan#3876, plan#4063, plan#4163, plan#4180).
+Grype's JSON lists only
 what it matched, so an interpreter with no CVE leaves no trace there.  So the scanner's one run
 writes too its catalog of every package it read (:func:`catalogued`), and the image's own python
 reports its version, the file it runs from, its venv and its platform, the Debian release its
@@ -35,8 +36,10 @@ catalog, and unless the catalog lists the interpreter at that version, found at 
 Grype finds the interpreter by its binary alone, and a scan that stopped finding it would read
 clean without having looked.  :func:`seen_debian` refuses it unless Grype names that release
 and the catalog's Debian packages are those dpkg lists as installed exactly, each at its
-installed version: a scan that stopped recognizing the release would match none of Debian's
-records and read clean too.  :func:`held` refuses it unless the Python
+installed version, and each read as built from the source dpkg records, at that source's
+version: a scan that stopped recognizing the release would match none of Debian's records and
+read clean too, and one that read a package's source otherwise would search other records than
+its own, which Grype searches a Debian package under.  :func:`held` refuses it unless the Python
 packages the catalog lists in that venv are the lock's set for the image exactly, each at its
 locked version (ruling plan#3877): the set the developer's uv works out (:func:`locked`) from
 the lock at the commit the image was built from, for the groups that commit's Dockerfile

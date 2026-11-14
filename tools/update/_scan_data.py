@@ -42,14 +42,22 @@ def _listable(value: object, where: str) -> str:
     return value
 
 
-def _apart(wanted: frozenset[tuple[str, str]], found: frozenset[tuple[str, str]],
+def _spelled(package: tuple[str, ...]) -> str:
+    """``package`` as :func:`_apart` names it: its name and version, then, where it holds them,
+    ``from`` and the name and version of the source package it was built from."""
+    name, version, *source = package
+    return " ".join((name, version, *(("from", *source) if source else ())))
+
+
+def _apart(wanted: frozenset[tuple[str, ...]], found: frozenset[tuple[str, ...]],
            missing: str, extra: str) -> str:
-    """How ``found`` differs from ``wanted``, two sets of packages by name and version: each
-    package of ``wanted`` it lacks, after ``missing``, then each it holds that ``wanted`` does
-    not, after ``extra``, each heading's packages sorted and the two joined by ``; ``; empty
-    where the two are one set."""
+    """How ``found`` differs from ``wanted``, two sets of packages, each by its name and
+    version, and in both sets or neither by the name and version of its source package too:
+    each package of ``wanted`` it lacks, after ``missing``, then each it holds that ``wanted``
+    does not, after ``extra``, each heading's packages sorted and spelled (:func:`_spelled`),
+    and the two joined by ``; ``; empty where the two are one set."""
     return "; ".join(
-        f"{heading}: {', '.join(f'{name} {version}' for name, version in sorted(packages))}"
+        f"{heading}: {', '.join(_spelled(package) for package in sorted(packages))}"
         for heading, packages in ((missing, wanted - found), (extra, found - wanted)) if packages)
 
 

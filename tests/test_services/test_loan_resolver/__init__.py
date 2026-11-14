@@ -1,0 +1,15 @@
+"""Tests for ``app.services.loan_resolver`` (Commit 13 / E-18).
+
+These tests pin the resolver's behavior with hand-computed Decimal
+expectations.  The resolver is a pure function, so every test
+constructs a duck-typed loan-params object and a list of
+anchor-event-shaped objects directly -- no database fixtures are
+needed.  This keeps the tests fast (the full file runs in well
+under a second) and isolates the resolver's logic from the rest of
+the system.
+
+Test IDs map to the Commit 13 plan in
+``docs/audits/financial_calculations/remediation_plan.md`` section 9.
+Every monetary expectation carries the arithmetic in a comment so a
+future reader can verify the assertion by hand.
+"""

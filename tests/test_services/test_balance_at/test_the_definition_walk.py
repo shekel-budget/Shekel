@@ -30,7 +30,7 @@ from app.extensions import db
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
-    Paychecks,
+    WalkedPaychecks,
     unwritten_occurrences,
 )
 from tests._test_helpers import (
@@ -89,10 +89,10 @@ class TestWhichPaychecksTheWalkPlacesOn:
         template = make_expense_template(db.session, seed_user, amount="100.00")
         db.session.commit()
 
-        assert _occurrences(template, Paychecks.SAVED_OR_PROJECTED) == (
+        assert _occurrences(template, WalkedPaychecks.SAVED_OR_PROJECTED) == (
             _SAVED_PAYDAYS + _PROJECTED_PAYDAYS
         )
-        assert _occurrences(template, Paychecks.PROJECTED) == _PROJECTED_PAYDAYS
+        assert _occurrences(template, WalkedPaychecks.PROJECTED) == _PROJECTED_PAYDAYS
 
     def test_each_occurrence_is_dated_as_its_row_would_be(
         self, seed_user, seed_periods,
@@ -114,10 +114,10 @@ class TestWhichPaychecksTheWalkPlacesOn:
 
         every = unwritten_occurrences(
             template, ctx,
-            through=_THROUGH, paychecks=Paychecks.SAVED_OR_PROJECTED,
+            through=_THROUGH, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
         )
         projected = unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=Paychecks.PROJECTED,
+            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
         )
 
         assert [unwritten.due_date for unwritten in every] == [
@@ -158,7 +158,7 @@ class TestARowOfTheDefinitionAnswersItsOccurrence:
             payday for payday in _SAVED_PAYDAYS + _PROJECTED_PAYDAYS
             if payday not in (date(2026, 2, 13), date(2026, 3, 13))
         ]
-        assert _occurrences(template, Paychecks.SAVED_OR_PROJECTED) == expected
+        assert _occurrences(template, WalkedPaychecks.SAVED_OR_PROJECTED) == expected
 
     def test_a_transfer_templates_rows_answer_in_the_transfers_table(
         self, seed_user, seed_periods,
@@ -177,11 +177,11 @@ class TestARowOfTheDefinitionAnswersItsOccurrence:
         generate_transfer_of(template, seed_periods[2])
         db.session.commit()
 
-        assert _occurrences(template, Paychecks.SAVED_OR_PROJECTED) == [
+        assert _occurrences(template, WalkedPaychecks.SAVED_OR_PROJECTED) == [
             payday for payday in _SAVED_PAYDAYS + _PROJECTED_PAYDAYS
             if payday != date(2026, 1, 30)
         ]
-        assert _occurrences(template, Paychecks.PROJECTED) == _PROJECTED_PAYDAYS
+        assert _occurrences(template, WalkedPaychecks.PROJECTED) == _PROJECTED_PAYDAYS
 
 
 class TestTheTableIsClosed:

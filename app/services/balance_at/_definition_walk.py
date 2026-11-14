@@ -21,7 +21,7 @@ occurrences a row will answer or what day it will carry.
 
 **It takes any recurring definition**, a transaction template or a transfer
 template, and **its caller states which paychecks it walks**
-(:class:`Paychecks`): the loan's estimated tier prices an unanswered occurrence
+(:class:`WalkedPaychecks`): the loan's estimated tier prices an unanswered occurrence
 inside the saved schedule as well as past it (ruling **R-R64**), and the cash
 tier only past it (ruling plan#3932), because inside the saved schedule the
 saved rows are the plan and an in-schedule gap is in the past.  Pricing is the
@@ -50,8 +50,15 @@ from app.services.recurrence import (
 from ._context import BalanceContext
 
 
-class Paychecks(Enum):
+class WalkedPaychecks(Enum):
     """Which paychecks a definition walk places unwritten occurrences on.
+
+    Named apart from :class:`app.services.cash_flow_set.Paychecks`, a window
+    of saved period ids that the grid, the calendar, the dashboard and the
+    Spending report select rows by (plan#2130).  This enum took the same name
+    when the walk was extracted (task plan#3939), and one name for two types
+    is a name a reader has to resolve by its import (task plan#4154, finding
+    C-L3 of the review plan#3917).
 
     Members:
         SAVED_OR_PROJECTED: Every paycheck, saved or projected.  The loan's
@@ -81,7 +88,7 @@ class Paychecks(Enum):
         Returns:
             ``True`` when this walk keeps an occurrence placed there.
         """
-        return self is Paychecks.SAVED_OR_PROJECTED or period.is_projected
+        return self is WalkedPaychecks.SAVED_OR_PROJECTED or period.is_projected
 
 
 class UnwrittenOccurrence(NamedTuple):
@@ -114,7 +121,7 @@ def unwritten_occurrences(
     ctx: BalanceContext,
     *,
     through: date,
-    paychecks: Paychecks,
+    paychecks: WalkedPaychecks,
 ) -> list[UnwrittenOccurrence]:
     """Return *template*'s occurrences through *through* that no row answers, dated.
 
@@ -151,7 +158,7 @@ def unwritten_occurrences(
         ctx: The read pass: its calendar places the occurrences, its scenario
             scopes the rows.
         through: The last day the walk covers.
-        paychecks: Which paychecks the caller walks (:class:`Paychecks`).
+        paychecks: Which paychecks the caller walks (:class:`WalkedPaychecks`).
 
     Returns:
         One :class:`UnwrittenOccurrence` per occurrence placed on an admitted
@@ -192,4 +199,4 @@ def unwritten_occurrences(
     ]
 
 
-__all__ = ["Paychecks", "UnwrittenOccurrence", "unwritten_occurrences"]
+__all__ = ["UnwrittenOccurrence", "WalkedPaychecks", "unwritten_occurrences"]

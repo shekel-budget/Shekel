@@ -29,7 +29,7 @@ from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
-    Paychecks,
+    WalkedPaychecks,
     unwritten_occurrences,
 )
 from app.services.cash_ledger import (
@@ -83,7 +83,7 @@ def _priced_projected_occurrences(template):
             ),
         )
         for unwritten in unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=Paychecks.PROJECTED,
+            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
         )
     ]
 

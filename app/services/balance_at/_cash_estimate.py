@@ -11,7 +11,7 @@ Three rulings say what replaces the freeze:
   its salary profile, a bill at its stated amount, a loan payment stopping
   when the loan is paid off.  Worked out on each read; nothing is saved.
 * **plan#3932**: only paychecks AFTER the last saved one are estimated
-  (:attr:`~._definition_walk.Paychecks.PROJECTED`).  Inside the saved
+  (:attr:`~._definition_walk.WalkedPaychecks.PROJECTED`).  Inside the saved
   schedule the saved rows are the plan, so every balance step there stays
   explained by a row.  A loan payment's paying side follows the LOAN's own
   figures, so the loan and the account paying it agree.
@@ -85,8 +85,8 @@ from app.services.recurring_transfer_query import (
 
 from ._context import BalanceContext
 from ._definition_walk import (
-    Paychecks,
     UnwrittenOccurrence,
+    WalkedPaychecks,
     unwritten_occurrences,
 )
 from ._landing import landing_day
@@ -209,7 +209,7 @@ def priced_occurrences(
                 PricedOccurrence(unwritten, _price(template, unwritten, ctx))
                 for unwritten in unwritten_occurrences(
                     template, ctx,
-                    through=through, paychecks=Paychecks.PROJECTED,
+                    through=through, paychecks=WalkedPaychecks.PROJECTED,
                 )
             ),
         )

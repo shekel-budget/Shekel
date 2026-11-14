@@ -15,7 +15,7 @@ steps for the loan alone until that step.
 
 The rulings it applies are stated on the function: **R-R64** (an occurrence
 no row in any state answers is priced, past or future, bounded to the
-schedule: the walk's :attr:`~._definition_walk.Paychecks.SAVED_OR_PROJECTED`),
+schedule: the walk's :attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`),
 **R-R65** (the authored closing alone; the derived stop is the fold's own
 output), **R-R66** (``budget.transfers`` read for identity only), **R-R67**
 (the amount model's own arm) and **R-R69** (dated as the row would be).  The
@@ -40,7 +40,7 @@ from app.models.account import Account
 from app.services.cash_ledger import DefinitionRow, definition_cash
 
 from ._context import BalanceContext
-from ._definition_walk import Paychecks, unwritten_occurrences
+from ._definition_walk import WalkedPaychecks, unwritten_occurrences
 from ._landing import landing_day
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
@@ -64,7 +64,7 @@ def estimated_from_definitions(
 
     1. walk it through the seam's one definition walk
        (:func:`~._definition_walk.unwritten_occurrences`) on every paycheck,
-       saved or projected (:attr:`~._definition_walk.Paychecks.SAVED_OR_PROJECTED`):
+       saved or projected (:attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`):
        its occurrences under its AUTHORED closing alone, each placed on the
        paycheck its row would live in, less any a row of the definition
        answers in any state, each dated as generation would date its row
@@ -119,7 +119,7 @@ def estimated_from_definitions(
     for template in resolved.definitions:
         for unwritten in unwritten_occurrences(
             template, ctx,
-            through=through, paychecks=Paychecks.SAVED_OR_PROJECTED,
+            through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
         ):
             cash = definition_cash(
                 DefinitionRow(

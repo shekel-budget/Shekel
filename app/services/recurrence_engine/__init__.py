@@ -59,7 +59,7 @@ one question:
     the single statement of the columns a template derives, and which of ruling
     **R-FI**'s two states a generated row's amount is in.  It PRICED a paycheck
     until plan step balance:X-au-d; a salary-linked definition's rows declare it
-    now and ``income_service.SalaryPricing`` is what prices them;
+    now and ``salary_row_pricing.SalaryPricing`` is what prices them;
   - ``_generate`` -- filling periods that hold no row;
   - ``_maintain`` -- the acts of bringing the rows a definition already
     generated back into line with it, and refusing to do so where the owner's

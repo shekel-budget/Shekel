@@ -11,7 +11,7 @@ from app.models.ref import RaiseType
 from app.models.salary_raise import SalaryRaise
 from app.services.pay_calendar import calendar_for, days_paid_for
 from app.services.salary_raises import RaiseTerms, terms_of
-from app.services import income_service
+from app.services import income_service, salary_row_pricing
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import NO_TAX_LAW, all_periods, counting_calls, pricing_over
 
@@ -68,7 +68,7 @@ class TestTheAmountModelReadsThePassPricer:
             with counting_calls(
                 ("app.services.paycheck_calculator", "calculate_paycheck"),
             ) as counts:
-                net = income_service.salary_net_for(txn, ctx.amounts().salary)
+                net = salary_row_pricing.salary_net_for(txn, ctx.amounts().salary)
 
             assert net == priced_by_pass.earnings.net_pay == Decimal("4000.00")
             assert counts["calculate_paycheck"] == 0, (
@@ -105,10 +105,10 @@ class TestTheAmountModelReadsThePassPricer:
             )
             db.session.commit()
 
-            own = income_service.salary_pricing(
+            own = salary_row_pricing.salary_pricing(
                 scenario_id, income_service.derived_paycheck_pricing(user_id),
             )
-            foreign = income_service.salary_pricing(
+            foreign = salary_row_pricing.salary_pricing(
                 scenario_id,
                 income_service.derived_paycheck_pricing(
                     seed_second_user["user"].id,
@@ -160,7 +160,7 @@ class TestTheAmountModelReadsThePassPricer:
                     "building the pass's pricer or its basis derived the "
                     "calendar before any paycheck was asked for"
                 )
-                assert income_service.salary_net_for(txn, basis.salary) == (
+                assert salary_row_pricing.salary_net_for(txn, basis.salary) == (
                     Decimal("4000.00")
                 )
                 assert counts["derive_periods"] == 1
@@ -196,7 +196,7 @@ class TestTheAmountModelReadsThePassPricer:
                 ("app.services.pay_calendar._derive", "derive_periods"),
             ) as counts:
                 paychecks = income_service.derived_paycheck_pricing(user_id)
-                pricing = income_service.salary_pricing(scenario_id, paychecks)
+                pricing = salary_row_pricing.salary_pricing(scenario_id, paychecks)
                 assert paychecks.user_id == user_id
                 assert pricing.net_for(template.id + 1000, period.id) is None
                 assert counts["derive_periods"] == 0, (

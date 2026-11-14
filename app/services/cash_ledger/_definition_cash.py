@@ -43,7 +43,7 @@ paycheck, money comes from the recurring items, priced as their rows would
 be).  :func:`transaction_definition_cash` takes the arms
 :func:`._amount_rule.amount_rule` decides between for a written transaction:
 rule 2, a paycheck, through the salary profile on the saved or projected
-period its row would live in (``income_service.salary_net_on``, the written
+period its row would live in (``salary_row_pricing.salary_net_on``, the written
 row's door's twin), and rule 3, any other definition, through
 :func:`_stated_amount`.
 
@@ -326,9 +326,9 @@ class TransactionDefinitionRow:
 
     **The paycheck is the PERIOD itself, not an id.**  A written row names a
     saved ``budget.pay_periods`` row, which :meth:`~app.services
-    .income_service.SalaryPricing.net_for` looks up; past the last saved
+    .salary_row_pricing.SalaryPricing.net_for` looks up; past the last saved
     payday the paycheck an occurrence lives in is projected and has no id,
-    and the pricer prices either (:meth:`~app.services.income_service
+    and the pricer prices either (:meth:`~app.services.salary_row_pricing
     .SalaryPricing.net_on`).
 
     **The row's TYPE is not a value here**, because it is not the row's to
@@ -364,9 +364,10 @@ def transaction_definition_cash(
 
     * **rule 2**, a paycheck: what the salary profile pays on the paycheck
       the row would live in, saved or projected
-      (``income_service.salary_net_on``).  The written row's door,
-      ``income_service.salary_net_for``, asks the same income test and ends
-      in the same :meth:`~app.services.income_service.SalaryPricing.net_on`;
+      (``salary_row_pricing.salary_net_on``).  The written row's door,
+      ``salary_row_pricing.salary_net_for``, asks the same income test and
+      ends in the same
+      :meth:`~app.services.salary_row_pricing.SalaryPricing.net_on`;
       it differs only in finding its saved period by id.
     * **rule 3**, any other definition: its stated series on the row's due
       date (:func:`_stated_amount`, the arm the written row's
@@ -412,7 +413,7 @@ def transaction_definition_cash(
     # this module's load path (finding N-267), as at
     # ``_amount_source._salary_answer``.
     # pylint: disable=import-outside-toplevel
-    from app.services.income_service import salary_net_on
+    from app.services.salary_row_pricing import salary_net_on
     net = salary_net_on(
         row.template.id, row.period, basis.salary,
         is_income=row.template.is_income,

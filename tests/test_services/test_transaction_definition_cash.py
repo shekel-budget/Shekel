@@ -194,7 +194,7 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
 
         The raise lands 2026-04-01, after this paycheck, so it nets the
         unraised $4,000.00: the written row through the row's door
-        (``income_service.salary_net_for``), the estimate through the
+        (``salary_row_pricing.salary_net_for``), the estimate through the
         occurrence's (``salary_net_on``), both ending in one net.
         """
         tax_law(NO_TAX_LAW)

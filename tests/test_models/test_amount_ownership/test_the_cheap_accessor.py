@@ -24,8 +24,8 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
 
     They read the row and nothing else, and the SALARY rule's producer needs the
     owner's whole pay-period set to answer at all
-    (``income_service.SalaryPricing`` runs the paycheck engine over every
-    period), so no accessor of this shape can hold that derivation.  Answering
+    (``salary_row_pricing.SalaryPricing`` prices a paycheck over the owner's
+    whole calendar), so no accessor of this shape can hold that derivation.  Answering
     ``None`` would put one into a money path; answering zero would remove real
     money from a balance in silence.
 

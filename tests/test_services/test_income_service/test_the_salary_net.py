@@ -5,7 +5,7 @@ from decimal import Decimal
 from app.services.cash_flow_set import CashFlowSet
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
-from app.services import balance_at, income_service, paycheck_calculator
+from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
 from tests._tax_configs import tax_configs_for
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import NO_TAX_LAW, all_periods, make_every_period_rule, payroll_basis
@@ -14,7 +14,7 @@ from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_ma
 
 
 class TestSalaryNetFor:
-    """Unit tests for ``income_service.salary_net_for`` -- amount rule 2's body.
+    """Unit tests for ``salary_row_pricing.salary_net_for`` -- amount rule 2's body.
 
     Locks the two properties the amount model relies on: the producer
     (a) answers what the salary PROFILE pays for the row's own period, and
@@ -102,7 +102,7 @@ class TestSalaryNetFor:
                 "grade nothing"
             )
 
-            pricing = income_service.salary_pricing(
+            pricing = salary_row_pricing.salary_pricing(
                 scenario_id, income_service.derived_paycheck_pricing(user_id),
             )
             assert pricing.net_for(

@@ -67,7 +67,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import (
-    income_service, pay_list_service, status_seam, template_amount_service,
+    pay_list_service, salary_row_pricing, status_seam, template_amount_service,
     transaction_service, transfer_legs,
 )
 from app.services.amount_ownership import declare_derived, state_own_amount
@@ -857,7 +857,7 @@ class TestWhatEachRuleAnswers:
         """The SALARY rule routes to the profile, and the row holds nothing.
 
         **There is no second producer of a net paycheck since plan step
-        X-au-d**, so an equality against ``income_service.salary_net_for``
+        X-au-d**, so an equality against ``salary_row_pricing.salary_net_for``
         would be one producer graded against itself -- the shape
         ``X-au-g-2c-3c`` measured false after 200,000 agreeing draws.  What is
         gradeable is that the answer TRACKS THE PROFILE and comes from nowhere
@@ -1143,7 +1143,7 @@ class TestEveryRefusalFires:
         A REAL data state rather than a hand-emptied basis: the classifier calls
         a template salary-linked whatever its transaction type
         (``is_salary_linked_template`` reads only the profiles), while
-        ``income_service.salary_net_for`` takes INCOME rows only.  Such a row is
+        ``salary_row_pricing.salary_net_for`` takes INCOME rows only.  Such a row is
         claimed by the SALARY rule and answered by nothing -- which is the
         refusal.
         """
@@ -1510,7 +1510,7 @@ class TestTheBatchTier:
         # the two do not CROSS -- the salary derivation answered nothing for
         # the loan payment's shadow -- and that clause went with the shadow
         # (the docstring), so this asserts each answers, not that they part.
-        assert income_service.salary_net_for(
+        assert salary_row_pricing.salary_net_for(
             paycheck, basis.salary,
         ) != Decimal(_NOT_AN_ANSWER)
         assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")

@@ -299,7 +299,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             of shape is the fix.**  That field was a raw
             ``{profile_id: {payday: PaycheckBreakdown}}`` memo that
             :func:`~app.services.projection_inputs.load_payroll_feeds` FILLED
-            and that :class:`~app.services.income_service.SalaryPricing` did
+            and that :class:`~app.services.salary_row_pricing.SalaryPricing` did
             not read.  It was also OPTIONAL at that loader
             (``breakdowns=None`` meant "no memo"), which is how two of its
             four callers came to bypass it inside the step that added it.  A
@@ -309,7 +309,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             two consumers asking overlapping spans pay for the union.
 
             **It closed the first at plan step salary:C12** (ledger row
-            P63): :class:`~app.services.income_service.SalaryPricing` derived
+            P63): :class:`~app.services.salary_row_pricing.SalaryPricing` derived
             a pricer of its own until :meth:`amounts` built the basis over
             this one; the argument is at that class.
 
@@ -772,7 +772,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         reports over; the payroll feeds ask for whichever period a consumer
         reads -- the balance seam's saved window, or a 40-year chart's axis
         -- one at a time, since plan step salary:S3-e-2 (ruling
-        **R-SAL15**).  :meth:`~app.services.income_service.SalaryPricing
+        **R-SAL15**).  :meth:`~app.services.salary_row_pricing.SalaryPricing
         .net_for` prices the ONE period a row names, through this pricer
         (it read its own until plan step salary:C12, ledger row **P63**).
 

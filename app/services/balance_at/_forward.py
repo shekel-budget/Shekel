@@ -20,10 +20,11 @@ a historical record of how the view came to be).
 It was ``_liability.liability_owed_at_dates`` until then: the same splice over
 the same dispatch, handed debts alone, with each figure crossed here to what the
 debt OWES.  The crossing is a consumer's.  What an account owes is
-:func:`app.services.liability_sign.owed` of the balance it holds, and the
-Horizon's liability band and the ``2 years`` reduction
-(``savings_dashboard_service._net_worth._sum_composition_at_period``) each apply
-it to a held figure.  This module holds NO kind dispatch of its own (plan step
+:func:`app.services.liability_sign.owed` of the balance it holds, and the one
+net-worth reduction both ranges of the savings chart share
+(``savings_dashboard_service._net_worth._sum_composition_at``) applies it to a
+held figure; the Horizon's own liability band applied it until plan task
+plan#4147.  This module holds NO kind dispatch of its own (plan step
 credit_card:CC-1, ruling R-CC14) and no sign of its own.
 
 **It refuses a missing baseline like every other seam entry** (ruling

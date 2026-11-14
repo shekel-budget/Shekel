@@ -49,7 +49,7 @@ class TestTheProjectionShape:
         ``balances`` joined the set at plan step X-w (ruling R-CG, finding
         N-114), and its consumers are named so this stays the
         "field added without a consumer" gate it was written to be: the
-        per-period net-worth reduction (``_sum_composition_at_period``), the
+        ``2 years`` net-worth series (``compute_net_worth_series``), the
         card sparklines (``compute_sparklines``), and -- for every kind but a
         loan -- the current balance and the 3 / 6 / 12-month horizons that
         ``_project_one_account`` reads out of it.
@@ -213,21 +213,30 @@ class TestTheDenseMapIsTotalAndSaysSo:
         )
 
     def test_the_composition_reduction_raises_on_a_missing_column(self, app):
-        """A period the map has no column for is a KeyError, not a silent $0."""
+        """A period the map has no column for is a KeyError, not a silent $0.
+
+        Read through ``compute_net_worth_series`` since plan task plan#4147.
+        The reduction it sums through took a period id and indexed each map
+        itself (``_sum_composition_at_period``); it takes the balances at a
+        point now, so the Horizon can sum through it too (ruling plan#4135),
+        and the indexed read of the map moved up into this producer.
+        Re-pointed with the developer's rule-5 confirmation (2026-11-14), the
+        assertions unchanged.
+        """
         # pylint: disable=import-outside-toplevel
         from app.services.savings_dashboard_service._net_worth import (
-            _sum_composition_at_period,
+            compute_net_worth_series,
         )
         with app.app_context():
             ad = _projection(
                 self._account(7), Decimal("100.00"), {1: Decimal("100.00")},
             )
             # Period 1 is present; period 2 is not.
-            assert _sum_composition_at_period(1, [ad])["asset"] == (
-                Decimal("100.00")
-            )
+            assert compute_net_worth_series(
+                [ad], [_derived_period(1)], 0,
+            ).composition["asset"] == [Decimal("100.00")]
             with pytest.raises(KeyError):
-                _sum_composition_at_period(2, [ad])
+                compute_net_worth_series([ad], [_derived_period(2)], 0)
 
     def test_the_sparkline_producer_raises_on_a_missing_column(self, app):
         """A window point the map lacks is a KeyError, not a shorter series.

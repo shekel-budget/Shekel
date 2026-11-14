@@ -252,13 +252,15 @@ net-worth reduction lives with its consumers in ``savings_dashboard_service``.
 Net worth is the plain sum of those balances -- no sign branch -- and what a
 liability OWES is :func:`app.services.liability_sign.owed` of its balance,
 which ``_net_worth.compute_net_worth_today`` (the hero's liability total) and
-``_net_worth._sum_composition_at_period`` (the per-period liability band) read,
-and which ``_horizon._liability_band`` applies to what :func:`forward_balances`
-below answers (in that view until plan task plan#4146, ruling plan#4141).
-Until plan step credit_card:CC-5-5c all three took ``abs`` instead, because a
-configured loan reported owed and every other account held, and a card holding
-a credit read as debt (ledger row CC-354).
-All three classify asset-vs-liability through the one
+``_net_worth._sum_composition_at`` (the liability band of both chart ranges:
+the ``2 years`` range's period maps, and the Horizon's figures from
+:func:`forward_balances` below) read.  The view applied it itself until plan
+task plan#4146 (ruling plan#4141), and the Horizon's own ``_liability_band``
+until plan task plan#4147 (ruling plan#4135).  Until plan step
+credit_card:CC-5-5c each took ``abs`` instead, because a configured loan
+reported owed and every other account held, and a card holding a credit read
+as debt (ledger row CC-354).
+Both classify asset-vs-liability through the one
 ``account_category.is_liability_account`` home.
 """
 

@@ -313,11 +313,11 @@ def compute_net_worth_today(
     )
 
 
-def _sum_composition_at_period(
-    period_id: int,
+def _sum_composition_at(
+    held_by_account: dict[int, Decimal],
     account_data: list[AccountProjection],
 ) -> dict[str, Decimal]:
-    """Sum each category band's balance at one period.
+    """Sum each category band from what every account HOLDS at one point.
 
     The per-band generalization of the old asset/liability split: each
     non-liability account adds its balance to its category band (asset /
@@ -326,6 +326,13 @@ def _sum_composition_at_period(
     (:func:`~app.services.liability_sign.owed` of its HELD balance; ruling
     R-CC47, plan step credit_card:CC-5-5c) into the liability band -- a credit
     lowering it.  It took ``abs(bal)`` until CC-5-5c (ledger row CC-354).
+
+    **The point is a set of held balances, not a pay period** (plan task
+    plan#4147, ruling plan#4135).  This was ``_sum_composition_at_period`` and
+    read each account's dense period map itself, so only the ``2 years`` range
+    could call it and the Horizon kept a second reduction of its own
+    (``_horizon._net_series`` and a per-band sum per producer).  Both ranges
+    hand it the balances they read now, through :func:`_composition_series`.
 
     **The SIGN comes from the projection's own
     :attr:`~.._types.AccountProjection.is_liability`, which is the predicate
@@ -344,50 +351,88 @@ def _sum_composition_at_period(
     read ONE resolved member off the projection, so there is no second lookup
     left to disagree with.
 
-    This is the ONE per-period net-worth reduction.  Summing the asset-side
+    This is the ONE net-worth reduction at a point.  Summing the asset-side
     bands and subtracting the liability band is exactly the plain sum of every
-    balance (``-owed(bal)`` is ``bal``), and :func:`compute_net_worth_series` derives its
-    ``assets`` / ``liabilities`` / ``net`` from these bands rather than
-    re-reducing the maps -- so the composition split reconciles to the series
-    by construction, not by two producers agreeing.
+    balance (``-owed(bal)`` is ``bal``), and :func:`_composition_series` derives
+    ``net`` from these bands rather than re-reducing the balances -- so the
+    composition split reconciles to the net line by construction, not by two
+    producers agreeing.
 
     Args:
-        period_id: The pay period id to read balances at.
-        account_data: The per-account projections, each carrying its dense
-            :attr:`~.._types.AccountProjection.balances` map (plan step X-w,
-            ruling R-CG).  It took a parallel
-            ``{account_id, balances, is_liability}`` dict built from the same
-            accounts on the same render, whose stored flag is finding N-114.
-        account_data: (see above) -- each projection also carries its own
+        held_by_account: ``{account_id: Decimal}`` what each account HOLDS at
+            the point (ruling R-CC47's one sign, negative when it owes).  It
+            must hold every account in *account_data*.
+        account_data: The per-account projections.  Each carries its own
             :attr:`~.._types.AccountProjection.category`, which names the band a
-            non-liability's balance lands in
+            non-liability's balance lands in, and the
+            :attr:`~.._types.AccountProjection.is_liability` that decides the
+            sign (plan step X-z7, ruling R-CT).
 
     Returns:
         ``{band: Decimal}`` for every band in :data:`_COMPOSITION_BANDS`.
 
     Raises:
-        KeyError: When an account's dense map has no column for *period_id*, or
-            when the category map has no entry for the account.  Both are
-            producer defects, never display states -- see the balance read
-            below.
+        KeyError: When *held_by_account* has no balance for an account in
+            *account_data*: a producer defect, never a display state.  Read as
+            ``ZERO`` it would bank a real account at nothing for its band, and
+            the composition would silently stop reconciling to the hero the
+            page asserts it equals (ruling R-CK).
     """
     sums = {band: ZERO for band in _COMPOSITION_BANDS}
     for ad in account_data:
-        # INDEXED, not ``.get(period_id, ZERO)`` (plan step X-w6, ruling R-CK).
-        # The trend window is a slice of the SAME period list the seam built
-        # every map over, so a missing column is a defect in the seam or in the
-        # window -- and answering it with ZERO banks a real account's balance at
-        # nothing for that band, so the composition silently stops reconciling
-        # to the hero the page asserts it equals.  Ruling R-CJ's rule, which
-        # X-w1 applied to the category map one line down and not to this one.
-        bal = ad.balances[period_id]
+        held = held_by_account[ad.account.id]
         if ad.is_liability:
-            # What it owes (R-CC47, plan step credit_card:CC-5-5c): the map is
-            # HELD, a configured loan's included, so a credit LOWERS the band.
-            sums[LIABILITY_KEY] += owed(bal)
+            # What it owes (R-CC47, plan step credit_card:CC-5-5c): every
+            # balance is HELD, a configured loan's included, so a credit
+            # LOWERS the band.
+            sums[LIABILITY_KEY] += owed(held)
         else:
-            sums[category_key(ad.category)] += bal
+            sums[category_key(ad.category)] += held
     return sums
+
+
+def _composition_series(
+    account_data: list[AccountProjection],
+    points: list[dict[int, Decimal]],
+) -> tuple[dict[str, list[Decimal]], list[Decimal]]:
+    """Build the composition bands and the net line over a list of points.
+
+    The ONE reduction both ranges of the net-worth chart sum through (ruling
+    plan#4135): the ``2 years`` range (:func:`compute_net_worth_series`) hands
+    it each trend period's balances out of the dense maps, and the Horizon
+    (``_horizon._assemble_composition``) each annual sample's balances out of
+    the /retirement engine and the balance seam's forward view.  Each point is
+    reduced by :func:`_sum_composition_at`, and ``net`` at the point is the
+    asset-side bands minus the liability band, which is the plain sum of what
+    every account holds there.
+
+    Args:
+        account_data: The per-account projections (see
+            :func:`_sum_composition_at`).
+        points: One ``{account_id: Decimal held}`` per output position, in
+            order.  Empty gives empty bands and an empty net line.
+
+    Returns:
+        ``(composition, net)``: ``{band: [Decimal, ...]}`` over
+        :data:`_COMPOSITION_BANDS`, each band parallel to *points*, and the net
+        worth at each point.
+
+    Raises:
+        KeyError: When a point lacks an account (:func:`_sum_composition_at`).
+    """
+    composition: dict[str, list[Decimal]] = {
+        band: [] for band in _COMPOSITION_BANDS
+    }
+    net: list[Decimal] = []
+    for held_by_account in points:
+        sums = _sum_composition_at(held_by_account, account_data)
+        for band in _COMPOSITION_BANDS:
+            composition[band].append(sums[band])
+        net.append(
+            sum((sums[band] for band in _ASSET_BANDS), ZERO)
+            - sums[LIABILITY_KEY]
+        )
+    return composition, net
 
 
 # Recent-history cap for the net-worth trend's leading "actual" segment.
@@ -641,7 +686,7 @@ def compute_net_worth_series(
     **It published ``assets`` and ``liabilities`` as well, and plan step X-s1
     deleted them** (finding N-104's residue).  They were one fact under two
     keys: the split and the totals came from ONE per-period sum
-    (:func:`_sum_composition_at_period`), so ``assets[i]`` was by construction
+    (now :func:`_sum_composition_at`), so ``assets[i]`` was by construction
     the sum of the asset-side ``composition`` bands and ``liabilities[i]`` was
     the ``composition["liability"]`` band.  The chart payload carried both
     across to a client that reads neither, and once X-s1 stopped copying them
@@ -686,24 +731,23 @@ def compute_net_worth_series(
 
     Returns:
         The :class:`NetWorthSeries` for this window.
+
+    Raises:
+        KeyError: When an account's dense map has no column for a trend period:
+            a producer defect, never a display state (see the read below).
     """
-    periods: list[TrendPoint] = []
-    net: list[Decimal] = []
-    composition: dict[str, list[Decimal]] = {
-        band: [] for band in _COMPOSITION_BANDS
-    }
-
-    for period in trend_periods:
-        sums = _sum_composition_at_period(period.period_id, account_data)
-        period_assets = sum((sums[band] for band in _ASSET_BANDS), ZERO)
-        period_liabilities = sums[LIABILITY_KEY]
-        periods.append(TrendPoint(end_date=period.end_date))
-        net.append(period_assets - period_liabilities)
-        for band in _COMPOSITION_BANDS:
-            composition[band].append(sums[band])
-
+    # INDEXED, not ``.get(period_id, ZERO)`` (plan step X-w6, ruling R-CK).
+    # The trend window is a slice of the SAME period list the seam built every
+    # map over, so a missing column is a defect in the seam or in the window --
+    # and answering it with ZERO banks a real account's balance at nothing for
+    # that band, so the composition silently stops reconciling to the hero the
+    # page asserts it equals.
+    composition, net = _composition_series(account_data, [
+        {ad.account.id: ad.balances[period.period_id] for ad in account_data}
+        for period in trend_periods
+    ])
     return NetWorthSeries(
-        periods=periods,
+        periods=[TrendPoint(end_date=period.end_date) for period in trend_periods],
         net=net,
         composition=composition,
         current_index=current_index,

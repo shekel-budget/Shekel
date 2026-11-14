@@ -46,7 +46,7 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._row_day import cadence_scheduled_day
 from app.utils.dates import month_ordinal
-from tests.test_services.test_recurrence_occurrence import resolved_value
+from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 _MONTH = RecurrenceUnitEnum.MONTH

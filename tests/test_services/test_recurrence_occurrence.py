@@ -82,12 +82,7 @@ from app.services.recurrence import (
     projected_occurrence_placements,
     resolve,
 )
-# Imported as a MODULE so the firing controls below can patch the functions the
-# composition resolves at CALL time.  Patching this file's own imported names
-# would leave ``occurrence_placements`` calling the real ones, making a control
-# that passes prove nothing -- the same reasoning
-# ``tests/oracles/recurrence_baseline.py`` records for the old engine.
-from app.services.recurrence import _months, _occurrence, _placement, _resolution
+from app.services.recurrence import _months, _placement, _resolution
 from app.services.recurrence import EndBound, EndsAfterOccurrences
 
 from tests._test_helpers import (
@@ -915,12 +910,16 @@ class TestTheParallelRunFiringControls:
 
     Verification standard: "every guard gets a negative control that is shown
     to fire", and "ask of every harness: can it SEE the code under test?"
-    Both controls patch inside ``app.services.recurrence._placement`` -- the
-    module that BINDS the two names ``_placements`` reads, since plan step
-    salary:R15-a moved the placement half there; a patch on ``_occurrence``
-    would leave this leaf's own binding untouched and fire nothing -- which
-    is the only patch target that proves the composition resolves its parts at
-    CALL time rather than having bound them at import.
+    Each of the three controls patches inside
+    ``app.services.recurrence._placement`` -- the module that BINDS the two
+    names the composition reads, ``_placement_search`` (read by
+    ``occurrence_placements``) and ``occurrences`` (read by ``_walk``), since
+    plan step salary:R15-a moved the placement half there; a patch on
+    ``_occurrence`` would leave this leaf's own binding untouched and fire
+    nothing -- which is the only patch target that proves the composition
+    resolves its parts at CALL time rather than having bound them at import.
+    So ``_placement`` is imported here as a module: patching a name imported
+    from it would leave ``occurrence_placements`` calling the real one.
     """
 
     def test_a_shifted_placement_turns_the_gate_red(self, monkeypatch):
@@ -2258,11 +2257,17 @@ class TestTheScheduleSearches:
         construction: consecutive paydays tile ``[opening, horizon]``.
 
         The derivation's own refusals -- a duplicate payday, a bad cadence --
-        are graded by ``tests/test_services/test_pay_calendar_value.py``, which
-        also holds the tiling proof over every shape a calendar can take.  This
-        is the recurrence engine's own stake in it: the searches BISECT, so a
-        day inside the span that answered ``None`` would seat a bill in a
-        plausible wrong paycheck.
+        are graded on ``derive_periods`` by
+        ``tests/test_services/test_pay_calendar_derivation/test_what_the_derivation_refuses.py``,
+        and the value's tiling, each day of the saved span in exactly one
+        period, by ``TestThePeriodsTile`` in
+        ``tests/test_services/test_pay_calendar_value/test_what_the_value_is.py``,
+        over seven payday shapes, each under one fixed-days era.  This is the
+        recurrence engine's own stake in it: generation takes a ``None`` from
+        the saved search as an occurrence the schedule has not reached yet and
+        skips it (``app/services/recurrence_engine/_plan.py``), so a day inside
+        the span that ``period_containing`` answered ``None`` would drop a
+        ``CONTAINING_DATE`` bill silently.
         """
         # Paydays 21 days apart at a stored cadence of 14: the middle period
         # runs to the day before the NEXT payday, not to payday + 13, which is

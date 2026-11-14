@@ -84,7 +84,7 @@ class TestParseTrustedNetworks:
     @pytest.mark.parametrize("allow_list", ["", "   ", ",", " , "])
     def test_empty_trusts_nobody(self, allow_list):
         """No entries trusts no caller, which is not an error."""
-        assert parse_trusted_networks(allow_list) == ()
+        assert not parse_trusted_networks(allow_list)
 
     @pytest.mark.parametrize(("compose_file", "bridge"), [
         ("docker-compose.yml", "172.31.0.0/24"),
@@ -150,6 +150,31 @@ class TestWhoseHeaderIsBelieved:
             {"REMOTE_ADDR": NOT_ON_THE_LIST, "HTTP_X_FORWARDED_FOR": CLIENT},
             "172.32.0.0/24",
         )
+        assert seen["REMOTE_ADDR"] == NOT_ON_THE_LIST
+
+    def test_a_trusted_caller_sends_the_app_no_header(self):
+        """Its address chosen, the header is gone, so no reader finds a second answer.
+
+        Flask-Login reads the leftmost entry, here the forged one, for
+        itself (ruling plan#4213).
+        """
+        seen = _environ_seen_by_the_app(
+            {
+                "REMOTE_ADDR": NGINX,
+                "HTTP_X_FORWARDED_FOR": nginx_forwarded(CLIENT, FORGED),
+            },
+            "172.32.0.0/24",
+        )
+        assert "HTTP_X_FORWARDED_FOR" not in seen
+        assert seen["REMOTE_ADDR"] == CLIENT
+
+    def test_an_untrusted_caller_sends_the_app_no_header(self):
+        """The header the app does not believe never reaches it either."""
+        seen = _environ_seen_by_the_app(
+            {"REMOTE_ADDR": NOT_ON_THE_LIST, "HTTP_X_FORWARDED_FOR": CLIENT},
+            "172.32.0.0/24",
+        )
+        assert "HTTP_X_FORWARDED_FOR" not in seen
         assert seen["REMOTE_ADDR"] == NOT_ON_THE_LIST
 
     def test_an_empty_list_believes_no_caller(self):
@@ -341,13 +366,12 @@ class TestTheFactoryInstallsIt:
     """``create_app`` wires the list from configuration into every request."""
 
     @pytest.fixture
-    def echo_client(self, app):
+    def echo_client(self):
         """A client of a fresh app whose route answers with the address it saw.
 
         Yields:
             The test client.
         """
-        # pylint: disable=unused-argument
         echo_app = create_app("testing")
         echo_app.config["LOGIN_DISABLED"] = True
 
@@ -376,9 +400,8 @@ class TestTheFactoryInstallsIt:
         )
         assert response.get_data(as_text=True) == "127.0.0.1"
 
-    def test_a_malformed_list_refuses_to_build_the_app(self, app, monkeypatch):
+    def test_a_malformed_list_refuses_to_build_the_app(self, monkeypatch):
         """A typo in the trusted list stops the start, not the first request."""
-        # pylint: disable=unused-argument
         monkeypatch.setattr(CONFIG_MAP["testing"], "FORWARDED_ALLOW_IPS", "*")
         with pytest.raises(ValueError, match="FORWARDED_ALLOW_IPS"):
             create_app("testing")

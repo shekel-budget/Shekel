@@ -25,8 +25,8 @@ signed-in session carries, what the browser holds afterwards (plan#2772) or
 where it lands.
 :func:`_verify_totp_with_replay_logging` (and its
 backup-code sibling :func:`_consume_backup_code`) is shared by
-``/mfa/verify``, ``/mfa/disable``, and the step-up ``/reauth`` so all
-three enforce one replay-prevention policy.
+``/mfa/verify`` and the step-up ``/reauth`` so both enforce one
+replay-prevention policy.
 :func:`_first_validation_message` and :func:`_is_safe_redirect` are the
 cross-module form-error and open-redirect utilities.
 """
@@ -50,6 +50,7 @@ from app.models.user import User
 from app.rate_limits import limiter, whose_attempt
 from app.services import (
     auth_service, guess_record_service, known_device_service, mfa_service,
+    sign_in_service,
 )
 from app.services.known_device_service import BrowserStanding
 from app.utils.device_cookie import device_token, device_tokens, set_device_cookie
@@ -58,7 +59,9 @@ from app.utils.log_events import (
     EVT_TOTP_REPLAY_REJECTED,
     log_event,
 )
-from app.utils.session_helpers import session_stamp, stamp_login_session
+from app.utils.session_helpers import (
+    session_stamp, session_token, stamp_login_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +119,7 @@ def _clear_mfa_pending_state():
     """Pop every MFA pending key from the request session.
 
     Used by every exit branch in :func:`~app.routes.auth.mfa.mfa_verify`
-    -- the timeout rejection, the missing-user branch, the disabled-MFA
+    -- the timeout rejection, the missing-user-or-reset-two-factor
     branch, the encryption-key-failure branch, and the
     successful-verification branch.  Centralising the cleanup means a
     future addition to ``_MFA_PENDING_KEYS`` is automatically picked up
@@ -137,7 +140,7 @@ def _browser_standing(user) -> BrowserStanding | None:
     door with a password or code to check: ``/login`` right after it takes the
     lock for a browser :func:`_users_knowing_this_browser` found known,
     ``/mfa/verify`` right after it takes it, and the signed-in doors
-    (``/reauth``, ``/change-password``, ``/mfa/disable``), whose request took
+    (``/reauth``, ``/change-password``), whose request took
     it at its boundary.  So everything the checks turn on judges the browser
     at one moment (plan#2772): the lock, the count and what a success clears,
     at ``/login`` the trusted skip of the code, and at ``/mfa/verify`` and
@@ -326,13 +329,16 @@ def _complete_sign_in(
     plan#3007) if the record still holds what the checks saw, *checked*,
     records the browser (plan#2772,
     ruling plan#2994) so a password alone never makes one known on an account
-    with a code, calls ``login_user``, stamps the user and every lifecycle key
-    from the instant the record was renewed at, so the idle and fresh-login
-    checks start where the session did (commit C-10), no other user's id can
-    be loaded on it (plan#2173) and the session ends when the browser stops
-    being known (ruling plan#3069), and chooses the landing page.  What differs per proof stays
-    with its caller: the log event, and a backup code's sign-out of every other
-    session.
+    with a code, records the sign-in on the server from the same instant
+    (ruling plan#3925), replacing the record this browser's previous session
+    named, so a sign-out can end it and it ends when the browser stops being
+    known (ruling plan#3069), calls ``login_user``, stamps the sign-in's token
+    and every lifecycle key from that instant, so the idle and fresh-login
+    checks start where the session did (commit C-10), and the record, which
+    holds its user, lets no other user's id be loaded on it (plan#2173), and
+    chooses the landing page.  What differs per proof stays with its caller:
+    the log event, and a backup code's sign-out of every other session, which
+    runs before this.
 
     A known browser's sign-in writes nothing to the account's count or lock,
     so it refills no stranger's guesses; the browser's own count clears in its
@@ -342,8 +348,8 @@ def _complete_sign_in(
     plan#3110), so the clear leaves a record that has counted one since
     (:func:`auth_service.clear_failed_attempts`).
 
-    The record is committed before its cookie rides the response, so a browser
-    never holds a token whose record a failed commit lost.
+    Both records are committed before their tokens ride the response, so a
+    browser never holds a token whose record a failed commit lost.
 
     Args:
         user: The :class:`~app.models.user.User` whose proof was accepted.
@@ -369,17 +375,20 @@ def _complete_sign_in(
     # (ruling plan#3523): this one, whoever's, starts with no fingerprint.
     flask_session.pop(_MFA_SETUP_FINGERPRINT_KEY, None)
     auth_service.clear_failed_attempts(checked)
-    # One instant for the record and the session's stamps: a session ends
-    # KNOWN_LIFETIME after its sign-in stamp (ruling plan#3069), and one read
-    # a moment after the record's would outlive the browser's standing.
+    # One instant for both records and the session's stamps: a session ends
+    # KNOWN_LIFETIME after its sign-in's record (ruling plan#3069), and one
+    # read a moment after the browser's would outlive the browser's standing.
     now = datetime.now(timezone.utc)
     token = known_device_service.record_sign_in(
         user.id, device_token(user.id),
         request.headers.get("User-Agent", ""), now=now, trust=trust,
     )
+    sign_in_token = sign_in_service.record_sign_in(
+        user.id, session_token(), now=now,
+    )
     db.session.commit()
     login_user(user)
-    stamp_login_session(now, user.id)
+    stamp_login_session(now, sign_in_token)
     response = redirect(_landing_page(user, next_page))
     set_device_cookie(response, user.id, token)
     return response
@@ -458,7 +467,7 @@ def _verify_totp_with_replay_logging(mfa_config, code, user_id):
 
 # Operator-facing flash for an already-authenticated TOTP step that
 # cannot run because the encryption key is missing or rotated away.
-# Shared by /reauth and /mfa/disable via
+# Raised by /reauth through
 # :func:`_totp_accepted_or_key_failure`; /mfa/verify keeps its own
 # variant because its recovery differs (pending login state is cleared
 # and the user is bounced to /login).
@@ -471,14 +480,12 @@ _MFA_KEY_FAILURE_MESSAGE = (
 def _totp_accepted_or_key_failure(mfa_config, totp_code, user_id):
     """Run the step-up TOTP check, flashing the key-failure message.
 
-    The shared shape of the two already-authenticated TOTP gates --
-    step-up ``/reauth`` and ``/mfa/disable`` -- which verify through
-    :func:`_verify_totp_with_replay_logging` and report a decrypt
-    failure (missing ``TOTP_ENCRYPTION_KEY``, ciphertext unreadable
-    under any current Fernet) with the identical operator-actionable
-    danger flash.  Only the failure *response* differs per route
-    (re-render the reauth form vs redirect to security settings), so
-    the caller keeps that decision and this helper owns the
+    The already-authenticated TOTP gate of step-up ``/reauth``, which
+    verifies through :func:`_verify_totp_with_replay_logging` and
+    reports a decrypt failure (missing ``TOTP_ENCRYPTION_KEY``,
+    ciphertext unreadable under any current Fernet) with an
+    operator-actionable danger flash.  The caller keeps its failure
+    *response* (re-render the reauth form), and this helper owns the
     verify + key-failure-flash pair.
 
     Args:

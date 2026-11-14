@@ -4,10 +4,12 @@ Shekel Budget App -- a salary's PAY LIST doors (plan step salary:X-av-3a).
 What one paycheck pays, from a dated payday on, is the salary's stored fact
 (:class:`~app.models.salary_pay_entry.SalaryPayEntry`, rulings **R-SAL59** and
 **R-SAL61**), and it is written through here and nothing else: the create
-form's FIRST entry (:func:`start_pay_list`) and the salary page's Fix
-(:func:`fix_entry`).  Record a pay change and Remove are plan step
-salary:X-av-3b's (ruling **R-SAL83**), and Remove never takes the last entry
-(**R-SAL68**).
+form's FIRST entry (:func:`start_pay_list`), the salary page's Record a pay
+change (:func:`record_entry`, plan step salary:X-av-3b) and its Fix
+(:func:`fix_entry`).  The first entry IS a Record on an empty list, so the
+create door writes through :func:`record_entry` too: one act, one set of
+refusals.  Remove (:func:`remove_entry`, plan step salary:X-av-3b) takes any
+entry but the only one (ruling **R-SAL68**, "Remove, except the last one").
 
 **What the doors refuse, and whose rule each refusal is:**
 
@@ -22,22 +24,34 @@ salary:X-av-3b's (ruling **R-SAL83**), and Remove never takes the last entry
   R-SAL90); asked of a Fix only when it CHANGES the payday, as the stub door
   asks it (**R-SAL53**), so an entry whose payday later left the pay record
   stays fixable in place;
-* a Fix moving an entry onto a payday another of the profile's entries
-  holds: one entry per payday (``uq_pay_entries_profile_payday``), and a Fix
-  never overwrites an entry unseen.
+* a Record on, or a Fix moving an entry onto, a payday another of the
+  profile's entries holds: one entry per payday
+  (``uq_pay_entries_profile_payday``), and neither door overwrites an entry
+  unseen.  One sentence for both, :func:`held_payday_refusal`, which the
+  routes read too when a race lands on the key past this check;
+* a Remove of a profile's only entry: every paycheck is priced from the pay
+  list, so a profile holds at least one entry (**R-SAL68**).
 
-The amount's bounds are the schema's (``SalaryPayEntryFixSchema``,
-``SalaryProfileCreateSchema``).  Every write prices the paychecks the entry
-covers: the Fix route re-prices them with
+A door that offers a write before it is asked -- the Pay Stub page's button,
+plan step salary:X-av-4 -- asks these refusals through :func:`record_refusal`
+and the payday's entry through :func:`entry_on`, the functions the doors read
+themselves, so it never shows a button its door refuses and never spells a
+rule a second time.  What an amount from a payday reprices is :func:`reach_of`.
+
+The amount's bounds are the schema's (``SalaryPayEntryRecordSchema`` and the
+Fix schema built on it, ``SalaryProfileCreateSchema``; one home,
+``schemas.validation._helpers``).  Every write prices the paychecks the entry
+covers: the Record and Fix routes re-price them with
 :func:`~app.services.salary_regeneration.regenerate_salary_transactions`, and
 the create route generates the new profile's paychecks from its new template
 (:func:`~app.services.recurrence_engine.generate_for_template`).
 
 Flask-free: ORM rows and plain values in, the row out.  Never commits -- the
 route owns the unit of work.  :func:`start_pay_list` flushes, so its caller
-prices the new entry in the same unit of work; :func:`fix_entry` only STAGES
-its change, so the flush that can lose a version race or meet
-``uq_pay_entries_profile_payday`` runs inside the route's guard
+prices the new entry in the same unit of work; :func:`record_entry`,
+:func:`fix_entry` and :func:`remove_entry` only STAGE their change, so the
+flush that can lose a version race or meet ``uq_pay_entries_profile_payday``
+runs inside the route's guard
 (:func:`~app.routes._commit_helpers.regenerate_commit_or_report`) and is
 reported there, never as a 500.
 """
@@ -81,6 +95,55 @@ class PayRow:
     yearly: Decimal
 
 
+@dataclass(frozen=True)
+class PayReach:
+    """The paychecks a pay amount from one payday prices (ruling **R-SAL59**).
+
+    An amount prices its own paycheck and every one after it up to the next
+    amount's, and, as the first, every paycheck before it too ("Paychecks
+    before the first entry use it"): the pay in force on each day is the
+    latest amount whose paycheck opens on or before it, else the first
+    (:meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`).  So a Fix
+    moves these paychecks, and a Record of a new amount moves those it would
+    reach.  Made-up: amounts from 01-02 and 06-05; one recorded from 03-13
+    reaches 03-13 up to 06-05, and one from 2025-12-19 reaches every paycheck
+    before 01-02, since it becomes the first.
+
+    Attributes:
+        payday: The payday the amount is from.
+        and_before: Whether it prices every paycheck before *payday* too:
+            no other amount starts before it.
+        until: The payday the next amount starts on, the first paycheck it
+            does not price; ``None`` when none follows.
+    """
+
+    payday: date
+    and_before: bool
+    until: date | None
+
+
+def reach_of(profile: SalaryProfile, payday: date) -> PayReach:
+    """Return the paychecks an amount from *payday* prices on *profile*'s pay list.
+
+    The same answer for the amount *payday* holds (a Fix) and for one a
+    Record would add there: every other amount is read, never one on
+    *payday* itself.
+
+    Args:
+        profile: The profile, its pay list loaded.
+        payday: The payday the amount is from.
+
+    Returns:
+        The :class:`PayReach`.
+    """
+    others = [entry.payday for entry in profile.pay_entries if entry.payday != payday]
+    return PayReach(
+        payday=payday,
+        and_before=all(other > payday for other in others),
+        until=min((other for other in others if other > payday), default=None),
+    )
+
+
 def pay_rows(basis: PayrollBasis) -> list[PayRow]:
     """Return the profile's pay list as the salary page shows it, payday ascending.
 
@@ -104,24 +167,151 @@ def pay_rows(basis: PayrollBasis) -> list[PayRow]:
     return rows
 
 
-def _refuse_payday(ctx: "BalanceContext", payday: date, today: date) -> None:
-    """Raise when *payday* is not a payday, or is later than the owner's next one.
+def held_payday_refusal(payday: date) -> str:
+    """Return the one sentence a pay door refuses a payday another entry holds in.
+
+    One entry per payday (``uq_pay_entries_profile_payday``): a Record on a
+    held payday, or a Fix moving an entry onto one, would replace pay the
+    owner can see with pay typed unseen, and the remedy is to Fix that entry,
+    which is what the words say.  Its one home, so the refusal before the
+    write (:func:`_payday_refusal`) and the report of a Record or a Fix
+    that met the key in a race past it (the routes' guarded flush) word one
+    state alike.
 
     Args:
-        ctx: The route's pass, read for the owner's calendar.
-        payday: The day an entry would take effect on.
-        today: The owner's civil today, as the stub door is handed it.
+        payday: The payday the door would have written an entry on.
 
-    Raises:
-        ValidationError: With :func:`~app.services.salary_paydays
-            .payday_refusal_for_door`'s message in this door's words
-            (ruling **R-SAL93**).
+    Returns:
+        The sentence, naming *payday*.
+    """
+    return (
+        f"Your pay from {payday.isoformat()} is already recorded; "
+        f"fix that entry instead."
+    )
+
+
+def entry_on(profile_id: int, payday: date) -> SalaryPayEntry | None:
+    """Return the pay entry that starts on *payday*, or ``None``.
+
+    **The one read of "the entry a payday holds"**: the held-payday refusal
+    (:func:`_payday_refusal`) and the Pay Stub page's offer, which fixes
+    that entry where a Record would be refused (ruling **plan#3962**), both
+    ask it.  At most one, by ``uq_pay_entries_profile_payday``.
+
+    Args:
+        profile_id: The pay list's profile.
+        payday: The payday asked about.
+
+    Returns:
+        The entry, or ``None`` when no entry starts on *payday*.
+    """
+    return db.session.query(SalaryPayEntry).filter(
+        SalaryPayEntry.salary_profile_id == profile_id,
+        SalaryPayEntry.payday == payday,
+    ).one_or_none()
+
+
+def _payday_refusal(
+    profile_id: int, ctx: "BalanceContext", payday: date, today: date,
+    moving_entry_id: int | None,
+) -> str | None:
+    """Return why the pay list cannot take an entry on *payday*, or ``None``.
+
+    **The one statement of which paydays the pay list's doors take** (module
+    docstring), in their order: a day that is not a payday or is later than
+    the owner's next one, in this door's words (rulings **R-SAL90** and
+    **R-SAL93**), then a payday another of the profile's entries holds, in
+    :func:`held_payday_refusal`'s, before the unique key could refuse it.  A
+    Record asks it of its payday (:func:`record_refusal`), a Fix of a CHANGED
+    one (:func:`fix_entry`).
+
+    Args:
+        profile_id: The pay list's profile.
+        ctx: The route's pass, read for the owner's calendar.
+        payday: The payday the door would write an entry on.
+        today: The owner's civil today, as the stub door is handed it.
+        moving_entry_id: The entry a Fix is moving, which does not hold
+            *payday* against itself; ``None`` for a Record, which moves none.
+
+    Returns:
+        The refusal, or ``None`` when the doors take *payday*.
     """
     refusal = payday_refusal_for_door(
         ctx, payday, today, door_words="Pay can be recorded",
     )
     if refusal is not None:
+        return refusal
+    held = entry_on(profile_id, payday)
+    if held is not None and held.id != moving_entry_id:
+        return held_payday_refusal(payday)
+    return None
+
+
+def record_refusal(
+    profile: SalaryProfile, ctx: "BalanceContext", payday: date, today: date,
+) -> str | None:
+    """Return why a Record from *payday* would be refused, or ``None`` when it would not.
+
+    **The Record door's refusals, as one answer** (:func:`record_entry`
+    raises from it): :func:`_payday_refusal` of a payday no entry is moving
+    onto.  The Pay Stub page asks it before it offers a Record (plan step
+    salary:X-av-4), so the page never shows a button the door refuses and
+    never spells the rules again.
+
+    Args:
+        profile: The profile, its ownership checked by the caller.
+        ctx: The route's pass (its owner's calendar).
+        payday: The payday the amount would be from.
+        today: The owner's civil today.
+
+    Returns:
+        The refusal in the door's words, or ``None``.
+    """
+    return _payday_refusal(profile.id, ctx, payday, today, None)
+
+
+def record_entry(
+    profile: SalaryProfile, ctx: "BalanceContext", amount: Decimal,
+    payday: date, today: date,
+) -> SalaryPayEntry:
+    """Record a pay change: *amount* a paycheck from *payday* on (ruling **R-SAL61**).
+
+    "'Record a pay change' adds one from a payday you pick (like the stub
+    screen)."  The new entry prices its own paycheck and every one after it up
+    to the next entry's; a forecast raise landing on or before the first day
+    its paycheck pays for is taken to be in *amount* already (ruling
+    **plan#3091**), and a later one still compounds on it (**R-SAL59**).  Of
+    a profile's first entry, every paycheck before *payday* is priced from it
+    too (R-SAL59: "Paychecks before the first entry use it").
+
+    The ONE door an entry is added through: the create door's first entry
+    (:func:`start_pay_list`), the salary page's Record, and the stub screen's
+    button plan step salary:X-av-4 adds.
+
+    Args:
+        profile: The profile, its ownership checked by the route.
+        ctx: The route's pass (its owner's calendar).
+        amount: What one paycheck pays, above zero (the schema's bound).
+        payday: The payday it pays it from.
+        today: The owner's civil today.
+
+    Returns:
+        The entry, added to the profile's pay list and STAGED, not flushed:
+        the INSERT runs at the caller's guarded flush (module docstring),
+        where a concurrent Record of the same payday meets the unique key.
+
+    Raises:
+        ValidationError: *payday* is not a payday, is later than the owner's
+            next one, or another of the profile's entries holds it.
+    """
+    refusal = record_refusal(profile, ctx, payday, today)
+    if refusal is not None:
         raise ValidationError(refusal)
+    entry = SalaryPayEntry(payday=payday, amount=amount)
+    # Through the relationship, so the profile's loaded pay list holds the
+    # entry before the door prices it in the same unit of work.
+    profile.pay_entries.append(entry)
+    return entry
 
 
 def start_pay_list(
@@ -130,10 +320,9 @@ def start_pay_list(
 ) -> SalaryPayEntry:
     """Write a new profile's FIRST pay entry: *amount* a paycheck from *payday* on.
 
-    Every paycheck before *payday* is priced from this entry too (ruling
-    **R-SAL59**: "Paychecks before the first entry use it"), and a forecast
-    raise landing on or before the first day its paycheck pays for is taken
-    to be in *amount* already (ruling **plan#3091**).
+    :func:`record_entry` on the new profile's empty list, then flushed, so the
+    create door generates its paychecks from the entry in the same unit of
+    work.
 
     Args:
         profile: The new, flushed profile.
@@ -149,11 +338,7 @@ def start_pay_list(
         ValidationError: *payday* is not a payday, or is later than the
             owner's next one.
     """
-    _refuse_payday(ctx, payday, today)
-    entry = SalaryPayEntry(payday=payday, amount=amount)
-    # Through the relationship, so the profile's loaded pay list holds the
-    # entry before the create door prices it in the same unit of work.
-    profile.pay_entries.append(entry)
+    entry = record_entry(profile, ctx, amount, payday, today)
     db.session.flush()
     return entry
 
@@ -188,20 +373,51 @@ def fix_entry(
             holds.
     """
     if payday != entry.payday:
-        _refuse_payday(ctx, payday, today)
-        held = db.session.query(SalaryPayEntry.id).filter(
-            SalaryPayEntry.salary_profile_id == entry.salary_profile_id,
-            SalaryPayEntry.payday == payday,
-            SalaryPayEntry.id != entry.id,
-        ).first()
-        if held is not None:
-            raise ValidationError(
-                f"Your pay from {payday.isoformat()} is already recorded; "
-                f"fix that entry instead."
-            )
+        refusal = _payday_refusal(
+            entry.salary_profile_id, ctx, payday, today, entry.id,
+        )
+        if refusal is not None:
+            raise ValidationError(refusal)
     entry.amount = amount
     entry.payday = payday
     return entry
 
 
-__all__ = ["PayRow", "fix_entry", "pay_rows", "start_pay_list"]
+def remove_entry(entry: SalaryPayEntry) -> None:
+    """Remove one pay entry, never the profile's only one (ruling **R-SAL68**).
+
+    "Remove, except the last one."  The paychecks the entry covered are then
+    priced from the entry before it -- or, when it was the first, from the
+    next one, which then covers the paychecks before it too (ruling
+    **R-SAL59**: "Paychecks before the first entry use it") -- with every
+    forecast raise landing after that entry's paycheck opens.
+
+    Args:
+        entry: The entry, its ownership and version already checked by the
+            route.
+
+    Returns:
+        None.  The entry leaves its profile's loaded pay list, so the
+        regeneration the route runs next prices without it, and its DELETE is
+        STAGED (the list's ``delete-orphan`` cascade), version-pinned at the
+        caller's guarded flush, where a concurrent Fix or Remove of it
+        surfaces as ``StaleDataError``.
+
+    Raises:
+        ValidationError: *entry* is its profile's only entry.
+    """
+    profile = entry.salary_profile
+    if len(profile.pay_entries) == 1:
+        raise ValidationError(
+            f"Your pay from {entry.payday.isoformat()} is your only pay "
+            f"entry, and every paycheck is priced from it, so it can't be "
+            f"removed.  Fix it instead."
+        )
+    profile.pay_entries.remove(entry)
+
+
+__all__ = [
+    "PayReach", "PayRow", "entry_on", "fix_entry", "held_payday_refusal",
+    "pay_rows", "reach_of", "record_entry", "record_refusal", "remove_entry",
+    "start_pay_list",
+]

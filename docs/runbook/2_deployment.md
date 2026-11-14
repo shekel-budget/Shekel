@@ -264,8 +264,7 @@ cd /opt/shekel
 git checkout dev && git pull --ff-only
 
 # Ensure the dedicated shekel-frontend network exists.  The subnet
-# is pinned so Gunicorn's FORWARDED_ALLOW_IPS literal and the shared
-# Nginx's set_real_ip_from directive both reference the same CIDR.
+# is pinned so Gunicorn's FORWARDED_ALLOW_IPS literal matches it.
 # Audit finding F-015 + F-020 (Commit C-33).
 docker network ls --filter name=shekel-frontend
 # If missing:
@@ -273,10 +272,11 @@ docker network create shekel-frontend \
     --driver bridge \
     --subnet 172.32.0.0/24
 
-# Edit /opt/docker/docker-compose.yml so the shared nginx and
-# cloudflared services attach to shekel-frontend in addition to the
-# homelab bridge they already join.  Apply with:
-#   cd /opt/docker && docker compose up -d nginx cloudflared
+# Edit /opt/docker/docker-compose.yml so the shared nginx service
+# attaches to shekel-frontend in addition to the networks it already
+# joins.  cloudflared does not: it reaches nginx over its own
+# edge-tunnel bridge (ruling plan#3942).  Apply with:
+#   cd /opt/docker && docker compose up -d nginx
 
 # Edit /opt/docker/cloudflared/config.yml so the shekel ingress rule
 # points to ``http://nginx:80`` instead of straight at
@@ -471,7 +471,7 @@ cd /opt/docker/shekel
 docker compose config | less
 
 # When ready to recreate:
-cd /opt/docker && docker compose up -d nginx cloudflared  # attach to shekel-frontend
+cd /opt/docker && docker compose up -d nginx  # attach to shekel-frontend
 docker exec nginx nginx -t && docker exec nginx nginx -s reload
 cd /opt/docker/shekel && docker compose down && docker compose up -d --wait db
 docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
@@ -533,11 +533,11 @@ unchanged (it carries a fixed list, which held every variable production's `.env
 `deploy/postgres/provision_roles.sh` (0755), and the shared Nginx files where they differ. This card
 changes `nginx.conf` and `users.acl` by one comment line each, the runbook path they name, so
 neither Nginx nor Valkey needs a reload for it. The base file also carries each image pin `main`
-moved since production's copy was made: on 2026-11-13 the database's Postgres digest (a rebuild of
-the same 18.6) and Valkey from 9.1.2 to 9.1.3, which steps 2 and 3 start and step 4 puts back. The
-script prints its snapshot directory
-(`snapshot saved to /opt/docker/shekel/.reconcile-snapshot-<ts>/`) and the old `.env`'s copy
-(`backed up to /opt/docker/shekel/.env.bak.<ts>`): keep both paths for step 4.
+moved since production's copy was made, `main`'s at release 2026-11-13-2 (plan#2175's host step):
+steps 2 and 3 start each, and step 4 puts each back. On 2026-11-14 none of the services production
+runs had moved; only the bundled Nginx's, which shared mode disables. The script prints its snapshot
+directory (`snapshot saved to /opt/docker/shekel/.reconcile-snapshot-<ts>/`) and the old `.env`'s
+copy (`backed up to /opt/docker/shekel/.env.bak.<ts>`): keep both paths for step 4.
 
 Exit 0 goes on to step 2. Any other exit is a STOP: the script stops at the step that failed and
 prints what it changed before it, and no container has changed.

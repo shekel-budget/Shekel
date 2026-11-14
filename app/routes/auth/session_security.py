@@ -22,8 +22,6 @@ from flask_login import current_user
 from marshmallow import ValidationError as MarshmallowValidationError
 
 from app.extensions import db
-from app.models.known_device import TRUST_LIFETIME
-from app.models.user import MfaConfig
 from app.schemas.validation import ChangePasswordSchema, ReauthSchema
 from app.services import auth_service, known_device_service
 from app.exceptions import AuthError, ValidationError
@@ -52,11 +50,8 @@ from app.utils.security_events import (
     banner_visible_for,
     record_security_event,
 )
-from app.utils.session_helpers import (
-    stamp_password_change,
-    stamp_reauth_session,
-    stamp_session_refresh,
-)
+from app.utils.session_helpers import end_every_other_sign_in, stamp_reauth_session
+from app.utils.sign_in_lifetimes import TRUST_LIFETIME
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +64,15 @@ def security() -> str:
     sessions.  No owner gate: every route the page posts to acts on the
     signed-in user alone, and a companion manages her own here, her password
     included (ruling plan#3437).  It lived in Settings, which is the
-    household's and the owner's alone, until that ruling.
+    household's and the owner's alone, until that ruling.  Its user has
+    two-factor on: the login gate holds one without it at setup (plan#3452),
+    so the page has no state for an account without it.
 
     Returns:
         The rendered page.
     """
     return render_template(
         "auth/security.html",
-        mfa_enabled=current_user.has_two_factor,
         # How long a trusted device stays trusted, which the page states in
         # its sentences: the one value, never a second spelling of it.
         trust_days=TRUST_LIFETIME.days,
@@ -106,32 +102,29 @@ def change_password():
             current_user, current_password, new_password,
             device=_known_device(current_user),
         )
-        db.session.commit()
-        # Invalidate all other sessions after password change.  A
-        # single ``now`` value flows into both the DB column and
-        # every cookie key so the strict-less-than comparison in
-        # ``load_user`` accepts this session and rejects every
-        # parallel one.  ``stamp_password_change`` ALSO refreshes
-        # ``_fresh_login_at``: the user just typed their current
-        # password, so this counts as a step-up re-auth and the
-        # five-minute fresh-login window restarts here.  It is not a
-        # sign-in, so the session's thirty days run on from its own
-        # (ruling plan#3069).
+        # Every other session ends after a password change, and every
+        # trust, by the one act (ruling plan#3927); this browser stays
+        # signed in under a new token, so a copy of its cookie is refused
+        # too (ruling plan#4010).  The act commits the new password with it,
+        # so the password never changes without them.  The user just typed
+        # their current password, so this counts as a step-up re-auth and
+        # the five-minute fresh-login window restarts here.  It is not a
+        # sign-in, so the session's thirty days run on from its own (ruling
+        # plan#3069).
         #
         # The same ``now`` is also written to the security-event
         # columns (audit F-091 / C-16) so the "was this you?" banner
         # uses the identical timestamp the audit_log row carries --
         # an analyst correlating the two cannot see drift between
         # the password-change moment and the banner-trigger moment.
-        # The stamp lives BEFORE the second commit so both writes
-        # land in one transaction.
+        # The event is staged BEFORE the act's commit so every write
+        # lands in one transaction.
         now = datetime.now(timezone.utc)
-        current_user.session_invalidated_at = now
         record_security_event(
             current_user, SecurityEventKind.PASSWORD_CHANGED, now=now,
         )
-        db.session.commit()
-        stamp_password_change(now)
+        end_every_other_sign_in(current_user, now)
+        stamp_reauth_session(now)
         log_event(logger, logging.INFO, EVT_PASSWORD_CHANGED, AUTH,
                   "Password changed", user_id=current_user.id)
         flash("Password changed successfully.", "success")
@@ -150,22 +143,18 @@ def change_password():
 
 @auth_bp.route("/invalidate-sessions", methods=["POST"])
 def invalidate_sessions():
-    """Invalidate all sessions for the current user except the current one.
+    """Sign the current user out of every browser but this one, and end every trust.
 
-    Sets session_invalidated_at to now, which causes load_user() to
-    reject any session created before this timestamp.  The current
-    session is refreshed via :func:`stamp_session_refresh` so that
-    ``_session_created_at`` advances past the new invalidation point
-    (and survives the loader's strict-less-than check).
+    The one act (ruling plan#3927, :func:`~app.utils.session_helpers.end_every_other_sign_in`)
+    deletes every other sign-in's record, so each of those sessions is refused
+    at its next request, and this browser's sign-in goes on under a new token,
+    so a copy of its cookie is refused too (ruling plan#4010).
     ``_fresh_login_at`` is deliberately left untouched: the user
     pressed a "log everyone else out" button without re-typing a
     password, so the step-up re-auth window must NOT silently
     extend.
     """
-    now = datetime.now(timezone.utc)
-    current_user.session_invalidated_at = now
-    db.session.commit()
-    stamp_session_refresh(now)
+    end_every_other_sign_in(current_user, datetime.now(timezone.utc))
     log_event(logger, logging.INFO, EVT_SESSIONS_INVALIDATED, AUTH,
               "All sessions invalidated", user_id=current_user.id)
     flash(
@@ -238,10 +227,13 @@ def reauth():
         sign-in's one rule (plan#2772, ruling plan#3034): a known browser
         passes the account's lock and counts on its own record, a stranger
         meets it and counts on the account.
-      * If the user has MFA enabled, a TOTP code is required.  A wrong or
-        replayed one counts toward the lock.  The
+      * A TOTP code is always required, checked against the two-factor row
+        the login gate read (ruling plan#3826): the gate holds an account
+        without two-factor at setup, so every account here has it, and this
+        view asks nothing again.  A wrong, replayed or empty code counts
+        toward the lock.  The
         same ``_verify_totp_with_replay_logging`` helper used by
-        /mfa/verify and /mfa/disable enforces replay prevention --
+        /mfa/verify enforces replay prevention --
         a code captured at primary login cannot be reused here, and
         vice versa, because the helper bumps and persists
         ``mfa_config.last_totp_timestep`` on every ACCEPTED match.
@@ -254,7 +246,7 @@ def reauth():
       * Decryption errors (missing TOTP_ENCRYPTION_KEY, ciphertext
         unreadable under any current Fernet) flash an
         operator-actionable message and re-render the form, mirroring
-        /mfa/verify and /mfa/disable.
+        /mfa/verify.
 
     Each POST whose form the schema accepts spends a try
     (:func:`~app.routes.auth._helpers._spend_a_try`) before its password is
@@ -337,27 +329,23 @@ def reauth():
         flash(str(exc), "danger")
         return _render_reauth_form(safe_next)
 
-    mfa_config = (
-        db.session.query(MfaConfig)
-        .filter_by(user_id=current_user.id, is_enabled=True)
-        .first()
+    # The code is always asked, and checked against the two-factor row the
+    # login gate read (ruling plan#3826): the gate holds an account without
+    # two-factor at setup, so every account here has it on.
+    accepted, key_failure = _totp_accepted_or_key_failure(
+        current_user.mfa_config, reauth_data["totp_code"], current_user.id,
     )
-    if mfa_config:
-        totp_code = reauth_data["totp_code"]
-        accepted, key_failure = _totp_accepted_or_key_failure(
-            mfa_config, totp_code, current_user.id,
+    if key_failure:
+        return _render_reauth_form(safe_next)
+    if not accepted:
+        auth_service.record_failed_attempt(current_user, device=device)
+        log_event(
+            logger, logging.WARNING, EVT_REAUTH_FAILED, AUTH,
+            "Step-up re-auth failed: bad TOTP",
+            user_id=current_user.id, ip=request.remote_addr,
         )
-        if key_failure:
-            return _render_reauth_form(safe_next)
-        if not accepted:
-            auth_service.record_failed_attempt(current_user, device=device)
-            log_event(
-                logger, logging.WARNING, EVT_REAUTH_FAILED, AUTH,
-                "Step-up re-auth failed: bad TOTP",
-                user_id=current_user.id, ip=request.remote_addr,
-            )
-            flash("Invalid authentication code.", "danger")
-            return _render_reauth_form(safe_next)
+        flash("Invalid authentication code.", "danger")
+        return _render_reauth_form(safe_next)
 
     # Every check has passed.  ``device`` is asked only whether it was None:
     # with two-factor, the code's commit has expired it, and a copy of this

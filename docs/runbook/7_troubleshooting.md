@@ -103,9 +103,8 @@ cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app \
 # Output: MFA has been disabled for your-email@example.com; their sessions
 # are ended and their trusted devices forgotten.
 
-# Log in with email + password (MFA is now disabled).
-# Re-enable MFA from Security, in the menu under your name, after logging in.
-# A companion is held at two-factor setup at her next sign-in instead.
+# Sign in with email + password: the app holds you at two-factor setup until
+# you enroll an authenticator again.  A companion is held there the same way.
 ```
 
 #### A deploy stops naming SECRET_KEY

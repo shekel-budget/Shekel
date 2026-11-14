@@ -58,8 +58,6 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.exceptions import AmountUnresolvable
 from app.services import template_amount_service
 from app.services.recurring_transfer_query import loan_payment_config
@@ -417,10 +415,7 @@ def transaction_definition_cash(
     from app.services.income_service import salary_net_on
     net = salary_net_on(
         row.template.id, row.period, basis.salary,
-        is_income=(
-            row.template.transaction_type_id
-            == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        ),
+        is_income=row.template.is_income,
     )
     if net is None:
         raise AmountUnresolvable(

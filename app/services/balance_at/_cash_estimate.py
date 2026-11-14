@@ -66,8 +66,6 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction_template import TransactionTemplate
@@ -532,12 +530,12 @@ class EstimatedCashTier:
             template's into the account on the side it enters.
         """
         transactions, transfers = self._loaded_definitions()
-        income_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
         flows: list[EstimatedFlow] = []
         for template in transactions:
-            is_income = template.transaction_type_id == income_type_id
             flows.extend(
-                EstimatedFlow(self.account.id, template, priced, is_income)
+                EstimatedFlow(
+                    self.account.id, template, priced, template.is_income,
+                )
                 for priced in priced_occurrences(
                     template, self.ctx, through=through,
                 )

@@ -280,13 +280,15 @@ def _generated_transfer(
     return xfer, template
 
 
-def _mortgage(seed_user, escrow_annual=Decimal("3600.00")):
+def _mortgage(seed_user, escrow_annual=Decimal("3600.00"), *, name="Live Mortgage"):
     """A $200k / 6% / 360mo mortgage with an escrow line, paid on the 1st.
+
+    *name* is the account's, unique per owner, for a case holding two.
 
     P&I = amortize(200000, 0.06, 360) = 1,199.10; escrow = 3,600 / 12 = 300.00.
     """
     loan = create_loan_account(
-        seed_user, db.session, name="Live Mortgage",
+        seed_user, db.session, name=name,
         principal=Decimal("200000.00"), rate=Decimal("0.06000"),
         term=360, origination_date=date(2026, 1, 1), payment_day=1,
         account_type=AcctTypeEnum.MORTGAGE,

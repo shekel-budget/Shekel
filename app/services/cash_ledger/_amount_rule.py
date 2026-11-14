@@ -308,7 +308,7 @@ def is_loan_payment_definition(template) -> bool:
     :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row hangs
     off the definition.  The row classifier asks it of its template, and the
     balance seam's estimate asks it of a definition whose row does not exist
-    yet (:func:`._amount_source.definition_cash`), so the two decide rule 4
+    yet (:func:`._definition_cash.definition_cash_by_row`), so the two decide rule 4
     the same way by construction.
 
     ``getattr`` on the relationship rather than attribute access, for the

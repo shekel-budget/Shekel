@@ -41,6 +41,8 @@ from collections.abc import Callable, Iterable, Mapping
 from sqlalchemy import inspect, select
 
 from app.extensions import db
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.services.transfer_legs import PlanItem, PlanParent, parent_of
 from app.utils.amount_relationships import (
     SETTLEMENT,
@@ -50,9 +52,13 @@ from app.utils.amount_relationships import (
     rows_missing_an_input,
 )
 
+#: What the loader re-selects: a row or a transfer about to be priced, or a
+#: recurring definition priced with no row (ruling plan#4162).
+Priced = PlanParent | TransactionTemplate | TransferTemplate
+
 
 def _load_inputs(
-    parents: Iterable[PlanParent],
+    parents: Iterable[Priced],
     graph: Mapping[type, tuple[PricingInput, ...]],
 ) -> None:
     """Load what reading *graph* off *parents* needs, re-selecting only what it must.
@@ -60,21 +66,25 @@ def _load_inputs(
     The amount model's one loader, asked by every set door before it prices:
     the parents missing an input (:func:`~app.utils.amount_relationships
     .rows_missing_an_input`) re-selected with the graph's options for their
-    table (:func:`_reselect`).
+    table (:func:`_reselect`).  The definition doors
+    (``_definition_cash.definition_cash_by_row`` and ``stated_prices``, ruling
+    plan#4162) hand it definitions rather than rows, under their own graph.
 
     Args:
         parents: The rows and transfers about to be priced (each item's
-            :func:`~app.services.transfer_legs.parent_of`).
+            :func:`~app.services.transfer_legs.parent_of`), or the
+            definitions.
         graph: The door's graph:
             :data:`~app.utils.amount_relationships.PRICING`,
-            :data:`~app.utils.amount_relationships.VALUATION` or
-            :data:`~app.utils.amount_relationships.SETTLEMENT`.
+            :data:`~app.utils.amount_relationships.VALUATION`,
+            :data:`~app.utils.amount_relationships.SETTLEMENT` or
+            :data:`~app.utils.amount_relationships.DEFINITION`.
     """
     _reselect(rows_missing_an_input(parents, graph), graph)
 
 
 def _reselect(
-    rows: Iterable[PlanParent],
+    rows: Iterable[Priced],
     graph: Mapping[type, tuple[PricingInput, ...]] | None,
 ) -> None:
     """Re-select *rows* by primary key, one ``SELECT`` per table.
@@ -85,7 +95,7 @@ def _reselect(
     refresh it by a statement of its own, once per row.
 
     Args:
-        rows: Persistent rows and transfers.
+        rows: Persistent rows and transfers, or definitions.
         graph: The graph whose options to apply per table, or ``None`` to
             refresh the rows' own columns alone.
     """

@@ -33,7 +33,7 @@ The PAYMENTS come in two tiers:
   under its AUTHORED closing (:func:`._plan_definitions.estimated_from_definitions`); each
   occurrence the schedule can place that NO ROW IN ANY STATE answers is dated
   as generation would date its row and priced through the amount model's own
-  arm (:func:`app.services.cash_ledger.definition_cash`).  A loan with no
+  arm (:func:`app.services.cash_ledger.definition_cash_by_row`).  A loan with no
   definition at all is priced by its CONTRACT, one installment per future
   installment no record covers (:func:`_estimated_from_contract`), dated and rated by
   the contractual schedule

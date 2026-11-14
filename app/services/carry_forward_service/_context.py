@@ -23,9 +23,10 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     AmountBasis,
+    DefinitionDay,
     amount_basis,
     resolve_transaction_amount,
-    stated_price,
+    stated_prices,
 )
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
@@ -561,10 +562,12 @@ def _generated_row_price(template, fields) -> Decimal:
     prices such a row by its definition's series on the row's own due date
     unless a salary profile names the definition (``cash_ledger.amount_rule``).
     A salary-linked definition is the one state where the two rules could
-    part, and both refuse there: ``stated_price`` refuses a definition that
+    part, and both refuse there: ``stated_prices`` refuses a definition that
     does not own its amount (``AmountUnresolvable``), and rule 2 refuses an
     EXPENSE row (``income_service.salary_net_for``), which an envelope's row
     is because every door refuses an envelope to an income definition.
+    Asked of the amount model's set door (``cash_ledger.stated_prices``,
+    ruling plan#4162), a set of the one definition, which loads what it reads.
 
     Args:
         template: The envelope's recurring definition.
@@ -576,12 +579,12 @@ def _generated_row_price(template, fields) -> Decimal:
 
     Raises:
         AmountUnresolvable: The definition does not own its amount, or its
-            series is empty (``cash_ledger.stated_price``).
+            series is empty (``cash_ledger.stated_prices``).
     """
-    return stated_price(
-        template, fields.due_date,
-        subject=(
+    ask = DefinitionDay(template, fields.due_date)
+    return stated_prices({
+        ask: (
             f"The row TransactionTemplate {template.id} would generate, due "
             f"{fields.due_date.isoformat()}"
         ),
-    )
+    })[ask]

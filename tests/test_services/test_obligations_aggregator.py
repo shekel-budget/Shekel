@@ -49,7 +49,9 @@ from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.services import obligations_aggregator, recurring_view
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, calendar_for
@@ -137,28 +139,30 @@ def _pass(
 def _fake_template(
     unit_id: int, interval_n: int, amount: Decimal, *,
     end_date: date | None = None,
-) -> SimpleNamespace:
-    """Return a duck-typed template whose rule the composed door can READ.
+) -> TransferTemplate:
+    """Return an UNSAVED transfer definition whose rule the composed door can READ.
 
-    The stand-in this module's conversion cases build in place of an ORM row.
-    It carries every column :func:`~app.services.recurrence.recurrence_spec`
-    reads -- not the four the retired filter happened to touch -- because the
-    aggregator resolves the rule through the door since plan step R7d-e, and
-    a stand-in that lists only what one reader touches stops being one the
-    moment the reader changes.  ``user_id`` is :data:`_STAND_IN_OWNER`, which
-    the case's pass must name too; ``starts_on`` is the schedule's first payday
-    and the placement is the containing one, so the value resolves for every
-    authorable unit.
+    The stand-in this module's conversion cases build in place of a stored
+    row: a real :class:`~app.models.transfer_template.TransferTemplate`,
+    never added to a session, carrying a real rule and a real price series.
+    **It was a ``types.SimpleNamespace`` until plan#4093** (ruling plan#4162),
+    when the aggregator began pricing a definition through the amount
+    model's set doors, which load what they price by reading SQLAlchemy's
+    own state off the object -- a state a namespace does not have.  An
+    unsaved object has no row to load, so the door leaves it alone and the
+    rules read what is set here.
 
-    **Its price is a one-version SERIES since plan step X-bp**, where it was a
-    ``default_amount`` attribute: the aggregator prices a definition by the
-    rule that prices its rows (``obligations_aggregator.todays_price``, ruling
-    plan#2693), which for a definition no loan settings row names is rule 3
-    -- the series as of the pass's day, holding flat before its earliest
-    version.  One version dated on the schedule's first payday states
-    *amount* on every day these cases read, so no figure moved.  ``settings``
-    is ``None`` (no loan payment, and a definition that owns its price) and
-    ``id`` names it in a refusal message.
+    A TRANSFER definition because the namespace priced as one: no salary
+    profile can name it (``obligations_aggregator._todays_paycheck`` answers
+    ``None`` for every definition that is not a transaction one), and with no
+    settings row it is no loan payment, so it is rule 3 -- the series as of
+    the pass's day, holding flat before its earliest version.  One version
+    dated on the schedule's first payday states *amount* on every day these
+    cases read, so no figure moved.  ``user_id`` is :data:`_STAND_IN_OWNER`,
+    which the case's pass must name too (the rule's owner is read through
+    its definition); ``starts_on`` is the schedule's first payday and the
+    placement is the containing one, so the value resolves for every
+    authorable unit; ``id`` names it in a refusal message.
 
     Args:
         unit_id: The ``ref.recurrence_units`` id -- possibly one the enum does
@@ -168,33 +172,31 @@ def _fake_template(
         end_date: An authored closing date, or ``None``.
 
     Returns:
-        The :class:`types.SimpleNamespace` template.
+        The unsaved :class:`~app.models.transfer_template.TransferTemplate`.
     """
-    return SimpleNamespace(
-        id=_STAND_IN_TEMPLATE,
-        settings=None,
-        amount_versions=[
-            SimpleNamespace(
-                id=_STAND_IN_TEMPLATE, effective_date=_SCHEDULE_START,
-                amount=amount,
-            ),
-        ],
-        recurrence_rule=SimpleNamespace(
-            user_id=_STAND_IN_OWNER,
-            unit_id=unit_id,
-            interval_n=interval_n,
-            starts_on=_SCHEDULE_START,
-            nominal_day=None,
-            # Read off every row by ``recurrence_spec`` since plan#2676.
-            weekday_reading=None,
-            placement_id=ref_cache.period_placement_id(
-                PeriodPlacementEnum.CONTAINING_DATE,
-            ),
-            end_date=end_date,
-            max_occurrences=None,
-            max_per_month=None,
-        ),
+    template = TransferTemplate(
+        id=_STAND_IN_TEMPLATE, user_id=_STAND_IN_OWNER, name="Stand-in",
     )
+    template.amount_versions = [
+        TemplateAmountVersion(
+            id=_STAND_IN_TEMPLATE, effective_date=_SCHEDULE_START,
+            amount=amount,
+        ),
+    ]
+    template.recurrence_rule = RecurrenceRule(
+        unit_id=unit_id,
+        interval_n=interval_n,
+        starts_on=_SCHEDULE_START,
+        nominal_day=None,
+        weekday_reading=None,
+        placement_id=ref_cache.period_placement_id(
+            PeriodPlacementEnum.CONTAINING_DATE,
+        ),
+        end_date=end_date,
+        max_occurrences=None,
+        max_per_month=None,
+    )
+    return template
 
 
 # ── Helpers ──────────────────────────────────────────────────────────

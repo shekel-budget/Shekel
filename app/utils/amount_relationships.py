@@ -2,11 +2,12 @@
 Shekel Budget App -- WHICH RELATIONSHIPS pricing a row walks.
 
 **One declared graph, and both of its readings** (plan step plan#4093, rulings
-plan#4121 and plan#4122).  :data:`PRICING`, :data:`VALUATION` and
+plan#4121, plan#4122 and plan#4162).  :data:`PRICING`, :data:`VALUATION` and
 :data:`SETTLEMENT` state, per table, the relationships each of the amount
-model's three questions reads -- what a row's amount IS, what it is WORTH, and
-what a settle would BOOK -- and every eager load and every test for a missing
-input is read off them:
+model's three questions about a row reads -- what a row's amount IS, what it
+is WORTH, and what a settle would BOOK -- and :data:`DEFINITION` what pricing
+a recurring definition with no row reads; every eager load and every test for
+a missing input is read off them:
 
 * :func:`load_options` turns a graph into the ``selectinload`` options a
   loader applies, and the published option sets below
@@ -24,10 +25,10 @@ whenever its caller forgot (finding BAL-511, three per row loaded bare).
 
 Two of the option sets are rooted at a DEFINITION
 (:func:`template_pricing_load_options`,
-:func:`transfer_template_pricing_load_options`): what pricing one walks off the
-template, which the row-rooted graphs compose under the row's link to it, so a
-definition's half of the graph has one spelling whichever root a loader
-selects (plan#2733).
+:func:`transfer_template_pricing_load_options`, read off :data:`DEFINITION`):
+what pricing one walks off the template, which the row-rooted graphs compose
+under the row's link to it, so a definition's half of the graph has one
+spelling whichever root a loader selects (plan#2733).
 :mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader and
@@ -191,19 +192,35 @@ _TRANSFER_PERIOD = PricingInput(
 # covering movement a settle books from.
 _ENTRIES = PricingInput(Transaction, "entries")
 
+#: What pricing a DEFINITION reads, with no row: what its row on a day would
+#: cost or what it states on a day (``cash_ledger.definition_cash_by_row``,
+#: ``cash_ledger.stated_prices``; ruling plan#4162).  The same nodes
+#: :data:`PRICING` composes under a row's ``template``, so a definition's
+#: half of the graph has one spelling whichever root a loader selects
+#: (plan#2733).  No node carries a ``read_when``, as under a row's link: the
+#: salary link and the settings row are asked of every definition (whether it
+#: owns its price, whether it is a loan payment), and the series of every one
+#: but a derive-mode loan payment and a salary-linked definition, which read
+#: none.  So the loader may fill a series pricing would not have read, at one
+#: batched statement for the whole set.
+DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
+    TransactionTemplate: _TRANSACTION_DEFINITION_INPUTS,
+    TransferTemplate: _TRANSFER_DEFINITION_INPUTS,
+}
+
 #: What the amount RULES read: what a row's or a transfer's amount IS
 #: (``cash_ledger.amounts_by_key``).  Each relationship only under a
 #: declaration, since rule 1 reads the row's columns alone.
 PRICING: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(
-            Transaction, "template", _TRANSACTION_DEFINITION_INPUTS,
+            Transaction, "template", DEFINITION[TransactionTemplate],
             read_when=_names_its_pricing_relation,
         ),
     ),
     Transfer: (
         PricingInput(
-            Transfer, "template", _TRANSFER_DEFINITION_INPUTS,
+            Transfer, "template", DEFINITION[TransferTemplate],
             read_when=_names_its_pricing_relation,
         ),
         _TRANSFER_PERIOD,
@@ -298,8 +315,10 @@ def rows_missing_an_input(
     other row fills the shared definition in.
 
     Args:
-        rows: The rows to judge, each of a table *graph* names.
-        graph: :data:`PRICING`, :data:`VALUATION` or :data:`SETTLEMENT`.
+        rows: The rows (or definitions) to judge, each of a table *graph*
+            names.
+        graph: :data:`PRICING`, :data:`VALUATION`, :data:`SETTLEMENT` or
+            :data:`DEFINITION`.
 
     Returns:
         The rows the loader must re-select, in *rows*' order.
@@ -458,7 +477,7 @@ def template_pricing_load_options() -> tuple:
         on a select rooted at
         :class:`~app.models.transaction_template.TransactionTemplate`.
     """
-    return load_options(_TRANSACTION_DEFINITION_INPUTS)
+    return load_options(DEFINITION[TransactionTemplate])
 
 
 def transfer_template_pricing_load_options() -> tuple:
@@ -475,7 +494,7 @@ def transfer_template_pricing_load_options() -> tuple:
         on a select rooted at
         :class:`~app.models.transfer_template.TransferTemplate`.
     """
-    return load_options(_TRANSFER_DEFINITION_INPUTS)
+    return load_options(DEFINITION[TransferTemplate])
 
 
 def pricing_load_options() -> tuple:

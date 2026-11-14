@@ -104,11 +104,14 @@ handed in disagreeing -- which is the same reason every producer beside this
 one takes it.  Only a route builds one (developer ruling 2026-08-16); this
 module TAKES it.
 
-Every function here is a read: ORM template instances (or any object exposing
-the attributes the pricing rules read -- ``recurrence_rule``, ``id``,
-``settings`` and ``amount_versions``; duck-typing supports the
-``types.SimpleNamespace`` mock templates used in tests) and the pass in,
-Decimal results out.  No Flask imports.
+Every function here is a read: ORM template instances and the pass in,
+Decimal results out.  No Flask imports.  **A template that is priced must be
+an ORM instance since plan#4093** (ruling plan#4162), saved or not: the amount
+model's definition doors load what they price by reading SQLAlchemy's own
+state off it, so the ``types.SimpleNamespace`` stand-ins the tests built until
+then are real unsaved templates now.  A stand-in with no rule is still read
+(:func:`template_rule`), since a definition that does not repeat is never
+priced here.
 """
 
 from dataclasses import dataclass
@@ -119,10 +122,10 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
+    DefinitionDay,
     DefinitionRow,
-    definition_cash,
-    is_loan_payment_definition,
-    stated_price,
+    definition_cash_by_row,
+    stated_prices,
 )
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
@@ -133,11 +136,9 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.paycheck_calculator import PaycheckBreakdown
 
 # Either ORM template class exposes ``recurrence_rule`` and the attributes
-# its price is read through -- the aggregator reads them via attribute
-# access. Test fixtures that build ``types.SimpleNamespace`` mock
-# templates rely on the same duck-typed contract; the static type
-# hint names the two production classes for IDE / pylint
-# consumption.
+# its price is read through.  The two classes are the contract for any
+# template that is priced (the module docstring says why); the static type
+# hint names them for IDE / pylint consumption.
 RecurringTemplate = Union[TransactionTemplate, TransferTemplate]
 
 
@@ -233,7 +234,7 @@ def todays_price(
     * a salary profile's definition: today's paycheck
       (:func:`_todays_paycheck`, rulings **R-SAL71** and **R-SAL79**);
     * a loan payment: amount rule 4 in either mode, through
-      :func:`~app.services.cash_ledger.definition_cash` -- the contract for a
+      :func:`~app.services.cash_ledger.definition_cash_by_row` -- the contract for a
       payment that tracks its loan, the stated series otherwise, and the
       standing extra in both, because that is what leaves checking;
     * any other definition: rule 3, its price series as of the day.
@@ -293,15 +294,19 @@ def _definition_price(
 ) -> Decimal:
     """Rule 4 or rule 3 on the pass's day, for a definition no paycheck prices.
 
-    The two arms :func:`~app.services.cash_ledger.definition_cash` decides
-    between for a row, decided by the same predicate
-    (:func:`~app.services.cash_ledger.is_loan_payment_definition`).  The
-    predicate is asked HERE only to hand a basis to the one arm that needs
-    it: rule 4 reads the loan through the pass's amount basis, building that
-    refuses an owner with no baseline scenario, and ruling **R-R30** allows
-    the refusal only for a definition that pays into a loan.  Rule 3 needs no
-    basis (:func:`~app.services.cash_ledger.stated_price`), so every other
-    definition is still priced for such an owner.
+    The two arms :func:`~app.services.cash_ledger.definition_cash_by_row`
+    decides between for a row.  A TRANSFER definition is asked of that door,
+    which decides them as it does for a row
+    (:func:`~app.services.cash_ledger.is_loan_payment_definition`) once it
+    has loaded the settings row the question reads, and asks the pass's
+    amount basis only for a loan payment: building one refuses an owner with
+    no baseline scenario, and ruling **R-R30** allows the refusal only for a
+    definition that pays into a loan.  A TRANSACTION definition carries no
+    settings row, so it is rule 3 (:func:`~app.services.cash_ledger
+    .stated_prices`), which needs no basis.  Splitting on the kind rather
+    than on the settings row is what lets the question be asked after the
+    door's load rather than before it (ruling plan#4162); each door is asked
+    for the one definition here.
 
     Args:
         template: The definition, of either kind.
@@ -318,18 +323,16 @@ def _definition_price(
         f"{type(template).__name__} {template.id}'s price on "
         f"{ctx.as_of.isoformat()}"
     )
-    if is_loan_payment_definition(template):
-        return definition_cash(
-            DefinitionRow(
-                template=template,
-                due_date=ctx.as_of,
-                period_start=ctx.as_of,
-                to_account_id=template.to_account_id,
-            ),
-            ctx.amounts(),
-            subject=subject,
+    if isinstance(template, TransferTemplate):
+        row = DefinitionRow(
+            template=template,
+            due_date=ctx.as_of,
+            period_start=ctx.as_of,
+            to_account_id=template.to_account_id,
         )
-    return stated_price(template, ctx.as_of, subject=subject)
+        return definition_cash_by_row({row: subject}, ctx.amounts)[row]
+    ask = DefinitionDay(template, ctx.as_of)
+    return stated_prices({ask: subject})[ask]
 
 
 def _todays_paycheck(
@@ -377,7 +380,7 @@ def _todays_paycheck(
     profile is in scope; and a calendar holding NO saved payday.  **Both
     REFUSE one tier down since plan step X-bp**, where they showed the
     stored copy until then: rule 3 refuses a definition whose amount is
-    derived (``cash_ledger.stated_price``), which is the refusal its rows
+    derived (``cash_ledger.stated_prices``), which is the refusal its rows
     would raise, and there is no copy left to show.  For every OTHER
     transaction template the guards carry weight, because they are asked
     before the pricer says the template is no salary one: they are what lets
@@ -530,10 +533,10 @@ def template_monthly_or_none(
 
     Args:
         template: A ``TransactionTemplate`` or ``TransferTemplate`` ORM
-            instance, or any object exposing ``recurrence_rule``, ``id``,
-            ``settings``, ``amount_versions`` and ``to_account_id`` -- the
-            door's own duck-typed contract (:data:`~app.services.recurrence.
-            RecurrenceOwner`) and the pricing rules'.  **Must belong to
+            instance, saved or not: the composed door reads it through its
+            duck-typed contract (:data:`~app.services.recurrence.
+            RecurrenceOwner`), and the amount model's definition doors,
+            which price it, read SQLAlchemy's state off it.  **Must belong to
             ``ctx.user_id``**: the caller owns the ownership check, as every
             seam entry this reaches states.
         ctx: The read pass.  See :func:`monthly_or_none`.
@@ -585,8 +588,8 @@ def committed_monthly(
     inline its own filter+sum loop.
 
     Args:
-        templates: Iterable of ORM template instances (``TransactionTemplate``,
-            ``TransferTemplate``, or any duck-typed equivalent).  Callers are
+        templates: Iterable of ORM template instances (``TransactionTemplate``
+            or ``TransferTemplate``).  Callers are
             responsible for scoping the query (user_id, is_active, account_id,
             etc.); this function applies only the cross-cutting recurrence
             filter, not the data-ownership filter.  **Every one must belong to

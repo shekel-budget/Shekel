@@ -146,21 +146,25 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # non-producer on their ground: one parent's amount, nothing folded,
     # dated, summed or anchored.
     "resolve_amount",
-    # The estimate's price and the classifier it dispatches on (plan step
-    # R16-b-2, ruling R-R67): what a row a definition has NOT written yet
-    # would resolve to, through the identical arms a written one takes.
-    # A PAYMENT amount, non-producer on the same ground as the two
-    # resolvers above; the template-level settings-row test beside it
-    # reads one relationship and answers a bool.
-    "definition_cash",
+    # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
+    # a set since plan#4093, ruling plan#4162), and the classifier it
+    # dispatches on: what each row a definition has NOT written yet would
+    # resolve to, through the identical arms a written one takes, keyed by
+    # the occurrence.  PAYMENT amounts, non-producer on the same ground as
+    # the two resolvers above, after a load like ``load_settlement_inputs``
+    # below; the template-level settings-row test beside it reads one
+    # relationship and answers a bool.  Its one-occurrence form
+    # ``definition_cash`` was ruled here until that step made it private.
+    "definition_cash_by_row",
     "is_loan_payment_definition",
-    # Rule 3's series arm, public for a reader pricing a DEFINITION on a day
-    # rather than a row (plan step X-bp, ruling plan#2693: the Recurring and
-    # savings pages price a definition as of the read pass's day).  One
-    # definition's stated price, a non-producer on ``definition_cash``'s
-    # ground: nothing folded, dated beyond the series lookup, summed or
-    # anchored.
-    "stated_price",
+    # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
+    # a day rather than rows (plan step X-bp, ruling plan#2693: the Recurring
+    # and savings pages price a definition as of the read pass's day; a set
+    # since plan#4093).  Each definition's stated price, a non-producer on
+    # ``definition_cash_by_row``'s ground: nothing folded, dated beyond the
+    # series lookup, summed or anchored.  Its one-definition form
+    # ``stated_price`` was ruled here until that step.
+    "stated_prices",
     # The BATCH form of the same answer (plan step X-au-c2b), on the same
     # ground as ``contributions_by_key`` above: a dict keyed by a row's id or
     # a transfer leg's ``(transfer id, account id)``, one entry per item the

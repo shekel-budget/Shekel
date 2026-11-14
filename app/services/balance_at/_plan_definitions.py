@@ -37,7 +37,7 @@ from app.services._recurrence_common import (
     TemplateRowSelector,
     rows_claiming,
 )
-from app.services.cash_ledger import DefinitionRow, definition_cash
+from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
 from app.services.recurrence import (
     compute_due_date,
     projected_occurrence_placements,
@@ -210,7 +210,11 @@ def estimated_from_definitions(
     4. date what is left as generation would date its row
        (:func:`~app.services.recurrence.compute_due_date`, ruling **R-R69**)
        and price it through the amount model's own arm
-       (:func:`~app.services.cash_ledger.definition_cash`, ruling **R-R67**).
+       (:func:`~app.services.cash_ledger.definition_cash_by_row`, ruling
+       **R-R67**): every definition's occurrences in ONE ask of that set door
+       (ruling plan#4162), which loads what it reads first, so a definition
+       loaded bare costs the walk a handful of statements rather than its
+       inputs once per definition.
 
     Occurrences PAST as well as future are priced (ruling **R-R64**): an
     occurrence the schedule places that nothing answers is "not generated
@@ -247,31 +251,36 @@ def estimated_from_definitions(
             occurrence (an empty series, a derive-mode payment whose loan will
             not resolve) -- exactly where its written row would refuse.
     """
-    basis = ctx.amounts()
     clamp_floor = as_of + _ONE_DAY
-    estimated: list[PlannedPayment] = []
-    for template in resolved.definitions:
-        for placement, due in _unanswered_placements(template, ctx, through):
-            cash = definition_cash(
-                DefinitionRow(
-                    template=template,
-                    due_date=due,
-                    period_start=placement.period.start_date,
-                    to_account_id=account.id,
-                ),
-                basis,
-                subject=(
-                    f"Template {template.id}'s occurrence "
-                    f"{placement.occurrence.isoformat()}"
-                ),
-            )
-            estimated.append(PlannedPayment(
+    # A list, not the map the door takes: two occurrences whose rows would
+    # carry the same four values are two payments, and the map below prices
+    # them once because the rule is a function of those four alone.
+    occurrences: list[tuple[DefinitionRow, str]] = [
+        (
+            DefinitionRow(
+                template=template,
                 due_date=due,
-                effective_date=max(due, clamp_floor),
-                cash=cash,
-                is_estimated=True,
-            ))
-    return estimated
+                period_start=placement.period.start_date,
+                to_account_id=account.id,
+            ),
+            (
+                f"Template {template.id}'s occurrence "
+                f"{placement.occurrence.isoformat()}"
+            ),
+        )
+        for template in resolved.definitions
+        for placement, due in _unanswered_placements(template, ctx, through)
+    ]
+    cash = definition_cash_by_row(dict(occurrences), ctx.amounts)
+    return [
+        PlannedPayment(
+            due_date=row.due_date,
+            effective_date=max(row.due_date, clamp_floor),
+            cash=cash[row],
+            is_estimated=True,
+        )
+        for row, _subject in occurrences
+    ]
 
 
 __all__ = ["estimated_from_definitions"]

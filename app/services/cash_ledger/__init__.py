@@ -226,7 +226,12 @@ from ._amount_rule import (
     is_loan_payment_definition,
     transfer_amount_rule,
 )
-from ._definition_cash import DefinitionRow, definition_cash, stated_price
+from ._definition_cash import (
+    DefinitionDay,
+    DefinitionRow,
+    definition_cash_by_row,
+    stated_prices,
+)
 from ._amount_source import (
     amounts_by_key,
     resolve_amount,
@@ -300,6 +305,7 @@ from ._walk import (
 __all__ = [
     "AmountBasis",
     "AmountRule",
+    "DefinitionDay",
     "DefinitionRow",
     "AnchorPoint",
     "LoanPricing",
@@ -321,7 +327,7 @@ __all__ = [
     "derived_amount_basis",
     "books_hold",
     "amount_rule",
-    "definition_cash",
+    "definition_cash_by_row",
     "is_loan_payment_definition",
     "transfer_amount_rule",
     "amounts_by_key",
@@ -365,7 +371,7 @@ __all__ = [
     "reject_movement_before_books_open",
     "settled_amounts_by_key",
     "settled_cash_facts",
-    "stated_price",
+    "stated_prices",
     "statement_coverage",
     "sum_projected",
     "walk_cash_ledger",

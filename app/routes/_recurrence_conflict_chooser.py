@@ -41,7 +41,7 @@ from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import stated_price
+from app.services.cash_ledger import DefinitionDay, stated_prices
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence_engine import definition_recurs
 from app.services.pay_calendar import FiledRow, PayCalendar
@@ -494,6 +494,37 @@ class PreEditTemplateState:
     had_recurrence_rule: bool
 
 
+def _stated_from(template, effective_from: date) -> Decimal:
+    """Return the price an edit STATED, as of the day it stated it from.
+
+    The chooser's new price (plan step X-bp): not the newest, which a later
+    scheduled price holds.  The series changed, which only the write door
+    does and only for a definition owning its amount, so rule 3 answers
+    rather than refusing.  Asked of the amount model's set door for a stated
+    price (``cash_ledger.stated_prices``, ruling plan#4162), a set of the one
+    definition the edit changed: it is the series the edit wrote, not the
+    cash a row of a manual loan payment would cost with its standing extra.
+
+    Args:
+        template: The edited definition, its new series staged.
+        effective_from: The day the edit's price takes effect.
+
+    Returns:
+        The definition's stated price on *effective_from*.
+
+    Raises:
+        AmountUnresolvable: The definition does not own its price, or its
+            series is empty -- neither reachable once the series changed.
+    """
+    ask = DefinitionDay(template, effective_from)
+    return stated_prices({
+        ask: (
+            f"{type(template).__name__} {template.id}'s price "
+            f"from {effective_from.isoformat()}"
+        ),
+    })[ask]
+
+
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
@@ -663,18 +694,7 @@ def regenerate_or_conflict_chooser(
                         conflict, kind, ctx.calendar(),
                     ),
                     template_name=template.name,
-                    # The price the edit STATED, as of the date it stated it
-                    # from (plan step X-bp) -- not the newest, which a later
-                    # scheduled price holds.  The series changed, which only
-                    # the write door does and only for a definition owning
-                    # its amount, so the rule answers rather than refusing.
-                    new_amount=stated_price(
-                        template, effective_from,
-                        subject=(
-                            f"{type(template).__name__} {template.id}'s price "
-                            f"from {effective_from.isoformat()}"
-                        ),
-                    ),
+                    new_amount=_stated_from(template, effective_from),
                     effective_from=effective_from,
                     action_url=url_for(
                         kind.update_endpoint, template_id=template.id,

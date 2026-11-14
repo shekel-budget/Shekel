@@ -43,7 +43,7 @@ too, as ``standing_installment_cash``, until plan step R16-b-2 deleted it**
 (ruling **R-R67**): it was a copy of the amount model's own arms, measured a
 cent apart from them on a loan's last installment (finding **REC-517**), and
 an estimate is priced through those arms now
-(:func:`app.services.cash_ledger.definition_cash`).
+(:func:`app.services.cash_ledger.definition_cash_by_row`).
 """
 
 from decimal import Decimal
@@ -151,12 +151,13 @@ def active_recurring_transfer_templates(
         db.session.query(TransferTemplate)
         .options(
             joinedload(TransferTemplate.settings),
-            # The price SERIES, because a caller that resolves it per
-            # occurrence (the balance seam's ESTIMATED tier through
-            # ``cash_ledger.definition_cash``, ~300 times for a 30-year loan)
-            # would otherwise take a lazy load mid-fold.  One collection per
-            # template, and the settings row beside it is loaded the same way
-            # for the same reason.
+            # The price SERIES, which the balance seam's ESTIMATED tier reads
+            # pricing every occurrence (~300 for a 30-year loan).  It cost a
+            # lazy load mid-fold until plan#4093; that tier now asks
+            # ``cash_ledger.definition_cash_by_row`` once for them all, which
+            # loads what is missing itself, so this load is pricing's alone
+            # and plan#4236 deletes it.  The settings row beside it is also
+            # read by the loan page's mode and tracking controls.
             joinedload(TransferTemplate.amount_versions),
         )
         .filter(

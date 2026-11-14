@@ -14,12 +14,13 @@ from app.exceptions import AmountUnresolvable
 from app.models.transfer_template import TransferTemplate
 from app.services import income_service
 from app.services.cash_ledger import (
+    AmountBasis,
     AmountRule,
     DefinitionRow,
     amount_rule,
     amounts_by_key,
     contributions_by_key,
-    definition_cash,
+    definition_cash_by_row,
     is_loan_payment_definition,
     resolve_transaction_amount,
     resolve_transfer_amount,
@@ -53,14 +54,26 @@ def _row_of(xfer) -> DefinitionRow:
     )
 
 
+def _estimate(
+    row: DefinitionRow, basis: AmountBasis, subject: str = "the estimate",
+) -> Decimal:
+    """Price *row* as the estimate does: the definition set door, a set of one.
+
+    ``definition_cash_by_row`` takes the basis as its source (it asks for one
+    only when a loan payment is priced), so the case's basis is handed as a
+    source answering it.
+    """
+    return definition_cash_by_row({row: subject}, lambda: basis)[row]
+
+
 class TestTheDefinitionPriceIsTheRowsOwnRule:
-    """:func:`~app.services.cash_ledger.definition_cash`, plan step **R16-b-2** (R-R67).
+    """:func:`~app.services.cash_ledger.definition_cash_by_row`, plan step **R16-b-2** (R-R67).
 
     The balance seam's ESTIMATED loan tier prices an occurrence no row answers
     yet, and the estimate must be what the row would resolve to -- or the
     loan's payoff moves the moment generation writes the row.  Each test
     prices a WRITTEN transfer twice: through the row's own rule and through
-    :func:`definition_cash` over the same four columns, and asserts the two
+    the definition door over the same four columns, and asserts the two
     equal.  The equality is the property; the arithmetic each case pins is
     the sibling class's, restated so a wrong shared arm cannot pass by
     agreeing with itself.
@@ -79,7 +92,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
         assert estimate == resolve_transfer_amount(xfer, basis)
         assert estimate == _OLD_PRICE
@@ -93,7 +106,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
         assert estimate == resolve_transfer_amount(xfer, basis)
         assert estimate == Decimal("1499.10")
@@ -109,7 +122,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
         assert estimate == resolve_transfer_amount(xfer, basis)
         assert estimate == Decimal("1450.00")
@@ -143,7 +156,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         )
 
         with pytest.raises(AmountUnresolvable, match="price series is EMPTY") as caught:
-            definition_cash(row, basis, subject="template 7's occurrence 2026-02-01")
+            _estimate(row, basis, "template 7's occurrence 2026-02-01")
         assert "template 7's occurrence 2026-02-01" in str(caught.value)
 
     def test_a_derive_mode_definition_with_no_loan_behind_it_refuses(
@@ -159,7 +172,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
 
         with pytest.raises(AmountUnresolvable, match="would not resolve"):
-            definition_cash(_row_of(xfer), basis, subject="the estimate")
+            _estimate(_row_of(xfer), basis)
 
 
 class TestTheBatchTier:

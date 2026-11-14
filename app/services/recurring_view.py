@@ -355,7 +355,7 @@ def next_placement(
 
     **Public since plan step R7d-g-3**: the loan dashboard's payment card
     prices each definition's next payment through the amount model
-    (``cash_ledger.definition_cash``), which needs the paycheck the row would
+    (``cash_ledger.definition_cash_by_row``), which needs the paycheck the row would
     live in beside the date it would carry -- the same two facts this walk
     yields for the Recurring surface's "next" column, stated once.
 

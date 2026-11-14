@@ -24,7 +24,9 @@
    a second builder's keys over it would re-root that panel's POST target.
    ``is_card`` and ``card_terms`` (plan step credit_card:CC-2) gate and fill
    the Card terms card a revolving account shows in the Parameters slot, and
-   ``card_payment`` (task plan#2679) its Payment card below it. #}
+   ``card_payment`` (task plan#2679) its Payment card below it;
+   ``card_statements_due`` and ``card_plan_from`` (task plan#4119) its
+   statement warnings above the band. #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -55,6 +57,21 @@
 <div class="alert alert-info alert-dismissible fade show mb-3" role="alert">
   <i class="bi bi-gear"></i> Account created. Configure the settings below to enable accurate projections.
   <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+{# ── A card's statements paid short by their due dates (task plan#4119):
+   above the band, because a minimum about to be missed is a late fee, the one
+   real signal on this page that has a deadline.  Redrawn on balanceChanged for
+   the reason the band below is: a true-up from the balance hero moves what is
+   still to pay of each statement, and a form showing old figures is one the
+   door refuses.  The partial draws nothing when no statement is short. #}
+{% if is_card %}
+<div id="card-statements-due"
+     hx-get="{{ url_for('card.statements_due', account_id=account.id) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="innerHTML">
+  {% include "accounts/_card_statements_due.html" %}
 </div>
 {% endif %}
 

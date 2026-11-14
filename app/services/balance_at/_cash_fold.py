@@ -538,7 +538,9 @@ def _fold_walk(
     # A card's worked-out payments are priced off the running total WITHOUT
     # them, then join it (plan step credit_card:CC-6): each is a later step on
     # the same total, never a second producer's series.
-    card_payments = CardPayments(account.id, seed, steps, walk, plan, calendar)
+    card_payments = CardPayments(
+        account.id, seed, steps, walk, plan, calendar, corrections,
+    )
     if plan.worked_out:
         day_nets = card_payments.with_prices(day_nets)
         seed, steps = _running_steps(walk, plan, corrections, day_nets)

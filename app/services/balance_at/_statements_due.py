@@ -1,0 +1,136 @@
+"""Balance-at-T seam -- a card's statements still to fall due, as values.
+
+Plan step ``credit_card:CC-6``, tasks plan#2681 and plan#4119 (rulings
+plan#4116, plan#4117, plan#4118 and plan#4159).  What
+:meth:`~._card_payment.CardPayments.statements_to_fall_due` answers, each
+figure the card payment rule's (:mod:`._card_payment`); stated here, beside
+nothing that prices, so the module that prices stays one concern.
+
+Boundary discipline (``CLAUDE.md``): no Flask symbol, no query, no write; all
+money is :class:`~decimal.Decimal`.
+"""
+
+import enum
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from app.enums import CardPaymentModeEnum
+from app.utils.money import ZERO
+
+
+class StatementShortfall(enum.Enum):
+    """How short a statement is paid by its due date, as the plan stands.
+
+    Rulings plan#4116 and plan#4118: the card's page warns of the one, and notes
+    the other more softly.
+    """
+
+    #: Some of its minimum is still to pay: a late payment, a fee and interest.
+    BELOW_THE_MINIMUM = "below_the_minimum"
+    #: Its minimum is met and some of its balance is still to pay: interest.
+    PAID_IN_PART = "paid_in_part"
+
+
+#: The amounts a statement short of its balance offers to pay, in the order
+#: ruling plan#4117 names them: the minimum, the statement balance, everything on
+#: the card.
+_CHOICE_ORDER = (
+    CardPaymentModeEnum.MINIMUM_PAYMENT,
+    CardPaymentModeEnum.STATEMENT_BALANCE,
+    CardPaymentModeEnum.CARD_BALANCE,
+)
+
+
+@dataclass(frozen=True)
+class TrueUpDrop:
+    """What true-ups lowered the card by, together, with no payment recorded.
+
+    Ruling plan#4159: a true-up corrects the balance, so the statement's
+    minimum stands until a payment is recorded, and the warning says how much
+    the balance went down, asking that the payment be recorded if it was one.
+    Ruling plan#4178: every true-up since the statement's balance was taken is
+    added up, and a drop is named only when together they lowered the card, by
+    the total, as of the latest.  Each figure is a true-up's correction
+    (:attr:`~._assertions.CashAnchorCorrection.delta`): what the owner stated
+    over what the records, and the card's rows dated by then, already held.  So
+    a payment recorded, or one planned at the owner's own figure and dated by
+    the true-up, is inside it and lowers nothing.  A worked-out payment row is
+    not: the fold keeps a priced row outside its true-up (:mod:`._card_payment`),
+    so money the bank took for one still unmarked is named until the row is
+    marked.
+
+    Attributes:
+        on: The day of the latest true-up added up.
+        by: How much less the card owed for them together, positive.
+    """
+
+    on: date
+    by: Decimal
+
+
+@dataclass(frozen=True)
+class StatementToFallDue:
+    """One of a card's statements still to fall due, against the plan.
+
+    Attributes:
+        closes: Its close date: the first day not in its cycle.
+        due_on: The due date it is asked for, on or after the pass's day: its
+            own, but under a change of terms that cuts a cycle, a later due
+            date of an earlier statement whose balance it holds, so one
+            statement can be listed under two dates (the module docstring of
+            :mod:`._card_payment`).
+        balance: What it holds, owed at the end of the day before
+            :attr:`closes`, money dated by then counted as held; negative for
+            a card in credit.
+        minimum: Its minimum payment, worked out from :attr:`balance` by the
+            terms in force at its close, as the minimum amount reads it.
+        paid_by_due_date: What the plan pays toward it by :attr:`due_on`:
+            every transfer or credit into the card dated after its balance was
+            taken and by :attr:`due_on`, the rule's X for a payment dated
+            :attr:`due_on` (the module docstring of :mod:`._card_payment`).
+        still_to_pay: What is left to pay of it by :attr:`due_on` as the plan
+            stands, by amount: the figure each mode prices a payment dated
+            :attr:`due_on` at, never negative.  One key per member.
+        lowered_by_true_ups: What the true-ups dated after its balance was
+            taken, and by the last day the rule reads one for a payment dated
+            :attr:`due_on`, lowered what the card owes by, added up
+            (:class:`TrueUpDrop`); ``None`` when there is none, or together
+            they did not lower it.  It can be set on a statement with no
+            :attr:`shortfall`, an unmarked worked-out row having paid it, so a
+            reader shows it only beside one.
+    """
+
+    closes: date
+    due_on: date
+    balance: Decimal
+    minimum: Decimal
+    paid_by_due_date: Decimal
+    still_to_pay: "dict[CardPaymentModeEnum, Decimal]"
+    lowered_by_true_ups: "TrueUpDrop | None"
+
+    @property
+    def shortfall(self) -> "StatementShortfall | None":
+        """How short the plan pays it, ``None`` when it pays it in full."""
+        if self.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT] > ZERO:
+            return StatementShortfall.BELOW_THE_MINIMUM
+        if self.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
+            return StatementShortfall.PAID_IN_PART
+        return None
+
+    @property
+    def choices(self) -> "tuple[tuple[CardPaymentModeEnum, Decimal], ...]":
+        """The amounts it offers to pay, each with what it is.
+
+        None for a statement the plan pays in full (no :attr:`shortfall`), though
+        everything on the card can still be left to pay: a charge after its
+        close is a later statement's.  Else in :data:`_CHOICE_ORDER`, and only
+        those with something left to pay: money that moves is never $0.00
+        (ruling plan#3854), so with the minimum met the minimum is no choice.
+        """
+        if self.shortfall is None:
+            return ()
+        return tuple(
+            (mode, self.still_to_pay[mode]) for mode in _CHOICE_ORDER
+            if self.still_to_pay[mode] > ZERO
+        )

@@ -20,8 +20,9 @@ from app.services.account_projection import is_revolving
 from ._cash_fold import assembled_fold
 
 if TYPE_CHECKING:
-    from ._card_payment import NextCardPayment, StatementToFallDue
+    from ._card_payment import NextCardPayment
     from ._context import BalanceContext
+    from ._statements_due import StatementToFallDue
 
 
 def card_payment_price(xfer: Transfer, ctx: "BalanceContext") -> Decimal:
@@ -99,11 +100,12 @@ def statements_to_fall_due(
 ) -> "list[StatementToFallDue]":
     """Return a card's statements still to fall due, each against the plan.
 
-    What the card's page warns from (task plan#2681, rulings plan#4116,
-    plan#4117 and plan#4118): every statement falling due from the pass's day to
-    the saved horizon, nearest first, with its balance and what is still to pay
-    of it by its due date three ways, each the figure the card would work out
-    for a payment dated that day
+    What the card's page warns from (tasks plan#2681 and plan#4119, rulings
+    plan#4116, plan#4117, plan#4118 and plan#4159): every statement falling due
+    from the pass's day to the saved horizon, nearest first, with its balance,
+    what is still to pay of it by its due date three ways, each the figure the
+    card would work out for a payment dated that day, and each true-up since
+    its balance was taken that lowered the card with no payment recorded
     (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).
 
     **Only a revolving account has statements**, asked first, as every reader
@@ -116,7 +118,7 @@ def statements_to_fall_due(
         ctx: The read pass, whose day the first statement falls due on or after.
 
     Returns:
-        The :class:`~._card_payment.StatementToFallDue` list, in due-date
+        The :class:`~._statements_due.StatementToFallDue` list, in due-date
         order; empty for a dormant card and for an account that is not a card.
 
     Raises:

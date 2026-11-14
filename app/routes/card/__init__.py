@@ -26,6 +26,8 @@ Module map:
 * :mod:`app.routes.card.payment` -- the payment door: payoff rows or a payment
   scheduled with the card company (``budget.card_payment_settings``, task
   plan#2679).
+* :mod:`app.routes.card.statement_payment` -- the payment toward a statement
+  the card page's warning offers, and the warning's refresh (task plan#4119).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
 * :mod:`app.routes.card._page` -- what the card's page shows of it.
@@ -40,7 +42,7 @@ from app.routes.card._page import card_page_context
 # against ``card_bp``.  The ``noqa`` markers suppress the unused-import /
 # out-of-order-import warnings that would otherwise fire on what is, by design,
 # a deferred-import side-effect registration.
-from app.routes.card import apr, payment, terms  # noqa: F401, E402
+from app.routes.card import apr, payment, statement_payment, terms  # noqa: F401, E402
 
 
 __all__ = ["card_bp", "card_page_context"]

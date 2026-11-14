@@ -9,18 +9,39 @@ The cash detail route composes it (:func:`card_page_context`), and the
 partials render it: ``accounts/_card_terms.html`` and
 ``accounts/_card_payment.html``.
 
+**And the warnings above the band** (task plan#4119): each statement the plan
+pays below its minimum, or in part, by its due date, with what it offers to
+pay (:func:`statements_due_context`), drawn by
+``accounts/_card_statements_due.html`` on the page and by the fragment that
+redraws it (``card.statements_due``).
+
 It moved here from ``routes/accounts/detail.py`` with the payment's half,
 because both halves are the card's and that module was at the 1,000-line
 ceiling.
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 
+from app.enums import CardPaymentModeEnum
 from app.models.account import Account
-from app.services import card_apr, card_payoff
-from app.services.balance_at import BalanceContext
+from app.services import card_apr, card_payoff, card_statement_payment
+from app.services.balance_at import (
+    BalanceContext,
+    StatementShortfall,
+    StatementToFallDue,
+    statements_to_fall_due,
+)
 from app.services.card_statement import terms_in_effect
 from app.services.card_terms import load_card_term_versions
+
+#: The hidden field each figure the warning drew still to pay is posted back
+#: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), so the door
+#: can compare what the page said with what its pass reads.
+SHOWN_FIELDS: dict[CardPaymentModeEnum, str] = {
+    mode: f"shown_{token}"
+    for mode, token in card_statement_payment.CHOICE_TOKENS.items()
+}
 
 
 @dataclass(frozen=True)
@@ -38,6 +59,103 @@ class PaymentOnPage:
     name: str
     payer: str
     choice: str | None
+
+
+@dataclass(frozen=True)
+class StatementChoice:
+    """One amount a short statement offers to pay, as its radio is drawn.
+
+    Attributes:
+        token: The :data:`~app.services.card_statement_payment.CHOICES` token
+            the radio posts.
+        label: Its words.
+        figure: What is still to pay of it by the due date.
+    """
+
+    token: str
+    label: str
+    figure: Decimal
+
+
+@dataclass(frozen=True)
+class StatementWarning:
+    """A statement the plan pays short by its due date, as its warning is drawn.
+
+    Attributes:
+        statement: The statement, its figures the seam's.
+        below_the_minimum: Whether some of its minimum is still to pay (the
+            warning), else it is paid in part (the softer note).
+        choices: The amounts it offers, in ruling plan#4117's order, each with
+            something left to pay; the amount typed is always offered besides.
+        shown: The hidden fields the form posts back, each figure still to
+            pay under its :data:`SHOWN_FIELDS` name.
+    """
+
+    statement: StatementToFallDue
+    below_the_minimum: bool
+    choices: tuple[StatementChoice, ...]
+    shown: tuple[tuple[str, Decimal], ...]
+
+
+def _warning(statement: StatementToFallDue) -> StatementWarning:
+    """Return *statement*'s warning, which must be short.
+
+    Args:
+        statement: A statement whose ``shortfall`` is not ``None``.
+
+    Returns:
+        The :class:`StatementWarning`.
+    """
+    return StatementWarning(
+        statement=statement,
+        below_the_minimum=(
+            statement.shortfall is StatementShortfall.BELOW_THE_MINIMUM
+        ),
+        choices=tuple(
+            StatementChoice(
+                token=card_statement_payment.CHOICE_TOKENS[mode],
+                label=card_statement_payment.CHOICE_LABELS[mode],
+                figure=figure,
+            )
+            for mode, figure in statement.choices
+        ),
+        shown=tuple(
+            (field, statement.still_to_pay[mode])
+            for mode, field in SHOWN_FIELDS.items()
+        ),
+    )
+
+
+def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
+    """The warnings' context: each statement short by its due date, and the door.
+
+    Rulings plan#4116 and plan#4118: a statement whose minimum is not all paid
+    by its due date is warned of, and one paid in part is noted more softly; a
+    statement paid in full is not drawn.  Nearest due date first, as the seam
+    lists them, each named by the due date it is listed under.
+
+    Args:
+        account: A card (an account of another kind lists no statement).
+        ctx: The page's read pass.
+
+    Returns:
+        ``card_statements_due``, the :class:`StatementWarning` list, and
+        ``card_plan_from``: the name of the account a planned payment comes
+        out of, the card payment's, which the form says; ``None`` when no form
+        is drawn, for an archived card or one with no payment, the two the
+        door refuses.
+    """
+    warnings = [
+        _warning(statement)
+        for statement in statements_to_fall_due(account, ctx)
+        if statement.shortfall is not None
+    ]
+    settings = card_payoff.card_payment_on(account.id) if warnings else None
+    plan_from = (
+        settings.template.from_account.name
+        if settings is not None and account.is_active else None
+    )
+    return {"card_statements_due": warnings, "card_plan_from": plan_from}
 
 
 def _payment_on_page(account: Account) -> PaymentOnPage | None:
@@ -93,17 +211,21 @@ def card_page_context(
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today`` and ``card_payment``.
+        ``card_apr_today`` and ``card_payment``, and
+        :func:`statements_due_context`'s two keys: no warning for a non-card
+        or a dormant card, which has no statements.
     """
     if not is_card:
         return {"card_terms": None, "card_term_versions": [],
-                "card_aprs": [], "card_apr_today": None, "card_payment": None}
+                "card_aprs": [], "card_apr_today": None, "card_payment": None,
+                "card_statements_due": [], "card_plan_from": None}
     payment = _payment_on_page(account)
     versions = load_card_term_versions(account.id)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,
-                "card_payment": payment}
+                "card_payment": payment,
+                "card_statements_due": [], "card_plan_from": None}
     aprs = card_apr.load_card_aprs(account.id)
     return {
         "card_terms": terms_in_effect(versions, ctx.as_of),
@@ -111,4 +233,5 @@ def card_page_context(
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,
+        **statements_due_context(account, ctx),
     }

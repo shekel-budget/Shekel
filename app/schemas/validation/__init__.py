@@ -102,6 +102,7 @@ from app.schemas.validation.cards import (
     CardAprSchema,
     CardPaymentSchema,
     CreditCardTermsSchema,
+    StatementPaymentSchema,
 )
 from app.schemas.validation.categories import (
     CategoryCreateSchema,
@@ -214,6 +215,7 @@ __all__ = [
     "AppreciationParamsUpdateSchema",
     "CardAprSchema",
     "CardPaymentSchema",
+    "StatementPaymentSchema",
     "CategoryCreateSchema",
     "CategoryEditSchema",
     "ChangePasswordSchema",

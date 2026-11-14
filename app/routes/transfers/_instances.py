@@ -37,18 +37,16 @@ Flask globals.
 from flask import flash, redirect, url_for
 from flask_login import current_user
 
-from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import (
     NotFoundError,
     ValidationError as ShekelValidationError,
 )
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.amount_ownership import derived_ownership
-from app.services import transfer_recurrence, transfer_service
+from app.services import transfer_recurrence
 from app.services.card_today import today_on_a_card
 from app.services.one_off import due_date_for
+from app.services.one_time_transfer import place_one_time_transfer
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
 from app.routes._recurrence_conflict_chooser import flash_retained_notice
@@ -89,8 +87,12 @@ def _materialize_one_time_transfer(template, start_period):
     A transfer that does not repeat still moves money exactly once, so unlike
     a rule-less transaction template -- which generates nothing and waits for
     the user to add rows by hand -- this materializes one Transfer in the
-    chosen period, through ``transfer_service``, which every write of a
-    transfer goes through (``CLAUDE.md``, Architecture).
+    chosen period, through
+    :func:`~app.services.one_time_transfer.place_one_time_transfer`, the one
+    act every door placing such a row takes (the card page's payment toward a
+    statement is the other, task plan#4119), which writes through
+    ``transfer_service`` as every write of a transfer does (``CLAUDE.md``,
+    Architecture).
 
     **It TAKES the resolved period, and re-fetches nothing** (plan step
     ``pay_calendar:C13-b``).  This ran ``db.session.get(PayPeriod, ...)``
@@ -179,27 +181,12 @@ def _materialize_one_time_transfer(template, start_period):
         None, start_period, card_today=today_on_a_card(template.to_account),
     )
 
+    # The one act every door placing a one-time transfer's row takes (task
+    # plan#4119): its definition prices it, and it answers its due date's
+    # occurrence (``one_time_transfer``'s docstring states each rule).
     try:
-        transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=current_user.id,
-                from_account_id=template.from_account_id,
-                to_account_id=template.to_account_id,
-                pay_period_id=start_period.period_id,
-                scenario_id=scenario.id,
-                # Its DEFINITION prices it (plan step X-au-f, ruling R-FI).
-                # It stored ``template.default_amount`` until then, which is
-                # the copy this cutover deletes: this row is template-linked,
-                # so it is generated exactly like a repeating one and reads its
-                # definition's series as of the ``due_date`` below.
-                amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                category_id=template.category_id,
-                name=template.name,
-                transfer_template_id=template.id,
-                due_date=due,
-                occurs_on=due,
-            ),
+        place_one_time_transfer(
+            template, start_period.period_id, scenario.id, due,
         )
     except (NotFoundError, ShekelValidationError) as exc:
         return _rollback_and_refuse(f"Could not create transfer: {exc}")

@@ -105,6 +105,25 @@ scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
 the Mar 5 statement, which holds all of Feb 20's, so that statement is listed
 under Mar 6 and Mar 19 both.
 
+**A true-up after a statement's balance was taken leaves its minimum** (ruling
+plan#4159): it restates what the card owes, which B reads, but not what the
+statement held, which A reads, so a minimum stands until a payment is recorded,
+for a scheduled minimum row and this answer alike.  A drop the records do not
+explain could be a payment made on the card's website and not recorded, or a
+statement entered too high, and the app cannot tell which.  So each statement
+names what the true-ups the rule reads after its balance was taken lowered the
+card by, added up (ruling plan#4178), as of the latest: the fold's own
+corrections (:attr:`~._assertions.CashAnchorCorrection.delta`), never worked
+out again.  Added up, a typo a later true-up fixes, or a charge that posts
+after one, lowers nothing.  A payment recorded, or one planned at the owner's
+own figure and dated by the true-up, is inside that correction, so it lowers
+nothing.  A worked-out payment row is not, as above: money the bank took for
+one still unmarked is named until the row is marked, and on a statement that
+row has paid in full, though the page draws only a short one.  Close 5 due 27,
+$800 bought Jan 3, nothing paid, the card trued up to $300 on Jan 20: the Jan
+5 statement still asks its $25.00 minimum, and names $500.00 lowered by Jan
+20.  Trued up to $300 on Jan 10 and back to $800 on Jan 20, it names nothing.
+
 **A row outside the plan answers too**, because a budget figure is asked of every
 status (:func:`~app.services.cash_ledger.amounts_by_key`): by the same rule, its
 own money taken out of A, B, X and Y, so a settled row's plan is what the card
@@ -118,7 +137,6 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-import enum
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -149,6 +167,7 @@ from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
+from ._assertions import CashAnchorCorrection
 from ._cash_plan import (
     _CashPlan,
     _landing_day,
@@ -157,6 +176,7 @@ from ._cash_plan import (
     _planned_day,
 )
 from ._fold import sample_cumulative
+from ._statements_due import StatementToFallDue, TrueUpDrop
 
 _ONE_DAY = timedelta(days=1)
 _ZERO_MONEY = Decimal("0.00")
@@ -301,6 +321,27 @@ def _money_coming(
             if credit.held_from > after and credit.dated_on <= dated_by
         ),
         ZERO,
+    )
+
+
+def _counted_after(
+    money_in: "list[_Credit]", valued_on: date, counts_to: date,
+) -> Decimal:
+    """Return X: money not yet held on the rule's day, dated after it and by *counts_to*.
+
+    Money dated by the rule's day and not yet held is A's (the module
+    docstring), so it is taken back out here.
+
+    Args:
+        money_in: The credits a payment may count.
+        valued_on: The rule's day.
+        counts_to: The latest date money can carry and still count.
+
+    Returns:
+        The sum, never negative.
+    """
+    return _money_coming(money_in, valued_on, counts_to) - _money_coming(
+        money_in, valued_on, valued_on,
     )
 
 
@@ -482,79 +523,6 @@ class NextCardPayment:
     amount: Decimal
 
 
-class StatementShortfall(enum.Enum):
-    """How short a statement is paid by its due date, as the plan stands.
-
-    Rulings plan#4116 and plan#4118: the card's page warns of the one, and notes
-    the other more softly.
-    """
-
-    #: Some of its minimum is still to pay: a late payment, a fee and interest.
-    BELOW_THE_MINIMUM = "below_the_minimum"
-    #: Its minimum is met and some of its balance is still to pay: interest.
-    PAID_IN_PART = "paid_in_part"
-
-
-#: The amounts a statement short of its balance offers to pay, in the order
-#: ruling plan#4117 names them: the minimum, the statement balance, everything on
-#: the card.
-_CHOICE_ORDER = (
-    CardPaymentModeEnum.MINIMUM_PAYMENT,
-    CardPaymentModeEnum.STATEMENT_BALANCE,
-    CardPaymentModeEnum.CARD_BALANCE,
-)
-
-
-@dataclass(frozen=True)
-class StatementToFallDue:
-    """One of a card's statements still to fall due, against the plan.
-
-    Attributes:
-        closes: Its close date: the first day not in its cycle.
-        due_on: The due date it is asked for, on or after the pass's day: its
-            own, but under a change of terms that cuts a cycle, a later due
-            date of an earlier statement whose balance it holds, so one
-            statement can be listed under two dates (the module docstring).
-        balance: What it holds, owed at the end of the day before
-            :attr:`closes`, money dated by then counted as held (the module
-            docstring); negative for a card in credit.
-        still_to_pay: What is left to pay of it by :attr:`due_on` as the plan
-            stands, by amount: the figure each mode prices a payment dated
-            :attr:`due_on` at, never negative.  One key per member.
-    """
-
-    closes: date
-    due_on: date
-    balance: Decimal
-    still_to_pay: "dict[CardPaymentModeEnum, Decimal]"
-
-    @property
-    def shortfall(self) -> "StatementShortfall | None":
-        """How short the plan pays it, ``None`` when it pays it in full."""
-        if self.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT] > ZERO:
-            return StatementShortfall.BELOW_THE_MINIMUM
-        if self.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
-            return StatementShortfall.PAID_IN_PART
-        return None
-
-    @property
-    def choices(self) -> "tuple[tuple[CardPaymentModeEnum, Decimal], ...]":
-        """The amounts it offers to pay, each with what it is.
-
-        None for a statement the plan pays in full (no :attr:`shortfall`), though
-        everything on the card can still be left to pay: a charge after its
-        close is a later statement's.  Else in :data:`_CHOICE_ORDER`, and only
-        those with something left to pay: money that moves is never $0.00
-        (ruling plan#3854), so with the minimum met the minimum is no choice.
-        """
-        if self.shortfall is None:
-            return ()
-        return tuple(
-            (mode, self.still_to_pay[mode]) for mode in _CHOICE_ORDER
-            if self.still_to_pay[mode] > ZERO
-        )
-
-
 @dataclass(frozen=True)
 class CardPayments:
     """What one account's worked-out card payments are priced at.
@@ -570,6 +538,11 @@ class CardPayments:
         walk: Its walk.
         plan: Its plan.
         calendar: The owner's pay calendar.
+        corrections: Its true-ups' corrections, the fold's own
+            (:func:`~._assertions.assertion_corrections`).  No price reads
+            them, the running total holding them already; the statements
+            still to fall due read them for what a true-up lowered
+            (:class:`~._statements_due.TrueUpDrop`).
     """
 
     card_id: int
@@ -578,6 +551,7 @@ class CardPayments:
     walk: CashLedgerWalk
     plan: _CashPlan
     calendar: PayCalendar
+    corrections: "list[CashAnchorCorrection]"
 
     @cached_property
     def _terms(self) -> _CardTerms:
@@ -753,13 +727,10 @@ class CardPayments:
         rule = _MODE_RULES[payment.mode]
         valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self._terms)
         others = self._others_than(payment.transfer_id, priced)
-        counted_later = _money_coming(
-            others, valued_on, payment.counts_to,
-        ) - _money_coming(others, valued_on, valued_on)
         asked = rule.figure(
             self._owed_by_date(payment.transfer_id, valued_on, others, priced),
             valued_on, self._terms,
-        ) - counted_later
+        ) - _counted_after(others, valued_on, payment.counts_to)
 
         before_landing = payment.lands_on - _ONE_DAY
         restated_on = self._last_true_up(before_landing)
@@ -818,12 +789,16 @@ class CardPayments:
         """
         valued_on = _end_of_the_statement(False, due_on, self._terms)
         lands_on = _landing_day(due_on, on)
+        others = self._others_than(None, priced)
+        balance = self._owed_by_date(None, valued_on, others, priced)
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
-            balance=self._owed_by_date(
-                None, valued_on, self._others_than(None, priced), priced,
+            balance=balance,
+            minimum=_MODE_RULES[CardPaymentModeEnum.MINIMUM_PAYMENT].figure(
+                balance, valued_on, self._terms,
             ),
+            paid_by_due_date=_counted_after(others, valued_on, due_on),
             still_to_pay={
                 mode: self._price(
                     _Payment(
@@ -834,7 +809,41 @@ class CardPayments:
                 )
                 for mode in CardPaymentModeEnum
             },
+            lowered_by_true_ups=self._lowered_between(valued_on, lands_on),
         )
+
+    def _lowered_between(
+        self, valued_on: date, lands_on: date,
+    ) -> "TrueUpDrop | None":
+        """Return what the true-ups the rule reads after *valued_on* lowered the card, together.
+
+        Rulings plan#4159 and plan#4178 (the module docstring).  The window is
+        the rule's own: after the statement's balance was taken, and by the day
+        before the asked payment lands, the last day ``_price`` reads a true-up
+        for it.  The corrections in it are added up, so a typo a later true-up
+        fixes, or a charge that posts after one, lowers nothing.  A
+        correction's delta is in the held sign, so what the card owes moved by
+        ``owed`` of their sum, the one sign flip; together they lowered it when
+        that is negative.
+
+        Args:
+            valued_on: The day the statement's balance is taken at.
+            lands_on: The day a payment asked of its due date lands (ruling
+                R-G).
+
+        Returns:
+            The :class:`~._statements_due.TrueUpDrop`, dated the latest
+            true-up in the window; ``None`` when there is none, or together
+            they did not lower the card.
+        """
+        window = [
+            correction for correction in self.corrections
+            if valued_on < correction.observed_on <= lands_on - _ONE_DAY
+        ]
+        moved = owed(sum((correction.delta for correction in window), ZERO))
+        if not window or moved >= ZERO:
+            return None
+        return TrueUpDrop(on=window[-1].observed_on, by=-moved)
 
     def with_prices(self, day_nets: "dict[date, Decimal]") -> "dict[date, Decimal]":
         """Return *day_nets* with each worked-out row's price on its landing day.

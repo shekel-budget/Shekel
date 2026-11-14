@@ -1,0 +1,513 @@
+"""
+Shekel Budget App -- the card page's warning, and the payment it plans
+
+Plan step **credit_card:CC-6**, its task plan#4119 (rulings **plan#4116**,
+**plan#4117**, **plan#4118**, **plan#4159** and **plan#4178**): the card's page warns of a
+statement the plan pays below its minimum, or in part, by its due date, and
+offers what to pay by then; the one door plans the owner's choice as a
+one-time payment from the card payment's account into the card, dated the
+due date, which the card's next payoff row then subtracts.  Every request goes
+through the doors a browser posts, the form's payload scraped from the page
+the owner saw, the owner adding only the radio they pick and the amount they
+type.
+
+**The calendar** is ``seed_periods``': paychecks from Fri Jan 2 2026, so Jan
+16's covers Jan 16-29 and Jan 30's Jan 30-Feb 12.  **The card** is
+:mod:`tests.test_routes.test_the_card_payment_door`'s ``Visa``: it closes on
+the 5th and falls due on the 27th, its minimum 2% with a $25.00 floor, its books
+open Jan 1.  **$800 goes on it Jan 3**, on the statement closing Jan 5, due Jan
+27, and its payment is payoff rows each payday from Checking.  **Jan 16's
+payoff row is cancelled**, as plan#4116's example has it ("you cancel the Jan
+16 card payment, planning to pay it all Jan 30"), so nothing pays the statement
+by its due date: $25.00, $800.00 and $800.00 are still to pay of it, the
+minimum, the statement balance and everything on the card.  **Today is held at
+Jan 8**, inside the Jan 2 paycheck.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from app.extensions import db
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from tests._test_helpers import freeze_today
+from tests.test_routes._statement_forms import form_fields
+from tests.test_routes.test_a_terms_change_moves_the_payments import (
+    _figure,
+    _row_on,
+)
+from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_the_card_payment_door import (
+    _card,
+    _with_its_payoff,
+)
+from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _cancel,
+    _true_up,
+)
+from tests.test_services.test_card_payment_price import _spend, _type_over
+
+_TODAY = date(2026, 1, 8)
+_JAN_16 = date(2026, 1, 16)
+_JAN_27 = date(2026, 1, 27)
+_JAN_30 = date(2026, 1, 30)
+_ZERO = Decimal("0.00")
+
+#: The one door, as the form's ``action`` names it.
+_DOOR = "/card/statement-payment"
+
+#: The name of the first payment toward the Jan 5 statement.
+_NAME = "Pay Visa by Jan 27, 2026"
+
+
+@pytest.fixture(autouse=True)
+def _frozen(monkeypatch):
+    """Hold every clock the doors and their passes read at Jan 8."""
+    freeze_today(monkeypatch, _TODAY)
+
+
+def _unpaid(seed_user, seed_periods):
+    """The card with $800 on it, payoff rows each payday, Jan 16's cancelled.
+
+    Returns:
+        ``(card, the payoff's definition)``.
+    """
+    card = _card(seed_user)
+    template = _with_its_payoff(seed_user, seed_periods, card)
+    _cancel(_row_on(template, _JAN_16))
+    return card, template
+
+
+def _page(auth_client, card):
+    """The card's page, as text."""
+    page = auth_client.get(f"/accounts/{card.id}/details")
+    assert page.status_code == 200
+    return page.get_data(as_text=True)
+
+
+def _press(auth_client, card, page, choice, amount=None):
+    """Pick *choice* on the first warning's form *page* drew, type *amount*, press.
+
+    Posts every control the form renders at its rendered value, as a browser
+    does, an unchecked radio sending nothing; the owner's radio and their
+    typed amount are the only fields added.
+
+    Returns:
+        The response, its redirect not followed.
+    """
+    fields = MultiDict(form_fields(page, _DOOR))
+    fields["choice"] = choice
+    if amount is not None:
+        fields["amount"] = amount
+    return auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+
+
+def _planned(card):
+    """Each one-time definition into *card* with its one row, by name, read fresh.
+
+    Returns:
+        ``{name: (its row's due date, its paycheck's start, from-account id)}``.
+    """
+    db.session.expire_all()
+    found = {}
+    for template in db.session.query(TransferTemplate).filter(
+        TransferTemplate.to_account_id == card.id,
+    ):
+        if template.recurs:
+            continue
+        (row,) = db.session.query(Transfer).filter_by(
+            transfer_template_id=template.id,
+        ).all()
+        found[template.name] = (
+            row.due_date, row.pay_period.start_date, row.from_account_id,
+        )
+    return found
+
+
+def _without_csrf(fields):
+    """*fields* as a mapping, the CSRF token left out."""
+    return {name: value for name, value in fields if name != "csrf_token"}
+
+
+def _row_named(name):
+    """The one row of the definition named *name*."""
+    db.session.expire_all()
+    template = db.session.query(TransferTemplate).filter_by(name=name).one()
+    return db.session.query(Transfer).filter_by(
+        transfer_template_id=template.id,
+    ).one()
+
+
+class TestTheWarning:
+    """What the card's page says of a statement paid short by its due date."""
+
+    def test_below_the_minimum_names_what_is_planned_and_why(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """plan#4116's warning: $25.00 needed by Jan 27, $0.00 planned by then.
+
+        The minimum is ``max(25.00, 0.02 x 800.00 = 16.00) = 25.00``, and
+        nothing is dated from the close to Jan 27 to pay it.  The choices are
+        each figure still to pay, none checked, and an amount typed.
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+
+            page = _page(auth_client, card)
+
+            assert "The statement closing Jan 5 needs at least" in page
+            assert "$25.00</span> by Jan 27." in page
+            assert "Your payments by then come to <span class=\"font-mono\">$0.00</span>." in page
+            assert "Anything paid after Jan 27 is late" in page
+            assert "The minimum, <span class=\"font-mono\">$25.00</span>" in page
+            assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
+            assert "Everything on the card, <span class=\"font-mono\">$800.00</span>" in page
+            assert "Another amount" in page
+            assert "checked" not in page.split('id="card-statement-2026-01-27"')[1].split(
+                "</form>",
+            )[0]
+            fields = dict(form_fields(page, _DOOR))
+            assert (
+                fields["due_on"], fields["shown_minimum"],
+                fields["shown_statement"], fields["shown_everything"],
+            ) == ("2026-01-27", "25.00", "800.00", "800.00")
+
+    def test_a_statement_paid_in_part_gets_the_softer_note(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """$300 typed over Jan 16's payoff: $300.00 of $800.00 paid, interest on the rest.
+
+        The minimum is met, so it is no choice: the statement ``800.00 -
+        300.00 = 500.00`` and the card at the end of Jan 26 ``500.00``.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            row = _row_on(template, _JAN_16)
+            _type_over(row, "300.00")
+
+            page = _page(auth_client, card)
+
+            assert (
+                '<span class="font-mono">$300.00</span> of the\n'
+                '        <span class="font-mono">$800.00</span> statement is paid by Jan 27,'
+            ) in page
+            assert "so the card will charge interest on the rest." in page
+            assert "needs at least" not in page
+            assert "The minimum," not in page
+            assert "The statement balance, <span class=\"font-mono\">$500.00</span>" in page
+
+    def test_a_statement_paid_in_full_is_not_drawn(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 16's payoff row pays the $800, so no statement is warned of."""
+        with app.app_context():
+            card = _card(seed_user)
+            _with_its_payoff(seed_user, seed_periods, card)
+
+            page = _page(auth_client, card)
+
+            assert 'id="card-statement-' not in page
+            assert _DOOR not in page
+
+    def test_a_true_up_that_lowered_the_card_is_named(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """$300 owed stated today: still below the minimum, and the $500.00 drop named.
+
+        Ruling plan#4159: the minimum ``25.00`` stands; the true-up's
+        correction is ``-300.00 - (-800.00) = +500.00``, what is owed lower by
+        ``500.00`` by Jan 8, with no payment recorded (ruling plan#4178).
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            _true_up(card, "300.00", _TODAY)
+
+            page = _page(auth_client, card)
+
+            assert "needs at least" in page
+            assert (
+                'The balance went down <span class="font-mono">$500.00</span> by Jan 8\n'
+                "        with no payment recorded. If that was a payment, record it."
+            ) in page
+
+    def test_the_region_redraws_from_its_fragment(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The warning's region refreshes on balanceChanged from the same context.
+
+        Without the HTMX header the fragment sends the browser to the page.
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            page = _page(auth_client, card)
+            assert (
+                f'hx-get="/accounts/{card.id}/card/statements-due"' in page
+            )
+
+            fragment = auth_client.get(
+                f"/accounts/{card.id}/card/statements-due",
+                headers={"HX-Request": "true"},
+            )
+            plain = auth_client.get(f"/accounts/{card.id}/card/statements-due")
+
+            body = fragment.get_data(as_text=True)
+            assert fragment.status_code == 200
+            assert "<html" not in body
+            assert "The statement closing Jan 5 needs at least" in body
+            # The CSRF token is signed with the real clock's second, which the
+            # freeze does not hold, so two draws can differ there alone.
+            assert _without_csrf(form_fields(body, _DOOR)) == _without_csrf(
+                form_fields(page, _DOOR),
+            )
+            assert plain.status_code == 302
+            assert plain.headers["Location"].endswith(f"/accounts/{card.id}/details")
+
+
+class TestEachChoicePlansAPayment:
+    """Each choice plans a one-time payment due Jan 27, and Jan 30's row covers the rest."""
+
+    @pytest.mark.parametrize(("choice", "amount", "planned", "jan_30"), [
+        # The minimum: Jan 30's payoff row is what the card owes at the end of
+        # Jan 29, the payment held from Jan 27: 800.00 - 25.00 = 775.00.
+        ("minimum", None, "25.00", "775.00"),
+        # The statement balance: 800.00 - 800.00 = 0.00.
+        ("statement", None, "800.00", "0.00"),
+        # Everything on the card at the end of Jan 26: 800.00 - 800.00 = 0.00.
+        ("everything", None, "800.00", "0.00"),
+        # An amount typed: 800.00 - 100.00 = 700.00.
+        ("typed", "100.00", "100.00", "700.00"),
+    ])
+    def test_the_choice_is_planned_on_the_due_date(
+        self, app, auth_client, seed_user, seed_periods,
+        choice, amount, planned, jan_30,
+    ):
+        """One definition, one row due Jan 27 in Jan 16's paycheck, from Checking.
+
+        Dated the due date, not plan#2965's day (today, Jan 8, would be a row in
+        the Jan 2 paycheck), and priced at the figure the pass reads.
+        """
+        with app.app_context():
+            card, payoff = _unpaid(seed_user, seed_periods)
+
+            resp = _press(auth_client, card, _page(auth_client, card), choice, amount)
+
+            assert resp.status_code == 302
+            assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
+            assert _flashes(auth_client) == [
+                f"Planned ${planned} from Checking to Visa, due Jan 27, 2026.",
+            ]
+            assert _planned(card) == {
+                _NAME: (_JAN_27, _JAN_16, seed_user["account"].id),
+            }
+            assert _figure(_row_named(_NAME).id, seed_user) == Decimal(planned)
+            assert _figure(_row_on(payoff, _JAN_30).id, seed_user) == Decimal(jan_30)
+
+    def test_after_the_minimum_the_rest_is_a_second_payment(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The minimum, then the statement balance from the redrawn page: $25 and $775.
+
+        After the $25.00 the statement is paid in part, ``800.00 - 25.00 =
+        775.00`` left of it and of the card; the second press plans that, named
+        apart, and Jan 30's row is ``800.00 - 25.00 - 775.00 = 0.00``.
+        """
+        with app.app_context():
+            card, payoff = _unpaid(seed_user, seed_periods)
+            _press(auth_client, card, _page(auth_client, card), "minimum")
+
+            redrawn = _page(auth_client, card)
+            assert "statement is paid by Jan 27," in redrawn
+            assert "The minimum," not in redrawn
+            resp = _press(auth_client, card, redrawn, "statement")
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client)[-1] == (
+                "Planned $775.00 from Checking to Visa, due Jan 27, 2026."
+            )
+            assert set(_planned(card)) == {_NAME, f"{_NAME} (2)"}
+            assert _figure(_row_named(_NAME).id, seed_user) == Decimal("25.00")
+            assert _figure(_row_named(f"{_NAME} (2)").id, seed_user) == Decimal("775.00")
+            assert _figure(_row_on(payoff, _JAN_30).id, seed_user) == _ZERO
+            assert 'id="card-statement-' not in _page(auth_client, card)
+
+
+class TestASecondPressPlansNothing:
+    """The same form pressed twice plans one payment: the page's figures are stale."""
+
+    @pytest.mark.parametrize(("choice", "amount", "refusal"), [
+        # 25.00 planned: the statement is paid in part, its figures moved.
+        ("minimum", None, "What is left to pay of the statement due Jan 27, 2026 "
+         "has changed since the page showed it, so nothing was planned. Look at "
+         "the figures again and choose."),
+        # 800.00 planned: paid in full.
+        ("statement", None, "The statement due Jan 27, 2026 is paid in full by its "
+         "due date now, so nothing was planned. Look at the card's page again."),
+        # 100.00 typed: paid in part, its figures moved.
+        ("typed", "100.00", "What is left to pay of the statement due Jan 27, 2026 "
+         "has changed since the page showed it, so nothing was planned. Look at "
+         "the figures again and choose."),
+    ])
+    def test_the_second_press_is_refused(
+        self, app, auth_client, seed_user, seed_periods, choice, amount, refusal,
+    ):
+        """The first press plans; the same page pressed again plans nothing.
+
+        Neither redirect is followed, so both flashes are still waiting, in
+        order.
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            page = _page(auth_client, card)
+            _press(auth_client, card, page, choice, amount)
+
+            resp = _press(auth_client, card, page, choice, amount)
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client)[1:] == [refusal]
+            assert set(_planned(card)) == {_NAME}
+
+
+class TestTheRefusals:
+    """Each refusal is a sentence, and nothing is written."""
+
+    @pytest.mark.parametrize("amount", ["", "0", "0.00", "-5.00"])
+    def test_a_typed_amount_not_above_zero(
+        self, app, auth_client, seed_user, seed_periods, amount,
+    ):
+        """An amount left empty, $0.00 or below is refused, in a sentence."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+
+            resp = _press(auth_client, card, _page(auth_client, card), "typed", amount)
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client) == [
+                "Type an amount above $0.00 to pay by Jan 27, 2026.",
+            ]
+            assert not _planned(card)
+
+    def test_a_typed_amount_left_beside_another_choice_is_ignored(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """$0 left in the box with the minimum picked: the minimum, $25.00."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+
+            _press(auth_client, card, _page(auth_client, card), "minimum", "0")
+
+            assert _flashes(auth_client) == [
+                "Planned $25.00 from Checking to Visa, due Jan 27, 2026.",
+            ]
+
+    def test_a_due_date_not_listed(self, app, auth_client, seed_user, seed_periods):
+        """Jan 26 is no due date of the card's: refused, nothing planned."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields["due_on"] = "2026-01-26"
+            fields["choice"] = "minimum"
+
+            resp = auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client) == [
+                "'Visa' has no statement still to fall due on Jan 26, 2026, so "
+                "nothing was planned. Look at the card's page again.",
+            ]
+            assert not _planned(card)
+
+    def test_a_choice_with_nothing_left_to_pay(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The minimum posted from the paid-in-part page, which did not offer it.
+
+        After $300 typed over Jan 16's payoff the minimum is met; the page's
+        figures are current, so only the choice is refused.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _type_over(_row_on(template, _JAN_16), "300.00")
+
+            resp = _press(auth_client, card, _page(auth_client, card), "minimum")
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client) == [
+                "The minimum of the statement due Jan 27, 2026 is already paid, "
+                "so it is not one of the choices.",
+            ]
+            assert not _planned(card)
+
+    def test_an_archived_card(self, app, auth_client, seed_user, seed_periods):
+        """Archived after the page was drawn: refused; its page then draws no form."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            page = _page(auth_client, card)
+            card.is_active = False
+            db.session.commit()
+
+            resp = _press(auth_client, card, page, "minimum")
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client) == [
+                "'Visa' is archived, and its payment with it. Restore the card "
+                "to plan a payment to it.",
+            ]
+            assert not _planned(card)
+            redrawn = _page(auth_client, card)
+            assert _DOOR not in redrawn
+            assert "This card is archived. Restore it to plan a payment to it." in redrawn
+
+
+class TestTheDoorIsTheOwnersCards:
+    """Another owner's card, a checking account and a card with no payment are 404."""
+
+    def test_another_owners_card(
+        self, app, auth_client, second_auth_client, seed_user, seed_periods,
+    ):
+        """The second owner posting the first's page is told nothing exists."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields["choice"] = "minimum"
+
+            resp = second_auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+
+            assert resp.status_code == 404
+            assert not _planned(card)
+
+    def test_a_checking_account(self, app, auth_client, seed_user, seed_periods):
+        """The door at Checking's id is 404."""
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields["choice"] = "minimum"
+
+            resp = auth_client.post(
+                f"/accounts/{seed_user['account'].id}{_DOOR}", data=fields,
+            )
+
+            assert resp.status_code == 404
+            assert not _planned(card)
+
+    def test_a_card_with_no_payment(self, app, auth_client, seed_user, seed_periods):
+        """A card no door made a payment for: its page draws no form, the door is 404."""
+        with app.app_context():
+            card = _card(seed_user)
+            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            page = _page(auth_client, card)
+            assert "needs at least" in page
+            assert _DOOR not in page
+
+            resp = auth_client.post(f"/accounts/{card.id}{_DOOR}", data={
+                "due_on": "2026-01-27", "choice": "minimum",
+                "shown_minimum": "25.00", "shown_statement": "800.00",
+                "shown_everything": "800.00",
+            })
+
+            assert resp.status_code == 404
+            assert not _planned(card)

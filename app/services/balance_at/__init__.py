@@ -318,7 +318,8 @@ from ._kind_correct import (
     build_maps,
     investment_growth_since_anchor,
 )
-from ._card_payment import NextCardPayment, StatementShortfall, StatementToFallDue
+from ._card_payment import NextCardPayment
+from ._statements_due import StatementShortfall, StatementToFallDue, TrueUpDrop
 from ._card_payment_doors import next_card_payment, statements_to_fall_due
 from ._liability import liability_owed_at_dates
 from ._resolution import is_standing_loan_payment
@@ -391,6 +392,7 @@ __all__ = [
     "NextCardPayment",
     "StatementShortfall",
     "StatementToFallDue",
+    "TrueUpDrop",
     "ZERO",
     "BalanceContext",
     "BooksSpan",

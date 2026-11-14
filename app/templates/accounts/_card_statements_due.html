@@ -1,0 +1,102 @@
+{% from "_money_macros.html" import money %}
+{# The card's statements the plan pays short by their due dates (task
+   plan#4119; rulings plan#4116, plan#4117, plan#4118, plan#4159 and plan#4178), above
+   the balance band on the cash detail page, nearest due date first.
+
+   Below the minimum: a warning that anything paid after the due date is late,
+   so the minimum is missed, a late fee, and interest.  Paid in part: a softer
+   note that the card will charge interest on the rest.  Either says how much
+   the balance updates since the statement lowered the card with no payment
+   recorded, added up as of the latest (plan#4178), asking that the payment be
+   recorded if it was one: the figures stay the rule's, so the minimum stands
+   until a payment is recorded (plan#4159).
+
+   Each offers what to pay by the due date, the owner choosing one and the app
+   none ("The app shouldn't make decisions against the user", plan#4116): the
+   minimum, the statement balance, everything on the card, each the figure
+   still to pay, or an amount typed.  A choice with nothing to pay is not drawn,
+   and no radio is checked.  The form posts back the figures it drew, which the
+   door (card.plan_statement_payment) compares with its own pass and plans
+   from, never from these.
+
+   Every figure and sentence part is the seam's (balance_at.StatementToFallDue,
+   through routes/card/_page.StatementWarning); this only draws them.
+
+   Context: account, card_statements_due, card_plan_from (the name of the
+   account a payment comes out of, or None when no form is drawn). #}
+{% for warning in card_statements_due %}
+{% set statement = warning.statement %}
+{% set key = statement.due_on.isoformat() %}
+{% set due = statement.due_on.strftime('%b %-d') %}
+<div class="alert {{ 'alert-warning' if warning.below_the_minimum else 'alert-info' }} mb-3"
+     role="{{ 'alert' if warning.below_the_minimum else 'status' }}"
+     id="card-statement-{{ key }}">
+  <div class="d-flex gap-2 align-items-start">
+    <i class="bi {{ 'bi-exclamation-triangle' if warning.below_the_minimum else 'bi-info-circle' }}" aria-hidden="true"></i>
+    <div>
+      {% if warning.below_the_minimum %}
+      <p class="mb-1">
+        <span class="fw-semibold">The statement closing {{ statement.closes.strftime('%b %-d') }} needs at least
+        <span class="font-mono">{{ money(statement.minimum) }}</span> by {{ due }}.</span>
+        Your payments by then come to <span class="font-mono">{{ money(statement.paid_by_due_date) }}</span>.
+        Anything paid after {{ due }} is late: the minimum is missed, so a late fee, and interest.
+      </p>
+      {% else %}
+      <p class="mb-1">
+        <span class="font-mono">{{ money(statement.paid_by_due_date) }}</span> of the
+        <span class="font-mono">{{ money(statement.balance) }}</span> statement is paid by {{ due }},
+        so the card will charge interest on the rest.
+      </p>
+      {% endif %}
+      {% set drop = statement.lowered_by_true_ups %}
+      {% if drop is not none %}
+      <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">
+        The balance went down <span class="font-mono">{{ money(drop.by) }}</span> by {{ drop.on.strftime('%b %-d') }}
+        with no payment recorded. If that was a payment, record it.
+      </p>
+      {% endif %}
+      {% if card_plan_from is not none %}
+      <form method="POST" class="mt-2"
+            action="{{ url_for('card.plan_statement_payment', account_id=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="due_on" value="{{ key }}">
+        {% for field, figure in warning.shown %}
+        <input type="hidden" name="{{ field }}" value="{{ figure }}">
+        {% endfor %}
+        <fieldset>
+          <legend class="form-label fs-6 mb-1">What will you pay by {{ due }}?</legend>
+          {% for choice in warning.choices %}
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="choice" required
+                   id="card-statement-{{ key }}-{{ choice.token }}" value="{{ choice.token }}">
+            <label class="form-check-label" for="card-statement-{{ key }}-{{ choice.token }}">
+              {{ choice.label }}, <span class="font-mono">{{ money(choice.figure) }}</span>
+            </label>
+          </div>
+          {% endfor %}
+          <div class="form-check d-flex align-items-center gap-2 flex-wrap">
+            <input class="form-check-input" type="radio" name="choice" required
+                   id="card-statement-{{ key }}-typed" value="typed">
+            <label class="form-check-label" for="card-statement-{{ key }}-typed">Another amount</label>
+            <div class="input-group input-group-sm w-auto">
+              <span class="input-group-text">$</span>
+              <input type="number" class="form-control" name="amount" step="0.01"
+                     id="card-statement-{{ key }}-amount" aria-label="Another amount to pay by {{ due }}">
+            </div>
+          </div>
+        </fieldset>
+        <p class="small text-muted mt-2 mb-2" id="card-statement-{{ key }}-help">
+          This plans a one-time payment from {{ card_plan_from }} dated {{ due }}; the next card payment
+          then covers what is left. It only changes your plan: you still make the payment with the card company.
+        </p>
+        <button type="submit" class="btn btn-primary btn-sm" aria-describedby="card-statement-{{ key }}-help">
+          <i class="bi bi-calendar-plus" aria-hidden="true"></i> Plan this payment
+        </button>
+      </form>
+      {% elif not account.is_active %}
+      <p class="small text-muted mb-0">This card is archived. Restore it to plan a payment to it.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endfor %}

@@ -21,7 +21,7 @@ pass is held at Jan 8**, inside the Jan 2 paycheck, unless a test says
 otherwise.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -32,10 +32,11 @@ from app.extensions import db
 from app.services.balance_at import (
     BalanceContext,
     StatementShortfall,
+    TrueUpDrop,
     statements_to_fall_due,
 )
 from app.services.card_terms import set_terms
-from tests._test_helpers import add_txn
+from tests._test_helpers import add_txn, append_balance_assertion
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _cancel,
     _payoff,
@@ -48,6 +49,7 @@ from tests.test_services.test_card_payment_price import (
     _one_off,
     _price,
     _row,
+    _settle,
     _spend,
     _type_over,
 )
@@ -55,9 +57,12 @@ from tests.test_services.test_due_date_repeat_read_pass import _terms
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
+_JAN_4 = date(2026, 1, 4)
 _JAN_5 = date(2026, 1, 5)
 _JAN_8 = date(2026, 1, 8)
+_JAN_10 = date(2026, 1, 10)
 _JAN_16 = date(2026, 1, 16)
+_JAN_18 = date(2026, 1, 18)
 _JAN_20 = date(2026, 1, 20)
 _JAN_27 = date(2026, 1, 27)
 _JAN_28 = date(2026, 1, 28)
@@ -251,6 +256,8 @@ class TestTheWorkedExample:
         jan_27 = _statements(card)[0]
 
         assert jan_27.balance == Decimal("800.00")
+        assert jan_27.minimum == Decimal("25.00")
+        assert jan_27.paid_by_due_date == _ZERO
         assert _left(jan_27) == (
             Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
         )
@@ -273,6 +280,8 @@ class TestTheWorkedExample:
 
         jan_27 = _statements(card)[0]
 
+        assert jan_27.minimum == Decimal("25.00")
+        assert jan_27.paid_by_due_date == Decimal("300.00")
         assert _left(jan_27) == (_ZERO, Decimal("500.00"), Decimal("500.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
         assert jan_27.choices == (
@@ -515,3 +524,330 @@ class TestTheMoneyCounted:
         assert jan_27.balance == Decimal("800.00")
         assert _left(jan_27) == (_ZERO, Decimal("700.00"), Decimal("700.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
+
+
+class TestATrueUpThatLoweredTheCard:
+    """Each true-up after a statement's balance and by its due date that lowered it.
+
+    Ruling plan#4159: the figures stay the rule's, so the minimum stands, and the
+    statement names how much the true-ups since it lowered the card, added up as
+    of the latest (ruling plan#4178).  Each
+    case but the last two cancels Jan 16's payoff row, so nothing pays the Jan
+    5 statement by Jan 27 unless the case says so, and reads on Jan 20 unless it
+    says otherwise.
+    """
+
+    @staticmethod
+    def _unpaid(seed_user, seed_periods):
+        """The card with $800 bought Jan 3 and Jan 16's payoff row cancelled."""
+        card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
+        _cancel(_row(template, _JAN_16))
+        return card
+
+    def test_the_rulings_example_leaves_the_minimum_and_names_the_drop(
+        self, seed_user, seed_periods,
+    ):
+        """$300 owed stated Jan 20: $25.00 still to pay, $500.00 lowered on Jan 20.
+
+        The true-up's correction is ``-300.00 - (-800.00) = +500.00`` held, so
+        what is owed went down ``500.00``.  The minimum is the Jan 5
+        statement's, ``max(25.00, 0.02 x 800.00) = 25.00``, with nothing dated
+        to pay it; the statement balance ``min(800.00, 300.00) = 300.00``, the
+        card owing ``300.00`` now; everything on the card ``300.00``.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("300.00"), Decimal("300.00"),
+        )
+        assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
+        assert jan_27.paid_by_due_date == _ZERO
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_20, by=Decimal("500.00"),
+        )
+
+    def test_two_drops_are_added_up_as_of_the_latest(self, seed_user, seed_periods):
+        """$600 owed stated Jan 10, then $300 Jan 20: $500.00 lowered by Jan 20.
+
+        Ruling plan#4178: each correction is against the balance the one before
+        stated, ``-600.00 - (-800.00) = +200.00``, then ``-300.00 - (-600.00) =
+        +300.00``, and together ``+500.00``, dated the latest.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "600.00", _JAN_10)
+        _true_up(card, "300.00", _JAN_20)
+
+        assert _statements(card, as_of=_JAN_20)[0].lowered_by_true_ups == (
+            TrueUpDrop(on=_JAN_20, by=Decimal("500.00"))
+        )
+
+    def test_a_typo_a_later_true_up_fixes_names_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """plan#4178's first example: $300 stated Jan 10 by mistake, $800 Jan 20.
+
+        ``-300.00 - (-800.00) = +500.00``, then ``-800.00 - (-300.00) =
+        -500.00``: together ``0.00``, so nothing is named, and the figures
+        are the unpaid statement's, ``25.00``, ``800.00`` and ``800.00``.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_10)
+        _true_up(card, "800.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
+        )
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_charge_that_posts_after_a_true_up_names_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """plan#4178's second: $15 bill Jan 18, $800 stated Jan 20, $815 Jan 23.
+
+        The bill counts from its date (ruling plan#2926), so the card owes
+        ``815.00`` from Jan 18: ``-800.00 - (-815.00) = +15.00``, then
+        ``-815.00 - (-800.00) = -15.00``, together ``0.00``.  Read Jan 23.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _spend(seed_user, card, seed_periods[1], "15.00", _JAN_18)
+        _true_up(card, "800.00", _JAN_20)
+        _true_up(card, "815.00", date(2026, 1, 23))
+
+        jan_27 = _statements(card, as_of=date(2026, 1, 23))[0]
+
+        assert jan_27.still_to_pay[_MINIMUM] == Decimal("25.00")
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_payment_and_a_charge_unrecorded_name_the_total(
+        self, seed_user, seed_periods,
+    ):
+        """plan#4178's third: $300 stated Jan 10, then $400 Jan 20: $400.00 by Jan 20.
+
+        The $500 paid on the website and the $100 charge, neither recorded:
+        ``-300.00 - (-800.00) = +500.00``, then ``-400.00 - (-300.00) =
+        -100.00``, together ``+400.00``.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_10)
+        _true_up(card, "400.00", _JAN_20)
+
+        assert _statements(card, as_of=_JAN_20)[0].lowered_by_true_ups == (
+            TrueUpDrop(on=_JAN_20, by=Decimal("400.00"))
+        )
+
+    def test_two_true_ups_on_one_day_are_one_drop(self, seed_user, seed_periods):
+        """$500 stated at 1 pm Jan 20, then $300 at 3 pm: $500.00 lowered by Jan 20.
+
+        ``-500.00 - (-800.00) = +300.00`` and ``-300.00 - (-500.00) =
+        +200.00``, together ``+500.00``; the last that day is the day's balance.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "500.00", _JAN_20)
+        append_balance_assertion(
+            db.session, card, Decimal("-300.00"),
+            datetime(2026, 1, 20, 20, tzinfo=timezone.utc),
+        )
+        db.session.commit()
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("300.00"), Decimal("300.00"),
+        )
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_20, by=Decimal("500.00"),
+        )
+
+    def test_a_true_up_that_raised_the_card_names_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """$900 owed stated Jan 20, a charge not recorded: nothing lowered.
+
+        The correction is ``-900.00 - (-800.00) = -100.00`` held, so what is
+        owed went up; the minimum ``25.00`` is still to pay.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "900.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_true_up_on_the_close_day_is_named(self, seed_user, seed_periods):
+        """$300 owed stated Jan 5, the close: the balance was taken Jan 4, so named.
+
+        The statement still holds ``800.00``, the end of Jan 4, and its minimum
+        ``25.00`` stands; the drop is ``500.00``.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_5)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert jan_27.balance == Decimal("800.00")
+        assert jan_27.still_to_pay[_MINIMUM] == Decimal("25.00")
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_5, by=Decimal("500.00"),
+        )
+
+    def test_a_true_up_inside_the_statement_is_not_named(
+        self, seed_user, seed_periods,
+    ):
+        """$300 owed stated Jan 4: the statement itself holds $300.00, nothing named.
+
+        Its balance is taken at the end of Jan 4, which the true-up states, so
+        the statement is ``300.00``, its minimum ``max(25.00, 0.02 x 300.00 =
+        6.00) = 25.00``, still to pay.  The drop is the statement's own.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_4)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert jan_27.balance == Decimal("300.00")
+        assert jan_27.minimum == Decimal("25.00")
+        assert jan_27.still_to_pay[_MINIMUM] == Decimal("25.00")
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_true_up_on_the_due_date_is_named(self, seed_user, seed_periods):
+        """$300 owed stated Jan 27 and read that day: named, the minimum standing.
+
+        A payment asked of the pass's own day lands the next (ruling R-G), so
+        the rule reads that day's true-up: the statement balance is ``min(800.00,
+        300.00) = 300.00``, and the minimum ``25.00`` stands.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_27)
+
+        jan_27 = _statements(card, as_of=_JAN_27)[0]
+
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("300.00"), Decimal("300.00"),
+        )
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_27, by=Decimal("500.00"),
+        )
+
+    def test_a_later_statement_does_not_name_an_earlier_drop(
+        self, seed_user, seed_periods,
+    ):
+        """Jan 20's drop is before the Feb 5 statement's balance: Feb 27 names none."""
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_20)
+
+        statements = _statements(card, as_of=_JAN_20)
+
+        assert statements[1].due_on == date(2026, 2, 27)
+        assert statements[1].lowered_by_true_ups is None
+
+    def test_a_payment_recorded_before_the_true_up_lowers_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """$500 sent and marked Jan 18, $300 owed stated Jan 20: nothing lowered.
+
+        The true-up's balance before it already holds the payment, ``-800.00 +
+        500.00 = -300.00``, so its correction is ``0.00``.  The minimum is met,
+        ``25.00 - 500.00 < 0``, and ``800.00 - 500.00 = 300.00`` of the
+        statement is still to pay: paid in part.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        sent = _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_18)
+        _settle(sent, _JAN_18)
+        _true_up(card, "300.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (_ZERO, Decimal("300.00"), Decimal("300.00"))
+        assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
+        assert jan_27.paid_by_due_date == Decimal("500.00")
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_payment_planned_by_the_true_up_lowers_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """$500 planned Jan 18 and not marked, $300 owed stated Jan 20: nothing.
+
+        A true-up includes an unmarked payment into the card dated on or before
+        it (ruling plan#2963), so its correction is ``-300.00 - (-800.00 +
+        500.00) = 0.00``; the statement is paid in part as above.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_18)
+        _true_up(card, "300.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (_ZERO, Decimal("300.00"), Decimal("300.00"))
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_a_true_up_after_the_rule_reads_one_is_not_named(
+        self, seed_user, seed_periods,
+    ):
+        """$300 owed stated Jan 27, read Jan 20: not named, as the rule does not read it.
+
+        A payment asked of Jan 27 lands Jan 27, so the last true-up its rule
+        reads is dated by Jan 26: the figures stay ``25.00``, ``800.00`` and
+        ``800.00``, and the drop is not this statement's to name.
+        """
+        card = self._unpaid(seed_user, seed_periods)
+        _true_up(card, "300.00", _JAN_27)
+
+        jan_27 = _statements(card, as_of=_JAN_20)[0]
+
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
+        )
+        assert jan_27.lowered_by_true_ups is None
+
+    def test_an_unmarked_payoff_row_the_bank_took_is_named_though_paid(
+        self, seed_user, seed_periods,
+    ):
+        """Jan 16's payoff row unmarked, $0 owed stated Jan 20, read Jan 21.
+
+        A priced row stays outside its true-up, so the correction is ``0.00 -
+        (-800.00) = +800.00``: named.  The row lands Jan 22, after the true-up,
+        so it reads ``min(800.00, 0.00) = 0.00`` (ruling plan#2948), and the
+        statement's ceiling is the ``0.00`` the card owes now: nothing is left
+        of it, no shortfall, so the page draws nothing.  Marking the row Paid
+        is what clears the drop.
+        """
+        card, _template = _paid_off_by_payoff_rows(seed_user, seed_periods)
+        _true_up(card, "0.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=date(2026, 1, 21))[0]
+
+        assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
+        assert jan_27.shortfall is None
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_20, by=Decimal("800.00"),
+        )
+
+    def test_an_unmarked_minimum_row_the_bank_took_is_named(
+        self, seed_user, seed_periods,
+    ):
+        """A $25 minimum row each payday, Jan 16's unmarked, $775 stated Jan 20, read Jan 21.
+
+        The correction is ``-775.00 - (-800.00) = +25.00``, the row outside it:
+        named.  The row asks ``min(25.00, 775.00) = 25.00``, dated Jan 16, so
+        the minimum is met; the statement ``min(800.00 - 25.00, 775.00 -
+        25.00) = 750.00``, the row landing Jan 22, after the true-up: paid in
+        part.
+        """
+        card = _card(seed_user)
+        _payoff(seed_user, card, _MINIMUM)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _true_up(card, "775.00", _JAN_20)
+
+        jan_27 = _statements(card, as_of=date(2026, 1, 21))[0]
+
+        assert _left(jan_27) == (_ZERO, Decimal("750.00"), Decimal("750.00"))
+        assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(
+            on=_JAN_20, by=Decimal("25.00"),
+        )

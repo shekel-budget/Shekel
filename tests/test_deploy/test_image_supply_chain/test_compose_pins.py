@@ -328,12 +328,13 @@ class TestComposeOverrideRequiresDigest:
 class TestEveryComposeImageIsPinnedByDigest:
     """Every image a compose file names is ``name:tag@sha256:<digest>``, so a push to a tag
     cannot change what a ``docker compose up`` runs (finding BAL-653): the tag says which
-    version, the digest pins its bytes.  The app's is pinned elsewhere."""
+    version, the digest pins its bytes.  The app's and the image scan's probe's are pinned
+    elsewhere (:data:`PINNED_ELSEWHERE`)."""
 
     def test_every_image_names_its_tag_and_digest(self) -> None:
-        """Each compose image but the app's carries a tag and a sha256 digest; the census
-        found the compose files production and dev use, and the exempt lines are still where
-        the exemptions say, so neither can pass by reading nothing."""
+        """Each compose image but those pinned elsewhere carries a tag and a sha256 digest;
+        the census found the compose files production and dev use, and the exempt lines are
+        still where the exemptions say, so neither can pass by reading nothing."""
         files, images = _compose_images()
         assert {"docker-compose.yml", "docker-compose.dev.yml",
                 "deploy/docker-compose.prod.yml"} <= set(files), files

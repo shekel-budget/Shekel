@@ -49,6 +49,7 @@ _JAN_8 = date(2026, 1, 8)
 _JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
 _JAN_28 = date(2026, 1, 28)
+_FEB_27 = date(2026, 2, 27)
 
 _MINIMUM = CardPaymentModeEnum.MINIMUM_PAYMENT
 _STATEMENT = CardPaymentModeEnum.STATEMENT_BALANCE
@@ -357,6 +358,89 @@ class TestADueDateWhoseBalanceIsStated:
             (_STATEMENT, Decimal("800.00")),
             (_CARD, Decimal("800.00")),
         )
+
+
+class TestAFigureThatRises:
+    """What is left can rise as the payment grows; the least amount is still found.
+
+    The review of task plan#4185's case: the minimum scheduled on each due
+    date, $800 bought Jan 3 and $1,000 Jan 20, $770 sent dated Jan 30 and not
+    marked, read Feb 27, the due date of the Feb 5 statement.  Jan 27's
+    minimum row is overdue and unmarked, so it lands Feb 28 (ruling R-G), as
+    a payment planned today does, and its ceiling counts that payment.
+
+    By hand, a payment ``P`` planned Feb 27: Jan 27's row is ``min(25.00,
+    800.00 - 770.00 - P)`` (the Jan 5 minimum, or what is left of $800 once
+    the money coming is counted), so ``25.00`` to ``P = 5.00``, then ``30.00 -
+    P`` to ``0.00``.  The Feb 5 statement is ``1,800.00 - 770.00 - Jan 27's
+    row``, its minimum on the $25.00 floor (``0.02 x 1,005.00 = 20.10``), so
+    Feb 27's row is ``max(0, 25.00 - P)``.  Left of the statement:
+    ``1,030.00 - Jan 27's row - Feb 27's row - P``.
+    """
+
+    @staticmethod
+    def _built(seed_user, seed_periods):
+        """The case, its Feb 5 statement listed by a pass held at Feb 27."""
+        card = _card(seed_user)
+        _scheduled(seed_user, card, _MINIMUM)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _spend(seed_user, card, seed_periods[1], "1000.00", date(2026, 1, 20))
+        _one_off(seed_user, card, seed_periods[2], "770.00", date(2026, 1, 30))
+        return card
+
+    @staticmethod
+    def _feb_27(card):
+        """A pass held at Feb 27, and the Feb 5 statement it lists first."""
+        ctx = BalanceContext.build(card.user_id, as_of=_FEB_27)
+        statement = statements_to_fall_due(card, ctx)[0]
+        assert statement.due_on == _FEB_27
+        return ctx, statement
+
+    def test_left_is_980_and_the_offer_is_1030(self, seed_user, seed_periods):
+        """``1,030.00 - 25.00 - 25.00 = 980.00`` is left; ``1,030.00`` is offered.
+
+        At ``P = 30.00`` and above both rows are ``0.00``, so ``1,030.00 - P``
+        is left, ``0.00`` first at ``1,030.00``.  The minimum is met by Feb
+        27's row, so it is no choice.
+        """
+        card = self._built(seed_user, seed_periods)
+
+        ctx, statement = self._feb_27(card)
+
+        assert statement.balance == Decimal("1005.00")
+        assert statement.still_to_pay[_STATEMENT] == Decimal("980.00")
+        assert statement_choices(card, ctx, statement).offered == (
+            (_STATEMENT, Decimal("1030.00")), (_CARD, Decimal("1030.00")),
+        )
+
+    def test_planning_10_leaves_more_than_planning_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """$10 planned Feb 27 leaves $985.00, more than the $980.00 with none.
+
+        Jan 27's row ``30.00 - 10.00 = 20.00`` and Feb 27's ``25.00 - 10.00 =
+        15.00``: ``1,030.00 - 20.00 - 15.00 - 10.00 = 985.00``.  Two rows drop
+        $10 each for the $10 planned, and the offer counts that:
+        ``1,030.00 - 10.00 = 1,020.00``.
+        """
+        card = self._built(seed_user, seed_periods)
+        _one_off(seed_user, card, seed_periods[4], "10.00", _FEB_27)
+
+        ctx, statement = self._feb_27(card)
+
+        assert statement.still_to_pay[_STATEMENT] == Decimal("985.00")
+        assert statement_choices(card, ctx, statement).offered == (
+            (_STATEMENT, Decimal("1020.00")), (_CARD, Decimal("1020.00")),
+        )
+
+    def test_a_cent_less_than_the_offer_leaves_a_cent(self, seed_user, seed_periods):
+        """$1,029.99 planned Feb 27: both rows ``0.00``, ``0.01`` left; $1,030 pays it."""
+        card = self._built(seed_user, seed_periods)
+        _one_off(seed_user, card, seed_periods[4], "1029.99", _FEB_27)
+
+        _ctx, statement = self._feb_27(card)
+
+        assert statement.still_to_pay[_STATEMENT] == Decimal("0.01")
 
 
 class TestTheSearch:

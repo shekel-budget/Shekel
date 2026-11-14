@@ -324,9 +324,11 @@ def posted_loan_balance_at(loan_account_id, scenario_id, as_of):
 
     ``-(the sum of the lines on the loan's own key dated on or before as_of)``:
     the opening, every settled payment's net principal and every true-up.  The
-    suite's own window onto the loan's ledger, the counterparty the resolver is
-    graded against; it shares its walk with the fold, so agreeing with the fold
-    grades how the lines are dated and signed.  A future date carries the sum flat.
+    suite's own window onto the loan's ledger, the counterparty the balance
+    seam's fold is graded against (:func:`assert_fold_matches_postings_every_day`,
+    ``test_loan_fold_oracle.py``); it shares its walk with the fold, so agreeing
+    with the fold grades how the lines are dated and signed.  A future date
+    carries the sum flat.
 
     A walk of many days reads :func:`posted_loan_balances_on`, not this per day.
 

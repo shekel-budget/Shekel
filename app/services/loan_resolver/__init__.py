@@ -1,8 +1,12 @@
 """
 Shekel Budget App -- Loan Resolver (E-18 canonical loan producer)
 
-Single source of truth for "this loan's current balance, monthly
-payment, schedule, payoff date, and life-of-loan interest."  Every
+Single source of truth for "this loan's monthly payment, current
+rate, schedule, and life-of-loan interest."  Its current balance went
+at plan step D2a and its payoff date at plan step C8d: the balance seam
+(``balance_at``) folds the balance from the loan's recorded events, and
+the payoff is the date that fold, carried through the loan's forward
+plan, reaches zero.  Every
 loan-touching surface (dashboard card, /savings debt card, net-worth
 liability, debt strategy, year-end summary) reads from here so the
 same loan on the same day cannot show three different numbers.

@@ -111,9 +111,9 @@ def display_today() -> date:
 
     The calendar date it is right now on the user's clock, for surfaces that
     select a civil WINDOW (a tax/calendar year, a "this month") by the user's
-    timezone rather than the server's UTC day.  Storage and the resolver's
-    replay boundary stay UTC (``date.today()``); this is the presentation-layer
-    "now".
+    timezone rather than the server's UTC day.  Storage and a read pass's
+    default as-of (``BalanceContext.build``) stay UTC (``date.today()``); this
+    is the presentation-layer "now".
 
     It keeps a display-tz-attributed figure in the SAME civil year as the
     analytics Taxes tab -- which already derives its year this way
@@ -201,8 +201,10 @@ def anchor_chronology_key(
       **R-EQ**) read that list.
 
     They must name the SAME row -- the walk resets the running balance at each
-    anchor in turn, so the last one it sees decides the posted balance, while the
-    resolver's seeds the replayed one.  Before this function they were two inline
+    anchor in turn, so the last one it sees decides the balance the seam folds,
+    while the resolver's seeds the contract's forward projection when no
+    confirmed view is supplied (it seeded the replayed balance until plan step
+    recurrence:R16-e deleted the replay).  Before this function they were two inline
     tuples, and the tuples had drifted: neither carried the row id, and
     ``max()`` returns the FIRST maximal element where the walk applies the LAST,
     so a tie named opposite rows.

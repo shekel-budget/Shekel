@@ -13,14 +13,15 @@
    is no partial-swap save path to drift out of sync.
 
    The editor appends a dated ``user_trueup`` LoanAnchorEvent; this
-   cell DISPLAYS the resolver-derived current balance (the same
-   display-vs-edit split the investment hero uses).  The parameters
-   card's "Record balance" form stays as the second, guidance-carrying
-   path to the same route (developer ruling, S8).
+   cell DISPLAYS what the loan owes today, the balance seam's fold of
+   its recorded events (the same display-vs-edit split the investment
+   hero uses).  The parameters card's "Record balance" form stays as
+   the second, guidance-carrying path to the same route (developer
+   ruling, S8).
 
    Context: account (Account), current_principal_display (Decimal --
-   resolver-derived, ledger authoritative; equals the /savings debt
-   card and the net-worth liability). #}
+   the route context's current_owed, the seam's fold; equals the
+   /savings debt card and the net-worth liability). #}
 <div id="loan-balance-hero"
      class="nw-hero__num font-mono hero-edit"
      hx-get="{{ url_for('loan.anchor_form', account_id=account.id) }}"

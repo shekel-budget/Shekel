@@ -160,9 +160,12 @@ class LoanAnchorTrueupSchema(BaseSchema):
 
     Records a dated loan-balance assertion (E-18 decision D-C / Commit
     16) by appending a ``user_trueup`` :class:`LoanAnchorEvent`.  The
-    resolver replays confirmed payments forward from this event to
-    derive every loan-touching display, so a trueup is the user's way
-    of saying "as of date D, the lender reports my balance is $X."
+    loan's walk resets its running balance to this event's figure on its
+    date (``loan_ledger.walk_loan_ledger``), and every loan-touching
+    display folds that walk through the balance seam, so a trueup is the
+    user's way of saying "as of date D, the lender reports my balance is
+    $X."  *The resolver replayed confirmed payments forward from it until
+    plan step recurrence:R16-e deleted the replay.*
 
     Schema-tier validation:
 

@@ -423,8 +423,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             user_id: The owning user.
             as_of: The resolver's NOW.  Defaults to ``date.today()``, which is
                 the basis every existing caller used and which
-                :func:`app.utils.dates.display_today` documents as the
-                resolver's replay boundary (storage and the replay stay UTC; the
+                :func:`app.utils.dates.display_today` documents as a read
+                pass's default as-of (storage and this default stay UTC; the
                 display timezone is a presentation concern).  Pass an explicit
                 date to value a pass at another moment -- a historical read, or
                 a caller whose civil window is display-timezone-bound (the

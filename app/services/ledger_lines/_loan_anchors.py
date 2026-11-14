@@ -22,8 +22,8 @@ its ``owed_before``)::
 The origination anchor's ``owed_before`` is zero, so its correction is the
 opening ``-original_principal`` onto the loan and ``+original_principal`` onto its
 per-loan opening-equity (Equity) account.  A user-trueup's correction is
-``owed_before - verified`` -- the jump that reproduces the resolver's true-up
-on top of every line before it.
+``owed_before - verified`` -- the jump from the walked balance to the verified
+one, on top of every line before it.
 
 **Keyed by (source kind, entry date).**  A correction is a derivation and has
 no row to key on, so each anchor's correction is keyed by its

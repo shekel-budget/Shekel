@@ -246,8 +246,8 @@ class LoanResetEvent:
     A loan's opening and every user true-up: an authoritative statement of what
     is owed, which the replay applies as a reset rather than as a payment (see
     :func:`.._walk.walk_loan_ledger` for why resetting at EVERY assertion, not
-    only the latest, is what keeps a from-origination sum of postings equal to
-    the resolver's balance).
+    only the latest, is what keeps the sum of the loan's worked-out lines from
+    origination equal to the walk's own balance).
 
     Attributes:
         on_date: The date the assertion is made ABOUT.

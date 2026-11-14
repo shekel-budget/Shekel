@@ -41,7 +41,7 @@ expectations follow the Symptom #3 worked example in
 (adjusted to a $1,798.65 contractual P&I so the same arithmetic ties
 into the C13-5 fixed-rate replay test).
 
-A real defect would surface here as either (a) the resolver balance
+A real defect would surface here as either (a) the seam's balance
 not dropping, or (b) the drop including the escrow / interest
 portions.  Either case is a Commit-14-scope production fix per the
 plan's "Note for this commit" (CLAUDE.md rule 4) -- not a
@@ -230,7 +230,7 @@ def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positi
     row since plan step ``balance:X-bi-6-4d-2`` (ruling **R-BAL258**), where
     the door also wrote the two shadows Transfer Invariant 1 named.  Status
     is Projected; the caller settles via the live ``mark_done`` route when
-    it wants the resolver to count the payment as confirmed.
+    it wants the balance seam to count the payment as settled.
     """
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     xfer = transfer_service.create_transfer(
@@ -335,7 +335,7 @@ class TestLoanPrincipalSettles:
     def test_settled_transfer_reduces_principal(  # C14-1
         self, app, auth_client, seed_user, seed_periods, db,
     ):
-        """C14-1: One settled PITI transfer drops the resolved principal by
+        """C14-1: One settled PITI transfer drops the loan's balance by
         exactly the hand-computed principal portion.
 
         Setup: fresh $300k / 6% / 360mo fixed-rate mortgage with the
@@ -560,7 +560,7 @@ class TestLoanPrincipalSettles:
     def test_multiple_settlements_cumulative(  # C14-4
         self, app, auth_client, seed_user, seed_periods, db,
     ):
-        """C14-4: Three settled transfers reduce the resolved principal by
+        """C14-4: Three settled transfers reduce the loan's balance by
         the sum of their principal portions.
 
         Setup: same $300k fixed-rate loan; three PITI transfers in
@@ -680,7 +680,7 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
 
         balance = _seam_balance(mortgage.id, as_of)
         assert balance == BALANCE_AFTER_1, (
-            f"Resolver drifted for as_of={as_of}: expected "
+            f"The seam's balance drifted for as_of={as_of}: expected "
             f"{BALANCE_AFTER_1}, got {balance}."
         )
 

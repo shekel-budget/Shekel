@@ -82,8 +82,9 @@ class LoanAnchorCorrection:
     (:func:`app.services.ledger_lines.anchor_correction_targets`): the opening
     anchor's is the loan's OPENING (its ``owed_before`` is zero, so it books
     ``-original_principal`` onto the loan and ``+original_principal`` onto the
-    loan's opening-equity account); a ``user_trueup`` anchor's is the TRUE-UP
-    that reproduces the resolver's balance jump on top of every line before it.
+    loan's opening-equity account); a ``user_trueup`` anchor's is the TRUE-UP,
+    the jump from the walked balance to the verified one, booked on top of every
+    line before it.
 
     The correction's loan-linked leg is ``owed_before - anchor_balance`` (its
     equity leg the negative), so the two sum to zero and the ledger's implied
@@ -365,14 +366,16 @@ def walk_loan_ledger(
       then reset the running balance to the anchor's verified value.  The opening
       anchor is always the first event, so its ``owed_before`` is zero.
 
-    Resetting at EVERY anchor -- rather than seeding from the latest anchor only,
-    as the resolver does -- is what lets a from-origination sum-of-postings
-    reproduce the resolver penny-for-penny on a TRUED-UP loan: the pre-anchor
-    payment corrections cancel against the anchor correction, leaving
-    ``verified - sum(post-anchor principal)`` (the resolver's own value), while
-    the pre-anchor payments' interest still lands in the interest ledger.  On a
-    single-origination-anchor loan the reset is a no-op and the walk equals the
-    from-origination replay.
+    Resetting at EVERY anchor, rather than seeding from the latest anchor only,
+    is what lets the sum of the loan's worked-out lines from origination land on
+    the walk's own balance on a TRUED-UP loan: the pre-anchor payment
+    corrections cancel against the anchor correction, leaving ``verified -
+    sum(post-anchor principal)``, the balance the seam folds from this walk
+    (:func:`app.services.balance_at._fold.fold_from_walk`), while the
+    pre-anchor payments' interest still lands in the interest ledger.  On a
+    single-origination-anchor loan the reset is a no-op and the walk is a plain
+    replay from origination.  *That sum was said to reproduce the resolver's
+    balance, which the resolver stopped carrying at plan step D2a.*
 
     **Takes no as-of, and reads no clock** (see the module docstring).  Each
     accrual period's rate and escrow are those IN EFFECT ON the period's own date
@@ -498,10 +501,11 @@ def compute_loan_payment_splits(
     escrow / principal / excess on the reset-aware running balance (see
     :func:`._replay.replay_loan_events` for that arithmetic).  Because
     principal is ``cash - interest - escrow``, an extra or short payment lands in
-    principal automatically -- the cash is the authority, where the resolver's
-    contractual replay discards it and needs an anchor true-up.
+    principal automatically -- the cash is the authority.  *The resolver's
+    contractual replay discarded it, and needed an anchor true-up, until plan
+    step recurrence:R16-e deleted the replay.*
 
-    Unlike the resolver it does NOT stop at payoff: every Step-2 cash entry gets a
+    It does NOT stop at payoff: every settled payment's cash line gets a
     matching correction, with post-payoff cash routed to Refund, so the ledger
     stays complete.  Reads only (no writes, no commit).
 

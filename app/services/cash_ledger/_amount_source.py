@@ -791,8 +791,10 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     an AST census over every module in it, asserted by
     ``test_amount_source.test_what_the_rules_do_not_read
     .TestTheAmountModelReadsNoClock``.
-    Dormant on production (``budget.loan_payment_settings`` is empty), so this
-    rule prices ``$0.00`` there and is graded only on a seeded loan.
+
+    **Only a seeded loan grades it, whatever a database holds**: the
+    production harness, ``tests/manual/verify_amount_resolver.py``, resolves
+    transaction rows alone, and this rule prices a TRANSFER.
 
     Args:
         xfer: The loan-payment transfer being priced.  Its ``due_date`` and its

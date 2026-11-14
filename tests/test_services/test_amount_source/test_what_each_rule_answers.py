@@ -1,6 +1,6 @@
 """The figure each rule answers, hand-computed: a row's rules, the transfer rule ruling R-FI's
-CHECK covers, the loan payment rule production cannot exercise, and a definition's price as its
-rows' own rule (plan step R16-b-2).
+CHECK covers, the loan payment rule the production oracle never prices, and a definition's price
+as its rows' own rule (plan step R16-b-2).
 """
 
 from datetime import date
@@ -385,7 +385,7 @@ class TestTheTransferRule:
 
 
 class TestTheLoanPaymentRule:
-    """The rule production cannot exercise: ``loan_payment_settings`` is empty there."""
+    """The one rule the production oracle never prices: a loan payment is a TRANSFER."""
 
     def test_a_derive_mode_payment_answers_the_loans_own_figure(
         self, app, db, seed_user, seed_periods,

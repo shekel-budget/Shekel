@@ -105,6 +105,27 @@ scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
 the Mar 5 statement, which holds all of Feb 20's, so that statement is listed
 under Mar 6 and Mar 19 both.
 
+**What a statement offers to pay is what pays it in full** (task plan#4185,
+ruling plan#4195): :meth:`CardPayments.choices_toward`.  A payment planned
+toward a statement is money into the card like any other, so each worked-out
+row that counts it drops by as much (R-CC22), and a figure still to pay would
+plan less than its label says.  So each amount is offered at the least one-time
+payment dated the due date that, once planned, leaves that amount's figure at
+$0.00, the card's own rows priced again around it.  Close 5 due 27, $800 bought
+Jan 3, the minimum scheduled on each due date: $775.00 of the statement is left,
+the $25.00 row paying the rest, but planned, $775 drops that row to $0.00, so
+the statement balance is offered at $800.00.  Payoff rows each payday and $500
+sent dated Jan 28 in Jan 16's paycheck: Jan 16's row is $300.00 and $500.00 is
+left, but a payment dated Jan 27 is in that paycheck too, so that row drops,
+and the statement balance is offered at $800.00.  **A second press cannot plan
+twice**: two payments dated one day count as one of their sum, so planning any
+amount lowers each figure offered by as much, to $0.00 at the least, and a page
+drawn before it is stale (:mod:`app.services.card_statement_payment`).  **A
+due date whose balance is already stated offers nothing**: a payment dated by
+the card's last true-up is inside that figure (ruling plan#2963,
+:func:`~._cash_plan._held_by_a_true_up`), so one planned for a statement due on
+the day of a true-up would pay none of it.
+
 **A true-up after a statement's balance was taken leaves its minimum** (ruling
 plan#4159): it restates what the card owes, which B reads, but not what the
 statement held, which A reads, so a minimum stands until a payment is recorded,
@@ -141,7 +162,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import takewhile
 
 from app import ref_cache
@@ -170,9 +191,23 @@ from ._card_credits import (
     _planned_credits,
     _recorded_credits,
 )
-from ._cash_plan import _CashPlan, _landing_day, _WorkedOutRow, _planned_day
+from ._cash_plan import (
+    _CashPlan,
+    _held_by_a_true_up,
+    _landing_day,
+    _planned_day,
+    _stated_through,
+    _WorkedOutRow,
+)
 from ._fold import sample_cumulative
-from ._statements_due import StatementToFallDue, TrueUpDrop
+from ._least_payment import _least_payment_paying_it
+from ._statements_due import (
+    _CHOICE_ORDER,
+    StatementChoices,
+    StatementToFallDue,
+    TrueUpDrop,
+    shortfall_of,
+)
 
 _ONE_DAY = timedelta(days=1)
 _ZERO_MONEY = Decimal("0.00")
@@ -320,6 +355,31 @@ _MODE_RULES = {
 }
 
 
+def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
+    """Return the payments a statement's due date asks, one per amount.
+
+    The payment the module docstring's statements still to fall due are priced
+    by: no row, dated the due date, repeating on no payday, counting money
+    dated by the due date, and landing where ruling R-G lands a row dated that
+    day.
+
+    Args:
+        due_on: The due date.
+        on: The pass's day.
+
+    Returns:
+        One :class:`_Payment` per member.
+    """
+    lands_on = _landing_day(due_on, on)
+    return {
+        mode: _Payment(
+            mode=mode, dated_on=due_on, lands_on=lands_on,
+            on_paydays=False, counts_to=due_on, transfer_id=None,
+        )
+        for mode in CardPaymentModeEnum
+    }
+
+
 @dataclass(frozen=True)
 class NextCardPayment:
     """A card payment definition's next payment: its day and what it asks.
@@ -391,15 +451,32 @@ class CardPayments:
 
         In date order, each row joining what the next one reads.
         """
+        return self._rows_priced(self._ordered_rows, [])
+
+    def _rows_priced(
+        self, rows: "list[_WorkedOutRow]", planned: "list[_Credit]",
+    ) -> "dict[int, _Credit]":
+        """Return *rows* priced in date order, each joining what the next one reads.
+
+        Args:
+            rows: Worked-out rows, in :attr:`_ordered_rows`' order.
+            planned: Money planned beside the plan, which every row reads as
+                it reads the plan's own: held from its landing day, counted by
+                its date (:meth:`_left_once_planned`).  None for the plan as
+                it stands.
+
+        Returns:
+            Each row as the credit its price makes, by transfer id.
+        """
         priced: "dict[int, _Credit]" = {}
-        for row in self._ordered_rows:
+        for row in rows:
             transfer = row.leg.transfer
             priced[transfer.id] = _Credit(
                 dated_on=row.dated_on,
                 held_from=row.lands_on,
                 amount=self._price(
                     self._row_payment(transfer, row.dated_on, row.lands_on),
-                    list(priced.values()),
+                    [*priced.values(), *planned],
                 ),
                 transfer_id=transfer.id,
             )
@@ -526,7 +603,9 @@ class CardPayments:
 
         Args:
             payment: The payment.
-            priced: The worked-out rows the rule may already count.
+            priced: The worked-out rows the rule may already count, and any
+                money planned beside the plan (:meth:`_rows_priced`): each is
+                held from its landing day and counted by its date.
 
         Returns:
             The price, never negative.
@@ -610,18 +689,102 @@ class CardPayments:
                 balance, valued_on, self._terms,
             ),
             paid_by_due_date=_counted_after(others, valued_on, due_on),
-            still_to_pay={
-                mode: self._price(
-                    _Payment(
-                        mode=mode, dated_on=due_on, lands_on=lands_on,
-                        on_paydays=False, counts_to=due_on, transfer_id=None,
-                    ),
-                    priced,
-                )
-                for mode in CardPaymentModeEnum
-            },
+            still_to_pay=self._still_to_pay(_asked_of(due_on, on), priced),
             lowered_by_true_ups=self._lowered_between(valued_on, lands_on),
         )
+
+    def _still_to_pay(
+        self,
+        asked: "dict[CardPaymentModeEnum, _Payment]",
+        priced: "list[_Credit]",
+    ) -> "dict[CardPaymentModeEnum, Decimal]":
+        """Return what each payment asked of a due date prices at, by amount.
+
+        Args:
+            asked: The payments :func:`_asked_of` asks of the due date.
+            priced: Every worked-out row, priced.
+
+        Returns:
+            One figure per member, never negative.
+        """
+        return {mode: self._price(payment, priced) for mode, payment in asked.items()}
+
+    def choices_toward(self, due_on: date, on: date) -> StatementChoices:
+        """Return what the owner can plan toward the statement *due_on* pays.
+
+        Task plan#4185, ruling plan#4195 (the module docstring): each amount
+        left to pay is offered at the least one-time payment dated *due_on*
+        that, once planned, leaves that amount's figure at ``0.00``
+        (:func:`_least_payment_paying_it`), the card's own rows priced again
+        around it (:meth:`_left_once_planned`).
+
+        Args:
+            due_on: A due date of the card's, on or after *on*.
+            on: The pass's day, which a payment dated *due_on* lands after
+                (ruling R-G).
+
+        Returns:
+            The :class:`StatementChoices`: nothing offered on a due date whose
+            balance is already stated (ruling plan#2963, which no planned
+            payment can pay any of), nor for a statement the plan pays in
+            full.
+
+        Raises:
+            AmountUnresolvable: The card has no terms, so no statement.
+        """
+        if _held_by_a_true_up(due_on, _stated_through(self.walk)):
+            return StatementChoices(offered=(), due_date_stated=True)
+        asked = _asked_of(due_on, on)
+        still_to_pay = self._still_to_pay(asked, list(self._priced.values()))
+        if shortfall_of(still_to_pay) is None:
+            return StatementChoices(offered=(), due_date_stated=False)
+        return StatementChoices(
+            offered=tuple(
+                (
+                    mode,
+                    _least_payment_paying_it(
+                        partial(self._left_once_planned, asked[mode]),
+                    ),
+                )
+                for mode in _CHOICE_ORDER
+                if still_to_pay[mode] > ZERO
+            ),
+            due_date_stated=False,
+        )
+
+    def _left_once_planned(self, asked: _Payment, amount: Decimal) -> Decimal:
+        """Return what *asked* prices at once *amount* is planned on its day.
+
+        The payment the card's page plans (``card_statement_payment``) as the
+        fold would read it: a transfer into the card dated *asked*'s due date,
+        landing where *asked* does (ruling R-G, :func:`~._cash_plan._landing_day`),
+        and dated after the card's last true-up, which the caller has asked
+        (:func:`~._cash_plan._held_by_a_true_up`), so it is no part of that
+        figure.  Every worked-out row dated by that day is priced again around
+        it, so a row that counts it drops as it would.  A row dated later
+        cannot move *asked*'s figure: it is held after the last day the rule
+        reads a balance for *asked* (the day before *asked* lands), and dated
+        after the last day it counts money from (the due date), so it is left
+        out rather than priced for nothing.
+
+        Args:
+            asked: A payment :func:`_asked_of` asks of a due date.
+            amount: The one-time payment planned that day.
+
+        Returns:
+            What *asked* then prices at, never negative.
+        """
+        planned = [_Credit(
+            dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
+            transfer_id=None,
+        )]
+        priced = self._rows_priced(
+            list(takewhile(
+                lambda row: row.dated_on <= asked.dated_on, self._ordered_rows,
+            )),
+            planned,
+        )
+        return self._price(asked, [*priced.values(), *planned])
 
     def _lowered_between(
         self, valued_on: date, lands_on: date,

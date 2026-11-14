@@ -379,9 +379,35 @@ def _day_it_counts_from(
         The day it counts from, or ``None`` where it lands by ruling R-G.
     """
     own = _own_date(item)
-    if own is not None and isinstance(item, TransferLeg) and own > stated_through:
+    if (
+        own is not None
+        and isinstance(item, TransferLeg)
+        and not _held_by_a_true_up(own, stated_through)
+    ):
         return None
     return own
+
+
+def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
+    """Return whether a transfer into a card dated *dated_on* is inside its stated balance.
+
+    Ruling plan#2963, the transfer bullet of :func:`_day_it_counts_from`: a
+    balance read off the card's website holds money sent by its day, marked or
+    not, so a transfer dated by the card's last true-up counts from its own
+    date, inside that figure, and one dated later lands by ruling R-G.  The one
+    spelling of that line, for the fold and for a payment a card's statement
+    asks to be planned (:meth:`~._card_payment.CardPayments.statements_to_fall_due`),
+    which on a day already stated would be planned inside that figure.
+
+    Args:
+        dated_on: The transfer's own date.
+        stated_through: The last day the card's balance was stated for
+            (:func:`_stated_through`).
+
+    Returns:
+        ``True`` when that statement of the balance already holds it.
+    """
+    return dated_on <= stated_through
 
 
 @dataclass(frozen=True)

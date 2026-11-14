@@ -10,8 +10,10 @@ learned there when a fragment shipped without one.
 from flask import abort
 
 from app.models.account import Account
+from app.models.card_payment_settings import CardPaymentSettings
 from app.routes._redirect_target import RedirectTarget
 from app.services.account_projection import is_revolving
+from app.services.card_payoff import card_payment_on
 from app.services.card_terms import is_configured_card
 from app.utils.auth_helpers import get_or_404
 
@@ -67,6 +69,28 @@ def load_configured_card_or_404(account_id: int) -> Account:
     if not is_configured_card(account):
         abort(404)
     return account
+
+
+def card_payment_or_404(card: Account) -> CardPaymentSettings:
+    """Return *card*'s payment settings, or 404 for a card with none.
+
+    Every door that brings a card into being makes its payment (task
+    plan#2933), so a card without one is no door's state, and a door that acts
+    on the payment answers it as it answers a card that is not the owner's:
+    the payment door (``card.save_payment``) and the door that plans a payment
+    toward a statement, out of the payment's account
+    (``card.plan_statement_payment``).
+
+    Args:
+        card: A card :func:`load_card_or_404` loaded.
+
+    Returns:
+        The :class:`~app.models.card_payment_settings.CardPaymentSettings`.
+    """
+    settings = card_payment_on(card.id)
+    if settings is None:
+        abort(404)
+    return settings
 
 
 def back_to_card(account_id: int) -> RedirectTarget:

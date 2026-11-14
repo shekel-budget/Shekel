@@ -33,6 +33,7 @@ from app.services.balance_at import (
     BalanceContext,
     StatementShortfall,
     TrueUpDrop,
+    statement_choices,
     statements_to_fall_due,
 )
 from app.services.card_terms import set_terms
@@ -89,6 +90,13 @@ def _paid_off_by_payoff_rows(seed_user, seed_periods):
 def _statements(card, as_of=_JAN_8):
     """What a fresh pass held at *as_of* lists of *card*'s statements."""
     return statements_to_fall_due(card, BalanceContext.build(card.user_id, as_of=as_of))
+
+
+def _choices(card, statement, as_of=_JAN_8):
+    """What a fresh pass held at *as_of* offers toward *statement*, as ``(mode, figure)`` pairs."""
+    return statement_choices(
+        card, BalanceContext.build(card.user_id, as_of=as_of), statement.due_on,
+    ).offered
 
 
 def _left(statement):
@@ -262,7 +270,7 @@ class TestTheWorkedExample:
             Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
         )
         assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
-        assert jan_27.choices == (
+        assert _choices(card, jan_27) == (
             (_MINIMUM, Decimal("25.00")),
             (_STATEMENT, Decimal("800.00")),
             (_CARD, Decimal("800.00")),
@@ -284,7 +292,7 @@ class TestTheWorkedExample:
         assert jan_27.paid_by_due_date == Decimal("300.00")
         assert _left(jan_27) == (_ZERO, Decimal("500.00"), Decimal("500.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
-        assert jan_27.choices == (
+        assert _choices(card, jan_27) == (
             (_STATEMENT, Decimal("500.00")),
             (_CARD, Decimal("500.00")),
         )
@@ -331,7 +339,7 @@ class TestPaidInFull:
         for statement in statements:
             assert _left(statement) == (_ZERO, _ZERO, _ZERO)
             assert statement.shortfall is None
-            assert not statement.choices
+            assert not _choices(card, statement)
 
     def test_a_statement_paid_in_full_offers_nothing(self, seed_user, seed_periods):
         """$150 bought Jan 20 after the payoff pays the $800: no choice by Jan 27.
@@ -347,7 +355,7 @@ class TestPaidInFull:
 
         assert _left(jan_27) == (_ZERO, _ZERO, Decimal("150.00"))
         assert jan_27.shortfall is None
-        assert not jan_27.choices
+        assert not _choices(card, jan_27)
 
 
 class TestAScheduledPaymentReadsTheSameFigure:

@@ -11,7 +11,8 @@ partials render it: ``accounts/_card_terms.html`` and
 
 **And the warnings above the band** (task plan#4119): each statement the plan
 pays below its minimum, or in part, by its due date, with what it offers to
-pay (:func:`statements_due_context`), drawn by
+pay (:func:`statements_due_context`; task plan#4185, ruling plan#4195: what
+pays each amount in full), drawn by
 ``accounts/_card_statements_due.html`` on the page and by the fragment that
 redraws it (``card.statements_due``).
 
@@ -28,16 +29,19 @@ from app.models.account import Account
 from app.services import card_apr, card_payoff, card_statement_payment
 from app.services.balance_at import (
     BalanceContext,
+    StatementChoices,
     StatementShortfall,
     StatementToFallDue,
+    statement_choices,
     statements_to_fall_due,
 )
 from app.services.card_statement import terms_in_effect
 from app.services.card_terms import load_card_term_versions
 
-#: The hidden field each figure the warning drew still to pay is posted back
-#: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), so the door
-#: can compare what the page said with what its pass reads.
+#: The hidden field each figure the warning drew for a choice is posted back
+#: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), ``0.00``
+#: for an amount it did not offer, so the door can compare what the page said
+#: with what its pass reads (:attr:`StatementChoices.figures`).
 SHOWN_FIELDS: dict[CardPaymentModeEnum, str] = {
     mode: f"shown_{token}"
     for mode, token in card_statement_payment.CHOICE_TOKENS.items()
@@ -69,7 +73,8 @@ class StatementChoice:
         token: The :data:`~app.services.card_statement_payment.CHOICES` token
             the radio posts.
         label: Its words.
-        figure: What is still to pay of it by the due date.
+        figure: What a payment dated the due date must be for it to be paid
+            in full by then (ruling plan#4195).
     """
 
     token: str
@@ -85,31 +90,48 @@ class StatementWarning:
         statement: The statement, its figures the seam's.
         below_the_minimum: Whether some of its minimum is still to pay (the
             warning), else it is paid in part (the softer note).
+        stated_note: Where its due date's balance is already stated
+            (:attr:`StatementChoices.due_date_stated`), so no payment can be
+            planned toward it, the sentence drawn in place of the form: the
+            door's own refusal
+            (:data:`~app.services.card_statement_payment.DUE_DATE_STATED`), so
+            the two say one thing.  ``None`` otherwise.
         choices: The amounts it offers, in ruling plan#4117's order, each with
             something left to pay; the amount typed is always offered besides.
-        shown: The hidden fields the form posts back, each figure still to
-            pay under its :data:`SHOWN_FIELDS` name.
+        shown: The hidden fields the form posts back, each choice's figure
+            under its :data:`SHOWN_FIELDS` name.
     """
 
     statement: StatementToFallDue
     below_the_minimum: bool
+    stated_note: str | None
     choices: tuple[StatementChoice, ...]
     shown: tuple[tuple[str, Decimal], ...]
 
 
-def _warning(statement: StatementToFallDue) -> StatementWarning:
+def _warning(
+    statement: StatementToFallDue, choices: StatementChoices,
+) -> StatementWarning:
     """Return *statement*'s warning, which must be short.
 
     Args:
         statement: A statement whose ``shortfall`` is not ``None``.
+        choices: What can be planned toward it, from the same pass.
 
     Returns:
         The :class:`StatementWarning`.
     """
+    figures = choices.figures
     return StatementWarning(
         statement=statement,
         below_the_minimum=(
             statement.shortfall is StatementShortfall.BELOW_THE_MINIMUM
+        ),
+        stated_note=(
+            card_statement_payment.DUE_DATE_STATED.format(
+                due=statement.due_on.strftime(card_statement_payment.DAY_IN_WORDS),
+            )
+            if choices.due_date_stated else None
         ),
         choices=tuple(
             StatementChoice(
@@ -117,11 +139,10 @@ def _warning(statement: StatementToFallDue) -> StatementWarning:
                 label=card_statement_payment.CHOICE_LABELS[mode],
                 figure=figure,
             )
-            for mode, figure in statement.choices
+            for mode, figure in choices.offered
         ),
         shown=tuple(
-            (field, statement.still_to_pay[mode])
-            for mode, field in SHOWN_FIELDS.items()
+            (field, figures[mode]) for mode, field in SHOWN_FIELDS.items()
         ),
     )
 
@@ -132,7 +153,9 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
     Rulings plan#4116 and plan#4118: a statement whose minimum is not all paid
     by its due date is warned of, and one paid in part is noted more softly; a
     statement paid in full is not drawn.  Nearest due date first, as the seam
-    lists them, each named by the due date it is listed under.
+    lists them, each named by the due date it is listed under, with what can be
+    planned toward it (ruling plan#4195): one whose due date's balance is
+    already stated draws a sentence in place of the form.
 
     Args:
         account: A card (an account of another kind lists no statement).
@@ -146,7 +169,7 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
         door refuses.
     """
     warnings = [
-        _warning(statement)
+        _warning(statement, statement_choices(account, ctx, statement.due_on))
         for statement in statements_to_fall_due(account, ctx)
         if statement.shortfall is not None
     ]

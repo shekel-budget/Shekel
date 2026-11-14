@@ -8,6 +8,7 @@ Their own module for that one arrow.
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,7 @@ from ._cash_fold import assembled_fold
 if TYPE_CHECKING:
     from ._card_payment import NextCardPayment
     from ._context import BalanceContext
-    from ._statements_due import StatementToFallDue
+    from ._statements_due import StatementChoices, StatementToFallDue
 
 
 def card_payment_price(xfer: Transfer, ctx: "BalanceContext") -> Decimal:
@@ -106,7 +107,8 @@ def statements_to_fall_due(
     what is still to pay of it by its due date three ways, each the figure the
     card would work out for a payment dated that day, and each true-up since
     its balance was taken that lowered the card with no payment recorded
-    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).
+    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).  What
+    planning a payment toward one takes is :func:`statement_choices`'.
 
     **Only a revolving account has statements**, asked first, as every reader
     of a card's terms asks it: the terms rows outlive a re-type
@@ -131,3 +133,34 @@ def statements_to_fall_due(
     return assembled_fold(
         card, ctx,
     ).card_payments.statements_to_fall_due(ctx.as_of)
+
+
+def statement_choices(
+    card: Account, ctx: "BalanceContext", due_on: date,
+) -> "StatementChoices":
+    """Return what the owner can plan toward the statement a due date pays.
+
+    What the card's page offers beside a statement it warns of, and what the
+    door plans from (task plan#4185, ruling plan#4195): each amount left to pay
+    at what a one-time payment dated *due_on* must be for it to be paid in full
+    by then, counting what the card's own payment then drops by
+    (:meth:`~._card_payment.CardPayments.choices_toward`).  Asked only of a
+    statement :func:`statements_to_fall_due` listed for the same pass, so of a
+    revolving account's.
+
+    Args:
+        card: The card.
+        ctx: The read pass.
+        due_on: The due date the statement is listed under.
+
+    Returns:
+        The :class:`~._statements_due.StatementChoices`.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario: a card's
+            balance is folded over one scenario's rows.
+    """
+    return assembled_fold(card, ctx).card_payments.choices_toward(
+        due_on, ctx.as_of,
+    )

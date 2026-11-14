@@ -174,9 +174,10 @@ class StatementPaymentSchema(BaseSchema):
     The card page's warning (task plan#4119): one form per statement short of
     its balance, its due date a hidden field, one radio group of
     :data:`app.services.card_statement_payment.CHOICES`' tokens, the amount box
-    the ``typed`` choice reads, and the three figures the page showed still to
-    pay, which the door compares with what its own pass reads (the service's
-    module docstring).  The door plans the pass's figure, never one of these.
+    the ``typed`` choice reads, and the three figures the page drew for its
+    choices (``0.00`` for an amount it did not offer), which the door compares
+    with what its own pass reads (the service's module docstring).  The door
+    plans the pass's figure, never one of these.
 
     **The amount's sign is the door's to refuse**, in its own sentence, and only
     for the ``typed`` choice: the box posts whatever choice is picked, so an

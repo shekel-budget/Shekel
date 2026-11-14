@@ -319,8 +319,17 @@ from ._kind_correct import (
     investment_growth_since_anchor,
 )
 from ._card_payment import NextCardPayment
-from ._statements_due import StatementShortfall, StatementToFallDue, TrueUpDrop
-from ._card_payment_doors import next_card_payment, statements_to_fall_due
+from ._statements_due import (
+    StatementChoices,
+    StatementShortfall,
+    StatementToFallDue,
+    TrueUpDrop,
+)
+from ._card_payment_doors import (
+    next_card_payment,
+    statement_choices,
+    statements_to_fall_due,
+)
 from ._liability import liability_owed_at_dates
 from ._resolution import is_standing_loan_payment
 from ._loan_figures import (
@@ -390,6 +399,7 @@ from ._secured_debt import (
 # (finding N-52).
 __all__ = [
     "NextCardPayment",
+    "StatementChoices",
     "StatementShortfall",
     "StatementToFallDue",
     "TrueUpDrop",
@@ -459,6 +469,7 @@ __all__ = [
     "positions_period_map",
     "require_scenario",
     "secured_loan_series",
+    "statement_choices",
     "statements_to_fall_due",
     "tick_day_on_a_card",
 ]

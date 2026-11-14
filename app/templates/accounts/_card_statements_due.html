@@ -13,17 +13,22 @@
 
    Each offers what to pay by the due date, the owner choosing one and the app
    none ("The app shouldn't make decisions against the user", plan#4116): the
-   minimum, the statement balance, everything on the card, each the figure
-   still to pay, or an amount typed.  A choice with nothing to pay is not drawn,
-   and no radio is checked.  The form posts back the figures it drew, which the
-   door (card.plan_statement_payment) compares with its own pass and plans
-   from, never from these.
+   minimum, the statement balance, everything on the card, or an amount typed.
+   Each figure is what a payment dated the due date must be for that amount to
+   be paid in full by then, counting what the card's own payment then drops by
+   (task plan#4185, ruling plan#4195).  A choice with nothing to pay is not
+   drawn, and no radio is checked.  The form posts back the figures it drew,
+   which the door (card.plan_statement_payment) compares with its own pass and
+   plans from, never from these.  A statement due on a day whose balance is
+   already stated draws a sentence in place of the form: a payment dated that
+   day would be inside that balance (ruling plan#2963), so none can be planned.
 
    Every figure and sentence part is the seam's (balance_at.StatementToFallDue,
    through routes/card/_page.StatementWarning); this only draws them.
 
    Context: account, card_statements_due, card_plan_from (the name of the
-   account a payment comes out of, or None when no form is drawn). #}
+   account a payment comes out of, or None when no form is drawn for any
+   statement: an archived card, or one with no payment). #}
 {% for warning in card_statements_due %}
 {% set statement = warning.statement %}
 {% set key = statement.due_on.isoformat() %}
@@ -55,7 +60,7 @@
         with no payment recorded. If that was a payment, record it.
       </p>
       {% endif %}
-      {% if card_plan_from is not none %}
+      {% if card_plan_from is not none and warning.stated_note is none %}
       <form method="POST" class="mt-2"
             action="{{ url_for('card.plan_statement_payment', account_id=account.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -86,8 +91,9 @@
           </div>
         </fieldset>
         <p class="small text-muted mt-2 mb-2" id="card-statement-{{ key }}-help">
-          This plans a one-time payment from {{ card_plan_from }} dated {{ due }}; the next card payment
-          then covers what is left. It only changes your plan: you still make the payment with the card company.
+          This plans a one-time payment from {{ card_plan_from }} dated {{ due }}. Your card payment counts any
+          other payment to the card, so it can then pay less; each figure above allows for that, and pays its
+          amount in full by {{ due }}. It only changes your plan: you still make the payment with the card company.
         </p>
         <button type="submit" class="btn btn-primary btn-sm" aria-describedby="card-statement-{{ key }}-help">
           <i class="bi bi-calendar-plus" aria-hidden="true"></i> Plan this payment
@@ -95,6 +101,8 @@
       </form>
       {% elif not account.is_active %}
       <p class="small text-muted mb-0">This card is archived. Restore it to plan a payment to it.</p>
+      {% elif warning.stated_note is not none %}
+      <p class="small text-muted mb-0" id="card-statement-{{ key }}-stated">{{ warning.stated_note }}</p>
       {% endif %}
     </div>
   </div>

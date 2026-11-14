@@ -24,12 +24,16 @@ that hosts the form (developer ruling **R-CC25**), as the terms doors do.
 
 import logging
 
-from flask import Response, abort, flash, url_for
+from flask import Response, flash, url_for
 
 from app.extensions import db
 from app.routes._form_errors import load_form_or_redirect
 from app.routes.card._bp import card_bp
-from app.routes.card._helpers import back_to_card, load_card_or_404
+from app.routes.card._helpers import (
+    back_to_card,
+    card_payment_or_404,
+    load_card_or_404,
+)
 from app.routes.card._payments_follow import (
     PaymentsDoor,
     follow_the_switch_or_ask,
@@ -71,9 +75,7 @@ def save_payment(account_id):
     data = load_form_or_redirect(_payment_schema, back)
     if isinstance(data, Response):
         return data
-    settings = card_payoff.card_payment_on(account.id)
-    if settings is None:
-        abort(404)
+    settings = card_payment_or_404(account)
     token = data["payment"]
     if token == card_payoff.current_choice(settings):
         flash(f"{account.name}'s payment is already that one.", "info")

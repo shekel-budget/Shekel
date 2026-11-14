@@ -30,9 +30,11 @@ from decimal import Decimal
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from tests._request_race import race_two_requests, signed_in_clients
 from tests._test_helpers import freeze_today
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
@@ -46,13 +48,20 @@ from tests.test_routes.test_the_card_payment_door import (
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _cancel,
+    _scheduled,
     _true_up,
 )
-from tests.test_services.test_card_payment_price import _spend, _type_over
+from tests.test_services.test_card_payment_price import (
+    _one_off,
+    _spend,
+    _type_over,
+)
 
 _TODAY = date(2026, 1, 8)
+_JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
+_JAN_28 = date(2026, 1, 28)
 _JAN_30 = date(2026, 1, 30)
 _ZERO = Decimal("0.00")
 
@@ -98,11 +107,57 @@ def _press(auth_client, card, page, choice, amount=None):
     Returns:
         The response, its redirect not followed.
     """
+    return _post(auth_client, card.id, page, choice, amount)
+
+
+def _post(client, card_id, page, choice, amount=None):
+    """:func:`_press` by the card's id, for a request on a thread of its own."""
     fields = MultiDict(form_fields(page, _DOOR))
     fields["choice"] = choice
     if amount is not None:
         fields["amount"] = amount
-    return auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+    return client.post(f"/accounts/{card_id}{_DOOR}", data=fields)
+
+
+def _jan_27_only(page):
+    """*page* up to the warning after Jan 27's, so its form is the one posted.
+
+    A browser posts the one form pressed, and ``form_fields`` merges every form
+    sharing an action (plan#4191), so where later statements are short too a
+    press of Jan 27's form reads only that form.
+    """
+    return page.split('id="card-statement-2026-02-27"')[0]
+
+
+def _scheduled_minimum(seed_user, seed_periods):
+    """The card with $800 on it Jan 3 and its minimum scheduled on each due date.
+
+    Its Jan 27 row is priced ``25.00``, the minimum, and counts any money dated
+    Jan 5-27, so a payment planned Jan 27 drops it.
+
+    Returns:
+        ``(card, the payment's definition)``.
+    """
+    card = _card(seed_user)
+    template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    return card, template
+
+
+def _payoff_shrunk(seed_user, seed_periods):
+    """The card's payoff rows each payday, $800 on it, and $500 sent dated Jan 28.
+
+    Jan 28 is in Jan 16's paycheck, so Jan 16's payoff row counts it and is
+    ``800.00 - 500.00 = 300.00``; it is after the due date, so it pays none of
+    the statement, and ``500.00`` is left of it.
+
+    Returns:
+        ``(card, the payoff's definition)``.
+    """
+    card = _card(seed_user)
+    template = _with_its_payoff(seed_user, seed_periods, card)
+    _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_28)
+    return card, template
 
 
 def _planned(card):
@@ -368,6 +423,161 @@ class TestASecondPressPlansNothing:
 
             assert resp.status_code == 302
             assert _flashes(auth_client)[1:] == [refusal]
+            assert set(_planned(card)) == {_NAME}
+
+    @pytest.mark.parametrize(("state", "typed", "before", "after"), [
+        # The scheduled minimum: $20 drops the Jan 27 row to $5, so 800.00 -
+        # 20.00 - 5.00 = 775.00 is still left, as before the press; offered,
+        # 800.00 becomes 800.00 - 20.00 = 780.00.
+        ("scheduled minimum", "20.00", "800.00", "780.00"),
+        # The payoff shrunk by $500 dated Jan 28: $100 drops Jan 16's row to
+        # $200, so 800.00 - 100.00 - 200.00 = 500.00 is still left; offered,
+        # 800.00 becomes 700.00.
+        ("payoff shrunk", "100.00", "800.00", "700.00"),
+    ])
+    def test_a_typed_press_beside_a_row_that_drops_is_caught(
+        self, app, auth_client, seed_user, seed_periods, state, typed, before, after,
+    ):
+        """Typed twice where the card's own row drops: what is left stays, the offer moves.
+
+        Plan#4185's H1: what is still to pay comes back unchanged after the
+        press, so a comparison of it would pass the second press.  The page
+        posts what it offered, and each offer falls by the amount pressed.
+        """
+        with app.app_context():
+            if state == "scheduled minimum":
+                card, _template = _scheduled_minimum(seed_user, seed_periods)
+            else:
+                card, _template = _payoff_shrunk(seed_user, seed_periods)
+            page = _jan_27_only(_page(auth_client, card))
+            assert dict(form_fields(page, _DOOR))["shown_statement"] == before
+            _press(auth_client, card, page, "typed", typed)
+
+            resp = _press(auth_client, card, page, "typed", typed)
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client)[1:] == [
+                "What is left to pay of the statement due Jan 27, 2026 has "
+                "changed since the page showed it, so nothing was planned. Look "
+                "at the figures again and choose.",
+            ]
+            assert set(_planned(card)) == {_NAME}
+            redrawn = dict(form_fields(_jan_27_only(_page(auth_client, card)), _DOOR))
+            assert redrawn["shown_statement"] == after
+
+
+class TestEachChoicePaysItInFull:
+    """Ruling plan#4195: a choice counts what the card's own payment then drops by."""
+
+    def test_the_scheduled_minimum_offers_the_statement_at_800(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The ruling's example: $800.00 offered and planned, the $25 row then $0.00.
+
+        $775.00 is left as the plan stands, the Jan 27 row paying $25.00, but
+        planned on Jan 27 a payment drops that row by as much, so the statement
+        balance is offered at ``775.00 + 25.00 = 800.00``.  Planned, the row is
+        ``max(0, 25.00 - 800.00) = 0.00`` and the statement is paid in full.
+        """
+        with app.app_context():
+            card, template = _scheduled_minimum(seed_user, seed_periods)
+            page = _jan_27_only(_page(auth_client, card))
+            assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
+            assert "Everything on the card, <span class=\"font-mono\">$800.00</span>" in page
+            assert "The minimum," not in page
+            fields = dict(form_fields(page, _DOOR))
+            assert (
+                fields["shown_minimum"], fields["shown_statement"],
+                fields["shown_everything"],
+            ) == ("0.00", "800.00", "800.00")
+
+            resp = _press(auth_client, card, page, "statement")
+
+            assert resp.status_code == 302
+            assert _flashes(auth_client) == [
+                "Planned $800.00 from Checking to Visa, due Jan 27, 2026.",
+            ]
+            assert _figure(_row_on(template, _JAN_27).id, seed_user) == _ZERO
+            assert 'id="card-statement-2026-01-27"' not in _page(auth_client, card)
+
+    def test_a_payoff_row_whose_paycheck_holds_the_due_date(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The review's second example: $800.00 offered, and Jan 16's row then $0.00.
+
+        Jan 16's row is $300.00 and $500.00 is left, but a payment dated Jan 27
+        is in Jan 16's paycheck, so the row is ``max(0, 300.00 - P)`` and
+        ``800.00 - P - max(0, 300.00 - P)`` is left, ``0.00`` first at ``P =
+        800.00``.  Planned, the row is ``0.00`` and the statement paid in full.
+        """
+        with app.app_context():
+            card, payoff = _payoff_shrunk(seed_user, seed_periods)
+            assert _figure(_row_on(payoff, _JAN_16).id, seed_user) == Decimal("300.00")
+            page = _page(auth_client, card)
+            assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
+
+            _press(auth_client, card, page, "statement")
+
+            assert _flashes(auth_client) == [
+                "Planned $800.00 from Checking to Visa, due Jan 27, 2026.",
+            ]
+            assert _figure(_row_on(payoff, _JAN_16).id, seed_user) == _ZERO
+            assert 'id="card-statement-' not in _page(auth_client, card)
+
+    def test_the_help_says_the_card_payment_can_then_pay_less(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Plan#4185's M4: the help no longer says the next payment covers what is left."""
+        with app.app_context():
+            card, _template = _scheduled_minimum(seed_user, seed_periods)
+
+            page = _page(auth_client, card)
+
+            assert "the next card payment" not in page
+            assert (
+                "This plans a one-time payment from Checking dated Jan 27. Your card "
+                "payment counts any\n          other payment to the card, so it can then "
+                "pay less; each figure above allows for that, and pays its\n          "
+                "amount in full by Jan 27."
+            ) in page
+
+
+class TestTwoPressesAtOnce:
+    """Two presses at once are one after the other on the owner's write lock."""
+
+    def test_the_second_waits_and_plans_nothing(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Two clients press the statement balance at once: one $800 payment.
+
+        Each request's writing transaction takes the owner's write lock before
+        it reads anything (``app.db_transaction``), so the second waits at its
+        start for the first's commit, then reads the payment the first planned:
+        the statement is paid in full, and it is refused.  The harness's
+        control is that the second is seen waiting on the owner's key.
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            card_id, owner_id = card.id, seed_user["user"].id
+            one, two = signed_in_clients(app)
+            pages = [_page(client, card) for client in (one, two)]
+
+            first, second = race_two_requests(
+                app, owner_id,
+                lambda: _post(one, card_id, pages[0], "statement"),
+                lambda: _post(two, card_id, pages[1], "statement"),
+            )
+
+            assert second.waited
+            assert first.response.status_code == 302
+            assert second.response.status_code == 302
+            assert _flashes(one) == [
+                "Planned $800.00 from Checking to Visa, due Jan 27, 2026.",
+            ]
+            assert _flashes(two) == [
+                "The statement due Jan 27, 2026 is paid in full by its due date "
+                "now, so nothing was planned. Look at the card's page again.",
+            ]
             assert set(_planned(card)) == {_NAME}
 
 

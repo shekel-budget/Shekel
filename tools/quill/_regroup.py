@@ -59,10 +59,11 @@ cards waiting on their Priority, just above the rest, where it waits until the d
 one, shown in the Inbox meanwhile (rulings plan#2800, plan#3231, plan#4017, plan#4096,
 plan#4160); one suggested Medium or Low, or nothing, stays at the bottom, in the last group.
 A leaf goes where its split step sat (R-BAL179, :func:`_state.leaf_placement`), and the regroup
-moves it only if it ranks in another group.  Only the card the weekly update files, which holds
-High, is placed apart from the sort, which would put it last among the High cards: first in the
-High group, just under the Urgent cards (:func:`goes_after`; ruling plan#4014, amending
-plan#3620).
+moves it only if it ranks in another group.  Only a card filed already holding its Priority is
+placed apart from the sort, which would put it last in its group: first in that Priority's group,
+just under the groups above it (:func:`goes_after`; rulings plan#4014, amending plan#3620, and
+plan#4249).  ``_waits``'s pass alone files one, High: the weekly update's waits and the image
+scan's findings.
 
 **A place a person picks** (``quill move``, ruling plan#4011, :func:`crossing`) is refused when it
 puts its card outside its group: when the nearest row above it the regroup may move is in a later
@@ -237,8 +238,8 @@ def _shift(board: list[int], number: int, after: int | None) -> None:
     """Move row ``number`` of ``board`` (card numbers, top first) just after row ``after``, or
     to the top when None, as the board moves an item (:meth:`_tracker.Board.move`): the one
     spelling of a move, which a plan writes and a read back reads (:func:`lands`).  A row
-    ``board`` does not list is put in: the weekly update's card, which a read lagging an earlier
-    run's add leaves out (``_regroup_pass._placing``)."""
+    ``board`` does not list is put in: a card filed holding its Priority, which a read lagging an
+    earlier run's add leaves out (``_regroup_pass._placing``)."""
     if number in board:
         board.remove(number)
     board.insert(0 if after is None else board.index(after) + 1, number)
@@ -313,7 +314,7 @@ def lands(order: Sequence[tuple[int, str]],
     and the item just above it then, None at the top, which a read back of them checks
     (:meth:`_tracker.Board.shows`).  Not the row each move was sent after: a later move sent
     after the same row lands between them, as a group's rows too high do (:func:`_written`), and
-    the weekly update's card after the regroup's moves (``_regroup_pass._placing``)."""
+    a card filed holding its Priority after the regroup's moves (``_regroup_pass._placing``)."""
     items = {**dict(order), **{move.number: move.item for move in planned}}
     board = [number for number, _ in order]
     for move in planned:
@@ -381,8 +382,9 @@ def goes_after(order: Sequence[tuple[int, str]], cards: Mapping[int, Card],
     over that same ``order`` first.
 
     Under the rows of every group above ``priority``'s and the rows left alone at the end of the
-    last of them (:func:`_under`), as the regroup places a row opening its group: first in High
-    for the weekly update's card (ruling plan#4014, this module's docstring)."""
+    last of them (:func:`_under`), as the regroup places a row opening its group: first in its
+    Priority's group for a card filed holding one (rulings plan#4014, plan#4249, this module's
+    docstring)."""
     planned = _plan(order, cards, suggested)
     group = _GROUPS.index(priority)
     above = [number for number in planned.board

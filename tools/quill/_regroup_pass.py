@@ -42,11 +42,13 @@ it would sit between alone (:mod:`_move`).
 the bottom, where GitHub adds it, and a leaf in its split step's place (R-BAL179); the plan
 reads its pending suggestion as it reads every card's (``_regroup``'s docstring holds the
 rules).  A read of the board's order that does not list a card the filing just added lags the
-add (``_board_lag``), so the plan holds the card where GitHub put it, at the bottom.  The card the
-weekly update files goes first in the High group (ruling plan#4014): it is left out of the order
-the moves are planned over and placed after them (:func:`_placing`).  The filing's mark comes
-off after the pass, so the same command run again places the card again (R-BAL202), and moves it
-only if it is not there.
+add (``_board_lag``), so the plan holds the card where GitHub put it, at the bottom.  A card filed
+already holding its Priority goes first in that Priority's group (rulings plan#4014, plan#4249):
+it is left out of the order the moves are planned over and placed after them (:func:`_placing`).
+Only ``_waits``'s pass files one, High, for the weekly update's waits and the image scan's
+findings; ``quill file`` files a step or question holding a suggestion alone.  The filing's
+mark comes off after the pass, so the same command run again places the card again (R-BAL202),
+and moves it only if it is not there.
 """
 from __future__ import annotations
 
@@ -54,7 +56,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from tools.quill._command import _label, with_cards
-from tools.quill._fields import HIGH
 from tools.quill._regroup import Move, goes_after, lands, moves, undecided
 from tools.quill._state import SyncPlan
 from tools.quill._tracker import Card, Tracker
@@ -144,15 +145,18 @@ def sync_pass(tracker: Tracker, cards: Mapping[int, Card], changes: SyncPlan,
 
 
 def _placing(order: Sequence[tuple[int, str]], cards: Mapping[int, Card],
-             suggested: Mapping[int, str], number: int, item: str) -> list[tuple[Move, str]]:
-    """The regroup's moves over ``order``, the board's order, with card ``number``, the weekly
-    update's, whose board item is ``item``, left out of it, so neither its place now nor its own
-    move decides them, each with its ruling; then the card's move to first in the High group on
-    the board those moves leave (:func:`_regroup.goes_after`, ruling plan#4014), after them,
-    unless nothing else moves and it sits there already.  ``cards`` holds every card of
-    ``order`` and every step above each, and ``suggested`` the suggestions read for them."""
-    rows = [row for row in order if row[0] != number]
-    sent, after = _planned(rows, cards, suggested), goes_after(rows, cards, suggested, HIGH)
+             suggested: Mapping[int, str], row: tuple[int, str],
+             priority: str) -> list[tuple[Move, str]]:
+    """The regroup's moves over ``order``, the board's order, with ``row``, the card filed
+    holding ``priority`` as its card number and board item, left out of it, so neither its place
+    now nor its own move decides them, each with its ruling; then the card's move to first in
+    ``priority``'s group on the board those moves leave (:func:`_regroup.goes_after`, rulings
+    plan#4014, plan#4249), after them, unless nothing else moves and it sits there already.
+    ``cards`` holds every card of ``order`` and every step above each, and ``suggested`` the
+    suggestions read for them."""
+    number, item = row
+    rows = [held for held in order if held[0] != number]
+    sent, after = _planned(rows, cards, suggested), goes_after(rows, cards, suggested, priority)
     numbers = [row for row, _ in order]
     before = dict(zip(numbers, [None, *numbers]))
     if sent or number not in before or before[number] != (after and after[0]):
@@ -172,7 +176,8 @@ def priority_pass(tracker: Tracker, card: Card, priority: str | None) -> None:
     _send(tracker, order, _planned(order, cards, held), cards)
 
 
-def filing_pass(tracker: Tracker, card: Card, item: str, first: bool, added: bool) -> None:
+def filing_pass(tracker: Tracker, card: Card, item: str, priority: str | None,
+                added: bool) -> None:
     """``quill file``'s regroup (ruling plan#4012) once ``card``, a step or question it files, is
     on the board as ``item``, over the board's order, its cards (:func:`board_cards`) and the
     suggestions (:func:`pending_suggestions`) read now, each line indented under the filing's.
@@ -184,9 +189,10 @@ def filing_pass(tracker: Tracker, card: Card, item: str, first: bool, added: boo
     With ``added``, this run put it on the board, at the bottom, so an order read that does not
     list it yet lags that add and is planned with it there (this module's docstring); a leaf
     placed in its split step's place, or a card an earlier run put on the board, is planned where
-    the read lists it.  With ``first``, the weekly update's card, ``card`` goes first in the High
-    group, placed after the moves over the rest of the board (:func:`_placing`, ruling
-    plan#4014); any other is the regroup's like every card."""
+    the read lists it.  With ``priority``, the Priority the filing gave ``card`` (its draft's),
+    ``card`` goes first in that Priority's group, placed after the moves over the rest of the
+    board (:func:`_placing`, rulings plan#4014, plan#4249); a card filed holding none, None, is
+    the regroup's like every card."""
     order = tracker.board.order()
     if added and card.number not in dict(order):
         order.append((card.number, item))
@@ -194,6 +200,6 @@ def filing_pass(tracker: Tracker, card: Card, item: str, first: bool, added: boo
     cards[card.number] = replace(cards[card.number], parent=card.parent)
     cards = _with_steps_above(tracker, cards)
     held = pending_suggestions(tracker, (number for number, _ in order), cards)
-    sent = (_placing(order, cards, held, card.number, item) if first
-            else _planned(order, cards, held))
+    sent = (_planned(order, cards, held) if priority is None
+            else _placing(order, cards, held, (card.number, item), priority))
     _send(tracker, order, sent, cards, "  ")

@@ -186,8 +186,6 @@ class _Filing:
     (:attr:`claims`) -- both empty with no parent.  ``asked``: for a
     ruling converted from a question, that question as read.  ``milestone``: for a leaf,
     the milestone it is filed in, which its split step gives up (:func:`_leaf_milestone`).
-    ``first``: whether a card going on the board at the top level goes first in the High group,
-    just under the Urgent cards: a card the update's waits file (ruling plan#4014, ``_waits``).
     """
 
     draft: Draft
@@ -196,7 +194,6 @@ class _Filing:
     reads: _git.Reads
     asked: _Asked | None
     milestone: _LeafMilestone
-    first: bool = False
 
     @property
     def shipped(self) -> frozenset[int]:
@@ -893,9 +890,10 @@ def _finish(tracker: Tracker, card: Card, filing: _Filing, before: Card | None) 
     plan#1814, plan#1842), at the bottom, where GitHub adds it; then, for a step or question,
     the regroup's pass (:func:`_regroup_pass.filing_pass`, rulings plan#4012, plan#4096), which
     groups it by its suggestion like every card, a leaf as linked under its split step, and puts
-    the weekly update's card first in the High group (:attr:`_Filing.first`, ruling plan#4014),
-    on every run, before the mark comes off; a task is first placed in its card's order of its
-    tasks, above ``before`` when the filing names one (:func:`_tasks.place`, ruling plan#1868)."""
+    a card filed already holding its Priority, its draft's, first in that Priority's group
+    (rulings plan#4014, plan#4249), on every run, before the mark comes off; a task is first
+    placed in its card's order of its tasks, above ``before`` when the filing names one
+    (:func:`_tasks.place`, ruling plan#1868)."""
     kind, parent, item, added = filing.draft.kind, filing.parent, card.board_item, False
     _attach(tracker, card, kind, parent)
     if kind == TASK:
@@ -923,7 +921,7 @@ def _finish(tracker: Tracker, card: Card, filing: _Filing, before: Card | None) 
         print("  board: already on it")
     if kind in IN_ORDER:
         linked = replace(card, parent=parent.number) if kind == "step" and parent else card
-        filing_pass(tracker, linked, item, filing.first, added)
+        filing_pass(tracker, linked, item, filing.draft.priority, added)
     tracker.unmark(card.number)
     print(f"  unmarked: plan#{card.number}'s filing is finished")
 

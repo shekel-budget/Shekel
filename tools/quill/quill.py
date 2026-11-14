@@ -23,7 +23,9 @@ question it converts) or a parent, or finding a card of its own closed while sti
 marked -- first reads it once (:func:`_git.read`): it lists the ``card/N`` branches
 ``origin`` holds, then fetches ``dev``, ``main`` and each of them, which moves
 this checkout's ``origin/dev``, ``origin/main`` and ``origin/card/N``.
-``start`` fetches only ``dev``, ``main`` and its card's branch (:func:`_git.fetch`).
+``start`` fetches only ``dev``, ``main`` and its card's branch (:func:`_git.fetch`), and
+``scan`` fetches ``dev`` and ``main`` alone, once each run, before it reads anything of git
+(ruling plan#3970, :mod:`_scan`).
 (``move``, ``drop`` and ``effort`` ask it whether a step is split: a leaf dropped
 before its filing finished is no leaf unless git says it shipped, ``_state.leaves``.)
 A TASK (ruling ``balance:R-BAL386``) is a piece of one step or finding, a sub-issue
@@ -58,10 +60,13 @@ plan#4011, plan#4012, :mod:`_regroup_pass`), and ``move`` refuses a place in ano
 (:mod:`_move`).  ``watch`` runs every minute from the
 same clone, never beside ``sync`` (``shekel-plan-watch.timer``): the same producer over each card
 whose branch moved since its last pass, so the board shows a push within a minute (rulings
-plan#1871, plan#1874, :mod:`_watch`).  ``answer`` answers the developer's comments on a card, and
-``next`` names each claimed card, and each task under one, holding one no answer has followed
-(plan#1822, ruling plan#1924, :mod:`_comments`).  ``note`` posts a stop's note on the task a
-claimed card's next session starts and prints its prompt (rulings plan#1921, plan#1922,
+plan#1871, plan#1874, :mod:`_watch`).  ``scan`` scans the image production is running, daily
+from the same clone (``shekel-image-scan.timer``, ruling plan#3963), says what it found, and
+files a card for each component it finds a CVE in and for its failure (rulings plan#3787,
+plan#3788, plan#3820, plan#3825, :mod:`_scan`).  ``answer`` answers the developer's comments on
+a card, and ``next`` names each claimed card, and each task under one, holding one no answer has
+followed (plan#1822, ruling plan#1924, :mod:`_comments`).  ``note`` posts a stop's note on the
+task a claimed card's next session starts and prints its prompt (rulings plan#1921, plan#1922,
 :mod:`_notes`).
 ``pr`` opens a card's pull request into ``dev``, its text naming the card so the card links it,
 and ``file question --owner`` links a question to the step it is asked for, a link its ruling
@@ -109,6 +114,7 @@ Usage, from the repository root (``plan#N`` or ``N`` names a card)::
     python -m tools.quill.quill drop plan#N --why REASON
     python -m tools.quill.quill sync [--dry-run]
     python -m tools.quill.quill watch [--dry-run]
+    python -m tools.quill.quill scan [--dry-run]
     python -m tools.quill.quill pr plan#N --title TITLE --body-file TEXT
     python -m tools.quill.quill spec-history plan#N [--since BRANCH_OR_DATE]
     python -m tools.quill.quill spec-revert plan#N --to EDIT_ID
@@ -116,7 +122,7 @@ Usage, from the repository root (``plan#N`` or ``N`` names a card)::
 
 Exit status: 0 done (for ``watch``, its REPORT lines printed: they alert from ``sync``, ruling
 plan#1907); 1 refused, with nothing written (or, for ``sync``, a
-REPORT a person must act on); 2 a call failed -- GitHub, git, the network, or
+REPORT a person must act on); 2 a call failed -- GitHub, git, the network, docker (``scan``), or
 a file the command reads or writes (the App's credentials, a ``--body-file``,
 ``export``'s file) -- or the command line itself is not one of the forms above
 (argparse's usage error), before anything is read.  Every write is printed as it
@@ -154,6 +160,7 @@ from tools.quill import (
     _pr,
     _regroup_pass,
     _relabel,
+    _scan,
     _status,
     _sync,
     _tasks,
@@ -218,6 +225,7 @@ from tools.quill.setup_tracker import (
     PLAN,
     TASK,
 )
+from tools.update.scan import ScanFailed
 
 #: How a command reaches the plan's tracker: quill's App, narrowed to its repository.  The
 #: release tool's command line reaches it the same way (``tools/release/release.py``).
@@ -413,7 +421,8 @@ def _text_refusal(card: Card, path: str, body: str, old: str) -> str | None:
     text in a ruling's shape is what only its conversion writes: ``_filing``
     reads such an edit of quill's as an earlier conversion's
     (``_Asked.converted_before``).  A text dropping a line that holds what the weekly update
-    told is one ``quill sync`` would file again (:func:`_waits.edit_refusal`).
+    told or the image scan found is one ``quill sync`` or ``quill scan`` would file again
+    (:func:`_waits.edit_refusal`).
     """
     if not body.strip():
         return f"{path} holds no text: edit never blanks a card's text"
@@ -842,6 +851,9 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("watch", help="write the state of each card whose branch moved since "
                                       "the last pass, from git").add_argument(
         "--dry-run", action="store_true")
+    commands.add_parser("scan", help="scan the image production is running for CVEs, from "
+                                     "this host, and file what it finds").add_argument(
+        "--dry-run", action="store_true")
     history = commands.add_parser("spec-history", help="a card's body edits")
     history.add_argument("card", type=card_number)
     history.add_argument("--since", help="an ISO date or time, or a branch (from its start)")
@@ -869,12 +881,14 @@ COMMANDS: dict[str, Callable[..., int]] = {
 #: The commands handed how to reach the tracker, ``connect``, in place of a tracker: each
 #: connects only once it has something to read or write there.  ``watch`` runs every minute,
 #: and most minutes ask git alone (:mod:`_watch`); ``pr`` writes the code repository and reads
-#: nothing of the tracker (:mod:`_pr`).
-CONNECTS_LATE: dict[str, Callable[..., int]] = {"watch": _watch.cmd_watch, "pr": _pr.cmd_pr}
+#: nothing of the tracker (:mod:`_pr`); ``scan`` only once it has something to file
+#: (:mod:`_scan`).
+CONNECTS_LATE: dict[str, Callable[..., int]] = {"watch": _watch.cmd_watch, "pr": _pr.cmd_pr,
+                                                "scan": _scan.cmd_scan}
 
 #: What a command's failed call raises: exit status 2 (:func:`exit_status`).
 FAILURES = (GitHubError, TrackerError, GitError, requests.RequestException, OSError,
-            CredentialsError, _pr.PullRequestError)
+            CredentialsError, _pr.PullRequestError, ScanFailed)
 
 
 def main(argv: list[str] | None = None, connect: Callable[[], Tracker] = CONNECT,

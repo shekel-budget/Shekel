@@ -115,7 +115,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
@@ -135,17 +135,13 @@ from app.services.transfer_legs import TransferLeg, parent_of
 from ._assertions import CashAnchorCorrection, assertion_corrections
 from ._cash_estimate import EstimatedCashTier
 from ._context import BalanceContext
+from ._landing import landing_day
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
 
 _PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
 _ZERO_MONEY = Decimal("0.00")
-# Ruling R-G's clamp floor: the earliest day a plan can still happen is the day
-# AFTER the reader's as-of.  Named (and spelled the same way) as the loan twin's
-# ``_plan._ONE_DAY``, because it is the same rule -- ruling D1 for loans, R-G for
-# cash -- and the two are meant to read as one.
-_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -805,7 +801,9 @@ def _cash_plan(
     its pay period's ``start_date``, clamped into that period's span -- the SAME
     rule the calendar groups its day cells by, so a flow's cell and the balance
     line's step for it cannot land on different days.  That day is then clamped
-    UP to ``as_of + 1``: a plan cannot have already happened, so an overdue bill
+    UP to ``as_of + 1`` (:func:`~._landing.landing_day`, the one statement of
+    the rule every tier placing a plan calls): a plan cannot have already
+    happened, so an overdue bill
     moves forward rather than being absorbed by the next assertion's reset.
     Rejected at the ruling: landing it on its nominal date, which on real data
     (one re-anchor every 2.3 days on Checking) silently deletes nearly every
@@ -891,17 +889,16 @@ def _cash_plan(
     if not rows:
         return _CashPlan(rows=[], by_day={}, basis=basis)
 
-    not_before = as_of + _ONE_DAY
     by_day: "dict[date, list[_PlanItem]]" = defaultdict(list)
     for item in rows:
         if isinstance(item, InFlightMovement):
             # No due date and no attribution clamp: money already spent lands
             # no earlier than the day it happened (ruling **R-BAL77**).
-            by_day[max(item.purchased_on, not_before)].append(item)
+            by_day[landing_day(item.purchased_on, as_of)].append(item)
             continue
         period = calendar.require_period(FiledRow.for_row(parent_of(item)))
         nominal = period.attribution_day(item.due_date)
-        by_day[max(nominal, not_before)].append(item)
+        by_day[landing_day(nominal, as_of)].append(item)
     return _CashPlan(rows=rows, by_day=dict(by_day), basis=basis)
 
 

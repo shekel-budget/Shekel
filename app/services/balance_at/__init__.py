@@ -221,7 +221,9 @@ _context, _definition_walk}``, the second split of ``_plan`` at plan step R16-b-
 pricing that sums every recurring transfer into a loan, and the two RECORD types both
 halves share), and ``_definition_walk -> _context``, the seam's ONE definition walk
 (plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
-placed and dated, for the loan and the cash tier alike) -- a DAG with ``_fold`` at the
+placed and dated, for the loan and the cash tier alike), and ``{_cash_fold,
+_cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
+plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
 producer floor, so no module imports a
 sibling that imports it back.  Every loan producer also
 imports ``_resolution`` for the read
@@ -231,11 +233,15 @@ resolution (plan step E1d-b); ``_confirmed_view`` imports ``_context`` and
 ``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
-floor, with ``_assertions``, ``_asset_contributions``, ``_fold`` and
-``_plan_records`` -- the five modules that import no sibling at runtime (an
-AST census of 2026-09-12; the sentence read "three" and named ``_context``
-among them until recurrence:R7d-f-2, wrong on both counts since ``_assertions``
-and ``_plan_records`` joined); ``_context`` imports ``_memoize``,
+floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
+``_fold`` and ``_landing`` -- the six modules that import no sibling at runtime
+(an AST census of 2026-11-14, task plan#4154).  The census of 2026-09-12 named
+five, and plan step pay_calendar:C9 made two of them false without saying so:
+``_asset_contributions`` imports ``_cash_fold`` since task plan#3943 and
+``_plan_records`` imports ``_definition_walk`` since task plan#3939, while
+``_asset_return`` and ``_definition_books`` had joined unnamed.  (It read
+"three" and named ``_context`` among them until recurrence:R7d-f-2.)
+``_context`` imports ``_memoize``,
 ``_definition_books`` and ``_recurrence_memos`` (its mixin, ruling R-BAL146,
 which imports ``_definition_books``) and nothing else of the package.
 ``_plan``'s ``LoanForwardPlan``, ``_resolution``'s

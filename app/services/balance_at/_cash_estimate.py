@@ -30,8 +30,9 @@ own arms, :func:`~app.services.cash_ledger.transaction_definition_cash` for a
 transaction template and :func:`~app.services.cash_ledger.definition_cash`
 for a transfer template.  WHEN it lands: the day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
-of its due date clamped up to ``as_of + 1`` (ruling R-G), the rule
-:func:`~._cash_fold._cash_plan` applies to the row.
+of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
+function :func:`~._cash_fold._cash_plan` lands the row by
+(:func:`~._landing.landing_day`).
 
 **A loan payment is the one definition this tier does not price.**  The loan's
 forward plan already walks every recurring transfer paying it
@@ -61,7 +62,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -90,14 +91,12 @@ from ._definition_walk import (
     UnwrittenOccurrence,
     unwritten_occurrences,
 )
+from ._landing import landing_day
 from ._loan_figures import loan_closing_date
 from ._plan import memoized_plan
 from ._resolution import resolved_loan
 
 _ZERO_MONEY = Decimal("0.00")
-# Ruling R-G's clamp floor, the rule the PLANNED tier's ``_ONE_DAY`` states
-# for a row: an occurrence cannot have already happened.
-_ONE_DAY = timedelta(days=1)
 
 
 class PricedOccurrence(NamedTuple):
@@ -446,7 +445,8 @@ class EstimatedCashTier:
         """Return ``{day: net}`` for every estimated occurrence landing by *last_day*.
 
         A fold of :meth:`flows_through`, each flow landing on its attribution
-        day clamped up to ``as_of + 1`` (ruling R-G), the rule
+        day clamped up to ``as_of + 1`` (ruling R-G,
+        :func:`~._landing.landing_day`), the rule
         :func:`~._cash_fold._cash_plan` applies to a row.  A flow landing by
         *last_day* is attributed by it, since its landing is never earlier.
         Empty, with nothing walked, when *last_day* is at or before the pass's
@@ -466,10 +466,9 @@ class EstimatedCashTier:
         """
         if last_day <= self.ctx.as_of:
             return {}
-        not_before = self.ctx.as_of + _ONE_DAY
         nets: "dict[date, Decimal]" = {}
         for flow in self.flows_through(last_day):
-            lands_on = max(flow.attributed_on, not_before)
+            lands_on = landing_day(flow.attributed_on, self.ctx.as_of)
             if lands_on <= last_day:
                 nets[lands_on] = nets.get(lands_on, _ZERO_MONEY) + flow.signed
         return nets

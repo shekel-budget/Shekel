@@ -41,7 +41,8 @@ from app.services.cash_ledger import DefinitionRow, definition_cash
 
 from ._context import BalanceContext
 from ._definition_walk import Paychecks, unwritten_occurrences
-from ._plan_records import _ONE_DAY, PlannedPayment
+from ._landing import landing_day
+from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
 
 
@@ -98,7 +99,8 @@ def estimated_from_definitions(
             its params.
         ctx: The read pass -- its calendar places the occurrences, its
             scenario scopes the rows, its basis prices the occurrences.
-        as_of: The read pass's as-of -- the clamp floor is ``as_of + 1d``.
+        as_of: The read pass's as-of -- the clamp floor is ``as_of + 1d``
+            (:func:`~._landing.landing_day`).
         through: The last day the walk covers.
 
     Returns:
@@ -113,7 +115,6 @@ def estimated_from_definitions(
             not resolve) -- exactly where its written row would refuse.
     """
     basis = ctx.amounts()
-    clamp_floor = as_of + _ONE_DAY
     estimated: list[PlannedPayment] = []
     for template in resolved.definitions:
         for unwritten in unwritten_occurrences(
@@ -135,7 +136,7 @@ def estimated_from_definitions(
             )
             estimated.append(PlannedPayment(
                 due_date=unwritten.due_date,
-                effective_date=max(unwritten.due_date, clamp_floor),
+                effective_date=landing_day(unwritten.due_date, as_of),
                 cash=cash,
                 is_estimated=True,
                 unwritten=unwritten,

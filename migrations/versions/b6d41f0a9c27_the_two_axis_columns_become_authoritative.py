@@ -145,7 +145,8 @@ this very revision's write door authored -- and that door does not write
 reads.  Measured on this suite's fixtures: a MONTHLY rent authored to first
 occur ``2026-09-15`` comes back ``2024-01-15``, backdated 32 months onto the
 schedule's opening, which is the backdated-generation shape
-``_recurrence_form_render.create_form_default_starts_on`` exists to make
+``_recurrence_form_render.new_definition_starts_on`` (named
+``create_form_default_starts_on`` until plan step R7f) exists to make
 unreachable.
 
 Restoring the legacy columns from ``starts_on`` inside the downgrade was

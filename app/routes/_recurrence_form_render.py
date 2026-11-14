@@ -322,7 +322,14 @@ def new_definition_starts_on(created_on: date) -> date:
     one of them changed.  A payroll line is not one of these doors: a blank
     start there means the owner's opening payday (ruling **R-SAL30**,
     ``payroll_line_cadence.first_occurrence``), because its rule writes no rows
-    of its own and only selects which paychecks it prices.
+    of its own and only selects which paychecks it prices.  Nor is a loan's
+    standing payment, made on the loan's page (``loan.payment_transfer``) or
+    as a recurring transfer into a loan holding none
+    (``_loan_destination.settle_loan_start``, whose "Starts on" row is
+    locked): it starts on the loan's first contractual installment
+    (``loan_recurrence_sync.loan_cadence_start``, developer ruling
+    2026-08-15), a fact about the loan rather than about the day it is made.
+    Whether those doors write into pay periods that have ended is plan#4241.
 
     **Defaulting it at all is a money fix**, and the measurement is worth
     keeping (adversarial review of plan step R7b-4).  The control this replaced
@@ -346,9 +353,16 @@ def new_definition_starts_on(created_on: date) -> date:
     whose schedule does not cover today.  That state left the box empty, which
     is now a submission the schema refuses -- so a user in it could not create a
     recurring definition at all.  The two create routes' opening payday was
-    ``date | None`` for the same reason, its ``None`` reaching
+    ``date | None`` too, for another reason:
+    :meth:`~app.services.pay_calendar.PayCalendar.opening_bound` is ``None``
+    for a schedule holding no payday, and that ``None`` reached
     :class:`~app.services.recurrence.RecurrenceSpec`'s "states no starts_on"
-    refusal, a sentence written for a form; this answers a date for every day.
+    refusal, a sentence written for a form.  This answers a date for every
+    day.  Such an owner still cannot create either: the contribution route
+    raises, now in the resolver (``recurrence._resolution._first_occurrence``,
+    a pay-period cadence with no paycheck to name), the broken invariant it
+    is since registration bootstraps a schedule, and the salary door refuses
+    first, in words, because no day is a payday it takes.
 
     Args:
         created_on: The owner's civil day the definition is created on

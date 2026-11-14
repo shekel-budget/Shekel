@@ -292,8 +292,11 @@ def _apply_parent_figure(_records):
     """Nudge the figure of every transfer that OWNS its amount.
 
     Scaled by the TRANSFER's own id, so a shadow priced from the wrong parent
-    moves by the wrong amount.  Takes the records it does not read, so every
-    perturbation applies through ONE signature.
+    moved by the wrong amount until plan step balance:X-bi-6-5 deleted amount
+    rule 5 (the shadows went at X-bi-6-4d-2).  No transaction row reads a
+    transfer now, so every row must hold (:func:`_expect_parent_figure`).
+    Takes the records it does not read, so every perturbation applies through
+    ONE signature.
 
     Returns:
         The transfers this mutated.

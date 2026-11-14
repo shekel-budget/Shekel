@@ -72,9 +72,9 @@ perturbation                what moves                                   which r
 ``own_column``              every row's own column, by +/- a nudge       OWN, to the figure
 ``transaction_series``      every version a TRANSACTION template states  TEMPLATE
 ``newest_transaction_version`` each transaction template's LATEST version   TEMPLATE not superseded
-``transfer_series``         every version a TRANSFER template states     shadows of a DERIVED
-                                                                         parent
-``parent_figure``           every transfer that owns its amount          shadows of an OWN parent
+``transfer_series``         every version a TRANSFER template states     none: no row reads a
+                                                                         transfer (X-bi-6-5)
+``parent_figure``           every transfer that owns its amount          none, for that reason
 ``salary_deduction``        a POST-TAX line on every salary profile      SALARY, by exactly -it
 ``salary_raise``            a FLAT raise partway through the calendar    SALARY funded at or
                                                                          after it, upward
@@ -137,12 +137,14 @@ from a flush.
 direction, and the report says so in those words** -- read off the expectation,
 never off what the resolver did, since inferring it from ``moved == 0`` would
 confuse *no row is priced by this source* with *the resolver moved nothing*,
-which is N-445 one layer up.  On the 2026-09-09 clone ``transfer_series`` is
-such an arm (every one of the 175 transfers still owns its amount; plan step
-**X-au-f** is what changes that) and so is the LOAN_PAYMENT rule
-(``budget.loan_payment_settings`` is empty).  They are graded by the seeded
-fixtures in the ``tests/test_services/test_amount_source/`` package and by
-nothing here.
+which is N-445 one layer up.  On the 2026-09-09 clone ``transfer_series`` was
+such an arm, every one of the 175 transfers then owning its amount, and this
+paragraph said plan step **X-au-f** would give it movers.  None can come: since
+plan step balance:X-bi-6-5 no transaction row reads a transfer (below), so
+``transfer_series`` and ``parent_figure`` are such arms on every database.
+What a transfer is worth, the LOAN_PAYMENT rule's answer among it, is graded by
+the seeded fixtures in the ``tests/test_services/test_amount_source/`` package
+and by nothing here.
 
 **WHICH ROWS MUST MOVE IS READ OFF THE DECLARATION AND STORED COLUMNS.**  The
 expectation is built in pass 1 from ``amount_source_id``, ``template_id`` and
@@ -151,33 +153,46 @@ parent transfer's own ``amount_source_id``, the loan payment MODE and
 ``transfer_id`` too, for the shadows, until plan step balance:X-bi-6-5.
 
 **NO TRANSACTION ROW READS A TRANSFER SINCE PLAN STEP balance:X-bi-6-5**
-(2026-10-27).  Plan step X-bi-6-4d-2 deleted the shadows and that step amount
-rule 5 and ``transactions.transfer_id``, so ``transfer_series`` and
+(2026-10-27).  Plan step X-bi-6-4d-2 deleted the shadows, and X-bi-6-5 deleted
+amount rule 5 and ``transactions.transfer_id``, so ``transfer_series`` and
 ``parent_figure`` declare no movers and grade every row in the holding
-direction, and the record lost its parent fields.  The measurement and the
-mutation table below are of the tree before; their rule-5 rows describe a rule
-that no longer exists.
+direction, and the record lost its parent fields.  The 2026-09-09 measurement
+and the mutation table below are of the tree before; their rule-5 rows describe
+a rule that no longer exists.
 
 **IT DOES SHARE THE CLASSIFIER WITH THE RESOLVER, AND THAT IS A BLIND SPOT
 rather than a clean separation.**  A first draft claimed the two sides "do not
 share a producer" and that is FALSE:
 :func:`~app.services.cash_ledger.amount_rule` is called by the expectation here
 AND by the resolver to dispatch, so a broken CLASSIFIER moves both sides
-together.  Traced, the four misclassifications split three to one:
+together.  For a transaction row it answers OWN, SALARY or TEMPLATE, and traced,
+its misreadings split two ways:
 
 * SALARY read as TEMPLATE refuses (``owns_its_amount`` is False on a salary
-  template), TEMPLATE read as SALARY refuses (``salary_net_for`` answers
-  nothing), and a DERIVE-mode loan payment read as a plain shadow refuses
-  (``resolve_transfer_amount`` will not price a derive-mode template) -- all
-  three surface in pass 1's refusal arm, which is a different control than this
-  one;
-* **a MANUAL loan payment read as a plain shadow is SILENT**: the resolver
-  answers the parent's figure where the truth is the parent plus the standing
-  extra, and the expectation adopts the same wrong classification, so both agree
-  and the row scores as having followed ``parent_figure`` exactly.  That is a
-  real money shape -- an adversarial review has already caught this resolver
-  dropping ``$150.00`` of standing extra -- and it is DORMANT here only because
-  ``budget.loan_payment_settings`` is empty.  ``test_amount_source`` grades it.
+  template) and TEMPLATE read as SALARY refuses (``salary_net_for`` answers
+  nothing): both surface in pass 1's refusal arm, which is a different control
+  than this one;
+* **an OWN row read by its definition is SILENT**: a row carrying a template
+  and a figure of its own answers the definition's price where the truth is
+  its own figure, and the expectation adopts the same wrong rule, so
+  ``own_column`` expects it to hold and the arms of the rule it was misread as
+  expect it to follow, and it does both.  Simulated 2026-11-14 on a clone of
+  production's 2026-11-13 nightly backup migrated to ``d913d743c78c``, both
+  callers' ``amount_rule`` patched to read every OWN row carrying a template by
+  its definition: 49 rows were misread, 28 of them at a different figure, and
+  all 49 passed both passes.  The run still exited 1, on one row the misread
+  did not reach: the 4 rows misread as SALARY moved the month ``salary_raise``
+  lands on, and plan#4214 is why that failed.
+  ``test_a_row_that_took_its_figure_back_owns_it_again``
+  (``test_amount_source/test_which_rule_prices_a_row.py``) grades it.
+
+The trace counted four misreadings while the classifier still answered for a
+transfer's shadows, and two of them were a loan payment read as a plain shadow:
+a DERIVE-mode one refused, and a MANUAL one was SILENT, answering the parent's
+figure without its standing extra.  Neither can happen now, whatever the data:
+no transaction row has been a shadow since plan step balance:X-bi-6-4d-2, and
+the LOAN_PAYMENT rule has been the TRANSFER classifier's since ruling R-BAL10
+(plan step X-au-f-2).
 
 **What pass 2 still cannot see, stated rather than left to be rediscovered.**
 
@@ -191,8 +206,10 @@ together.  Traced, the four misclassifications split three to one:
   ``newest_transaction_version`` is the arm that grades them.  Before that arm
   existed, *"answer the newest version, ignore supersession"* passed every
   perturbation;
-* the LOAN_PAYMENT rule prices **0 rows** here, so it is graded by
-  ``test_amount_source`` and by nothing in this harness;
+* the LOAN_PAYMENT rule prices nothing here on any database: it is the
+  TRANSFER classifier's since ruling R-BAL10 (plan step X-au-f-2) and this
+  harness walks transaction rows, so it is graded by ``test_amount_source`` and
+  by nothing in this harness;
 * ``budget.transfers.amount`` -- the second column ruling R-FI's CHECK covers --
   is never priced or graded here at all: this harness walks transaction rows,
   and it reached a transfer only THROUGH its shadows, which plan step
@@ -242,13 +259,14 @@ scored *934 rows held, OK*.
 
 **No arm is unfalsifiable, and a first draft of this paragraph said one was.**
 It claimed "no mutation can make ``transfer_series`` fail here", conflating *it
-declares no MOVERS* with *it cannot fail*.  That arm grades all 1,028 rows in
-the HOLDING direction: a rule 5 reading its parent's definition series instead
-of the parent's own figure moves 350 shadows where the expectation says hold,
-and fails there.  What is true is narrower -- ``transfer_series`` has no MOVING
-population until plan step **X-au-f** gives it one, so the arm this control
-cannot yet exercise in that direction is precisely the arm that will grade the
-cutover it unblocks.
+declares no MOVERS* with *it cannot fail*.  That arm grades every row in the
+HOLDING direction: on the 2026-09-09 tree a rule 5 reading its parent's
+definition series instead of the parent's own figure would have moved 350
+shadows where the expectation said hold, and failed there.  This paragraph went
+on to say the arm would gain a MOVING population at plan step **X-au-f**, the
+cutover it unblocked.  It cannot since plan step balance:X-bi-6-5 deleted
+rule 5: ``transfer_series`` and ``parent_figure`` grade only that no
+transaction row's answer moves when a transfer's definition or own figure does.
 
 **Usage** (from the repository root)::
 

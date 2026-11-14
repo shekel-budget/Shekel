@@ -12,13 +12,14 @@ from tests._test_helpers import biweekly_window
 
 # ── Fixtures ─────────────────────────────────────────────────────
 #
-# Every axis here is a real ``PeriodWindow`` DERIVED from paydays (plan step
-# C2-e).  These fixtures were hand-built ``FakePeriod`` objects until then --
-# an id, a start and an end, supplied independently -- which is precisely the
-# shape ledger row **P17** records: anything carrying those three attributes
-# satisfied the engine, so a test could hand it a state the pay calendar cannot
-# produce (a gap between two periods, an ordinal out of date order, an end
-# below its own start) and pin behaviour that no owner can ever reach.
+# Every axis this package hands the engine that holds a period is a real
+# ``PeriodWindow`` DERIVED from paydays (plan step C2-e).  These fixtures were
+# hand-built ``FakePeriod`` objects until then -- an id, a start and an end,
+# supplied independently -- which is precisely the shape ledger row **P17**
+# records: anything carrying those three attributes satisfied the engine, so a
+# test could hand it a state the pay calendar cannot produce (a gap between two
+# periods, an ordinal out of date order, an end below its own start) and pin
+# behaviour that no owner can ever reach.
 
 
 @pytest.fixture

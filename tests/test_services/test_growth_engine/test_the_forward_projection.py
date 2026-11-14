@@ -329,8 +329,9 @@ class TestProjectBalance:
         With inclusive day-counting, period_days = (end - start).days + 1,
         so start == end gives (0).days + 1 = 1.  A same-day period therefore
         credits a single day of growth -- it does NOT fall back to the 14-day
-        cadence (the fallback now fires only for inverted periods; see
-        ``test_inverted_period_falls_back_to_14_days``).
+        cadence.  Nothing does since plan step C2-e deleted that fallback,
+        which inverted periods took: an inverted span is refused
+        (``test_an_inverted_span_is_REFUSED_not_priced_at_14_days``).
 
         Hand calculation for balance 10000 at 7%, 1 day:
           return = (1.07)^(1/365) - 1 ~= 0.00018538; growth = 10000 * return

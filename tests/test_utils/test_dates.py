@@ -415,8 +415,9 @@ class TestPayPeriodLabel:
 
     The surviving reader is
     :attr:`~app.services.pay_calendar.DerivedPeriod.label`, which calls this
-    same function -- ``tests/test_services/test_pay_calendar_value.py`` grades
-    that it does.
+    same function --
+    ``tests/test_services/test_pay_calendar_value/test_one_periods_span.py``
+    grades that it does.
     """
 
     def test_a_period_inside_one_month(self):

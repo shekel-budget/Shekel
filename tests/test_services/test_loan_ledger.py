@@ -8,7 +8,8 @@ and the two visibility rules it reproduces stay in the ``loan_ledger`` leaf (*a
 walk is a fact*), and this file also pins those leaf primitives directly.  The
 leaf's CALENDAR names left at pay-calendar plan step C2-d -- see
 ``TestTheFoldTakesNoCalendarAndThePackageHoldsNone`` for what replaced their
-tests, and ``test_pay_calendar_value.py`` for the rule that replaced them.
+tests, and ``test_pay_calendar_value/test_which_period_holds_a_day.py`` for the
+rule that replaced them.
 
 **Hand-computed, deliberately.**  The fold and the worked-out ledger share the
 walk (that is the design: the ledger's lines are a PROJECTION of the walk the fold
@@ -259,9 +260,10 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
     ledger's account and loan anchors do (the writers went at plan task
     plan#3133).  The tests that pinned the
     locator's three branches went with it, because the branches themselves did:
-    that chain is one clamp now, proven equal to it over 1,800 (shape, day) pairs
-    in ``test_pay_calendar_value.py`` and re-measured against production at the
-    cutover.  What replaces them here is the property their deletion CREATED --
+    that chain is one clamp now, proven equal to it on every day of each shape
+    ``test_pay_calendar_value/test_which_period_holds_a_day.py`` walks and
+    re-measured against production at the cutover.  What replaces them here is
+    the property their deletion CREATED --
     the leaf is pure.
     """
 

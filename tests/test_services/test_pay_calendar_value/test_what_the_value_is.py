@@ -22,8 +22,8 @@ class TestThePeriodsAreDerivedAndCannotBeSuppliedOrChanged:
         """Supplying periods is refused, so no caller can plant a hole.
 
         The whole tiling argument rests on the periods coming from the
-        derivation.  If they could be passed in, every invariant below would be
-        a claim about a well-behaved caller.
+        derivation.  If they could be passed in, every invariant this package
+        asserts would be a claim about a well-behaved caller.
         """
         with pytest.raises(TypeError):
             PayCalendar(

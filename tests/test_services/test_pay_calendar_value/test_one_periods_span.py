@@ -97,7 +97,8 @@ class TestTheContainmentRuleOnOnePeriod:
     ):
         """The method and the open-coded pair agree, day by day, everywhere.
 
-        ``TestTheFilingRuleEqualsTheChainItDeletes``' shape, one rule smaller:
+        ``TestTheFilingRuleEqualsTheChainItDeletes``' shape (in
+        ``test_which_period_holds_a_day.py``), one rule smaller:
         the expectation is the comparison the three retired sites wrote out,
         SPELLED HERE, so the two sides come from two places.  That matters
         because the arm a reader would reach for first cannot work --

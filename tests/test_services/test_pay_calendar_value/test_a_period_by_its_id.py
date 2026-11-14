@@ -78,8 +78,8 @@ class TestPeriodByIdIsIdentityNotASearch:
 #: blind to payday SPACING, so six of those seven shapes re-measure one thing;
 #: what adds information is a candidate INSIDE the saved set, which
 #: ``WITH_UNSAVED`` puts at the head and :data:`WITH_INTERIOR_UNSAVED` puts in
-#: the middle.  Appended here rather than to :data:`SHAPES`, which three other
-#: classes parametrize over for their own reasons.
+#: the middle.  Appended here rather than to :data:`SHAPES`, which three classes
+#: in the package's other parts parametrize over for their own reasons.
 _INDEX_SHAPES = SHAPES + [
     ("an interior unsaved candidate", WITH_INTERIOR_UNSAVED, 14),
 ]
@@ -246,9 +246,9 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
 
         The expectation is the comprehension the three retired sites wrote
         out, SPELLED HERE, so the two sides come from two places -- the
-        discipline ``TestTheContainmentRuleOnOnePeriod``'s own sweep states,
-        for the same reason: an expectation derived from the producer under
-        test measures nothing.
+        discipline ``TestTheContainmentRuleOnOnePeriod``'s own sweep states
+        (in ``test_one_periods_span.py``), for the same reason: an expectation
+        derived from the producer under test measures nothing.
         """
         cal = calendar(paydays, cadence)
         expected = {

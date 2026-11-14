@@ -15,8 +15,9 @@ written at the edges rather than in the middle:
   ``resolve_anchor_pay_period``) over every MATERIALISED shape, and separately
   over STORED-style period rows that a calendar cannot express at all -- a
   hole, two holes, an overlap, a shared boundary day, a runaway end.  Those
-  are unconstructible through :class:`PayCalendar` because derived periods
-  TILE, which is the value's own invariant, so they are built by hand.
+  are unconstructible through :class:`~app.services.pay_calendar.PayCalendar`
+  because derived periods TILE, which is the value's own invariant, so they
+  are built by hand.
   **That second half used to live in a session probe outside the repository**
   while four docstrings cited it as proof; plan step C2-d landed it here,
   along with the counterexample that states the equivalence's PRECONDITION

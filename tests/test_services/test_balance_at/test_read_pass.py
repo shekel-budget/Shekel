@@ -233,9 +233,11 @@ class TestTheReadPassProjectsOverOneCalendar:
     the owner's paydays once.
 
     The clamp and the refusals are the VALUE's, graded purely in
-    ``test_pay_calendar_value.py``.  What needs a database is what these two
-    grade: that a real seeded owner's axis is their real schedule, and that an
-    owner with no paydays gets an empty one rather than a 500.
+    ``test_pay_calendar_value/test_windows_and_axes.py``.  What needs a
+    database is what these three grade: that a real seeded owner's axis is
+    their real schedule, and the reported window's own periods over the span
+    the two share; and that an owner with no paydays gets an empty one rather
+    than a 500.
     """
 
     def test_the_axis_is_the_owners_real_schedule_projected_past_it(

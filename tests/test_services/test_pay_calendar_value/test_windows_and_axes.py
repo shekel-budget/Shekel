@@ -141,7 +141,7 @@ class TestAWindowIsAViewAndKeepsTheRealEnds:
         whole and its tests with it.  The three cases beside it were already
         covered here (the empty window past the end, the zero count, the
         partial window the calendar ends first), and the negative
-        ``first_index`` got its own test above -- but nothing asserted an
+        ``first_index`` got its own test below -- but nothing asserted an
         INTERIOR window's exact ordinal list, which is the ordinary case
         every ``/grid`` render is.
         """

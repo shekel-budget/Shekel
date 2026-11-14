@@ -82,7 +82,8 @@ Reaching for an INCLUSIVE search to mean "the next one" answers with the SAME
 period, and two of the callers write the answer into
 ``transactions.pay_period_id`` -- so the wrong pick files a credit-card payback
 in the paycheck it is paying back.  The 2x2 is above the table for that reason,
-and ``test_pay_calendar_value.TestPeriodStartingAfter`` pins all four corners.
+and ``test_pay_calendar_value.test_which_period_holds_a_day.TestPeriodStartingAfter``
+pins all four corners.
 
 **The filing rule was ruled a second QUESTION, not a compensator** (developer,
 2026-08-10).  ``loan_ledger`` answers it today with a three-branch chain across
@@ -92,11 +93,13 @@ periods -- contiguous, gapped, two-hole, single-period, one-day and long-tail
 -- that chain is exactly *"the latest period starting on or before the day,
 else the earliest"*, which is
 :meth:`PayCalendar.period_starting_on_or_before` clamped onto the saved set.
-The gapped shapes live in that probe and not in this value's tests, because a
-hole is unconstructible here: the periods tile.  So the rule is DERIVED from a
-search rather than being a fourth scan, and the search itself is the missing
-mirror of :meth:`PayCalendar.period_starting_on_or_after`, which the recurrence
-arc's calendar already carried.
+A hole is unconstructible here, because the periods tile, so the gapped shapes
+are not a calendar's: they lived in that probe until plan step C2-d built them
+by hand as period rows, in ``TestTheFilingRuleEqualsTheChainItDeletes``
+(``test_pay_calendar_value/test_which_period_holds_a_day.py``).  So the rule is
+DERIVED from a search rather than being a fourth scan, and the search itself is
+the missing mirror of :meth:`PayCalendar.period_starting_on_or_after`, which
+the recurrence arc's calendar already carried.
 
 **Why the filing rule cannot simply be deleted: plan step ``C7`` RULED that
 ``journal_entries.pay_period_id`` STAYS** (ruling **R-PC53**, which holds the
@@ -542,12 +545,13 @@ class PayCalendar:
         no stored ordinal can disagree with its own dates.
 
         The proofs, each saying what it covers:
-        ``tests/test_services/test_pay_calendar_value.py`` grades this method
-        against a transcription of the chain over every shape a
-        :class:`PayCalendar` can HOLD, and separately over stored-style period
-        lists a calendar cannot express -- gapped, two-hole, overlapping, and
-        the index-order counterexample -- because derived periods TILE and so
-        cannot produce a hole to test with.  *A second proof,
+        ``tests/test_services/test_pay_calendar_value/test_which_period_holds_a_day.py``
+        grades this method against a transcription of the chain over every
+        MATERIALISED shape a :class:`PayCalendar` can HOLD (the chain read saved
+        rows, so it has no answer over an unsaved candidate), and separately over
+        stored-style period lists a calendar cannot express -- gapped, two-hole,
+        overlapping, and the index-order counterexample -- because derived
+        periods TILE and so cannot produce a hole to test with.  *A second proof,
         ``tests/manual/verify_filing_cutover.py``, was named here until plan
         step ``C7``; plan step ``C4-c`` had DELETED it, so the pointer named
         nothing.*

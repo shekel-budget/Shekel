@@ -156,8 +156,9 @@ def _period_containing(user_id, day):
     plan step C2-d**, which deleted that chain.  This helper re-derives from
     the same door the producer takes rather than transcribing the rule, so it
     cannot drift from it -- the equivalence of the OLD chain to the new clamp
-    is graded once, at ``test_pay_calendar_value.py``, where the transcription
-    belongs.
+    is graded once, at
+    ``test_pay_calendar_value/test_which_period_holds_a_day.py``, where the
+    transcription belongs.
     """
     return calendar_for(user_id).filing_period(day).period_id
 

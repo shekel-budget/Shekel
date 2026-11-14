@@ -86,17 +86,15 @@ def nginx_directive_args(conf_text: str, name: str) -> list[list[str]]:
     return found
 
 
-# The four defense-in-depth headers Nginx emits at every server block
-# C-33 touches.  Order matches the spec in the commit plan; tests use
-# membership checks so file ordering is not load-bearing.
+# The four security headers whose one home is the app's after-request
+# hook (``_register_security_headers`` in ``app/__init__.py``, ruling
+# plan#4210).  No nginx file may set any of them: nginx's ``add_header``
+# sends its copy beside the app's, so each would arrive twice.
 SECURITY_HEADERS = (
-    ('X-Content-Type-Options', '"nosniff"'),
-    ('X-Frame-Options', '"DENY"'),
-    ('Referrer-Policy', '"strict-origin-when-cross-origin"'),
-    (
-        'Permissions-Policy',
-        '"camera=(), microphone=(), geolocation=()"',
-    ),
+    "X-Content-Type-Options",
+    "X-Frame-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
 )
 
 

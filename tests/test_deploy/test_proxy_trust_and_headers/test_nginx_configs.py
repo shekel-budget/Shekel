@@ -1,6 +1,7 @@
-"""Proxy trust tests (C-33, F-015/F-064/F-156): the bundled and shared nginx configs'
-real-IP trust, ``server_tokens`` and security headers, read as text, and the shared config
-parsed by ``nginx -t`` in a container.
+"""Proxy trust tests (C-33, F-015/F-156): the bundled and shared nginx configs' real-IP
+trust, ``server_tokens``, forwarded address and the security headers they leave to the app
+(ruling plan#4210), read as text, and the shared config parsed by ``nginx -t`` in a
+container.
 """
 
 from __future__ import annotations
@@ -28,10 +29,22 @@ from ._helpers import (
 )
 
 
-class TestBundledNginxSecurityHeaders:
-    """Verify the bundled-mode Nginx config emits the four
-    defense-in-depth headers with the ``always`` flag (audit finding
-    F-064) and disables ``server_tokens`` (audit finding F-156).
+# Each nginx deployment's files, read whole: bundled mode's one file, and
+# shared mode's nginx.conf with every vhost its ``include
+# /etc/nginx/conf.d/*.conf`` reads.
+NGINX_DEPLOYMENTS = [
+    pytest.param((BUNDLED_NGINX_CONF,), id="bundled"),
+    pytest.param(
+        (SHARED_NGINX_CONF, *sorted(SHARED_CONF_D.iterdir())), id="shared",
+    ),
+]
+
+
+class TestBundledNginxRealIpAndTokens:
+    """Verify the bundled-mode Nginx config disables ``server_tokens``
+    (audit finding F-156), believes ``CF-Connecting-IP`` from loopback
+    and the pinned ``frontend`` bridge alone (F-015), and keeps the
+    long-lived ``Cache-Control`` of the ``/static/`` files it serves.
     """
 
     @pytest.fixture(scope="class")
@@ -47,48 +60,6 @@ class TestBundledNginxSecurityHeaders:
         is selected).  Audit finding F-156.
         """
         assert "server_tokens off;" in conf_text
-
-    @pytest.mark.parametrize(("name", "value"), SECURITY_HEADERS)
-    def test_security_header_in_server_block(
-        self, conf_text: str, name: str, value: str
-    ) -> None:
-        """Each of the four headers must appear at the server level
-        with the ``always`` flag so it propagates to error responses.
-        Without ``always``, Nginx suppresses the header on 4xx/5xx
-        responses and the audit's defense-in-depth requirement is
-        defeated by the most useful failure mode (an Nginx 502
-        during app restart).
-        """
-        directive = f'add_header {name} {value} always;'
-        assert directive in conf_text, (
-            f"missing or malformed bundled-mode security header: "
-            f"expected exact directive {directive!r} in "
-            f"{BUNDLED_NGINX_CONF}"
-        )
-
-    @pytest.mark.parametrize(("name", "value"), SECURITY_HEADERS)
-    def test_security_header_repeated_in_static_location(
-        self, conf_text: str, name: str, value: str
-    ) -> None:
-        """Nginx does not inherit ``add_header`` into a child context
-        once the child has any ``add_header`` of its own.  The
-        ``/static/`` location declares ``Cache-Control``, which
-        triggers exactly that suppression: without re-emitting the
-        four security headers in the location block, static asset
-        responses would lose every header above.
-
-        The C-33 fix repeats the four headers inside ``/static/``;
-        this test pins that behaviour so a future cleanup ("dedupe
-        the add_header lines") cannot silently regress static
-        responses.  Counting >= 2 occurrences of each header is the
-        cheapest way to assert "in two contexts" without parsing
-        the Nginx grammar.
-        """
-        directive = f'add_header {name} {value} always;'
-        assert conf_text.count(directive) >= 2, (
-            f"bundled-mode header {name} appears in only one context;"
-            " ``location /static/`` would lose the header"
-        )
 
     def test_static_cache_control_preserved(self, conf_text: str) -> None:
         """The ``/static/`` location keeps its
@@ -216,12 +187,7 @@ class TestForwardedForIsTheAddressNginxVerified:
     read before the app removed the header.
     """
 
-    @pytest.mark.parametrize("conf_files", [
-        pytest.param((BUNDLED_NGINX_CONF,), id="bundled"),
-        pytest.param(
-            (SHARED_NGINX_CONF, *sorted(SHARED_CONF_D.iterdir())), id="shared",
-        ),
-    ])
+    @pytest.mark.parametrize("conf_files", NGINX_DEPLOYMENTS)
     def test_every_forwarded_for_is_remote_addr(
         self, conf_files: tuple[Path, ...],
     ) -> None:
@@ -243,50 +209,35 @@ class TestForwardedForIsTheAddressNginxVerified:
         )
 
 
-class TestSharedVhostSecurityHeaders:
-    """The shared-mode shekel vhost (``deploy/nginx-shared/conf.d/
-    shekel.conf``) must add the four defense-in-depth headers
-    matching the sibling ``jellyfin.conf`` pattern.  Audit finding
-    F-064.
+class TestNoNginxFileSetsTheSecurityHeaders:
+    """No nginx file sets any of the four security headers, whose one home
+    is the app's after-request hook (ruling plan#4210).  nginx's
+    ``add_header`` sends its copy beside the app's rather than replacing
+    it, so production's ``/login`` carried each twice (measured
+    2026-11-14).  The app's half, that it sends each once, is
+    ``tests/test_integration/test_security_headers.py``'s.
     """
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def conf_text(cls) -> str:
-        """Read the shared-mode shekel vhost once per test class."""
-        return SHARED_VHOST_CONF.read_text(encoding="utf-8")
-
-    @pytest.mark.parametrize(("name", "value"), SECURITY_HEADERS)
-    def test_security_header_present(
-        self, conf_text: str, name: str, value: str
+    @pytest.mark.parametrize("conf_files", NGINX_DEPLOYMENTS)
+    def test_no_add_header_names_a_security_header(
+        self, conf_files: tuple[Path, ...],
     ) -> None:
-        """Each of the four headers must appear in the shared vhost
-        with the ``always`` flag.
+        """No ``add_header`` in the deployment's files, read as nginx reads
+        directives, names one of the four.  A name is compared as nginx
+        and a browser read it: its quotes dropped and its case ignored.
         """
-        directive = f'add_header {name} {value} always;'
-        assert directive in conf_text, (
-            f"shared-mode vhost missing {name} header: expected "
-            f"{directive!r}"
-        )
-
-    @pytest.mark.parametrize(("name", "value"), SECURITY_HEADERS)
-    def test_security_header_repeated_in_location(
-        self, conf_text: str, name: str, value: str
-    ) -> None:
-        """The ``location /`` block in the shared vhost re-emits
-        the four security headers because Nginx's ``add_header``
-        does not inherit through a context that has any
-        ``add_header`` of its own.  The shared vhost currently has
-        no location-level add_header, but adding one in the future
-        (e.g. a per-route Cache-Control override) would silently
-        drop the security headers without the explicit copies.
-        Pinning >=2 occurrences forces the redundancy to stick.
-        """
-        directive = f'add_header {name} {value} always;'
-        assert conf_text.count(directive) >= 2, (
-            f"shared-mode vhost {name} appears in only one context;"
-            " adding any location-level add_header would silently"
-            " drop it"
+        owned = {name.lower() for name in SECURITY_HEADERS}
+        set_by_nginx = [
+            (path.name, args[0])
+            for path in conf_files
+            for args in nginx_directive_args(
+                path.read_text(encoding="utf-8"), "add_header"
+            )
+            if args[0].strip("\"'").lower() in owned
+        ]
+        assert set_by_nginx == [], (
+            f"no nginx file may set {SECURITY_HEADERS}, whose one home is "
+            f"the app; these do: {set_by_nginx}"
         )
 
 

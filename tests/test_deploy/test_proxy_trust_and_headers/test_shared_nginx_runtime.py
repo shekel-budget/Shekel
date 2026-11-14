@@ -1,6 +1,7 @@
-"""Proxy trust tests (C-33, F-064/F-156): the shared nginx config run against a stub
-upstream, its security headers and version-free ``Server`` header on a 200 and on a 502,
-and the ``X-Forwarded-For`` it sends upstream (ruling plan#4213).
+"""Proxy trust tests (C-33, F-156): the shared nginx config run against a stub upstream,
+adding none of the app's four security headers (ruling plan#4210) and sending a
+version-free ``Server`` header on a 200 and on a 502, and the ``X-Forwarded-For`` it sends
+upstream (ruling plan#4213).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
     SHARED_NGINX_CONF,
     SHARED_VHOST_CONF,
+    SECURITY_HEADERS,
     DOCKER_SUBPROCESS_TIMEOUT_S,
     _docker_available,
 )
@@ -43,13 +45,13 @@ _FORGED_CLIENT = "203.0.113.66"
 @pytest.mark.docker
 class TestSharedNginxRuntimeHeaders:
     """End-to-end test: run the real shared Nginx config inside a
-    container against a real stub upstream and confirm the four
-    ``add_header ... always`` directives actually fire on BOTH a
-    200 response (upstream up) AND a 502 response (upstream stopped
-    mid-test).  The 502 is the case the ``always`` flag exists for
-    -- without ``always`` Nginx silently drops the directive on
-    error responses, which is the most useful failure mode
-    (gunicorn restart / panic).
+    container against a real stub upstream and confirm Nginx adds
+    none of the four security headers, whose one home is the app
+    (ruling plan#4210), on BOTH a 200 response (upstream up) AND a
+    502 response (upstream stopped mid-test).  The stub sets none of
+    them, so any that arrives is Nginx's.  The 502 is a page Nginx
+    makes itself, so it is where a header set only on Nginx's own
+    pages would show.
 
     The shared Nginx config uses
     ``resolver 127.0.0.11 valid=30s ipv6=off;`` -- Docker's embedded
@@ -327,8 +329,8 @@ class TestSharedNginxRuntimeHeaders:
     def headers_502(cls, running_stack, headers_200) -> dict[str, str]:
         """Kill the upstream stub's HTTP listener in place, then
         capture the 5xx response headers.  This is the real-world
-        failure mode the ``always`` flag exists for (a gunicorn
-        process dies while its container stays up).
+        failure mode of a gunicorn process that dies while its
+        container stays up, and the 5xx is a page Nginx makes itself.
 
         **``headers_200`` is depended on for its ORDERING, not its
         value, and removing it reintroduces a CI flake.**  This
@@ -385,8 +387,8 @@ class TestSharedNginxRuntimeHeaders:
             last_headers = headers
             if "502" in status or "504" in status:
                 # 504 is also acceptable -- "gateway timeout".
-                # The audit's ``always`` requirement covers any
-                # 5xx Nginx generates without the upstream's body.
+                # Either is a 5xx Nginx generates without the
+                # upstream's response.
                 break
             time.sleep(0.5)
         assert "502" in last_status or "504" in last_status, (
@@ -395,54 +397,30 @@ class TestSharedNginxRuntimeHeaders:
         )
         return last_headers
 
-    @pytest.mark.parametrize(("name", "expected_substring"), [
-        ("x-content-type-options", "nosniff"),
-        ("x-frame-options", "DENY"),
-        ("referrer-policy", "strict-origin-when-cross-origin"),
-        ("permissions-policy", "camera=()"),
-    ])
-    def test_security_header_present_on_200(
-        self, headers_200: dict[str, str],
-        name: str, expected_substring: str,
+    @pytest.mark.parametrize("name", SECURITY_HEADERS)
+    def test_nginx_adds_no_security_header_on_200(
+        self, headers_200: dict[str, str], name: str,
     ) -> None:
-        """Each of the four security headers must appear on a 200
-        response from the stub upstream.  This is the baseline
-        defense-in-depth assertion: even when the upstream returns
-        a perfectly normal response, Nginx still adds the four
-        headers.  Audit finding F-064.
+        """A 200 from the stub upstream, which sets none of the four,
+        arrives without each: Nginx adds no copy beside the one the app
+        sends, which would reach the browser twice (ruling plan#4210).
         """
-        actual = headers_200.get(name, "")
-        assert expected_substring in actual, (
-            f"200-response header {name!r} missing or wrong: "
-            f"got {actual!r}, expected substring "
-            f"{expected_substring!r}"
+        assert name.lower() not in headers_200, (
+            f"Nginx added {name} to a 200: "
+            f"{headers_200[name.lower()]!r}"
         )
 
-    @pytest.mark.parametrize(("name", "expected_substring"), [
-        ("x-content-type-options", "nosniff"),
-        ("x-frame-options", "DENY"),
-        ("referrer-policy", "strict-origin-when-cross-origin"),
-        ("permissions-policy", "camera=()"),
-    ])
-    def test_security_header_present_on_502(
-        self, headers_502: dict[str, str],
-        name: str, expected_substring: str,
+    @pytest.mark.parametrize("name", SECURITY_HEADERS)
+    def test_nginx_adds_no_security_header_on_502(
+        self, headers_502: dict[str, str], name: str,
     ) -> None:
-        """Each of the four security headers MUST appear on the
-        5xx response Nginx generates when the upstream is
-        unreachable.
-
-        The ``always`` flag in the shared vhost is what makes this
-        true; without it Nginx silently drops add_header on
-        non-2xx/3xx responses, which is the most useful failure
-        mode (gunicorn restart -> 5xx -> framable /
-        mime-sniffable error page).  Audit finding F-064.
+        """The 5xx Nginx makes itself while the upstream is down carries
+        none of the four either: the app is their one home, and this page
+        never reaches it (ruling plan#4210).
         """
-        actual = headers_502.get(name, "")
-        assert expected_substring in actual, (
-            f"5xx-response header {name!r} missing or wrong: "
-            f"got {actual!r}, expected substring "
-            f"{expected_substring!r}"
+        assert name.lower() not in headers_502, (
+            f"Nginx added {name} to its 5xx: "
+            f"{headers_502[name.lower()]!r}"
         )
 
     def test_nginx_forwards_the_address_it_saw_alone(

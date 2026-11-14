@@ -240,6 +240,7 @@ from ._amounts import (
     contributions_by_key,
     settled_contribution,
 )
+from ._inputs import load_settlement_inputs
 from ._cash_leg import (
     cash_leg_of,
     credit_entry_sum,
@@ -336,6 +337,7 @@ __all__ = [
     "earliest_matched_line_day",
     "earliest_recorded_movement_day",
     "elsewhere_purchase_sum",
+    "load_settlement_inputs",
     "loan_pricing",
     "cash_leg_of",
     "movement_cash_leg",

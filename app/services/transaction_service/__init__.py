@@ -91,6 +91,7 @@ from app.services.transaction_service._settle import (
     retained_amount,
     retained_amounts_by_key,
     settle_amount,
+    settle_amounts_by_key,
     settle_from_entries,
     settle_transaction,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "retained_amount",
     "retained_amounts_by_key",
     "settle_amount",
+    "settle_amounts_by_key",
     "settle_from_entries",
     "settle_transaction",
     "settled_status_id",

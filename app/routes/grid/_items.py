@@ -36,7 +36,10 @@ from app.services.cash_ledger import (
 )
 from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem
-from app.utils.amount_relationships import valuation_load_options
+from app.utils.amount_relationships import (
+    period_load_option,
+    valuation_load_options,
+)
 
 
 def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
@@ -110,7 +113,11 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             band=StatusBand.EVERY,
             expenses_only=False,
         ),
-        valuation_load_options(),
+        # The rows' PERIOD beside the valuation's set, as the set itself
+        # carried it until plan#4093 made the set the pricing graph, which no
+        # rule reads the period through: finding BAL-477 censuses whether a
+        # read of this page still needs it (``period_load_option``).
+        (*valuation_load_options(), period_load_option()),
     )
 
 

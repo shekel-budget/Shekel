@@ -159,6 +159,7 @@ from typing import TYPE_CHECKING
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
+from app.utils.amount_relationships import PRICING
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import AmountRule, amount_rule, transfer_amount_rule
@@ -167,6 +168,7 @@ from ._definition_cash import (
     _loan_payment_cash_from,
     _stated_amount,
 )
+from ._inputs import _load_inputs
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     # Named for the annotation alone.  A runtime import would put the paycheck
@@ -373,13 +375,18 @@ def amounts_by_key(
     read.  There is deliberately no ``.get(key, default)`` shape: a default
     here is a fabricated figure in a money path.
 
+    **It loads what it prices before it prices** (plan step plan#4093,
+    ruling plan#4121): the parents missing an input the rules read are
+    re-selected first (:func:`._inputs._load_inputs` over
+    :data:`~app.utils.amount_relationships.PRICING`), so the resolve below
+    runs no query whatever its caller loaded, and a set already loaded
+    costs none at all.
+
     Args:
-        items: The loaded rows and transfer legs to price, the legs' parents
-            loaded with
-            :func:`~app.utils.amount_relationships.transfer_pricing_load_options`.
-            They may span accounts -- the basis is keyed on the owner, not on
-            one account -- but every one must belong to *basis*'s owner and
-            scenario.
+        items: The rows and transfer legs to price, loaded in whatever shape
+            the caller's own reads needed.  They may span accounts -- the
+            basis is keyed on the owner, not on one account -- but every one
+            must belong to *basis*'s owner and scenario.
         basis: The read pass's :class:`AmountBasis`.
 
     Returns:
@@ -392,6 +399,8 @@ def amounts_by_key(
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
+    items = list(items)
+    _load_inputs((parent_of(item) for item in items), PRICING)
     return {
         cell_key(item): resolve_amount(parent_of(item), basis)
         for item in items

@@ -47,6 +47,7 @@ from app.services.transfer_legs import (
     planned_transfer_legs,
 )
 from app.utils.amount_relationships import (
+    period_load_option,
     transfer_pricing_load_options,
     valuation_load_options,
 )
@@ -573,8 +574,12 @@ def _unwindowed_contributing_rows(
         # row is resolved through, plus its entries for the unspent-budget
         # reservation.  It is the valuation's own statement of what a
         # contribution pass MAY read, and narrowing it per caller is the
-        # copied-clause shape this loader exists to avoid.
-        .options(*valuation_load_options())
+        # copied-clause shape this loader exists to avoid.  The rows' PERIOD
+        # beside it, as the set itself carried it until plan#4093 made the
+        # set the pricing graph, which no rule reads the period through:
+        # finding BAL-477 censuses whether a read of the fold still needs it
+        # (``period_load_option``).
+        .options(*valuation_load_options(), period_load_option())
         .filter(
             Transaction.account_id == account_id,
             Transaction.scenario_id == scenario_id,

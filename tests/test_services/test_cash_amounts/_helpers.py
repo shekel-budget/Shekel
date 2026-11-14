@@ -6,7 +6,11 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
+from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.models.amount_ownership import AmountOwnership
+from app.models.salary_profile import SalaryProfile
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.services.cash_ledger import in_flight_movements
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from tests._test_helpers import add_entry, create_envelope_txn, planted_basis
@@ -134,112 +138,69 @@ def _held_back(txn):
     return unspent, in_flight, unspent + in_flight
 
 
-class _FakeActiveProfile:  # pylint: disable=too-few-public-methods
-    """The one attribute ``is_salary_linked_template`` reads off a profile."""
+def _unsaved_row(
+    txn_id=None, effective_amount="77.00", *,
+    salary_shaped=False, pay_period_id=None,
+):
+    """A real :class:`~app.models.transaction.Transaction`, never added to a session.
 
-    is_active = True
-
-
-class _FakeSalaryTemplate:  # pylint: disable=too-few-public-methods
-    """A definition an ACTIVE salary profile names, for rule 2's refinement."""
-
-    salary_profiles = (_FakeActiveProfile(),)
-
-
-class _FakeRow:  # pylint: disable=too-few-public-methods
-    """A non-ORM stand-in carrying only what a valuation rule may read.
-
-    Deliberately missing ``entries``, and missing ``status_id`` too when
-    *statusless* is set: the ordering of :func:`_entry_aware_amount`'s two
-    guards is load-bearing, and that shape is what proves it (see
-    :meth:`TestTheLiveOverride.test_no_entries_short_circuits_before_the_status_read`).
-
-    **It grew the pricing columns at plan step X-au-c2b and the settlement
-    record's at X-au-c3**, and the reason is the restructure itself: a
-    read-time repair indexed a ``{transaction_id: Decimal}`` map the basis
-    carried, so it read no column at all; the RULES read the row's own columns
-    to decide which of them prices it.  Those reads are the same ones the
-    producers made when they BUILT that map over a row set -- moved, not added
-    -- so a stand-in for a row a valuation may see carries them.
+    **It was ``_FakeRow``, a non-ORM stand-in, until plan#4093**, and the
+    reason it is a mapped row now is the amount model's own loader: a set
+    door asks SQLAlchemy's record of what is loaded before it prices
+    (``amount_relationships.rows_missing_an_input``), and a plain object has
+    no such record.  An UNSAVED row is the honest shape of what the stand-in
+    modelled -- a row whose every input is in memory -- because a row with no
+    identity is one the loader leaves alone, and its relationships read back
+    what was set on them with no session behind them.
 
     **A salary-shaped row is DECLARED derived since plan step X-au-d**, which
     is not a convenience: that step is what made "the salary profile prices
-    this row" and "this row stores no figure" the same fact, so a stand-in that
+    this row" and "this row stores no figure" the same fact, so a row that
     was salary-shaped AND owned a figure would be a state the amount model
-    cannot be in.  It carries the ``template`` stub amount rule 2's refinement
-    reads for the same reason.
-    """
+    cannot be in.  It is an income row on an unsaved definition an ACTIVE
+    unsaved profile names (``template_amount_service
+    .is_salary_linked_template`` reads the profile through the
+    relationship), in the PROJECTED status the salary half's own gate asks
+    for, keyed ``(txn_id, pay_period_id)`` the way the salary derivation is.
+    Every other row OWNS what it holds, is an expense, and carries no status.
 
-    def __init__(
-        self, txn_id=None, effective_amount="77.00", statusless=False,
-        *, salary_shaped=False, pay_period_id=None,
-    ):
-        self.id = txn_id
-        # What the row OWNS, which since plan step X-au-c2 is what the
-        # valuation reads: ``amount_source_id IS NULL`` says the figure is the
-        # row's own, and the four attributes below are every column the OWN arm
-        # and the contribution gate touch.  There is no ``effective_amount``
-        # property any more -- the resolved figure arrives as an argument.
-        #
-        # **Plain attributes, and NOT ``amount_ownership``** (plan step
-        # X-au-k).  This is a stand-in rather than a mapped row, so what it
-        # owes the rules under test is their READ shape; the composite is how
-        # the real model keeps those two reads consistent, and a stub that
-        # carried it would have to re-implement the projection to answer them
-        # at all.
-        # A salary-shaped row DECLARES its definition and stores no figure
-        # (plan step X-au-d); every other stand-in OWNS what it holds.  The two
-        # halves are one attribute on the real model
-        # (``ck_transactions_amount_ownership`` pairs them), so a stand-in that
-        # set them independently could express a state no row may be in.
-        self.estimated_amount = None if salary_shaped else Decimal(
-            effective_amount,
+    The scenario is ``0`` on both sides, matching ``planted_basis``'s default:
+    a mismatch is what ``resolve_transaction_amount`` refuses (plan step
+    X-au-c2b).  ``status`` is ``None`` on every row: since plan step X-au-c3
+    every valuation asks the status COLUMN whether a row is worth what it
+    RECORDED or what it PLANS, and an absent status relationship is the
+    contributing default (``balance_predicates.status_contributes_to_balance``).
+
+    Args:
+        txn_id: The row's id.
+        effective_amount: The figure an OWN row states, as a string.
+        salary_shaped: Build the declared paycheck instead.
+        pay_period_id: The paycheck the row sits in.
+
+    Returns:
+        The unsaved row.
+    """
+    if not salary_shaped:
+        return Transaction(
+            id=txn_id,
+            scenario_id=0,
+            pay_period_id=pay_period_id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            is_deleted=False,
+            amount_ownership=AmountOwnership.own(Decimal(effective_amount)),
         )
-        self.amount_source_id = (
-            ref_cache.amount_source_id(AmountSourceEnum.TEMPLATE)
-            if salary_shaped else None
-        )
-        # What amount rule 2's refinement reads to tell a salary-linked
-        # definition from an ordinary one
-        # (``template_amount_service.is_salary_linked_template``).
-        self.template = _FakeSalaryTemplate() if salary_shaped else None
-        # The settlement RECORD (plan step X-au-c3) is the row's ENTRIES
-        # since ``balance:X-bi-4b-1``: ``settled_figure`` asks the STATUS
-        # first -- a retained record on a reverted row is not what that row
-        # is worth -- and the entries only for a row the status says has
-        # settled, so a stand-in a valuation may see carries both.
-        self.entries = []
-        self.is_deleted = False
-        self.status = None
-        # What the live-override seam reads before it answers "nothing
-        # supersedes this row": the loan half asks for a transfer, the salary
-        # half for an income row on a template, and both for the two status
-        # facts.  ``None`` / ``False`` throughout, so neither derivation is
-        # reached and the fall-through under test is what runs.
-        self.transfer_id = None
-        # A row the SALARY half can answer for: income, on a template, in a
-        # period.  Off by default, so the fall-through under test is what runs.
-        # It became the only way to reach the seam at plan step X-au-g-2c-2 --
-        # the loan half is deleted, and it was the half a planted figure used
-        # to land on.
-        self._salary_shaped = salary_shaped
-        # The scenario the basis this row is priced against declares.  Zero on
-        # both sides, matching ``planted_basis``'s default: a mismatch is what
-        # ``resolve_transaction_amount`` refuses (plan step X-au-c2b).
-        self.scenario_id = 0
-        self.is_override = False
-        self.is_income = salary_shaped
-        self.template_id = txn_id if salary_shaped else None
-        self.pay_period_id = pay_period_id
-        # ``status_id`` is always present, and *statusless* now means the
-        # ``status`` RELATIONSHIP is absent rather than the column.  Since plan
-        # step X-au-c3 every valuation asks the status whether a row is worth
-        # what it RECORDED or what it PLANS, so a stand-in without the column is
-        # not a row any valuation could see -- and a test double built around a
-        # missing attribute grades an impossible input.
-        #
-        # A salary-shaped row carries the PROJECTED id, because the salary
-        # half's own gate is ``is_projected(txn) and not txn.is_override``.
-        self.status_id = (
-            ref_cache.status_id(StatusEnum.PROJECTED) if salary_shaped else None
-        )
+    template = TransactionTemplate(id=txn_id)
+    SalaryProfile(template=template, is_active=True)
+    return Transaction(
+        id=txn_id,
+        scenario_id=0,
+        pay_period_id=pay_period_id,
+        template_id=txn_id,
+        template=template,
+        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        is_deleted=False,
+        amount_ownership=AmountOwnership.derived(
+            ref_cache.amount_source_id(AmountSourceEnum.TEMPLATE),
+        ),
+    )

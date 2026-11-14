@@ -8,7 +8,7 @@ from app.exceptions import AmountUnresolvable
 from app.services.cash_ledger import _amounts
 from app.services.cash_ledger._amounts import _entry_aware_amount, contribution_of
 
-from ._helpers import _basis, _FakeRow
+from ._helpers import _basis, _unsaved_row
 
 
 class TestTheProjectedValuation:
@@ -45,7 +45,7 @@ class TestTheProjectedValuation:
         a figure.
         """
         with app.app_context():
-            row = _FakeRow(
+            row = _unsaved_row(
                 txn_id=101, effective_amount="2000.00",
                 salary_shaped=True, pay_period_id=7,
             )
@@ -60,7 +60,7 @@ class TestTheProjectedValuation:
         Without it, a valuation that answered the salary derivation for EVERY
         row would pass -- and that valuation prices a haircut at a paycheck.
         """
-        row = _FakeRow(txn_id=101, effective_amount="2000.00")
+        row = _unsaved_row(txn_id=101, effective_amount="2000.00")
         basis = _basis(row)
 
         assert contribution_of(row, basis) == Decimal("2000.00")
@@ -75,7 +75,7 @@ class TestTheProjectedValuation:
         a fallback, so the rule raises and names the row.
         """
         with app.app_context():
-            row = _FakeRow(
+            row = _unsaved_row(
                 txn_id=101, effective_amount="2000.00",
                 salary_shaped=True, pay_period_id=7,
             )
@@ -117,14 +117,15 @@ class TestTheProjectedValuation:
         ``ref_cache`` id, which is work an entry-less row has no reason to pay.
 
         **It is graded by a SPY rather than by a missing attribute** (plan step
-        X-au-c3).  The proof used to be that ``_FakeRow`` omitted ``status_id``,
-        so a swapped order raised ``AttributeError``.  That stopped being a
-        legal input: every valuation now asks the status whether a row is worth
-        what it RECORDED or what it PLANS, so a row without the column is one no
-        valuation could ever see, and a control whose input is impossible grades
-        nothing.  Counting the call states the ordering claim directly and still
-        fails on a swap -- the entry-aware branch below calls ``is_projected``
-        exactly once, so a reordered guard makes this count 1.
+        X-au-c3).  The proof used to be that the stand-in (``_FakeRow``, a
+        real unsaved row since plan#4093) omitted ``status_id``, so a swapped
+        order raised ``AttributeError``.  That stopped being a legal input:
+        every valuation now asks the status whether a row is worth what it
+        RECORDED or what it PLANS, so a row without the column is one no
+        valuation could ever see, and a control whose input is impossible
+        grades nothing.  Counting the call states the ordering claim directly
+        and still fails on a swap -- the entry-aware branch below calls
+        ``is_projected`` exactly once, so a reordered guard makes this count 1.
         """
         calls = []
         real = _amounts.is_projected
@@ -133,6 +134,6 @@ class TestTheProjectedValuation:
             lambda row: (calls.append(row), real(row))[1],
         )
 
-        row = _FakeRow(txn_id=1, statusless=True)
+        row = _unsaved_row(txn_id=1)
         assert _entry_aware_amount(row, _basis(row)) == Decimal("77.00")
         assert calls == []

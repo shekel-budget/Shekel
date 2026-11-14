@@ -43,6 +43,7 @@ from app.services.cash_ledger import (
     AmountBasis,
     derived_amount_basis,
     contribution_of,
+    load_settlement_inputs,
 )
 from app.services.match_press import Press
 from app.services.movement_account import admitted_movement_account_id
@@ -285,6 +286,66 @@ def settle_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     ``contribution_of`` resolves that derivation directly.
     """
     reject_unsettleable(parent)
+    return _booked(parent, basis)
+
+
+def settle_amounts_by_key(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal]":
+    """Return ``{cell_key(item): what settling its parent would BOOK}``.
+
+    **The set form of :func:`settle_amount`** (plan step plan#4093, ruling
+    plan#4123: callers price a set, one row being a set of one), keyed by the
+    side and valued by its parent like the amount model's own set doors
+    (``cash_ledger.amounts_by_key``), so both legs of one transfer read one
+    figure.
+
+    **It loads what it prices before it prices**, as those doors do (ruling
+    plan#4121), through ``cash_ledger.load_settlement_inputs``: every parent
+    is refused first if no door may settle it (:func:`reject_unsettleable`,
+    asked by that loader once the parents' own columns are loaded and before
+    anything could flush), so a refused set writes none of a caller's staged
+    state; then the parents missing an input the settle reads are
+    re-selected (each row's entries, and what the valuation reads), so the
+    figures below run no query and a set already loaded costs none.
+
+    Args:
+        items: The rows and transfer legs about to be offered or settled,
+            loaded in whatever shape the caller's own reads needed.
+        basis: The read pass's
+            :class:`~app.services.cash_ledger.AmountBasis`, built for THESE
+            items' owner and scenario (:func:`settle_amount` says why).
+
+    Returns:
+        ``{cell_key: Decimal}`` covering every item; a row's key is its id.
+
+    Raises:
+        ValidationError: When any parent is one no door may settle
+            (:func:`reject_unsettleable`), before anything is loaded.
+        AmountUnresolvable: From the amount model, for a parent whose rule
+            cannot price it.  A refusal is never a fallback.
+    """
+    items = list(items)
+    load_settlement_inputs(items, refuse=reject_unsettleable)
+    return {
+        cell_key(item): _booked(parent_of(item), basis) for item in items
+    }
+
+
+def _booked(parent: PlanParent, basis: AmountBasis) -> Decimal:
+    """Return what settling *parent* books, once no refusal applies.
+
+    The body :func:`settle_amount` and :func:`settle_amounts_by_key` share:
+    the parent's own records where they answer (:func:`fixed_settle_amount`),
+    else what it is worth against the amount model.
+
+    Args:
+        parent: A row or transfer a settle door may touch.
+        basis: The read pass's basis.
+
+    Returns:
+        The figure a settle would book absent a caller-supplied actual.
+    """
     fixed = fixed_settle_amount(parent)
     if fixed is not None:
         return fixed

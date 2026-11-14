@@ -138,6 +138,7 @@ from app.services.row_valuation import (  # pylint: disable=unused-import
     fixed_contribution,
     settled_contribution,
 )
+from app.utils.amount_relationships import VALUATION
 from app.utils.balance_predicates import is_projected
 
 from app.services.transfer_legs import (
@@ -152,6 +153,7 @@ from ._amount_source import (
     resolve_amount,
     resolve_transaction_amount,
 )
+from ._inputs import _load_inputs
 
 
 @dataclass(frozen=True)
@@ -350,13 +352,16 @@ def contributions_by_key(
     read.  There is deliberately no ``.get(key, default)`` shape: a default
     here is a fabricated figure in a money path.
 
+    **It loads what it values before it values** (plan step plan#4093,
+    ruling plan#4121), as :func:`~._amount_source.amounts_by_key` does, over
+    :data:`~app.utils.amount_relationships.VALUATION`: the pricing graph
+    plus a settled row's entries, the record it is worth.
+
     Args:
-        items: The loaded rows and transfer legs to value, the legs' parents
-            loaded with
-            :func:`~app.utils.amount_relationships.transfer_pricing_load_options`.
-            They may span accounts -- the basis is keyed on the owner, not on
-            one account -- but every one must belong to *basis*'s owner and
-            scenario.
+        items: The rows and transfer legs to value, loaded in whatever shape
+            the caller's own reads needed.  They may span accounts -- the
+            basis is keyed on the owner, not on one account -- but every one
+            must belong to *basis*'s owner and scenario.
         basis: The read pass's :class:`~._amount_source.AmountBasis`.
 
     Returns:
@@ -372,6 +377,8 @@ def contributions_by_key(
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
+    items = list(items)
+    _load_inputs((parent_of(item) for item in items), VALUATION)
     return {
         cell_key(item): contribution_of(parent_of(item), basis)
         for item in items

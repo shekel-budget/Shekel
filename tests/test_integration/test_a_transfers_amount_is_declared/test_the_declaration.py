@@ -158,23 +158,42 @@ class TestTheAmountModelsOwnEagerLoad:
             )
             assert set(priced.values()) == {_CONTRACT}
 
-    def test_without_the_options_the_same_row_set_DOES_query(
+    def test_without_the_options_the_set_door_loads_them_ONCE(
         self, app, seed_user, seed_periods,
     ):
-        """The negative control: the options are what make the zero above.
+        """The negative control: without the options, the door loads them, once.
 
-        Without it the case would pass just as well on a set SQLAlchemy had
-        already loaded for some other reason, and would keep passing if the
-        options were deleted -- which is the shape a green gate that measures
-        nothing takes.
+        Without it the case above would pass just as well on a set SQLAlchemy
+        had already loaded for some other reason, and would keep passing if
+        the options were deleted -- which is the shape a green gate that
+        measures nothing takes.  So the same legs loaded with NO options
+        must reach the database for their parents' inputs.
+
+        **Restated for a door that loads** (plan#4093, ruling plan#4124; it
+        was ``test_without_the_options_the_same_row_set_DOES_query``, which
+        asserted the statements alone).  Those statements are the set door's
+        own load now, a re-select of the parents with the graph's options, so
+        the second half is new: asking again of the same set issues none,
+        because the first ask left every input loaded.  A door that reloaded
+        a loaded set, or pricing that still fetched an input lazily after the
+        load, would fail it.
         """
         with app.app_context():
             legs, basis = self._legs_and_warm_basis(seed_user, seed_periods, ())
 
-            _priced, statements = capture_sql_statements(
+            first, statements = capture_sql_statements(
+                lambda: amounts_by_key(legs, basis),
+            )
+            again, statements_again = capture_sql_statements(
                 lambda: amounts_by_key(legs, basis),
             )
 
             assert statements, (
                 "an unloaded row set must reach the database for its parents"
             )
+            assert statements_again == [], (
+                "a set the door has loaded must price with no further query; "
+                f"got {[text for text, _params in statements_again]}"
+            )
+            assert first == again
+            assert set(first.values()) == {_CONTRACT}

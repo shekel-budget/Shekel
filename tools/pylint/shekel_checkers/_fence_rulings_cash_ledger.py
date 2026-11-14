@@ -171,6 +171,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # for a contribution.  Its leg twin ``leg_amounts_by_key`` (leaf
     # X-bi-6-1) was ruled here until ruling plan#1983 folded the two.
     "amounts_by_key",
+    # The settle composition's door onto the amount model's LOADER (plan
+    # step plan#4093, ruling plan#4121): it re-selects by primary key the
+    # rows a settle's figure would fetch an input for, and returns nothing.
+    # It prices nothing, folds nothing, dates nothing and reads no anchor --
+    # a load, on the ground ``planned_cash_rows`` stands on as a loader that
+    # SELECTS rows and returns them unchanged, and further from a balance
+    # still, since it returns none at all.
+    "load_settlement_inputs",
     # The ONE statement of "is this movement already inside the balance the
     # user declared" (ruling R-DH (a)), and since the one-partition step it
     # is a METHOD on ``ReconciledThrough`` rather than a free function, so

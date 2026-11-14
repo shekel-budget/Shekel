@@ -1,16 +1,37 @@
 """
 Shekel Budget App -- WHICH RELATIONSHIPS pricing a row walks.
 
-Eight functions, and they exist so that the eager load the amount model needs
-is stated ONCE rather than copied into every loader that feeds it.  Two are
-rooted at a DEFINITION (:func:`template_pricing_load_options`,
-:func:`transfer_template_pricing_load_options`): what pricing one walks off
-the template, which the row-rooted sets compose under the row's link to it,
-so a definition's half of the graph has one spelling whichever root a loader
+**One declared graph, and both of its readings** (plan step plan#4093, rulings
+plan#4121 and plan#4122).  :data:`PRICING`, :data:`VALUATION` and
+:data:`SETTLEMENT` state, per table, the relationships each of the amount
+model's three questions reads -- what a row's amount IS, what it is WORTH, and
+what a settle would BOOK -- and every eager load and every test for a missing
+input is read off them:
+
+* :func:`load_options` turns a graph into the ``selectinload`` options a
+  loader applies, and the published option sets below
+  (:func:`pricing_load_options` and its siblings) are its answers for one
+  table each;
+* :func:`rows_missing_an_input` turns the same graph into the test the amount
+  model's own loader asks (``cash_ledger._inputs``): which of a set of rows
+  pricing would fetch something for.
+
+So the load and the test cannot name different relations, which is what made
+the two a design rather than a convention: until plan#4093 the option sets were
+advice the amount model never applied itself, two loaders took it and the rest
+handed pricing what they had, and a priced row cost a statement per input
+whenever its caller forgot (finding BAL-511, three per row loaded bare).
+
+Two of the option sets are rooted at a DEFINITION
+(:func:`template_pricing_load_options`,
+:func:`transfer_template_pricing_load_options`): what pricing one walks off the
+template, which the row-rooted graphs compose under the row's link to it, so a
+definition's half of the graph has one spelling whichever root a loader
 selects (plan#2733).
 :mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
-relationship adds it here in the same edit and every routed loader gets it.
+relationship adds it here in the same edit, and the amount model's loader and
+every routed loader get it.
 
 **It is a ``utils`` leaf rather than a member of the cash-ledger package, and
 the reason is a tier rather than a preference.**  ``app.services.loan_loaders``
@@ -28,37 +49,364 @@ function-level imports too.  *The loader that first needed this was the
 shadow-income query, whose rows were all DERIVED transfer shadows; plan step
 balance:X-bi-6-4b deleted it when the settled half moved onto transfers.*  A leaf both tiers
 can reach is the same shape :mod:`app.services.row_valuation` already is, and
-this one is smaller: it names SQLAlchemy and four models and no service at all.
+this one is smaller: it names SQLAlchemy, four models and one predicate leaf,
+and no service at all.
 
-:mod:`app.services.cash_ledger` re-exports it, so a caller ABOVE the amount
-model asks the model for its own load and only the tiers beneath it name this
-module directly.
+:mod:`app.services.cash_ledger` re-exports the option sets, so a caller ABOVE
+the amount model asks the model for its own load and only the tiers beneath it
+name this module directly.
 """
 
-from sqlalchemy.orm import selectinload
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+
+from sqlalchemy import inspect
+from sqlalchemy.orm import QueryableAttribute, selectinload
+from sqlalchemy.orm.attributes import PASSIVE_NO_FETCH, get_history
 
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.utils.balance_predicates import settled_status_ids
+
+
+@dataclass(frozen=True)
+class PricingInput:
+    """One relationship the amount model reads, what it reads beneath, and when.
+
+    A node of the declared graph.  :func:`load_options` reads ``relation`` and
+    ``beneath`` (one ``selectinload`` chain per node, unconditionally: a loader
+    does not know which rule will price each row it selects), and
+    :func:`rows_missing_an_input` reads all three.
+
+    **The relationship is named by its table and key and looked up when it
+    is read**, never held as the attribute: ``salary_profiles`` is a
+    BACKREF declared on :class:`~app.models.salary_profile.SalaryProfile`, so
+    ``TransactionTemplate.salary_profiles`` does not exist until SQLAlchemy
+    configures the mappers, which happens after this module is imported (the
+    option builders here always read the attributes at call time for that
+    reason).
+
+    Attributes:
+        table: The mapped class the relationship is declared on.
+        key: The relationship's attribute name (``"template"``).
+        beneath: The inputs read off the object (or each object) the
+            relationship holds.
+        read_when: The fact about the row that decides whether the rules read
+            this relationship at all, or ``None`` when they always do.  It is
+            read off the row's own columns, which the test has already found
+            loaded, so asking it fetches nothing.  It is what keeps the test
+            exact (ruling plan#4122, "exactly as today"): a row the rules
+            price off its own columns is missing nothing they do not read.
+    """
+
+    table: type
+    key: str
+    beneath: tuple[PricingInput, ...] = ()
+    read_when: Callable[[object], bool] | None = None
+
+    @property
+    def relation(self) -> QueryableAttribute:
+        """The relationship attribute itself (``Transaction.template``).
+
+        Returns:
+            The instrumented attribute, read off :attr:`table` now.
+        """
+        return getattr(self.table, self.key)
+
+
+def _names_its_pricing_relation(row) -> bool:
+    """Return whether *row* declares the relation that prices it.
+
+    The declaration the rules dispatch on first
+    (``cash_ledger._amount_rule.amount_rule`` and its transfer twin): a row
+    carrying no ``amount_source_id`` owns its figure, so rule 1 answers it
+    off its own columns and reads no relationship, and a row carrying one
+    reads its definition's graph.  The NULL test
+    ``ck_transactions_amount_ownership`` is written over, the one
+    :func:`app.services.amount_ownership.owns_its_amount` names; this leaf is
+    beneath that service, so it reads the column.
+
+    Args:
+        row: A :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`.
+
+    Returns:
+        ``True`` when a relation prices the row.
+    """
+    return row.amount_source_id is not None
+
+
+def _has_settled(row) -> bool:
+    """Return whether *row* is in the settled band, where its record is its worth.
+
+    ``row_valuation.settled_figure``'s own first question, asked over the one
+    producer of the band (:func:`~app.utils.balance_predicates
+    .settled_status_ids`): a settled row is worth what it RECORDED, the sum of
+    its entries, so a valuation reads them; any other row is worth its plan
+    or nothing, and reads none.
+
+    Args:
+        row: A :class:`~app.models.transaction.Transaction`.
+
+    Returns:
+        ``True`` when the row has settled.
+    """
+    return row.status_id in settled_status_ids()
+
+
+# A definition's half of the graph, one spelling for each table of definition,
+# composed under a row's link to it below.  Every relationship here is
+# ``lazy="select"``.
+#
+# * ``salary_profiles`` -- whether an ACTIVE profile names the definition:
+#   amount rule 2's refinement (``_amount_rule._rule_within_definition``), and
+#   ``template_amount_service.owns_its_amount`` for rule 3's refusal;
+# * ``amount_versions`` -- rule 3, the price series as of the day;
+# * ``settings`` -- whether a loan payment's settings row hangs off a transfer
+#   definition: rule 4's refinement (``cash_ledger.is_loan_payment_definition``),
+#   its mode, its standing extra, and ``owns_its_amount`` for a payment that
+#   follows its loan.
+_TRANSACTION_DEFINITION_INPUTS = (
+    PricingInput(TransactionTemplate, "salary_profiles"),
+    PricingInput(TransactionTemplate, "amount_versions"),
+)
+_TRANSFER_DEFINITION_INPUTS = (
+    PricingInput(TransferTemplate, "settings"),
+    PricingInput(TransferTemplate, "amount_versions"),
+)
+
+# A transfer's pay period: rule 4's DERIVE arm dates the installment from the
+# parent's period start (``loan_loaders.installment_for`` reads it eagerly, not
+# only on its no-``due_date`` fallback).  A node of its own because
+# :func:`transfer_period_load_option` publishes it alone.
+_TRANSFER_PERIOD = PricingInput(
+    Transfer, "pay_period", read_when=_names_its_pricing_relation,
+)
+
+# A row's entries, the record a settled row is worth and the purchases and
+# covering movement a settle books from.
+_ENTRIES = PricingInput(Transaction, "entries")
+
+#: What the amount RULES read: what a row's or a transfer's amount IS
+#: (``cash_ledger.amounts_by_key``).  Each relationship only under a
+#: declaration, since rule 1 reads the row's columns alone.
+PRICING: Mapping[type, tuple[PricingInput, ...]] = {
+    Transaction: (
+        PricingInput(
+            Transaction, "template", _TRANSACTION_DEFINITION_INPUTS,
+            read_when=_names_its_pricing_relation,
+        ),
+    ),
+    Transfer: (
+        PricingInput(
+            Transfer, "template", _TRANSFER_DEFINITION_INPUTS,
+            read_when=_names_its_pricing_relation,
+        ),
+        _TRANSFER_PERIOD,
+    ),
+}
+
+#: What a VALUATION reads: what an item is WORTH
+#: (``cash_ledger.contributions_by_key``), the pricing graph plus a settled
+#: row's entries (``row_valuation.settled_figure`` sums them).  A transfer's
+#: record is its own column (``Transfer.settled_figure``), so it reads nothing
+#: more.
+VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
+    Transaction: (
+        PricingInput(Transaction, "entries", read_when=_has_settled),
+        *PRICING[Transaction],
+    ),
+    Transfer: PRICING[Transfer],
+}
+
+#: What a SETTLE reads to say what it would book
+#: (``transaction_service.settle_amounts_by_key``): every row's entries,
+#: whatever its status -- its purchases decide whether it settles from them
+#: and its covering movement holds a retained correction -- then the
+#: valuation's pricing graph.
+SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
+    Transaction: (_ENTRIES, *PRICING[Transaction]),
+    Transfer: PRICING[Transfer],
+}
+
+
+def load_options(inputs: Iterable[PricingInput]) -> tuple:
+    """Return the ``selectinload`` chain a select applies to load *inputs*.
+
+    One chain per node, each node's ``beneath`` composed under it, and every
+    node whatever its ``read_when``: a loader selecting rows does not know
+    which rule will price each one -- that is the amount model's own dispatch
+    -- and an option for a relationship no row in the set uses costs one
+    empty ``SELECT ... IN ()``-shaped query at most, where a missing one
+    costs a query per row.
+
+    ``selectinload`` throughout rather than ``joinedload``: two of the chains
+    end in a COLLECTION, and a joined load over two collections multiplies the
+    row count.
+
+    Args:
+        inputs: Nodes of one table's graph.
+
+    Returns:
+        A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
+    """
+    return tuple(
+        selectinload(node.relation).options(*load_options(node.beneath))
+        if node.beneath else selectinload(node.relation)
+        for node in inputs
+    )
+
+
+def rows_missing_an_input(
+    rows: Iterable[object], graph: Mapping[type, tuple[PricingInput, ...]],
+) -> list[object]:
+    """Return the rows of *rows* that reading *graph* would make fetch something.
+
+    **The test the amount model's loader asks** (ruling plan#4122): a row is
+    missing an input when pricing it would issue a statement -- one of its
+    own columns is expired, or a relationship the rules read for it is not
+    loaded and cannot be answered from the session's identity map, or the
+    same holds of an object beneath one.  A row missing nothing costs
+    pricing no statement and so never flushes the session, exactly as
+    before the loader existed; a row missing something is what the loader
+    re-selects.
+
+    Exact in the three ways a statement can be avoided, so the loader never
+    re-selects a row pricing would not have fetched for:
+
+    * **only what the rules read** -- a node's ``read_when`` is asked of the
+      row, so a row that owns its figure is missing nothing but its own
+      expired columns (plan#4125's census: rule 1 reads only the columns);
+    * **the identity map counts** -- an unloaded many-to-one whose target the
+      session already holds is answered from it, with no statement, which is
+      what reading the relationship would have done
+      (``get_history(..., PASSIVE_NO_FETCH)`` performs exactly that lookup
+      and stores the object, so the read that follows is free);
+    * **an object with no identity fetches nothing** -- a pending or transient
+      object's collections initialize empty and its many-to-ones are not
+      loaded, so it and everything beneath it are left alone, as the ruling
+      says of a pending row.  A DETACHED row has no session to fetch through,
+      so it is left alone too, and pricing it raises where it always did.
+
+    Each object is judged once per call: a definition shared by a thousand
+    rows is walked once, and a row whose definition another row was already
+    found to miss needs nothing of its own for it, because re-selecting that
+    other row fills the shared definition in.
+
+    Args:
+        rows: The rows to judge, each of a table *graph* names.
+        graph: :data:`PRICING`, :data:`VALUATION` or :data:`SETTLEMENT`.
+
+    Returns:
+        The rows the loader must re-select, in *rows*' order.
+
+    Raises:
+        KeyError: For a row of a table *graph* does not name.
+    """
+    judged: set[int] = set()
+    return [row for row in rows if _misses(row, graph[type(row)], judged)]
+
+
+def _misses(obj, inputs: tuple[PricingInput, ...], judged: set[int]) -> bool:
+    """Return whether pricing would fetch something for *obj* or beneath it.
+
+    The recursive half of :func:`rows_missing_an_input`, one object at a
+    time: its own columns first, then each node the rules read for it, then
+    what each loaded node holds.
+
+    Args:
+        obj: A row, or an object a row's graph reaches.
+        inputs: The nodes read off *obj*.
+        judged: The ``id()`` of every object already judged in this call,
+            each counted as missing nothing more.
+
+    Returns:
+        ``True`` when reading *inputs* off *obj* would issue a statement.
+    """
+    if id(obj) in judged:
+        return False
+    judged.add(id(obj))
+    state = inspect(obj)
+    if not state.persistent:
+        return False
+    if has_expired_columns(obj):
+        return True
+    for node in inputs:
+        if node.read_when is not None and not node.read_when(obj):
+            continue
+        key = node.key
+        if key in state.unloaded:
+            get_history(obj, key, passive=PASSIVE_NO_FETCH)
+        if key in state.unloaded:
+            return True
+        if any(
+            _misses(held, node.beneath, judged)
+            for held in _held(node, state.dict[key])
+        ):
+            return True
+    return False
+
+
+def has_expired_columns(obj) -> bool:
+    """Return whether reading one of *obj*'s own columns would refresh it.
+
+    A persistent object whose column attributes are not all loaded: expired
+    by a commit or an ``expire``, so its next column read issues a ``SELECT``
+    of its own.  A pending or transient object has no row to refresh from.
+
+    Args:
+        obj: A mapped object.
+
+    Returns:
+        ``True`` when one of its columns is unloaded and it has an identity.
+    """
+    state = inspect(obj)
+    return state.persistent and not state.unloaded.isdisjoint(
+        state.mapper.column_attrs.keys(),
+    )
+
+
+def _held(node: PricingInput, value) -> tuple:
+    """Return the objects *node*'s loaded relationship value holds.
+
+    Args:
+        node: The node whose relationship *value* is the loaded value of.
+        value: A collection, or a scalar relationship's object or ``None``.
+
+    Returns:
+        The objects, empty for ``None``.
+    """
+    if node.relation.property.uselist:
+        return tuple(value)
+    return () if value is None else (value,)
 
 
 def period_load_option():
     """Return the loader option for a row's PAY PERIOD -- one spelling.
 
-    Its one asker is :func:`pricing_load_options`, which applies it -- for
-    amount rule 4's DERIVE arm until plan step X-au-f-2 moved that read onto
-    the PARENT transfer's period, and since then for the reason that set's own
-    entry states (finding **BAL-477**).  The loan partition's SETTLED half
-    asked it too, for its sort key, until plan step balance:X-bi-6-4b moved
-    that half onto ``budget.transfers``; both halves of
-    :func:`app.services.loan_loaders.income_legs` ask
-    :func:`transfer_period_load_option` since.  The option is stated HERE
-    rather than written as ``selectinload(Transaction.pay_period)`` at each
-    asker, and the reason is a failure mode rather than tidiness: two options
-    naming one relationship path in one query merge when they are identical,
-    and are a hard SQLAlchemy error when their strategies differ -- the
-    history of ``loan_loaders.query_shadow_income`` (deleted at plan step
+    **It is no node of the pricing graph since plan#4093**, because no amount
+    rule reads it: plan step X-au-f-2 moved rule 4's DERIVE arm onto the
+    PARENT transfer's period, and the salary rule reads ``pay_period_id`` as
+    a column.  :func:`pricing_load_options` applied it until then, kept for
+    the reason finding **BAL-477** states -- the two batch loaders that took
+    that set, through :func:`valuation_load_options`
+    (``routes/grid/_items.py`` and ``cash_ledger._facts``), had not had their
+    OTHER reads of the relationship censused -- and once the graph became
+    the amount model's test for a missing input as well as its load, a node
+    no rule reads would have made the loader re-select every row lacking a
+    period.  So the two loaders apply it themselves beside the valuation's
+    set, the same statement as before, and BAL-477's census is theirs.
+
+    The option is stated HERE rather than written as
+    ``selectinload(Transaction.pay_period)`` at each asker, and the reason is
+    a failure mode rather than tidiness: two options naming one relationship
+    path in one query merge when they are identical, and are a hard
+    SQLAlchemy error when their strategies differ -- the history of
+    ``loan_loaders.query_shadow_income`` (deleted at plan step
     balance:X-bi-6-4b) records that exact failure being how a duplicate load
     was found.  One producer makes the strategies unable to differ.
 
@@ -77,25 +425,22 @@ def transfer_period_load_option():
     parent's period start and adds this regardless of what its caller asked
     for, and :func:`transfer_pricing_load_options` names the same path for
     rule 4's DERIVE arm.  Two options naming one path with different
-    strategies is a hard SQLAlchemy error; one producer makes them unable to
-    differ.
+    strategies is a hard SQLAlchemy error; reading both off the graph's one
+    node makes them unable to differ.
 
     Returns:
         The ``selectinload`` option for :attr:`Transfer.pay_period`.
     """
-    return selectinload(Transfer.pay_period)
+    (option,) = load_options((_TRANSFER_PERIOD,))
+    return option
 
 
 def template_pricing_load_options() -> tuple:
     """Return the loader options a query of MANY transaction definitions should apply.
 
     What pricing a :class:`~app.models.transaction_template.TransactionTemplate`
-    walks off the template, both relationships ``lazy="select"``:
-
-    * ``salary_profiles`` -- whether an ACTIVE profile names it: amount rule
-      2's refinement for a row (``_amount_rule._rule_within_definition``),
-      and ``template_amount_service.owns_its_amount`` for the definition;
-    * ``amount_versions`` -- rule 3, the price series as of the day.
+    walks off the template -- ``salary_profiles`` and ``amount_versions``,
+    both ``lazy="select"`` -- the graph's definition half for this table.
 
     **A definition priced in its own right reads exactly what its rows read
     of it**, and since plan step X-bp two pages do that for every definition
@@ -104,19 +449,16 @@ def template_pricing_load_options() -> tuple:
     drawer and the ``/savings`` floor.  A loader of those definitions that
     did not take this paid two statements per definition (plan#2733,
     measured 2026-11-02: the Recurring page ran 35 statements with two of
-    each kind of definition and 83 with eight).  :func:`pricing_load_options`
-    composes this under ``Transaction.template``, so the two roots cannot
-    name different relationships.
+    each kind of definition and 83 with eight).  :data:`PRICING` composes the
+    same nodes under ``Transaction.template``, so the two roots cannot name
+    different relationships.
 
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``
         on a select rooted at
         :class:`~app.models.transaction_template.TransactionTemplate`.
     """
-    return (
-        selectinload(TransactionTemplate.salary_profiles),
-        selectinload(TransactionTemplate.amount_versions),
-    )
+    return load_options(_TRANSACTION_DEFINITION_INPUTS)
 
 
 def transfer_template_pricing_load_options() -> tuple:
@@ -124,44 +466,42 @@ def transfer_template_pricing_load_options() -> tuple:
 
     The :class:`~app.models.transfer_template.TransferTemplate` twin of
     :func:`template_pricing_load_options`, for the same pages (plan#2733):
-
-    * ``settings`` -- whether a loan payment's settings row hangs off it:
-      rule 4's refinement (``cash_ledger.is_loan_payment_definition``), and
-      ``owns_its_amount`` for a payment that follows its loan;
-    * ``amount_versions`` -- rule 3, and rule 4's MANUAL arm.
-
-    :func:`transfer_pricing_load_options` composes this under
-    ``Transfer.template``.
+    ``settings`` (rule 4's refinement and mode) and ``amount_versions``
+    (rule 3, and rule 4's MANUAL arm).  :data:`PRICING` composes the same
+    nodes under ``Transfer.template``.
 
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``
         on a select rooted at
         :class:`~app.models.transfer_template.TransferTemplate`.
     """
-    return (
-        selectinload(TransferTemplate.settings),
-        selectinload(TransferTemplate.amount_versions),
-    )
+    return load_options(_TRANSFER_DEFINITION_INPUTS)
 
 
 def pricing_load_options() -> tuple:
     """Return the loader options a caller resolving MANY rows should apply.
 
-    Every relationship below is ``lazy="select"``, so a loader that omits the
-    two definition chains makes the resolver issue queries per definition its
-    rows name (the paragraph on the N+1 below says why per definition and not
-    per row).  ``Transaction.pay_period`` is read by no amount rule; its entry
-    says why it stays.
+    :data:`PRICING`'s transaction graph as options: ``Transaction.template``
+    and, beneath it, the definition's ``salary_profiles`` (rule 2's
+    refinement asks whether an ACTIVE profile names it) and
+    ``amount_versions`` (rule 3 resolves the series as of the row's own due
+    date).  Every relationship is ``lazy="select"``.
 
-    **Two entries, covering FOUR relationships, since plan#2733**
-    (``Transaction.template`` and its two collections, and the period),
-    measured by walking the composed options rather than counted from this
-    list: the template's two collections are one entry composing
-    :func:`template_pricing_load_options`, and the walk named the same four
-    paths before and after (2026-11-02).  It was three entries covering the
-    same four from plan step balance:X-bi-6-4d-2.  The count's history
-    follows, because a census is exactly the kind of claim that reads as
-    complete.
+    **The amount model applies it itself since plan#4093**: its set doors
+    re-select the rows a caller handed in missing an input
+    (:func:`rows_missing_an_input`), so a caller that forgets this costs a
+    handful of statements for the whole set rather than a query per
+    definition.  A loader still applies it where the rows serve other reads
+    too, which saves the re-select.
+
+    **One entry covering THREE relationships since plan#4093**, measured by
+    walking the composed options rather than counted from this list.  The
+    count's history follows, because a census is exactly the kind of claim
+    that reads as complete.  It was two entries covering four from plan#2733
+    (the template and its two collections, and ``Transaction.pay_period``),
+    and plan#4093 moved the period out to the two loaders that took it
+    (:func:`period_load_option` says why).  It was three entries covering the
+    same four from plan step balance:X-bi-6-4d-2.
 
     At plan step X-au-f it was six chains, covering NINE relationships.  An
     adversarial review counted seven at plan step X-au-b after a first draft
@@ -200,35 +540,6 @@ def pricing_load_options() -> tuple:
     :func:`transfer_pricing_load_options`, taken by the loaders that select
     ``budget.transfers``.
 
-    The list:
-
-    * ``Transaction.template`` -> ``salary_profiles`` -- amount rule 2's
-      refinement (``_amount_rule._rule_within_definition``) asks whether an
-      ACTIVE profile names the definition;
-    * ``Transaction.template`` -> ``amount_versions`` -- rule 3 resolves the
-      definition's price series as of the row's own due date;
-    * ``Transaction.pay_period`` -- **no amount RULE reads this since plan step
-      X-au-f-2**, and it is kept rather than dropped because the drop is a
-      different question with a different blast radius: the two batch loaders
-      that apply this set, through :func:`valuation_load_options`
-      (``routes/grid/_items.py`` and ``cash_ledger._facts``), have not had
-      their OTHER reads of the relationship censused, so deleting it here
-      could turn one of them into an N+1 in
-      silence.  Filed as **BAL-477** against plan step X-bm, which owns this
-      set's batch callers.  **It was missing from the first draft
-      of this set**, and the control in
-      ``test_a_transfers_amount_is_declared.test_the_declaration
-      .TestTheAmountModelsOwnEagerLoad`` is what found it: three
-      ``budget.pay_periods`` reads against an assertion of zero.  Before that
-      step the obligation was one loader's --
-      ``loan_loaders.query_shadow_income`` eager-loaded it, and every caller of
-      that derivation came through there -- and declaring every shadow derived
-      is what spread it to the grid and the cash fold.  *That loader carried no
-      such obligation after plan step balance:X-bl-2a made the load its
-      caller's statement, and plan step balance:X-bi-6-4b deleted it; the
-      path is shared through :func:`period_load_option` instead, which is
-      what stops the two spellings differing.*
-
     **The per-ROW chains were a true N+1 and the per-DEFINITION ones are not**:
     a template's collections are identity-mapped, so 44 templates served 452
     rows on the 2026-08-12 production clone, while ``Transaction.transfer`` was
@@ -241,40 +552,23 @@ def pricing_load_options() -> tuple:
     per row, until plan step ``balance:X-bi-6-4d-2`` deleted the shadows and
     then the entry.
 
-    ``selectinload`` throughout rather than ``joinedload``: two of the chains
-    end in a COLLECTION, and a joined load over two collections multiplies the
-    row count.
-
-    **It is deliberately NOT conditional on which rows a caller holds.**  A
-    loader does not know which rule will price each row -- that is the amount
-    model's own dispatch -- and an option for a relationship no row in the set
-    uses costs one empty ``SELECT ... IN ()``-shaped query at most, where a
-    missing one costs a query per row.
-
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
     """
-    return (
-        selectinload(Transaction.template).options(
-            *template_pricing_load_options(),
-        ),
-        period_load_option(),
-    )
+    return load_options(PRICING[Transaction])
 
 
 def transfer_pricing_load_options() -> tuple:
     """Return the loader options a caller resolving MANY transfers should apply.
 
-    The TRANSFER-rooted counterpart of :func:`pricing_load_options` (plan step
-    **X-bi-6a**; its half, composed under ``Transaction.transfer``, until plan
-    step ``balance:X-bi-6-4d-2``), split out because the parent is now loaded
-    in its own right:
-    a still-projected transfer's two legs are DERIVED from the parent row
-    rather than read off its shadow rows (ruling **R-BAL13**), so the loaders
-    that feed a cash fold, a loan's forward plan and the investment
-    contribution feeds select from ``budget.transfers`` and price each row
-    through :func:`app.services.cash_ledger.resolve_transfer_amount`.  What
-    that resolver walks, per row:
+    :data:`PRICING`'s transfer graph as options (plan step **X-bi-6a**; its
+    half, composed under ``Transaction.transfer``, until plan step
+    ``balance:X-bi-6-4d-2``), split out because the parent is loaded in its
+    own right: a still-projected transfer's two legs are DERIVED from the
+    parent row rather than read off its shadow rows (ruling **R-BAL13**), so
+    the loaders that feed a cash fold, a loan's forward plan and the
+    investment contribution feeds select from ``budget.transfers`` and price
+    each row as a transfer.  What that pricing walks, per row:
 
     * ``Transfer.template`` -> ``settings`` -- rule 4's refinement asks whether
       a loan payment's settings row hangs off the definition;
@@ -289,7 +583,8 @@ def transfer_pricing_load_options() -> tuple:
     The first two are one entry composing
     :func:`transfer_template_pricing_load_options` since plan#2733; the set
     named the same four paths before and after (``Transfer.template``, its
-    two relationships and the period; walked, 2026-11-02).
+    two relationships and the period; walked, 2026-11-02).  The amount model
+    applies it itself since plan#4093, as :func:`pricing_load_options` says.
 
     ONE spelling of a transfer's pricing graph, and since plan step
     ``balance:X-bi-6-4d-2`` the one path to it.  :func:`pricing_load_options`
@@ -302,12 +597,7 @@ def transfer_pricing_load_options() -> tuple:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``
         on a select rooted at :class:`~app.models.transfer.Transfer`.
     """
-    return (
-        selectinload(Transfer.template).options(
-            *transfer_template_pricing_load_options(),
-        ),
-        transfer_period_load_option(),
-    )
+    return load_options(PRICING[Transfer])
 
 
 def settlement_load_options() -> tuple:
@@ -324,22 +614,22 @@ def settlement_load_options() -> tuple:
     two columns, and the first cut of 4b-1 left them so, at one
     ``transaction_entries`` SELECT per settled payment on the loan walk (six
     on the production Mortgage, measured by that leaf's adversarial review).
-    :func:`valuation_load_options` composes it, so the entries load has ONE
-    spelling.
+    :func:`valuation_load_options` reads the same node, so the entries load
+    has ONE spelling.
 
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``
         or handed to a loader's ``options=``.
     """
-    return (selectinload(Transaction.entries),)
+    return load_options((_ENTRIES,))
 
 
 def valuation_load_options() -> tuple:
     """Return the loads a CONTRIBUTION pass needs: pricing, plus the entries.
 
-    :func:`pricing_load_options` covers what the amount RULES read off a
-    transaction row -- what a row's amount IS.  A pass that asks what a row
-    is WORTH reads one more
+    :data:`VALUATION`'s transaction graph as options.  :func:`pricing_load_options`
+    covers what the amount RULES read off a transaction row -- what a row's
+    amount IS.  A pass that asks what a row is WORTH reads one more
     relationship on top: ``Transaction.entries``, for the envelope reservation
     (``cash_ledger._amounts._entry_aware_amount``) and for every settled row's
     record (``row_valuation.settled_figure``, which sums them since plan step
@@ -358,9 +648,10 @@ def valuation_load_options() -> tuple:
     ``cash_ledger._facts``'s fold loader both want entries beside the pricing
     relationships, and spelling that twice is what ``duplicate-code`` reported
     the moment the second one gained the pricing half.  The gate was right --
-    two loaders feeding one valuation is one decision, not two.
+    two loaders feeding one valuation is one decision, not two.  Both apply
+    :func:`period_load_option` beside it since plan#4093.
 
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
     """
-    return (*settlement_load_options(), *pricing_load_options())
+    return load_options(VALUATION[Transaction])

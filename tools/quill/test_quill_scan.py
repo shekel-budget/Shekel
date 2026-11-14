@@ -119,11 +119,17 @@ def _found_in(monkeypatch, tracker, code, revision, *found, at=_AT):
     return _main(tracker, code)
 
 
-def _filed(number, title, where, ruling, at=_WHEN):
-    """What the door prints for a card it files: its own line, then the filing's."""
+def _filed(number, title, where, at=_WHEN, moved=None):
+    """What the door prints for a card it files: its own line, naming the ruling it is filed
+    under (the failure's plan#3788, a component's plan#3787), then the filing's, its move first
+    in the High group to ``moved`` (``to the top``) when it makes one (ruling plan#4014)."""
+    ruling = "plan#3788" if where == "failure" else "plan#3787"
+    move = ("" if moved is None else
+            f"  moved on the board {moved} (ruling plan#4014): plan#{number} [step, tooling] "
+            f"{title}\n")
     return (f"file the scan's {where}, found at {at}, which no card holds (ruling {ruling}): "
             f"{title!r}\nfiled plan#{number}\n  plan#{number} [step, tooling] {title}\n"
-            f"  board: put at the top (ruling plan#3620)\n"
+            f"  board: added at the bottom\n{move}"
             f"  unmarked: plan#{number}'s filing is finished\n")
 
 
@@ -136,8 +142,9 @@ def _lines(where, *found):
 def test_seven_cves_in_the_interpreter_file_one_card_and_the_next_day_nothing(monkeypatch,
                                                                              capsys):
     """Seven CVEs in the interpreter, found by one scan, file one step in the tooling arc
-    holding Priority High and no Effort, at the top of the board, listing each in a code block
-    and holding a line for each; the next day's scan, finding the same seven, files nothing."""
+    holding Priority High and no Effort, first in the High group, above plan#1, which holds no
+    Priority, listing each in a code block and holding a line for each; the next day's scan,
+    finding the same seven, files nothing."""
     tracker = FakeTracker()
     tracker.add(1)
     assert _ran(monkeypatch, tracker, _done(*_SEVEN)) == 0
@@ -147,8 +154,8 @@ def test_seven_cves_in_the_interpreter_file_one_card_and_the_next_day_nothing(mo
         "  CVE-2026-1999101, rated critical: binary python 3.1.4, fixed in 3.1.5\n"
         + "".join(f"  CVE-2026-1999{number}, rated high: binary python 3.1.4, fixed in 3.1.5\n"
                   for number in range(102, 108))
-        + _filed(2, _PYTHON_TITLE, _PYTHON, "plan#3787"))
-    assert_filed_high(tracker, 2, _PYTHON_TITLE)
+        + _filed(2, _PYTHON_TITLE, _PYTHON, moved="to the top"))
+    assert_filed_high(tracker, 2, _PYTHON_TITLE, moved=True)
     assert tracker.board.items == [2, 1]
     assert tracker.bodies[2] == "\n".join([
         f"The daily scan of the image production is running found these CVEs in its {_PYTHON}, "
@@ -158,10 +165,10 @@ def test_seven_cves_in_the_interpreter_file_one_card_and_the_next_day_nothing(mo
         "CVE-2026-1999101, rated critical: binary python 3.1.4, fixed in 3.1.5",
         *(f"CVE-2026-1999{number}, rated high: binary python 3.1.4, fixed in 3.1.5"
           for number in range(102, 108)), "```", "",
-        "`quill scan` filed this card for that package (ruling plan#3787), holding Priority High "
-        "at the top of the board (ruling plan#3620). A CVE the scan finds in it later is put on "
-        "this card while it is open, and one the card holds is filed again only if the scan "
-        "still finds it once the card has shipped and production's image was built from a "
+        "`quill scan` filed this card for that package (ruling plan#3787), holding Priority High, "
+        "first in the High group (rulings plan#3620, plan#4014). A CVE the scan finds in it later "
+        "is put on this card while it is open, and one the card holds is filed again only if the "
+        "scan still finds it once the card has shipped and production's image was built from a "
         "commit holding its ship marker (ruling plan#3765). The session that claims this card "
         "takes the fix, and sets the card's Effort.", "",
         *_lines(_PYTHON, *_SEVEN)])
@@ -204,7 +211,7 @@ def test_a_closed_card_keeps_its_cves_quiet_and_a_new_one_files_a_card_alone(rea
     tracker.add(5, body="\n".join(_lines(_PYTHON, *_SEVEN[:6])), is_open=False,
                 state_reason=reason)
     assert _ran(monkeypatch, tracker, _done(*_SEVEN)) == 0
-    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON, "plan#3787"))
+    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON))
     assert _waits.holds(tracker.bodies[6]) == {(_PYTHON, _SEVEN[6].marker)}
     assert "CVE-2026-1999101" not in tracker.bodies[6]
     assert [write[0] for write in tracker.writes].count("comment") == 0
@@ -213,13 +220,13 @@ def test_a_closed_card_keeps_its_cves_quiet_and_a_new_one_files_a_card_alone(rea
 def test_each_component_files_a_card_the_most_severe_on_top(monkeypatch, capsys):
     """A CVE in a Debian package beside the interpreter's seven: a card for each component,
     the Debian package's filed first and the interpreter's, holding the CRITICAL, last, so it
-    is the board's top; each holds its own lines alone."""
+    is first in the High group, the board's top; each holds its own lines alone."""
     tracker = FakeTracker()
     assert _ran(monkeypatch, tracker, _done(*_SEVEN, _DEB)) == 0
     out = capsys.readouterr().out
     deb = "deb source package libexample"
-    assert out.endswith(_filed(1, "Production image CVEs: " + deb, deb, "plan#3787")
-                        + _filed(2, _PYTHON_TITLE, _PYTHON, "plan#3787"))
+    assert out.endswith(_filed(1, "Production image CVEs: " + deb, deb)
+                        + _filed(2, _PYTHON_TITLE, _PYTHON, moved="to the top"))
     assert tracker.board.items == [2, 1]
     assert _waits.holds(tracker.bodies[1]) == {(deb, _DEB.marker)}
     assert ("CVE-2026-1999201, rated medium, known exploited: deb libexample1 1.0-1, no fix known"
@@ -249,8 +256,9 @@ def test_two_debian_packages_of_one_source_file_one_card(monkeypatch, capsys):
     assert _ran(monkeypatch, tracker, _done(*found)) == 0
     other = "deb source package other"
     assert capsys.readouterr().out.endswith(
-        _filed(1, "Production image CVEs: " + other, other, "plan#3787")
-        + _filed(2, "Production image CVEs: " + _LIBEXAMPLE, _LIBEXAMPLE, "plan#3787"))
+        _filed(1, "Production image CVEs: " + other, other)
+        + _filed(2, "Production image CVEs: " + _LIBEXAMPLE, _LIBEXAMPLE,
+                 moved="to the top"))
     assert list(tracker.bodies) == [1, 2]
     assert _waits.holds(tracker.bodies[2]) == {(_LIBEXAMPLE, found[0].marker)}
     assert "\n".join(["```text",
@@ -331,16 +339,16 @@ def test_a_failure_files_one_card_and_nothing_while_it_is_open(raised, status, s
     saying another thing, files nothing while that card is open (ruling plan#3788)."""
     tracker = FakeTracker()
     assert _ran(monkeypatch, tracker, raised) == status
-    assert capsys.readouterr() == (_filed(1, _FAILED_TITLE, "failure", "plan#3788"), said)
-    assert_filed_high(tracker, 1, _FAILED_TITLE)
+    assert capsys.readouterr() == (_filed(1, _FAILED_TITLE, "failure"), said)
+    assert_filed_high(tracker, 1, _FAILED_TITLE, moved=False)
     assert tracker.bodies[1] == "\n".join([
         f"The daily scan of the image production is running failed at {_WHEN}, so no CVE in "
         "the image reaches the board until it runs again. What `quill scan` said:", "",
         "```text", said.split(": ", 1)[1].rstrip("\n"), "```", "",
-        "The card open for the scan's failure holds it (ruling plan#3788), at Priority High at "
-        "the top of the board (ruling plan#3620): while that card is open, a later failure "
-        "files nothing, and once it is closed, the next failure files a card of its own. The "
-        "session that claims it makes the scan run again, and sets its Effort.", "",
+        "The card open for the scan's failure holds it (ruling plan#3788), at Priority High, "
+        "first in the High group (rulings plan#3620, plan#4014): while that card is open, a "
+        "later failure files nothing, and once it is closed, the next failure files a card of "
+        "its own. The session that claims it makes the scan run again, and sets its Effort.", "",
         f"<!-- quill: told on failure --> {app.marker('scan failed')}"])
     tracker.writes.clear()
     later = scan.ScanFailed("docker inspect on unix:///var/run/docker.sock exited 1: no such")
@@ -357,7 +365,7 @@ def test_a_failure_after_its_card_closed_files_a_card_of_its_own(reason, monkeyp
     tracker.add(4, body=f"Failed.\n\n<!-- quill: told on failure --> {_scan.FAILED_MARK}",
                 is_open=False, state_reason=reason)
     assert _ran(monkeypatch, tracker, scan.ScanFailed("docker save exited 1: no space")) == 2
-    assert capsys.readouterr().out == _filed(5, _FAILED_TITLE, "failure", "plan#3788")
+    assert capsys.readouterr().out == _filed(5, _FAILED_TITLE, "failure")
 
 
 def test_what_a_refusal_quotes_holds_no_line_and_mentions_no_one(monkeypatch, capsys):
@@ -406,7 +414,7 @@ def test_a_card_whose_filing_was_cut_short_is_finished_and_takes_what_was_found_
         f"put the scan's {_PYTHON}, found at {_WHEN}, on plan#9, the card open for it (ruling "
         "plan#3787)\n")
     assert [write[0] for write in tracker.writes] == [
-        "set_field", "board_add", "board_place", "unmark", "comment"]
+        "set_field", "board_add", "unmark", "comment"]
     assert 10 not in tracker.cards_by_number
     assert _waits.holds(tracker.writes[-1][2]) == {(_PYTHON, item.marker) for item in _SEVEN}
     tracker.writes.clear()
@@ -448,8 +456,8 @@ def test_a_cve_found_once_its_shipped_cards_fix_is_in_the_image_files_a_new_card
     _closed(tracker, 5, *_SEVEN[:6])
     image = ship(code, 5)
     assert _found_in(monkeypatch, tracker, code, image, *_SEVEN) == 0
-    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON, "plan#3787"))
-    assert_filed_high(tracker, 6, _PYTHON_TITLE)
+    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON))
+    assert_filed_high(tracker, 6, _PYTHON_TITLE, moved=False)
     paragraphs = tracker.bodies[6].split("\n\n")
     assert paragraphs[0].endswith(f"in the image `{_IMAGE}`, built from `{image}`: each has a "
                                   "fix rated HIGH or CRITICAL by some source, or is known to be "
@@ -457,10 +465,10 @@ def test_a_cve_found_once_its_shipped_cards_fix_is_in_the_image_files_a_new_card
     assert paragraphs[1:4] == [
         "\n".join(["```text", *(item.line for item in _SEVEN), "```"]),
         _again(("plan#5", _SEVEN[:6])),
-        "`quill scan` filed this card for that package (ruling plan#3787), holding Priority High "
-        "at the top of the board (ruling plan#3620). A CVE the scan finds in it later is put on "
-        "this card while it is open, and one the card holds is filed again only if the scan "
-        "still finds it once the card has shipped and production's image was built from a "
+        "`quill scan` filed this card for that package (ruling plan#3787), holding Priority High, "
+        "first in the High group (rulings plan#3620, plan#4014). A CVE the scan finds in it later "
+        "is put on this card while it is open, and one the card holds is filed again only if the "
+        "scan still finds it once the card has shipped and production's image was built from a "
         "commit holding its ship marker (ruling plan#3765). The session that claims this card "
         "takes the fix, and sets the card's Effort."]
     assert _waits.holds(tracker.bodies[6]) == {(_PYTHON, item.marker) for item in _SEVEN}
@@ -530,7 +538,7 @@ def test_a_card_filed_again_files_another_once_its_own_fix_is_in_the_image(code,
     _closed(tracker, 5, *_SEVEN)
     first = ship(code, 5)
     assert _found_in(monkeypatch, tracker, code, first, *_SEVEN) == 0
-    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON, "plan#3787"))
+    assert capsys.readouterr().out.endswith(_filed(6, _PYTHON_TITLE, _PYTHON))
     assert _again(("plan#5", _SEVEN)) in tracker.bodies[6].split("\n\n")
     tracker.close(6, "completed")
     second = ship(code, 6)
@@ -541,7 +549,8 @@ def test_a_card_filed_again_files_another_once_its_own_fix_is_in_the_image(code,
     assert _found_in(monkeypatch, tracker, code, second, *_SEVEN,
                      at=_AT + timedelta(days=2)) == 0
     assert capsys.readouterr().out.endswith(
-        _filed(7, _PYTHON_TITLE, _PYTHON, "plan#3787", at="2026-11-19T11:00:00Z"))
+        _filed(7, _PYTHON_TITLE, _PYTHON, at="2026-11-19T11:00:00Z",
+               moved="to the top"))
     assert _again(("plan#5, plan#6", _SEVEN)) in tracker.bodies[7].split("\n\n")
     assert _waits.holds(tracker.bodies[7]) == {(_PYTHON, item.marker) for item in _SEVEN}
 
@@ -631,7 +640,7 @@ def test_a_checkout_lacking_the_images_commit_fetches_it_and_judges_the_scan(cod
     assert _main(tracker, code) == 0
     assert _fetched_once_first(started)
     assert read == files
-    assert capsys.readouterr().out.endswith(_filed(1, _PYTHON_TITLE, _PYTHON, "plan#3787"))
+    assert capsys.readouterr().out.endswith(_filed(1, _PYTHON_TITLE, _PYTHON))
     assert _waits.holds(tracker.bodies[1]) == {(_PYTHON, item.marker) for item in _SEVEN}
 
 
@@ -663,7 +672,7 @@ def test_a_fetch_that_fails_files_the_scans_failure_and_runs_no_scan(code, monke
     _stood_in(monkeypatch, scanned, code, _AT)
     assert _main(tracker, code) == 2
     out, err = capsys.readouterr()
-    assert out == _filed(1, _FAILED_TITLE, "failure", "plan#3788")
+    assert out == _filed(1, _FAILED_TITLE, "failure")
     assert err.startswith("failed: git fetch --quiet origin +refs/heads/dev:")
     assert err.removeprefix("failed: ").rstrip("\n") in tracker.bodies[1]
     assert list(tracker.bodies) == [1]
@@ -677,7 +686,7 @@ def test_git_failing_to_say_which_fixes_the_image_holds_files_the_scans_failure(
     tracker = FakeTracker()
     assert _found_in(monkeypatch, tracker, code, _REVISION, *_SEVEN) == 2
     out, err = capsys.readouterr()
-    assert out == _filed(1, _FAILED_TITLE, "failure", "plan#3788")
+    assert out == _filed(1, _FAILED_TITLE, "failure")
     assert err.startswith(f"failed: git ls-tree -r -z {_REVISION} -- plan/ships: ")
     assert err.removeprefix("failed: ").rstrip("\n") in tracker.bodies[1]
     assert list(tracker.bodies) == [1]

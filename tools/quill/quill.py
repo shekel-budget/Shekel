@@ -52,19 +52,22 @@ step's Effort too, which ``effort`` refuses to set on a split step (ruling plan#
 ``sync`` runs every three hours on this host (``shekel-plan-sync.timer``, its units' sources in
 ``/opt/docker/scripts``) from its own clone ``~/projects/shekel-plan-sync`` at dev's tip; a run
 that fails, or exits 1 on a REPORT, pushes its last fifteen log lines (plan#1809), and ``next``
-says when sync is behind.  ``next`` hands out Urgent, then High, then the board's order, a step's
-unfinished prerequisites just ahead of it, never one On hold (rulings plan#1830, plan#1831,
-plan#1832; :mod:`_next`).  ``watch`` runs every minute from the same clone, never beside
-``sync`` (``shekel-plan-watch.timer``): the same producer over each card whose branch moved
-since its last pass, so the board shows a push within a minute (rulings plan#1871, plan#1874,
-:mod:`_watch`).  ``scan`` scans the image production is running, daily from the same clone
-(``shekel-image-scan.timer``, ruling plan#3963), says what it found, and files a card for each
-component it finds a CVE in and for its failure (rulings plan#3787, plan#3788, plan#3820,
-plan#3825, :mod:`_scan`).  ``answer`` answers the
-developer's comments on a card, and ``next`` names each claimed card, and each task under
-one, holding one no answer has followed (plan#1822, ruling plan#1924, :mod:`_comments`).
-``note`` posts a stop's note on the task a claimed card's next session starts and prints its
-prompt (rulings plan#1921, plan#1922, :mod:`_notes`).
+says when sync is behind.  ``next`` hands out Urgent, then High, Medium, Low and the rest, each in
+the board's order, a step's unfinished prerequisites just ahead of it, never one On hold (rulings
+plan#1830, plan#1831, plan#1832, plan#4016; :mod:`_next`), and ``sync`` and ``priority`` keep
+the board in those groups, the developer's order kept inside each (the regroup, rulings
+plan#4011, plan#4012, :mod:`_regroup_pass`), and ``move`` refuses a place in another group
+(:mod:`_move`).  ``watch`` runs every minute from the
+same clone, never beside ``sync`` (``shekel-plan-watch.timer``): the same producer over each card
+whose branch moved since its last pass, so the board shows a push within a minute (rulings
+plan#1871, plan#1874, :mod:`_watch`).  ``scan`` scans the image production is running, daily
+from the same clone (``shekel-image-scan.timer``, ruling plan#3963), says what it found, and
+files a card for each component it finds a CVE in and for its failure (rulings plan#3787,
+plan#3788, plan#3820, plan#3825, :mod:`_scan`).  ``answer`` answers the developer's comments on
+a card, and ``next`` names each claimed card, and each task under one, holding one no answer has
+followed (plan#1822, ruling plan#1924, :mod:`_comments`).  ``note`` posts a stop's note on the
+task a claimed card's next session starts and prints its prompt (rulings plan#1921, plan#1922,
+:mod:`_notes`).
 ``pr`` opens a card's pull request into ``dev``, its text naming the card so the card links it,
 and ``file question --owner`` links a question to the step it is asked for, a link its ruling
 keeps (plan#1861's item 10, :mod:`_pr`, :mod:`_filing`).  ``arc`` sets a card's Arc and puts
@@ -155,6 +158,7 @@ from tools.quill import (
     _git,
     _notes,
     _pr,
+    _regroup_pass,
     _relabel,
     _scan,
     _status,
@@ -178,9 +182,10 @@ from tools.quill._export import cmd_export
 from tools.quill._fields import ON_HOLD
 from tools.quill._filing import cmd_file
 from tools.quill._github import CredentialsError, GitHubError
+from tools.quill._move import cmd_move
 from tools.quill._next import next_step, unranked_lines
 from tools.quill._show import cmd_show
-from tools.quill._specs import cmd_spec_history, cmd_spec_revert
+from tools.quill._spec_history import cmd_spec_history, cmd_spec_revert
 from tools.quill._state import (
     STALE_CLAIM,
     SyncPlan,
@@ -217,7 +222,6 @@ from tools.quill.check import (
 )
 from tools.quill.setup_tracker import (
     FILING,
-    IN_ORDER,
     PLAN,
     TASK,
 )
@@ -231,12 +235,12 @@ CONNECT = partial(Tracker.connect, PLAN)
 # -- next, claim, release -----------------------------------------------------
 
 def cmd_next(args, tracker: Tracker, root: Path) -> int:
-    """The step :func:`_next.next_step` hands out, Urgent, then High, then the board's order, each
-    step's unfinished prerequisites just ahead of it, and never one On hold; then how far ``sync``
-    is behind (:func:`_sync.behind`), what it cannot offer that a person must act on, each step
-    waiting on one On hold, by name (ruling plan#1830, plan#1820's spec), each piece of a split
-    step on the board that no Priority ranks (:func:`_next.unranked_lines`, ruling plan#3304),
-    whether a release is due
+    """The step :func:`_next.next_step` hands out, Urgent, then High, Medium, Low and the rest,
+    each in the board's order (ruling plan#4016), each step's unfinished prerequisites just ahead
+    of it, and never one On hold; then how far ``sync`` is behind (:func:`_sync.behind`), what it
+    cannot offer that a person must act on, each step waiting on one On hold, by name (ruling
+    plan#1830, plan#1820's spec), each piece of a split step on the board that no Priority ranks
+    (:func:`_next.unranked_lines`, ruling plan#3304), whether a release is due
     for a version (:func:`_versions.due_line`, ruling plan#2829), and last,
     after every line no further read can cost, each claimed card, and each task under one,
     holding a comment of the developer's that no answer of quill's has followed (plan#1822,
@@ -488,7 +492,7 @@ def cmd_comment(args, tracker: Tracker, _root: Path) -> int:
     return 0
 
 
-# -- block, move, drop ----------------------------------------------------------
+# -- block, drop ----------------------------------------------------------------
 
 def cmd_block(args, tracker: Tracker, root: Path) -> int:
     """Record (or with ``--remove``, delete) that one card is blocked by another; for an open
@@ -507,54 +511,6 @@ def cmd_block(args, tracker: Tracker, root: Path) -> int:
     else:
         tracker.block(card.number, blocker)
         print(f"plan#{card.number} is blocked by plan#{blocker.number}")
-    return 0
-
-
-def _not_in_order(card: Card) -> str:
-    """Why nothing is moved after ``card``, which the board's order read does not list: a step
-    or question off the board, or on it but not yet listed by a read that lags a write
-    (``_tracker``'s doctrine); any other kind, a task among them, is in no place of it."""
-    if card.kind not in IN_ORDER:
-        return (f"plan#{card.number} is not in the board's order, its steps and questions "
-                "(R-BAL177)")
-    if card.board_item is None:
-        return (f"{_label(card)} is not on the board, so nothing is placed after it: put it "
-                f"on first (`quill move plan#{card.number} --top`, `--bottom` or `--after`)")
-    return (f"{_label(card)} is on the board, but the board's order read does not list it yet: "
-            "the board lags a write; run this again")
-
-
-def cmd_move(args, tracker: Tracker, root: Path) -> int:
-    """Put a step or question at a place in the board's order."""
-    card = _one(tracker, args.card)
-    shipped = _git.read(root).shipped.cards
-    cards = with_closure(tracker, {card.number: card})
-    if card.kind not in IN_ORDER or not card.is_open or is_container(card, cards, shipped):
-        raise Refused(f"the board's order holds open steps and questions only (a task nests "
-                      f"under its step in no order, ruling plan#1814), and no step split into "
-                      f"leaves (R-BAL177, R-BAL179): {_label(card)}")
-    if filing_unfinished(card) and card.kind == "step":
-        raise Refused(f"{_label(card)}'s filing has not finished (R-BAL202): finish it first.  "
-                      "If it is a leaf -- one whose link has not landed reads as a top-level "
-                      "step -- its `quill file` command moves it again after this move")
-    order = tracker.board.order()
-    items = dict(order)
-    if args.after is not None:
-        if args.after not in items:
-            raise Refused(_not_in_order(_one(tracker, args.after)))
-        after = items[args.after]
-    elif args.bottom:
-        rest = [item for number, item in order if number != card.number]
-        after = rest[-1] if rest else None
-    else:
-        after = None
-    item = items.get(card.number)
-    if item is None:
-        item = tracker.board.add(card)
-        print(f"  board: added {_label(card)} at the bottom")
-    shown = tracker.board.place(item, after)
-    print(f"moved {_label(card)}" + ("" if shown else
-                                     " -- the board has not shown it yet; re-read it later"))
     return 0
 
 
@@ -792,7 +748,10 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     of the plan, so a failed write in one costs nothing above it; run again, it makes the
     writes still owed.  Last, file a card for each pull request or issue the weekly update
     told a wait on while no card for it is open, and put each later wait told there on that
-    card (rulings plan#3619, plan#3620, plan#3722, :func:`_waits.file_waits`).
+    card (rulings plan#3619, plan#3620, plan#3722, :func:`_waits.file_waits`); and move each
+    card the board holds out of its Priority's group back into it, over the cards it read (the
+    regroup, rulings plan#4011, plan#4012, :func:`_regroup_pass.sync_pass`), where a Priority
+    set on the web is seen.
 
     Prints a REPORT for each thing a person must fix in the tracker, which makes
     it exit 1, and a HISTORY line for each thing ``dev`` and ``main`` already hold
@@ -815,6 +774,7 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     for line in (shown := _status.sync_statuses(tracker, decided.cards, reads, args.dry_run)):
         print(f"REPORT: {line}")
     waits = _waits.file_waits(tracker, args.dry_run)
+    _regroup_pass.sync_pass(tracker, decided.cards, changes, args.dry_run)
     return 1 if changes.reports or reports or shown or waits else 0
 
 

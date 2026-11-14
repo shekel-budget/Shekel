@@ -17,13 +17,14 @@ in one component (ruling plan#4167): a CVE found in two packages built from one 
 card holding it, open or dropped, holds it when another package of that source turns up with
 it.  A CVE in a component
 whose card is open is put on that card in a comment of quill's (ruling plan#3722's
-mechanism); one in a component no card is open for is filed a card, the High step at the top
-of the board (ruling plan#3620); and a CVE a card holds, open or closed, files nothing again,
+mechanism); one in a component no card is open for is filed a card, the High step first in the
+High group, just under the Urgent cards (rulings plan#3620, plan#4014); and a CVE a card holds,
+open or closed, files nothing again,
 so a dropped card keeps its CVEs quiet (ruling plan#3790), but for the closed cards the next
 paragraph names, which hold nothing.  Only the CVEs no card holds are
 filed or put on a card (:func:`found_items`), so a card filed after a component's card was
 dropped lists the new CVEs alone.  The component with the most severe CVE is filed last, so it
-is the board's top.
+is first in the High group.
 
 **A CVE still found once its fix is in the image is filed again** (ruling plan#3765): a closed
 card whose fix the scanned image holds holds nothing (:func:`fixed`, the pass's
@@ -157,11 +158,11 @@ def _card(place: str, listed: Sequence[str], marks: Sequence[str], done: scan.Sc
         f"at {when}, in {_image(done)}: each has a fix rated HIGH or CRITICAL by some source, or "
         "is known to be exploited (rulings plan#3720, plan#3819).", "", *listed,
         "`quill scan` filed this card for that package (ruling plan#3787), holding Priority "
-        "High at the top of the board (ruling plan#3620). A CVE the scan finds in it later is "
-        "put on this card while it is open, and one the card holds is filed again only if the "
-        "scan still finds it once the card has shipped and production's image was built from a "
-        "commit holding its ship marker (ruling plan#3765). The session that claims this card "
-        "takes the fix, and sets the card's Effort.", "",
+        "High, first in the High group (rulings plan#3620, plan#4014). A CVE the scan finds in "
+        "it later is put on this card while it is open, and one the card holds is filed again "
+        "only if the scan still finds it once the card has shipped and production's image was "
+        "built from a commit holding its ship marker (ruling plan#3765). The session that claims "
+        "this card takes the fix, and sets the card's Effort.", "",
         *_waits.told_lines(place, marks)]))
 
 
@@ -248,10 +249,10 @@ def failure_item(said: str, when: str) -> _waits.Item:
         f"The daily scan of the image production is running failed at {when}, so no CVE in the "
         "image reaches the board until it runs again. What `quill scan` said:", "",
         *_waits.block(said), "",
-        "The card open for the scan's failure holds it (ruling plan#3788), at Priority High at "
-        "the top of the board (ruling plan#3620): while that card is open, a later failure "
-        "files nothing, and once it is closed, the next failure files a card of its own. The "
-        "session that claims it makes the scan run again, and sets its Effort.", "",
+        "The card open for the scan's failure holds it (ruling plan#3788), at Priority High, "
+        "first in the High group (rulings plan#3620, plan#4014): while that card is open, a "
+        "later failure files nothing, and once it is closed, the next failure files a card of "
+        "its own. The session that claims it makes the scan run again, and sets its Effort.", "",
         _waits.told_line(FAILURE, FAILED_MARK)])
     return _waits.Item(FAILURE, when, (FAILED_MARK,),
                        _waits.step("The daily scan of production's image failed", text), text)

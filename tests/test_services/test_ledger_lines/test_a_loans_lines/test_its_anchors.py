@@ -33,8 +33,6 @@ from ._helpers import (
     _ORIGINATION_DATE,
     _ORIGINATION_PRINCIPAL,
     _P1,
-    _P2,
-    _P3,
     _RATE,
     _anchor_lines,
     _anchor_net,
@@ -243,35 +241,6 @@ class TestTheAnchorsBookTheOwedBalance:
             assert _anchor_lines(
                 loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
             ) == []
-
-    def test_opening_payments_trueup_net_to_the_hand_worked_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Opening + payment splits + true-up net to -(the hand-worked balance).
-
-        Three post-trueup $1,000 payments split to principal 500.00 + 502.50 +
-        505.01 = 1507.51 (the running-balance walk from the $100,000 trueup),
-        so the loan owes 100000 - 1507.51 = 98492.49.  With the opening
-        (-250000) and true-up (+150000) added, the loan's own net is
-        (1507.51 payment nets) - 100000 = -98492.49 -- exactly -(that
-        balance), the from-origination sum of lines landing on it on a
-        trued-up loan.  *It was
-        ``test_opening_payments_trueup_reproduce_resolver_balance`` until plan
-        task plan#3736, and never read the resolver, which has carried no
-        balance since plan step D2a.*
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _make_loan(seed_user)
-            for period in (
-                seed_periods[_P1], seed_periods[_P2], seed_periods[_P3],
-            ):
-                _settle_payment(seed_user, loan, period, Decimal("1000.00"))
-            db.session.commit()
-
-            assert account_net(
-                _db.session, loan.id, scenario_id,
-            ) == Decimal("-98492.49")
 
     def test_a_pre_trueup_payment_re_bases_the_trueup(
         self, app, db, seed_user, seed_periods,

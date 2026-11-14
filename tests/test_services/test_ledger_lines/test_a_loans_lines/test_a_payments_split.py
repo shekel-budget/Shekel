@@ -1,4 +1,6 @@
-"""A loan payment's split on the worked-out read: one balanced correction, keyed by paycheck and day."""
+"""A loan payment's split on the worked-out read: one balanced correction, keyed by paycheck
+and day.
+"""
 
 from __future__ import annotations
 
@@ -154,13 +156,15 @@ class TestAPaymentBooksItsSplit:
     ):
         """Three payments each book a split; the loan nets to -(final balance).
 
-        Arithmetic (the running-balance walk from
-        ``test_running_balance_across_payments``): interest 500.00, 497.50 and
-        494.99, so principals 500.00 + 502.50 + 505.01 = 1507.51, and the three
-        cash lines (+3000) plus the three split loan legs (-1492.49)
-        contribute +1507.51 of principal.  With the opening (-250000) and
-        true-up (+150000) the loan's own line nets -250000 + 150000 + 1507.51
-        = -98492.49 == -(final balance 98492.49).
+        Arithmetic (the running-balance walk from the $100,000 true-up, as
+        ``test_running_balance_across_payments`` works it): interest 500.00,
+        497.50 and 494.99, so principals 500.00 + 502.50 + 505.01 = 1507.51
+        and the loan owes 100000 - 1507.51 = 98492.49.  The three cash lines
+        (+3000) plus the three split loan legs (-1492.49) contribute +1507.51
+        of principal.  With the opening (-250000) and true-up (+150000) the
+        loan's own line nets -250000 + 150000 + 1507.51 = -98492.49 ==
+        -(final balance 98492.49): on a trued-up loan, the sum of its lines
+        from origination lands on what it owes.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id

@@ -161,37 +161,6 @@ class TestPostedLoanBalanceSums:
                 loan.id, scenario_id, _AS_OF,
             ) == Decimal("99000.00")
 
-    def test_running_balance_reads_the_hand_worked_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Three $1,000 payments read back the hand-worked balance, 98492.49.
-
-        The running-balance walk (interest 500.00 / 497.50 / 494.99 on the
-        shrinking real balance; principal 500.00 / 502.50 / 505.01) leaves
-        100000 - 1507.51 = 98492.49.  ``test_its_anchors.py``'s
-        ``test_opening_payments_trueup_net_to_the_hand_worked_balance`` asserts
-        the same literal, negated, on the loan's own line net; this window
-        negates the net of the same lines, bounded by date.  *It was
-        ``test_running_balance_reproduces_the_resolver_balance`` until plan
-        task plan#3736, and never read the resolver, which has carried no
-        balance since plan step D2a.*
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _make_loan(seed_user)
-            for period in (
-                seed_periods[_P1], seed_periods[_P2], seed_periods[_P3],
-            ):
-                _settle_payment(
-                    seed_user, loan, period, Decimal("1000.00"),
-                    settled_on=period.start_date,
-                )
-            db.session.commit()
-
-            assert posted_loan_balance_at(
-                loan.id, scenario_id, _AS_OF,
-            ) == Decimal("98492.49")
-
     def test_paid_off_loan_reads_zero_not_none(
         self, app, db, seed_user, seed_periods,
     ):
@@ -269,6 +238,9 @@ class TestPostedLoanBalanceSums:
         No re-walk and no period boundary rule -- just which payments have settled.
         The split still keys on the DUE date (02-01 / 03-01 / 04-01), so the
         principal amounts are unchanged; only WHEN each is visible follows settle.
+        Those amounts are the running-balance walk on the shrinking real balance:
+        interest 500.00 / 497.50 / 494.99, so principal 500.00 / 502.50 / 505.01,
+        and 100000 - 500.00 - 502.50 - 505.01 = 98492.49.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id

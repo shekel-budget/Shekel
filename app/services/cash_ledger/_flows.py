@@ -169,7 +169,8 @@ def sum_projected(transactions, basis: AmountBasis):
     P&I against it (finding **N-40**).  Ruling **R-IJ** put that P&I on the
     installment's own due date, which left the package with no ``date.today()``
     call at all (a control asserts it:
-    ``test_amount_source.TestTheAmountModelReadsNoClock``).
+    ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``).
 
     Args:
         transactions: The plan items for a single pay period or landing day:

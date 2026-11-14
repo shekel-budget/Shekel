@@ -141,7 +141,7 @@ which is N-445 one layer up.  On the 2026-09-09 clone ``transfer_series`` is
 such an arm (every one of the 175 transfers still owns its amount; plan step
 **X-au-f** is what changes that) and so is the LOAN_PAYMENT rule
 (``budget.loan_payment_settings`` is empty).  They are graded by the seeded
-fixtures in ``tests/test_services/test_amount_source.py`` and by nothing here.
+fixtures in ``tests/test_services/test_amount_source/`` and by nothing here.
 
 **WHICH ROWS MUST MOVE IS READ OFF THE DECLARATION AND STORED COLUMNS.**  The
 expectation is built in pass 1 from ``amount_source_id``, ``template_id`` and
@@ -648,7 +648,7 @@ def _report_perturbation(perturbation, sources, score):
             "    rows DECLARED to it: 0 -- THIS PERTURBATION GRADES NOTHING in "
             "the moving direction. No row in this database is priced by that "
             "source, so that arm is graded by "
-            "tests/test_services/test_amount_source.py and by nothing here. "
+            "tests/test_services/test_amount_source/ and by nothing here. "
             f"It still grades {score.held} rows in the HOLDING direction."
         )
     else:

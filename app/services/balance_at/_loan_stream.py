@@ -50,7 +50,9 @@ the leaf builds a loan's calendar through ``loan_resolver.resolve_periods``,
 so the resolver's composer, which the contract line replaces, could not reach
 the replay without an import cycle.  The contract from ORIGINATION is the same
 line over the opening alone, read on the origination day
-(:func:`origination_contract_line`).
+(:func:`origination_contract_line`), and a HYPOTHETICAL loan's, the refinance
+calculator's new one, is that over the opening its terms state
+(:func:`new_loan_contract_line`).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE -- W9910 refuses an import of it from
@@ -63,10 +65,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
+from app.services import rate_period_engine
 from app.services.loan_ledger import (
+    LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     LoanLedgerWalk,
+    LoanResetEvent,
     contract_projections,
     replay_loan_stream,
     with_contract_charges,
@@ -239,6 +244,71 @@ def origination_contract_line(facts: LoanEventStream) -> LoanLedgerWalk:
         ),
         calendar.origination_date,
     )
+
+
+def new_loan_contract_line(
+    terms: rate_period_engine.LoanTerms, payment_day: int,
+) -> LoanLedgerWalk:
+    """Return the contract of a loan that is only its terms: its opening, then each installment.
+
+    A HYPOTHETICAL loan, the refinance calculator's new one (plan step
+    recurrence:R16-f): a loan with no record has nothing but its note, so
+    what it bills is its contract from origination
+    (:func:`origination_contract_line`) over a stream holding only its
+    opening assertion, *terms*' amount lent on *terms*' origination day.  Its
+    calendar is the one a stored loan's is built as
+    (:func:`app.services.loan_ledger._calendars.build_loan_calendar`): its rate
+    periods are the rate-period engine's
+    (:func:`~app.services.rate_period_engine.build_rate_periods`) over *terms*
+    with no rate history and no recorded recast, so a fixed-rate note is one
+    period whose level P&I the engine derives, and it escrows nothing.  So a
+    hypothetical loan is charged, paid and closed by the one replay, as a
+    stored loan's contract is, and its level payment is the one its period
+    states rather than a second derivation beside it.
+
+    The opening's source is *terms*, the record it is read off.  Nothing
+    folds this walk into a balance at a date, which would read an anchor's
+    date off that source (:func:`app.services.loan_ledger.dated_deltas`); its
+    readers take its projected splits.
+
+    Made-up figures (ruling plan#4029's loan, as a new note): $3,000.00 at 5%
+    over three months, originated Jan 15, due the 15th.  The period's level
+    P&I is $1,008.34; Feb 15 pays $12.50 of interest, Mar 15 $8.35, and Apr
+    15 closes the loan for $1,008.35, $4.18 of it interest.
+
+    Args:
+        terms: The hypothetical note's
+            :class:`~app.services.rate_period_engine.LoanTerms`: its
+            origination, the amount it lends, its rate, its term and how it
+            accrues.
+        payment_day: Its contractual day-of-month due day, 1-31.
+
+    Returns:
+        The hypothetical loan's :class:`~app.services.loan_ledger.LoanLedgerWalk`:
+        no recorded payment, and one projected outcome per installment from
+        the first after origination through the term's last, which closes it.
+    """
+    return origination_contract_line(LoanEventStream(
+        charges=(),
+        payments=(),
+        resets=[LoanResetEvent(
+            on_date=terms.origination_date,
+            balance=terms.original_principal,
+            source=terms,
+            is_opening=True,
+            is_tracking_start=False,
+        )],
+        calendar=LoanCalendar(
+            origination_date=terms.origination_date,
+            payment_day=payment_day,
+            term_months=terms.term_months,
+            original_principal=terms.original_principal,
+            periods=rate_period_engine.build_rate_periods(
+                terms=terms, rate_changes=None, recorded_period_pi=None,
+            ),
+            escrow_lines=(),
+        ),
+    ))
 
 
 def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:

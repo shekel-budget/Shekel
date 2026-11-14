@@ -208,7 +208,8 @@ class PeriodTerms:
         convention: How the loan's interest accrues
             (:class:`~app.enums.InterestAccrualConventionEnum`), mapped from
             the period's :attr:`~app.services.rate_period_engine.RatePeriod.convention`
-            -- or, for the refinance calculator's hypothetical loan, the
+            -- or, for the refinance calculator's hypothetical loan until plan
+            step recurrence:R16-f made that loan the one replay, the
             convention of the loan it refinances.  No default (plan step
             recurrence:R16-d).
     """
@@ -418,10 +419,12 @@ def project_forward(
     started it at the first installment after the record's last event, in
     the resolver's payoff composer until plan step recurrence:R16-f moved the
     contract onto the one replay
-    (:func:`app.services.balance_at.loan_contract_installments`); it drives
-    the refinance calculator alone now, the raw target-date answer having
-    moved onto the contract line too
-    (:func:`app.services.balance_at.loan_contract_required_extra`).  It
+    (:func:`app.services.balance_at.loan_contract_installments`); the raw
+    target-date answer moved onto the contract line in the same step
+    (:func:`app.services.balance_at.loan_contract_required_extra`), and the
+    refinance calculator's new loan onto its own contract from origination
+    (:func:`app.services.balance_at.loan_refinance_installments`), so nothing
+    in ``app/`` reads it, and a later task of that step deletes it.  It
     paired with ``rate_period_engine.replay_schedule`` -- which superseded
     this module's original ``replay_confirmed_history`` primitive -- until
     plan step recurrence:R16-e deleted that replay.
@@ -445,7 +448,8 @@ def project_forward(
     projection is the contract's alone.  ``extra_monthly`` was for the
     contract-only what-if the raw target-date search asked
     (``amortization_engine._payoff``), until plan step recurrence:R16-f moved
-    that answer onto the contract line; the refinance passes ``0.00``.
+    that answer onto the contract line; the refinance passed ``0.00`` until
+    it moved too.
 
     ARM behavior: each month's rate and contractual P&I come from the
     governing ``terms_schedule`` entry (:func:`_governing_terms`), so

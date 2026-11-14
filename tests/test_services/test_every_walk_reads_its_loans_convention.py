@@ -429,13 +429,17 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         """The refinance calculator: the hypothetical loan keeps the refinanced loan's convention.
 
         The form asks for a new rate and term, never a new accrual rule, so
-        the new loan's projection charges under what the stored loan reads
+        the new loan's contract charges under what the stored loan reads
         back as.  Refinanced into $123,456.78 over 120 months at 5%: by hand
         r = 0.05 / 12 and the level payment is 123,456.78 x r / (1 - (1 +
         r)^-120) = $1,309.45, which the page shows, and the new loan's first
-        row is the one projection call opening on that principal (the $25,000
+        charge is the one replay call opening on that principal (the $25,000
         loan's own walks never hold it).  Every call the page made, the
-        current loan's and the new loan's alike, carried the sentinel.
+        current loan's and the new loan's alike, carried the sentinel.  The
+        new loan was the engine's projection until plan step
+        recurrence:R16-f made it the one replay over its opening
+        (``balance_at.loan_refinance_installments``), so its first charge is
+        the replay's call now, where it was the projection's.
         """
         account = create_loan_account(
             seed_user, db.session, name="Van", principal=Decimal("25000.00"),
@@ -452,9 +456,10 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         assert resp.status_code == 200
         assert b"$1,309.45" in resp.data
         assert [
-            call.balance for call in producer_calls["projection"]
+            call.balance for call in producer_calls["replay"]
             if call.balance == Decimal("123456.78")
         ] == [Decimal("123456.78")]
+        assert not producer_calls["projection"]
         assert all(
             call.convention is sentinel_convention
             for calls in producer_calls.values() for call in calls

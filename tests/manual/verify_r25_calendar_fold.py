@@ -70,7 +70,6 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.routes.loan.calculators import _project_refinance
 from app.services import (
     amortization_engine,
     balance_at,
@@ -383,17 +382,11 @@ def pure_loan_engines():
 
     # *A ``calculate_payoff_by_date`` digest stood here until plan step
     # recurrence:R16-f deleted the engine's payoff search (the raw target-date
-    # answer is the contract line's since): this harness runs only names both
-    # of R25's trees hold, and a tree after R16-f holds no such name.*
-
-    refinance = _Digest("routes.loan._project_refinance")
-    for nominal in NOMINAL_DAYS:
-        for term in (12, 60, 360):
-            refinance.add(_project_refinance(
-                Decimal("200000.00"), Decimal("0.05500"), term, nominal,
-                InterestAccrualConventionEnum.MONTHLY_1_12,
-            ))
-    print(refinance.line())
+    # answer is the contract line's since), and a ``_project_refinance`` digest
+    # until the same step made the refinance's new loan the one replay over its
+    # opening (``balance_at.loan_refinance_installments``): this harness runs
+    # only names both of R25's trees hold, and a tree after R16-f holds neither
+    # name.*
 
 
 def pure_installment_price():
@@ -491,10 +484,9 @@ def production_copy():
         print(f"LOAN {account.name} installments="
               f"{installment_calendar.installment_dates(
                   params.origination_date, params.payment_day, date(2060, 12, 31))}")
-        # *Its ``payoff_by_date`` lines went with the engine's payoff search at
-        # plan step recurrence:R16-f (see :func:`pure_loan_engines`).*
-        print(f"LOAN {account.name} refinance="
-              f"{_project_refinance(Decimal('100000.00'), Decimal('0.05000'), 180, params.payment_day, loan_resolver.accrual_convention(params))}")
+        # *Its ``payoff_by_date`` and ``refinance`` lines went with the engine's
+        # payoff search and the route's refinance projection at plan step
+        # recurrence:R16-f (see :func:`pure_loan_engines`).*
 
     for label, derive in (("STATED", False), ("DERIVE", True)):
         db.session.begin_nested()

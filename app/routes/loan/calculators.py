@@ -7,7 +7,9 @@ context so their "current" baseline matches the dashboard's loan card, and
 both render result partials.  The payoff lever's preview line and its
 savings read the balance seam's plan fold through the same helpers the
 dashboard's band chart reads (plan step R7d-g-3, ruling **R-R88**), so the
-preview cannot diverge from the chart it overlays.
+preview cannot diverge from the chart it overlays.  Both sides of the
+refinance comparison, the current loan's contract and the new loan's, are the
+seam's one replay off the page's read pass (plan step recurrence:R16-f).
 """
 
 from datetime import date
@@ -16,7 +18,6 @@ from typing import NamedTuple
 
 from flask import render_template, request
 
-from app.enums import InterestAccrualConventionEnum
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
     _load_loan_account,
@@ -27,9 +28,8 @@ from app.routes.loan._helpers import (
     band_chart_dates,
     build_baseline_scenarios,
 )
-from app.services import amortization_engine, balance_at, loan_resolver
+from app.services import balance_at
 from app.services.amortization_engine import AmortizationSummary
-from app.services.installment_calendar import first_installment_date
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import months_between
 from app.utils.money import round_money
@@ -328,73 +328,6 @@ def payoff_calculate(account_id):
     )
 
 
-def _project_refinance(
-    refi_principal: Decimal,
-    refi_rate: Decimal,
-    refi_term: int,
-    payment_day: int,
-    convention: InterestAccrualConventionEnum,
-) -> tuple[Decimal, Decimal, date]:
-    """Project a hypothetical refinance schedule and summarize it.
-
-    Commit 7 of the amortization-engine split: a pure forward projection
-    from a known starting state (``refi_principal`` at next month's pay
-    date) that maps directly onto
-    :func:`amortization_engine.project_forward` -- no replay, no extra;
-    the contractual P&I drives every row.
-
-    The hypothetical loan accrues under the convention of the loan it
-    refinances (plan step recurrence:R16-d): the form asks for a new rate
-    and term, not a new note's accrual rule, so the comparison holds that
-    rule fixed rather than assuming one.
-
-    Args:
-        refi_principal: Decimal starting balance for the refinance.
-        refi_rate: Decimal annual rate (storage-domain fraction).
-        refi_term: New term in months.
-        payment_day: Day-of-month the payment falls on.
-        convention: The refinanced loan's
-            :class:`~app.enums.InterestAccrualConventionEnum` member
-            (:func:`app.services.loan_resolver.accrual_convention`).
-
-    Returns:
-        Tuple of (refi_monthly P&I, refi_total_interest, refi_payoff
-        date).
-    """
-    refi_monthly = amortization_engine.calculate_monthly_payment(
-        refi_principal, refi_rate, refi_term,
-    )
-    # The refinance is a new loan originating this month, so its first payment
-    # is that loan's first installment on the one calendar rule.
-    schedule_start = date.today().replace(day=1)
-    starting_date = first_installment_date(schedule_start, payment_day)
-    refi_schedule = amortization_engine.project_forward(
-        amortization_engine.ProjectionInputs(
-            starting_balance=refi_principal,
-            starting_date=starting_date,
-            remaining_months=refi_term,
-            payment_day=payment_day,
-            # A refinance is one fixed-rate span: a single terms entry
-            # carries the new rate and its derived level payment.
-            terms_schedule=[amortization_engine.PeriodTerms(
-                start_date=starting_date,
-                annual_rate=refi_rate,
-                monthly_pi=refi_monthly,
-                convention=convention,
-            )],
-        ),
-        extra_monthly=Decimal("0.00"),
-    )
-    refi_total_interest = sum(
-        (row.interest for row in refi_schedule), Decimal("0.00"),
-    )
-    refi_payoff = (
-        refi_schedule[-1].payment_date if refi_schedule
-        else schedule_start
-    )
-    return refi_monthly, refi_total_interest, refi_payoff
-
-
 def _refinance_break_even(closing_costs, monthly_savings):
     """Months to recoup closing costs from monthly savings, or None.
 
@@ -419,7 +352,7 @@ def _refinance_break_even(closing_costs, monthly_savings):
 
 
 class _ContractRemainder(NamedTuple):
-    """What the contract still has ahead of the loan: the refinance's current side.
+    """What a contract still has ahead of its loan: one side of the refinance comparison.
 
     Attributes:
         interest: The interest every remaining installment pays, rounded once.
@@ -435,22 +368,30 @@ class _ContractRemainder(NamedTuple):
 
 
 def _contract_remainder(contract, fallback_payoff) -> _ContractRemainder:
-    """Return what the contract line still has ahead, through the installment that clears it.
+    """Return what a contract still has ahead, through the installment that clears it.
 
-    The refinance calculator's current side, read off the contract line
+    Each side of the refinance comparison, read off its contract
     (:func:`_plan_trajectory` for the interest, rounded once): the interest
     every remaining installment pays, the due date of the one that clears the
     loan (:func:`~app.services.balance_at.first_installment_at_most`, the ONE
     statement of "when does this trajectory get to X"), and how many
     installments that is, counting it.  The installments after it pay into a
-    zero balance (finding REC-539) and are not counted.
+    zero balance (finding REC-539) and are not counted.  The current loan's
+    contract line and the new loan's contract
+    (:func:`~app.services.balance_at.loan_refinance_installments`) are the
+    same replay's outcomes, so one reading serves both (plan step
+    recurrence:R16-f): the new loan's interest, payoff and term were the sum,
+    the last row and the form's month count of a walk of its own until then.
 
     Args:
-        contract: The contract line's remaining installments
-            (:func:`~app.services.balance_at.loan_contract_installments`).
+        contract: A contract's remaining installments: the current loan's
+            contract line (:func:`~app.services.balance_at.loan_contract_installments`)
+            or the new loan's
+            (:func:`~app.services.balance_at.loan_refinance_installments`).
         fallback_payoff: The payoff shown when the contract bills nothing
-            more (a loan past its term still owing): the seam's derived
-            payoff, ``None`` for a plan that never clears it.
+            more (a loan past its term still owing): for the current side
+            the seam's derived payoff, ``None`` for a plan that never clears
+            it.
 
     Returns:
         The :class:`_ContractRemainder`.
@@ -464,7 +405,7 @@ def _contract_remainder(contract, fallback_payoff) -> _ContractRemainder:
     )
 
 
-def _build_refinance_comparison(current_owed, ctx, contract, data, params):
+def _build_refinance_comparison(current_owed, ctx, contract, data):
     """Build the refinance side-by-side comparison from validated form data.
 
     Compares the current loan's CONTRACTUAL forward trajectory against a
@@ -482,6 +423,16 @@ def _build_refinance_comparison(current_owed, ctx, contract, data, params):
     cash-out refinances.  The principal delta and its absolute magnitude are
     pre-computed server-side (MED-04 / E-16).
 
+    The refinance side is the new loan's contract, read here because its
+    principal is decided here: the one replay over a hypothetical loan's
+    opening on the pass's as-of
+    (:func:`~app.services.balance_at.loan_refinance_installments`), so its
+    level payment is its one rate period's (``period_pi``) and its interest,
+    payoff and term are :func:`_contract_remainder`'s, the reading the current
+    side takes.  *It was ``_project_refinance`` until plan step
+    recurrence:R16-f: the amortization engine's own walk, started on the
+    process's day, beside a level payment derived a second time.*
+
     The current side is measured FORWARD-ONLY -- the contract line's
     projections are its installments after the record's last event --
     because the refinance side is inherently forward-only (a brand-new loan
@@ -497,17 +448,16 @@ def _build_refinance_comparison(current_owed, ctx, contract, data, params):
             ONCE by the caller and threaded in so this and the paid-off gate do
             not each re-sample the seam.
         ctx: The :class:`~app.routes.loan._helpers._RouteLoanContext` for the
-            current loan (its ``monthly_payment``, and its DERIVED
+            current loan (its ``monthly_payment``, its DERIVED
             ``payoff_date`` as the fallback when the contract bills nothing
             more -- which may be ``None`` for a loan that never clears, so the
-            template renders the absence; the plan is NOT read).
+            template renders the absence; the plan is NOT read -- and its
+            ``account`` and ``balance_ctx``, which the refinance is read off).
         contract: The contract line's remaining installments
             (:func:`~app.services.balance_at.loan_contract_installments`), the
             contractual current-side baseline.
         data: Validated :class:`RefinanceSchema` form data.  ``new_rate``
             is already the storage-domain fraction (schema ``@pre_load``).
-        params: ORM :class:`LoanParams` instance (payment_day and accrual
-            convention source).
 
     Returns:
         dict of comparison fields consumed by
@@ -518,12 +468,17 @@ def _build_refinance_comparison(current_owed, ctx, contract, data, params):
         refi_principal = data["new_principal"]
     else:
         refi_principal = current_owed + closing_costs
-    refi_term = data["new_term_months"]
 
-    refi_monthly, refi_total_interest, refi_payoff = _project_refinance(
-        refi_principal, data["new_rate"], refi_term, params.payment_day,
-        loan_resolver.accrual_convention(params),
+    # The new loan's contract: every installment it bills, from the first after
+    # the pass's as-of.  The schema's term floor of one month means it bills at
+    # least one, and its last closes the loan, so its remainder always clears
+    # and needs no fallback payoff.
+    refinance = balance_at.loan_refinance_installments(
+        ctx.account, ctx.balance_ctx, refi_principal,
+        data["new_rate"], data["new_term_months"],
     )
+    refi = _contract_remainder(refinance, None)
+    refi_monthly = refinance[0].period.period_pi
 
     # Forward-only CONTRACTUAL baseline: what is still ahead on the current loan
     # at the minimum payment (the like-for-like basis against a from-today
@@ -540,16 +495,16 @@ def _build_refinance_comparison(current_owed, ctx, contract, data, params):
         "current_remaining_months": remaining.installments,
         "current_principal": current_owed,
         "refi_monthly": refi_monthly,
-        "refi_total_interest": refi_total_interest,
-        "refi_payoff": refi_payoff,
-        "refi_term": refi_term,
+        "refi_total_interest": refi.interest,
+        "refi_payoff": refi.payoff,
+        "refi_term": refi.installments,
         # Term delta (new term minus current remaining), pre-computed
         # server-side so the template renders without inline arithmetic
         # (MED-04 / E-16, same rationale as principal_diff above).
-        "term_diff": refi_term - remaining.installments,
+        "term_diff": refi.installments - remaining.installments,
         "refi_principal": refi_principal,
         "monthly_savings": monthly_savings,
-        "interest_savings": remaining.interest - refi_total_interest,
+        "interest_savings": remaining.interest - refi.interest,
         "break_even_months": _refinance_break_even(closing_costs, monthly_savings),
         "closing_costs": closing_costs,
         "principal_diff": principal_diff,
@@ -620,7 +575,7 @@ def refinance_calculate(account_id):
     comparison = _build_refinance_comparison(
         current_owed, ctx,
         balance_at.loan_contract_installments(account, ctx.balance_ctx),
-        data, params,
+        data,
     )
     return render_template(
         "loan/_refinance_results.html",

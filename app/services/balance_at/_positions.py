@@ -63,7 +63,9 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
+from app.models.loan_params import LoanParams
 
+from app.services import loan_resolver, rate_period_engine
 from app.services.loan_ledger import PaymentOutcome
 
 from ._context import BalanceContext
@@ -72,6 +74,7 @@ from ._fold import fold_from_walk
 from ._loan_stream import (
     contract_line,
     loan_timeline,
+    new_loan_contract_line,
     replayed_with,
     what_if_timeline,
 )
@@ -108,13 +111,16 @@ def window_sample_date(start_date: date, end_date: date, as_of: date) -> date:
     return end_date
 
 
-def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
-    """Return the loan's origination, refusing unless *account* is a configured loan.
+def _configured_params(
+    account: Account, ctx: BalanceContext, caller: str,
+) -> LoanParams:
+    """Return the loan's params, refusing unless *account* is a configured loan.
 
     The entry guard every producer in this module shares, so none restates the
-    "is this a configured loan" refusal, and the one date the retired
-    predicate needs beside the walk (:func:`._plan_fold.is_retired`).  It
-    replaced ``_forward_schedule`` / ``_forward_seed`` at plan step
+    "is this a configured loan" refusal: :func:`_owed_from` reads the loan's
+    origination off it, and :func:`loan_refinance_installments` the due day
+    and accrual convention a refinance keeps.  It replaced
+    ``_forward_schedule`` / ``_forward_seed`` at plan step
     recurrence:R16-c-1, which handed back the resolver bundle's
     ``projection_seed`` -- a balance the timeline no longer starts from --
     beside the same refusal.
@@ -125,7 +131,7 @@ def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
         caller: The public function's name, for the fail-loud message.
 
     Returns:
-        The loan's ``origination_date``.
+        The pass's resolution's :class:`~app.models.loan_params.LoanParams`.
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (a ``ValueError``
@@ -141,7 +147,29 @@ def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
             f"dispatch degrades a non-loan account to the cash producer "
             f"(the cash fold) before reaching here."
         )
-    return resolved.params.origination_date
+    return resolved.params
+
+
+def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
+    """Return the loan's origination, refusing unless *account* is a configured loan.
+
+    The one date the retired predicate needs beside the walk
+    (:func:`._plan_fold.is_retired`), read off the shared guard
+    (:func:`_configured_params`).
+
+    Args:
+        account: The amortizing loan account.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        caller: The public function's name, for the fail-loud message.
+
+    Returns:
+        The loan's ``origination_date``.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    return _configured_params(account, ctx, caller).origination_date
 
 
 def _owed_from_gated(
@@ -559,6 +587,69 @@ def loan_contract_installments(
     if is_retired(walk, owed_from, ctx.as_of):
         return []
     return walk.projected_splits
+
+
+def loan_refinance_installments(
+    account: Account, ctx: BalanceContext,
+    principal: Decimal, annual_rate: Decimal, term_months: int,
+) -> list[PaymentOutcome]:
+    """Return what a refinance of *account* into a new fixed-rate loan bills, per installment.
+
+    The refinance calculator's new side (plan step recurrence:R16-f, ruling
+    **R-R53**): a hypothetical loan lending *principal* at *annual_rate* over
+    *term_months*, originated on the pass's as-of, due on *account*'s own
+    day of the month and accruing under *account*'s own convention -- the
+    form asks for a new rate and term, not a new due day or a new note's
+    accrual rule, so the comparison holds both fixed (plan step
+    recurrence:R16-d) -- and escrowing nothing, as the comparison is of P&I.
+    It is the one replay over that loan's opening alone
+    (:func:`~._loan_stream.new_loan_contract_line`), the contract line
+    :func:`loan_contract_installments` reads for the current side, so the
+    two sides of the comparison are one replay over two loans' facts.
+    *It was ``amortization_engine.project_forward`` until this step, a walk
+    of its own started at the first installment after the first of the
+    process's month, beside a level payment derived a second time from the
+    same three figures.*
+
+    Made-up figures (ruling plan#4029's loan, as a refinance): $3,000.00 at
+    5% over three months, read Jan 15 on a loan due the 15th.  Feb 15 pays
+    $12.50 of interest and $995.84 of principal from the level $1,008.34,
+    Mar 15 $8.35 and $999.99, and Apr 15 closes the loan for $1,008.35, its
+    $1,004.17 and $4.18: $25.03 of interest in all.
+
+    Args:
+        account: The configured loan being refinanced (the caller owns the
+            ownership check); its due day and accrual convention are read.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its ``as_of`` is the new loan's origination.
+        principal: What the new loan lends, above ``0.00``.
+        annual_rate: Its annual rate, a decimal fraction of at least ``0``.
+        term_months: How many installments its contract bills, at least 1.
+
+    Returns:
+        One :class:`~app.services.loan_ledger.PaymentOutcome` per
+        installment, from the first after the as-of through the term's last,
+        which closes the loan.  Each outcome's ``period`` is the new loan's
+        one rate period, whose ``period_pi`` is its level payment.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    params = _configured_params(account, ctx, "loan_refinance_installments")
+    return new_loan_contract_line(
+        rate_period_engine.LoanTerms(
+            origination_date=ctx.as_of,
+            original_principal=principal,
+            base_rate=annual_rate,
+            term_months=term_months,
+            is_arm=False,
+            arm_first_adjustment_months=None,
+            arm_adjustment_interval_months=None,
+            convention=loan_resolver.accrual_convention(params),
+        ),
+        params.payment_day,
+    ).projected_splits
 
 
 def loan_what_if_owed_at_dates(

@@ -411,7 +411,10 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
     The migration is behavior-preserving (per D-F of the
     implementation plan).  These tests pin the rendered HTML values
     that the legacy ``generate_schedule`` path produced; any drift
-    proves a real regression.
+    proves a real regression.  Plan step recurrence:R16-f moved both
+    calculators off ``project_forward`` onto the seam's one replay (the
+    target date at plan task plan#4228, the refinance at plan#4231), and
+    the same values hold.
     """
 
     def test_refinance_unchanged_vs_pre_commit(
@@ -453,15 +456,20 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
         assert "$68,572.58" in html, "interest savings drifted"
 
     def test_no_generate_schedule_in_refinance(self):
-        """C7-7: the refinance schedule projection makes no generate_schedule call.
+        """C7-7: the refinance projects through the seam, with no walk of its own.
 
         Structural guarantee mirroring C7-6 at the route layer.  The
-        refinance schedule is built by ``_project_refinance`` (Phase 3
+        refinance schedule was built by ``_project_refinance`` (Phase 3
         pylint cleanup decomposed ``refinance_calculate``; the route
-        delegates through ``_build_refinance_comparison``).  The
-        builder's function-body slice -- between its ``def`` and the
-        next top-level ``def`` in ``app/routes/loan/calculators.py`` --
-        must project via ``project_forward``, never reference or call
+        delegates through ``_build_refinance_comparison``), over
+        ``project_forward``, until plan step recurrence:R16-f deleted it: the
+        new loan is the seam's one replay over its opening
+        (``balance_at.loan_refinance_installments``), read where its
+        principal is decided.  The builder's function-body slice -- between
+        its ``def`` and the next top-level ``def`` in
+        ``app/routes/loan/calculators.py`` -- must read that reader and name
+        nothing of the amortization engine's (its walk, or a level payment
+        derived beside the one the new loan's rate period states), and never
         ``generate_schedule``.
         """
         from pathlib import Path  # pylint: disable=import-outside-toplevel
@@ -471,17 +479,21 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
         # empty read.
         calculators = Path(inspect.getfile(loan_routes)).parent / "calculators.py"
         source = calculators.read_text(encoding="utf-8")
-        marker = "def _project_refinance("
+        marker = "def _build_refinance_comparison("
         start = source.index(marker)
         next_def = source.find("\ndef ", start + len(marker))
         end = next_def if next_def != -1 else len(source)
         body = source[start:end]
-        assert "amortization_engine.generate_schedule" not in body, (
-            "_project_refinance must not reference "
-            "amortization_engine.generate_schedule after Commit 7."
+        assert "balance_at.loan_refinance_installments(" in body, (
+            "_build_refinance_comparison must read the new loan's contract "
+            "off the seam's one replay."
+        )
+        assert "amortization_engine" not in body, (
+            "_build_refinance_comparison must not reach the amortization "
+            "engine: no walk and no level payment of its own."
         )
         assert "generate_schedule(" not in body, (
-            "_project_refinance must not call generate_schedule."
+            "_build_refinance_comparison must not call generate_schedule."
         )
 
     def test_target_date_route_branch_unchanged(

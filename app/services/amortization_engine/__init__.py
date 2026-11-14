@@ -7,11 +7,13 @@ No database access -- operates only on values passed in.
 
 It projects the CONTRACT forward from a known starting state; what a loan
 actually paid is its walk's (``loan_ledger.replay_loan_events``), and no
-function here takes a payment list.  One projection comes from it: the
-refinance calculator's hypothetical loan, the contract with no extra.  *A
-second, the contract plus a what-if extra, was the raw target-date search's
-until plan step recurrence:R16-f moved that answer onto the loan's contract
-line (``balance_at.loan_contract_required_extra``, ruling R-R53).*
+function here takes a payment list.  No reader in ``app/`` takes a projection
+from it since plan step recurrence:R16-f (ruling R-R53), which moved both of
+its last onto the one replay: the raw target-date search's, the contract plus
+a what-if extra (``balance_at.loan_contract_required_extra``), and the
+refinance calculator's hypothetical loan, the contract with no extra
+(``balance_at.loan_refinance_installments``).  A later task of that step
+deletes the projection.
 
 A COMMITTED schedule -- the contract with the owner's projected transfers
 routed through a ``monthly_override`` map -- was the third until plan step

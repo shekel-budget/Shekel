@@ -9,11 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import ref_cache
-from app.enums import AcctTypeEnum, InterestAccrualConventionEnum, StatusEnum
+from app.enums import AcctTypeEnum, StatusEnum
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
+from app.services.balance_at import BalanceContext
 
 from ._helpers import (
     _create_loan_account,
@@ -471,7 +471,9 @@ class TestRefinanceForwardOnlyBaseline:
     aggregates, counting sunk history against a from-today refinance.
     """
 
-    def test_current_side_reads_the_contract_line_through_its_payoff(self):
+    def test_current_side_reads_the_contract_line_through_its_payoff(
+        self, seed_user, db,
+    ):
         """The current side is the contract's installments through the one that clears it.
 
         The contract line here bills three installments: Mar 2026 (interest
@@ -484,7 +486,11 @@ class TestRefinanceForwardOnlyBaseline:
         (a stand-in dated Mar 2026) is the fallback for a contract that bills
         nothing more, so reading it would date the payoff a month early.
         Until plan step recurrence:R16-f the same figures came off the
-        composer's ``original_forward`` rows.
+        composer's ``original_forward`` rows.  The refinance side is read off
+        the seam for a real loan since that step (the builder decides its
+        principal, and reads the new loan's contract for it), so the route
+        context carries a configured loan and a pinned read pass; only the
+        current side is a stand-in.
         """
         # Pylint: ``import-outside-toplevel`` -- route-private helper under
         # test; imported here so the module import stays route-surface only.
@@ -507,23 +513,26 @@ class TestRefinanceForwardOnlyBaseline:
         # The balance the route threads in explicitly (C4); the route reads the
         # seam's fold.
         current_balance = Decimal("99000.00")
-        # The route context stand-in.  ``_build_refinance_comparison`` reads only
+        # The loan the refinance is read for: due the 1st, and accruing as its
+        # note does, both of which the hypothetical refinance keeps (plan step
+        # recurrence:R16-d).  Its own contract is not the one handed in.
+        account = _create_loan_account(
+            seed_user, db.session, AcctTypeEnum.MORTGAGE, "Refinanced",
+            Decimal("99000.00"), Decimal("0.05000"), 360, date(2025, 3, 1), 1,
+        )
+        # The route context stand-in.  ``_build_refinance_comparison`` reads
         # ``monthly_payment`` and ``payoff_date`` off it, and since plan C8d the
         # payoff is the seam's DERIVED figure carried on the route context.  The
         # value here is the fallback only; this contract clears the loan, so it
-        # must NOT be read.
+        # must NOT be read.  The account and the read pass, pinned to the day
+        # the package's clock is frozen on, are what the refinance is read off.
         route_ctx = SimpleNamespace(
+            account=account,
+            balance_ctx=BalanceContext.build(
+                seed_user["user"].id, as_of=date(2026, 3, 20),
+            ),
             monthly_payment=Decimal("1000.00"),
             payoff_date=date(2026, 3, 1),
-        )
-        # The loan row's stand-in: its due day, and how its note accrues
-        # interest, which the hypothetical refinance keeps (plan step
-        # recurrence:R16-d).
-        params = SimpleNamespace(
-            payment_day=1,
-            interest_accrual_convention_id=ref_cache.interest_accrual_convention_id(
-                InterestAccrualConventionEnum.MONTHLY_1_12,
-            ),
         )
         data = {
             "closing_costs": Decimal("0.00"),
@@ -533,7 +542,7 @@ class TestRefinanceForwardOnlyBaseline:
         }
 
         comparison = _build_refinance_comparison(
-            current_balance, route_ctx, contract, data, params,
+            current_balance, route_ctx, contract, data,
         )
 
         # Through the clearing installment: 2 installments, 400 + 300 = 700.00,

@@ -92,7 +92,9 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
     two readers that hold a loan's params outside the resolver's periods --
     the payoff strategy's terms
     (:func:`app.services.balance_at.loan_terms`) and the refinance
-    calculator's hypothetical loan -- so the conversion is spelled once.
+    calculator's hypothetical loan
+    (:func:`app.services.balance_at.loan_refinance_installments`) -- so the
+    conversion is spelled once.
 
     **An id that names no member is refused HERE**, where it is read: a
     ``LoanParams`` built in memory without the column reads ``None``, and

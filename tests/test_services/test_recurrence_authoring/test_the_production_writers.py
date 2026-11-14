@@ -37,13 +37,16 @@ class TestSalaryProfileWriter:
     ):
         """The salary template's rule resolves to every-paycheck from TODAY's paycheck.
 
-        The create door states no start of its owner's, so the rule's first
-        occurrence is the day the profile is created (ruling plan#4132), which
-        the cadence resolves to the payday of the paycheck containing it:
+        The rule's first occurrence is the later of the day the profile is
+        created and its first pay entry's payday (rulings plan#4132 and
+        plan#4245), which the cadence resolves to the payday of the paycheck
+        containing it.  The first pay entry is stated on today's paycheck's
+        payday, the current one, which is what the create form offers, so the
+        later of the two is today and the rule starts on that payday:
         ``seed_periods_today``'s fifth.  It was the schedule's OPENING payday
         until plan step R7f, which wrote a paycheck into every period the owner
-        had, closed ones included.  The first pay entry is stated on that same
-        payday, the current one, which is what the create form offers.
+        had, closed ones included.  The other two arms of the rule are
+        ``tests/test_routes/test_salary/test_where_paychecks_start.py``'s.
         """
         filing_status = db.session.query(FilingStatus).filter_by(
             name="single",

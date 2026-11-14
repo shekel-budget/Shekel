@@ -164,26 +164,57 @@ def _salary_category(user_id: int) -> Category:
     return category
 
 
-def _paycheck_template(
-    data: dict, *, account_id: int, category_id: int, calendar,
-    created_on: date,
-) -> TransactionTemplate:
-    """Create and flush the every-paycheck template a salary profile files through.
+def _paycheck_starts_on(created_on: date, first_payday: date) -> date:
+    """Return the first occurrence of a new salary profile's paycheck rule.
 
-    The rule and the template are one operation: a salary profile's paycheck
-    recurs every pay period by definition, so nothing chooses a cadence and
-    nothing links the two afterwards.
-
-    **The rule starts on the day the profile is created**, which the cadence
-    resolves to the paycheck containing it (ruling plan#4132): the recurrence
+    **The LATER of the day the profile is created and its first pay entry's
+    payday** (ruling plan#4245), which the every-paycheck cadence resolves to
+    the paycheck containing it.  The day it is created is the recurrence
     form's own answer for a definition whose author states no start
-    (:func:`~app.routes._recurrence_form_render.new_definition_starts_on`).
+    (:func:`~app.routes._recurrence_form_render.new_definition_starts_on`,
+    ruling plan#4132), and it is what a first payday at or before today's
+    paycheck yields: the form's default, today's payday, or an older stub's,
+    none of which writes a paycheck into a pay period that ended before today.
+    The first payday wins when it is LATER: the door takes one up to the
+    owner's next payday (:func:`~app.services.salary_paydays
+    .payday_refusal_for_door`), which is what an owner starting a new job
+    types, and a paycheck before the first entry is priced at that entry
+    (ruling **R-SAL59**) -- so starting on today alone wrote into today's
+    paycheck a paycheck the owner had said is not paid, one take-home
+    paycheck counted tomorrow (the adversarial review of plan step R7f).
+
     It started at the OPENING of the owner's schedule until plan step R7f
     (finding plan#1388, ledger row **D34**), the value an absent opening bound
     resolved to before plan step R7c-b, so a new profile wrote a paycheck into
     every pay period the owner had, closed ones included: paychecks already
     received, each landed by the projection on tomorrow as income still to
     come.
+
+    Args:
+        created_on: The owner's civil day the profile is created on, read
+            once by :func:`create_profile` and the day its first pay entry is
+            checked against too.
+        first_payday: The payday of the profile's first pay entry, as
+            :func:`~app.services.pay_list_service.start_pay_list` stored it:
+            a payday the door took, so no later than the owner's next one.
+
+    Returns:
+        The later of the two days; the cadence's ``resolve`` normalises it
+        onto the paycheck that hosts it.
+    """
+    return max(new_definition_starts_on(created_on), first_payday)
+
+
+def _paycheck_template(
+    data: dict, *, account_id: int, category_id: int, calendar,
+    starts_on: date,
+) -> TransactionTemplate:
+    """Create and flush the every-paycheck template a salary profile files through.
+
+    The rule and the template are one operation: a salary profile's paycheck
+    recurs every pay period by definition, so nothing chooses a cadence and
+    nothing links the two afterwards.  It starts on *starts_on*,
+    :func:`_paycheck_starts_on`'s answer, which says why.
 
     **The template states no price** (plan step X-bp, rulings R-IY and
     R-BAL16): the paycheck calculator prices each of its rows live, and a
@@ -207,9 +238,8 @@ def _paycheck_template(
         category_id: This owner's ``Income: Salary`` category.
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`,
             the schedule the rule is resolved against.
-        created_on: The owner's civil day the profile is created on, read
-            once by :func:`create_profile` and the day its first pay entry is
-            checked against too.
+        starts_on: The rule's first occurrence
+            (:func:`_paycheck_starts_on`).
 
     Returns:
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
@@ -232,7 +262,7 @@ def _paycheck_template(
         RecurrenceSpec(
             user_id=current_user.id,
             unit=RecurrenceUnitEnum.PERIOD,
-            starts_on=new_definition_starts_on(created_on),
+            starts_on=starts_on,
         ),
         calendar,
         template,
@@ -306,8 +336,9 @@ def create_profile():
     # plan step C2-f3c; plan step R7d-c-1 moved it onto the pass).
     calendar = ctx.calendar()
     # The owner's civil day, read ONCE (ledger row SAL-572's rule): the first
-    # pay entry's payday is checked against it and the paycheck rule starts on
-    # it (ruling plan#4132), so the two cannot name different days.
+    # pay entry's payday is checked against it and the paycheck rule starts no
+    # earlier than it (rulings plan#4132, plan#4245), so the two cannot name
+    # different days.
     today = display_today()
 
     try:
@@ -341,16 +372,19 @@ def create_profile():
         db.session.flush()
         # The payday rule is the stub door's, and so is its "today": the
         # owner's civil day, as the stub route hands it (ruling R-SAL90).
-        pay_list_service.start_pay_list(
+        first_entry = pay_list_service.start_pay_list(
             profile, ctx, data["pay_amount"], data["pay_payday"], today,
         )
 
+        # The paycheck rule starts no earlier than the first entry's payday
+        # (ruling plan#4245), read off the entry as stored rather than off the
+        # payload, so the rule and the pay list name one first payday.
         template = _paycheck_template(
             data,
             account_id=account.id,
             category_id=salary_category.id,
             calendar=calendar,
-            created_on=today,
+            starts_on=_paycheck_starts_on(today, first_entry.payday),
         )
         profile.template = template
         db.session.flush()

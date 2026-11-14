@@ -34,7 +34,8 @@ three tiers -- the ORM listener, ``budget.refuse_append_only_change`` and the
 ``BEFORE TRUNCATE`` arm beside it (rulings **R-HY**, **R-IC**) -- so "restate"
 can only ever mean "say a new thing", never "erase the old one".
 
-**Two rules bound the day, and the one that is NOT here is the point.**
+**Five rules bound the day (:func:`_reject_restatement_day`), and the one that
+is NOT among them is the point.**  The first two:
 
 * The books may not open on or after a day the account already records money
   moving (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
@@ -54,6 +55,12 @@ common case for a real account: the bank opened it years before Shekel knew
 about it.  The opening's journal entry needs no period of its own either;
 :meth:`app.services.pay_calendar.PayCalendar.filing_period` CLAMPS a
 pre-calendar day onto the earliest period rather than refusing it.
+
+**The planned-row rule (ruling R-PC88) is asked by the loan setup door too**
+(:func:`reject_loan_start_stranding_planned_rows`, card plan#2436): a loan's
+terms move its account's books start to its origination, so setting one up
+moves a books start as a restatement does, and the one walk answers both in
+each door's own words.
 
 This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
@@ -351,28 +358,122 @@ def _reject_books_open_on_or_after_planned_rows(
             when a recurring definition moving money in the account has a
             stored rule the walk cannot read.
     """
-    try:
-        stranded = planned_rows_books.first_row_an_opening_strands(
-            account_id, opened_on, calendar_for(user_id),
-        )
-    except (RecurrenceResolutionError, RecurrenceGenerationError) as exc:
-        logger.warning(
-            "Refusing to restate account %d's books: a recurring definition "
-            "moving money in it has a stored rule that cannot be walked.",
-            account_id, exc_info=True,
-        )
-        raise ValidationError(
-            f"These books cannot open on {opened_on.isoformat()} while a "
-            "recurring item moving money in this account has a schedule that "
-            "cannot be read: repair its schedule first."
-        ) from exc
+    refused = f"These books cannot open on {opened_on.isoformat()}"
+    stranded = _first_row_a_books_start_strands(
+        account_id, user_id, opened_on,
+        refused=refused, act=f"restate account {account_id}'s books",
+    )
     if stranded is None:
         return
     raise ValidationError(
-        f"These books cannot open on {opened_on.isoformat()}: the recurring "
-        f"{stranded.described()}.  {stranded.consequence()}  "
-        f"{stranded.remedy()}, then restate the books."
+        f"{refused}: the recurring {stranded.described()}.  "
+        f"{stranded.consequence()}  {stranded.remedy()}, then restate the books."
     )
+
+
+def reject_loan_start_stranding_planned_rows(
+    account_id: int, user_id: int, origination_date: date,
+) -> None:
+    """Refuse setting up a loan as starting where a still-projected recurring row is stranded.
+
+    **Ruling R-PC88 at the loan setup door** (card plan#2436, the adversarial
+    review's M1).  Setting up a loan's terms moves its account's books start
+    to the loan's origination (ruling **plan#3954**,
+    :func:`app.services.cash_ledger.books_start`), so an origination LATER
+    than the account's opening record is the same act a restatement onto that
+    day is: a still-Projected recurring row on or before it would answer an
+    occurrence the walk drops, and a maintain pass reaching it would retire
+    it, silently raising the forecast.  The rows asked about, the walk and the
+    fail-closed answer to a schedule no walk can read are the restatement's
+    own (:func:`_first_row_a_books_start_strands`); only the sentence is the
+    loan's.
+
+    **Its remedy is not the restatement's.**  Marking such a row paid would
+    record money moving on or before the loan's start, which the setup door
+    refuses in turn (:func:`app.services.cash_ledger.reject_loan_start_on_or_after_records`,
+    ruling **plan#4040**), so the owner is offered the two acts that clear
+    it: cancelling the item, or an origination date before the day the
+    refusal names, the earliest stranded row's, which then holds every row.
+
+    Asked before anything is written, after the records bound, whose repair
+    is the dearer: the setup door
+    (``routes/loan/params._setup_refusal``) names only the first refusal.
+
+    Args:
+        account_id: The account being set up as a loan.  Assumed already
+            scoped to the acting user by the caller.
+        user_id: Its owner, whose pay calendar every walk places on.
+        origination_date: The loan's origination date, as submitted.
+
+    Raises:
+        ValidationError: When books starting on *origination_date* would
+            strand a still-projected recurring row, live or hidden by an
+            archive, or when a recurring definition moving money in the
+            account has a stored rule the walk cannot read.
+    """
+    refused = f"This loan cannot start on {origination_date.isoformat()}"
+    stranded = _first_row_a_books_start_strands(
+        account_id, user_id, origination_date,
+        refused=refused, act=f"set up account {account_id}'s loan",
+    )
+    if stranded is None:
+        return
+    clears = (
+        f'Unarchive "{stranded.name}" and cancel that item'
+        if stranded.is_hidden
+        else "Cancel it first"
+    )
+    raise ValidationError(
+        f"{refused}: the recurring {stranded.described()}.  "
+        f"{stranded.consequence()}  {clears}, or enter an origination date "
+        f"before {stranded.books_day.isoformat()}."
+    )
+
+
+def _first_row_a_books_start_strands(
+    account_id: int, user_id: int, day: date, *, refused: str, act: str,
+) -> planned_rows_books.StrandedRow | None:
+    """Return the earliest row books starting on *day* would strand, refusing an unread schedule.
+
+    The one walk both doors that move a books start ask (ruling **R-PC88**):
+    the restatement (:func:`_reject_books_open_on_or_after_planned_rows`) and
+    the loan setup (:func:`reject_loan_start_stranding_planned_rows`).  Which
+    rows, which day and the comparison are
+    :func:`app.services.planned_rows_books.first_row_an_opening_strands`'s,
+    over the owner's calendar.  **A stored rule the walk cannot read refuses
+    the move** (ruling **R-PC97**'s fail-closed answer): with no walk there is
+    no telling whether the move strands a row, and the log carries the error
+    for the repair.
+
+    Args:
+        account_id: The account whose books would start on *day*.
+        user_id: Its owner, whose pay calendar every walk places on.
+        day: The candidate start.
+        refused: The refusal's opening clause, naming the door's act and
+            *day* in its own words (``These books cannot open on ...``).
+        act: The log line's description of the refused act.
+
+    Returns:
+        The earliest stranded row, or ``None``.
+
+    Raises:
+        ValidationError: When a recurring definition moving money in the
+            account has a stored rule the walk cannot read.
+    """
+    try:
+        return planned_rows_books.first_row_an_opening_strands(
+            account_id, day, calendar_for(user_id),
+        )
+    except (RecurrenceResolutionError, RecurrenceGenerationError) as exc:
+        logger.warning(
+            "Refusing to %s: a recurring definition moving money in it has a "
+            "stored rule that cannot be walked.",
+            act, exc_info=True,
+        )
+        raise ValidationError(
+            f"{refused} while a recurring item moving money in this account "
+            "has a schedule that cannot be read: repair its schedule first."
+        ) from exc
 
 
 def stage_account_opening(

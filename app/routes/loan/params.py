@@ -37,7 +37,12 @@ from app.routes.loan._helpers import (
     _update_schema,
     render_loan_setup,
 )
-from app.services import cash_ledger, loan_anchor_service, loan_posting_service
+from app.services import (
+    cash_ledger,
+    loan_anchor_service,
+    loan_posting_service,
+    opening_service,
+)
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.account_validation import (
     INVALID_COLLATERAL_LINK,
@@ -102,7 +107,10 @@ def create_params(account_id):
     :func:`_setup_refusal`): the terms move the account's books start to the
     origination, and a loan's original amount is what it owed at the end of
     that day, so the money would be counted twice.  No stated day can
-    remedy it, which is why it is asked before the stated balance is.
+    remedy it, which is why it is asked before the stated balance is.  **So
+    is an origination that would strand a still-projected recurring row**
+    (ruling **R-PC88**, the same refusal): a later origination moves the
+    books start past it.
     """
     account = get_or_404(Account, account_id)
     if account is None:
@@ -300,8 +308,8 @@ def _setup_refusal(
 ) -> str | None:
     """Return the sentence refusing a schema-valid setup submission, or ``None``.
 
-    The three rules the schema cannot state because each reads something
-    beyond the fields themselves:
+    The rules the schema cannot state, because each reads something beyond
+    the fields themselves, in the order they are asked:
 
     * the account TYPE's term cap (``ref.account_types.max_term_months``; the
       schema's universal 600 is the outer bound);
@@ -313,15 +321,25 @@ def _setup_refusal(
       before today that could satisfy it, and asserts nothing.  Today is the
       DISPLAY day, the civil day the owner is typing on, the same day the
       form's date defaulted to;
-    * the loan's START (card plan#2436, rulings **plan#3954** and
-      **plan#4040**).  The terms move the account's books start to
-      ``origination_date``, so an origination on or after a day the account
-      already records money moving, or has matched a bank line on, would put
-      that money inside the loan's original amount.  Payments can be recorded
-      before a loan is set up, so this is an ordinary case, and the database
-      refuses it at COMMIT with no sentence; the refusal is
-      :func:`app.services.cash_ledger.reject_loan_start_on_or_after_records`.
-      It is asked last, after the two rules that read only the fields.
+    * the loan's START against the account's RECORDS (card plan#2436, rulings
+      **plan#3954** and **plan#4040**).  The terms move the account's books
+      start to ``origination_date``, so an origination on or after a day the
+      account already records money moving, or has matched a bank line on,
+      would put that money inside the loan's original amount.  Payments can be
+      recorded before a loan is set up, so this is an ordinary case, and the
+      database refuses it at COMMIT with no sentence; the refusal is
+      :func:`app.services.cash_ledger.reject_loan_start_on_or_after_records`;
+    * the loan's START against the account's still-projected recurring ROWS
+      (ruling **R-PC88**, the card's adversarial review's M1).  An
+      origination later than the account's opening record moves its books
+      start later, past any such row on or before it, which the walk would
+      then drop and a maintain pass retire, silently; the refusal is
+      :func:`app.services.opening_service.reject_loan_start_stranding_planned_rows`.
+
+    The two START rules come last because they query the account's records
+    and its recurring definitions, where the first two read only the account's
+    type and today; between them, a movement or a match is the dearer repair,
+    so it is named first, as the restatement door names it.
 
     Asked before anything is written, so a refusal leaves nothing to roll
     back.
@@ -347,6 +365,9 @@ def _setup_refusal(
     try:
         cash_ledger.reject_loan_start_on_or_after_records(
             account.id, origination_date,
+        )
+        opening_service.reject_loan_start_stranding_planned_rows(
+            account.id, account.user_id, origination_date,
         )
     except ValidationError as refused:
         return str(refused)

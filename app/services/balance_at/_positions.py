@@ -69,7 +69,12 @@ from app.services.loan_ledger import PaymentOutcome
 from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
 from ._fold import fold_from_walk
-from ._loan_stream import contract_line, loan_timeline, what_if_timeline
+from ._loan_stream import (
+    contract_line,
+    loan_timeline,
+    replayed_with,
+    what_if_timeline,
+)
 from ._plan_fold import is_retired, required_extra, timeline_payoff_date
 from ._resolution import resolved_loan
 
@@ -641,4 +646,69 @@ def loan_required_extra(
         _owed_from(account, ctx, "loan_required_extra"),
         ctx.as_of, target_date,
         lambda extra: what_if_timeline(account, ctx, extra),
+    )
+
+
+def loan_contract_required_extra(
+    account: Account, ctx: BalanceContext, target_date: date,
+) -> Decimal | None:
+    """Return the extra PER MONTH *account*'s CONTRACT needs to clear it by *target_date*.
+
+    The target-date calculator's RAW answer (finding F-27's "show both"): what
+    to add each month to the payments the contract bills, for a loan with no
+    plan of its own or beside the plan-aware :func:`loan_required_extra`.  It
+    is the same search (:func:`~app.services.balance_at._plan_fold.required_extra`)
+    over the loan's contract line (:func:`~._loan_stream.contract_line`, the
+    pass's recorded facts, then every installment the contract still bills at
+    its level P&I and escrow, the term's last closing the loan), each probe
+    replaying that line's own stream with the candidate extra
+    (:func:`~._loan_stream.replayed_with`).  So the plan's answer and the
+    contract's are one search over one replay with two cash sources, and the
+    contract's answer starts where the loan's record stands, on the pass's
+    own as-of.
+
+    *It was ``amortization_engine.calculate_payoff_by_date`` until plan step
+    recurrence:R16-f (ruling R-R53): a bisection of the engine's own contract
+    walk, seeded at the balance on the process's day with the months the
+    calendar said were left, its first installment the one after the first of
+    that day's month whatever the record held.*
+
+    Made-up figures (ruling plan#4029's loan): $3,000.00 at 5% over three
+    months from Jan 15, nothing paid, read Mar 20, target Mar 21.  The
+    contract bills Feb 15's and Mar 15's $1,008.34 the day after the read and
+    closes the loan Apr 15, so the target is met only if Mar 15's installment
+    clears it.  The extra joins both missed installments, and $501.04 is the
+    least that does: Feb 15 pays $12.50 of interest and $1,496.88 of
+    principal, leaving $1,503.12, and Mar 15's $1,509.38 is that and its
+    $6.26 of interest.  A cent less leaves $0.02.  A target of Mar 20 is
+    ``None`` (nothing counts before the day after the read), and one on or
+    after Apr 15 is ``0.00``.
+
+    Args:
+        account: The amortizing loan account (the caller owns the ownership
+            check).
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its scenario scopes the facts, and its ``as_of`` is the read.
+        target_date: The date the user wants the loan retired by.
+
+    Returns:
+        :func:`~app.services.balance_at._plan_fold.required_extra`'s answer
+        over the contract line: ``Decimal("0.00")`` when the contract already
+        clears the loan by *target_date* (its last installment closes it, so
+        any target on or after that one) and for a retired loan, the searched
+        per-month extra when one exists, or ``None`` when no installment the
+        contract bills counts by *target_date* (a past target, one before the
+        next installment, or a record already past the term, which leaves the
+        contract nothing to bill).
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    contract = contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+    return required_extra(
+        contract,
+        _owed_from(account, ctx, "loan_contract_required_extra"),
+        ctx.as_of, target_date,
+        lambda extra: replayed_with(contract, extra),
     )

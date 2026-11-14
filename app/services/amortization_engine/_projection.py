@@ -22,9 +22,11 @@ The projection never re-amortizes a payment from its own what-if
 balance (DH-#1: that re-derivation made the schedule diverge from the
 card for any recast the replay had not yet consumed).
 
-The payoff question layer (:mod:`._payoff`) consumes these primitives;
-both are re-exported flat from the package ``__init__`` so consumers
-keep importing from ``app.services.amortization_engine`` unchanged.
+They are re-exported flat from the package ``__init__`` so consumers
+keep importing from ``app.services.amortization_engine`` unchanged.  *A
+payoff question layer (``._payoff``, the raw target-date search) consumed
+them too until plan step recurrence:R16-f moved that answer onto the
+contract line.*
 """
 
 from dataclasses import dataclass
@@ -33,7 +35,7 @@ from decimal import Decimal
 
 from app.enums import InterestAccrualConventionEnum
 from app.services.installment_calendar import accrual_window
-from app.utils.dates import clamped_day, month_ordinal, months_between
+from app.utils.dates import clamped_day, month_ordinal
 from app.utils.money import (
     MONTHS_PER_YEAR,
     apply_payment_cash,
@@ -104,20 +106,6 @@ class RateChangeRecord:
                 raise ValueError(
                     f"monthly_pi must be > 0 when present, got {self.monthly_pi}"
                 )
-
-
-def calculate_remaining_months(
-    origination_date: date, term_months: int, as_of: date | None = None,
-) -> int:
-    """Return how many payment months remain on a loan.
-
-    Calculates months elapsed from *origination_date* to *as_of* (default
-    today) and subtracts from *term_months*.  Never returns below 0.
-    """
-    if as_of is None:
-        as_of = date.today()
-    months_elapsed = months_between(origination_date, as_of)
-    return max(0, term_months - months_elapsed)
 
 
 @dataclass
@@ -307,12 +295,10 @@ class ProjectionInputs:
 
     Bundles the inputs that describe a loan's state at
     ``starting_date`` together with the parameters that stay constant
-    across a related set of projections.  The target-date search builds
-    one ``ProjectionInputs`` and runs its baseline and every bisection
-    step from it varying only ``extra_monthly``, so the runs cannot
-    diverge in their shared starting state -- the load-bearing
-    single-source-of-truth invariant in
-    :func:`~._payoff.required_extra_for_projection`.
+    across a related set of projections.  *The raw target-date search built
+    one and ran its baseline and every bisection step from it, varying only
+    ``extra_monthly``, until plan step recurrence:R16-f moved that answer
+    onto the contract line.*
 
     Attributes:
         starting_balance: Outstanding balance at ``starting_date``.
@@ -433,7 +419,9 @@ def project_forward(
     the resolver's payoff composer until plan step recurrence:R16-f moved the
     contract onto the one replay
     (:func:`app.services.balance_at.loan_contract_installments`); it drives
-    the refinance and raw target-date calculators alone now.  It
+    the refinance calculator alone now, the raw target-date answer having
+    moved onto the contract line too
+    (:func:`app.services.balance_at.loan_contract_required_extra`).  It
     paired with ``rate_period_engine.replay_schedule`` -- which superseded
     this module's original ``replay_confirmed_history`` primitive -- until
     plan step recurrence:R16-e deleted that replay.
@@ -454,9 +442,10 @@ def project_forward(
     beside the balance seam's plan fold (``balance_at._plan_fold``), which
     prices every definition's own occurrences and folds them with the
     period's charges; the seam's fold is the one planned walk now and this
-    projection is the contract's alone.  ``extra_monthly`` stays for the
-    contract-only what-if the target-date search asks
-    (:func:`~._payoff.required_extra_for_projection`).
+    projection is the contract's alone.  ``extra_monthly`` was for the
+    contract-only what-if the raw target-date search asked
+    (``amortization_engine._payoff``), until plan step recurrence:R16-f moved
+    that answer onto the contract line; the refinance passes ``0.00``.
 
     ARM behavior: each month's rate and contractual P&I come from the
     governing ``terms_schedule`` entry (:func:`_governing_terms`), so

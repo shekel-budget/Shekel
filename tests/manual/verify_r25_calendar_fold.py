@@ -381,27 +381,10 @@ def pure_loan_engines():
                 ])
     print(projection.line())
 
-    payoff = _Digest("calculate_payoff_by_date")
-    for ordinal in MONTHS[200:560:4]:
-        for nominal in (1, 15, 28, 29, 30, 31):
-            origination = clamped_day(ordinal, nominal)
-            for years in (3, 9):
-                payoff.add(amortization_engine.calculate_payoff_by_date(
-                    amortization_engine.PayoffRequest(
-                        current_principal=Decimal("20000.00"),
-                        remaining_months=120,
-                        target_date=add_months(origination, 12 * years),
-                        origination_date=origination,
-                        payment_day=nominal,
-                        terms_schedule=[amortization_engine.PeriodTerms(
-                            start_date=origination,
-                            annual_rate=Decimal("0.06"),
-                            monthly_pi=Decimal("222.04"),
-                            convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                        )],
-                    )
-                ))
-    print(payoff.line())
+    # *A ``calculate_payoff_by_date`` digest stood here until plan step
+    # recurrence:R16-f deleted the engine's payoff search (the raw target-date
+    # answer is the contract line's since): this harness runs only names both
+    # of R25's trees hold, and a tree after R16-f holds no such name.*
 
     refinance = _Digest("routes.loan._project_refinance")
     for nominal in NOMINAL_DAYS:
@@ -508,18 +491,8 @@ def production_copy():
         print(f"LOAN {account.name} installments="
               f"{installment_calendar.installment_dates(
                   params.origination_date, params.payment_day, date(2060, 12, 31))}")
-        for years in (1, 5, 10):
-            print(f"LOAN {account.name} payoff_by_date+{years}y="
-                  f"{amortization_engine.calculate_payoff_by_date(
-                      amortization_engine.PayoffRequest(
-                          current_principal=Decimal('100000.00'),
-                          remaining_months=params.term_months,
-                          target_date=add_months(as_of, 12 * years),
-                          origination_date=date(2026, 10, 1),
-                          payment_day=params.payment_day,
-                          terms_schedule=loan_resolver.engine_terms(
-                              params, loan_loaders.load_rate_changes(params.account_id)),
-                      ))}")
+        # *Its ``payoff_by_date`` lines went with the engine's payoff search at
+        # plan step recurrence:R16-f (see :func:`pure_loan_engines`).*
         print(f"LOAN {account.name} refinance="
               f"{_project_refinance(Decimal('100000.00'), Decimal('0.05000'), 180, params.payment_day, loan_resolver.accrual_convention(params))}")
 

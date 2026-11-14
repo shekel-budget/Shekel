@@ -135,11 +135,12 @@ def first_installment_date(origination_date: date, payment_day: int) -> date:
     (:func:`app.services.loan_recurrence_sync.loan_cadence_start` makes it the
     rule's ``starts_on`` -- its FIRST OCCURRENCE since ruling R-R16 -- so no
     payment generates before the loan exists, plan step C9a), and since plan
-    step recurrence:R25 the payoff-by-date and refinance calculators start
-    their projections on it
-    (:func:`app.services.amortization_engine.calculate_payoff_by_date`,
-    ``routes.loan.calculators._project_refinance``) rather than on a month
-    step of their own.  The from-origination contractual schedule
+    step recurrence:R25 the refinance calculator starts its projection on it
+    (``routes.loan.calculators._project_refinance``) rather than on a month
+    step of its own.  The payoff-by-date calculator did too until plan step
+    recurrence:R16-f moved its raw answer onto the contract line, which is
+    charged on this rule's own dates (:func:`installment_dates`).  The
+    from-origination contractual schedule
     (``balance_at._resolution.contractual_schedule_from_origination``) built
     the loan's whole schedule and read its rate feed to answer the same date,
     and a test pinned the two equal, until plan step recurrence:R16-f deleted

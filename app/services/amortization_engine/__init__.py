@@ -2,17 +2,16 @@
 Shekel Budget App -- Amortization Engine
 
 Pure-function package for loan amortization calculations.
-Generates amortization schedules, summary metrics, and payoff analysis.
+Generates amortization schedules and their summary metrics.
 No database access -- operates only on values passed in.
 
 It projects the CONTRACT forward from a known starting state; what a loan
 actually paid is its walk's (``loan_ledger.replay_loan_events``), and no
-function here takes a payment list.  Two projections come from the same
-engine:
-
-  1. Original schedule -- the contract, extra_monthly=0
-  2. What-if schedule -- the contract plus extra_monthly=user input, the
-     target-date search's contract-only answer
+function here takes a payment list.  One projection comes from it: the
+refinance calculator's hypothetical loan, the contract with no extra.  *A
+second, the contract plus a what-if extra, was the raw target-date search's
+until plan step recurrence:R16-f moved that answer onto the loan's contract
+line (``balance_at.loan_contract_required_extra``, ruling R-R53).*
 
 A COMMITTED schedule -- the contract with the owner's projected transfers
 routed through a ``monthly_override`` map -- was the third until plan step
@@ -20,9 +19,9 @@ R7d-g-3 (ruling **R-R88**); the balance seam's plan fold
 (``balance_at._plan_fold``) is the one walk of what a loan is projected to
 PAY, and every loan surface reads it there.
 
-Split along the primitives/question seam (the C0302 root fix, same
-shape as the ``loan_resolver`` package) so existing imports from
-``app.services.amortization_engine`` keep working unchanged:
+A package (the C0302 root fix, same shape as the ``loan_resolver``
+package) so existing imports from ``app.services.amortization_engine`` keep
+working unchanged:
 
 * :mod:`._projection` -- the value records, the standard payment
   formula and :func:`project_forward` itself.  It writes no date arithmetic
@@ -32,9 +31,11 @@ shape as the ``loan_resolver`` package) so existing imports from
   :class:`PeriodTerms` schedule (mapped from the rate-period engine's
   periods), so projected rows pay the same single-source-of-truth
   figures the loan card displays.
-* :mod:`._payoff` -- the payoff-by-date question layer
-  (:class:`PayoffRequest`, :func:`required_extra_for_projection`,
-  :func:`calculate_payoff_by_date`) built on the primitives.
+
+*The payoff-by-date question layer (``_payoff``: ``PayoffRequest``,
+``required_extra_for_projection``, ``calculate_payoff_by_date``) sat beside it,
+and the month count it read (``calculate_remaining_months``) in it, until plan
+step recurrence:R16-f deleted both with the raw target-date search.*
 
 *A payment's three dates (``PaymentDates``, in ``_dates``) and the
 schedule-slot helpers (``schedule_dates``, ``slotted_dates``) lived here too,
@@ -44,11 +45,6 @@ at plan task plan#3385 and the priced feed at plan task plan#3388, which left
 the date feed the chain's one reader.*
 """
 
-from ._payoff import (
-    PayoffRequest,
-    calculate_payoff_by_date,
-    required_extra_for_projection,
-)
 from ._projection import (
     AmortizationRow,
     AmortizationSummary,
@@ -56,20 +52,15 @@ from ._projection import (
     ProjectionInputs,
     RateChangeRecord,
     calculate_monthly_payment,
-    calculate_remaining_months,
     project_forward,
 )
 
 __all__ = [
     "AmortizationRow",
     "AmortizationSummary",
-    "PayoffRequest",
     "PeriodTerms",
     "ProjectionInputs",
     "RateChangeRecord",
     "calculate_monthly_payment",
-    "calculate_payoff_by_date",
-    "calculate_remaining_months",
     "project_forward",
-    "required_extra_for_projection",
 ]

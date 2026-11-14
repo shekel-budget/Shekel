@@ -196,20 +196,23 @@ def _payoff_extra_payment_result(account, params, ctx, data, has_plan):
     )
 
 
-def _payoff_target_date_result(params, ctx, data, has_plan):
+def _payoff_target_date_result(ctx, data, has_plan):
     """Render the target-date payoff scenario partial.
 
     Computes two answers (F-27, developer-selected "fix + reframe,
-    show both" 2026-06-11):
+    show both" 2026-06-11), one search over one replay with two cash
+    sources:
 
-    * The RAW required extra -- the engine's binary search against the
-      contractual schedule alone, anchored at the seam's current
-      balance (the fold) with the loan's rate-period terms feed
-      (``loan_resolver.engine_terms``), whose governing entry today IS
-      the loan card's P&I -- so the rendered ``total_monthly =
-      monthly_payment + required_extra`` is internally consistent (D-2
-      closure, now structural).  For a user with no recurring payment
-      plan this is the only number.
+    * The RAW required extra -- what to add each month to the payments the
+      CONTRACT bills (:func:`app.services.balance_at.loan_contract_required_extra`,
+      the seam's search over the loan's contract line, off the page's own
+      read pass), whose level P&I is the loan card's, so the rendered
+      ``total_monthly = monthly_payment + required_extra`` is internally
+      consistent (D-2 closure).  For a user with no recurring payment plan
+      this is the only number.  *It was the amortization engine's search of
+      its own contract walk until plan step recurrence:R16-f (ruling
+      R-R53), seeded at the balance on the process's day, with the months the
+      calendar said were left.*
     * The PLAN-AWARE answer -- when the loan has a plan of its own,
       :func:`app.services.balance_at.loan_required_extra` folds the loan's
       forward PLAN (plan step C8f): what extra is needed ON TOP of the
@@ -224,13 +227,7 @@ def _payoff_target_date_result(params, ctx, data, has_plan):
       schedule walk retires debt nobody paid -- finding B-9).  One
       question, one producer, one place on the page.
 
-    ``calculate_remaining_months`` supplies the raw origination-to-today
-    month count the raw search needs and that the resolver does not
-    expose on :class:`LoanState`.
-
     Args:
-        params: ORM :class:`LoanParams` instance (the RAW search's
-            origination / term source).
         ctx: The route context from :func:`_load_route_context`.
         data: Validated :class:`PayoffCalculatorSchema` form data.
         has_plan: Whether the loan has a plan of its own
@@ -247,20 +244,11 @@ def _payoff_target_date_result(params, ctx, data, has_plan):
         )
 
     monthly_payment = ctx.monthly_payment
-    remaining_months = amortization_engine.calculate_remaining_months(
-        params.origination_date, params.term_months,
-    )
-    required_extra = amortization_engine.calculate_payoff_by_date(
-        amortization_engine.PayoffRequest(
-            current_principal=ctx.current_owed,
-            remaining_months=remaining_months,
-            target_date=target_date,
-            origination_date=date.today().replace(day=1),
-            payment_day=params.payment_day,
-            terms_schedule=loan_resolver.engine_terms(
-                params, ctx.loan.rate_changes,
-            ),
-        )
+    # The raw answer, off the SAME BalanceContext the page's payoff chip and
+    # the plan-aware answer read, so the contract it searches starts where
+    # the loan's record stands on the pass's as-of.
+    required_extra = balance_at.loan_contract_required_extra(
+        ctx.account, ctx.balance_ctx, target_date,
     )
 
     plan_extra = None
@@ -333,7 +321,7 @@ def payoff_calculate(account_id):
             account, params, ctx, data, has_plan,
         )
     if mode == "target_date":
-        return _payoff_target_date_result(params, ctx, data, has_plan)
+        return _payoff_target_date_result(ctx, data, has_plan)
     return render_template(
         "loan/_payoff_results.html",
         error="Invalid mode.",

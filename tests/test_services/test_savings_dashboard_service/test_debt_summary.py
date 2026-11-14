@@ -399,12 +399,18 @@ class TestDebtSummary:
             # P&I for a $200K, 6.5%, 360-month loan is ~$1,264.
             # With $600/month escrow, total should exceed $1,800.
             assert ds.total_monthly_payments > Decimal("1800.00")
-            # Verify escrow is included: total > P&I alone.
+            # Verify escrow is included: total > P&I alone.  The loan's P&I is
+            # its level payment over its whole term, $1,264.14, the figure its
+            # one rate period holds.  *It was re-amortized over the months the
+            # calendar said were left (``calculate_remaining_months``) until
+            # plan step recurrence:R16-f deleted that count: a figure that grew
+            # every month, passing the $1,264.14 P&I and $600.00 escrow
+            # together in August 2040, 161 months left, at $1,864.81.*
             from app.services import amortization_engine as ae
             pi_only = ae.calculate_monthly_payment(
-                Decimal("200000.00"), Decimal("0.06500"),
-                ae.calculate_remaining_months(date(2024, 1, 1), 360),
+                Decimal("200000.00"), Decimal("0.06500"), 360,
             )
+            assert pi_only == Decimal("1264.14")
             assert ds.total_monthly_payments > pi_only
 
 

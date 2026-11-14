@@ -260,11 +260,13 @@ def _terms_from_periods(periods: list[RatePeriod]) -> list[PeriodTerms]:
 def engine_terms(loan_params, rate_changes) -> list[PeriodTerms]:
     """Build the projection engine's terms schedule for a loan.
 
-    Public entry point for callers OUTSIDE the resolver that drive the
-    amortization engine directly (the loan route's raw target-date
-    :class:`~app.services.amortization_engine.PayoffRequest`), so their
-    projections read the same rate-period figures the resolver and the
-    loan card do.  *The payoff composer mapped its own period list through
+    Public entry point for a caller OUTSIDE the resolver that drives the
+    amortization engine's projection directly, so its projection reads the
+    same rate-period figures the resolver and the loan card do.  *The loan
+    route's raw target-date search (``amortization_engine.PayoffRequest``)
+    was that caller until plan step recurrence:R16-f moved the answer onto
+    the contract line; no production reader is left, and the projection it
+    feeds goes with it in the same step.*  *The payoff composer mapped its own period list through
     :func:`_terms_from_periods` until plan step recurrence:R16-f deleted its
     contractual forward.*
 

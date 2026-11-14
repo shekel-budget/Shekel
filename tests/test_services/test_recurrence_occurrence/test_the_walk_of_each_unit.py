@@ -86,7 +86,10 @@ class TestThePeriodUnit:
         calendar = build_calendar()
         value = resolved_value(
             unit=RecurrenceUnitEnum.PERIOD,
-            # ``_phased_period_anchor`` puts the anchor on period 2's payday.
+            # Period 2's payday, the first occurrence of a rule phased at 2:
+            # ``resolve`` derives the phase from it
+            # (``_resolution._derive_offset_periods``) since plan step R7b-4
+            # deleted ``_phased_period_anchor``.
             starts_on=date(2026, 3, 26) + timedelta(days=28),
             interval_n=3, offset_periods=2,
         )
@@ -233,9 +236,10 @@ class TestThePeriodUnit:
     def test_the_walk_stops_at_the_applications_last_calendar_day(self):
         """An unbounded rule asked past the calendar TERMINATES.
 
-        :func:`_bounded` stops on the first occurrence past the caller's
-        window, so a walk whose window lies beyond every date this application
-        can express has to run out on its own.
+        :func:`~app.services.recurrence._occurrence._bounded` stops on the
+        first occurrence past the caller's window, so a walk whose window lies
+        beyond every date this application can express has to run out on its
+        own.
         :func:`~app.services.pay_calendar.paychecks_from` bounds it
         at :data:`~app.utils.dates.CALENDAR_DATE_MAX` exactly as
         :func:`~app.services.recurrence._months.walk_months` does, so the
@@ -456,8 +460,9 @@ class TestThePerMonthCeiling:
 
         The developer's eleven 24-per-year deductions and his Health
         Insurance Allowance, stated as a rule: what the paycheck engine's
-        month-ordinal rule (``_deduction_applies_at``) skipped, this skips,
-        at every phase the schedule reaches.
+        month-ordinal rule (``_deduction_applies_at``, deleted at plan step
+        salary:R15-b, which made a deduction's cadence a recurrence rule on
+        its row) skipped, this skips, at every phase the schedule reaches.
         """
         calendar = build_calendar()
         value = resolved_value(

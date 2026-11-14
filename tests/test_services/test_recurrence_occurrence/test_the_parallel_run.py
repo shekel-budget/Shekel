@@ -72,7 +72,7 @@ _LONG_CADENCE_DIVERGENCES: dict[
     # The one that DEFERS rather than contains: its occurrences are the 1st of
     # every month and each is carried onto the next paycheck, so at a 90-day
     # cadence three months land on one.  See
-    # ``TestMonthlyFirstDefersOntoOnePaycheck``.
+    # ``TestTheParallelRun.test_monthly_first_defers_several_months_onto_one_paycheck``.
     "long_cadence.monthly_first": (
         1, 1, 1, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
     ),
@@ -85,7 +85,7 @@ _LONG_CADENCE_DIVERGENCES: dict[
 #: snapshot records PERIODS, so an occurrence that places nowhere has no line
 #: in it and simply vanishes from an index-to-index diff -- a neutral review
 #: demonstrated a mutant that emits one unplaceable occurrence per rule and
-#: left every test in this file green.  All THREE entries are real and all
+#: left every test in this package green.  All THREE entries are real and all
 #: three are ``PERIOD_STARTING_ON_OR_AFTER``: an occurrence dated after the last
 #: PAYDAY has no paycheck to defer onto, even when it is still inside the
 #: schedule's covered span.  The biweekly schedule's last payday is 2026-12-28
@@ -103,14 +103,15 @@ _EXPECTED_UNPLACED: dict[str, list[date]] = {
     "long_cadence.monthly_first": [
         date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1),
     ],
-    # Plan step R4b-2's ledger row D10 shape: a ``Monthly First`` rule bounded
-    # 2026-10-01, past the long schedule's last payday 2026-09-17.  The anchor
-    # comes from ``_first_of_month_anchor``'s FALLBACK, which always answers a
-    # date after the last payday -- so under
-    # ``PERIOD_STARTING_ON_OR_AFTER`` no paycheck can host either occurrence,
-    # and the horizon-dependent anchor cannot reach a generated row.  The
-    # measurement is in
-    # ``test_recurrence_resolution.TestTheHorizonDependentFirstOfMonthAnchor``.
+    # Plan step R4b-2's ledger row D10 shape: a ``Monthly First`` rule whose
+    # first occurrence, 2026-11-01, is past the long schedule's last payday
+    # 2026-09-17, so under ``PERIOD_STARTING_ON_OR_AFTER`` no paycheck can
+    # host either occurrence.  That date is the one
+    # ``_resolution._first_of_month_anchor``'s fallback answered for the
+    # rule's old bound, 2026-10-01: plan step R7c-b deleted that scan of the
+    # schedule, whose answer could move a month as the schedule grew, and the
+    # ``test_recurrence_resolution`` class that measured it, when a rule came
+    # to state its first occurrence.
     #
     # **This dict, not the two ``(none)`` blob lines, is what gates the D10
     # shapes.**  A blob keyed on PERIODS cannot record an occurrence that has
@@ -331,7 +332,7 @@ class TestTheParallelRun:
         committed snapshot records PERIODS, so an occurrence with nowhere to
         live has no line in it and disappears from an index-to-index diff: a
         neutral review built a mutant emitting one unplaceable occurrence per
-        rule and left every other test in this file green.  Declaring the
+        rule and left every other test in this package green.  Declaring the
         unplaced set exactly closes that -- a new one fails, and a declared
         one that stops happening fails too.
         """

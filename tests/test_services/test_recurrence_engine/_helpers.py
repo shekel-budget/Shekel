@@ -235,8 +235,8 @@ def _matched_periods(rule, calendar, effective_from):
     Every assertion below is about which PERIODS a rule fires in, which is the
     question the adapter answered, so porting them onto this projection keeps
     each test asserting what it was written to assert.  Occurrence DATES are
-    pinned separately, by ``tests/test_services/test_recurrence_occurrence.py``,
-    and the projection's own bound semantics by
+    pinned separately, by the ``tests/test_services/test_recurrence_occurrence/``
+    package, and the projection's own bound semantics by ``test_generation.py``'s
     :class:`TestThePlacedPeriodsBound`.
 
     Args:

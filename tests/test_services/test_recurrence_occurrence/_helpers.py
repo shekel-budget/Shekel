@@ -22,7 +22,7 @@ from tests._test_helpers import eras_of
 from tests.oracles import recurrence_baseline
 
 
-#: The owner every calendar and resolved value in this file names.
+#: The owner every calendar and spec this package builds names.
 _USER_ID = 1
 
 
@@ -43,13 +43,14 @@ def resolved_value(
     """Return a two-axis value stated directly, bypassing ``resolve``.
 
     The engine consumes :class:`~app.services.recurrence.ResolvedRecurrence`,
-    and two of its fields have no producer yet -- the ``WEEK`` unit and the
-    business-day shift both wait on plan step R8.  Stating the value here is
-    what lets those be tested before their author exists; the shapes
-    ``resolve`` CAN produce are covered by the parallel run against every one
-    of them.
+    and one of its fields has no producer yet: ``resolve`` answers
+    ``BusinessDayShiftEnum.NONE`` for the business-day shift.  Stating the
+    value here is what lets that be tested before its author exists; the
+    shapes ``resolve`` CAN produce are covered by the parallel run against
+    every one of them.
 
-    A COUNT bound was a third such field until plan step R7b-3, whose form
+    The ``WEEK`` unit was a second such field until plan step R8-b made it
+    authorable, and a COUNT bound a third until plan step R7b-3, whose form
     control is its first author.
 
     Args:

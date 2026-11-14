@@ -143,11 +143,13 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
     def test_it_equals_the_first_date_the_walk_emits(self):
         """Over every frozen baseline shape, the two answers agree.
 
-        ONE case rather than 430 parametrised ones, which is this file's own
-        idiom for a whole-baseline sweep (``test_the_baseline_has_not_moved``
-        one module over): the per-case fixture cost dominated the assertion by
-        an order of magnitude, and a sweep that reports every disagreement at
-        once is more useful than 430 ids of which a handful are red.
+        ONE case rather than one parametrised case per shape, which is this
+        package's idiom for a whole-baseline sweep (``test_the_parallel_run.py``'s
+        cases, and ``tests/test_services/test_recurrence_baseline.py``'s
+        ``test_the_baseline_has_not_moved``): the per-case fixture cost
+        dominated the assertion by an order of magnitude, and a sweep that
+        reports every disagreement at once is more useful than an id per shape
+        of which a handful are red.
         """
         calendars = _cached_baseline_calendars()
         disagreed: list[str] = []

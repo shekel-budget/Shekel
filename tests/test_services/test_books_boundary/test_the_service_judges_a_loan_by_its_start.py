@@ -8,6 +8,10 @@ an opening RECORD later than its origination, which is production's shape (the
 Van Loan began 2023-02-14 and its record says 2026-04-22): a reader of the
 record and a reader of the loan's start answer differently on every day
 between the two, and each case is placed in that window or on its edge.
+
+The last class grades the refusal's sentence for each of the three starts
+(task plan#4207): a loan not yet set up, and a cash account beside it, each
+refused on its record's own day.
 """
 
 from datetime import date
@@ -22,6 +26,7 @@ from app.exceptions import ValidationError
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import (
     BooksStart,
+    BooksStartKind,
     account_opening_fact,
     books_start,
     reject_movement_before_books_open,
@@ -30,6 +35,7 @@ from app.services.cash_ledger import (
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
+    create_account_via_service,
     create_loan_with_a_late_opening_record,
     create_settled_transfer,
 )
@@ -90,7 +96,8 @@ class TestTheStartFollowsTheBalancesDispatch:
             loan = _loan_with_a_late_record(db, seed_user)
 
             expected = BooksStart(
-                opened_on=_ORIGINATED, figure=_PRINCIPAL, is_loan_start=True,
+                opened_on=_ORIGINATED, figure=_PRINCIPAL,
+                kind=BooksStartKind.LOAN_TERMS,
             )
             assert required_books_start(loan.id) == expected
             assert books_start(loan.id) == expected
@@ -122,7 +129,7 @@ class TestTheStartFollowsTheBalancesDispatch:
 
             assert start == BooksStart(
                 opened_on=_RECORDED, figure=Decimal("0.00"),
-                is_loan_start=False,
+                kind=BooksStartKind.RESTATABLE_OPENING,
             )
             db.session.rollback()
 
@@ -130,7 +137,8 @@ class TestTheStartFollowsTheBalancesDispatch:
         self, app, db, seed_user,
     ):
         """FIRING CONTROL for the TERMS half: a loan type whose terms were never
-        entered is cash to the balance, and starts on its record."""
+        entered is cash to the balance, and starts on its record, one only the
+        loan's setup replaces (task plan#4207)."""
         with app.app_context():
             account = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.AUTO_LOAN.value,
@@ -141,7 +149,7 @@ class TestTheStartFollowsTheBalancesDispatch:
 
             assert required_books_start(account.id) == BooksStart(
                 opened_on=opening.opened_on, figure=opening.opening_equity,
-                is_loan_start=False,
+                kind=BooksStartKind.LOAN_NOT_SET_UP,
             )
 
     def test_an_account_with_no_record_and_no_terms_has_no_start(
@@ -240,3 +248,82 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             assert db.session.query(TransactionEntry).filter(
                 TransactionEntry.account_id == loan.id,
             ).count() == 0
+
+
+class TestEachStartsRefusalNamesItsOwnDoor:
+    """The movement refusal sends the owner to the one door that moves its start.
+
+    Task plan#4207 (the card's adversarial review's L7).  Each case refuses
+    money on the day the books start, which every start holds (ruling
+    **R-HG**; ruling plan#4040 for a loan), so only the sentence differs.  A
+    set-up loan's sentence is graded above, in
+    ``test_the_origination_day_is_refused_naming_the_loans_start``.
+    """
+
+    def test_a_payment_into_a_loan_not_set_up_is_sent_to_its_setup(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """$50.00 paid into an Auto Loan with no terms on its record's own day.
+
+        Before this task the sentence said "Restate the account's opening",
+        which the restatement door refuses for every amortizing account, so
+        the owner was sent to a door that answers no.  Through the transfer
+        writer, as a payment recorded before the loan is set up is recorded,
+        and nothing reaches the database.
+        """
+        with app.app_context():
+            account = create_account_via_service(
+                seed_user, db.session, "Auto Loan", "Not Set Up",
+                anchor_balance=Decimal("0"), observed_on=_RECORDED,
+            )
+            db.session.commit()
+            assert required_books_start(account.id).kind is (
+                BooksStartKind.LOAN_NOT_SET_UP
+            )
+
+            with pytest.raises(ValidationError) as refused:
+                create_settled_transfer(
+                    seed_user, db.session, seed_user["account"], account,
+                    seed_periods[5], amount=Decimal("50.00"),
+                    settled_on=_RECORDED,
+                )
+            db.session.rollback()
+
+            assert str(refused.value) == (
+                "Money cannot have moved on 2026-03-20: this loan is not set "
+                "up yet, so its books open on 2026-03-20, and the balance they "
+                "open with is the closing balance for that day -- so anything "
+                "that moved by then is already inside it.  Set up the loan on "
+                "its own page, entering the day it started as its origination "
+                "date: its books then start on that day."
+            )
+            assert db.session.query(TransactionEntry).filter(
+                TransactionEntry.account_id == account.id,
+            ).count() == 0
+
+    def test_a_cash_account_keeps_the_restate_sentence(
+        self, app, db, seed_user,
+    ):
+        """A Checking account opened Mar 20 holding $1,000.00 is sent to the restatement.
+
+        The control for the case above: the kind half of the dispatch is what
+        parts the two sentences, and an account that is no loan keeps the
+        sentence naming the door that accepts it.
+        """
+        with app.app_context():
+            account = create_account_via_service(
+                seed_user, db.session, "Checking", "Cash",
+                anchor_balance=Decimal("1000.00"), observed_on=_RECORDED,
+            )
+            db.session.commit()
+
+            with pytest.raises(ValidationError) as refused:
+                reject_movement_before_books_open(account.id, _RECORDED)
+
+            assert str(refused.value) == (
+                "Money cannot have moved on 2026-03-20: this account's books "
+                "open on 2026-03-20 holding $1,000.00, and that figure is the "
+                "closing balance for its own day -- so anything that moved by "
+                "then is already inside it.  Restate the account's opening to "
+                "an earlier day if the records really do start before it."
+            )

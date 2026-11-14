@@ -104,7 +104,7 @@ from app.opening_infrastructure import (
     MATCHED_LINE_DAYS_SQL, SETTLED_MOVEMENTS_SQL,
 )
 
-from ._openings import BooksStart, required_books_start
+from ._openings import BooksStart, BooksStartKind, required_books_start
 
 
 def reject_movement_before_books_open(account_id: int, day: date) -> None:
@@ -126,7 +126,9 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     corrects: the Van Loan's, 2026-04-22, refused its own April payment on
     the bank's day until this read the loan's terms instead.  The database
     tier judges a loan by the same day (``budget.account_books_opened_on``),
-    so what passes here passes at COMMIT.
+    so what passes here passes at COMMIT.  A loan not yet set up starts on
+    its opening record, and its refusal sends the owner to the loan's setup
+    (task plan#4207, :func:`_movement_refusal`).
 
     **What the double count costs, and why the balance healing is not a
     defence.**  The fold seeds at the opening equity and
@@ -214,24 +216,45 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
 def _movement_refusal(start: BooksStart, day: date) -> str:
     """Return the sentence refusing money moved on *day*, before *start* holds it.
 
-    Two sentences because the two starts have two remedies.  An opening
-    record can be restated to an earlier day; a loan's start is part of its
-    terms, so the owner is asked to date the money after it instead.
+    Three sentences because the three starts (:class:`BooksStartKind`) have
+    three remedies, and each sentence names the one door that can act on it.
+    An opening record of an account that is no loan can be restated to an
+    earlier day.  A loan's start is part of its terms, so the owner is asked
+    to date the money after it instead.  A loan not yet set up starts on an
+    opening record the restatement door refuses to move (task plan#4207), so
+    the owner is sent to the loan's setup: its terms move the books start to the
+    day the loan began (ruling **plan#3954**), and the setup door refuses an
+    origination on or after money already recorded
+    (:func:`reject_loan_start_on_or_after_records`).  That sentence names no
+    figure, because no page shows a loan's opening record: the opening card
+    is not built for an amortizing account (``routes/accounts/opening.py``),
+    and the balance history that lists an opening is on the cash detail
+    page, which refuses one (``account_resolver.serves_cash_detail``).
 
     Args:
         start: Where the account's books start, which does not hold *day*.
         day: The refused day.
 
     Returns:
-        The refusal, naming both days and the figure the start holds.
+        The refusal, naming both days, and the figure the start holds for an
+        opening the owner can restate and for a loan's terms.
     """
-    if start.is_loan_start:
+    if start.kind is BooksStartKind.LOAN_TERMS:
         return (
             f"Money cannot have moved on {day.isoformat()}: this loan started "
             f"on {start.opened_on.isoformat()} owing ${start.figure:,.2f}, and "
             "that is what it owed at the end of its first day -- so anything "
             "that moved by then is already inside it.  Date it after "
             f"{start.opened_on.isoformat()}."
+        )
+    if start.kind is BooksStartKind.LOAN_NOT_SET_UP:
+        return (
+            f"Money cannot have moved on {day.isoformat()}: this loan is not "
+            f"set up yet, so its books open on {start.opened_on.isoformat()}, "
+            "and the balance they open with is the closing balance for that "
+            "day -- so anything that moved by then is already inside it.  Set "
+            "up the loan on its own page, entering the day it started as its "
+            "origination date: its books then start on that day."
         )
     return (
         f"Money cannot have moved on {day.isoformat()}: this account's books "

@@ -286,6 +286,7 @@ from ._facts import (
 from ._flows import sum_projected
 from ._openings import (
     BooksStart,
+    BooksStartKind,
     CashOpeningFact,
     account_opening_fact,
     books_start,
@@ -306,6 +307,7 @@ __all__ = [
     "DefinitionRow",
     "AnchorPoint",
     "BooksStart",
+    "BooksStartKind",
     "LoanPricing",
     "governing_account_opening",
     "in_flight_movements",

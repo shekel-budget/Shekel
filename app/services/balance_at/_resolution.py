@@ -271,8 +271,9 @@ def configured_loan(
     Nothing enforced the agreement, so nothing would have caught the drift.
 
     **BOTH halves are load-bearing and neither implies the other**, and since
-    plan task plan#3964 the conjunction is stated in the loan leaf,
-    :func:`app.services.loan_loaders.when_configured_loan`, rather than here
+    plan task plan#3964 the conjunction is stated in the loan leaf
+    (:func:`app.services.loan_loaders.when_configured_loan`, the terms half
+    of :func:`~app.services.loan_loaders.loan_dispatch`) rather than here
     (ruling plan#3954; ``CLAUDE.md`` rule 14, the placement clause).  The books
     boundary sits below this seam and asks the same question
     (:func:`app.services.cash_ledger.books_start`): a configured loan's books

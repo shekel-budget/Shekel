@@ -20,13 +20,20 @@ placement clause).  The database tier states it once more, in SQL
 (``app.opening_infrastructure._base._CONFIGURED_LOAN_ORIGINATION_SQL``), which is
 that tier's one statement and reads the same two halves.
 
+**The boundary also needs to know WHICH half answered no** (task
+plan#4207): an account whose kind amortizes but whose terms were never
+entered starts its books on an opening record that no restatement may move,
+so its refusal names the loan's setup instead.  :func:`loan_dispatch` answers both halves from one
+read of the kind, and :func:`when_configured_loan` is its terms.
+
 Reads only, no commits, no Flask symbol.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeVar
+from dataclasses import dataclass
+from typing import Generic, TypeVar
 
 from app.models.account import Account
 from app.services.account_projection import (
@@ -39,10 +46,57 @@ from app.services.account_projection import (
 _Terms = TypeVar("_Terms")
 
 
+@dataclass(frozen=True)
+class LoanDispatch(Generic[_Terms]):
+    """Both halves of "is this account a configured loan?", as one answer.
+
+    Built only by :func:`loan_dispatch`, which asks for the terms only when
+    the kind amortizes, so :attr:`terms` is ``None`` whenever
+    :attr:`amortizes` is false.
+
+    Attributes:
+        amortizes: Whether the account's KIND amortizes
+            (:func:`~app.services.account_projection.classify_account`).
+        terms: The caller's terms lookup's answer for an amortizing account,
+            ``None`` when it carries no terms or its kind does not amortize.
+            Not ``None`` exactly when the account is a configured loan.
+    """
+
+    amortizes: bool
+    terms: _Terms | None
+
+
+def loan_dispatch(
+    account: Account, terms_lookup: Callable[[], _Terms | None],
+) -> LoanDispatch[_Terms]:
+    """Return whether *account*'s kind amortizes, and its terms if it does.
+
+    The one read of the kind and the one ask of the terms, for a caller that
+    needs to tell an amortizing account whose terms were never entered from
+    an account that is no loan at all (the books boundary,
+    :func:`app.services.cash_ledger.books_start`).  A caller that needs
+    only the configured loan asks :func:`when_configured_loan`.
+
+    Args:
+        account: The account, with its ``account_type`` loaded or loadable.
+        terms_lookup: As :func:`when_configured_loan` takes it: called at
+            most once, and only when the account's kind amortizes.
+
+    Returns:
+        The :class:`LoanDispatch`.
+    """
+    if classify_account(account) is not AccountProjectionKind.AMORTIZING:
+        return LoanDispatch(amortizes=False, terms=None)
+    return LoanDispatch(amortizes=True, terms=terms_lookup())
+
+
 def when_configured_loan(
     account: Account, terms_lookup: Callable[[], _Terms | None],
 ) -> _Terms | None:
     """Return *terms_lookup*'s answer iff *account* is a configured loan.
+
+    The terms half of :func:`loan_dispatch`, for the balance seam, which
+    needs nothing else.
 
     **Both halves are load-bearing, and neither implies the other.**  The
     KIND half is :func:`~app.services.account_projection.classify_account`:
@@ -73,6 +127,4 @@ def when_configured_loan(
         The lookup's answer when *account* is a configured loan; ``None``
         when its kind does not amortize or it carries no terms.
     """
-    if classify_account(account) is not AccountProjectionKind.AMORTIZING:
-        return None
-    return terms_lookup()
+    return loan_dispatch(account, terms_lookup).terms

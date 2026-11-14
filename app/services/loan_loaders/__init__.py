@@ -61,7 +61,7 @@ payment that has settled is worth the figure its transfer stores, never a
 figure read off its record (which holds none).
 """
 
-from ._configured import when_configured_loan
+from ._configured import loan_dispatch, when_configured_loan
 from ._legs import (
     IncomeLegs,
     income_legs,
@@ -106,6 +106,7 @@ __all__ = [
     "load_rate_changes",
     "load_rate_history",
     "load_standing_loan_assertions",
+    "loan_dispatch",
     "loan_payment_due_date",
     "projected_income_legs",
     "settled_income_legs",

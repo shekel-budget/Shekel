@@ -25,6 +25,7 @@ from decimal import Decimal
 import pytest
 from markupsafe import escape
 
+from app.exceptions import ValidationError
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
@@ -34,6 +35,7 @@ from app.services import planned_rows_books, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     BooksStart,
+    BooksStartKind,
     books_start,
     earliest_recorded_movement_day,
 )
@@ -61,7 +63,7 @@ _PAYMENT = "Car payment"
 def _setup_form(
     stated_on: date, origination: date = _ORIGINATION,
 ) -> dict[str, str]:
-    """Return a $30,000 Auto Loan setup originating on *origination*, stating $25,000 as of *stated_on*."""
+    """Return a $30,000 Auto Loan setup from *origination*, owing $25,000 on *stated_on*."""
     return {
         "original_principal": "30000.00",
         "anchor_balance": "25000.00",
@@ -253,7 +255,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         assert books_start(account.id) == BooksStart(
             opened_on=_ORIGINATION,
             figure=Decimal("30000.00"),
-            is_loan_start=True,
+            kind=BooksStartKind.LOAN_TERMS,
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -344,11 +346,11 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         _assert_nothing_written(db, account)
         assert books_start(account.id) == BooksStart(
             opened_on=_RECORD_OPENS, figure=Decimal("0.00"),
-            is_loan_start=False,
+            kind=BooksStartKind.LOAN_NOT_SET_UP,
         )
         assert _rows_into(db, account) == before
 
-    def test_a_start_ON_a_projected_rows_day_is_refused(
+    def test_a_start_on_a_projected_rows_day_is_refused(
         self, auth_client, seed_user, db, seed_periods,
     ):
         """A rule starting Feb 27 puts its first row on Feb 27, the day the loan would start.
@@ -399,7 +401,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         ).count() == 1
         assert books_start(account.id) == BooksStart(
             opened_on=day_before, figure=Decimal("30000.00"),
-            is_loan_start=True,
+            kind=BooksStartKind.LOAN_TERMS,
         )
 
     def test_a_schedule_no_walk_can_read_refuses_the_setup(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -441,3 +443,51 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         ).encode() in resp.data
         _assert_nothing_written(db, account)
         assert f"Refusing to set up account {account.id}'s loan" in caplog.text
+
+
+class TestTheSetupIsTheRemedyAMovementRefusalNames:
+    """The setup door is where the movement refusal sends a loan not set up.
+
+    Task plan#4207: before it, that refusal named the opening restatement,
+    which refuses every amortizing account, so its remedy was unreachable.
+    """
+
+    def test_a_payment_refused_before_setup_lands_once_the_loan_starts_before_it(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """$500 paid Jan 2, the record's own day, is refused; set up as starting Dec 31, it lands.
+
+        The sentence's own claim, graded: set up the loan with the day it
+        started, and its books then start on that day.  The first settle is
+        refused and rolled back, so the setup asks its records bound over an
+        account that records nothing; the same settle then commits, and the
+        books start on the loan's origination owing its original amount.
+        """
+        account = _unconfigured_loan(seed_user, db, "Paid On Its Record")
+        with pytest.raises(ValidationError, match=r"this loan is not set up yet"):
+            create_settled_transfer(
+                seed_user, db.session, seed_user["account"], account,
+                seed_periods[0], amount=Decimal("500.00"),
+                settled_on=_RECORD_OPENS,
+            )
+        db.session.rollback()
+        assert earliest_recorded_movement_day(account.id) is None
+
+        started = date(2025, 12, 31)
+        resp = auth_client.post(
+            f"/accounts/{account.id}/loan/setup",
+            data=_setup_form(started, origination=started),
+        )
+        assert resp.status_code == 302
+        assert books_start(account.id) == BooksStart(
+            opened_on=started, figure=Decimal("30000.00"),
+            kind=BooksStartKind.LOAN_TERMS,
+        )
+
+        create_settled_transfer(
+            seed_user, db.session, seed_user["account"], account,
+            seed_periods[0], amount=Decimal("500.00"),
+            settled_on=_RECORD_OPENS,
+        )
+        db.session.commit()
+        assert earliest_recorded_movement_day(account.id) == _RECORD_OPENS

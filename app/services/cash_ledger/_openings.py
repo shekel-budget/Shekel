@@ -28,6 +28,7 @@ session holds pending, as every query in the session does.
 
 from __future__ import annotations
 
+import enum
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -36,7 +37,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services.loan_loaders import load_loan_params, when_configured_loan
+from app.services.loan_loaders import load_loan_params, loan_dispatch
 from app.utils.dates import utc_instant
 
 
@@ -266,6 +267,31 @@ def _required_openings(
     return openings
 
 
+class BooksStartKind(enum.Enum):
+    """Which of the three starts an account's books have, and so its remedy.
+
+    Read by the movement refusal (``_books._movement_refusal``), which sends
+    the owner to the one door that can move each kind of start (task
+    plan#4207).
+
+    Members:
+        RESTATABLE_OPENING: The governing opening record of an account whose
+            kind does not amortize.  The owner restates it on the account's
+            edit page (``routes/accounts/opening.restate_opening``).
+        LOAN_NOT_SET_UP: The governing opening record of an account whose
+            kind amortizes and whose loan terms were never entered.  The
+            restatement door refuses every amortizing account
+            (``opening_service.AmortizingAccountOpeningError``), so only the
+            loan's setup moves this start, to the loan's origination.
+        LOAN_TERMS: A configured loan's origination, from its terms.  It is
+            part of the terms, so the money is re-dated instead.
+    """
+
+    RESTATABLE_OPENING = enum.auto()
+    LOAN_NOT_SET_UP = enum.auto()
+    LOAN_TERMS = enum.auto()
+
+
 @dataclass(frozen=True)
 class BooksStart:
     """Where an account's books START: the day, and the figure that day holds.
@@ -297,14 +323,13 @@ class BooksStart:
             record's equity, ledger-native and signed as
             :attr:`CashOpeningFact.opening_equity` is; a loan's original
             principal, the amount it OWED, positive.
-        is_loan_start: Whether :attr:`opened_on` is a configured loan's
-            origination, which is how a refusal knows to name the loan's
-            start rather than an opening the owner could restate.
+        kind: Which of the three starts this is (:class:`BooksStartKind`),
+            which is how a refusal knows which door to send the owner to.
     """
 
     opened_on: date
     figure: Decimal
-    is_loan_start: bool
+    kind: BooksStartKind
 
 
 def books_start(account_id: int) -> BooksStart | None:
@@ -355,11 +380,14 @@ def _books_start(
 
     The ONE dispatch both producers above share, so the two cannot come to
     disagree about which home a configured loan's start is read from.  The
-    loan question is :func:`app.services.loan_loaders.when_configured_loan`,
-    the same one the balance's dispatch asks
+    loan question is :func:`app.services.loan_loaders.loan_dispatch`, whose
+    terms half is the one the balance's dispatch asks
     (``balance_at._resolution.configured_loan``), with the terms loaded
-    directly: this tier holds no read pass.  An account row that does not
-    exist is no loan, and its opening read answers for it.
+    directly: this tier holds no read pass.  Its kind half is what tells a
+    loan not yet set up from an account that is no loan
+    (:class:`BooksStartKind`), from the same one read of the kind.  An
+    account row that does not exist is no loan, and its opening read answers
+    for it.
 
     Args:
         account_id: The account.
@@ -372,20 +400,24 @@ def _books_start(
         ``None``.
     """
     account = db.session.get(Account, account_id)
-    terms = None if account is None else when_configured_loan(
+    loan = None if account is None else loan_dispatch(
         account, lambda: load_loan_params(account_id),
     )
-    if terms is not None:
+    if loan is not None and loan.terms is not None:
         return BooksStart(
-            opened_on=terms.origination_date,
-            figure=Decimal(str(terms.original_principal)),
-            is_loan_start=True,
+            opened_on=loan.terms.origination_date,
+            figure=Decimal(str(loan.terms.original_principal)),
+            kind=BooksStartKind.LOAN_TERMS,
         )
     opening = opening_of(account_id)
     if opening is None:
         return None
+    amortizes = loan is not None and loan.amortizes
     return BooksStart(
         opened_on=opening.opened_on,
         figure=opening.opening_equity,
-        is_loan_start=False,
+        kind=(
+            BooksStartKind.LOAN_NOT_SET_UP if amortizes
+            else BooksStartKind.RESTATABLE_OPENING
+        ),
     )

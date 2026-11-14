@@ -156,8 +156,8 @@ class TestTransferPrompt:
         # = 1,381.25 / (1 - 1 / 6.991798) = 1,611.77.
         assert newest_price(tpl) is None
         assert todays_price(
-            tpl, BalanceContext.build(seed_user["user"].id),
-        ).amount == Decimal("1611.77")
+            [tpl], BalanceContext.build(seed_user["user"].id),
+        )[tpl].amount == Decimal("1611.77")
         # No "amount" override was posted, so the route defaults to the
         # full monthly payment and opts into live derivation: the loan-only
         # derive_from_loan flag lives in the 1:1 loan_payment_settings row
@@ -389,8 +389,8 @@ class TestTransferPrompt:
         # arithmetic) + $100.00 = $1,711.77.
         assert newest_price(tpl) is None
         assert todays_price(
-            tpl, BalanceContext.build(seed_user["user"].id),
-        ).amount == Decimal("1711.77")
+            [tpl], BalanceContext.build(seed_user["user"].id),
+        )[tpl].amount == Decimal("1711.77")
 
     def test_update_payment_settings_changes_extra(
         self, auth_client, seed_user, db, seed_periods,

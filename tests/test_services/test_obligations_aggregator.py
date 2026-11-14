@@ -41,7 +41,6 @@ the constant's own.
 
 from datetime import date, timedelta
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
@@ -436,7 +435,13 @@ class TestObligationsAggregator:
         with app.app_context():
             # Nothing but the missing rule: a definition that does not repeat
             # is skipped before it is priced, so it needs no price to skip.
-            no_rule = SimpleNamespace(recurrence_rule=None)
+            # An unsaved definition with no rule and no price series, where
+            # it was a ``types.SimpleNamespace`` until plan#4236: the
+            # aggregator keys its answers by the template since then, and a
+            # namespace is not hashable.
+            no_rule = TransferTemplate(
+                id=_STAND_IN_TEMPLATE, user_id=_STAND_IN_OWNER, name="No rule",
+            )
             expired = _fake_template(
                 every_period, 1, Decimal("100.00"),
                 end_date=as_of - timedelta(days=1),
@@ -444,8 +449,8 @@ class TestObligationsAggregator:
             zero = _fake_template(every_period, 1, Decimal("0.00"))
             for template in (no_rule, expired, zero):
                 assert obligations_aggregator.template_monthly_or_none(
-                    template, _pass(as_of, user_id=_STAND_IN_OWNER),
-                ) is None
+                    [template], _pass(as_of, user_id=_STAND_IN_OWNER),
+                )[template] is None
 
     def test_the_conversion_reproduces_every_retired_branch(self, app):
         """One expression, seven hand-computed answers.
@@ -640,8 +645,8 @@ class TestASpentCountLeavesTheObligationsTotal:
             db.session.commit()
 
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(seed_user["user"].id),
-            ) is None
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template] is None
 
     def test_a_count_with_occurrences_left_still_counts(
         self, app, seed_user, seed_periods,
@@ -658,8 +663,8 @@ class TestASpentCountLeavesTheObligationsTotal:
             db.session.commit()
 
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(seed_user["user"].id),
-            ) == Decimal("100") * Decimal("26") / MONTHS_PER_YEAR
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template] == Decimal("100") * Decimal("26") / MONTHS_PER_YEAR
 
     def test_a_schedule_that_has_not_reached_the_count_leaves_it_live(
         self, app, seed_user, seed_periods,
@@ -679,9 +684,9 @@ class TestASpentCountLeavesTheObligationsTotal:
             before_opening = calendar.opening_bound() - timedelta(days=1)
 
             assert obligations_aggregator.template_monthly_or_none(
-                template,
+                [template],
                 BalanceContext.build(seed_user["user"].id, before_opening),
-            ) is not None
+            )[template] is not None
 
     def test_the_count_shape_is_live_on_the_day_its_last_occurrence_falls(
         self, app, seed_user, seed_periods,
@@ -704,13 +709,13 @@ class TestASpentCountLeavesTheObligationsTotal:
 
             # ON the day the second (and last) occurrence falls: still live.
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(owner, second_payday),
-            ) is not None
+                [template], BalanceContext.build(owner, second_payday),
+            )[template] is not None
             # The day after: spent.
             assert obligations_aggregator.template_monthly_or_none(
-                template,
+                [template],
                 BalanceContext.build(owner, second_payday + timedelta(days=1)),
-            ) is None
+            )[template] is None
 
     def test_the_date_shape_answers_from_OCCURRENCES_not_from_the_date(
         self, app, seed_user, seed_periods,
@@ -737,11 +742,11 @@ class TestASpentCountLeavesTheObligationsTotal:
             db.session.commit()
 
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(owner, payday),
-            ) is not None
+                [template], BalanceContext.build(owner, payday),
+            )[template] is not None
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(owner, payday + timedelta(days=1)),
-            ) is None
+                [template], BalanceContext.build(owner, payday + timedelta(days=1)),
+            )[template] is None
 
     def test_a_bound_between_occurrences_stops_at_the_LAST_one(
         self, app, seed_user, seed_periods,
@@ -767,12 +772,12 @@ class TestASpentCountLeavesTheObligationsTotal:
             db.session.commit()
 
             assert obligations_aggregator.template_monthly_or_none(
-                template, BalanceContext.build(owner, last_fired),
-            ) is not None
+                [template], BalanceContext.build(owner, last_fired),
+            )[template] is not None
             assert obligations_aggregator.template_monthly_or_none(
-                template,
+                [template],
                 BalanceContext.build(owner, last_fired + timedelta(days=1)),
-            ) is None
+            )[template] is None
 
     def test_the_recurring_surface_agrees_with_itself(
         self, app, seed_user, seed_periods,

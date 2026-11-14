@@ -574,7 +574,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
                 todays_period,
             ).earnings.net_pay
             assert paycheck > last_saved, "the raise must reach today's paycheck"
-            shown = todays_price(template, before).amount
+            shown = todays_price([template], before)[template].amount
             assert shown == paycheck
 
             assert _archive(auth_client, profile).status_code == 200
@@ -586,6 +586,6 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
                 (today, paycheck),
             )
             assert todays_price(
-                template, BalanceContext.build(user_id, as_of=today),
-            ).amount == shown, "the archive moved the Recurring page's figure"
+                [template], BalanceContext.build(user_id, as_of=today),
+            )[template].amount == shown, "the archive moved the Recurring page's figure"
 

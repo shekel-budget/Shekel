@@ -819,11 +819,11 @@ class TestTheBooksNeverEndTheRule:
             assert reading.placements[0].occurrence < ctx.as_of
             assert has_ended(spent.recurrence_rule, reading, on=ctx.as_of)
             assert obligations_aggregator.template_monthly_or_none(
-                spent, ctx,
-            ) is None
+                [spent], ctx,
+            )[spent] is None
             assert obligations_aggregator.template_monthly_or_none(
-                ongoing, ctx,
-            ) == Decimal("10.00")
+                [ongoing], ctx,
+            )[ongoing] == Decimal("10.00")
 
 
 # ── helpers ──────────────────────────────────────────────────────────────

@@ -30,7 +30,6 @@ from app.models.transfer_template import TransferTemplate
 from app.services import balance_at, obligations_aggregator, savings_goal_service
 from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import transfer_template_pricing_load_options
 from app.services.liability_sign import owed, shown_figure
 from app.services.pay_calendar import PayCalendar, PeriodWindow
 from app.services.savings_dashboard_service._tile import (
@@ -290,13 +289,14 @@ def _load_goal_templates(user_id, goals):
     """Batch-load active recurring transfer templates targeting goal accounts.
 
     Avoids an N+1 query in the per-goal loop.  The aggregator that
-    consumes the result (``obligations_aggregator.committed_monthly``)
+    consumes the result (``obligations_aggregator.committed_monthly_by_key``)
     handles per-pattern normalization to monthly equivalents and the
-    shared skip-non-repeating / skip-expired filter, and prices each
-    template on the pass's day (``obligations_aggregator.todays_price``,
-    ruling plan#2693), so the query loads what pricing reads with the
-    templates: without it the page's statements grew with every template
-    (plan#2733).
+    shared skip-non-repeating / skip-expired filter, and prices every
+    template on the pass's day as one set
+    (``obligations_aggregator.todays_price``, ruling plan#2693), which loads
+    what pricing reads itself (plan#4236); this query applied the pricing
+    options from plan#2733 until then, while each goal's templates were
+    priced apart.
 
     Args:
         user_id: Integer ID of the current user.
@@ -310,7 +310,6 @@ def _load_goal_templates(user_id, goals):
     if goal_account_ids:
         to_account_templates = (
             db.session.query(TransferTemplate)
-            .options(*transfer_template_pricing_load_options())
             .filter(
                 TransferTemplate.user_id == user_id,
                 TransferTemplate.to_account_id.in_(goal_account_ids),
@@ -587,6 +586,28 @@ def _compute_goal_progress(
         goal for goal in goals if not is_liability_account(goal.account)
     ]
     templates_by_account = _load_goal_templates(user_id, savings_goals)
+    # Monthly contribution from recurring transfers into each savings goal's
+    # account, every goal's definitions priced in ONE ask (plan#4236), where
+    # each goal priced its own until then.  Routed through the one canonical
+    # aggregator (E-24 / HIGH-05) so the same skip-non-repeating /
+    # skip-expired filter applies that the /obligations page applies;
+    # pre-Commit-23 this loop omitted the expired-rule guard and inflated
+    # per-goal floors indefinitely.  The PASS, whole (plan step R7d-e), where
+    # it was the pass's day and calendar as two scalars: whether a bounded
+    # template still commits anything is decided AS OF the pass's day and
+    # through the composed door, which needs the pass to fold a loan; reading
+    # ``date.today()`` here instead put this figure on a different day from
+    # the balances beside it on the same card across a midnight render -- and
+    # from the emergency-fund floor, which asks the same producer the same
+    # question (pay-calendar plan step C2-f2d-3, ledger row **P55**).  A goal
+    # whose account no template pays into totals ``$0.00``.
+    contributions = obligations_aggregator.committed_monthly_by_key(
+        {
+            goal.account_id: templates_by_account.get(goal.account_id, [])
+            for goal in savings_goals
+        },
+        inputs.balance_ctx,
+    )
     projections = {ad.account.id: ad for ad in account_data}
 
     goal_data = []
@@ -598,24 +619,7 @@ def _compute_goal_progress(
             )
             continue
 
-        # Monthly contribution from recurring transfers into this account.
-        # Routed through the one canonical aggregator (E-24 / HIGH-05) so
-        # the same skip-non-repeating / skip-expired filter applies that the
-        # /obligations page applies; pre-Commit-23 this loop omitted the
-        # expired-rule guard and inflated per-goal floors indefinitely.
-        acct_templates = templates_by_account.get(goal.account_id, [])
-        # The PASS, whole (plan step R7d-e), where it was the pass's day and
-        # calendar as two scalars.  ``committed_monthly`` decides whether a
-        # bounded template still commits anything AS OF the pass's day and
-        # through the composed door, which needs the pass to fold a loan;
-        # reading ``date.today()`` here instead put this figure on a
-        # different day from the balances beside it on the same card across a
-        # midnight render -- and from the emergency-fund floor, which asks the
-        # same producer the same question (pay-calendar plan step C2-f2d-3,
-        # ledger row **P55**).
-        monthly_contribution = obligations_aggregator.committed_monthly(
-            acct_templates, inputs.balance_ctx,
-        )
+        monthly_contribution = contributions[goal.account_id]
         # A savings goal whose account is ARCHIVED has no projection and reads
         # ``$0.00`` saved -- ledger row CC-372 (owner operator), a known
         # defect this step does not fix; its debt twin is handled above.

@@ -135,8 +135,13 @@ def active_recurring_transfer_templates(
     (ruling **R-R83**), and its two settings doors admit a template only if
     it is in this set for the loan the URL names.
 
-    The 1:1 ``settings`` row and the price SERIES are eager-loaded on every
-    row -- see the comments on the options for why.
+    The 1:1 ``settings`` row is eager-loaded on every row: the loan page's
+    mode and tracking controls read it (:func:`loan_payment_config`,
+    :func:`tracking_definition`).  The price SERIES is not since plan#4236:
+    pricing is its only reader, and the balance seam's estimated tier and the
+    loan page's strips price these definitions through
+    ``cash_ledger.definition_cash_by_row``, which loads what it prices for
+    the whole set itself (ruling plan#4162).
 
     Args:
         account_id: The destination account (a loan or investment account).
@@ -149,17 +154,7 @@ def active_recurring_transfer_templates(
     """
     return (
         db.session.query(TransferTemplate)
-        .options(
-            joinedload(TransferTemplate.settings),
-            # The price SERIES, which the balance seam's ESTIMATED tier reads
-            # pricing every occurrence (~300 for a 30-year loan).  It cost a
-            # lazy load mid-fold until plan#4093; that tier now asks
-            # ``cash_ledger.definition_cash_by_row`` once for them all, which
-            # loads what is missing itself, so this load is pricing's alone
-            # and plan#4236 deletes it.  The settings row beside it is also
-            # read by the loan page's mode and tracking controls.
-            joinedload(TransferTemplate.amount_versions),
-        )
+        .options(joinedload(TransferTemplate.settings))
         .filter(
             TransferTemplate.user_id == user_id,
             TransferTemplate.to_account_id == account_id,

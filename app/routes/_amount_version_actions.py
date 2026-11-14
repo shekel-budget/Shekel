@@ -232,7 +232,8 @@ def edit_form_amount(
             worked_out_by=None,
         )
     return EditFormAmount(
-        today=todays_price(template, ctx).amount,
+        # A set of one: the form prices the definition it edits (plan#4236).
+        today=todays_price([template], ctx)[template].amount,
         worked_out_by=_WORKED_OUT_WORDS[type(template)].source,
     )
 

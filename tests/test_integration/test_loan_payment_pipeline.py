@@ -108,8 +108,8 @@ class TestLoanPaymentPipeline:
             # = 1,354.1667 / (1 - 1 / 6.991798) = 1,580.17.
             assert newest_price(template) is None
             assert todays_price(
-                template, BalanceContext.build(seed_user["user"].id),
-            ).amount == Decimal("1580.17")
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template].amount == Decimal("1580.17")
 
             # Step 4: Verify the template's transfers were generated, each
             # from checking to the mortgage.  Ordered by id, the order the

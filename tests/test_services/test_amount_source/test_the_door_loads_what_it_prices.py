@@ -28,12 +28,16 @@ from app.services.cash_ledger import (
     contributions_by_key,
     load_settlement_inputs,
     pricing_load_options,
-    template_pricing_load_options,
     valuation_load_options,
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.transfer_legs import parent_of
-from app.utils.amount_relationships import PRICING, VALUATION
+from app.utils.amount_relationships import (
+    DEFINITION,
+    PRICING,
+    VALUATION,
+    load_options,
+)
 from tests._test_helpers import (
     add_txn,
     capture_sql_statements,
@@ -397,7 +401,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         )
         held = (
             db.session.query(TransactionTemplate)
-            .options(*template_pricing_load_options())
+            .options(*load_options(DEFINITION[TransactionTemplate]))
             .filter(
                 TransactionTemplate.id.in_({row.template_id for row in rows}),
             )

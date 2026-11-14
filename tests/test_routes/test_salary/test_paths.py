@@ -262,7 +262,9 @@ class TestNetBiweeklyMismatchFixes:
             gross_biweekly = Decimal("75000.00") / 26
 
             # With taxes configured, net pay is less than gross.
-            figure = todays_price(template, BalanceContext.build(user.id)).amount
+            figure = todays_price(
+                [template], BalanceContext.build(user.id),
+            )[template].amount
             assert figure < gross_biweekly, (
                 f"the definition's figure ({figure}) should be less than "
                 f"gross biweekly ({gross_biweekly}) when taxes are configured"
@@ -309,8 +311,8 @@ class TestNetBiweeklyMismatchFixes:
 
             # No taxes configured, so NET == GROSS.
             figure = todays_price(
-                template, BalanceContext.build(seed_user["user"].id),
-            ).amount
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template].amount
             assert figure == expected, (
                 f"Without tax configs, the definition's figure ({figure}) "
                 f"should equal gross biweekly ({expected})"

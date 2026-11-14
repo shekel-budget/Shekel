@@ -23,12 +23,14 @@ advice the amount model never applied itself, two loaders took it and the rest
 handed pricing what they had, and a priced row cost a statement per input
 whenever its caller forgot (finding BAL-511, three per row loaded bare).
 
-Two of the option sets are rooted at a DEFINITION
-(:func:`template_pricing_load_options`,
-:func:`transfer_template_pricing_load_options`, read off :data:`DEFINITION`):
-what pricing one walks off the template, which the row-rooted graphs compose
-under the row's link to it, so a definition's half of the graph has one
-spelling whichever root a loader selects (plan#2733).
+A DEFINITION's half of the graph (:data:`DEFINITION`, what pricing one walks
+off the template) is the one the row-rooted graphs compose under the row's
+link to it, so it has one spelling whichever root is read (plan#2733).  It
+published two option sets of its own until plan#4236
+(``template_pricing_load_options`` and its transfer twin), applied by the
+Recurring and savings pages' loaders; those pages price their definitions as
+one set since then, the definition doors load what they price, and the two
+sets had no caller left.
 :mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader and
@@ -454,49 +456,6 @@ def transfer_period_load_option():
     return option
 
 
-def template_pricing_load_options() -> tuple:
-    """Return the loader options a query of MANY transaction definitions should apply.
-
-    What pricing a :class:`~app.models.transaction_template.TransactionTemplate`
-    walks off the template -- ``salary_profiles`` and ``amount_versions``,
-    both ``lazy="select"`` -- the graph's definition half for this table.
-
-    **A definition priced in its own right reads exactly what its rows read
-    of it**, and since plan step X-bp two pages do that for every definition
-    they list: ``obligations_aggregator.todays_price`` (ruling plan#2693)
-    prices each on the read pass's day for the Recurring page, its Archived
-    drawer and the ``/savings`` floor.  A loader of those definitions that
-    did not take this paid two statements per definition (plan#2733,
-    measured 2026-11-02: the Recurring page ran 35 statements with two of
-    each kind of definition and 83 with eight).  :data:`PRICING` composes the
-    same nodes under ``Transaction.template``, so the two roots cannot name
-    different relationships.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``
-        on a select rooted at
-        :class:`~app.models.transaction_template.TransactionTemplate`.
-    """
-    return load_options(DEFINITION[TransactionTemplate])
-
-
-def transfer_template_pricing_load_options() -> tuple:
-    """Return the loader options a query of MANY transfer definitions should apply.
-
-    The :class:`~app.models.transfer_template.TransferTemplate` twin of
-    :func:`template_pricing_load_options`, for the same pages (plan#2733):
-    ``settings`` (rule 4's refinement and mode) and ``amount_versions``
-    (rule 3, and rule 4's MANUAL arm).  :data:`PRICING` composes the same
-    nodes under ``Transfer.template``.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``
-        on a select rooted at
-        :class:`~app.models.transfer_template.TransferTemplate`.
-    """
-    return load_options(DEFINITION[TransferTemplate])
-
-
 def pricing_load_options() -> tuple:
     """Return the loader options a caller resolving MANY rows should apply.
 
@@ -599,11 +558,11 @@ def transfer_pricing_load_options() -> tuple:
       only on its no-``due_date`` fallback), and the loan partition sorts on
       it.
 
-    The first two are one entry composing
-    :func:`transfer_template_pricing_load_options` since plan#2733; the set
-    named the same four paths before and after (``Transfer.template``, its
-    two relationships and the period; walked, 2026-11-02).  The amount model
-    applies it itself since plan#4093, as :func:`pricing_load_options` says.
+    The first two are one entry composing the definition's half of the graph
+    (:data:`DEFINITION`) since plan#2733; the set named the same four paths
+    before and after (``Transfer.template``, its two relationships and the
+    period; walked, 2026-11-02).  The amount model applies it itself since
+    plan#4093, as :func:`pricing_load_options` says.
 
     ONE spelling of a transfer's pricing graph, and since plan step
     ``balance:X-bi-6-4d-2`` the one path to it.  :func:`pricing_load_options`

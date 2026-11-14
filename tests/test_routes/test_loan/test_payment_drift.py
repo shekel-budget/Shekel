@@ -29,7 +29,9 @@ def _todays_figure(template, seed_user):
     (``obligations_aggregator.todays_price``): amount rule 4, the standing
     extra included.
     """
-    return todays_price(template, BalanceContext.build(seed_user["user"].id)).amount
+    return todays_price(
+        [template], BalanceContext.build(seed_user["user"].id),
+    )[template].amount
 
 
 # ── Payment Drift Warning + Auto-Track Switch Tests (C7 / ruling D3) ──

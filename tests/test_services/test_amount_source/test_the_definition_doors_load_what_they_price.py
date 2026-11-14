@@ -26,11 +26,9 @@ from app.services.cash_ledger import (
     DefinitionRow,
     definition_cash_by_row,
     stated_prices,
-    template_pricing_load_options,
-    transfer_template_pricing_load_options,
 )
 from app.services.cash_ledger._inputs import _load_inputs
-from app.utils.amount_relationships import DEFINITION
+from app.utils.amount_relationships import DEFINITION, load_options
 from tests._test_helpers import capture_sql_statements, create_savings_account
 
 from ._helpers import (
@@ -149,15 +147,17 @@ def _loaded(table, ids, *, options=(), expired=False):
     return templates
 
 
-#: Each door, the kind of definition it is measured over and that kind's
-#: loader options, and how a set of those definitions is asked of it.
+#: Each door, the kind of definition it is measured over, and how a set of
+#: those definitions is asked of it.  A kind's loader options are the graph's
+#: (``load_options(DEFINITION[table])``), which published them as two option
+#: sets until plan#4236.
 _DOORS = {
     "stated": (
-        TransactionTemplate, template_pricing_load_options,
+        TransactionTemplate,
         lambda templates, _destination: stated_prices(_stated_asks(templates)),
     ),
     "cash": (
-        TransferTemplate, transfer_template_pricing_load_options,
+        TransferTemplate,
         lambda templates, destination: definition_cash_by_row(
             _cash_asks(templates, destination), _no_basis,
         ),
@@ -181,7 +181,7 @@ class TestOneDefinitionCostsWhatTwentyDo:
     ):
         """Twenty definitions read the same tables, in the same order, as one."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
-        table, _options, price = _DOORS[door]
+        table, price = _DOORS[door]
         ids = transaction_ids if table is TransactionTemplate else transfer_ids
         reads = {}
         for count in (1, _MANY):
@@ -207,7 +207,7 @@ class TestOneDefinitionCostsWhatTwentyDo:
 
 
 class TestALoadedSetOfDefinitionsCostsNothing:
-    """Definitions loaded with their kind's options price with no statement.
+    """Definitions loaded with the graph's options for their kind price with no statement.
 
     Ruling plan#4122, for definitions: a set missing nothing is not
     re-selected, so it never flushes -- which is what lets the conflict
@@ -220,9 +220,11 @@ class TestALoadedSetOfDefinitionsCostsNothing:
     ):
         """Twenty definitions loaded with the options: no statement."""
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
-        table, options, price = _DOORS[door]
+        table, price = _DOORS[door]
         ids = transaction_ids if table is TransactionTemplate else transfer_ids
-        templates = _loaded(table, ids, options=options())
+        templates = _loaded(
+            table, ids, options=load_options(DEFINITION[table]),
+        )
 
         priced, statements = capture_sql_statements(
             lambda: price(templates, destination),

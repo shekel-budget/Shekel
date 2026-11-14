@@ -564,9 +564,11 @@ def delete_profile(profile_id):
     today = display_today()
     todays_paycheck = None
     if profile.template:
+        # A set of one: the definition this profile drives (plan#4236).
         todays_paycheck = todays_price(
-            profile.template, BalanceContext.build(current_user.id, as_of=today),
-        ).amount
+            [profile.template],
+            BalanceContext.build(current_user.id, as_of=today),
+        )[profile.template].amount
 
     # **BEFORE the flag, and the ordering IS the fix** (finding **N-261**,
     # ruled 2026-09-02).  Archiving removes the producer behind amount rule 2,

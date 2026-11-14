@@ -55,19 +55,23 @@ _STATEMENT = CardPaymentModeEnum.STATEMENT_BALANCE
 _CARD = CardPaymentModeEnum.CARD_BALANCE
 
 
-def _jan_27(card, as_of=_JAN_8):
-    """The Jan 5 statement, due Jan 27, as a fresh pass held at *as_of* lists it."""
+def _listed(card, as_of):
+    """A fresh pass held at *as_of*, and the Jan 5 statement, due Jan 27, it lists."""
     ctx = BalanceContext.build(card.user_id, as_of=as_of)
     statement = statements_to_fall_due(card, ctx)[0]
     assert statement.due_on == _JAN_27
-    return statement
+    return ctx, statement
+
+
+def _jan_27(card, as_of=_JAN_8):
+    """The Jan 5 statement, due Jan 27, as a fresh pass held at *as_of* lists it."""
+    return _listed(card, as_of)[1]
 
 
 def _offered(card, as_of=_JAN_8):
     """What a fresh pass held at *as_of* offers toward the Jan 5 statement."""
-    return statement_choices(
-        card, BalanceContext.build(card.user_id, as_of=as_of), _JAN_27,
-    )
+    ctx, statement = _listed(card, as_of)
+    return statement_choices(card, ctx, statement)
 
 
 def _left(statement):
@@ -304,6 +308,31 @@ class TestADueDateWhoseBalanceIsStated:
         assert offered.due_date_stated is True
         assert offered.offered == ()
         assert offered.figures == {_MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO}
+
+    def test_a_true_up_before_the_due_date_leaves_it_offered(
+        self, seed_user, seed_periods,
+    ):
+        """$800 owed stated Jan 8, read Jan 8: the Jan 27 statement is offered as ever.
+
+        The true-up is dated before the due date, so a payment dated Jan 27
+        lands after it (ruling R-G) and counts: ``25.00``, ``800.00`` and
+        ``800.00``, as with none.  The control for the stated day being the
+        due date's, never the pass's.
+        """
+        card = _card(seed_user)
+        template = _payoff(seed_user, card)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _cancel(_row(template, _JAN_16))
+        _true_up(card, "800.00", _JAN_8)
+
+        offered = _offered(card)
+
+        assert offered.due_date_stated is False
+        assert offered.offered == (
+            (_MINIMUM, Decimal("25.00")),
+            (_STATEMENT, Decimal("800.00")),
+            (_CARD, Decimal("800.00")),
+        )
 
     def test_read_on_the_due_date_with_no_true_up_then_it_is_offered(
         self, seed_user, seed_periods,

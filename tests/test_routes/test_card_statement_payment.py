@@ -284,6 +284,10 @@ class TestTheWarning:
             page = _page(auth_client, card)
 
             assert "needs at least" in page
+            # A true-up dated before the due date leaves a payment dated Jan 27
+            # after it, so the form is drawn (plan#4185's review, L1).
+            assert _DOOR in page
+            assert 'id="card-statement-2026-01-27-stated"' not in page
             assert (
                 'The balance went down <span class="font-mono">$500.00</span> by Jan 8\n'
                 "        with no payment recorded. If that was a payment, record it."

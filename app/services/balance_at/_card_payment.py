@@ -206,7 +206,6 @@ from ._statements_due import (
     StatementChoices,
     StatementToFallDue,
     TrueUpDrop,
-    shortfall_of,
 )
 
 _ONE_DAY = timedelta(days=1)
@@ -689,38 +688,30 @@ class CardPayments:
                 balance, valued_on, self._terms,
             ),
             paid_by_due_date=_counted_after(others, valued_on, due_on),
-            still_to_pay=self._still_to_pay(_asked_of(due_on, on), priced),
+            still_to_pay={
+                mode: self._price(payment, priced)
+                for mode, payment in _asked_of(due_on, on).items()
+            },
             lowered_by_true_ups=self._lowered_between(valued_on, lands_on),
         )
 
-    def _still_to_pay(
-        self,
-        asked: "dict[CardPaymentModeEnum, _Payment]",
-        priced: "list[_Credit]",
-    ) -> "dict[CardPaymentModeEnum, Decimal]":
-        """Return what each payment asked of a due date prices at, by amount.
-
-        Args:
-            asked: The payments :func:`_asked_of` asks of the due date.
-            priced: Every worked-out row, priced.
-
-        Returns:
-            One figure per member, never negative.
-        """
-        return {mode: self._price(payment, priced) for mode, payment in asked.items()}
-
-    def choices_toward(self, due_on: date, on: date) -> StatementChoices:
-        """Return what the owner can plan toward the statement *due_on* pays.
+    def choices_toward(
+        self, statement: StatementToFallDue, on: date,
+    ) -> StatementChoices:
+        """Return what the owner can plan toward *statement*.
 
         Task plan#4185, ruling plan#4195 (the module docstring): each amount
-        left to pay is offered at the least one-time payment dated *due_on*
-        that, once planned, leaves that amount's figure at ``0.00``
+        left to pay is offered at the least one-time payment dated its due
+        date that, once planned, leaves that amount's figure at ``0.00``
         (:func:`_least_payment_paying_it`), the card's own rows priced again
-        around it (:meth:`_left_once_planned`).
+        around it (:meth:`_left_once_planned`).  What is left as the plan
+        stands is the statement's own, read once
+        (:meth:`statements_to_fall_due`), never worked out again here.
 
         Args:
-            due_on: A due date of the card's, on or after *on*.
-            on: The pass's day, which a payment dated *due_on* lands after
+            statement: One of the statements :meth:`statements_to_fall_due`
+                listed for this pass.
+            on: The pass's day, which a payment dated the due date lands after
                 (ruling R-G).
 
         Returns:
@@ -732,12 +723,11 @@ class CardPayments:
         Raises:
             AmountUnresolvable: The card has no terms, so no statement.
         """
-        if _held_by_a_true_up(due_on, _stated_through(self.walk)):
+        if _held_by_a_true_up(statement.due_on, _stated_through(self.walk)):
             return StatementChoices(offered=(), due_date_stated=True)
-        asked = _asked_of(due_on, on)
-        still_to_pay = self._still_to_pay(asked, list(self._priced.values()))
-        if shortfall_of(still_to_pay) is None:
+        if statement.shortfall is None:
             return StatementChoices(offered=(), due_date_stated=False)
+        asked = _asked_of(statement.due_on, on)
         return StatementChoices(
             offered=tuple(
                 (
@@ -747,7 +737,7 @@ class CardPayments:
                     ),
                 )
                 for mode in _CHOICE_ORDER
-                if still_to_pay[mode] > ZERO
+                if statement.still_to_pay[mode] > ZERO
             ),
             due_date_stated=False,
         )

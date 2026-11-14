@@ -35,6 +35,7 @@ from app.utils.money import ZERO
 
 from ._cash_plan import _CashPlan, _PlanItem, _planned_day
 
+
 @dataclass(frozen=True)
 class _Credit:
     """Money into the card, and the two days the rule reads of it.

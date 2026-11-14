@@ -16,10 +16,9 @@ money is :class:`~decimal.Decimal`.
 from collections.abc import Callable
 from decimal import Decimal
 
-from app.utils.money import ZERO, round_money_floor
+from app.utils.money import CENTS, ZERO, round_money_floor
 
 _ZERO_MONEY = Decimal("0.00")
-_ONE_CENT = Decimal("0.01")
 
 
 def _least_payment_paying_it(left_once: "Callable[[Decimal], Decimal]") -> Decimal:
@@ -91,7 +90,7 @@ def _halved_to_the_cent(
     Returns:
         That amount: *above*, or less.
     """
-    while above - below > _ONE_CENT:
+    while above - below > CENTS:
         middle = round_money_floor((below + above) / 2)
         if left_once(middle) <= ZERO:
             above = middle

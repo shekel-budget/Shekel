@@ -8,7 +8,6 @@ Their own module for that one arrow.
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
-from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -136,22 +135,23 @@ def statements_to_fall_due(
 
 
 def statement_choices(
-    card: Account, ctx: "BalanceContext", due_on: date,
+    card: Account, ctx: "BalanceContext", statement: "StatementToFallDue",
 ) -> "StatementChoices":
-    """Return what the owner can plan toward the statement a due date pays.
+    """Return what the owner can plan toward one of a card's statements.
 
     What the card's page offers beside a statement it warns of, and what the
     door plans from (task plan#4185, ruling plan#4195): each amount left to pay
-    at what a one-time payment dated *due_on* must be for it to be paid in full
-    by then, counting what the card's own payment then drops by
-    (:meth:`~._card_payment.CardPayments.choices_toward`).  Asked only of a
-    statement :func:`statements_to_fall_due` listed for the same pass, so of a
-    revolving account's.
+    at what a one-time payment dated its due date must be for it to be paid in
+    full by then, counting what the card's own payment then drops by
+    (:meth:`~._card_payment.CardPayments.choices_toward`).  It takes the
+    statement itself, which only :func:`statements_to_fall_due` makes, and
+    only of a revolving account, so it is asked of a listed statement alone;
+    from the same pass, so what is left of it is read once.
 
     Args:
         card: The card.
-        ctx: The read pass.
-        due_on: The due date the statement is listed under.
+        ctx: The read pass *statement* was listed by.
+        statement: The statement.
 
     Returns:
         The :class:`~._statements_due.StatementChoices`.
@@ -162,5 +162,5 @@ def statement_choices(
             balance is folded over one scenario's rows.
     """
     return assembled_fold(card, ctx).card_payments.choices_toward(
-        due_on, ctx.as_of,
+        statement, ctx.as_of,
     )

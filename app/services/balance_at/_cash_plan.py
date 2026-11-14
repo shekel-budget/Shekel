@@ -396,7 +396,7 @@ def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
     not, so a transfer dated by the card's last true-up counts from its own
     date, inside that figure, and one dated later lands by ruling R-G.  The one
     spelling of that line, for the fold and for a payment a card's statement
-    asks to be planned (:meth:`~._card_payment.CardPayments.statements_to_fall_due`),
+    asks to be planned (:meth:`~._card_payment.CardPayments.choices_toward`),
     which on a day already stated would be planned inside that figure.
 
     Args:

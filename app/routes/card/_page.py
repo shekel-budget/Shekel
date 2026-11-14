@@ -169,7 +169,7 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
         door refuses.
     """
     warnings = [
-        _warning(statement, statement_choices(account, ctx, statement.due_on))
+        _warning(statement, statement_choices(account, ctx, statement))
         for statement in statements_to_fall_due(account, ctx)
         if statement.shortfall is not None
     ]

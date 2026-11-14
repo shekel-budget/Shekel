@@ -212,7 +212,7 @@ def amount_to_plan(
         raise ValidationError(NO_SUCH_STATEMENT.format(card=card.name, due=due))
     if statement.shortfall is None:
         raise ValidationError(PAID_IN_FULL_NOW.format(due=due))
-    choices = statement_choices(card, ctx, ask.due_on)
+    choices = statement_choices(card, ctx, statement)
     if choices.due_date_stated:
         raise ValidationError(DUE_DATE_STATED.format(due=due))
     figures = choices.figures

@@ -93,10 +93,17 @@ def _statements(card, as_of=_JAN_8):
 
 
 def _choices(card, statement, as_of=_JAN_8):
-    """What a fresh pass held at *as_of* offers toward *statement*, as ``(mode, figure)`` pairs."""
-    return statement_choices(
-        card, BalanceContext.build(card.user_id, as_of=as_of), statement.due_on,
-    ).offered
+    """What a fresh pass held at *as_of* offers toward *statement*, as ``(mode, figure)`` pairs.
+
+    The pass lists the statement again and is asked of its own listing, as the
+    page and the door ask (``statement_choices`` takes a statement of the pass).
+    """
+    ctx = BalanceContext.build(card.user_id, as_of=as_of)
+    (listed,) = [
+        each for each in statements_to_fall_due(card, ctx)
+        if each.due_on == statement.due_on
+    ]
+    return statement_choices(card, ctx, listed).offered
 
 
 def _left(statement):

@@ -45,30 +45,6 @@ _CHOICE_ORDER = (
 _ZERO_MONEY = Decimal("0.00")
 
 
-def shortfall_of(
-    still_to_pay: "dict[CardPaymentModeEnum, Decimal]",
-) -> "StatementShortfall | None":
-    """Return how short a statement is paid, from what is still to pay of it.
-
-    The one spelling of rulings plan#4116 and plan#4118's line, for
-    :attr:`StatementToFallDue.shortfall` and for the producer, which offers
-    choices only for a statement paid short.
-
-    Args:
-        still_to_pay: What is left of it by its due date as the plan stands,
-            by amount (:attr:`StatementToFallDue.still_to_pay`).
-
-    Returns:
-        Below the minimum while some of the minimum is left, paid in part
-        while some of the statement is, else ``None``.
-    """
-    if still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT] > ZERO:
-        return StatementShortfall.BELOW_THE_MINIMUM
-    if still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
-        return StatementShortfall.PAID_IN_PART
-    return None
-
-
 @dataclass(frozen=True)
 class TrueUpDrop:
     """What true-ups lowered the card by, together, with no payment recorded.
@@ -141,7 +117,11 @@ class StatementToFallDue:
     @property
     def shortfall(self) -> "StatementShortfall | None":
         """How short the plan pays it, ``None`` when it pays it in full."""
-        return shortfall_of(self.still_to_pay)
+        if self.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT] > ZERO:
+            return StatementShortfall.BELOW_THE_MINIMUM
+        if self.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
+            return StatementShortfall.PAID_IN_PART
+        return None
 
 
 @dataclass(frozen=True)

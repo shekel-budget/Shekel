@@ -50,18 +50,22 @@ the owner's (re-date the payment, undo the match), never a migration's.
 census, ``c2.sql``): 0 movements and 0 matched lines on or before either
 loan's origination.
 
-**The Python tier still reads the opening record after this revision**
-(``cash_ledger.account_opening_fact``), so it refuses what this tier now
-accepts for a loan whose origination precedes its opening record, which is
-both production loans.  Task plan#3964 gives both tiers one producer; the two
-land in one pull request.
+**The Python tier answers the same day** (``cash_ledger.books_start`` and its
+raising twin ``required_books_start``, since task plan#3964): it reads every
+account's books day as this revision's SQL does, a loan whose origination
+precedes its opening record included.  The two tiers land in one pull
+request, card plan#2436's.
 
-Review: the developer, 2026-11-13 (ruling plan#4039) -- it drops and recreates the EIGHT books
-boundary constraint triggers (three of them new here:
-``ck_books_open_after_loan_terms``, ``ck_books_open_after_account_retype``,
-``ck_books_open_after_type_retype``), it REPLACES the body of
-``budget.account_books_opened_on`` (the loan-aware day above), and it creates
-two functions (``budget.assert_books_hold_after_account_retype``,
+Review: the developer, 2026-11-13 (ruling plan#4039) -- it drops and recreates
+the FIVE books boundary constraint triggers already installed
+(``ck_movement_after_books_open`` on ``budget.transactions`` and on
+``budget.transaction_entries``, ``ck_matched_line_after_books_open``,
+``ck_line_day_after_books_open``, ``ck_books_open_before_movements``), it
+creates THREE new ones (``ck_books_open_after_loan_terms``,
+``ck_books_open_after_account_retype``, ``ck_books_open_after_type_retype``),
+it REPLACES the body of ``budget.account_books_opened_on`` (the loan-aware day
+above), and it creates two functions
+(``budget.assert_books_hold_after_account_retype``,
 ``budget.assert_books_hold_after_type_retype``).  Every other function body it
 re-issues is the one already installed, because
 ``apply_opening_infrastructure`` is idempotent and re-pins every trigger to

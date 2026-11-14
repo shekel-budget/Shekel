@@ -5,7 +5,7 @@ contract line a duck-typed loan bills (plan step recurrence:R16-f).
 
 import pathlib
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -74,21 +74,17 @@ class FakeLoanParams:
 
 @dataclass
 class FakeAnchorEvent:
-    """Minimal duck-type for a :class:`LoanAnchorFact`.
+    """Minimal duck-type for a balance true-up: its date and the balance it asserts.
 
-    Carries the three terms of the resolver's chronology key
-    (:func:`app.services.loan_resolver.select_latest_anchor`).  ``created_at``
-    and ``event_id`` both default to a deterministic value so the latest-anchor
-    pick is stable in every test that does not care about a tie; a test that
-    DOES construct one sets them explicitly.
+    What :func:`_contract_installments` resets the contract line's record at.
+    *It carried the other two terms of the chronology key too, ``created_at``
+    and ``event_id``, for the resolver's governing-anchor pick
+    (``loan_resolver.select_latest_anchor``), until plan task plan#4165
+    deleted the pick and the resolver's anchor list with it.*
     """
 
     anchor_date: date
     anchor_balance: Decimal
-    created_at: datetime = field(
-        default_factory=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)
-    )
-    event_id: int = 0
 
 
 def _arm_400k_params() -> FakeLoanParams:
@@ -105,16 +101,6 @@ def _arm_400k_params() -> FakeLoanParams:
         payment_day=1,
         is_arm=True,
         arm_first_adjustment_months=60,
-    )
-
-
-def _origination_anchor(
-    params: FakeLoanParams, balance: Decimal | None = None,
-) -> FakeAnchorEvent:
-    """Return the origination anchor Commit 12 backfilled for *params*."""
-    return FakeAnchorEvent(
-        anchor_date=params.origination_date,
-        anchor_balance=balance or params.original_principal,
     )
 
 

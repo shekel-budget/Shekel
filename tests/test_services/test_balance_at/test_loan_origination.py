@@ -27,9 +27,10 @@ class TestLoanNotYetOriginated:
 
     Before the origination-event fix the app reported the loan's FULL PRINCIPAL as
     owed at every pay period, for months before it closed.  The cause was not in
-    the seam: ``select_latest_anchor`` picks the latest anchor BY DATE with no
+    the seam: ``select_latest_anchor`` picked the latest anchor BY DATE with no
     ``as_of`` filter, so the resolver seeded ``current_balance`` from an anchor
-    dated in the FUTURE.  Six surfaces outside the seam read that field.
+    dated in the FUTURE.  Six surfaces outside the seam read that field.  (The
+    field went at plan step D2a, and the pick at plan task plan#4165.)
 
     The loan here originates 2026-04-15 -- AFTER the suite's frozen today
     (2026-03-20) and INSIDE the seeded period range -- so all four regions of its

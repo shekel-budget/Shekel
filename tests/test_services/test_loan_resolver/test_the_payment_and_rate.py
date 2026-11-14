@@ -2,7 +2,7 @@
 true-up, a zero rate, and the frozen snapshot.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -16,7 +16,6 @@ from ._helpers import (
     FakeAnchorEvent,
     _arm_400k_params,
     _contract_installments,
-    _origination_anchor,
     _rate_feed,
 )
 
@@ -38,19 +37,18 @@ def test_arm_payment_constant_in_fixed_window():
     Pre-fix, the engine's ARM scalar site re-amortized the frozen
     stored principal over a calendar-shrinking ``n``, so the
     displayed Monthly P&I drifted upward every month.  The
-    resolver computes the payment once from the anchor balance and
+    resolver reads the payment off the governing rate period, which
     holds it constant for every ``as_of`` in the window
     (E-02 invariant; symptom #4 fix).
     """
     params = _arm_400k_params()
-    anchor = _origination_anchor(params)
     expected = Decimal("2398.20")
 
     payments_observed = set()
     for month_offset in range(60):
         as_of = add_months(params.origination_date, month_offset)
         state = resolve_loan(
-            LoanInputs(params, [anchor], _rate_feed(params)), as_of,
+            LoanInputs(params, _rate_feed(params)), as_of,
         )
         payments_observed.add(state.monthly_payment)
 
@@ -72,14 +70,13 @@ def test_arm_no_creep_month_24_vs_25():
     resolver returns one constant for every as_of in the window.
     """
     params = _arm_400k_params()
-    anchor = _origination_anchor(params)
 
     state_24 = resolve_loan(
-        LoanInputs(params, [anchor], _rate_feed(params)),
+        LoanInputs(params, _rate_feed(params)),
         add_months(params.origination_date, 24),
     )
     state_25 = resolve_loan(
-        LoanInputs(params, [anchor], _rate_feed(params)),
+        LoanInputs(params, _rate_feed(params)),
         add_months(params.origination_date, 25),
     )
 
@@ -112,7 +109,6 @@ def test_current_rate_is_rate_at_today_not_a_stored_scalar():
     one of the two assertions.
     """
     params = _arm_400k_params()  # 2026-01-01, 6%, 5/5 ARM
-    anchor = _origination_anchor(params)
     reset = RateChangeRecord(
         effective_date=date(2031, 1, 1),  # month 60: the first ARM reset
         interest_rate=Decimal("0.07"),
@@ -121,12 +117,12 @@ def test_current_rate_is_rate_at_today_not_a_stored_scalar():
     feed = _rate_feed(params, [reset])
 
     in_window = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2027, 1, 1),
+        LoanInputs(params, feed), date(2027, 1, 1),
     )
     assert in_window.current_rate == Decimal("0.06")
 
     after_reset = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2031, 6, 1),
+        LoanInputs(params, feed), date(2031, 6, 1),
     )
     assert after_reset.current_rate == Decimal("0.07")
 
@@ -155,7 +151,6 @@ def test_rate_change_after_window_applied():
     it is held CONSTANT for every as_of in the period -- no creep.
     """
     params = _arm_400k_params()
-    anchor = _origination_anchor(params)
     rate_changes = [
         RateChangeRecord(
             effective_date=date(2031, 1, 1),
@@ -165,10 +160,10 @@ def test_rate_change_after_window_applied():
 
     feed = _rate_feed(params, rate_changes)
     state_feb = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2031, 2, 1),
+        LoanInputs(params, feed), date(2031, 2, 1),
     )
     state_later = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2033, 6, 1),
+        LoanInputs(params, feed), date(2033, 6, 1),
     )
 
     # Period recast of the reduced month-60 balance at 7% (NOT the old
@@ -199,9 +194,8 @@ def test_zero_rate_loan_payment_is_principal_over_n():
         interest_rate=Decimal("0"),
         payment_day=1,
     )
-    anchor = _origination_anchor(params)
 
-    inputs = LoanInputs(params, [anchor], _rate_feed(params))
+    inputs = LoanInputs(params, _rate_feed(params))
     state = resolve_loan(inputs, date(2026, 2, 1))
 
     assert state.monthly_payment == Decimal("1000.00")
@@ -226,9 +220,8 @@ def test_loan_state_is_frozen():
     on the dataclass enforces this at runtime.
     """
     params = _arm_400k_params()
-    anchor = _origination_anchor(params)
     state = resolve_loan(
-        LoanInputs(params, [anchor], _rate_feed(params)),
+        LoanInputs(params, _rate_feed(params)),
         date(2026, 6, 1),
     )
 
@@ -246,7 +239,10 @@ def test_arm_trueup_does_not_change_payment():
     the trued-up $380,000); that coupling is exactly what made the
     displayed payment wander every time the user corrected the balance,
     and it is gone.  The monthly P&I is the current rate period's
-    contractual level payment, independent of the anchor balance.
+    contractual level payment, independent of the anchor balance: since
+    plan task plan#4165 the resolver takes no assertion at all
+    (``LoanInputs`` is the loan's params and its rates), so no true-up can
+    reach it, and what the true-up moves is the contract line it starts.
 
     Setup: 5/5 ARM, $400k/6%/360mo, origination 2026-01-01.  A
     user_trueup at 2028-01-01 (month 24) sets the balance to $380,000.
@@ -255,17 +251,13 @@ def test_arm_trueup_does_not_change_payment():
     balance reflects the true-up.
     """
     params = _arm_400k_params()
-    origination_anchor = _origination_anchor(params)
     trueup_anchor = FakeAnchorEvent(
         anchor_date=date(2028, 1, 1),
         anchor_balance=Decimal("380000.00"),
-        created_at=datetime(2028, 1, 1, tzinfo=timezone.utc),
     )
 
     # Resolve at two as_of dates past the trueup.
-    inputs = LoanInputs(
-        params, [origination_anchor, trueup_anchor], _rate_feed(params),
-    )
+    inputs = LoanInputs(params, _rate_feed(params))
     state_a = resolve_loan(inputs, date(2028, 6, 1))
     state_b = resolve_loan(inputs, date(2030, 6, 1))
 
@@ -308,7 +300,6 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
         arm_first_adjustment_months=60,
         arm_adjustment_interval_months=60,
     )
-    anchor = _origination_anchor(params)
     rate_changes = [
         RateChangeRecord(
             effective_date=date(2031, 1, 1),
@@ -322,10 +313,10 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
     # Two as_of dates inside the second period -> the recorded recast,
     # held constant (no month-to-month re-amortization).
     state_early = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2032, 6, 1),
+        LoanInputs(params, feed), date(2032, 6, 1),
     )
     state_late = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2035, 6, 1),
+        LoanInputs(params, feed), date(2035, 6, 1),
     )
     assert state_early.monthly_payment == Decimal("2500.00")
     assert state_early.monthly_payment == state_late.monthly_payment
@@ -363,7 +354,7 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
 
     # The origination period is unaffected: still the contractual P&I.
     state_p0 = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2028, 1, 1),
+        LoanInputs(params, feed), date(2028, 1, 1),
     )
     assert state_p0.monthly_payment == Decimal("2398.20")
 
@@ -388,7 +379,6 @@ def test_future_recorded_recast_notice_honored_in_schedule():
     anchor = FakeAnchorEvent(
         anchor_date=date(2030, 11, 1),
         anchor_balance=Decimal("372000.00"),
-        created_at=datetime(2030, 11, 1, tzinfo=timezone.utc),
     )
     feed = _rate_feed(params, [
         RateChangeRecord(
@@ -398,7 +388,7 @@ def test_future_recorded_recast_notice_honored_in_schedule():
         ),
     ])
     state = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2030, 11, 15),
+        LoanInputs(params, feed), date(2030, 11, 15),
     )
 
     # Card today: still the origination period's contractual P&I.
@@ -448,7 +438,6 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
     payments, as_of 2032-06-01.
     """
     params = _arm_400k_params()
-    anchor = _origination_anchor(params)
     feed = _rate_feed(params, [
         RateChangeRecord(
             effective_date=date(2031, 1, 1),
@@ -457,7 +446,7 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
         ),
     ])
     state = resolve_loan(
-        LoanInputs(params, [anchor], feed), date(2032, 6, 1),
+        LoanInputs(params, feed), date(2032, 6, 1),
     )
 
     # Hand arithmetic: the derived second-period P&I amortizes the

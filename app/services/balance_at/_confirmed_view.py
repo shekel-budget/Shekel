@@ -7,15 +7,20 @@ and the forward projection seed from -- used to have one producer,
 ``loan_payment_service.confirmed_loan_view``, which read it out of the POSTED
 ledger (a cache of journal entries).  This module builds the SAME
 :class:`~app.services.loan_resolver.ConfirmedLedgerView` from the event WALK
-instead -- the balance from the fold (:func:`._fold.fold_from_walk`) and the
-history rows re-derived from the walk's per-payment splits and per-anchor
-corrections -- so the confirmed view no longer depends on the posting cache
-being warm.  Step E1d-b made it the production seed and DELETED the posting
-view; step E1e deleted the two posting balance readers behind it.
+instead -- the history rows re-derived from the walk's per-payment splits and
+per-anchor corrections -- so the confirmed view no longer depends on the
+posting cache being warm.  Step E1d-b made it the production seed and DELETED
+the posting view; step E1e deleted the two posting balance readers behind it.
+
+*The view carried the balance too, from the fold (:func:`._fold.fold_from_walk`),
+and the date of the last event it folded, until plan task plan#4165 deleted
+both: their one reader, the composer's contractual forward, went at plan step
+recurrence:R16-f (ruling R-R53).  The balance a page shows is the fold at the
+read (:func:`app.services.balance_at.positions`), stated once.*
 
 **Why this completes the read switch (plan Section 3).**  The seam's balance
 SCALAR, per-period MAP, and LIABILITY band already fold the walk (steps C3b1/C3b3);
-the confirmed VIEW that seeds the RESOLVER was the last surface still reading the
+the confirmed VIEW that seeded the RESOLVER was the last surface still reading the
 partial posting readers.  Building it from the walk is what lets those readers
 come off the production path: ``confirmed_loan_history_rows`` was DELETED with
 the view that composed it, and ``confirmed_loan_balance_at`` /
@@ -53,7 +58,7 @@ from decimal import Decimal
 
 from app.models.account import Account
 from app.services.installment_calendar import installment_paid_by
-from app.services.loan_ledger import LoanLedgerWalk, latest_recorded_on
+from app.services.loan_ledger import LoanLedgerWalk
 from app.services.loan_resolver import ConfirmedLedgerView
 from app.services.amortization_engine import AmortizationRow
 from app.services.rate_period_engine import (
@@ -63,7 +68,6 @@ from app.services.rate_period_engine import (
 from app.utils.money import round_money
 
 from ._context import BalanceContext
-from ._fold import fold_from_walk
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -215,40 +219,42 @@ def confirmed_view(
 ) -> "ConfirmedLedgerView | None":
     """Return *account*'s genesis-ledger confirmed view, folded from the walk, or None.
 
-    The loan resolver's confirmed SEED (plan step E1d-b): the confirmed balance
-    owed as of ``ctx.as_of`` -- the FOLD of the loan's recorded events -- bundled
-    with the ledger-derived confirmed schedule rows and the date of the last
-    event it folded (:func:`~app.services.loan_ledger.latest_recorded_on`, where
-    the contract's remaining installments start after, ruling plan#3382), or
-    ``None`` to seed the resolver from the loan's latest assertion instead.  The
-    seam's whole-loan read
-    (:func:`~app.services.balance_at._resolution.resolve_loan_bundle`) threads it
-    into every resolution, and the loan-detail route's what-if composers read it
-    for the same seed, so the loan card, the amortization table's confirmed rows,
-    the band chart, and the payoff / refinance calculators cannot disagree about
-    what has actually been paid.
+    The ledger-derived confirmed schedule rows as of ``ctx.as_of`` (plan step
+    E1d-b), or ``None`` where the loan has no record to read rows off.  The
+    loan page's one composer call
+    (:func:`app.routes.loan._helpers.build_baseline_scenarios`) reads it, so the
+    amortization table's confirmed rows and the band chart's history prefix
+    are the walk the loan card's balance folds.  *It bundled the confirmed
+    balance and the date of the last event it folded beside the rows until
+    plan task plan#4165 (see
+    :class:`~app.services.loan_resolver.ConfirmedLedgerView`), and the seam's
+    whole-loan read threaded it into every resolution until plan step
+    recurrence:R16-f, to seed the contract's forward from them.*
 
     Derived on demand, NOT memoized, and that is deliberate: the expensive part
     -- the walk -- IS memoized on the pass
     (:meth:`~app.services.balance_at.BalanceContext.loan_walk`), so a second call
-    in one pass costs no query at all, only a prefix-sum and a row re-accumulation
-    over facts already in memory.  Caching the result would put a balance-bearing
-    value on the publicly re-exported context, which is the one thing its plan /
-    payoff caches are careful not to do.
+    in one pass costs no query at all, only a row re-accumulation over facts
+    already in memory.  Caching the result would put a balance-bearing value
+    (each row's running balance) on the publicly re-exported context, which is
+    the one thing its plan / payoff caches are careful not to do.
 
-    Returns ``None`` on three guards, and the resolver then seeds the contract's
-    remaining installments from the loan's latest assertion, with no history:
+    Returns ``None`` on three guards, and the loan page then shows no confirmed
+    rows:
 
     * ``ctx.scenario_id_or_none`` is ``None`` (no baseline scenario to scope the
       walk to -- one of the seam's two degenerate-case readers of the nullable,
       ruling R-BX);
     * *account* is not a configured loan (its walk carries no opening fact, so it
       has no :class:`~app.models.loan_params.LoanParams`);
-    * ``ctx.as_of`` PRECEDES the loan's ``origination_date`` -- nothing has happened
-      to it yet, and the fold's honest ``0.00`` for an empty prefix must not seed the
-      forward projection (outage B-1: it collapsed a 360-row schedule to zero rows
-      and held $200,000 flat forever).  The same rule is stated in full on
-      :func:`app.services.balance_at.positions`'s not-yet-originated branch.
+    * ``ctx.as_of`` PRECEDES the loan's ``origination_date`` -- the loan does not
+      exist yet, so it has no record, as it owes nothing
+      (:func:`app.services.balance_at.positions`' not-yet-originated rule, which
+      states it in full).  *Until plan task plan#4165 the guard also kept the
+      fold's ``0.00`` for an empty prefix out of the view's balance, which
+      seeded the forward projection until plan step recurrence:R16-f (outage
+      B-1: it collapsed a 360-row schedule to zero rows and held $200,000 flat
+      forever).*
 
     **A pass dated after today is answered like any other** (plan step
     recurrence:R16-e, ruling plan#3382).  It returned ``None`` until then, on
@@ -271,11 +277,12 @@ def confirmed_view(
             the ownership check (the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext` --
             its ``scenario`` scopes the walk, and its ``as_of`` is the evaluation
-            date (the resolver's NOW).
+            date, which bounds the facts the walk holds
+            (:meth:`~app.services.balance_at.BalanceContext.loan_walk`).
 
     Returns:
         The :class:`~app.services.loan_resolver.ConfirmedLedgerView`, or ``None``
-        for the resolver to seed from the loan's latest assertion.
+        when one of the guards above holds.
     """
     if ctx.scenario_id_or_none is None:
         return None
@@ -284,9 +291,5 @@ def confirmed_view(
     if origination_date is None or ctx.as_of < origination_date:
         return None
     return ConfirmedLedgerView(
-        balance=fold_from_walk(walk, [ctx.as_of])[ctx.as_of],
         history_rows=_history_rows_from_walk(walk, origination_date),
-        # Never None here: the walk holds the loan's opening (the guard just
-        # above found it), and an assertion is a recorded fact.
-        last_recorded_on=latest_recorded_on(walk.stream),
     )

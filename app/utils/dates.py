@@ -192,28 +192,27 @@ def anchor_chronology_key(
     X-an-b, closing finding **N-196**):
 
     * :func:`app.services.loan_loaders.load_loan_anchor_facts` sorts its facts by
-      this, so the list every reader receives is already in chronological order;
-    * :func:`app.services.loan_resolver.select_latest_anchor` takes the ``max()``
-      of it, so the resolver seeds from the greatest whatever order it is handed;
+      this, so the list every reader receives is already in chronological order,
+      and the walk resets the running balance at each anchor in that order;
     * :func:`app.services.loan_loaders.load_standing_loan_assertions` (plan
       step recurrence:R23) sorts the stored statements by it, and both the
       loader above and the anchor write door's duplicate rule (ruling
       **R-EQ**) read that list.
 
-    They must name the SAME row -- the walk resets the running balance at each
-    anchor in turn, so the last one it sees decides the posted balance, while the
-    resolver's seeds the replayed one.  Before this function they were two inline
-    tuples, and the tuples had drifted: neither carried the row id, and
-    ``max()`` returns the FIRST maximal element where the walk applies the LAST,
-    so a tie named opposite rows.
+    *A third consumer, ``loan_resolver.select_latest_anchor``, took the
+    ``max()`` of it until plan task plan#4165 deleted it with its last reader.
+    It and the walk had to name the SAME row -- the walk's last anchor decided
+    the posted balance, the resolver's seeded the replayed one -- and before
+    this function they were two inline tuples that had drifted: neither carried
+    the row id, and ``max()`` returns the FIRST maximal element where the walk
+    applies the LAST, so a tie named opposite rows.*
 
-    **It lives HERE because its two callers cannot share a module**: the
-    resolver is a runtime model-free leaf (``loan_resolver/_periods.py`` takes a
-    ``TYPE_CHECKING``-only import to stay one) and ``loan_loaders`` imports
-    models and ``db`` while declaring itself a leaf that imports "never another
-    loan service".  So neither can import the other, and a key spelled in both
-    would be two statements kept in step by hope.  This module is stdlib-only
-    and both already depend on it.
+    **It lives HERE because its callers could not share a module**, and that
+    reason went with the resolver's caller: the resolver is a runtime
+    model-free leaf (``loan_resolver/_periods.py`` takes a ``TYPE_CHECKING``-only
+    import to stay one), so neither it nor ``loan_loaders``, which imports
+    models and ``db``, could import the other.  Both of its callers since
+    plan task plan#4165 are ``loan_loaders``' own sorts.
 
     **All three terms, and why none is optional.**  ``anchor_date`` is the
     business day the assertion is ABOUT.  ``created_at`` orders two assertions

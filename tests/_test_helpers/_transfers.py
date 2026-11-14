@@ -14,16 +14,15 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
     """Return a loan's seam CONFIRMED view at an explicit scenario and as-of.
 
     The walk-built :class:`~app.services.loan_resolver.ConfirmedLedgerView`
-    (:func:`app.services.balance_at.confirmed_view`) -- the balance the loan's
-    recorded events fold to, plus its confirmed schedule rows -- which since plan
-    step E1d-b is what the loan page's confirmed rows are read off, replacing the
-    deleted posted-ledger reader ``loan_payment_service.confirmed_loan_view``.
+    (:func:`app.services.balance_at.confirmed_view`) -- the loan's confirmed
+    schedule rows -- which since plan step E1d-b is what the loan page's
+    confirmed rows are read off, replacing the deleted posted-ledger reader
+    ``loan_payment_service.confirmed_loan_view``.
 
-    The payoff oracle's INDEPENDENT reference (:func:`contract_forward_references`)
-    seeds its engine walk from this view's balance: a reference composed WITHOUT
-    it would start from an assertion, which is a different trajectory (it is blind
-    to how much cash a payment actually moved).  Sharing one helper is what keeps
-    those references honest and identical.
+    *The view carried the balance the loan's recorded events fold to until plan
+    task plan#4165, and the payoff oracle's reference
+    (:func:`contract_forward_references`) seeded its engine walk from it; that
+    reference reads the fold at the read itself now.*
 
     Pins the scenario and the as-of EXPLICITLY rather than through
     ``BalanceContext.build``, because the callers are frozen-clock or
@@ -64,9 +63,13 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     plan#3382) at its level P&I, the term's last closing the loan.
     ``with_extra`` is the amortization engine's own walk with *extra* a month
     on top (``project_forward``'s what-if ``extra_monthly``), from the seam's
-    confirmed balance at the contract's first installment over the
-    installments it has left -- a walk that amortizes month by month and reads
-    no payment record, so it reads nothing off the fold it grades.
+    balance at the read (:func:`app.services.balance_at.positions` on the pass
+    the contract is read on, the fold over the same walk) at the contract's
+    first installment over the installments it has left -- a walk that
+    amortizes month by month and reads no payment record, so it reads nothing
+    off the fold it grades but its start.  *It started from the confirmed
+    view's balance until plan task plan#4165 deleted that second home of the
+    same fold.*
 
     *The composer produced this reference itself -- its ACCELERATED slice,
     ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step R7d-g-3
@@ -77,8 +80,8 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
 
     Args:
         loan_params: The loan's :class:`LoanParams`.
-        scenario_id: The scenario to scope the confirmed view to.
-        as_of: The evaluation date the confirmed view folds the record to.
+        scenario_id: The scenario to scope the read pass to.
+        as_of: The evaluation date the read pass folds the record to.
         extra: The what-if extra per month; ``0.00`` makes ``with_extra`` the
             contract's own rows.
 
@@ -106,18 +109,16 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     )
 
     ctx_loan = loan_payment_service.load_loan_context(loan_params.account_id)
-    confirmed = seam_confirmed_view(loan_params.account_id, scenario_id, as_of)
     loan = db.session.get(Account, loan_params.account_id)
-    contract = balance_at.loan_contract_installments(
-        loan, balance_at.BalanceContext(
-            user_id=loan.user_id,
-            scenario=db.session.get(Scenario, scenario_id),
-            as_of=as_of,
-        ),
+    pass_ctx = balance_at.BalanceContext(
+        user_id=loan.user_id,
+        scenario=db.session.get(Scenario, scenario_id),
+        as_of=as_of,
     )
+    contract = balance_at.loan_contract_installments(loan, pass_ctx)
     with_extra = project_forward(
         ProjectionInputs(
-            starting_balance=confirmed.balance,
+            starting_balance=balance_at.positions(loan, pass_ctx, [as_of])[as_of],
             starting_date=contract[0].due_date,
             remaining_months=len(contract),
             payment_day=loan_params.payment_day,

@@ -888,8 +888,10 @@ _FENCED_MODULE_RULINGS = {
         # its enum member (plan step recurrence:R16-d) -- a contract term, the
         # furthest thing from a balance.
         "accrual_convention",
-        # The latest anchor FACT (a user-asserted row plus its date) -- the
-        # same ruling ``resolve_anchor`` carries on the cash side.
-        "select_latest_anchor",
+        # ``select_latest_anchor`` -- the latest anchor FACT, ``resolve_anchor``'s
+        # ruling on the cash side -- was ruled here until plan task plan#4165
+        # deleted it (the contract's old forward, its last reader, went at plan
+        # step recurrence:R16-f); dropped rather than left, for the reason the
+        # ``row_valuation`` entry gives.
     })),
 }

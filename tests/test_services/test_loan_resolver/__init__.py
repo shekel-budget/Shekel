@@ -2,9 +2,9 @@
 
 These tests pin the resolver's behavior with hand-computed Decimal
 expectations.  The resolver is a pure function, so every test
-constructs a duck-typed loan-params object and a list of
-anchor-event-shaped objects directly -- no database fixtures are
-needed.  This keeps the tests fast (the full file runs in well
+constructs a duck-typed loan-params object and its rate-change feed
+directly (and, for the contract line it reads, any balance true-up) --
+no database fixtures are needed.  This keeps the tests fast (the full file runs in well
 under a second) and isolates the resolver's logic from the rest of
 the system.
 

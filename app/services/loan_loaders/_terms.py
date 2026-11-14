@@ -185,8 +185,8 @@ def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
     * **It is ONE statement, not a rule each consumer re-derives.**  This list
       had no ``ORDER BY`` and its two consumers each broke a tie their own way:
       the fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) reset
-      at the LAST of a tie, the resolver
-      (:func:`app.services.loan_resolver.select_latest_anchor`) took ``max()``,
+      at the LAST of a tie, the resolver (``loan_resolver.select_latest_anchor``,
+      deleted at plan task plan#4165 with its last reader gone) took ``max()``,
       the FIRST -- so on a full tie carrying two balances they were GUARANTEED to
       name opposite rows, and which row each named was whatever PostgreSQL
       returned.  Finding **N-133 / R1** ruled this same question on the cash

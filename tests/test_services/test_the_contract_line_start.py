@@ -10,8 +10,9 @@ last, so installment ``k`` of ``term`` leaves ``term - k + 1``.
 
 **These graded the payoff composer's contractual forward until plan step
 recurrence:R16-f** (ruling **R-R53**): ``PayoffScenarios.original_forward``,
-a walk of its own seeded at a confirmed view's balance from its
-``last_recorded_on``, or at the latest assertion when no view was supplied.
+a walk of its own seeded at a confirmed view's balance from the record's last
+event (both of them the view's fields until plan task plan#4165), or at the
+latest assertion when no view was supplied.
 The contract line is the one replay over the loan's facts with the contract's
 cash, so each case here states the FACTS that view or assertion stood for, and
 the start is the contract's own rule
@@ -59,6 +60,7 @@ from app.services.loan_ledger import (
     LoanCashEvent,
     LoanEventStream,
     LoanResetEvent,
+    latest_recorded_on,
     with_contract_charges,
 )
 from app.services.loan_resolver import LoanInputs, resolve_periods
@@ -379,15 +381,20 @@ class TestTheLineStartsAfterAnEarlySettledPayment:
         assert by_month[(2026, 10)] == Decimal("297257.77")
 
 
-def test_the_resolver_takes_no_payment_feed():
-    """``LoanInputs`` is the loan's params, its assertions and its rates: no payments.
+def test_the_resolver_takes_no_payment_feed_and_no_assertion():
+    """``LoanInputs`` is the loan's params and its rates: no payments, no assertions.
 
     Its fourth field, the prepared payment feed, fed the deleted replay and
     nothing else (plan step recurrence:R16-e); a bundle without it cannot
-    route a payment record back into the contract line.
+    route a payment record back into the contract line.  Its third, the
+    loan's anchor events, seeded the composer's contractual forward where no
+    confirmed view was supplied, and went at plan task plan#4165 with nothing
+    reading it once that forward was deleted (plan step recurrence:R16-f): the
+    contract line starts after the record's last event, which the pass's walk
+    holds.
     """
     assert [field.name for field in dataclasses.fields(LoanInputs)] == [
-        "loan_params", "anchor_events", "rate_changes",
+        "loan_params", "rate_changes",
     ]
 
 
@@ -410,7 +417,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         _db.session.commit()
         return loan
 
-    def test_the_view_carries_februarys_due_date_and_the_line_starts_in_march(
+    def test_the_record_ends_on_februarys_due_date_and_the_line_starts_in_march(
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The walk folds 9,994.40, its last event is Feb 1, and the line starts Mar 1.
@@ -419,7 +426,10 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         record, then the contract's Mar 1 - Dec 1 at :data:`_LINE_INTEREST`
         and Jan 1 2027 into the zero balance (REC-539, plan#4004).  It read
         the resolved schedule's unconfirmed rows until plan step
-        recurrence:R16-f deleted ``LoanState.schedule``.
+        recurrence:R16-f deleted ``LoanState.schedule``, and the balance and
+        the last event off the confirmed view until plan task plan#4165: the
+        balance is the seam's at the read (``balance_at.positions``) and the
+        last event the pass's walk's (``loan_ledger.latest_recorded_on``).
         """
         freeze_today(monkeypatch, date(2026, 2, 10))
         with app.app_context():
@@ -431,10 +441,13 @@ class TestTheSeamCarriesTheRecordsLastEvent:
                 user_id=seed_user["user"].id, scenario=seed_user["scenario"],
                 as_of=date(2026, 2, 10),
             )
-            view = balance_at.confirmed_view(loan, ctx)
-            assert view.balance == _AFTER_FEBRUARY
-            assert view.last_recorded_on == date(2026, 2, 1)
-            assert len(view.history_rows) == 2
+            assert balance_at.positions(
+                loan, ctx, [ctx.as_of],
+            )[ctx.as_of] == _AFTER_FEBRUARY
+            assert latest_recorded_on(
+                ctx.loan_walk(loan).stream,
+            ) == date(2026, 2, 1)
+            assert len(balance_at.confirmed_view(loan, ctx).history_rows) == 2
 
             forward = balance_at.loan_contract_installments(loan, ctx)
             assert [outcome.due_date for outcome in forward] == [
@@ -456,7 +469,10 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         The view returned ``None`` for a pass after today until plan step
         recurrence:R16-e (ruling plan#3382).  Nothing is recorded after
         Jan 30, so the later pass folds the same 9,994.40 and the same last
-        event.
+        event: the seam's balance at the read, which the view carried until
+        plan task plan#4165, and the pass's walk's last event.  No installment
+        the plan bills from Mar 1 counts before the day after the read, so
+        June 1's balance is the record's alone.
         """
         freeze_today(monkeypatch, date(2026, 2, 10))
         with app.app_context():
@@ -465,7 +481,10 @@ class TestTheSeamCarriesTheRecordsLastEvent:
                 user_id=seed_user["user"].id, scenario=seed_user["scenario"],
                 as_of=date(2026, 6, 1),
             )
-            view = balance_at.confirmed_view(loan, later)
-            assert view is not None
-            assert view.balance == _AFTER_FEBRUARY
-            assert view.last_recorded_on == date(2026, 2, 1)
+            assert balance_at.confirmed_view(loan, later) is not None
+            assert balance_at.positions(
+                loan, later, [later.as_of],
+            )[later.as_of] == _AFTER_FEBRUARY
+            assert latest_recorded_on(
+                later.loan_walk(loan).stream,
+            ) == date(2026, 2, 1)

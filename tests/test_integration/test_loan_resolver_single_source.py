@@ -33,7 +33,6 @@ from decimal import Decimal
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import (
-    loan_loaders,
     loan_payment_service,
     loan_posting_service,
     loan_resolver,
@@ -327,13 +326,15 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     constant $2,398.20).
 
     Post-Commit-15 the card reads ``state.monthly_payment``, which
-    for an ARM whose anchor and as_of both fall inside the
-    half-open ``[origination, origination + arm_first_adjustment_months)``
-    interval is the level-amortization of the anchor balance over the
-    remaining contractual term as of the anchor date.  For our
-    fixture (anchor = origination, $400,000, 6%, 360 months) this
-    is exactly ``$2,398.20`` and is held constant for every ``as_of``
-    inside the 60-month fixed-rate window.
+    for an ARM whose as_of falls inside the half-open
+    ``[origination, origination + arm_first_adjustment_months)``
+    interval is the origination rate period's level P&I: the
+    amortization of the original principal over the full term.  For
+    our fixture ($400,000, 6%, 360 months) this is exactly
+    ``$2,398.20`` and is held constant for every ``as_of`` inside the
+    60-month fixed-rate window.  *The resolver took the loan's anchor
+    facts too until plan task plan#4165; no balance assertion reaches
+    the payment.*
     """
     with app.app_context():
         account, loan_params = _create_arm_loan(
@@ -342,11 +343,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
 
         ctx = loan_payment_service.load_loan_context(account.id)
         resolver_state = loan_resolver.resolve_loan(
-            loan_resolver.LoanInputs(
-                loan_params,
-                loan_loaders.load_loan_anchor_facts(loan_params),
-                ctx.rate_changes,
-            ),
+            loan_resolver.LoanInputs(loan_params, ctx.rate_changes),
             date.today(),
         )
         # Resolver-side stability lock: the same value Commit 13's

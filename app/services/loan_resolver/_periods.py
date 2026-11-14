@@ -1,19 +1,22 @@
-"""Loan-resolver shared foundation: rate periods, anchor selection, the inputs.
+"""Loan-resolver shared foundation: rate periods, the confirmed view, the inputs.
 
 The pure machinery both the resolver state (:mod:`._state`) and the payoff
 composer (:mod:`._payoff`) build on: constructing a loan's rate periods from
-its params + rate-change feed, selecting the governing anchor event, the
-:class:`ConfirmedLedgerView` the seam hands the composer, and the
-:class:`LoanInputs` bundle that carries a loan's loaded data through every
-entry point.
+its params + rate-change feed, the :class:`ConfirmedLedgerView` the seam hands
+the composer, and the :class:`LoanInputs` bundle that carries a loan's loaded
+data into :func:`._state.resolve_loan`.
 
-*It replayed a loan's confirmed payments forward from that anchor too, one
-contractual step per payment record (``_replay_from_anchor`` over
+*It replayed a loan's confirmed payments forward from its governing anchor
+too, one contractual step per payment record (``_replay_from_anchor`` over
 ``rate_period_engine.replay_schedule``), until plan step recurrence:R16-e
 deleted the replay (ruling plan#3382, finding D60's third walk): what the
 composer kept of it were two calendar facts, and the loan's record stated
 both until plan step recurrence:R16-f deleted the composer's contractual
-forward that read them (ruling R-R53).*
+forward that read them (ruling R-R53).  What only that forward read went at
+plan task plan#4165: the governing anchor's selection
+(``select_latest_anchor``), the anchors it chose from
+(``LoanInputs.anchor_events``), and the view's balance and last event's
+date.*
 
 Pure: no Flask, no ``db.session``; the caller loads the data and passes it in.
 """
@@ -37,7 +40,6 @@ from app.services.rate_period_engine import (
     RatePeriod,
     build_rate_periods,
 )
-from app.utils.dates import anchor_chronology_key
 
 if TYPE_CHECKING:
     # Typing-only import: keeps this resolver a runtime model-free leaf
@@ -46,8 +48,6 @@ if TYPE_CHECKING:
     # import annotations`` makes the reference a lazy string, so the model
     # layer is never imported at runtime.
     from app.models.loan_params import LoanParams
-
-ZERO_MONEY = Decimal("0.00")
 
 
 def _origination_rate(rate_changes: list | None) -> Decimal:
@@ -281,31 +281,29 @@ def engine_terms(loan_params, rate_changes) -> list[PeriodTerms]:
 
 @dataclass(frozen=True)
 class ConfirmedLedgerView:
-    """A loan's genesis-ledger confirmed state: its balance, its rows, its last event.
+    """A loan's genesis-ledger confirmed rows: the payments its record holds.
 
-    The read switch's ONE injection value (superseding the C8 scalar
-    ``forward_seed_balance``): the ledger-confirmed balance as of the
-    evaluation date, the ledger-derived confirmed schedule rows that produced
-    it, and the date of the last recorded event it folded.  Bundled -- never
-    threaded as separate parameters -- so the headline balance, the forward
-    projection's seed and start, and the amortization table's confirmed rows
-    can never desync: they either ALL come from the ledger (a view is
-    supplied) or ALL come from the loan's latest assertion (``None``: its
-    balance and its date, and no rows), the same one-value-threaded-once
-    lesson the C8 seam recorded.
+    What the seam's :func:`app.services.balance_at.confirmed_view` folds off
+    the loan's walk, and the loan page's composer
+    (:func:`._payoff.compute_payoff_scenarios`) hands its amortization table
+    and its band chart.  Produced only there (the single reader call site);
+    the pure resolver consumes it blind.
 
-    Produced only by
-    :func:`app.services.balance_at.confirmed_view` (the single
-    reader call site); the pure resolver consumes it blind.
+    *It bundled two more values beside the rows until plan task plan#4165:
+    the record-confirmed balance owed as of the evaluation date, and the date
+    of the latest fact the view folded.  Bundled so the composer's contractual
+    forward (seeded at the balance, started at the first installment after
+    that date, ruling plan#3382) and the table's rows could never desync:
+    they all came from the ledger, or all from the loan's latest assertion
+    when no view was supplied.  That forward went at plan step
+    recurrence:R16-f (ruling R-R53) and nothing read either value since.  The
+    balance was a second home of the fold's balance at the read, which the
+    seam folds once (:func:`app.services.balance_at.positions`); the date is
+    the record's own (:func:`app.services.loan_ledger.latest_recorded_on`),
+    which the contract line starts after
+    (:func:`app.services.loan_ledger.contract_projections`).*
 
     Attributes:
-        balance: The record-confirmed balance owed as of the evaluation date
-            (folded from the loan's walk by the seam's ``confirmed_view`` since
-            plan step E1d-b; it was the posting reader's sum until then).
-            It seeded the payoff composer's contractual forward until plan
-            step recurrence:R16-f, and nothing reads it since; plan#4165
-            deletes it (the loan's displayed balance folds in the
-            ``balance_at`` seam, plan step D2a).
         history_rows: The record-derived confirmed schedule rows (the seam's
             :func:`app.services.balance_at.confirmed_view`, folded from the loan's
             walk since plan step E1d-b),
@@ -315,40 +313,37 @@ class ConfirmedLedgerView:
             ``LoanState.schedule``'s confirmed slice until plan step
             recurrence:R16-f.  May be empty (a configured loan with no
             confirmed payment yet).
-        last_recorded_on: The date of the latest fact the view folded -- its
-            last payment's own due date or its last assertion's date, in
-            contract time (:func:`app.services.loan_ledger.latest_recorded_on`
-            over the same walk ``balance`` folds).  The composer's contractual
-            forward began at the first installment after it (ruling
-            plan#3382) until plan step recurrence:R16-f, and nothing reads it
-            since; plan#4165 deletes it.  Always a date: a view exists only
-            for a loan whose opening the walk holds.
     """
 
-    balance: Decimal
     history_rows: list[AmortizationRow]
-    last_recorded_on: date
 
 
 @dataclass(frozen=True)
 class LoanInputs:
-    """The loaded input data for a single loan, shared by every resolver entry point.
+    """The loaded input data :func:`._state.resolve_loan` reads for a single loan.
 
-    Bundles the three pieces of loan data :func:`._state.resolve_loan`
-    consumes into one immutable argument: the ``LoanParams`` row, its anchor
-    events, and its rate-change feed.  *The payoff composer took it too until
-    plan step recurrence:R16-f deleted its contractual forward.*  The
-    evaluation date (``as_of``) is deliberately NOT bundled here -- it is the
-    per-call question asked of a given loan, not part of the loan's data.
+    Bundles the two pieces of loan data the resolver consumes into one
+    immutable argument: the ``LoanParams`` row and its rate-change feed.  *The
+    payoff composer took it too until plan step recurrence:R16-f deleted its
+    contractual forward.*  The evaluation date (``as_of``) is deliberately NOT
+    bundled here -- it is the per-call question asked of a given loan, not part
+    of the loan's data.
 
     Frozen so a caller cannot mutate a bundle another consumer is holding.
 
-    *It carried a fourth piece, the loan's prepared payment feed, until plan
+    *It carried two more pieces.  The loan's prepared payment feed went at plan
     step recurrence:R16-e (ruling plan#3382): the composer handed the feed's
     dates to a replay that charged one contractual step per payment record,
     and what it kept of that walk -- where the contract's remaining
     installments begin, and how many are left -- the loan's record states
-    without one (:attr:`ConfirmedLedgerView.last_recorded_on`).*
+    without one (:func:`app.services.loan_ledger.latest_recorded_on`).  The
+    loan's anchor events went at plan task plan#4165: the latest of them
+    (``select_latest_anchor``, by
+    :func:`app.utils.dates.anchor_chronology_key`) seeded the composer's
+    contractual forward where no confirmed view was supplied, and nothing
+    read them once plan step recurrence:R16-f deleted that forward.  The
+    resolver's payment and rate are the governing rate period's, which no
+    balance assertion moves.*
 
     Attributes:
         loan_params: A :class:`LoanParams`-shaped object exposing the
@@ -357,98 +352,9 @@ class LoanInputs:
             work unchanged; duck-typed test fixtures work too (the type
             hint is a typing-only forward reference, not a runtime
             constraint).
-        anchor_events: Non-empty list of anchor-shaped objects
-            (``anchor_date``, ``anchor_balance``, ``created_at``,
-            ``event_id``) -- in production the
-            :class:`~app.services.loan_loaders.LoanAnchorFact`
-            list from ``load_loan_anchor_facts`` (the synthesized
-            origination fact plus stored true-ups), so a configured loan
-            always has at least one; an empty list raises ``ValueError``
-            when the governing anchor is selected.  ``event_id`` is what
-            makes :func:`select_latest_anchor`'s key TOTAL -- see there.
-            The latest of them seeded the composer's contractual forward
-            where no :class:`ConfirmedLedgerView` was supplied, until plan
-            step recurrence:R16-f; nothing reads them since, and plan#4165
-            deletes the field.
         rate_changes: Optional :class:`RateChangeRecord` ARM
             rate-history.  ``None`` or empty for a fixed-rate loan.
     """
 
     loan_params: LoanParams
-    anchor_events: list
     rate_changes: list[RateChangeRecord] | None
-
-
-def select_latest_anchor(anchor_events: list) -> object:
-    """Return the anchor that governs, by ``(anchor_date, created_at, event_id)``.
-
-    **The key is not spelled here.**  It is
-    :func:`app.utils.dates.anchor_chronology_key`, the ONE definition of "which
-    of a loan's assertions is later", and
-    :func:`app.services.loan_loaders.load_loan_anchor_facts` sorts by the same
-    function -- so the greatest element here IS the last element there, by
-    construction rather than by two tuples agreeing.  That identity is what the
-    fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) depends on:
-    it resets the running balance at each anchor in turn, so the anchor it
-    reaches LAST must be the one this seeds from.  See that function for why all
-    three terms are load-bearing; the third (``event_id``) is what plan step
-    X-an-b added, closing finding **N-196**.
-
-    **The bound is the WALK's, which takes no as-of, and NOT a reader's.**  This
-    names the loan's latest anchor outright; every reader of the walk applies its
-    own ``as_of`` bound afterwards
-    (:func:`app.services.balance_at.confirmed_view`,
-    ``loan_posting_service.loan_balance_anchor_history``), so for a PAST read
-    date the last anchor a reader has applied is not necessarily this one.  That
-    gap is finding **N-207** -- this resolves against the loan's latest anchor
-    whatever date the pass asked about -- and it is owned by X-i2, not fixed
-    here.
-
-    **It is deliberately order-INSENSITIVE where the walk is not.**  The walk
-    calls the loader itself and consumes its order; this resolver is a pure leaf
-    whose contract is that the CALLER loads the data and passes it in -- and 68
-    of its test call sites hand-build the list -- so it re-derives the greatest
-    element rather than trusting a position.
-
-    *A previous version of this docstring said it mirrored the ORM
-    ``backref(order_by=...)`` on :class:`LoanAnchorEvent`, and that it existed
-    as a package export so the Build-Order Step 4 split walk
-    (``loan_ledger.compute_loan_payment_splits``) could seed from the identical
-    anchor.  Both were false when X-an-b measured them: that walk resets at
-    EVERY anchor from a zero seed and has never called this, and the backref was
-    a third, incomplete statement of the order with no reader at all -- X-an-b
-    deleted its ``order_by`` rather than growing it an ``id`` term.  A first
-    draft of the REPLACEMENT then claimed the two spellings were "pinned equal by
-    a test, the same treatment ``cash_ledger.resolve_anchor`` and
-    ``cash_anchor_facts`` get": no such cash test exists, and an adversarial
-    review caught the invented citation.  There are no longer two spellings to
-    pin.*
-
-    Args:
-        anchor_events: Non-empty list of
-            :class:`~app.utils.dates.DatedAssertion`-shaped objects (
-            ``anchor_date`` / ``created_at`` / ``event_id``) -- in production the
-            :class:`~app.services.loan_loaders.LoanAnchorFact` list from
-            ``load_loan_anchor_facts``.  Any order: the greatest element is
-            returned regardless, PROVIDED the keys are distinct.  They are for
-            every list the loader builds (``event_id`` is a primary key), and a
-            hand-built fixture that repeats one gets ``max()``'s first maximal.
-
-    Returns:
-        The single governing anchor.
-
-    Raises:
-        ValueError: If ``anchor_events`` is empty.  A configured loan's
-            origination anchor is synthesized from its immutable params
-            (``loan_loaders.load_loan_anchor_facts``), so an empty list
-            signals the caller bypassed the shared loader -- a data
-            invariant violation to surface, not silently paper over.
-    """
-    if not anchor_events:
-        raise ValueError(
-            "loan_resolver requires at least one anchor fact; a "
-            "configured loan's origination anchor is synthesized from "
-            "its LoanParams via loan_loaders.load_loan_anchor_facts -- "
-            "received an empty list."
-        )
-    return max(anchor_events, key=anchor_chronology_key)

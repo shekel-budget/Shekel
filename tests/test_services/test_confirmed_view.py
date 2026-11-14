@@ -2,11 +2,16 @@
 
 Plan step **E1d-b** (``docs/audits/balance_architecture/README.md``).
 :func:`app.services.balance_at.confirmed_view` is a loan's confirmed view -- the
-balance a loan's recorded events fold to, plus the confirmed schedule rows the
-amortization table shows.  It seeded the resolver's contractual forward too,
-until plan step recurrence:R16-f moved the contract onto the one replay.  It
-replaced ``loan_payment_service.confirmed_loan_view``, which read the same view
-out of the POSTED ledger, and this file replaced that reader's tests.
+confirmed schedule rows the amortization table shows, read off the walk the
+loan's recorded events fold to.  It seeded the resolver's contractual forward
+too, until plan step recurrence:R16-f moved the contract onto the one replay.
+It replaced ``loan_payment_service.confirmed_loan_view``, which read the same
+view out of the POSTED ledger, and this file replaced that reader's tests.
+
+**The balance each case pins is the fold over the view's own walk**
+(:func:`_balance`).  The view carried it as its ``balance`` until plan task
+plan#4165 deleted that second home of the fold's balance at the read; every
+figure is the one the view's balance was pinned at, over the same walk.
 
 **Why the every-day equivalence oracle is gone, and what stands in its place.**
 Step E1c built this view ADDITIVELY and parallel-ran it against the posting view
@@ -64,6 +69,12 @@ from app.services import (
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
+# Pylint: ``shekel-private-module-import`` -- the seam publishes a loan's
+# balance through ``positions``, over the pass's whole timeline; these cases
+# grade the fold over the facts walk the view's rows are read off, which is
+# the seam-private fold the view's own balance read until plan task plan#4165.
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._fold import fold_from_walk
 from tests._ledger_reads import posted_loan_balance_at
 from tests._stored_ledger import stored_loan_balance_at
 from tests._test_helpers import (
@@ -149,6 +160,31 @@ def _view(loan, seed_user, as_of=_AS_OF):
     return seam_confirmed_view(loan.id, seed_user["scenario"].id, as_of)
 
 
+def _balance(loan, seed_user, as_of=_AS_OF, scenario_id=None):
+    """Return the fold of *loan*'s walk at *as_of*: the balance its view's rows run to.
+
+    The read pass's walk (``BalanceContext.loan_walk``) at the same scenario
+    and as-of :func:`_view` reads, a pure function of the three, folded at
+    *as_of* (``balance_at._fold.fold_from_walk``): what the view's ``balance``
+    was until plan task plan#4165 deleted it.
+
+    Args:
+        loan: The loan account.
+        seed_user: The seeded user, whose baseline scenario is the default scope.
+        as_of: The read's as-of, and the date folded at.
+        scenario_id: A scenario other than the baseline, or ``None``.
+
+    Returns:
+        The cent-quantized balance owed at *as_of*.
+    """
+    scenario = _db.session.get(
+        Scenario,
+        seed_user["scenario"].id if scenario_id is None else scenario_id,
+    )
+    ctx = BalanceContext(user_id=loan.user_id, scenario=scenario, as_of=as_of)
+    return fold_from_walk(ctx.loan_walk(loan), [as_of])[as_of]
+
+
 def _economics(view):
     """Return each row as ``(date, interest, principal, balance)`` -- the pins."""
     return [
@@ -195,17 +231,19 @@ class TestConfirmedViewGuards:
     def test_an_as_of_before_origination_returns_none(
         self, app, db, seed_user, seed_periods,
     ):
-        """Before the loan exists -> ``None``; its honest 0.00 must not seed (B-1).
+        """Before the loan exists -> ``None``: a loan not yet taken out has no record.
 
-        A loan configured before it closes HAS an opening fact, so the fold
-        answers ``0.00`` for a date before it -- correct ("nothing has happened")
-        and exactly why it must never reach the forward projection: seeding zero
-        collapsed a 360-row schedule to none and held $200,000 flat forever
-        (outage B-1).  The view withholds instead, and the resolver seeds from
-        the latest assertion.
+        A loan configured before it closes HAS an opening fact, so its walk
+        answers for a date before it; the view withholds instead, as the loan
+        owes nothing then (``balance_at.positions``' not-yet-originated rule).
+        *The guard kept the fold's honest ``0.00`` out of the view's balance
+        too, which seeded the forward projection until plan step
+        recurrence:R16-f -- seeding zero collapsed a 360-row schedule to none
+        and held $200,000 flat forever (outage B-1) -- until plan task plan#4165
+        deleted the balance.*
 
         NEGATIVE CONTROL: delete the origination guard in ``confirmed_view`` and
-        this returns ``ConfirmedLedgerView(balance=0.00, history_rows=[])``.
+        this returns ``ConfirmedLedgerView(history_rows=[])``.
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -215,7 +253,9 @@ class TestConfirmedViewGuards:
             # ...and on the origination date itself it answers, holding the
             # opening principal flat (nothing has been paid yet).
             opening = _view(loan, seed_user, _ORIGINATION_DATE)
-            assert opening.balance == _ORIGINATION_PRINCIPAL
+            assert _balance(
+                loan, seed_user, _ORIGINATION_DATE,
+            ) == _ORIGINATION_PRINCIPAL
             assert opening.history_rows == []
 
     def test_a_loan_with_no_opening_posting_still_folds(
@@ -245,7 +285,7 @@ class TestConfirmedViewGuards:
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
             ]
-            assert before.balance == Decimal("99500.00")
+            assert _balance(loan, seed_user) == Decimal("99500.00")
             # The posting reader agrees while the cache is warm (the checked
             # projection, plan step E1a).
             assert stored_loan_balance_at(
@@ -259,6 +299,7 @@ class TestConfirmedViewGuards:
                 loan.id, seed_user["scenario"].id, _AS_OF,
             ) is None
             assert _view(loan, seed_user) == before
+            assert _balance(loan, seed_user) == Decimal("99500.00")
 
     def test_a_what_if_scenario_folds_its_own_anchors_not_the_baseline_payments(
         self, app, db, seed_user, seed_periods,
@@ -283,22 +324,26 @@ class TestConfirmedViewGuards:
             db.session.commit()
 
             baseline_view = _view(loan, seed_user)
-            assert baseline_view.balance == Decimal("99500.00")
+            assert _balance(loan, seed_user) == Decimal("99500.00")
             assert len(baseline_view.history_rows) == 1
 
             what_if_view = seam_confirmed_view(loan.id, what_if.id, _AS_OF)
-            assert what_if_view.balance == _ANCHOR_BALANCE
+            assert _balance(
+                loan, seed_user, scenario_id=what_if.id,
+            ) == _ANCHOR_BALANCE
             assert what_if_view.history_rows == []
 
-    def test_a_configured_loan_with_no_payments_has_rows_but_a_balance(
+    def test_a_configured_loan_with_no_payments_has_no_rows_but_a_view(
         self, app, db, seed_user, seed_periods,
     ):
         """No confirmed payment yet reads ``[]`` rows -- never ``None``.
 
-        The loan exists and its anchors fold, so the view ANSWERS: the trueup
-        balance with an empty confirmed slice.  ``None`` here would wrongly send
-        the resolver back to the latest assertion for a loan whose facts are
-        complete.
+        The loan exists and its anchors fold, so the view ANSWERS: an empty
+        confirmed slice, over a walk folding to the trueup balance.  ``None``
+        is the three guards' answer alone, for a loan with no record to read.
+        *It sent the resolver back to the latest assertion until plan step
+        recurrence:R16-f, and the view carried the balance until plan task
+        plan#4165.*
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -306,7 +351,7 @@ class TestConfirmedViewGuards:
 
             view = _view(loan, seed_user)
             assert view.history_rows == []
-            assert view.balance == _ANCHOR_BALANCE
+            assert _balance(loan, seed_user) == _ANCHOR_BALANCE
 
 
 # ``TestAWithheldViewResolvesExactlyAsTheUnseededResolver`` retired at plan step
@@ -445,7 +490,7 @@ class TestConfirmedViewRowEconomics:
             assert row.payment == Decimal("1498.88")
             assert row.remaining_balance == Decimal("0.00")
             assert not row.remaining_balance.is_signed()
-            assert view.balance == Decimal("0.00")
+            assert _balance(loan, seed_user) == Decimal("0.00")
 
     def test_trueup_between_payments_moves_the_next_row_balance(
         self, app, db, seed_user, seed_periods,
@@ -477,7 +522,7 @@ class TestConfirmedViewRowEconomics:
                 (date(2026, 3, 1), Decimal("475.00"),
                  Decimal("525.00"), Decimal("94475.00")),
             ]
-            assert view.balance == Decimal("94475.00")
+            assert _balance(loan, seed_user) == Decimal("94475.00")
 
     def test_trueup_dated_on_a_due_date_applies_after_that_days_payment(
         self, app, db, seed_user, seed_periods,
@@ -489,7 +534,7 @@ class TestConfirmedViewRowEconomics:
         balance.  P1 leaves 99,500.00; a true-up asserts $95,000 dated exactly on
         P2's 03-01 due date; P2 is walked FIRST -- interest round(99500 x 0.005)
         = 497.50, principal 502.50, row balance 98,997.50 -- and the reset applies
-        after it, so the VIEW's balance is the asserted 95,000.00.
+        after it, so the walk folds to the asserted 95,000.00.
 
         NEGATIVE CONTROL: an anchor-first order would show 475.00 interest on the
         already-reset balance, which is the mutation this kills.
@@ -511,7 +556,7 @@ class TestConfirmedViewRowEconomics:
                 (date(2026, 3, 1), Decimal("497.50"),
                  Decimal("502.50"), Decimal("98997.50")),
             ]
-            assert view.balance == Decimal("95000.00")
+            assert _balance(loan, seed_user) == Decimal("95000.00")
 
     def test_a_reverted_payment_leaves_no_trace_in_the_rows(
         self, app, db, seed_user, seed_periods,
@@ -545,9 +590,9 @@ class TestConfirmedViewRowEconomics:
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("600.00"), Decimal("99400.00")),
             ]
-            assert view.balance == Decimal("99400.00")
+            assert _balance(loan, seed_user) == Decimal("99400.00")
 
-    def test_the_last_row_balance_is_the_views_balance(
+    def test_the_last_row_balance_is_the_folds_balance(
         self, app, db, seed_user, seed_periods,
     ):
         """The rows and the balance are two derivations that must agree.
@@ -560,7 +605,8 @@ class TestConfirmedViewRowEconomics:
           due 04-01: interest round(98997.50 x 0.005) = round(494.9875)
             = 494.99, principal 505.01 -> 98,492.49
 
-        The view's ``balance`` is the PREFIX SUM of the walk's dated deltas, keyed
+        The fold's balance (the view's own ``balance`` until plan task
+        plan#4165) is the PREFIX SUM of the walk's dated deltas, keyed
         by VISIBLE date and rounded once at the end; each row's
         ``remaining_balance`` is a separate re-accumulation in CONTRACT order,
         in the opposite sign convention, rounded per payment.  They are not
@@ -583,8 +629,10 @@ class TestConfirmedViewRowEconomics:
                 Decimal("98997.50"),
                 Decimal("98492.49"),
             ]
-            assert view.balance == Decimal("98492.49")
-            assert view.history_rows[-1].remaining_balance == view.balance
+            assert _balance(loan, seed_user) == Decimal("98492.49")
+            assert view.history_rows[-1].remaining_balance == _balance(
+                loan, seed_user,
+            )
 
 
 class TestConfirmedViewShapeMatrix:
@@ -631,7 +679,7 @@ class TestConfirmedViewShapeMatrix:
             assert [row.payment for row in view.history_rows] == [
                 Decimal("700.00"), Decimal("700.00"), Decimal("700.00"),
             ]
-            assert view.balance == Decimal("99397.00")
+            assert _balance(loan, seed_user) == Decimal("99397.00")
 
     def test_an_arm_rate_step_lifts_the_interest_and_the_rows_rate(
         self, app, db, seed_user, seed_periods,
@@ -709,7 +757,7 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 3, 1), Decimal("501.50"),
                  Decimal("-301.50"), Decimal("100601.50")),
             ]
-            assert view.balance == Decimal("100601.50")
+            assert _balance(loan, seed_user) == Decimal("100601.50")
 
     def test_a_late_settled_payment_is_dated_at_its_installment_but_visible_late(
         self, app, db, seed_user, seed_periods,
@@ -758,7 +806,9 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
             ]
-            assert mid.balance == Decimal("99500.00")
+            assert _balance(
+                loan, seed_user, date(2026, 2, 1),
+            ) == Decimal("99500.00")
 
             after = _view(loan, seed_user, date(2026, 2, 13))
             assert _economics(after) == [
@@ -767,7 +817,9 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 2, 1), Decimal("0.00"),
                  Decimal("1000.00"), Decimal("98500.00")),
             ]
-            assert after.balance == Decimal("98500.00")
+            assert _balance(
+                loan, seed_user, date(2026, 2, 13),
+            ) == Decimal("98500.00")
 
     def test_two_payments_in_one_due_month_show_as_two_rows_in_that_month(
         self, app, db, seed_user, seed_periods,
@@ -827,7 +879,7 @@ class TestConfirmedViewShapeMatrix:
 
         So the row keeps its real economics -- from-origination history the
         resolver's deleted replay hid, because it started at the latest anchor
-        -- while the view's balance is the asserted 100,000.00.  Its actual P&I
+        -- while the walk folds to the asserted 100,000.00.  Its actual P&I
         (2000.00) exceeds the contractual 1498.88, so extra = 501.12.
         """
         with app.app_context():
@@ -846,7 +898,7 @@ class TestConfirmedViewShapeMatrix:
             (row,) = view.history_rows
             assert row.extra_payment == Decimal("501.12")
             assert row.payment == Decimal("1498.88")
-            assert view.balance == Decimal("100000.00")
+            assert _balance(loan, seed_user) == Decimal("100000.00")
 
     def test_a_tracking_start_import_holds_the_opening_flat_then_resets(
         self, app, db, seed_user, seed_periods,
@@ -879,7 +931,9 @@ class TestConfirmedViewShapeMatrix:
             db.session.commit()
 
             plateau = _view(loan, seed_user, date(2025, 6, 1))
-            assert plateau.balance == _ORIGINATION_PRINCIPAL
+            assert _balance(
+                loan, seed_user, date(2025, 6, 1),
+            ) == _ORIGINATION_PRINCIPAL
             assert plateau.history_rows == []
 
             view = _view(loan, seed_user)
@@ -889,7 +943,7 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 3, 1), Decimal("497.50"),
                  Decimal("502.50"), Decimal("98997.50")),
             ]
-            assert view.balance == Decimal("98997.50")
+            assert _balance(loan, seed_user) == Decimal("98997.50")
 
     def test_a_payoff_and_a_payment_after_it_both_read_zero(
         self, app, db, seed_user, seed_periods,
@@ -926,7 +980,7 @@ class TestConfirmedViewShapeMatrix:
                 (Decimal("1005.00"), Decimal("0.00")),
                 (Decimal("0.00"), Decimal("0.00")),
             ]
-            assert view.balance == Decimal("0.00")
+            assert _balance(loan, seed_user) == Decimal("0.00")
 
     def test_rows_are_numbered_continuously_from_origination(
         self, app, db, seed_user, seed_periods,
@@ -1064,7 +1118,7 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
     def test_a_forced_raw_loan_transaction_diverges_the_two_derivations(
         self, app, db, seed_user, seed_periods,
     ):
-        """The posted balance moves $300; the confirmed view does not.
+        """The posted balance moves $300; the confirmed view and the fold do not.
 
         Bypassing ruling D4's create guard with a direct settled-cash insert (the
         shape a pre-guard legacy row would be), a $300 transaction posts onto the
@@ -1083,7 +1137,8 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
             scenario_id = seed_user["scenario"].id
 
             before = _view(loan, seed_user)
-            assert before.balance == posted_loan_balance_at(
+            folded = _balance(loan, seed_user)
+            assert folded == posted_loan_balance_at(
                 loan.id, scenario_id, _AS_OF,
             )
 
@@ -1099,7 +1154,8 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
                 loan.id, scenario_id, _AS_OF,
             )
             assert after == before
-            assert abs(posted - after.balance) == Decimal("300.00")
+            assert _balance(loan, seed_user) == folded
+            assert abs(posted - folded) == Decimal("300.00")
 
 
 def test_the_confirmed_view_is_the_loan_pages_confirmed_rows(

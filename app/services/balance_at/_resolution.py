@@ -381,8 +381,7 @@ def resolve_loan_bundle(
         account.id, account.user_id,
     )
     state = loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(params, anchor_facts, context.rate_changes),
-        ctx.as_of,
+        loan_resolver.LoanInputs(params, context.rate_changes), ctx.as_of,
     )
     return ResolvedLoan(
         params=params,

@@ -1,5 +1,5 @@
 """The payoff composer: the confirmed rows it reads off the view, the keywords it no longer
-takes and its purity; and which of a loan's anchors governs.
+takes and its purity.
 
 **The composer projected the contract until plan step recurrence:R16-f** (ruling
 **R-R53**), and the cases that graded that projection went with it or moved onto
@@ -17,63 +17,28 @@ the one replay with their figures unchanged:
   seeding the resolver's schedule and the composer's contractual forward, and
   neither exists.  What the composer does with a view is
   :meth:`TestComputePayoffScenarios.test_the_rows_are_the_views`.
+
+**Which of a loan's anchors governs left this file at plan task plan#4165**,
+when ``loan_resolver.select_latest_anchor`` went with its last reader.
+``test_latest_anchor_breaks_tie_by_created_at`` retired: it pinned two
+same-day anchors resolving to the later ``created_at``, which is the chronology
+key's own second term, pinned by ``test_loan_loaders``'
+``TestTheChronologyKeyItself.test_each_term_decides_when_the_ones_before_it_are_equal``
+(:func:`app.utils.dates.anchor_chronology_key`, the one statement of the order).
 """
 
 import inspect
 import io
 import tokenize
-from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
-from app.services import loan_resolver
 from app.services.loan_resolver import (
     ConfirmedLedgerView,
-    LoanInputs,
     compute_payoff_scenarios,
 )
-
-from ._helpers import (
-    FakeLoanParams,
-    FakeAnchorEvent,
-    _rate_feed,
-)
-
-
-def test_latest_anchor_breaks_tie_by_created_at():
-    """Two anchors on the same date: latest created_at wins.
-
-    Mirrors the ORM ``backref(order_by="anchor_date DESC, created_at DESC")``
-    so a same-day correction (operator typed the wrong number, hit
-    save, fixed it, saved again -- both with the same anchor_date)
-    deterministically prefers the later row.  *It also read the composer's
-    no-view contract line off the later anchor's balance until plan step
-    recurrence:R16-f deleted that line.*
-    """
-    params = FakeLoanParams(
-        origination_date=date(2026, 1, 1),
-        term_months=360,
-        original_principal=Decimal("300000.00"),
-        interest_rate=Decimal("0.06"),
-        payment_day=1,
-    )
-    earlier = FakeAnchorEvent(
-        anchor_date=date(2026, 6, 1),
-        anchor_balance=Decimal("280000.00"),
-        created_at=datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc),
-    )
-    later = FakeAnchorEvent(
-        anchor_date=date(2026, 6, 1),
-        anchor_balance=Decimal("275000.00"),
-        created_at=datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)
-                   + timedelta(seconds=5),
-    )
-
-    inputs = LoanInputs(params, [earlier, later], _rate_feed(params))
-
-    assert loan_resolver.select_latest_anchor(inputs.anchor_events) is later
 
 
 class TestComputePayoffScenarios:
@@ -97,10 +62,7 @@ class TestComputePayoffScenarios:
         (``balance_at.confirmed_view``); there is no record to read rows off.
         """
         history = [SimpleNamespace(is_confirmed=True)]
-        view = ConfirmedLedgerView(
-            balance=Decimal("9994.40"), history_rows=history,
-            last_recorded_on=date(2026, 2, 1),
-        )
+        view = ConfirmedLedgerView(history_rows=history)
 
         assert compute_payoff_scenarios(
             confirmed_view=view,

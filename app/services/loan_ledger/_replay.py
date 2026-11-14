@@ -597,8 +597,10 @@ def latest_recorded_on(stream: LoanEventStream) -> date | None:
     it.  Two readers ask it, and this is its one statement: the day after it
     is where projections may walk (:func:`projection_boundary`), and the
     installment after it is where the contract's remaining installments begin
-    (the confirmed view's ``last_recorded_on``,
-    :func:`app.services.balance_at.confirmed_view`; ruling plan#3382).
+    (:func:`.._contract.contract_projections`; ruling plan#3382).  *The
+    confirmed view carried it as ``last_recorded_on`` for the composer's
+    contractual forward to start from, until plan task plan#4165 deleted the
+    field that forward's deletion, at plan step recurrence:R16-f, left unread.*
 
     Args:
         stream: The loan's :class:`LoanEventStream`.

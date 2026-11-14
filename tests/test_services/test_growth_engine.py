@@ -804,12 +804,20 @@ class TestTheEngineOverARealAxis:
     plan step **C2-e** DELETED: ``growth_engine`` fabricated its own periods,
     numbered from 1 in the same integer namespace as real
     ``budget.pay_periods.id`` (ledger row **P17**) and hardcoded to a 14-day
-    cadence no call site overrode (row **P20**).  The axis is now
-    ``PayCalendar.axis``, and the properties those tests asserted about the
-    fabricated list -- it tiles, its ordinals run in order, it is empty for a
-    range it cannot cover -- are that value's, graded in
-    ``test_pay_calendar_value.py``.  What belongs HERE is what the ENGINE does
-    with such an axis, which is what these grade.
+    cadence no call site overrode (row **P20**).  The axis every projecting
+    surface now hands the engine is ``PayCalendar.projection_axis``, the
+    clamped companion of the strict ``PayCalendar.axis``.  Two of the
+    properties those tests asserted about the fabricated list are the
+    calendar's, graded in ``test_pay_calendar_value/test_windows_and_axes.py``
+    by ``TestTheAxisReplacesTheSyntheticProjection``: it tiles, and its
+    ordinals run in order.  The third did not carry over.  The deleted list
+    answered empty for a range ending before it started, where both axes now
+    REFUSE a crossed range, and ``axis`` refuses one opening below the first
+    payday too (ledger row **P23**, ``TestTheAxisRefusesARangeItCanOnlyHalfCover``).
+    The empty answer is ``projection_axis``'s, for a range wholly behind the
+    first payday (``TestTheClampedProjectionAxis``), and both axes' for a
+    calendar with no payday.  What belongs HERE is what the ENGINE does with
+    such an axis, which is what these grade.
     """
 
     def test_the_engine_emits_one_row_per_axis_period_carrying_that_period(self):
@@ -880,8 +888,10 @@ class TestTheEngineOverARealAxis:
         """A window with no periods yields no rows -- an answer, not an error.
 
         The state a retirement date already in the past produces
-        (``BalanceContext.projection_axis`` returns an empty window for it),
-        and what the lever page's ``past_horizon`` verdict is built on.
+        (``retirement_projection.resolve_projection_axis`` returns an empty
+        window for it before asking ``PayCalendar.projection_axis``, which
+        refuses that crossed range), and what the lever page's
+        ``past_horizon`` verdict is built on.
         """
         assert project_balance(
             current_balance=Decimal("10000"),

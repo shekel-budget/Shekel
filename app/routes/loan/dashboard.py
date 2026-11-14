@@ -40,7 +40,6 @@ from app.routes.loan._helpers import (
     _forward_boundary,
     _load_loan_account,
     _load_route_context,
-    _loan_inputs,
     band_chart_dates,
     build_band_chart,
     build_baseline_scenarios,
@@ -737,9 +736,7 @@ def dashboard(account_id):
     definitions = active_recurring_transfer_templates(
         account.id, current_user.id,
     )
-    scenarios = build_baseline_scenarios(
-        _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-    )
+    scenarios = build_baseline_scenarios(account, ctx.balance_ctx)
     # The seam's forward plan, split ONCE for the page (plan step R7d-g-3,
     # ruling R-R88): the allocation bar's next period and the band's grid
     # read these installments, and the band's line and the payoff chip fold

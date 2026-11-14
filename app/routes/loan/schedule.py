@@ -17,7 +17,6 @@ from flask import render_template
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
     _load_route_context,
-    _loan_inputs,
     _require_configured_loan,
     build_baseline_scenarios,
     build_schedule_context,
@@ -53,9 +52,7 @@ def schedule(account_id):
     """
     account, params, account_type = _require_configured_loan(account_id)
     ctx = _load_route_context(account)
-    scenarios = build_baseline_scenarios(
-        _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-    )
+    scenarios = build_baseline_scenarios(account, ctx.balance_ctx)
     context = {
         "account": account,
         "account_type": account_type,

@@ -5,10 +5,10 @@ Plan step **E1d-a** (``docs/audits/balance_architecture/README.md``).  The pure
 :class:`~app.services.loan_resolver.LoanState`; this module is the db-facing entry
 every surface (net worth, /savings tile, debt-strategy, home equity, the loan
 route card, the equity chart) resolves a loan account through.  It loads the
-loan's inputs ONCE, threads in the genesis-ledger confirmed view and the loan's
-standing overpayment, and delegates -- so no surface can drift on HOW a loan is
-resolved, and none can silently fall back to the contractual (extra-free)
-trajectory.
+loan's inputs ONCE and delegates, so no surface can drift on HOW a loan is
+resolved.  *It threaded the genesis-ledger confirmed view in too until plan
+step recurrence:R16-f, to seed the resolver's contractual schedule, which went
+with it (ruling R-R53).*
 
 **Why it lives INSIDE the seam** (plan step E1d-a; developer ruling 2026-07-24).
 It was the public module ``app.services.loan_resolution``, one hop outside the
@@ -20,7 +20,8 @@ Phase-D shape the arc has been deleting everywhere else.  Two reasons closed it:
 * Plan step E1d makes the confirmed seed a FOLD of the loan's events -- a
   balance-at-T, produced in the seam.  Phase D's invariant is that every balance
   producer is private to ``balance_at`` (enforced by W9910), so the composer that
-  consumes that seed belongs on the same side of the boundary as the seed.
+  consumed that seed belonged on the same side of the boundary as the seed.  It
+  consumes none since plan step recurrence:R16-f, and the first reason stands.
 
 Moving it in DELETES its fence entry rather than shrinking it: the
 ``app.services.loan_resolution`` W9909 scope is gone, and W9910 now protects the
@@ -70,7 +71,6 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurring_transfer_query
 from app.services.recurring_transfer_query import destination_account
 
-from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._memoize import _memoize_once
 
@@ -112,10 +112,9 @@ class ResolvedLoan:
             payment?" until plan task plan#3387 moved the question onto the
             loan's record.
         state: The resolved :class:`~app.services.loan_resolver.LoanState` as of
-            the context's ``as_of``: the committed (plan-aware) schedule, the
-            payment, the rate, and the life-of-loan interest.  No balance and no
+            the context's ``as_of``: the payment and the rate.  No balance and no
             payoff -- the ``balance_at`` seam derives both from the fold (plan
-            steps C8d / D2a).
+            steps C8d / D2a) -- and no schedule since plan step recurrence:R16-f.
         standing: (A property, not a field.)  The loan's STANDING recurring
             payment -- the oldest of :attr:`definitions`, read off that list
             so the identity has ONE home -- or ``None`` when the loan has no
@@ -211,7 +210,7 @@ def resolved_loan(
     :func:`resolve_loan_bundle` through the shared store-once primitive
     (``_memoize._memoize_once``), so a loan is loaded and resolved at most once per
     pass however many surfaces ask.  Every seam consumer that wants a loan's
-    schedule, payment, rate, or standing payment goes through here, so
+    terms, payment, rate, or standing payment goes through here, so
     the loan tile's figures, the net-worth hero, the liability band, and the debt
     card read ONE resolution -- identical BY CONSTRUCTION rather than by the luck
     of four producers agreeing.
@@ -239,8 +238,7 @@ def resolved_loan(
         account: The account to resolve.  Must belong to ``ctx.user_id`` (the
             caller owns the ownership check -- the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`,
-            whose ``scenario`` scopes the confirmed seed and whose ``as_of`` is
-            the date the loan is RESOLVED at.
+            whose ``as_of`` is the date the loan is RESOLVED at.
 
     Returns:
         The pass's memoized :class:`ResolvedLoan`, or ``None`` when *account* is
@@ -314,29 +312,21 @@ def resolve_loan_bundle(
 
     The single db-facing loan read the whole app resolves through: it loads the
     loan's params, anchor facts, contract context and every definition paying
-    into it, seeds the pure resolver with the confirmed view, and returns all
-    of it bundled as a :class:`ResolvedLoan`.  :func:`resolved_loan` memoizes
+    into it, resolves the loan's payment and rate, and returns all of it
+    bundled as a :class:`ResolvedLoan`.  :func:`resolved_loan` memoizes
     it per pass, so a read pass resolves each loan exactly once no matter how many
     surfaces ask.
 
-    Two seeded inputs go into the pure resolver, and routing every resolution
-    through here is what makes it structurally impossible for a surface to miss
-    either:
+    *The genesis-ledger confirmed view*
+    (:func:`~app.services.balance_at._confirmed_view.confirmed_view`) *was
+    threaded into every resolve until plan step recurrence:R16-f* (ruling
+    **R-R53**): its balance seeded the schedule composer's contractual forward
+    and its rows became the schedule's confirmed slice.  That schedule had no
+    app reader, and the contract line is the one replay over the loan's facts
+    with the contract's cash; the loan page reads the confirmed rows off the
+    view itself.  The loan's displayed BALANCE is not derived here at all (plan
+    step D2a): the seam folds it from the loan's recorded events.
 
-    * **The genesis-ledger confirmed view**
-      (:func:`~app.services.balance_at._confirmed_view.confirmed_view`): its
-      balance seeds the schedule composer's forward starting balance, and its
-      rows become the schedule's confirmed slice, so the history and the
-      projection cannot desync off-schedule.  Since plan step E1d-b that view is
-      the FOLD of the loan's recorded events, not a read of the posted ledger, so
-      a cold posting cache no longer drops a loan back to the money-blind anchor
-      replay (finding B-12).  When the view cannot answer (``None`` -- no
-      baseline scenario, or a loan that has not originated by ``ctx.as_of``) the
-      composer seeds the contract from the loan's latest assertion, with no
-      history rows (the replay it fell back to went at plan step
-      recurrence:R16-e).  The loan's
-      displayed BALANCE is not derived here at all (plan step D2a): the seam folds
-      it from the same recorded events.
     * **The loan's DEFINITIONS**, loaded ONCE here: every active recurring
       transfer into it (:attr:`ResolvedLoan.definitions`, plan step R16-b-2),
       which the seam's forward plan sums, and the oldest of them as the
@@ -359,11 +349,10 @@ def resolve_loan_bundle(
         account: The loan account to resolve.  The caller owns the ownership
             check (the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-            Its ``scenario`` scopes the confirmed seed (``None`` when the user
-            has no baseline -- the loan then resolves from its latest
-            assertion with no history rows, the documented degraded state), and
-            its ``as_of`` is the date the loan is resolved AT (the resolver's
-            "now": what counts as confirmed).
+            Its ``as_of`` is the date the loan is resolved AT: the rate
+            period governing it names the payment and the rate.  Its
+            ``scenario`` is not read: the confirmed seed it scoped went at
+            plan step recurrence:R16-f.
 
     Returns:
         The :class:`ResolvedLoan`, or ``None`` if the account has no
@@ -378,8 +367,9 @@ def resolve_loan_bundle(
     # a baseline (plan step C8e's rule, and what keeps escrow and rate editing
     # working for a user whose baseline is missing).  The payment list was the
     # one scenario-scoped input, priced through the pass's ``amounts_or_none``
-    # basis, until plan task plan#3388 deleted it (ruling R-R93); the
-    # confirmed seed below is scoped by the pass itself.
+    # basis, until plan task plan#3388 deleted it (ruling R-R93), and the
+    # confirmed seed, scoped by the pass itself, went at plan step
+    # recurrence:R16-f.
     context = load_loan_context(account.id)
     # ONE query for every definition into the loan (plan step R16-b-2); the
     # standing payment is its oldest member, read off the same list rather
@@ -393,7 +383,6 @@ def resolve_loan_bundle(
     state = loan_resolver.resolve_loan(
         loan_resolver.LoanInputs(params, anchor_facts, context.rate_changes),
         ctx.as_of,
-        confirmed_view=confirmed_view(account, ctx),
     )
     return ResolvedLoan(
         params=params,

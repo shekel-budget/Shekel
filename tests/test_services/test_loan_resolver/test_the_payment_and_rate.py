@@ -15,6 +15,7 @@ from ._helpers import (
     FakeLoanParams,
     FakeAnchorEvent,
     _arm_400k_params,
+    _contract_installments,
     _origination_anchor,
     _rate_feed,
 )
@@ -204,12 +205,16 @@ def test_zero_rate_loan_payment_is_principal_over_n():
     state = resolve_loan(inputs, date(2026, 2, 1))
 
     assert state.monthly_payment == Decimal("1000.00")
-    # The contract line's first row, Feb 1: no interest at 0%, so the whole
-    # 1,000.00 is principal, leaving 12,000.00 - 1,000.00 = 11,000.00.
-    first = state.schedule[0]
-    assert (first.interest, first.principal, first.remaining_balance) == (
-        Decimal("0.00"), Decimal("1000.00"), Decimal("11000.00"),
+    # The contract line's first installment, Feb 1: no interest at 0%, so the
+    # whole 1,000.00 is principal, leaving 12,000.00 - 1,000.00 = 11,000.00.
+    # (``state.schedule[0]`` until plan step recurrence:R16-f.)
+    first = _contract_installments(
+        params, _rate_feed(params), date(2026, 2, 1),
+    )[0]
+    assert (first.due_date, first.interest, first.principal) == (
+        date(2026, 2, 1), Decimal("0.00"), Decimal("1000.00"),
     )
+    assert first.balance_after == Decimal("11000.00")
 
 
 def test_loan_state_is_frozen():
@@ -267,10 +272,13 @@ def test_arm_trueup_does_not_change_payment():
     # Payment unchanged by the true-up: the origination-period level P&I.
     assert state_a.monthly_payment == Decimal("2398.20")
     assert state_a.monthly_payment == state_b.monthly_payment
-    # The true-up DID move the balance: the contract line (no view) seeds
-    # from it, so Feb 1 2028's interest is round(380000.00 x 0.005) = 1,900.00.
-    first = state_a.schedule[0]
-    assert (first.payment_date, first.interest) == (
+    # The true-up DID move the balance: the contract line starts after it,
+    # so Feb 1 2028's interest is round(380000.00 x 0.005) = 1,900.00
+    # (``state_a.schedule[0]`` until plan step recurrence:R16-f).
+    first = _contract_installments(
+        params, _rate_feed(params), date(2028, 6, 1), (trueup_anchor,),
+    )[0]
+    assert (first.due_date, first.interest) == (
         date(2028, 2, 1), Decimal("1900.00"),
     )
 
@@ -322,35 +330,36 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
     assert state_early.monthly_payment == Decimal("2500.00")
     assert state_early.monthly_payment == state_late.monthly_payment
 
-    # DH-#25: the SCHEDULE rows agree with the card.  Every projected
-    # second-period row pays the recorded $2,500.00 at 7% -- this was
-    # the uncovered assertion that let the card ($2,500.00) and the
-    # schedule ($2,582.13, re-amortized) silently diverge (DH-#1);
-    # proven to fail against the pre-SSOT engine.  The final row is
-    # exempt (it absorbs the closing residue), as are rows past the
-    # third boundary (2036-01-01, a later derived recast).
-    second_period_rows = [
-        row for row in state_early.schedule
-        if date(2031, 1, 1) <= row.payment_date < date(2036, 1, 1)
-        and not row.is_confirmed
+    # DH-#25: the contract agrees with the card.  Every second-period
+    # installment bills the recorded $2,500.00 at 7% -- this was the
+    # uncovered assertion that let the card ($2,500.00) and the schedule
+    # ($2,582.13, re-amortized) silently diverge (DH-#1); proven to fail
+    # against the pre-SSOT engine.  Installments past the third boundary
+    # (2036-01-01, a later derived recast) are exempt.  It read
+    # ``state_early.schedule``'s projected rows until plan step
+    # recurrence:R16-f; the contract line is the one replay's.
+    contract = _contract_installments(params, feed, date(2032, 6, 1))
+    second_period = [
+        outcome for outcome in contract
+        if date(2031, 1, 1) <= outcome.due_date < date(2036, 1, 1)
     ]
-    assert second_period_rows, "schedule must cover the second period"
-    for row in second_period_rows:
-        assert row.payment == Decimal("2500.00"), (
-            f"{row.payment_date}: schedule pays {row.payment}, card "
-            f"shows the recorded 2500.00"
+    assert second_period, "the contract must bill the second period"
+    for outcome in second_period:
+        assert outcome.cash == Decimal("2500.00"), (
+            f"{outcome.due_date}: the contract bills {outcome.cash}, the "
+            f"card shows the recorded 2500.00"
         )
-        assert row.interest_rate == Decimal("0.07")
-    # And the pre-recast projected rows pay the ORIGINATION period's
-    # P&I (the engine fills the no-payments gap at period-true terms,
-    # not the as_of period's).
-    first_period_rows = [
-        row for row in state_early.schedule
-        if row.payment_date < date(2031, 1, 1) and not row.is_confirmed
+        assert outcome.period.annual_rate == Decimal("0.07")
+    # And the installments before the recast bill the ORIGINATION period's
+    # P&I (each installment at its own period's terms, not the as_of
+    # period's).
+    first_period = [
+        outcome for outcome in contract
+        if outcome.due_date < date(2031, 1, 1)
     ]
-    assert first_period_rows
-    for row in first_period_rows:
-        assert row.payment == Decimal("2398.20")
+    assert first_period
+    for outcome in first_period:
+        assert outcome.cash == Decimal("2398.20")
 
     # The origination period is unaffected: still the contractual P&I.
     state_p0 = resolve_loan(
@@ -395,25 +404,31 @@ def test_future_recorded_recast_notice_honored_in_schedule():
     # Card today: still the origination period's contractual P&I.
     assert state.monthly_payment == Decimal("2398.20")
 
-    # Forward rows past the recast pay the notice's recorded figure
-    # (final residue-absorbing row exempt).
+    # The contract's installments past the recast bill the notice's recorded
+    # figure (the closing installment exempt); it read ``state.schedule``
+    # until plan step recurrence:R16-f.
+    contract = _contract_installments(
+        params, feed, date(2030, 11, 15), (anchor,),
+    )
     post_recast = [
-        row for row in state.schedule
-        if row.payment_date >= date(2031, 1, 1)
+        outcome for outcome in contract
+        if outcome.due_date >= date(2031, 1, 1)
     ]
-    assert post_recast, "schedule must reach the recast"
-    for row in post_recast[:-1]:
-        assert row.payment == Decimal("2500.00"), (
-            f"{row.payment_date}: paid {row.payment}, the notice "
+    assert post_recast, "the contract must reach the recast"
+    for outcome in post_recast[:-1]:
+        assert outcome.cash == Decimal("2500.00"), (
+            f"{outcome.due_date}: billed {outcome.cash}, the notice "
             f"recorded 2500.00"
         )
-    # The pre-recast forward row keeps the current contractual.
+    # The installment before the recast keeps the current contractual.
     pre_recast = [
-        row for row in state.schedule
-        if row.payment_date < date(2031, 1, 1) and not row.is_confirmed
+        outcome for outcome in contract
+        if outcome.due_date < date(2031, 1, 1)
     ]
-    assert pre_recast
-    assert all(r.payment == Decimal("2398.20") for r in pre_recast)
+    assert [outcome.due_date for outcome in pre_recast] == [date(2030, 12, 1)]
+    assert all(
+        outcome.cash == Decimal("2398.20") for outcome in pre_recast
+    )
 
 
 def test_stale_anchor_derived_recast_schedule_matches_card():
@@ -450,20 +465,26 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
     # months at 7% -- the value period_for_date gives the card.
     assert state.monthly_payment == Decimal("2630.76")
 
+    # The contract's installments past the recast bill the card's figure
+    # (the closing installment exempt); it read ``state.schedule`` until
+    # plan step recurrence:R16-f.
+    contract = _contract_installments(params, feed, date(2032, 6, 1))
     post_recast = [
-        row for row in state.schedule
-        if row.payment_date >= date(2031, 1, 1)
+        outcome for outcome in contract
+        if outcome.due_date >= date(2031, 1, 1)
     ]
     assert post_recast
-    for row in post_recast[:-1]:
-        assert row.payment == state.monthly_payment, (
-            f"{row.payment_date}: schedule pays {row.payment}, card "
-            f"shows {state.monthly_payment}"
+    for outcome in post_recast[:-1]:
+        assert outcome.cash == state.monthly_payment, (
+            f"{outcome.due_date}: the contract bills {outcome.cash}, the "
+            f"card shows {state.monthly_payment}"
         )
-    # Pre-recast forward-fill rows pay the origination period's P&I.
+    # The installments before the recast bill the origination period's P&I.
     pre_recast = [
-        row for row in state.schedule
-        if row.payment_date < date(2031, 1, 1) and not row.is_confirmed
+        outcome for outcome in contract
+        if outcome.due_date < date(2031, 1, 1)
     ]
     assert pre_recast
-    assert all(r.payment == Decimal("2398.20") for r in pre_recast)
+    assert all(
+        outcome.cash == Decimal("2398.20") for outcome in pre_recast
+    )

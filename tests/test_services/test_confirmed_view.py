@@ -1,9 +1,10 @@
 """The seam's walk-built CONFIRMED view: guards, shapes, and row economics.
 
 Plan step **E1d-b** (``docs/audits/balance_architecture/README.md``).
-:func:`app.services.balance_at.confirmed_view` is the loan resolver's confirmed
-SEED -- the balance a loan's recorded events fold to, plus the confirmed schedule
-rows the amortization table shows and the forward projection starts from.  It
+:func:`app.services.balance_at.confirmed_view` is a loan's confirmed view -- the
+balance a loan's recorded events fold to, plus the confirmed schedule rows the
+amortization table shows.  It seeded the resolver's contractual forward too,
+until plan step recurrence:R16-f moved the contract onto the one replay.  It
 replaced ``loan_payment_service.confirmed_loan_view``, which read the same view
 out of the POSTED ledger, and this file replaced that reader's tests.
 
@@ -56,15 +57,13 @@ from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.models.scenario import Scenario
+from app.routes.loan._helpers import build_baseline_scenarios
 from app.services import (
     balance_at,
     loan_loaders,
-    loan_payment_service,
-    loan_resolver,
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import posted_loan_balance_at
 from tests._stored_ledger import stored_loan_balance_at
 from tests._test_helpers import (
@@ -161,9 +160,10 @@ def _economics(view):
 class TestConfirmedViewGuards:
     """When the view withholds an answer -- and the two cases it no longer does.
 
-    Every ``None`` seeds the resolver from the loan's latest assertion with no
-    history (the anchor replay it routed to until plan step recurrence:R16-e),
-    so a withheld view is never a wrong one.
+    Every ``None`` gives the loan page's schedule no confirmed rows, so a
+    withheld view is never a wrong one.  It seeded the resolver from the loan's
+    latest assertion instead until plan step recurrence:R16-f (the anchor
+    replay it routed to until plan step recurrence:R16-e).
     """
 
     def test_no_baseline_scenario_returns_none(self, app, db, seed_user):
@@ -309,53 +309,15 @@ class TestConfirmedViewGuards:
             assert view.balance == _ANCHOR_BALANCE
 
 
-class TestAWithheldViewResolvesExactlyAsTheUnseededResolver:
-    """The load-bearing safety property behind every ``None``: nothing changes.
-
-    Every guard in :class:`TestConfirmedViewGuards` seeds the resolver from the
-    loan's latest assertion.  This pins what that is WORTH: the resolution is byte-identical
-    to calling the pure resolver with no seed at all, so a withheld view can never
-    be a wrong one: it is the resolver's own answer from the latest assertion.
-
-    Kept from the deleted ``resolve_loan_seeded`` suite, whose version used a loan
-    with no OPENING posting; finding B-12 retired that premise (such a loan now
-    FOLDS), so the property is re-pinned on a guard that survives -- a loan read
-    before it originated.
-    """
-
-    def test_a_pre_origination_read_resolves_identically_to_no_seed(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Read before origination, the bundle equals the un-seeded resolver.
-
-        Non-vacuous: the resolver really ran (a real, positive schedule), and a
-        WRONG seed would move the forward rows rather than leave them equal.
-        """
-        with app.app_context():
-            loan = _make_loan(seed_user)
-            db.session.commit()
-            before_origination = date(2024, 12, 31)
-            ctx = BalanceContext(
-                user_id=seed_user["user"].id,
-                scenario=seed_user["scenario"],
-                as_of=before_origination,
-            )
-            assert balance_at.confirmed_view(loan, ctx) is None
-
-            params = _loan_params(loan)
-            loan_ctx = loan_payment_service.load_loan_context(loan.id)
-            loan_inputs = loan_resolver.LoanInputs(
-                params, loan_loaders.load_loan_anchor_facts(params),
-                loan_ctx.rate_changes,
-            )
-            unseeded = loan_resolver.resolve_loan(
-                loan_inputs, before_origination,
-            )
-            seeded = resolved_loan(loan, ctx)
-
-            assert seeded.state == unseeded
-            assert seeded.state.schedule, "resolver produced no schedule rows"
-            assert seeded.state.schedule[0].remaining_balance > Decimal("0.00")
+# ``TestAWithheldViewResolvesExactlyAsTheUnseededResolver`` retired at plan step
+# recurrence:R16-f (ruling R-R53).  It pinned a withheld view (``None``, here a
+# read before origination) seeding the resolver exactly as no seed did, and
+# with it the resolver's contractual schedule.  The resolver takes no view since
+# (``loan_resolver.resolve_loan`` reads the loan's terms and rates alone), so a
+# withheld view has nothing to seed; what the loan page's composer does with one
+# is ``test_loan_resolver``'s ``TestComputePayoffScenarios.test_the_rows_are_the_views``,
+# and the contract a loan not yet originated still bills is
+# ``test_balance_at/test_loan_origination``'s.
 
 
 class TestConfirmedViewRowEconomics:
@@ -1140,18 +1102,23 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
             assert abs(posted - after.balance) == Decimal("300.00")
 
 
-def test_the_confirmed_view_is_the_resolvers_confirmed_slice(
+def test_the_confirmed_view_is_the_loan_pages_confirmed_rows(
     app, db, seed_user, seed_periods,
 ):
-    """The cutover pin: the resolved schedule's confirmed rows ARE this view's.
+    """The cutover pin: the loan page's confirmed rows ARE this view's.
 
-    Plan step E1d-b threads :func:`app.services.balance_at.confirmed_view` into
-    the seam's whole-loan read, so the amortization table, the band chart's
-    history prefix, and the forward projection's seed all come from it.  A $2,000
-    payment makes the check non-vacuous: the view's row carries the REAL 1500.00
-    principal (hand-computed above), which a contractual replay could not produce
-    -- so equality here proves the production path reads this producer, not that
-    two producers happen to agree on an on-schedule loan.
+    Plan step E1d-b made :func:`app.services.balance_at.confirmed_view` the
+    source of a loan's confirmed rows, so the amortization table and the band
+    chart's history prefix come from it, through the loan page's one composer
+    call (``routes.loan._helpers.build_baseline_scenarios``).  A $2,000 payment
+    makes the check non-vacuous: the view's row carries the REAL 1500.00
+    principal (hand-computed above), which a contractual replay could not
+    produce -- so equality here proves the production path reads this
+    producer, not that two producers happen to agree on an on-schedule loan.
+    *It read the resolver's schedule's confirmed rows, as
+    ``test_the_confirmed_view_is_the_resolvers_confirmed_slice``, until plan
+    step recurrence:R16-f deleted ``LoanState.schedule``; the seam threaded the
+    view into every resolution to build it.*
     """
     with app.app_context():
         loan = _make_loan(seed_user)
@@ -1164,8 +1131,7 @@ def test_the_confirmed_view_is_the_resolvers_confirmed_slice(
             as_of=_AS_OF,
         )
         view = balance_at.confirmed_view(loan, ctx)
-        resolved = resolved_loan(loan, ctx)
-        confirmed = [row for row in resolved.state.schedule if row.is_confirmed]
+        confirmed = build_baseline_scenarios(loan, ctx).history_rows
 
         assert confirmed == view.history_rows
         assert confirmed[0].principal == Decimal("1500.00")

@@ -225,23 +225,24 @@ class TestLoanNotYetOriginated:
         that had not closed; the fold needs no guard, since a future-dated
         origination event simply has not happened yet.
 
-        The SCHEDULE must survive: it is what the projection walks once
-        the loan closes, and filtering the anchor out of the old anchor replay
+        The CONTRACT must survive: it is what the loan is billed once it
+        closes, and filtering the anchor out of the old anchor replay
         (``_replay_from_anchor``, deleted with walk 3 at plan step recurrence:R16-e; rather than the
         balance following the events) would have collapsed it to nothing.
+        It was the resolver's schedule until plan step recurrence:R16-f
+        deleted it; it is the contract line the loan page reads since.
         """
         with app.app_context():
             periods = seed_periods
             acct = self._upcoming_mortgage(seed_user, db.session, periods)
             bctx = BalanceContext.build(seed_user["user"].id)
-            resolved = resolved_loan(acct, bctx)
 
             assert balance_at.balance_at(acct, bctx, bctx.as_of) == self.ZERO
-            # The schedule is intact: 360 contractual rows from the first payment.
-            assert len(resolved.state.schedule) == 360
-            assert resolved.state.schedule[0].payment_date == date(2026, 5, 1)
-            assert (resolved.state.schedule[0].remaining_balance
-                    == self.AFTER_FIRST_PAYMENT)
+            # The contract is intact: 360 installments from the first payment.
+            contract = balance_at.loan_contract_installments(acct, bctx)
+            assert len(contract) == 360
+            assert contract[0].due_date == date(2026, 5, 1)
+            assert contract[0].balance_after == self.AFTER_FIRST_PAYMENT
 
     def test_not_paid_off_even_with_a_confirmed_payment(
         self, app, db, seed_user, seed_periods,

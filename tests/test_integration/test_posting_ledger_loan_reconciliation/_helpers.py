@@ -17,8 +17,8 @@ from app.models.transfer import Transfer
 from app.services import loan_ledger, posting_service
 from app.services.ledger_lines import LOAN_KINDS
 from app.utils.balance_predicates import settled_status_ids
+from app.routes.loan._helpers import build_baseline_scenarios
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import (
     account_net,
     loan_correction_lines,
@@ -135,10 +135,11 @@ def _confirmed_rows_at(loan_account_id, scenario_id, as_of):
     """Return the seam's CONFIRMED schedule rows for a loan at *as_of*.
 
     The walk-built confirmed view's rows (:func:`seam_confirmed_view`), which
-    since plan step E1d-b are the confirmed slice of the loan's resolved schedule
-    -- and, before it, were the deleted ``confirmed_loan_history_rows`` read of
-    the posted ledger.  Pinned at an explicit scenario and as-of for the same
-    reason :func:`_resolved_at` is.
+    since plan step E1d-b are the loan page's confirmed rows
+    (:func:`_page_confirmed_rows_at`) -- and, before it, were the deleted
+    ``confirmed_loan_history_rows`` read of the posted ledger.  Pinned at an
+    explicit scenario and as-of for the same reason
+    :func:`_page_confirmed_rows_at` is.
 
     Args:
         loan_account_id: The loan account whose confirmed rows to read.
@@ -154,32 +155,33 @@ def _confirmed_rows_at(loan_account_id, scenario_id, as_of):
     return None if view is None else view.history_rows
 
 
-def _resolved_at(loan_account_id, scenario_id, as_of):
-    """Resolve ONE loan through the seam, at an explicit scenario and as-of.
+def _page_confirmed_rows_at(loan_account_id, scenario_id, as_of):
+    """Return the loan page's confirmed rows for a loan, at an explicit scenario and as-of.
 
-    The suite's whole-loan read.  It goes through the seam's public entry
-    (:func:`app.services.balance_at._resolution.resolved_loan`, where the db-facing
-    resolution has lived since plan step E1d-a) rather than reaching into the
-    private module behind it, and it pins the scenario EXPLICITLY -- several
-    tests here resolve a loan under a named scenario (a what-if) or at a frozen
-    as-of, which ``BalanceContext.build`` would not reproduce (it looks the
-    user's BASELINE up for itself).
+    The production path's: the loan page's one composer call
+    (:func:`app.routes.loan._helpers.build_baseline_scenarios`), which the
+    amortization table and the band chart's history prefix read.  It pins the
+    scenario EXPLICITLY -- several tests here read a loan under a named
+    scenario (a what-if) or at a frozen as-of, which ``BalanceContext.build``
+    would not reproduce (it looks the user's BASELINE up for itself).  *It was
+    ``_resolved_at``, the seam's whole-loan resolution, whose schedule carried
+    these rows until plan step recurrence:R16-f deleted ``LoanState.schedule``.*
 
     Args:
-        loan_account_id: The loan account to resolve.
+        loan_account_id: The loan account whose rows to read.
         scenario_id: The scenario to scope the payment history to.
-        as_of: The date to resolve the loan AT.
+        as_of: The date to read the loan AT.
 
     Returns:
-        The :class:`~app.services.balance_at._resolution.ResolvedLoan`, or ``None`` when the
-        account is not a configured loan.
+        The chronological confirmed ``AmortizationRow`` list; empty when the
+        seam has no confirmed view for this loan.
     """
     loan = _db.session.get(Account, loan_account_id)
-    return resolved_loan(loan, BalanceContext(
+    return build_baseline_scenarios(loan, BalanceContext(
         user_id=loan.user_id,
         scenario=_db.session.get(Scenario, scenario_id),
         as_of=as_of,
-    ))
+    )).history_rows
 
 
 def _settle(

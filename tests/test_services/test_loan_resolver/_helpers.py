@@ -1,5 +1,6 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_services/test_loan_resolver.py``, moved verbatim by ``tools/split``.
+``tests/test_services/test_loan_resolver.py``, moved verbatim by ``tools/split``, and the
+contract line a duck-typed loan bills (plan step recurrence:R16-f).
 """
 
 import pathlib
@@ -11,6 +12,20 @@ from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
 from app.services import loan_resolver
 from app.services.amortization_engine import RateChangeRecord
+# Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
+# line's projections alone, for a stored loan
+# (``balance_at.loan_contract_installments``); these tests' loans are
+# duck-typed params with no row, so their contract is read off the seam
+# module that composes it, as ``test_the_contract_line`` does.
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import contract_line
+from app.services.loan_ledger import (
+    LoanCalendar,
+    LoanEventStream,
+    LoanResetEvent,
+    PaymentOutcome,
+    with_contract_charges,
+)
 
 
 def _loan_resolver_package_source() -> str:
@@ -142,3 +157,56 @@ def _rate_feed(
     if rate_changes:
         feed.extend(rate_changes)
     return feed
+
+
+def _contract_installments(
+    params: FakeLoanParams,
+    rate_changes: list[RateChangeRecord],
+    as_of: date,
+    true_ups: tuple[FakeAnchorEvent, ...] = (),
+) -> list[PaymentOutcome]:
+    """The installments *params*' contract still bills, read on *as_of*: the contract line's.
+
+    The loan's record is its opening at the amount lent on the origination
+    day and each of *true_ups*, with no payment, so every installment after
+    the latest of them is billed at its period's level P&I (escrowing
+    nothing) and the term's last closes the loan
+    (``balance_at._loan_stream.contract_line``).  The calendar is the
+    loan's terms over its full rate-period set
+    (:func:`~app.services.loan_resolver.resolve_periods` over
+    *rate_changes*), the set :func:`~app.services.loan_resolver.resolve_loan`
+    reads the card's payment off, so the two read one statement of each
+    period's P&I.  *These tests read that contract off
+    ``LoanState.schedule`` until plan step recurrence:R16-f deleted it.*
+    """
+    calendar = LoanCalendar(
+        origination_date=params.origination_date,
+        payment_day=params.payment_day,
+        term_months=params.term_months,
+        original_principal=params.original_principal,
+        periods=loan_resolver.resolve_periods(params, rate_changes),
+        escrow_lines=(),
+    )
+    facts = with_contract_charges(
+        LoanEventStream(
+            charges=(),
+            payments=(),
+            resets=[
+                LoanResetEvent(
+                    on_date=params.origination_date,
+                    balance=params.original_principal, source=None,
+                    is_opening=True, is_tracking_start=False,
+                ),
+                *(
+                    LoanResetEvent(
+                        on_date=anchor.anchor_date,
+                        balance=anchor.anchor_balance, source=None,
+                        is_opening=False, is_tracking_start=False,
+                    )
+                    for anchor in true_ups
+                ),
+            ],
+        ),
+        calendar,
+    )
+    return contract_line(facts, as_of).projected_splits

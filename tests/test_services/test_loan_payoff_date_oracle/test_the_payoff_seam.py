@@ -34,8 +34,9 @@ class TestLoanPayoffDateSeam:
 
         The loan originates at the current period (clean past), so the fold and
         the contractual schedule agree on the timeline.  ``loan_payoff_date``
-        (fold to zero) must equal the contract's last installment (the
-        composer's ``original_forward``), so the C8c cutover moves nothing.
+        (fold to zero) must equal the contract line's payoff (the composer's
+        ``original_forward`` until plan step recurrence:R16-f), so the C8c
+        cutover moves nothing.
         """
         with app.app_context():
             today = date.today()

@@ -68,15 +68,18 @@ def test_resolver_rounds_via_round_money_only():
     ``Decimal.quantize`` directly, which would silently inherit
     Python's default ``ROUND_HALF_EVEN`` and drift one cent at
     half-cent boundaries.  ``round_money`` is the only boundary
-    rounding called from this module.
+    rounding a module here may call.
+
+    *It also asserted that the package calls ``round_money``, until plan
+    step recurrence:R16-f deleted the last two calls: the composer's
+    rounding of an assertion's balance into its contractual forward, and
+    the resolver's life-of-loan interest total.  The package rounds nothing
+    of its own since, so that assertion had no subject.*
     """
     source = _loan_resolver_package_source()
     assert ".quantize(" not in source, (
         "the loan_resolver package reached .quantize directly; route "
         "through app.utils.money.round_money instead (E-26 boundary rule)."
-    )
-    assert "round_money(" in source, (
-        "the loan_resolver package must import and use round_money."
     )
 
 

@@ -1,4 +1,4 @@
-"""Loan-resolver state: the (payment, rate, schedule, interest) producer.
+"""Loan-resolver state: the (payment, rate) producer.
 
 :func:`resolve_loan` is the single-source-of-truth producer every loan-touching
 surface reads through.  *Two cheaper lookups that skipped the schedule
@@ -16,7 +16,18 @@ back to the anchor replay, which was BLIND TO MONEY (it advanced one scheduled
 step per confirmed payment and discarded the cash; plan step recurrence:R16-e
 deleted it).  The seam's readers fold the
 loan's recorded events instead (``balance_at._fold``), so the balance a page
-shows and the seed its projections start from are ONE derivation.
+shows and the walk its projections extend are ONE derivation.
+
+There is no SCHEDULE here either (plan step recurrence:R16-f, ruling
+**R-R53**).  ``LoanState.schedule`` was the confirmed history plus the
+composer's contractual forward, a walk of its own beside the one replay, and
+``total_interest`` its life-of-loan sum; no app code read either once the
+property chart's pre-tracking estimate read the contract from origination off
+the one replay (:func:`app.services.balance_at._loan_stream.origination_contract_line`).
+The confirmed rows are the confirmed view's
+(:attr:`._periods.ConfirmedLedgerView.history_rows`), and the contract's
+remaining installments are the contract line's
+(:func:`app.services.balance_at.loan_contract_installments`).
 
 Pure: no Flask, no ``db.session``; the caller loads the data and passes it in.
 """
@@ -25,14 +36,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.amortization_engine import AmortizationRow
 from app.services.rate_period_engine import period_for_date
-from app.utils.money import round_money
 
-from ._payoff import compute_payoff_scenarios
 from ._periods import (
-    ZERO_MONEY,
-    ConfirmedLedgerView,
     LoanInputs,
     resolve_periods,
 )
@@ -45,7 +51,7 @@ class LoanState:
     Frozen because the resolver returns a snapshot the caller must
     not mutate.  Every consumer (loan dashboard card, /savings debt
     card, net-worth liability, debt-strategy, year-end summary) reads
-    these four fields and renders them; the immutability guarantees
+    these two fields and renders them; the immutability guarantees
     the same instance cannot be silently amended between consumers.
 
     There is deliberately no ``current_balance`` here (plan step D2a).  A
@@ -72,15 +78,9 @@ class LoanState:
             display and money surface (loan card, /savings cards,
             debt-strategy accrual, payoff/refinance calculators) reads
             this instead of the stored column.
-        schedule: Full amortization schedule, with confirmed rows
-            reflecting actual paid amounts and projected rows paying
-            each month's rate-period level P&I (recorded recast or
-            schedule-derived -- the same figures this card displays).
-            Generated once via the amortization engine; consumers
-            read it without recomputing.
-        total_interest: Sum of ``row.interest`` across the schedule
-            (life-of-loan total).  ``Decimal("0.00")`` when the
-            schedule is empty.
+
+    There is deliberately no ``schedule`` or ``total_interest`` here (plan
+    step recurrence:R16-f): see the module docstring.
 
     There is deliberately no ``payoff_date`` here (plan step C8d).  It
     was the schedule walk's last row -- and that walk amortizes one
@@ -97,32 +97,21 @@ class LoanState:
 
     monthly_payment: Decimal
     current_rate: Decimal
-    schedule: list[AmortizationRow]
-    total_interest: Decimal
 
 
 def resolve_loan(
     loan_inputs: LoanInputs,
     as_of: date,
-    confirmed_view: ConfirmedLedgerView | None = None,
 ) -> LoanState:
-    """Resolve a loan to its (payment, rate, schedule, interest).
+    """Resolve a loan to its (payment, rate) on *as_of*.
 
     Single-source-of-truth producer for every loan-touching surface.
-    Computes the monthly payment per the ARM-window-aware rules documented at
-    package scope; generates the schedule via
-    :func:`._payoff.compute_payoff_scenarios` (the confirmed history plus the
-    CONTRACT's forward, ``history_rows + original_forward``); derives the
-    total interest from the same schedule.  **The schedule is the contract's
-    since plan step R7d-g-3** (ruling **R-R88**): what the loan is projected
-    to PAY is the balance seam's plan fold, and no reader takes a balance
-    off this schedule.  Nor a date since plan step recurrence:R16-c-2: the
-    net-worth trend's gate and the property chart's tracking start read the
-    loan's recorded start instead (rulings **R-R111**, **R-R112**).  No app
-    code reads it at all since plan step recurrence:R16-f: its last reader,
-    the property chart's pre-tracking estimate, asked only whether it was
-    empty, and reads the contract from origination off the one replay
-    (:func:`app.services.balance_at._loan_stream.origination_contract_line`).
+    Reads the rate period governing *as_of* off the loan's full period set
+    (:func:`._periods.resolve_periods`): its level P&I is the monthly payment
+    and its rate the current rate.  **It generated a schedule too until plan
+    step recurrence:R16-f** (ruling **R-R53**), the confirmed history plus
+    the composer's contractual forward, and summed its interest; it took the
+    loan's confirmed view only to seed that forward, so it takes none now.
     The loan's BALANCE is not here
     (plan step D2a): the ``balance_at`` seam folds it from the loan's recorded
     events (see the :class:`LoanState` docstring).
@@ -133,69 +122,17 @@ def resolve_loan(
     boundary so the resolver is safe to call from any layer (route,
     service, test) and produces deterministic output for a given input.
 
-    Algorithm (see the package docstring for the full rationale):
-
-    1. Generate the schedule via :func:`._payoff.compute_payoff_scenarios`:
-       the confirmed view's rows, then the CONTRACT's remaining installments
-       from the first one after the record's last event (ruling plan#3382),
-       or from the loan's latest assertion when no view is supplied.  It
-       replayed the payments settled by ``as_of`` to find that start until
-       plan step recurrence:R16-e, and routed the projected rows through
-       ``monthly_override`` and a loan-level ``extra_principal`` too until
-       plan step R7d-g-3 -- a second forward walk beside the seam's plan
-       fold, which paid a standing extra twice on every row-covered month.
-       The resolver no longer reaches the engine directly.
-    2. ``LoanState.schedule = history_rows + original_forward`` -- the
-       confirmed past and the contract's forward.
-    3. Compute the monthly payment per ARM-in-window vs.
-       ARM-out-of-window vs. fixed-rate rules.
-    4. Return the LoanState; consumers read its fields without
-       recomputing.
-
     Args:
-        loan_inputs: The loan's loaded :class:`LoanInputs` bundle
-            (``loan_params``, ``anchor_events``, ``rate_changes``).
-            ``anchor_events`` must be non-empty where no view is supplied
-            (the Commit-12 invariant); an empty list then raises a
-            ValueError.
+        loan_inputs: The loan's loaded :class:`LoanInputs` bundle; its
+            ``loan_params`` and ``rate_changes`` are read.
         as_of: The evaluation date.  Selects the governing rate period, and
             so the monthly payment and the current rate.
-        confirmed_view: The loan's genesis-ledger confirmed view (the read
-            switch), or ``None``.  When supplied, its ``balance`` becomes the
-            forward projection's starting balance, its ``last_recorded_on``
-            the event the projection starts after, and its ``history_rows``
-            the schedule's confirmed slice (threaded once to
-            :func:`._payoff.compute_payoff_scenarios`) -- one bundle, so the
-            schedule's history and the projection cannot desync
-            off-schedule.  ``None`` seeds the projection from the loan's
-            latest assertion with no history rows (no baseline scenario, or
-            a read before the loan originated).
 
     Returns:
-        A :class:`LoanState` with the four resolver fields.
-
-    Raises:
-        ValueError: When no view is supplied and
-            ``loan_inputs.anchor_events`` is empty (the Commit-12 invariant
-            is violated and the caller's data is bad).
+        A :class:`LoanState` with the two resolver fields.
     """
     periods = resolve_periods(
         loan_inputs.loan_params, loan_inputs.rate_changes,
-    )
-
-    # Schedule generation routes through the scenario composer, which reads
-    # where the loan's record stands (the confirmed view, or the latest
-    # assertion) and calls ``project_forward`` once for the CONTRACT's
-    # forward.  ``LoanState.schedule`` is the confirmed-history rows plus
-    # that contractual slice; what the loan is projected to PAY is the
-    # balance seam's plan fold (plan step R7d-g-3, ruling R-R88), and no
-    # reader of this schedule takes a balance off it.
-    scenarios = compute_payoff_scenarios(
-        loan_inputs=loan_inputs,
-        confirmed_view=confirmed_view,
-    )
-    schedule = list(scenarios.history_rows) + list(
-        scenarios.original_forward
     )
 
     # Monthly P&I is the current rate period's level payment, held
@@ -205,20 +142,7 @@ def resolve_loan(
     # rate is the loan's current rate (DH-#56: the resolver-derived
     # source of truth that replaced the LoanParams.interest_rate column).
     current_period = period_for_date(periods, as_of)
-    monthly_payment = current_period.period_pi
-    current_rate = current_period.annual_rate
-
-    # Life-of-loan interest from the single schedule generation (DRY --
-    # no second engine call).  The payoff date is NOT derived here: it
-    # is a fold-to-zero over the loan's forward plan, produced by the
-    # balance seam (see the :class:`LoanState` docstring, plan C8d).
-    total_interest_full = sum(
-        (row.interest for row in schedule), ZERO_MONEY,
-    )
-
     return LoanState(
-        monthly_payment=monthly_payment,
-        current_rate=current_rate,
-        schedule=schedule,
-        total_interest=round_money(total_interest_full),
+        monthly_payment=current_period.period_pi,
+        current_rate=current_period.annual_rate,
     )

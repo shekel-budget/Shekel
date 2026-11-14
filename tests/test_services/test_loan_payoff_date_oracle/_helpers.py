@@ -9,6 +9,7 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
+from app.services import balance_at
 from app.services.balance_at._plan import PlannedPayment
 from tests.oracles.loan_forward_fold import HandPlan
 from tests._test_helpers import (
@@ -123,17 +124,22 @@ def _attach_derive_extra(seed_user, loan_account, extra):
 def _reference_payoffs(loan_params, scenario_id, as_of, extra):
     """Return (payoff with *extra* a month, pure-contractual payoff) -- the reference.
 
-    The independent reference (:func:`tests._test_helpers.contract_forward_references`):
-    ``project_forward`` over the CONTRACT from the replayed starting state, a
-    walk that amortizes month by month and consumes no payment records at all
-    -- a different code path from the seam's fold, so agreement is meaningful,
-    not tautological.  *It was the composer's ACCELERATED slice until plan
-    step R7d-g-3 deleted the composer's planned slices (ruling **R-R88**).*
+    The reference (:func:`tests._test_helpers.contract_forward_references`):
+    with *extra*, ``project_forward`` over the CONTRACT from the confirmed
+    balance, a walk that amortizes month by month and consumes no payment
+    records at all -- a different code path from the seam's fold, so agreement
+    is meaningful, not tautological; without, the contract line's payoff
+    (:func:`app.services.balance_at.installments_payoff`, the one payoff
+    rule), the date its balance first reaches zero.  *The extra side was the
+    composer's ACCELERATED slice until plan step R7d-g-3 deleted the
+    composer's planned slices (ruling **R-R88**), and the contractual side
+    the composer's ``original_forward[-1]`` until plan step recurrence:R16-f
+    (ruling **R-R53**).*
     """
-    scenarios, with_extra = contract_forward_references(
+    contract, with_extra = contract_forward_references(
         loan_params, scenario_id, as_of, extra,
     )
-    return with_extra[-1].payment_date, scenarios.original_forward[-1].payment_date
+    return with_extra[-1].payment_date, balance_at.installments_payoff(contract)
 
 
 def _current_period(periods, today):

@@ -219,8 +219,10 @@ def timeline_payoff_date(
       is disambiguated by ``is_retired`` (retired here is False).
 
     The DUE date (contract time), not the visible date, is returned so the
-    payoff month is the installment's own -- matching the contract's
-    ``original_forward[-1].payment_date`` the payoff has always keyed on, and,
+    payoff month is the installment's own -- matching the contract line's
+    payoff (:func:`installments_payoff`, the composer's
+    ``original_forward[-1].payment_date`` until plan step recurrence:R16-f) the
+    payoff has always keyed on, and,
     for a normal future loan, equal to the visible date anyway (they differ only
     for an overdue-but-projected installment, which almost never clears a loan).
 

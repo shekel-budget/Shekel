@@ -21,7 +21,6 @@ from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
     _load_loan_account,
     _load_route_context,
-    _loan_inputs,
     _payoff_schema,
     _refinance_schema,
     accelerated_overlay,
@@ -171,9 +170,7 @@ def _payoff_extra_payment_result(account, params, ctx, data, has_plan):
         Rendered ``loan/_payoff_results.html`` response.
     """
     extra = Decimal(str(data.get("extra_monthly", "0")))
-    history_rows = build_baseline_scenarios(
-        _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-    ).history_rows
+    history_rows = build_baseline_scenarios(account, ctx.balance_ctx).history_rows
     plan = balance_at.loan_installments(account, ctx.balance_ctx)
     contract = balance_at.loan_contract_installments(account, ctx.balance_ctx)
     committed = _plan_trajectory(plan)

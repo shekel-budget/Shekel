@@ -427,11 +427,13 @@ def project_forward(
     """Pure forward projection of the CONTRACT from a known starting state.
 
     The forward half of the amortization-engine split (architectural
-    plan: ``docs/plans/2026-05-21-amortization-engine-split-replay-projection.md``);
-    pairs with the loan's confirmed view of the recorded past
-    (:func:`app.services.balance_at.confirmed_view`, the fold of its one
-    walk), which starts it at the first installment after the record's last
-    event (:func:`app.services.loan_resolver.compute_payoff_scenarios`).  It
+    plan: ``docs/plans/2026-05-21-amortization-engine-split-replay-projection.md``).
+    It paired with the loan's confirmed view of the recorded past, which
+    started it at the first installment after the record's last event, in
+    the resolver's payoff composer until plan step recurrence:R16-f moved the
+    contract onto the one replay
+    (:func:`app.services.balance_at.loan_contract_installments`); it drives
+    the refinance and raw target-date calculators alone now.  It
     paired with ``rate_period_engine.replay_schedule`` -- which superseded
     this module's original ``replay_confirmed_history`` primitive -- until
     plan step recurrence:R16-e deleted that replay.

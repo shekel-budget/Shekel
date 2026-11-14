@@ -22,8 +22,10 @@ feed (``_resolver_state``) against the seam's resolution seeded from the
 ledger -- two producers, not one read twice -- but no screen reads either
 schedule's rows: the year-end consumer went at plan step F2, and the one
 ``app/`` reader left asks only whether the schedule is empty.  A narrower
-form of that comparison, a read before origination, stays in
-``tests/test_services/test_confirmed_view.py``.  Hand-computed expectations
+form of that comparison, a read before origination, stayed in
+``tests/test_services/test_confirmed_view.py`` until plan step
+recurrence:R16-f deleted the resolver's schedule, and C17-2 retired then
+too (see its note below).  Hand-computed expectations
 follow the arithmetic conventions in
 ``tests/test_integration/test_loan_resolver_single_source.py``; the
 two files reinforce each other on the loan single-source-of-truth
@@ -43,22 +45,17 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
     balance_at,
-    loan_loaders,
-    loan_payment_service,
     loan_posting_service,
-    loan_resolver,
 )
 from app.services.cash_ledger import resolve_amount
 from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from app.services.liability_sign import owed
 from tests._test_helpers import (
     bind_rule_to_loan,
     contract_forward_references,
     create_loan_account,
-    freeze_today,
     last_covered_day,
     loan_params_for,
     make_cadence_rule,
@@ -169,101 +166,15 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
     return account, loan_params
 
 
-def _resolver_state(account, loan_params, as_of):
-    """Run the resolver against a loan and return the state.
-
-    Loads the loan's contract context and anchor events the same way every
-    production surface does, so the test pins the SAME schedule the
-    dashboard, payoff calculator, debt-strategy, and year-end summary
-    render.
-    """
-    ctx = loan_payment_service.load_loan_context(account.id)
-    anchor_events = loan_loaders.load_loan_anchor_facts(loan_params)
-    return loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(loan_params, anchor_events, ctx.rate_changes),
-        as_of,
-    )
-
-
-# ── C17-2: total_interest one definition; calendar-year is a subset
-
-
-def test_total_interest_one_definition(
-    app, seed_user, seed_periods, monkeypatch,
-):
-    """C17-2 / HIGH-08 / F-019: the calendar-year mortgage-interest figure
-    is a labeled slice of the loan's ONE life-of-loan interest source --
-    not a separate computation.
-
-    Step **C6c** moved that source off the resolver's contractual schedule
-    onto the loan's forward PLAN (the same model the balance folds).  For a
-    CURRENT loan -- no overdue installment the plan would honestly omit
-    (that B-9 behaviour is pinned in ``test_loan_interest_in_year``), no
-    live-vs-contractual drift -- the plan reproduces the contractual
-    paydown to the cent, so the seam's calendar-year figure still equals the
-    resolver schedule's 2026 subset.  This pins that reproduction (a
-    healthy-loan cross-check that the plan cutover moved no money) AND the
-    slice contract: 2026 is a strict, positive part of the life-of-loan
-    total.
-
-    Frozen 2026-01-15 -- just after the 2026-01-01 origination, before the
-    first installment -- so the loan is current and the figures are
-    deterministic rather than dependent on the wall clock.
-    """
-    with app.app_context():
-        freeze_today(monkeypatch, date(2026, 1, 15))
-        account, loan_params = _create_fixed_loan(
-            seed_user, seed_periods[0],
-        )
-
-        state = _resolver_state(account, loan_params, date(2026, 1, 15))
-
-        # Life-of-loan total interest, derived directly from the
-        # resolver's single schedule.
-        life_of_loan = sum(
-            (row.interest for row in state.schedule), Decimal("0.00"),
-        )
-        # Resolver applies round_money at the LoanState boundary
-        # (loan_resolver.py:647), so state.total_interest matches the
-        # rounded sum of row interests -- an invariant of the resolver's own
-        # two derivation paths, independent of where the tax figure reads from.
-        assert state.total_interest == round_money(life_of_loan), (
-            f"Resolver total_interest={state.total_interest} differs "
-            f"from sum-of-rows round_money={round_money(life_of_loan)}"
-            " -- the resolver's two derivation paths must agree."
-        )
-
-        # The calendar-year figure, from the balance seam's one loan-interest
-        # producer.  The loan has no confirmed payments, so the fold's settled
-        # term is $0.00 and every 2026 payment is projected -- the plan-folded
-        # projection carries the whole figure.
-        calendar_year_interest = balance_at.loan_interest_in_year(
-            account, BalanceContext.build(seed_user["user"].id), 2026,
-        )
-
-        # Cross-check: for this CURRENT loan the plan reproduces the
-        # contractual schedule, so the seam figure equals the resolver
-        # schedule's 2026 subset to the cent -- proof the plan cutover moved
-        # no money on a healthy loan.
-        expected_subset = sum(
-            (
-                row.interest for row in state.schedule
-                if row.payment_date.year == 2026
-            ),
-            Decimal("0.00"),
-        )
-        assert calendar_year_interest == expected_subset, (
-            f"Year-end 2026 mortgage interest "
-            f"{calendar_year_interest} != contractual schedule 2026 subset "
-            f"{expected_subset} -- the plan-based figure diverged from the "
-            "contractual paydown for a CURRENT loan."
-        )
-
-        # And the calendar slice is strictly positive and less than the total.
-        assert Decimal("0.00") < expected_subset < life_of_loan, (
-            "Sanity: 2026's mortgage interest is a strict, positive slice of "
-            "the life-of-loan total (the loan runs into 2056)."
-        )
+# ── C17-2: total_interest one definition -- RETIRED at plan step
+# recurrence:R16-f (ruling R-R53).  ``test_total_interest_one_definition``
+# pinned the resolver's life-of-loan ``LoanState.total_interest`` against the
+# sum of its schedule's rows, and the seam's 2026 interest against that
+# schedule's 2026 subset.  Both fields went with the resolver's contractual
+# schedule, and the loan's interest in a year is the one replay's
+# (``balance_at.loan_interest_in_year``, graded in ``test_loan_interest_in_year``),
+# so the slice had no whole to be a slice of.  ``_resolver_state``, which ran
+# the resolver for it and for C17-5, went with it.
 
 
 # ── C17-3: interest_saved uses round_money (half-up, not banker's)
@@ -473,19 +384,18 @@ def test_arm_payoff_date_consistent_across_surfaces(
     showing the fold's side of a real gap is the point of C8d.
     """
     with app.app_context():
-        account, loan_params = _create_arm_loan(
+        account, _params = _create_arm_loan(
             seed_user, seed_periods[0],
         )
         _add_recurring_payment_with_extra(seed_user, account, Decimal("500.00"))
 
-        state = _resolver_state(account, loan_params, date.today())
-        # The resolver publishes no payoff_date since plan C8d; its schedule's
-        # last row is the CONTRACTUAL endpoint, which the control below
-        # separates from the seam's.
-        resolver_payoff = (
-            state.schedule[-1].payment_date if state.schedule else None
-        )
         ctx = BalanceContext.build(seed_user["user"].id)
+        # The CONTRACTUAL endpoint, which the control below separates from the
+        # seam's: the contract line's payoff (the resolver schedule's last row
+        # until plan step recurrence:R16-f deleted it).
+        resolver_payoff = balance_at.installments_payoff(
+            balance_at.loan_contract_installments(account, ctx),
+        )
 
         # The chip's producer since C8d: the fold to zero.  The standing extra
         # pays principal the contract does not, so the loan clears before the
@@ -593,64 +503,32 @@ def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
     ``LoanState`` carries no payoff, and :attr:`LoanFigures.payoff_date` is
     the date the balance folds to zero).
 
-    So the invariant is two-sided, and neither side is vacuous:
-
-    * the resolver's ``state.schedule`` IS the composer's confirmed history
-      plus the CONTRACT's forward for the same inputs, to the row -- no
-      extra, no plan (its readers take a date off it, never a balance);
-    * the seam's DERIVED payoff sits STRICTLY EARLIER than the contractual
-      one, because the fold prices the definition's occurrences with the
-      extra inside them.  This is the side that fails the day the extra
-      stops reaching the fold, and the side that failed the OLD way the day
-      the resolver stopped adding it.
+    So the invariant: the seam's DERIVED payoff sits STRICTLY EARLIER than
+    the contract line's (``balance_at.loan_contract_installments``), because
+    the fold prices the definition's occurrences with the extra inside them.
+    This is the side that fails the day the extra stops reaching the fold,
+    and the side that failed the OLD way the day the resolver stopped adding
+    it.  *Its other side, "the resolver's ``state.schedule`` IS the
+    composer's confirmed history plus the CONTRACT's forward, to the row",
+    went at plan step recurrence:R16-f with ``LoanState.schedule`` and
+    ``total_interest`` (ruling R-R53).*
 
     A third side, "the year-end aggregation reads that same schedule", went at
     plan step recurrence:R16-c-2 with the ``debt_schedule_rows`` accessor it
     read: the year-end consumer was deleted at plan step F2, so it read the
-    very resolution the first side does.
+    very resolution the schedule side did.
     """
     with app.app_context():
-        account, loan_params = _create_fixed_loan(
+        account, _params = _create_fixed_loan(
             seed_user, seed_periods[0],
         )
         extra = Decimal("500.00")
         _add_recurring_payment_with_extra(seed_user, account, extra)
-        scenario_id = seed_user["scenario"].id
         today = date.today()
 
-        # The composer for the same inputs: no loan-level extra exists to
-        # pass.  ``resolve_loan`` composes ``state.schedule = history_rows +
-        # original_forward`` (``loan_resolver/_state.py``), so the reference
-        # is built the same way, to the cent.
-        scenarios, _ = contract_forward_references(
-            loan_params, scenario_id, today, Decimal("0.00"),
-        )
-        ref_schedule = (
-            list(scenarios.history_rows) + list(scenarios.original_forward)
-        )
-        ref_payoff = ref_schedule[-1].payment_date
-        ref_total_interest = round_money(
-            sum((row.interest for row in ref_schedule), Decimal("0.00")),
-        )
-        contractual_payoff = scenarios.original_forward[-1].payment_date
-
-        # Summary seam: every summary surface resolves a debt account through
-        # the seam's ONE memoized whole-loan read (``balance_at._resolution.resolved_loan``).
         balance_ctx = BalanceContext.build(seed_user["user"].id, as_of=today)
-        resolved = resolved_loan(account, balance_ctx)
-        assert resolved is not None
-        state = resolved.state
-        summary_payoff = (
-            state.schedule[-1].payment_date if state.schedule else None
-        )
-        assert summary_payoff == ref_payoff, (
-            f"Summary-surface schedule ends {summary_payoff} != the composer's "
-            f"contractual slice {ref_payoff}: the resolver seam threads something "
-            "the composer does not."
-        )
-        assert state.total_interest == ref_total_interest, (
-            f"Summary-surface life-of-loan interest {state.total_interest} != "
-            f"the composer's {ref_total_interest}."
+        contractual_payoff = balance_at.installments_payoff(
+            balance_at.loan_contract_installments(account, balance_ctx),
         )
 
         # The teeth: the payoff a surface SHOWS is the fold's, and the fold
@@ -832,27 +710,27 @@ def test_standing_extra_folds_past_the_materialized_horizon(
 
         # One reference call yields BOTH references: the engine's
         # contract-plus-extra forward (the extra applied every month, the
-        # fold's target) and the composer's pure-contractual original
-        # (extra-free, the teeth's third reference).  The reference was the
-        # composer's COMMITTED slice with the extra passed as the loan-level
-        # ``extra_principal``, then its ACCELERATED slice, until plan step
-        # R7d-g-3 deleted the composer's planned slices (ruling **R-R88**);
-        # ``project_forward`` with the same figure as ``extra_monthly`` is the
-        # same walk, so the reference is byte-identical and still comes from
-        # an INDEPENDENT producer.
-        scenarios, accelerated_forward = contract_forward_references(
+        # fold's target) and the contract line (extra-free, the teeth's third
+        # reference).  The reference was the composer's COMMITTED slice with
+        # the extra passed as the loan-level ``extra_principal``, then its
+        # ACCELERATED slice, until plan step R7d-g-3 deleted the composer's
+        # planned slices (ruling **R-R88**); ``project_forward`` with the same
+        # figure as ``extra_monthly`` is the same walk, so the reference is
+        # byte-identical and still comes from an INDEPENDENT producer.  The
+        # extra-free side was the composer's ``original_forward`` until plan
+        # step recurrence:R16-f.
+        contract, accelerated_forward = contract_forward_references(
             loan_params, scenario_id, as_of, extra,
         )
         contractual_by_date = {
-            row.payment_date: row.remaining_balance
-            for row in scenarios.original_forward
+            row.due_date: row.balance_after for row in contract
         }
 
         # Not vacuous: the schedule runs years out (so the tail is genuinely past
         # the ~24-month horizon), and the extra genuinely accelerates payoff.
         assert accelerated_forward, "no accelerated forward to parallel-run against"
         assert accelerated_forward[-1].payment_date < (
-            scenarios.original_forward[-1].payment_date
+            balance_at.installments_payoff(contract)
         ), "standing extra did not accelerate payoff; test would be vacuous"
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)

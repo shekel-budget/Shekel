@@ -17,7 +17,6 @@ from app.services import (
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.installment_calendar import monthly_due_date
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from app.services.liability_sign import owed
 from tests._ledger_parity import assert_ledger_parity
 from tests._test_helpers import rhythm_of, last_covered_day
@@ -304,7 +303,6 @@ class TestTrueUpAfterLastPaymentIsRead:
             )
             scalar = balance_at.balance_at(loan, bctx, _AS_OF)
             reader = _posted_balance(loan.id, scenario_id)
-            state = resolved_loan(loan, bctx).state
 
             # The true-up IS the balance; the reader and scalar both report it
             # (the scalar HELD, so it is read through ``owed()``).
@@ -314,10 +312,10 @@ class TestTrueUpAfterLastPaymentIsRead:
 
             # Non-vacuity: the schedule's last CONFIRMED row still carries the
             # pre-true-up balance, so a walk over it would have read HIGHER --
-            # the exact stale read this test exists to forbid.
-            confirmed_rows = [
-                row for row in state.schedule if row.is_confirmed
-            ]
+            # the exact stale read this test exists to forbid.  (The rows are
+            # the confirmed view's; ``LoanState.schedule``'s until plan step
+            # recurrence:R16-f.)
+            confirmed_rows = balance_at.confirmed_view(loan, bctx).history_rows
             assert confirmed_rows
             assert confirmed_rows[-1].remaining_balance != ledger
 

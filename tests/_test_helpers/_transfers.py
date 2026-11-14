@@ -16,14 +16,14 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
     The walk-built :class:`~app.services.loan_resolver.ConfirmedLedgerView`
     (:func:`app.services.balance_at.confirmed_view`) -- the balance the loan's
     recorded events fold to, plus its confirmed schedule rows -- which since plan
-    step E1d-b is what the resolver's confirmed slice seeds from, replacing the
+    step E1d-b is what the loan page's confirmed rows are read off, replacing the
     deleted posted-ledger reader ``loan_payment_service.confirmed_loan_view``.
 
-    Several suites build an INDEPENDENT ``compute_payoff_scenarios`` reference to
-    grade a seam figure against, and every one of them needs this same seed: a
-    reference composed WITHOUT it would be the un-seeded anchor replay, which is a
-    different trajectory (it is blind to how much cash a payment actually moved).
-    Sharing one helper is what keeps those references honest and identical.
+    The payoff oracle's INDEPENDENT reference (:func:`contract_forward_references`)
+    seeds its engine walk from this view's balance: a reference composed WITHOUT
+    it would start from an assertion, which is a different trajectory (it is blind
+    to how much cash a payment actually moved).  Sharing one helper is what keeps
+    those references honest and identical.
 
     Pins the scenario and the as-of EXPLICITLY rather than through
     ``BalanceContext.build``, because the callers are frozen-clock or
@@ -55,24 +55,25 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
 
 
 def contract_forward_references(loan_params, scenario_id, as_of, extra):
-    """Return ``(scenarios, with_extra)``: the contract, and the contract plus *extra*.
+    """Return ``(contract, with_extra)``: the contract, and the contract plus *extra*.
 
-    The INDEPENDENT reference the loan-page and payoff-oracle suites grade the
-    balance seam's forward fold against.  ``scenarios`` is the composer's
-    :class:`~app.services.loan_resolver.PayoffScenarios` -- the ledger-derived
-    confirmed history and ``project_forward`` over the CONTRACT from the
-    record's standing (the first installment after its last event, ruling
-    plan#3382), a walk that amortizes month by month and reads no payment
-    record.  ``with_extra`` is that same engine walk with *extra* a
-    month on top (``project_forward``'s own what-if ``extra_monthly``), over
-    the same starting state: the seam's confirmed view for the balance and the
-    contractual slice for the starting date and the remaining month count, so
-    the reference reads nothing off the fold it grades.
+    The reference the payoff-oracle suite grades the balance seam's forward
+    fold against.  ``contract`` is the loan's contract line
+    (:func:`app.services.balance_at.loan_contract_installments`): the record's
+    facts, then every installment from the first after its last event (ruling
+    plan#3382) at its level P&I, the term's last closing the loan.
+    ``with_extra`` is the amortization engine's own walk with *extra* a month
+    on top (``project_forward``'s what-if ``extra_monthly``), from the seam's
+    confirmed balance at the contract's first installment over the
+    installments it has left -- a walk that amortizes month by month and reads
+    no payment record, so it reads nothing off the fold it grades.
 
     *The composer produced this reference itself -- its ACCELERATED slice,
     ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step R7d-g-3
-    deleted the composer's planned slices (ruling **R-R88**); the engine's
-    contract-plus-extra projection is the same arithmetic, called directly.*
+    deleted the composer's planned slices (ruling **R-R88**), and the contract
+    was the composer's ``original_forward``, ``project_forward`` over the
+    contract, until plan step recurrence:R16-f moved the contract onto the one
+    replay (ruling **R-R53**).*
 
     Args:
         loan_params: The loan's :class:`LoanParams`.
@@ -82,33 +83,42 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
             contract's own rows.
 
     Returns:
-        ``(scenarios, with_extra)``: the composer's result and the engine's
+        ``(contract, with_extra)``: the contract line's installments
+        (``PaymentOutcome``, in installment order) and the engine's
         contract-plus-extra rows (``AmortizationRow``, in date order).
     """
     # Pylint: import-outside-toplevel -- helper-local, matching this module's
     # convention of importing app symbols inside the helper that needs them,
     # ``AmountOwnership`` alone excepted.
+    from app.extensions import db  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above: the pass's loan and scenario.
+    from app.models.account import Account  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above.
+    from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel -- as above: the seam, the loan's rate
+    # history and its terms for the engine walk.
     from app.services import (  # pylint: disable=import-outside-toplevel
-        loan_loaders, loan_payment_service, loan_resolver,
+        balance_at, loan_payment_service, loan_resolver,
     )
+    # Pylint: import-outside-toplevel -- as above: the engine's own walk.
     from app.services.amortization_engine import (  # pylint: disable=import-outside-toplevel
         ProjectionInputs, project_forward,
     )
 
     ctx_loan = loan_payment_service.load_loan_context(loan_params.account_id)
     confirmed = seam_confirmed_view(loan_params.account_id, scenario_id, as_of)
-    scenarios = loan_resolver.compute_payoff_scenarios(
-        loan_inputs=loan_resolver.LoanInputs(
-            loan_params, loan_loaders.load_loan_anchor_facts(loan_params),
-            ctx_loan.rate_changes,
+    loan = db.session.get(Account, loan_params.account_id)
+    contract = balance_at.loan_contract_installments(
+        loan, balance_at.BalanceContext(
+            user_id=loan.user_id,
+            scenario=db.session.get(Scenario, scenario_id),
+            as_of=as_of,
         ),
-        confirmed_view=confirmed,
     )
-    contract = scenarios.original_forward
     with_extra = project_forward(
         ProjectionInputs(
             starting_balance=confirmed.balance,
-            starting_date=contract[0].payment_date,
+            starting_date=contract[0].due_date,
             remaining_months=len(contract),
             payment_day=loan_params.payment_day,
             terms_schedule=loan_resolver.engine_terms(
@@ -117,7 +127,7 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
         ),
         extra_monthly=extra,
     )
-    return scenarios, with_extra
+    return contract, with_extra
 
 
 def seam_cash_balance_at(account, scenario_id, as_of):

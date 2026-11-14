@@ -328,7 +328,8 @@ def installment_after(
     plan#3382, plan step recurrence:R16-e): handed the date of the record's
     last event -- a payment's own due date or an assertion's date, in
     contract time -- it names where the contract's remaining installments
-    begin (:func:`app.services.loan_resolver.compute_payoff_scenarios`).  An
+    begin (:func:`app.services.loan_ledger.contract_projections`; the payoff
+    composer's contractual forward until plan step recurrence:R16-f).  An
     installment due ON *day* is not after it, for the same reason an
     installment due on an assertion's date is inside the asserted balance
     (:func:`app.services.rate_period_engine.due_after_anchor`).

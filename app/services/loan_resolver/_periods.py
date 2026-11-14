@@ -3,7 +3,7 @@
 The pure machinery both the resolver state (:mod:`._state`) and the payoff
 composer (:mod:`._payoff`) build on: constructing a loan's rate periods from
 its params + rate-change feed, selecting the governing anchor event, the
-:class:`ConfirmedLedgerView` the seam seeds the composer with, and the
+:class:`ConfirmedLedgerView` the seam hands the composer, and the
 :class:`LoanInputs` bundle that carries a loan's loaded data through every
 entry point.
 
@@ -11,8 +11,9 @@ entry point.
 contractual step per payment record (``_replay_from_anchor`` over
 ``rate_period_engine.replay_schedule``), until plan step recurrence:R16-e
 deleted the replay (ruling plan#3382, finding D60's third walk): what the
-composer kept of it were two calendar facts, and the loan's record states
-both (:func:`._payoff._contract_start`).*
+composer kept of it were two calendar facts, and the loan's record stated
+both until plan step recurrence:R16-f deleted the composer's contractual
+forward that read them (ruling R-R53).*
 
 Pure: no Flask, no ``db.session``; the caller loads the data and passes it in.
 """
@@ -199,10 +200,10 @@ def resolve_periods(loan_params, rate_changes):
     """Build the loan's rate periods from its params and rate-change feed.
 
     One construction shared by every resolver entry point
-    (:func:`._state.resolve_loan`,
-    :func:`._payoff.compute_payoff_scenarios`) so the period set they read
-    cannot drift apart.  Re-exported from the package so the out-of-package
-    Build-Order Step 4 split walk
+    (:func:`._state.resolve_loan`, :func:`engine_terms`) so the period set
+    they read cannot drift apart.  The payoff composer read it too until plan
+    step recurrence:R16-f deleted its contractual forward.  Re-exported from
+    the package so the out-of-package Build-Order Step 4 split walk
     (:func:`app.services.loan_ledger.compute_loan_payment_splits`) reads the
     identical period set -- its accrued-interest rate per payment is sampled
     from these very periods, so a posted loan-payment split can never disagree
@@ -263,8 +264,9 @@ def engine_terms(loan_params, rate_changes) -> list[PeriodTerms]:
     amortization engine directly (the loan route's raw target-date
     :class:`~app.services.amortization_engine.PayoffRequest`), so their
     projections read the same rate-period figures the resolver and the
-    loan card do.  Resolver-internal callers map their already-built
-    period list via :func:`_terms_from_periods` instead.
+    loan card do.  *The payoff composer mapped its own period list through
+    :func:`_terms_from_periods` until plan step recurrence:R16-f deleted its
+    contractual forward.*
 
     Args:
         loan_params: The loan's :class:`LoanParams`-shaped object.
@@ -300,24 +302,27 @@ class ConfirmedLedgerView:
         balance: The record-confirmed balance owed as of the evaluation date
             (folded from the loan's walk by the seam's ``confirmed_view`` since
             plan step E1d-b; it was the posting reader's sum until then).
-            Becomes the schedule composer's forward starting balance (the
-            loan's displayed balance folds in the ``balance_at`` seam, plan
-            step D2a).
+            It seeded the payoff composer's contractual forward until plan
+            step recurrence:R16-f, and nothing reads it since; plan#4165
+            deletes it (the loan's displayed balance folds in the
+            ``balance_at`` seam, plan step D2a).
         history_rows: The record-derived confirmed schedule rows (the seam's
             :func:`app.services.balance_at.confirmed_view`, folded from the loan's
             walk since plan step E1d-b),
             chronological, each carrying its payment's ACTUAL principal /
-            interest and the real running balance.  Becomes the confirmed
-            slice of every schedule surface (``LoanState.schedule``,
-            ``PayoffScenarios.history_rows``).  May be empty (a configured
-            loan with no confirmed payment yet).
+            interest and the real running balance.  Becomes the loan page's
+            confirmed rows (``PayoffScenarios.history_rows``), and was
+            ``LoanState.schedule``'s confirmed slice until plan step
+            recurrence:R16-f.  May be empty (a configured loan with no
+            confirmed payment yet).
         last_recorded_on: The date of the latest fact the view folded -- its
             last payment's own due date or its last assertion's date, in
             contract time (:func:`app.services.loan_ledger.latest_recorded_on`
-            over the same walk ``balance`` folds).  The contract's remaining
-            installments begin at the first installment after it (ruling
-            plan#3382, :func:`._payoff.compute_payoff_scenarios`).  Always a
-            date: a view exists only for a loan whose opening the walk holds.
+            over the same walk ``balance`` folds).  The composer's contractual
+            forward began at the first installment after it (ruling
+            plan#3382) until plan step recurrence:R16-f, and nothing reads it
+            since; plan#4165 deletes it.  Always a date: a view exists only
+            for a loan whose opening the walk holds.
     """
 
     balance: Decimal
@@ -329,12 +334,12 @@ class ConfirmedLedgerView:
 class LoanInputs:
     """The loaded input data for a single loan, shared by every resolver entry point.
 
-    Bundles the three pieces of loan data that :func:`._state.resolve_loan`
-    and :func:`._payoff.compute_payoff_scenarios` both consume into one
-    immutable argument: the ``LoanParams`` row, its anchor events, and its
-    rate-change feed.  The evaluation date (``as_of``) is deliberately NOT
-    bundled here -- it is the per-call question asked of a given loan, not
-    part of the loan's data.
+    Bundles the three pieces of loan data :func:`._state.resolve_loan`
+    consumes into one immutable argument: the ``LoanParams`` row, its anchor
+    events, and its rate-change feed.  *The payoff composer took it too until
+    plan step recurrence:R16-f deleted its contractual forward.*  The
+    evaluation date (``as_of``) is deliberately NOT bundled here -- it is the
+    per-call question asked of a given loan, not part of the loan's data.
 
     Frozen so a caller cannot mutate a bundle another consumer is holding.
 
@@ -361,8 +366,10 @@ class LoanInputs:
             always has at least one; an empty list raises ``ValueError``
             when the governing anchor is selected.  ``event_id`` is what
             makes :func:`select_latest_anchor`'s key TOTAL -- see there.
-            Read only where no :class:`ConfirmedLedgerView` is supplied: the
-            latest of them seeds the contract's remaining installments.
+            The latest of them seeded the composer's contractual forward
+            where no :class:`ConfirmedLedgerView` was supplied, until plan
+            step recurrence:R16-f; nothing reads them since, and plan#4165
+            deletes the field.
         rate_changes: Optional :class:`RateChangeRecord` ARM
             rate-history.  ``None`` or empty for a fixed-rate loan.
     """

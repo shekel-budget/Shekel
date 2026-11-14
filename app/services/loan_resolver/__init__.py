@@ -20,13 +20,16 @@ sub-modules; the public surface is re-exported here so
 * :mod:`._periods` -- the shared foundation: rate-period construction,
   anchor selection, the :class:`ConfirmedLedgerView` seed, and the
   :class:`LoanInputs` bundle every entry point takes.
-* :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer)
-  and :class:`LoanState`.  Its two cheap lookups, the level payment
+* :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer:
+  the payment and the rate) and :class:`LoanState`.  Its two cheap lookups, the level payment
   (``compute_monthly_payment_baseline``) and the rate
   (``current_rate_baseline``), went at plan task plan#3498 (ruling
   plan#3496), when the last caller of either was gone.
 * :mod:`._payoff` -- :func:`compute_payoff_scenarios` (the confirmed
-  history and the contract's forward) and :class:`PayoffScenarios`.
+  history) and :class:`PayoffScenarios`.  It projected the contract's
+  forward too until plan step recurrence:R16-f (ruling **R-R53**): the
+  contract line is the one replay over the loan's facts with the contract's
+  cash (:func:`app.services.balance_at.loan_contract_installments`).
 
 ## What this fixes
 
@@ -54,13 +57,12 @@ The resolver collapses both onto a single derivation:
    synthesizes the origination fact from the immutable LoanParams and
    loads the stored user true-ups, so every configured loan has at
    least one).
-2. Read where the loan's record stands: the balance seam's confirmed view
-   (``balance_at.confirmed_view``, the fold of the loan's recorded events
-   as of ``as_of``) when one is supplied, else the latest anchor.  The
-   contract's remaining installments start at the first one after its last
-   event (ruling plan#3382).  *This step REPLAYED the payments settled by
-   ``as_of`` from the anchor, one contractual step per payment record,
-   until plan step recurrence:R16-e deleted that walk.*
+2. *Read where the loan's record stands, to start the contract's remaining
+   installments from: until plan step recurrence:R16-e by REPLAYING the
+   payments settled by ``as_of`` from the anchor, one contractual step per
+   payment record, and until plan step recurrence:R16-f from the balance
+   seam's confirmed view or the latest anchor (ruling plan#3382).  The
+   contract line is the one replay's since (ruling R-R53).*
 3. For an ARM whose anchor and as_of both fall inside
    ``[origination_date, origination_date + arm_first_adjustment_months)``
    (the fixed-rate window), compute the monthly payment ONCE from
@@ -72,7 +74,9 @@ The resolver collapses both onto a single derivation:
 4. Outside the fixed-rate window (or for any non-ARM loan that is
    not yet paid off), amortize the current balance at the rate in
    effect for ``as_of`` over the remaining months.
-5. Use ``round_money`` as the only rounding boundary in this module.
+5. Use ``round_money`` as the only rounding boundary in this module.  *It
+   rounds nothing of its own since plan step recurrence:R16-f deleted the
+   contractual forward's seed and the schedule's interest total.*
 
 ## What the resolver is NOT
 

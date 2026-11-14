@@ -20,8 +20,13 @@ the two producers answer:
 * the seam's forward plan (``loan_installments`` / ``loan_payoff_date``): its
   length, the first installment's date (the "next payment due" a page shows),
   the payoff date, and the interest still to come -- and beside it the
-  resolver-derived schedule (the confirmed history plus the contract's
-  forward): its length and its life-of-loan interest.
+  confirmed history's length and the contract line's
+  (``balance_at.loan_contract_installments``): its length and its interest
+  still to come.  *The contract side was the resolver-derived schedule (the
+  confirmed history plus the composer's contractual forward), its length and
+  its life-of-loan interest, until plan step recurrence:R16-f deleted it, so a
+  capture taken before that step names ``schedule_len`` and
+  ``total_interest`` where one after it names ``contract_interest``.*
 
 **It answers "did anything move", never "is the answer right"** -- the same
 contract the baseline states.  A step's PROOF is its firing controls and its
@@ -75,8 +80,6 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import (
     balance_at,
-    loan_loaders,
-    loan_payment_service,
     loan_resolver,
 )
 
@@ -97,44 +100,33 @@ def _figures(account: Account, day: date) -> dict:
 
     Returns:
         A JSON-safe dict of the seam's balances (at *day* and each horizon past
-        it), its plan figures and the resolver-derived schedule figures.
+        it), its plan figures and the confirmed history and contract line figures.
     """
     ctx = balance_at.BalanceContext.build(account.user_id, as_of=day)
     horizon = [day + timedelta(days=offset) for offset in _HORIZON_OFFSETS]
     sampled = balance_at.positions(account, ctx, horizon)
-    # Built from the PUBLIC loaders rather than through the seam's own
-    # ``resolved_loan``, which is re-exported nowhere and which W9910 protects
-    # in every import spelling (plan step D-ctx / E1d-a).  This is the same
-    # bundle any out-of-cluster consumer assembles, so measuring it measures
-    # what a consumer can actually reach.
-    params = loan_loaders.load_loan_params(account.id)
-    context = loan_payment_service.load_loan_context(account.id)
+    # The loan page's composer call, through the PUBLIC seam rather than the
+    # seam's own ``resolved_loan``, which is re-exported nowhere and which
+    # W9910 protects in every import spelling (plan step D-ctx / E1d-a).
     scenarios = loan_resolver.compute_payoff_scenarios(
-        loan_inputs=loan_resolver.LoanInputs(
-            params,
-            loan_loaders.load_loan_anchor_facts(params),
-            context.rate_changes,
-        ),
         confirmed_view=balance_at.confirmed_view(account, ctx),
     )
     # The loan's PLAN is the seam's forward fold since plan step R7d-g-3
-    # (ruling R-R88): the composer keeps the confirmed history and the
-    # contract's forward, and what the loan is projected to pay -- the first
+    # (ruling R-R88): what the loan is projected to pay -- the first
     # installment ahead, the payoff, the interest still to come -- is read off
     # ``loan_installments`` / ``loan_payoff_date``, the way the loan page does.
     installments = balance_at.loan_installments(account, ctx)
     payoff = balance_at.loan_payoff_date(account, ctx)
-    # The resolver's schedule, composed as ``loan_resolver.resolve_loan``
-    # composes it from the same scenarios (the confirmed history plus the
-    # contract's forward).  It was read through ``balance_at.debt_schedule_rows``
-    # until plan step recurrence:R16-c-2 deleted that accessor with its last
-    # caller; the scenarios above are built from the same inputs, so the
-    # figures it feeds are unchanged.
-    schedule = list(scenarios.history_rows) + list(scenarios.original_forward)
+    # The contract line, the loan page's contractual reference (plan step
+    # recurrence:R16-f, ruling R-R53).  The composer's contractual forward
+    # and the resolver's schedule built from it (the confirmed history plus
+    # that forward, read through ``balance_at.debt_schedule_rows`` until plan
+    # step recurrence:R16-c-2) went at R16-f.
+    contract = balance_at.loan_contract_installments(account, ctx)
     return {
         "seam": {d.isoformat(): str(sampled[d]) for d in horizon},
         "history_rows": len(scenarios.history_rows),
-        "contract_len": len(scenarios.original_forward),
+        "contract_len": len(contract),
         "plan_first": (
             installments[0].due_date.isoformat() if installments else None
         ),
@@ -143,9 +135,8 @@ def _figures(account: Account, day: date) -> dict:
         "plan_interest": str(sum(
             (installment.split.interest for installment in installments), _ZERO,
         )),
-        "schedule_len": len(schedule),
-        "total_interest": str(
-            sum((row.interest for row in schedule), _ZERO),
+        "contract_interest": str(
+            sum((outcome.interest for outcome in contract), _ZERO),
         ),
     }
 

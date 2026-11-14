@@ -867,12 +867,13 @@ _FENCED_MODULE_RULINGS = {
     # day it is written; every public name is a ruled non-producer, and a new
     # balance-at-T born here errors at its definition.
     "app.services.loan_resolver": (frozenset(), frozenset({
-        # The state producer: payment, rate, committed schedule, life-of-loan
-        # interest.  Its balance field was DELETED at plan step D2a; the
-        # schedule rows it carries are the sanctioned display class.
+        # The state producer: payment and rate.  Its balance field was DELETED
+        # at plan step D2a, and its schedule and life-of-loan interest at plan
+        # step recurrence:R16-f.
         "resolve_loan",
-        # The scenario composer: the confirmed view's history rows + projected
-        # forward slices (schedule ROWS and aggregate interest, no balance-at-T).
+        # The scenario composer: the confirmed view's history rows (schedule
+        # ROWS, no balance-at-T).  Its contractual forward went at plan step
+        # recurrence:R16-f.
         "compute_payoff_scenarios",
         # Rate-period machinery: the period set and the projection's terms
         # off it -- contract terms, not balances.  The level P&I and the

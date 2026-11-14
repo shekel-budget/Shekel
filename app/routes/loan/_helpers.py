@@ -44,10 +44,7 @@ from app.services import (
 from app.services.amortization_engine import AmortizationRow
 from app.services.balance_at import LoanFigures, LoanTerms
 from app.services.installment_calendar import installment_dates
-from app.services.loan_loaders import (
-    latest_settled_payment_due_date,
-    load_loan_anchor_facts,
-)
+from app.services.loan_loaders import latest_settled_payment_due_date
 from app.services.loan_payment_service import LoanContext, load_loan_context
 from app.services.rate_period_engine import payment_number
 from app.services.balance_at import BalanceContext
@@ -231,8 +228,8 @@ class _RouteLoanContext:
         resolution + ledger walk); its ``as_of`` is today.
       * ``loan`` -- the service-loaded :class:`LoanContext` (rate changes,
         escrow lines / components, monthly escrow, rate history) the route's
-        own schedule composer and escrow card need, which the seam does not
-        publish.
+        own schedule table, refinance calculator and escrow card need, which
+        the seam does not publish.
       * ``figures`` -- the seam's :class:`LoanFigures` (payment, rate, payoff,
         arm), carrying deliberately NO balance.
 
@@ -381,9 +378,10 @@ def _load_route_context(account) -> _RouteLoanContext:
     calculators, the standalone schedule) resolve a loan through.  It builds ONE
     :class:`BalanceContext` for the pass -- so the balance and the rich figures
     come from the same memoized resolution -- and loads the service
-    :class:`LoanContext` (escrow / rate) the route's own schedule composer and
-    escrow card need.  It took the loan's :class:`LoanParams` too until plan
-    task plan#3388 deleted the payment list they dated; the callers hold their
+    :class:`LoanContext` (escrow / rate) the route's own schedule table,
+    refinance calculator and escrow card need.  It took the loan's
+    :class:`LoanParams` too until plan task plan#3388 deleted the payment
+    list they dated; the callers hold their
     own for their own reads.  It no longer runs the private resolver seeding
     the pre-C4 route did: what it owes is the seam's fold
     (:attr:`_RouteLoanContext.current_owed`), and the payment / rate / payoff
@@ -662,17 +660,19 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
     ]
 
 
-def build_baseline_scenarios(loan_inputs, account, balance_ctx):
-    """Run the baseline composer call for the loan detail page: history + contract.
+def build_baseline_scenarios(account, balance_ctx):
+    """Run the baseline composer call for the loan detail page: the confirmed history.
 
     One ``compute_payoff_scenarios`` call whose ``history_rows`` (the
     confirmed actuals, ledger-derived) the band chart's x-axis and the
-    amortization table's confirmed half read.  **Its contractual forward has
-    no route reader since plan step recurrence:R16-f** (ruling **R-R53**):
-    the band chart's contract end, the lever's contract-versus-plan line and
-    the refinance calculator's current side read the contract line, the one
+    amortization table's confirmed half read.  **It composes no contractual
+    forward since plan step recurrence:R16-f** (ruling **R-R53**): the band
+    chart's contract end, the lever's contract-versus-plan line and the
+    refinance calculator's current side read the contract line, the one
     replay over the loan's facts with the contract's cash
-    (:func:`~app.services.balance_at.loan_contract_installments`).
+    (:func:`~app.services.balance_at.loan_contract_installments`), and the
+    composer, which no longer reads the loan's terms, takes no
+    :class:`loan_resolver.LoanInputs`.
     **It composes no planned trajectory since plan step R7d-g-3** (ruling
     **R-R88**): what the loan is projected to PAY is the balance seam's forward
     plan, read through :func:`~app.services.balance_at.loan_installments` and
@@ -681,56 +681,32 @@ def build_baseline_scenarios(loan_inputs, account, balance_ctx):
 
     Read switch: reads the genesis-ledger confirmed view ONCE via the seam's
     :func:`app.services.balance_at.confirmed_view` -- the FOLD of the loan's
-    recorded events since plan step E1d-b, the SAME producer the seam's whole-loan
-    read seeds every resolution with -- and threads it into the composer as
-    ``confirmed_view``, so the chart / summary derive from the same real owed
-    balance AND confirmed history the loan card's seam figure
-    (:attr:`_RouteLoanContext.current_owed`) shows.  They cannot desync
-    off-schedule, and a loan whose posting cache is cold no longer drops to the
-    money-blind anchor replay here (finding B-12).
+    recorded events since plan step E1d-b, over the same memoized walk the
+    loan card's seam figure (:attr:`_RouteLoanContext.current_owed`) folds --
+    and threads it into the composer as ``confirmed_view``, so the chart and
+    the table read the confirmed history the card's balance is the sum of, and
+    a loan whose posting cache is cold no longer drops to the money-blind
+    anchor replay here (finding B-12).
 
     Shared by the dashboard GET, the ARM rate-change band producer
     (:func:`build_loan_band_chart`) and the standalone schedule route, so the
     single composer call lives in exactly one place.
 
     Args:
-        loan_inputs: The loan's :class:`loan_resolver.LoanInputs` bundle.
         account: The loan :class:`~app.models.account.Account` the confirmed view
             is built for.
         balance_ctx: The read pass's :class:`BalanceContext` -- its ``scenario``
-            scopes the confirmed seed and its ``as_of`` is the date the seed
+            scopes the confirmed view and its ``as_of`` is the date the view
             folds the record to, the composer's one clock since plan step
             recurrence:R16-e took its own ``as_of`` away with the replay.
 
     Returns:
-        The baseline :class:`loan_resolver.PayoffScenarios`.
+        The baseline :class:`loan_resolver.PayoffScenarios`: no rows where the
+        seam has no confirmed view (no baseline scenario, or a loan not yet
+        originated by the pass's as-of).
     """
     return loan_resolver.compute_payoff_scenarios(
-        loan_inputs=loan_inputs,
         confirmed_view=balance_at.confirmed_view(account, balance_ctx),
-    )
-
-
-def _loan_inputs(params, loan_context: LoanContext) -> loan_resolver.LoanInputs:
-    """Bundle a loan's resolver inputs from its params + loaded :class:`LoanContext`.
-
-    The single :class:`loan_resolver.LoanInputs` constructor for the loan ROUTE
-    surfaces (the dashboard GET and the band-chart producer), so the
-    (params, anchor facts, rate changes) assembly lives in one place.
-
-    Args:
-        params: ORM :class:`LoanParams` instance (also the anchor-fact
-            synthesis source).
-        loan_context: The service-loaded :class:`LoanContext` (``ctx.loan`` for a
-            route surface, or a directly-loaded one) carrying the rate changes.
-
-    Returns:
-        The :class:`loan_resolver.LoanInputs` bundle.
-    """
-    return loan_resolver.LoanInputs(
-        loan_params=params,
-        anchor_events=load_loan_anchor_facts(params),
-        rate_changes=loan_context.rate_changes,
     )
 
 
@@ -761,9 +737,7 @@ def build_loan_band_chart(account, params):
     return build_band_chart(
         account, ctx.balance_ctx,
         band_chart_dates(
-            build_baseline_scenarios(
-                _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-            ).history_rows,
+            build_baseline_scenarios(account, ctx.balance_ctx).history_rows,
             balance_at.loan_contract_installments(account, ctx.balance_ctx),
             balance_at.loan_installments(account, ctx.balance_ctx),
             params, ctx.figures.terms.recorded_start,

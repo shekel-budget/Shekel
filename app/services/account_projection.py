@@ -50,11 +50,12 @@ class AccountProjectionKind(Enum):
     1. :data:`AMORTIZING` -- the loan's one walk
        (:func:`app.services.loan_ledger.replay_loan_events`) over its
        recorded facts and the seam's forward plan, with the contract's
-       reference schedule from
-       :func:`app.services.amortization_engine.project_forward` (fed by
-       :func:`app.services.loan_resolver.resolve_loan` via the
-       :func:`app.services.loan_resolver.compute_payoff_scenarios`
-       composer).  *The past half was*
+       line the same replay over the facts with the contract's cash
+       (:func:`app.services.balance_at.loan_contract_installments`).  *The
+       contract's reference schedule was*
+       :func:`app.services.amortization_engine.project_forward` *fed by the
+       resolver's payoff composer until plan step recurrence:R16-f, and the
+       past half was*
        ``rate_period_engine.replay_schedule`` *until that walk took it; plan
        step recurrence:R16-e deleted the replay.*
     2. :data:`INTEREST` -- a modelled accrual over the account's folded

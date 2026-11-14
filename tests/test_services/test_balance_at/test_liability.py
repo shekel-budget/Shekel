@@ -13,7 +13,6 @@ from app.enums import TxnTypeEnum
 from app.services import balance_at, liability_sign
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
@@ -581,18 +580,17 @@ class TestLiabilityOwedAtDates:
             # the sign of the caller's figure.
             assert owed[acct.id][0] == Decimal("200000.00")
 
-            state = resolved_loan(acct, bctx).state
-            forward_rows = sorted(
-                (row for row in state.schedule if not row.is_confirmed),
-                key=lambda row: row.payment_date,
-            )
+            # The contract line's installments, each split as if paid on its
+            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted them).
+            forward_rows = balance_at.loan_contract_installments(acct, bctx)
             # The fixture really is in the hazardous state: a year of overdue
             # unconfirmed installments the retired walk would have credited.
-            overdue = [r for r in forward_rows if r.payment_date <= today]
+            overdue = [r for r in forward_rows if r.due_date <= today]
             assert len(overdue) > 6, "expected a run of overdue unconfirmed rows"
-            due_by = [r for r in forward_rows if r.payment_date <= far_out]
+            due_by = [r for r in forward_rows if r.due_date <= far_out]
             contractual_walk = (
-                due_by[-1].remaining_balance if due_by
+                due_by[-1].balance_after if due_by
                 else _owed_today(acct, bctx)
             )
 
@@ -633,17 +631,16 @@ class TestLiabilityOwedAtDates:
             today = date.today()
             confirmed = Decimal("200000.00")
 
-            state = resolved_loan(acct, bctx).state
-            forward_rows = sorted(
-                (row for row in state.schedule if not row.is_confirmed),
-                key=lambda row: row.payment_date,
-            )
-            overdue = [row for row in forward_rows if row.payment_date <= today]
+            # The contract line's installments, each split as if paid on its
+            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted them).
+            forward_rows = balance_at.loan_contract_installments(acct, bctx)
+            overdue = [row for row in forward_rows if row.due_date <= today]
             # The fixture really is in the hazardous state.
             assert overdue, "expected overdue unconfirmed rows in this fixture"
             # The contractual walk (last unconfirmed row on-or-before today),
             # recomputed inline -- the understating value the seam must NOT follow.
-            walk_at_today = overdue[-1].remaining_balance
+            walk_at_today = overdue[-1].balance_after
             assert walk_at_today < confirmed, (
                 "a schedule walk at today should understate the debt here"
             )

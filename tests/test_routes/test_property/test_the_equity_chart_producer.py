@@ -413,13 +413,12 @@ class TestPropertyEquityChartProducer:
             )
             db.session.commit()
 
-            # ONE resolution feeds both the equity hero and the chart (D1).
-            resolved = resolve_loan_bundle(
+            # The loan's confirmed rows, off the seam's confirmed view (the
+            # resolution's schedule's confirmed rows until plan step
+            # recurrence:R16-f deleted ``LoanState.schedule``).
+            confirmed = balance_at.confirmed_view(
                 loan, BalanceContext.build(seed_user["user"].id, as_of=today),
-            )
-            assert resolved is not None, "configured loan must resolve"
-            state = resolved.state
-            confirmed = [row for row in state.schedule if row.is_confirmed]
+            ).history_rows
             assert confirmed, "settled payments must produce confirmed history"
             last_confirmed = confirmed[-1]
             # The loan's balance is the seam's fold (plan step D2a deleted the

@@ -74,17 +74,16 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             periods = seed_periods
             loan = _paid_then_trued_loan(seed_user, db.session, periods)
             bctx = BalanceContext.build(seed_user["user"].id)
-            # The loan's schedule rows, off the read pass's one resolution: rows
-            # carry no balance.  Every balance below comes from the seam, which
-            # is the architecture this suite exists to defend.  (They were read
+            # The loan's confirmed rows (the seam's confirmed view) and the
+            # installments its contract still bills (the contract line): rows
+            # carry no balance the answer below reads.  Every balance below
+            # comes from the seam, which is the architecture this suite exists
+            # to defend.  (They were the read pass's resolution's schedule,
             # through the ``debt_schedule_rows`` accessor until plan step
-            # recurrence:R16-c-2 deleted it with its last caller.)
-            rows = sorted(
-                resolved_loan(loan, bctx).state.schedule,
-                key=lambda row: row.payment_date,
-            )
-            confirmed = [row for row in rows if row.is_confirmed]
-            unconfirmed = [row for row in rows if not row.is_confirmed]
+            # recurrence:R16-c-2 deleted it with its last caller, and off
+            # ``LoanState.schedule`` until plan step recurrence:R16-f.)
+            confirmed = balance_at.confirmed_view(loan, bctx).history_rows
+            unconfirmed = balance_at.loan_contract_installments(loan, bctx)
 
             # The fixture really is the shape this guards (non-vacuity): the
             # ledger booked two payments, and the stale balance their rows carry
@@ -101,7 +100,7 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             # installment falls due, so the fold has no record to apply in the
             # window and must hold at the confirmed-present seed.
             probe = date(2026, 3, 25)
-            assert bctx.as_of < probe < unconfirmed[0].payment_date
+            assert bctx.as_of < probe < unconfirmed[0].due_date
 
             owed = liability_sign.owed(balance_at.balance_at(loan, bctx, probe))
 
@@ -275,7 +274,11 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
             resolved = resolved_loan(loan, ctx)
             assert resolved.recorded_start == date(2026, 3, 1)
-            assert resolved.state.schedule[0].payment_date == date(2026, 2, 22)
+            # The first confirmed row (``LoanState.schedule[0]`` until plan
+            # step recurrence:R16-f) is dated by the installment it pays.
+            assert balance_at.confirmed_view(
+                loan, ctx,
+            ).history_rows[0].payment_date == date(2026, 2, 22)
             estimated = _back_projection_by_month(
                 ctx.loan_walk(loan).stream, resolved.recorded_start,
             )

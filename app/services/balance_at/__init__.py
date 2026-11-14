@@ -220,9 +220,10 @@ share) -- a DAG with ``_fold`` at the producer floor, so no module imports a
 sibling that imports it back.  Every loan producer also
 imports ``_resolution`` for the read
 pass's ONE whole-loan read; ``_resolution`` imports only ``_context`` among its
-siblings, plus ``_confirmed_view`` for the confirmed seed it threads into every
-resolution (plan step E1d-b); ``_confirmed_view`` imports ``_context`` and
-``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
+siblings (it imported ``_confirmed_view`` too, for the confirmed seed it
+threaded into every resolution, from plan step E1d-b until plan step
+recurrence:R16-f); ``_confirmed_view`` imports ``_context`` and ``_fold``, so
+that sub-chain is a DAG too.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_contributions``, ``_fold`` and

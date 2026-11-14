@@ -423,8 +423,7 @@ def _band_inputs(seed_user, acct):
     """Return ``(balance_ctx, history_rows, contract, dates)`` as the dashboard builds them.
 
     ``_load_route_context`` reads the pass's owner off ``current_user``;
-    outside a request the pass is built from the owner's id and the loan
-    context loaded the same way it does.  The grid is
+    outside a request the pass is built from the owner's id.  The grid is
     ``band_chart_dates`` over the confirmed history, the contract line
     (``balance_at.loan_contract_installments``, plan step
     recurrence:R16-f) and the plan as it stands, as the dashboard hands
@@ -433,18 +432,11 @@ def _band_inputs(seed_user, acct):
     """
     # Pylint: import-outside-toplevel -- route-private helpers under test.
     from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
-        _loan_inputs, band_chart_dates, build_baseline_scenarios,
-    )
-    # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
-    from app.services.loan_payment_service import (  # pylint: disable=import-outside-toplevel
-        load_loan_context,
+        band_chart_dates, build_baseline_scenarios,
     )
     params = load_loan_params(acct.id)
     balance_ctx = BalanceContext.build(seed_user["user"].id)
-    loan = load_loan_context(acct.id)
-    history_rows = build_baseline_scenarios(
-        _loan_inputs(params, loan), acct, balance_ctx,
-    ).history_rows
+    history_rows = build_baseline_scenarios(acct, balance_ctx).history_rows
     contract = balance_at.loan_contract_installments(acct, balance_ctx)
     dates = band_chart_dates(
         history_rows,

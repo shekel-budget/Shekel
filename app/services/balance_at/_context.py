@@ -517,8 +517,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
           amount basis at all now.
         * :func:`._confirmed_view.confirmed_view` -- the confirmed ledger view
           is scenario-scoped by construction, so with no baseline there is no
-          view and the resolver seeds the contract's remaining installments
-          from the loan's latest assertion.
+          view and the loan page's schedule has no confirmed rows.
 
         The third is OUTSIDE the seam and takes the nullable for a different
         reason, which is why it is listed apart rather than folded into the

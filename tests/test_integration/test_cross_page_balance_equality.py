@@ -78,8 +78,8 @@ from app.services import (
     savings_dashboard_service,
 )
 from app.services.cash_flow_set import CashFlowSet
+from app.routes.loan._helpers import build_baseline_scenarios
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from app.services.liability_sign import owed, shown_figure
 from app.services.savings_dashboard_service._display import LIABILITY_KEY
 from app.services.savings_dashboard_service._net_worth import _ASSET_BANDS
@@ -1092,7 +1092,9 @@ def _investment_dashboard_value(ctx):
 def _loan_schedule_table_value(ctx):
     """Read the amortization table's LAST CONFIRMED row balance (C11 surface).
 
-    The loan-detail schedule tab renders ``LoanState.schedule``; its last
+    The loan-detail schedule tab renders the loan page's confirmed rows
+    (``routes.loan._helpers.build_baseline_scenarios``; ``LoanState.schedule``'s
+    confirmed slice until plan step recurrence:R16-f deleted it); its last
     confirmed row's ``remaining_balance`` is the balance the table shows the
     user beside their most recent real payment.  Since the C11 history read
     switch those confirmed rows are ledger-derived, so this must equal the
@@ -1103,14 +1105,9 @@ def _loan_schedule_table_value(ctx):
     keeping the reader total, and in one sign, for the on-schedule kind test
     too.
     """
-    resolved = resolved_loan(ctx["account"], _bctx(ctx))
-    assert resolved is not None, (
-        f"resolved_loan returned None for loan "
-        f"account_id={ctx['account_id']}"
-    )
-    confirmed_rows = [
-        row for row in resolved.state.schedule if row.is_confirmed
-    ]
+    confirmed_rows = build_baseline_scenarios(
+        ctx["account"], _bctx(ctx),
+    ).history_rows
     if not confirmed_rows:
         return owed(
             balance_at.balance_at(ctx["account"], _bctx(ctx), date.today()),
@@ -1122,8 +1119,9 @@ def _balance_at_scalar_value(ctx, target):
     """Read what a loan OWES at *target* by the DATE-PRECISE scalar (C11 surface).
 
     The year-end debt-progress section values a loan at exact civil dates via
-    ``balance_at.balance_at`` -- a walk over the resolver schedule's rows.
-    Since the C11 history read switch those rows carry the ledger's REAL
+    ``balance_at.balance_at`` -- the fold over the loan's one walk (it walked
+    the resolver schedule's rows before the walk took it; that schedule went
+    at plan step recurrence:R16-f).  The walk carries the ledger's REAL
     per-payment balances, so the date-precise scalar at any date through the
     LAST CONFIRMED payment equals the ledger balance (the C9-deferred scalar
     half).  The seam reports that scalar HELD since plan step
@@ -1322,20 +1320,23 @@ class TestLoanCrossPageEquality:
         /savings tile and the net-worth trend's own 'today' point disagreeing was
         the symptom that opened this arc).
 
-        Non-vacuity is asserted, not assumed: the schedule really does carry
-        unpaid rows dated on or before today, so a phantom paydown had something
-        to bite on.
+        Non-vacuity is asserted, not assumed: the contract really does bill
+        unpaid installments dated on or before today, so a phantom paydown had
+        something to bite on.
         """
         with app.app_context():
             ctx = cross_page_loan_unpaid_ctx
             expected = ctx["P"]  # never paid -> still owes the whole opening
             bctx = _bctx(ctx)
 
-            # Non-vacuity: unpaid installments dated on or before today exist.
-            schedule = resolved_loan(ctx["account"], bctx).state.schedule
+            # Non-vacuity: unpaid installments dated on or before today exist
+            # on the contract line (``LoanState.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted it).
             stale_projected = [
-                row for row in schedule
-                if not row.is_confirmed and row.payment_date <= bctx.as_of
+                row for row in balance_at.loan_contract_installments(
+                    ctx["account"], bctx,
+                )
+                if row.due_date <= bctx.as_of
             ]
             assert stale_projected, (
                 "fixture regressed: the schedule must carry unpaid rows dated on "
@@ -1425,10 +1426,9 @@ class TestLoanCrossPageEquality:
             # nothing has settled since -- the ledger-derived rows make the
             # walk read the REAL balance, equal to today's card, and NOT the
             # replay's scheduled figure.
-            resolved = resolved_loan(ctx["account"], _bctx(ctx))
-            confirmed_rows = [
-                row for row in resolved.state.schedule if row.is_confirmed
-            ]
+            confirmed_rows = build_baseline_scenarios(
+                ctx["account"], _bctx(ctx),
+            ).history_rows
             assert confirmed_rows, "fixture lost its confirmed payment"
             scalar = _balance_at_scalar_value(
                 ctx, confirmed_rows[-1].payment_date,

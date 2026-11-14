@@ -43,7 +43,7 @@ from ._helpers import (
     _AS_OF,
     _make_loan,
     _confirmed_rows_at,
-    _resolved_at,
+    _page_confirmed_rows_at,
     _settle,
     _ledger_balance,
     _posted_balance,
@@ -576,11 +576,13 @@ class TestReadSwitchProductionPath:
     ):
         """The production schedule's confirmed rows ARE the ledger history (C11).
 
-        The history read switch: ``resolve_loan_bundle``'s schedule -- the
-        amortization table, the chart's history prefix, the date-precise
-        ``balance_at`` walk -- carries the RECORD-derived confirmed rows, equal to
-        the seam's own ``confirmed_view`` rows verbatim (the walk-built view since
-        plan step E1d-b; the posted-ledger reader it replaced before that).
+        The history read switch: the loan page's confirmed rows -- the
+        amortization table, the chart's history prefix -- carry the
+        RECORD-derived confirmed rows, equal to the seam's own ``confirmed_view``
+        rows verbatim (the walk-built view since plan step E1d-b; the
+        posted-ledger reader it replaced before that).  They were read off
+        ``resolve_loan_bundle``'s schedule until plan step recurrence:R16-f
+        deleted ``LoanState.schedule``.
         Off-schedule (an EXTRA $2,000 payment on the $100,000 balance) the row
         shows the ACTUAL economics, by hand: interest 500.00, principal 2000 -
         500 = 1,500.00, balance 98,500.00.  The contract's split would be
@@ -595,11 +597,9 @@ class TestReadSwitchProductionPath:
             )
             db.session.commit()
 
-            resolved = _resolved_at(
+            confirmed_rows = _page_confirmed_rows_at(
                 loan.id, scenario_id, _AS_OF,
             )
-            assert resolved is not None, "configured loan must resolve"
-            confirmed_rows = [r for r in resolved.state.schedule if r.is_confirmed]
             assert confirmed_rows == _confirmed_rows_at(
                 loan.id, scenario_id, _AS_OF,
             )

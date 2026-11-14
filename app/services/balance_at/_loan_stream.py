@@ -252,10 +252,12 @@ def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:
     interest and the loan page all read one replay.
 
     **The facts are replayed twice per pass, once alone and once here, and that
-    is the dependency order rather than waste.**  The plan needs the loan's
-    resolution, the resolution seeds the schedule composer from the confirmed
-    view, and the confirmed view is built from the FACTS walk -- so the facts
-    must be walked before the plan can exist.  The two replays share one stream
+    is the dependency order rather than waste.**  The plan reads the contract
+    terms it charges on, and the record its payments start after, off the
+    FACTS walk (:func:`~._plan.loan_plan`) -- so the facts must be walked
+    before the plan can exist.  *The reason read "the resolution seeds the
+    schedule composer from the confirmed view" until plan step
+    recurrence:R16-f deleted that schedule.*  The two replays share one stream
     prefix and one rule, and the fact outcomes of this walk equal the pass's
     facts walk's by construction
     (:func:`~app.services.loan_ledger.projection_boundary`); what this costs is

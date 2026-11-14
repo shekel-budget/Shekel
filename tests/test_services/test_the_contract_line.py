@@ -235,6 +235,48 @@ class TestTheContractFromOrigination:
              Decimal("1004.17"), _ZERO, date(2026, 4, 15)),
         ]
 
+    def test_a_twelve_month_loan_closes_on_its_last_installment(self):
+        """C13-11: $10,000 at 6% over 12 months pays off Jan 1 2027 with $327.96 of interest.
+
+        The level payment is amortize(10000, 0.06, 12) = $860.66 (HALF_UP
+        from the exact $860.6643...).  Each installment's interest is
+        ``balance x 0.005`` rounded once, its principal ``860.66 -
+        interest``:
+
+            Feb 1   i=50.00 p=810.66 bal=9189.34
+            Mar 1   i=45.95 p=814.71 bal=8374.63
+            Apr 1   i=41.87 p=818.79 bal=7555.84
+            May 1   i=37.78 p=822.88 bal=6732.96
+            Jun 1   i=33.66 p=827.00 bal=5905.96
+            Jul 1   i=29.53 p=831.13 bal=5074.83
+            Aug 1   i=25.37 p=835.29 bal=4239.54
+            Sep 1   i=21.20 p=839.46 bal=3400.08
+            Oct 1   i=17.00 p=843.66 bal=2556.42
+            Nov 1   i=12.78 p=847.88 bal=1708.54
+            Dec 1   i= 8.54 p=852.12 bal= 856.42
+            Jan 1   i= 4.28 p=856.42 bal=   0.00  (closes: 860.70)
+
+        Twelve installments and no thirteenth: the last closes the loan on
+        what is left, $856.42 + $4.28 = $860.70, rather than a phantom $0.04
+        row for the level payment's rounding residue.  *It pinned
+        ``LoanState.schedule`` and ``total_interest`` in ``test_loan_resolver``
+        (as ``test_payoff_date_and_total_interest``) until plan step
+        recurrence:R16-f deleted both; the figures are unchanged.*
+        """
+        walk = origination_contract_line(_facts(
+            _calendar("10000.00", "0.06", 12, date(2026, 1, 1), "860.66"),
+        ))
+        line = walk.projected_splits
+
+        assert len(line) == 12
+        assert line[-1].due_date == date(2027, 1, 1)
+        assert (line[-1].cash, line[-1].balance_after) == (
+            Decimal("860.70"), _ZERO,
+        )
+        assert sum(
+            (outcome.interest for outcome in line), _ZERO,
+        ) == Decimal("327.96")
+
     def test_a_stored_loan_amortizes_to_zero_over_its_term(
         self, app, db, seed_user,
     ):

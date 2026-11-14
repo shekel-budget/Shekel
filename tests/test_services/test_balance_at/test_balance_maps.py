@@ -24,7 +24,6 @@ from app.services.savings_dashboard_service._data import _load_account_params
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -380,23 +379,22 @@ class TestBalanceAt:
                 derive_from_loan=False,
             )
             db.session.commit()
-            state = resolved_loan(mortgage, bctx).state
             as_of = last_covered_day(periods[7])  # future under seed_periods_today
 
             seam = balance_at.balance_at(mortgage, bctx, as_of)
 
             # Independent oracle: the retired forward walk credited EVERY
-            # unconfirmed installment due by as_of, overdue ones included.
-            forward_rows = sorted(
-                (r for r in state.schedule if not r.is_confirmed),
-                key=lambda r: r.payment_date,
-            )
-            due_by = [r for r in forward_rows if r.payment_date <= as_of]
+            # unconfirmed installment due by as_of, overdue ones included --
+            # the contract line's installments, each split as if paid on its
+            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted them).
+            forward_rows = balance_at.loan_contract_installments(mortgage, bctx)
+            due_by = [r for r in forward_rows if r.due_date <= as_of]
             contractual_walk = (
-                due_by[-1].remaining_balance if due_by
+                due_by[-1].balance_after if due_by
                 else _owed_today(mortgage, bctx)
             )
-            overdue = [r for r in forward_rows if r.payment_date <= bctx.as_of]
+            overdue = [r for r in forward_rows if r.due_date <= bctx.as_of]
             assert overdue, "fixture must carry overdue unconfirmed installments"
 
             # The seam pays what the owner pays, below the interest, so it owes

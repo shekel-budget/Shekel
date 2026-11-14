@@ -9,7 +9,6 @@ from app.enums import AcctTypeEnum
 from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._test_helpers import (
     SPLIT_LOAN,
     create_loan_with_trueup,
@@ -264,14 +263,24 @@ class TestScheduleAMortgageInterest:
         db.session.commit()
 
         # The premise, asserted rather than assumed: 2025 carries no schedule
-        # rows, so the figure below cannot be coming from the projection.
+        # rows, confirmed or contractual, so the figure below cannot be coming
+        # from the projection.  (The rows were ``LoanState.schedule`` until
+        # plan step recurrence:R16-f: the confirmed view's rows and the
+        # contract line's installments since.)
         bctx = BalanceContext.build(seed_user["user"].id)
-        rows_2025 = [
-            row
-            for row in resolved_loan(loan, bctx).state.schedule
-            if row.payment_date.year == 2025
+        dated_2025 = [
+            on_date
+            for on_date in (
+                *(row.payment_date for row in balance_at.confirmed_view(
+                    loan, bctx,
+                ).history_rows),
+                *(outcome.due_date for outcome in (
+                    balance_at.loan_contract_installments(loan, bctx)
+                )),
+            )
+            if on_date.year == 2025
         ]
-        assert rows_2025 == []
+        assert dated_2025 == []
 
         report = compute_tax_report(
             seed_user["user"].id, 2025, date(2026, 6, 1),

@@ -13,9 +13,11 @@ ways:
   recurrence:R16-c-1, running the production replay), so the reaches-zero /
   retired-seed / negative-amortization / due-order rules are pinned to
   arithmetic anyone can check.
-* :class:`TestLoanPayoffDateSeam` -- the seam entry against the engine's OWN
-  contractual projection (``compute_payoff_scenarios``' contractual slice and
-  ``project_forward`` with the extra, an independent producer) on real loans,
+* :class:`TestLoanPayoffDateSeam` -- the seam entry against the contract
+  (the contract line's payoff, ``balance_at.loan_contract_installments``; the
+  composer's contractual slice until plan step recurrence:R16-f) and the
+  engine's OWN projection with the extra (``project_forward``, an independent
+  producer) on real loans,
   so a HEALTHY or OVERPAYING loan's derived payoff EQUALS the contract's (those
   cutovers at C8c move no baseline) and a standing extra beats the contractual
   date (the fold-to-zero, not ``plan[-1].date``).

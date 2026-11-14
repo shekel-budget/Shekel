@@ -369,13 +369,14 @@ def author_rule(
     **The OWNER decides whose rule this is, and the spec's own ``user_id`` is
     CHECKED against it rather than overwritten.**  Overwriting was the first
     shape and it was measured wrong the same day, by
-    ``test_recurrence_authoring.TestTheAuthoredSurfaceIsWholeAndClosed
-    ::test_every_spec_field_reaches_the_row``: a field a caller may state and
-    the door silently discards is a field that lies about what it does, which
-    is exactly the property that census exists to refuse.  So the pairing is
-    stated in three places and all three must agree -- the spec, the calendar
-    and the definition -- and the two comparisons that close the triangle are
-    this one and ``resolve``'s own ``_require_owner_match``.
+    ``TestTheAuthoredSurfaceIsWholeAndClosed::test_every_spec_field_reaches_the_row``
+    (``tests/test_services/test_recurrence_authoring/test_the_authored_surface.py``):
+    a field a caller may state and the door silently discards is a field that
+    lies about what it does, which is exactly the property that census exists
+    to refuse.  So the pairing is stated in three places and all three must
+    agree -- the spec, the calendar and the definition -- and the two
+    comparisons that close the triangle are this one and ``resolve``'s own
+    ``_require_owner_match``.
 
     It is not a fence standing in for a constraint, which is what plan step
     R-F6 removes elsewhere: no schema can hold it.  The rule's owner IS the

@@ -432,8 +432,9 @@ class TestTheDoorRefusesAnOwnerTheSpecDoesNotName:
     **This is the only test that makes the refusal fire**, and it exists
     because an adversarial review measured that nothing did: the refusal was
     graded only by an AST census over ``_authoring.py``'s source
-    (``test_recurrence_authoring::test_every_spec_field_reaches_the_row``),
-    which fails if the block is DELETED and passes if it is made unreachable.
+    (``test_every_spec_field_reaches_the_row``, in
+    ``test_recurrence_authoring/test_the_authored_surface.py``), which fails
+    if the block is DELETED and passes if it is made unreachable.
     A guard graded by whether a name is mentioned is not graded.
 
     Unreachable from all five production call sites today -- each derives the

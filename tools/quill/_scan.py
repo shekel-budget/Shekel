@@ -8,11 +8,14 @@ into the private tracker by the pass ``quill sync`` files the weekly update's wa
 told, a line for each thing (:func:`_waits.told_line`), and nothing is filed twice.
 
 **One open card for each component** (rulings plan#3787, plan#4067): a Debian source package,
-so one Debian fix is one card, a Python package, or the interpreter (:func:`where`), which the
-card's lines name as the place each CVE was found at, the same each day whatever version is
-installed; one marker for each CVE in each package it was found in
-(:attr:`tools.update.scan.Counted.marker`), so a source package's card lists a CVE found in
-two packages built from it, ``libc6`` and ``libc-bin`` say, once in each.  A CVE in a component
+as the image's own dpkg record names it (ruling plan#4166), so one Debian fix is one card, a
+Python package, or the interpreter (:func:`where`), which the card's lines name as the place
+each CVE was found at, the same each day whatever version is installed; one marker for each
+CVE (:attr:`tools.update.scan.Counted.marker`), naming the CVE alone, so a finding is one CVE
+in one component (ruling plan#4167): a CVE found in two packages built from one source,
+``libc6`` and ``libc-bin`` say, is one finding, which its card's text lists in each, and a
+card holding it, open or dropped, holds it when another package of that source turns up with
+it.  A CVE in a component
 whose card is open is put on that card in a comment of quill's (ruling plan#3722's
 mechanism); one in a component no card is open for is filed a card, the High step at the top
 of the board (ruling plan#3620); and a CVE a card holds, open or closed, files nothing again,
@@ -103,15 +106,15 @@ REFUSED = "the scan of production's image was refused: "
 _FILING = (GitHubError, TrackerError, requests.RequestException, CredentialsError, OSError)
 
 
-def where(item: scan.Counted) -> str:
+def where(item: scan.Counted, sources: Mapping[str, str]) -> str:
     """The component ``item`` was found in, as the lines of its card name it, never by a
-    version: a Debian package by the source package it was built from (``deb source package
-    glibc``, ruling plan#4067), any other by Grype's type and the package's name (``python
-    package requests``, ``binary package python``)."""
-    found = item.package
-    if found.kind == DEB:
-        return f"{DEB} source package {found.source}"
-    return f"{found.kind} package {found.name}"
+    version: a Debian package by the source package ``sources``, the scan's
+    (:attr:`tools.update.scan.Scanned.sources`), names it built from (``deb source package
+    glibc``, rulings plan#4067, plan#4166), any other by Grype's type and the package's name
+    (``python package requests``, ``binary package python``)."""
+    if item.kind == DEB:
+        return f"{DEB} source package {sources[item.package]}"
+    return f"{item.kind} package {item.package}"
 
 
 def _image(done: scan.Scanned) -> str:
@@ -194,7 +197,7 @@ def found_items(done: scan.Scanned, when: str, have: _waits.Holdings,
     with the most severe CVE last, as ``done`` lists the most severe first."""
     found: dict[str, list[scan.Counted]] = {}
     for item in done.found:
-        found.setdefault(where(item), []).append(item)
+        found.setdefault(where(item, done.sources), []).append(item)
     items = []
     for place, counted in found.items():
         standing = have.standing(place)
@@ -230,7 +233,7 @@ def file_found(tracker: Tracker, done: scan.Scanned, when: str, fix: Collection[
         GitHubError, requests.RequestException, TrackerError: as the reads and the writes
             raise them.
     """
-    have = _waits.holdings(tracker, {where(item) for item in done.found})
+    have = _waits.holdings(tracker, {where(item, done.sources) for item in done.found})
     spent = {number for number, card in have.cards.items()
              if not card.is_open and number in fix}
     kept = have.left_out(spent)

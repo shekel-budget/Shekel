@@ -39,22 +39,26 @@ _FAILED_TITLE = "The daily scan of production's image failed"
 
 def _python(number, rating="high"):
     """An invented CVE in the interpreter, ``CVE-2026-1999<number>``, fixed in 3.1.5."""
-    return scan.Counted(f"CVE-2026-1999{number}",
-                        scan.Package("binary", "python", "python", "3.1.4"),
-                        ("3.1.5",), scan.RATINGS.index(rating), False)
+    return scan.Counted(f"CVE-2026-1999{number}", "binary", "python", "3.1.4", ("3.1.5",),
+                        scan.RATINGS.index(rating), False)
 
 
 #: Seven CVEs in the interpreter, as the judge orders them: one CRITICAL, then six HIGH.
 _SEVEN = (_python(101, "critical"), *(_python(number) for number in range(102, 108)))
-#: A CVE in a Debian package built from the source package libexample, known exploited, with
-#: no fix.
-_DEB = scan.Counted("CVE-2026-1999201", scan.Package("deb", "libexample1", "libexample", "1.0-1"),
-                    (), scan.RATINGS.index("medium"), True)
+#: A CVE in a Debian package built from the source package libexample (:data:`_SOURCES`),
+#: known exploited, with no fix.
+_DEB = scan.Counted("CVE-2026-1999201", "deb", "libexample1", "1.0-1", (),
+                    scan.RATINGS.index("medium"), True)
+#: Each Debian package the stand-in image holds, by name, to the source package its dpkg
+#: records it built from (:attr:`scan.Scanned.sources`, ruling plan#4166).
+_SOURCES = {"libexample-bin": "libexample", "libexample-dev": "libexample",
+            "libexample1": "libexample", "libother2": "other"}
 
 
 def _done(*found):
-    """The stand-in scan's answer: production's image, its commit, and ``found``."""
-    return scan.Scanned(_IMAGE, _REVISION, found)
+    """The stand-in scan's answer: production's image, its commit, ``found``, and the image's
+    Debian sources."""
+    return scan.Scanned(_IMAGE, _REVISION, found, _SOURCES)
 
 
 def _never():
@@ -111,7 +115,7 @@ def _found_in(monkeypatch, tracker, code, revision, *found, at=_AT):
     stood in for (:func:`_stood_in`), answering that production's image, built from
     ``revision``, holds ``found``, and which cards' fixes it holds read of git as git runs it
     (:func:`_scan.fixed`); its exit status."""
-    _stood_in(monkeypatch, scan.Scanned(_IMAGE, revision, found), code, at)
+    _stood_in(monkeypatch, scan.Scanned(_IMAGE, revision, found, _SOURCES), code, at)
     return _main(tracker, code)
 
 
@@ -227,20 +231,20 @@ def test_each_component_files_a_card_the_most_severe_on_top(monkeypatch, capsys)
 _LIBEXAMPLE = "deb source package libexample"
 
 
-def _debian(number, package, source="libexample"):
+def _debian(number, package):
     """An invented CVE, ``CVE-2026-1999<number>``, rated HIGH, in the Debian package ``package``
-    at 1.0-1, built from ``source``, fixed in 1.0-2."""
-    return scan.Counted(f"CVE-2026-1999{number}", scan.Package("deb", package, source, "1.0-1"),
-                        ("1.0-2",), scan.RATINGS.index("high"), False)
+    at 1.0-1 (its source :data:`_SOURCES`'s), fixed in 1.0-2."""
+    return scan.Counted(f"CVE-2026-1999{number}", "deb", package, "1.0-1", ("1.0-2",),
+                        scan.RATINGS.index("high"), False)
 
 
 def test_two_debian_packages_of_one_source_file_one_card(monkeypatch, capsys):
     """One CVE found in two Debian packages built from one source package, as one glibc fix is
     found in ``libc6`` and ``libc-bin``: one card for that source package, listing the CVE in
-    each package and holding a line for each; a package of another source files a card of its
-    own (ruling plan#4067)."""
+    each package and holding one line for it, as a finding is one CVE in one component; a
+    package of another source files a card of its own (rulings plan#4067, plan#4167)."""
     found = (_debian(301, "libexample-bin"), _debian(301, "libexample1"),
-             _debian(302, "libother2", "other"))
+             _debian(302, "libother2"))
     tracker = FakeTracker()
     assert _ran(monkeypatch, tracker, _done(*found)) == 0
     other = "deb source package other"
@@ -248,7 +252,7 @@ def test_two_debian_packages_of_one_source_file_one_card(monkeypatch, capsys):
         _filed(1, "Production image CVEs: " + other, other, "plan#3787")
         + _filed(2, "Production image CVEs: " + _LIBEXAMPLE, _LIBEXAMPLE, "plan#3787"))
     assert list(tracker.bodies) == [1, 2]
-    assert _waits.holds(tracker.bodies[2]) == {(_LIBEXAMPLE, item.marker) for item in found[:2]}
+    assert _waits.holds(tracker.bodies[2]) == {(_LIBEXAMPLE, found[0].marker)}
     assert "\n".join(["```text",
                       "CVE-2026-1999301, rated high: deb libexample-bin 1.0-1, fixed in 1.0-2",
                       "CVE-2026-1999301, rated high: deb libexample1 1.0-1, fixed in 1.0-2",
@@ -274,6 +278,25 @@ def test_a_later_cve_in_another_package_of_a_source_goes_on_its_open_card(monkey
     assert held.line not in tracker.writes[0][2]
     tracker.writes.clear()
     assert _ran(monkeypatch, tracker, _done(held, later), at=_AT + timedelta(days=1)) == 0
+    assert not tracker.writes
+
+
+@pytest.mark.parametrize("closed", [{}, {"is_open": False, "state_reason": "NOT_PLANNED"}],
+                         ids=["open", "dropped"])
+def test_a_cve_a_card_holds_found_in_another_package_of_its_source_files_nothing(
+        closed, monkeypatch, capsys):
+    """Ruling plan#4167's case: the card for libexample, open or dropped, holding a CVE found in
+    ``libexample-bin`` and ``libexample1``; found later in ``libexample-dev`` too, built from
+    the same source, it is the one finding the card holds, so nothing is filed or put on the
+    card, and a dropped card keeps it quiet (ruling plan#3790)."""
+    tracker = FakeTracker()
+    tracker.add(5, body="\n".join(_lines(_LIBEXAMPLE, _debian(301, "libexample1"))), **closed)
+    found = (_debian(301, "libexample-bin"), _debian(301, "libexample-dev"),
+             _debian(301, "libexample1"))
+    assert _ran(monkeypatch, tracker, _done(*found)) == 0
+    out = capsys.readouterr().out
+    assert "  CVE-2026-1999301, rated high: deb libexample-dev 1.0-1, fixed in 1.0-2\n" in out
+    assert "file" not in out and "put" not in out
     assert not tracker.writes
 
 
@@ -600,7 +623,7 @@ def test_a_checkout_lacking_the_images_commit_fetches_it_and_judges_the_scan(cod
         """The stand-in scan, reading what the scan reads of git: the image's commit's files."""
         read.update({name: gitcmd.git(checkout, "cat-file", "blob", f"{image}:{name}")
                      for name in files})
-        return scan.Scanned(_IMAGE, image, _SEVEN)
+        return scan.Scanned(_IMAGE, image, _SEVEN, _SOURCES)
 
     tracker = FakeTracker()
     _stood_in(monkeypatch, scanned, code, _AT)

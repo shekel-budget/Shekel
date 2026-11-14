@@ -1,7 +1,8 @@
 """What the daily image scan saw (:mod:`tools.update.scan`, its paragraph on what it saw;
 rulings plan#3788, plan#3875, plan#3876, plan#4063): the scanner's catalog of every package it
 read (:func:`catalogued`), the image's own python's report of itself and of the Debian it runs
-on (:func:`reported`), dpkg's status file read as dpkg writes it (:func:`installed`), and the
+on (:func:`reported`), dpkg's status file read as dpkg writes it, each package it holds
+installed with the source package it was built from (:func:`installed`), and the
 refusal of a scan whose matches are not of that catalog or that did not see the interpreter
 (:func:`seen`), or that did not read the Debian release and packages the image runs
 (:func:`seen_debian`).  It imports the standard library alone (ruling plan#3825)."""
@@ -63,6 +64,11 @@ INSTALLED = "installed"
 #: value, or nothing where its value opens on the next line (``Conffiles``).  A line after it
 #: opening with a space continues its value.
 _FIELD = re.compile(r"(?P<name>[A-Za-z][A-Za-z0-9-]*):(?: (?P<value>.*))?")
+#: A stanza's ``Source`` as dpkg writes it: the source package's name, then, where the source's
+#: version is not the package's, a space and that version in parentheses; a stanza may leave
+#: it out only where the source has the package's own name and version (Debian Policy 5.6.1,
+#: read 2026-11-14).
+_SOURCE = re.compile(r"(?P<name>[^ ()]+)(?: \([^ ()]+\))?")
 
 
 @dataclass(frozen=True)
@@ -99,11 +105,19 @@ class Release:
     """The Debian the image runs, as its own python reports it (:func:`reported`): ``distro``
     and ``version``, the release its os-release names, by its ``ID`` and ``VERSION_ID``; and
     ``installed``, each package dpkg's status file lists as installed (:func:`installed`), by
-    its name and version."""
+    its name, its version and the source package it was built from."""
 
     distro: str
     version: str
-    installed: frozenset[tuple[str, str]]
+    installed: frozenset[tuple[str, str, str]]
+
+    @property
+    def sources(self) -> dict[str, str]:
+        """Each package :attr:`installed` lists, by its name, to the source package it was
+        built from: the one producer of a Debian package's source, read from its one home, the
+        image's dpkg record (ruling plan#4166), which the scan's result carries
+        (:class:`tools.update.scan.Scanned`)."""
+        return {name: source for name, _, source in self.installed}
 
 
 @dataclass(frozen=True)
@@ -154,9 +168,24 @@ def catalogued(written: bytes) -> tuple[Catalogued, ...]:
     return tuple(found)
 
 
-def installed(status: str) -> frozenset[tuple[str, str]]:
+def _source(spelled: str | None, package: str, where: str) -> str:
+    """The source package a stanza's ``Source``, ``spelled`` (:data:`_SOURCE`), names, or
+    ``package``, the stanza's own, where it names none; ``where`` names the stanza.
+
+    Raises:
+        NotAScan: ``spelled`` is not as dpkg writes it, or names a source that cannot be listed.
+    """
+    if spelled is None:
+        return package
+    if (found := _SOURCE.fullmatch(spelled)) is None:
+        raise NotAScan(f"{where}'s source is {spelled!r}, which dpkg does not write")
+    return _listable(found["name"], f"{where}'s source")
+
+
+def installed(status: str) -> frozenset[tuple[str, str, str]]:
     """Each package ``status``, the text of dpkg's status file (:data:`STATUS`), lists as
-    installed, by its name and its version: each stanza whose state is :data:`INSTALLED`,
+    installed, by its name, its version and the source package it was built from
+    (:func:`_source`, ruling plan#4166): each stanza whose state is :data:`INSTALLED`,
     whatever is wanted of the package.  Grype's catalog lists a package in every state but
     ``config-files`` (measured 2026-11-14: one half configured, unpacked, its triggers pending,
     and one not installed at all, each listed), so a catalog listing one in another state is
@@ -164,12 +193,14 @@ def installed(status: str) -> frozenset[tuple[str, str]]:
 
     Read as dpkg writes the file: each stanza a field to a line (:data:`_FIELD`), each field
     once, a value continued on the lines after it, each opening with a space, and each stanza
-    ended by an empty line; its ``Package`` named, and its ``Status`` three words, one space
-    apart, that dpkg writes (:data:`_WANTS`, :data:`_FLAGS`, :data:`_STATES`).
+    ended by an empty line; its ``Package`` named, its ``Status`` three words, one space
+    apart, that dpkg writes (:data:`_WANTS`, :data:`_FLAGS`, :data:`_STATES`), and an
+    installed one's ``Source``, where it names one, as dpkg writes it (:data:`_SOURCE`).
 
     Raises:
-        NotAScan: ``status`` is not as dpkg writes it, or names an installed package, or its
-            version, that cannot be listed; the message names the stanza, counted from 0.
+        NotAScan: ``status`` is not as dpkg writes it, or names an installed package, its
+            version or its source, that cannot be listed; the message names the stanza,
+            counted from 0.
     """
     where = "the image's dpkg status file"
     if not status.endswith("\n\n"):
@@ -194,8 +225,9 @@ def installed(status: str) -> frozenset[tuple[str, str]]:
             raise NotAScan(f"{at}'s status is {fields.get('Status')!r}, which dpkg does not "
                            "write")
         if words[2] == INSTALLED:
-            found.add((_listable(fields["Package"], f"{at}'s package"),
-                       _listable(fields.get("Version"), f"{at}'s version")))
+            package = _listable(fields["Package"], f"{at}'s package")
+            found.add((package, _listable(fields.get("Version"), f"{at}'s version"),
+                       _source(fields.get("Source"), package, at)))
     return frozenset(found)
 
 
@@ -286,7 +318,8 @@ def seen_debian(scan: object, catalog: Sequence[Catalogued], release: Release) -
          _listable(item.version, f"the version of the Debian package {item.package} the "
                                  "catalog lists"))
         for item in catalog if item.kind == DEB)
-    if said := _apart(release.installed, found, "missing from it, as dpkg lists them installed",
+    if said := _apart(frozenset((name, version) for name, version, _ in release.installed), found,
+                      "missing from it, as dpkg lists them installed",
                       "in it, but not installed as dpkg lists it"):
         raise NotAScan("Grype's catalog of the image's Debian packages is not the set dpkg "
                        "lists as installed, so the scan did not see every package the image "

@@ -42,7 +42,7 @@ TREE = RECORDED.with_name("tree.json")
 #: the four Debian packages the recorded catalog lists (``test_scan_debian.py``).
 RELEASED, STATUS = RECORDED.with_name("os-release"), RECORDED.with_name("status")
 #: The one match of the recorded scan that counts: the interpreter's CRITICAL CVE.
-_CRITICAL = scan.Counted("CVE-2026-1999903", scan.Package("binary", "python", "python", "3.14.8"),
+_CRITICAL = scan.Counted("CVE-2026-1999903", "binary", "python", "3.14.8",
                          ("3.11.18", "3.12.16", "3.13.18", "3.14.10", "3.15.2", "3.16.0"),
                          scan.RATINGS.index("critical"), False)
 
@@ -123,7 +123,7 @@ def test_a_fix_turns_a_match_red_by_the_highest_rating_any_source_gives(
     CRITICAL to NVD, once Debian ships a fix, is listed as CRITICAL; Perl's, HIGH to both."""
     match = _given_a_fix(_match(vulnerability, package), "1.0-1")
     found, = scan.judged(_scan(match))
-    assert (found.vulnerability, found.package.name, found.fixes, found.rating) == (
+    assert (found.vulnerability, found.package, found.fixes, found.rating) == (
         vulnerability, package, ("1.0-1",), scan.RATINGS.index(rating))
 
 
@@ -202,7 +202,7 @@ def test_a_cve_known_exploited_counts_at_medium_with_a_fix():
     assert not scan.judged(_scan(match))
     _marked(match["vulnerability"])
     assert scan.judged(_scan(match)) == [scan.Counted(
-        "CVE-2026-9999902", scan.Package("binary", "python", "python", "3.14.8"),
+        "CVE-2026-9999902", "binary", "python", "3.14.8",
         ("3.10.22", "3.11.17", "3.12.15", "3.13.16", "3.14.9", "3.15.0rc3"),
         scan.RATINGS.index("medium"), True)]
 
@@ -217,8 +217,7 @@ def test_a_cve_known_exploited_counts_at_low_with_no_fix(state):
     assert not scan.judged(_scan(match))
     _marked(match["vulnerability"])
     assert scan.judged(_scan(match)) == [scan.Counted(
-        "CVE-2026-1999901", scan.Package("binary", "python", "python", "3.14.8"), (),
-        scan.RATINGS.index("low"), True)]
+        "CVE-2026-1999901", "binary", "python", "3.14.8", (), scan.RATINGS.index("low"), True)]
 
 
 @pytest.mark.parametrize(("vulnerability", "package", "rating"), [
@@ -232,8 +231,7 @@ def test_a_mark_on_a_related_record_counts_as_one_on_the_match(vulnerability, pa
     match = _match(vulnerability, package)
     _marked(match["relatedVulnerabilities"][0])
     found, = scan.judged(_scan(match))
-    assert (found.vulnerability, found.package.name, found.fixes, found.rating,
-            found.exploited) == (
+    assert (found.vulnerability, found.package, found.fixes, found.rating, found.exploited) == (
         vulnerability, package, (), scan.RATINGS.index(rating), True)
 
 
@@ -355,19 +353,18 @@ def test_a_counted_match_missing_what_it_names_is_refused(dropped):
 
 def test_each_match_is_listed_once_for_each_package_and_version_installed():
     """A match repeated is counted once; the same CVE in a second copy of the package, at
-    another version, is counted again under the same marker; in another package, under another
-    marker."""
+    another version, is counted again, and in another package, each under the same marker, as a
+    finding is one CVE in one component, its place on a card naming which (ruling plan#4167)."""
     first = _match("CVE-2026-1999903", "python")
     second = copy.deepcopy(first)
     second["artifact"]["version"] = "3.14.9"
     deb = copy.deepcopy(first)
     deb["artifact"].update(name="python3.14", type="deb")
     found = scan.judged(_scan(first, copy.deepcopy(first), second, deb))
-    assert [(item.package.kind, item.package.name, item.package.installed)
-            for item in found] == [
+    assert [(item.kind, item.package, item.installed) for item in found] == [
         ("binary", "python", "3.14.8"), ("binary", "python", "3.14.9"),
         ("deb", "python3.14", "3.14.8")]
-    assert found[0].marker == found[1].marker != found[2].marker
+    assert found[0].marker == found[1].marker == found[2].marker
 
 
 def test_the_highest_rated_are_listed_first_then_by_cve():
@@ -379,10 +376,11 @@ def test_the_highest_rated_are_listed_first_then_by_cve():
         "CVE-2026-1999903", "CVE-2026-1999902", "CVE-2026-9999901"]
 
 
-def test_the_marker_names_the_cve_and_the_package_in_the_form_quill_sync_reads():
-    """One marker per CVE and package (:func:`tools.update.app.marker`), which the reader of the
-    update's record finds again (:func:`tools.update.app.markers`)."""
-    assert _CRITICAL.marker == marker("scan CVE-2026-1999903 binary python")
+def test_the_marker_names_the_cve_alone_in_the_form_quill_sync_reads():
+    """One marker per CVE (:func:`tools.update.app.marker`), a card's line naming the component
+    as its place (ruling plan#4167), which the reader of the update's record finds again
+    (:func:`tools.update.app.markers`)."""
+    assert _CRITICAL.marker == marker("scan CVE-2026-1999903")
     assert markers(_CRITICAL.marker) == (_CRITICAL.marker,)
 
 
@@ -552,10 +550,11 @@ def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_r
     out the lock's set from that commit's lock, for the groups its Dockerfile installs and the
     platform the image's python reported (rulings plan#3877, plan#3884); the scanner's compose
     project is taken down, handed the same variables, so the network compose made for the
-    scanner goes too (plan#3864); and the files are gone once the scan ends (ruling
-    plan#3822)."""
+    scanner goes too (plan#3864); the files are gone once the scan ends (ruling plan#3822); and
+    each Debian package's source is the recorded status file's (ruling plan#4166)."""
     docker, uv = _Docker(), _Uv()
-    assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,))
+    assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
+        "libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl", "perl": "perl"})
     saved, added = str(_saved(docker)), _handed(docker)
     assert docker.calls == [
         (scan.PRODUCTION, ["inspect", "--format", "{{.Image}}", "shekel-prod-app"], {},

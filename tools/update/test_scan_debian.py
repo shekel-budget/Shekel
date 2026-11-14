@@ -1,8 +1,8 @@
 """The daily image scan's read of the Debian the image runs (:mod:`tools.update.scan`, its
 paragraph on what it saw; ruling plan#4063): dpkg's status file read as dpkg writes it, and the
 refusal of a scan whose distro is not the release the image's os-release names, or whose
-catalog's Debian packages are not those dpkg lists as installed; and each Debian match counted
-with the source package Grype names it built from (ruling plan#4067).  ``recorded/status`` is a
+catalog's Debian packages are not those dpkg lists as installed; and each installed package's
+source package, as its stanza's ``Source`` names it (ruling plan#4166).  ``recorded/status`` is a
 trimmed copy of a real status file: the stanzas of the four Debian packages the recorded
 catalog lists (``recorded/catalog.json``), each whole, at the versions it lists them, from an
 image the Dockerfile built 2026-11-13; ``recorded/os-release`` is that image's os-release.
@@ -21,9 +21,11 @@ from tools.update import scan, scan_seen
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
 CATALOGUED, STATUS = RECORDED.with_name("catalog.json"), RECORDED.with_name("status")
 #: The packages the recorded status file lists as installed: the four Debian packages the
-#: recorded catalog lists, at its versions.
-_INSTALLED = frozenset({("libc-bin", "2.41-12+deb13u4"), ("libkrb5-3", "1.21.3-5+deb13u1"),
-                        ("openssl", "3.5.7-1~deb13u3"), ("perl", "5.40.1-6+deb13u1")})
+#: recorded catalog lists, at its versions, each with the source package its stanza names.
+_INSTALLED = frozenset({("libc-bin", "2.41-12+deb13u4", "glibc"),
+                        ("libkrb5-3", "1.21.3-5+deb13u1", "krb5"),
+                        ("openssl", "3.5.7-1~deb13u3", "openssl"),
+                        ("perl", "5.40.1-6+deb13u1", "perl")})
 #: The Debian that image runs, as its python reports it (measured 2026-11-14: os-release's
 #: ``ID`` ``debian``, ``VERSION_ID`` ``13``).
 _RUNS = scan_seen.Release("debian", "13", _INSTALLED)
@@ -56,7 +58,9 @@ def _with_status(old: str, new: str) -> str:
 
 
 def test_the_recorded_status_file_lists_its_four_packages_installed():
-    """Each stanza is installed, so each package is listed, by its name and version."""
+    """Each stanza is installed, so each package is listed, by its name, its version and its
+    source: ``libc-bin``'s and ``libkrb5-3``'s the ``Source`` their stanzas name, ``glibc`` and
+    ``krb5``, and ``openssl``'s and ``perl``'s their own, as their stanzas name none."""
     assert scan_seen.installed(_status()) == _INSTALLED
 
 
@@ -127,7 +131,8 @@ def _versioned(name: str, version: str) -> dict:
     (_versioned("openssl", "3.5.7-1~deb13u4"), _RUNS,
      "missing from it, as dpkg lists them installed: openssl 3.5.7-1~deb13u3; in it, but not "
      "installed as dpkg lists it: openssl 3.5.7-1~deb13u4"),
-    (_catalog(), scan_seen.Release("debian", "13", _INSTALLED - {("perl", "5.40.1-6+deb13u1")}),
+    (_catalog(), scan_seen.Release("debian", "13",
+                                   _INSTALLED - {("perl", "5.40.1-6+deb13u1", "perl")}),
      "in it, but not installed as dpkg lists it: perl 5.40.1-6+deb13u1"),
 ], ids=["a_package_missing", "a_package_at_another_version", "a_package_dpkg_does_not_list"])
 def test_a_catalog_whose_debian_packages_are_not_dpkg_s_is_refused(catalog, release, said):
@@ -170,7 +175,7 @@ def test_a_package_is_listed_installed_where_dpkg_s_state_is_installed(status, c
     2026-11-14), which a scan is then refused for."""
     text = _with_status("Package: perl\nStatus: install ok installed\n",
                         f"Package: perl\nStatus: {status}\n")
-    perl = {("perl", "5.40.1-6+deb13u1")}
+    perl = {("perl", "5.40.1-6+deb13u1", "perl")}
     assert scan_seen.installed(text) == (_INSTALLED if counted else _INSTALLED - perl)
 
 
@@ -285,59 +290,45 @@ def test_a_scan_of_an_image_reporting_another_release_is_refused_before_uv_runs(
     assert not ran
 
 
-def _counting(package: str) -> dict:
-    """The recorded scan holding its one match in the Debian package ``package`` alone, as
-    Grype would write it rated CRITICAL with a fix, so it counts."""
-    scanned = json.loads(RECORDED.read_text(encoding="utf-8"))
-    match, = (match for match in scanned["matches"] if match["artifact"]["name"] == package)
-    match["vulnerability"].update(severity="Critical",
-                                  fix={"versions": ["1.0-1"], "state": "fixed"})
-    scanned["matches"] = [match]
-    return scanned
+@pytest.mark.parametrize(("package", "old", "new", "source"), [
+    ("libc-bin", "Source: glibc\n", "Source: glibc (2.41-12)\n", "glibc"),
+    ("perl", "Package: perl\n", "Package: perl\nSource: perl (5.40.1-6)\n", "perl"),
+], ids=["another_name_at_another_version", "its_own_name_at_another_version"])
+def test_a_stanza_s_source_is_the_name_it_names_whatever_version_follows(package, old, new,
+                                                                          source):
+    """Ruling plan#4166: a ``Source`` names the source package, then, where the source's version
+    is not the package's, that version in parentheses (Debian Policy 5.6.1), which is not read:
+    the source is the name alone, the package's own where the stanza names that, as a
+    rebuild of the source at a later binary version does."""
+    sources = scan_seen.Release("debian", "13",
+                                scan_seen.installed(_with_status(old, new))).sources
+    assert sources[package] == source
 
 
-@pytest.mark.parametrize(("package", "upstreams", "source"), [
-    ("libc-bin", [{"name": "glibc"}], "glibc"),
-    ("libkrb5-3", [{"name": "krb5"}], "krb5"),
-    ("perl", [], "perl"),
-    ("openssl", [], "openssl"),
-])
-def test_a_debian_match_counts_with_the_source_package_grype_names_it_built_from(
-        package, upstreams, source):
-    """Ruling plan#4067: each Debian match of the recorded scan, once it counts, is counted
-    with the source its package's ``upstreams`` names, which is its stanza's ``Source`` in the
-    recorded status file (``libc-bin``'s ``glibc``, ``libkrb5-3``'s ``krb5``); one naming none,
-    as dpkg names no source that is the package's own name, is built from itself."""
-    scanned = _counting(package)
-    assert scanned["matches"][0]["artifact"]["upstreams"] == upstreams
-    found, = scan.judged(scanned)
-    assert (found.package.kind, found.package.name, found.package.source) == ("deb", package,
-                                                                              source)
+@pytest.mark.parametrize("spelled", ["", "glibc 2.41-12", "glibc (2.41-12", "glibc 2.41-12)",
+                                     "(2.41-12)", "glibc (2.41 12)", "glibc  (2.41-12)",
+                                     "glibc (2.41-12) "],
+                         ids=["empty", "a_version_unparenthesized", "unclosed", "unopened",
+                              "a_version_alone", "a_version_spaced", "spaced_twice",
+                              "a_space_after"])
+def test_a_source_not_as_dpkg_writes_it_is_refused(spelled):
+    """Read as data: a ``Source`` dpkg does not write is refused, never read as some name."""
+    text = _with_status("Source: glibc\n", f"Source: {spelled}\n")
+    with pytest.raises(scan.NotAScan, match=(
+            f"^the image's dpkg status file's stanza 0's source is {re.escape(repr(spelled))}, "
+            "which dpkg does not write$")):
+        scan_seen.installed(text)
 
 
-@pytest.mark.parametrize(("upstreams", "said"), [
-    (None, "match 0's artifact holds no upstreams that is a list"),
-    ({"name": "glibc"}, "match 0's artifact holds no upstreams that is a list"),
-    ([{"name": "glibc"}, {"name": "eglibc"}],
-     "match 0's artifact names 2 packages it was built from, where Grype names a Debian "
-     "package's source once at most"),
-    (["glibc"], "match 0's artifact's upstream holds no name that is a str"),
-    ([{"version": "2.41-12"}], "match 0's artifact's upstream holds no name that is a str"),
-    ([{"name": ""}], "match 0's artifact's upstream's name is '', which cannot be listed"),
-    ([{"name": "glibc`"}], "match 0's artifact's upstream's name is 'glibc`', which cannot be "
-                           "listed"),
-], ids=["missing", "an_object", "two", "an_entry_no_object", "an_entry_naming_none",
-        "a_name_empty", "a_name_unlistable"])
-def test_a_counted_debian_match_whose_source_is_not_as_grype_writes_it_is_refused(upstreams,
-                                                                                 said):
-    """Read as data: a counted Debian match's ``upstreams`` is a list Grype writes, holding one
-    entry at most, naming a source that can be listed, or the scan is refused whole, never
-    counted under a source read wrong."""
-    scanned = _counting("libc-bin")
-    artifact = scanned["matches"][0]["artifact"]
-    if upstreams is None:
-        del artifact["upstreams"]
-    else:
-        artifact["upstreams"] = upstreams
-    with pytest.raises(scan.NotAScan, match=f"^{re.escape(said)}$"):
-        scan.judged(scanned)
+def test_a_source_that_cannot_be_listed_is_refused():
+    """A source's name is read as data, as a package's is."""
+    with pytest.raises(scan.NotAScan, match="^the image's dpkg status file's stanza 0's source is "
+                                            "'gli`bc', which cannot be listed$"):
+        scan_seen.installed(_with_status("Source: glibc\n", "Source: gli`bc\n"))
+
+
+def test_the_release_s_sources_are_each_installed_package_s():
+    """The release's sources map each package dpkg lists installed to the source its stanza
+    names, or its own name (ruling plan#4166): the map the scan's result carries."""
+    assert _RUNS.sources == {"libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl",
+                             "perl": "perl"}

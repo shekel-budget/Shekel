@@ -38,6 +38,7 @@ from tools.ci.scratch import run as _run
 from tools.quill import _git, _waits, quill
 from tools.quill._arcs import ARC_FIELD, ArcCard
 from tools.quill._board_fields import STATUS_OPTIONS
+from tools.quill._board_lag import sits
 from tools.quill._command import on_board as goes_on_board
 from tools.quill._fields import FIELDS
 from tools.quill._github import GitHubError
@@ -100,12 +101,30 @@ class FakeBoard:
     def place(self, item, after):
         """Move an item to just after ``after`` (the top when None); whether the board
         shows it there (not while :attr:`lagging`)."""
+        self._put(item, after, "board_place")
+        return not self.lagging
+
+    def move(self, item, after):
+        """Move an item to just after ``after`` (the top when None), not read back, as
+        :meth:`_tracker.Board.move` sends one of several back to back; logged apart from
+        :meth:`place`, which reads one back."""
+        self._put(item, after, "board_move")
+
+    def shows(self, placed):
+        """Whether the board shows each item of ``placed`` just after the item paired with it,
+        by the check :meth:`_tracker.Board.shows` reads the board with
+        (:func:`_board_lag.sits`): at once, as it shows a placement, unless :attr:`lagging`, so
+        a read back asking for a place no item sits in is said, as on the board."""
+        assert placed, "a read back of no placement"
+        return not self.lagging and sits(placed, self.held())
+
+    def _put(self, item, after, write):
+        """Move an item to just after ``after`` (the top when None), logged as ``write``."""
         number = int(item.removeprefix("PVTI_"))
-        self.writes.append(("board_place", number, after))
+        self.writes.append((write, number, after))
         self.items.remove(number)
         index = 0 if after is None else self.items.index(int(after.removeprefix("PVTI_"))) + 1
         self.items.insert(index, number)
-        return not self.lagging
 
     def statuses(self):
         """The Status field and every card on the board with the Status it holds."""

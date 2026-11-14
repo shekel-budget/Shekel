@@ -6,10 +6,11 @@ CORRECTION on each confirmed loan payment's Step-2 cash entry that backs the
 interest / escrow / (payoff) refund off the loan, so the loan-linked ledger nets
 to the REAL principal paid.  The ledger worked out from the records books the
 same correction (``ledger_lines._loan_payments``), and is the one graded here
-since plan step plan#2913.  Balances still flow through the resolver /
-``balance_at`` seam (Step 4 changed no read path), so -- exactly as in Steps 2 /
-3 -- the ledger is validated against the SOURCE (the payments' cash records and
-the anchor), never against a displayed balance.  The invariants below are plan
+since plan step plan#2913.  Balances flow through the ``balance_at`` seam, which
+folds the loan's walk (Step 4 changed no read path; the loan resolver has carried
+no balance since plan step D2a), so -- exactly as in Steps 2 / 3 -- the ledger is
+validated against the SOURCE (the payments' cash records and the anchor), never
+against a displayed balance.  The invariants below are plan
 Section 8.
 
   1. **The ledger against hand-worked figures (the headline, plan 8.2).**  The

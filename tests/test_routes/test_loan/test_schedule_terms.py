@@ -95,7 +95,10 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         tpl, rule = _create_transfer_template(seed_user, db.session, acct)
         assert rule.end_date is None
 
-        # Settle a payment in a period that has begun, so the resolver replays it.
+        # Settle a payment, so the settle path runs.  The loan's walk counts a
+        # settled payment whatever its period (``loan_ledger.walk_loan_ledger``);
+        # the resolver's replay, which this once fed, went at plan step
+        # recurrence:R16-e.
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], acct,
             seed_periods[4], amount=Decimal("1580.17"),

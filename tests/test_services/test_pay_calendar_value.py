@@ -1853,8 +1853,9 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
 
     The cases below grade the value.  **The property that needs a caller is
     graded at the caller** -- that ``destinations_for`` filters on this
-    mapping and indexes the same one -- in
-    ``test_statement_match/test_create.py``.
+    mapping and indexes the same one -- by
+    ``TestTheSpanADestinationCarriesIsDERIVED``, in
+    ``test_statement_match/test_create/test_what_the_screen_offers.py``.
     """
 
     def test_it_keys_on_the_ID_and_not_on_the_ordinal(self):

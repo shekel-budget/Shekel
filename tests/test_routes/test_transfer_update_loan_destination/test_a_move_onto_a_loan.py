@@ -58,12 +58,14 @@ class TestARecurringTransferMovedOntoALoan:
         its start and its stop untouched.
 
         NEGATIVE CONTROL: delete the ``settle_destination_for_update`` call
-        and the move proceeds with the savings transfer's own start (the
-        schedule's opening payday); regeneration then meets the transfer
-        service's R-C refusal of a payment before origination, unhandled on
-        this route -- measured: ``ValidationError: Cannot pay 'Mortgage'
-        before it originates`` -- which is REC-521's own "a refusal on an
-        ordinary edit" price, and this case fails on it.
+        and the move SAVES, the stated stop unrefused, so this case fails on
+        the redirect to the list (measured at plan#4235).  Regeneration no
+        longer refuses the savings transfer's own start (the schedule's
+        opening payday): the walk drops each occurrence on or before the
+        loan's books, which open on its origination (ruling plan#3954).
+        Until plan#4087 it met the transfer service's R-C refusal of a
+        payment before origination instead (``ValidationError: Cannot pay
+        'Mortgage' before it originates``).
         """
         loan = _mortgage(seed_user)
         savings = _savings(seed_user)
@@ -299,8 +301,8 @@ class TestARecurringTransferMovedOntoALoan:
 
         The every-paycheck fixture's start is the schedule's opening payday
         (2026-01-02), before the loan originates; moving it onto a paid loan
-        would generate rows the transfer service refuses (R-C), so the door
-        refuses first with the origination sentence (ruling **R-R81**).
+        makes it a second transfer whose owner's start precedes the loan, so
+        the door refuses it with the origination sentence (ruling **R-R81**).
         Posted as a PARTIAL submission -- no cadence keys, the shape a form
         that changes only the destination sends -- so the start graded is the
         STORED one, which is the branch's second read.  MOVED BY RULING: this

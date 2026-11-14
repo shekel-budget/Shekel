@@ -157,7 +157,10 @@ transfer service's own (ruling **R-C**,
 :func:`~app.services.loan_loaders.precedes_origination`: a payment due at or
 before origination is ERASED by the fold while the cash side still debits
 it), asked here of the date the owner typed so the door refuses with a
-sentence rather than generation refusing the first row with the service's.
+sentence.  Generation never reaches the service's refusal for a configured
+loan: the loan's books open on its origination (ruling plan#3954), and the
+walk drops every occurrence whose row would land on or before them (ruling
+**R-PC85**).
 A payment due after origination but before the first contractual installment
 is allowed, as the service allows it: an early extra payment is legitimate.
 
@@ -393,14 +396,18 @@ def _refuse_start_before_origination(
 
     The one rule the loan states about a start that is the owner's (ruling
     **R-R81**, plan step R7d-g-2), through the boundary the transfer service
-    already refuses a written row on
+    refuses a written row on
     (:func:`~app.services.loan_loaders.precedes_origination`, ruling
-    **R-C**): asked of the typed date so the door refuses it with
-    :data:`SECOND_TRANSFER_STARTS_AFTER_ORIGINATION` rather than generation
-    refusing the first row with the service's sentence after the definition
-    is flushed.  The service's guard stays the floor for the row the walk
-    actually dates (an every-paycheck rule normalises its start onto a
-    payday, which is the row's date and not this one).
+    **R-C**), asked of the typed date so the door refuses it with
+    :data:`SECOND_TRANSFER_STARTS_AFTER_ORIGINATION`.  The row the walk
+    actually dates can fall earlier than this date (an every-paycheck rule
+    normalises its start onto a payday, which is the row's date and not this
+    one), and that row's floor is the books': a configured loan's books open
+    on its origination (ruling plan#3954) and the walk drops every occurrence
+    whose row would land on or before them (ruling **R-PC85**).  So a start
+    typed the day after origination, whose paycheck opens before it, saves
+    from the next paycheck (ruling plan#4233) and generation never meets the
+    service's refusal.
 
     Args:
         params: The destination loan's terms, loaded by the caller after the

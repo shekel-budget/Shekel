@@ -180,9 +180,11 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
 
         Ruling **R-R81**: refused at or before the loan's origination, with
         the door's own sentence -- the transfer service's R-C floor is the
-        same fact, but it would refuse the first generated row after the
-        definition was flushed.  Both the boundary day and one before it,
-        because the service's boundary is ``<=`` and this must match it.
+        same fact asked of a written row, which generation never reaches for
+        a configured loan (the walk drops each occurrence on or before the
+        loan's books, which open on its origination: rulings R-PC85,
+        plan#3954).  Both the boundary day and one before it, because the
+        service's boundary is ``<=`` and this must match it.
         """
         loan = _mortgage(seed_user)
         make_loan_payment_template(db.session, seed_user, loan)

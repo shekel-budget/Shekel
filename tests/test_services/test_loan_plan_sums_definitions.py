@@ -339,12 +339,17 @@ class TestAnOccurrenceNoRowAnswers:
         loan, it names occurrences the write door would REFUSE
         (``_reject_payment_before_origination``), so a generate pass would
         not write them and the fold, which would erase such a payment against
-        a zero balance, must not price them.  The plan drops them as it drops
-        every payment at or before the loan's LATEST assertion, of which the
-        origination is the first (ruling R-R72, the one post-anchor
-        predicate :func:`~app.services.rate_period_engine.due_after_anchor`
-        the door's refusal is spelled through too), so the occurrence ON the
-        origination date is refused as well.
+        a zero balance, must not price them.  Two bounds drop them, the
+        occurrence ON the origination date included.  The walk drops each
+        occurrence whose row would land on or before the books of an account
+        it moves money in (rulings R-PC85, R-PC86), and a set-up loan's books
+        open on its origination (ruling plan#3954).  The plan also drops every
+        payment at or before the loan's LATEST assertion, of which the
+        origination is the first (ruling R-R72, the one post-anchor predicate
+        :func:`~app.services.rate_period_engine.due_after_anchor` the door's
+        refusal is spelled through too).  So this case passes with that
+        second drop deleted (measured at plan#4235), and the drop is graded
+        at a later assertion, by ``TestTheLatestAssertionIsTheBoundary``.
 
         **The schedule is opened BEFORE the loan so that the boundary is
         what this test measures.**  Its first version left ``seed_periods``'
@@ -354,12 +359,12 @@ class TestAnOccurrenceNoRowAnswers:
         predicate is asked -- an adversarial review deleted the predicate and
         the test stayed green.  Opened at 2025-12-05, the 2026-01-01
         occurrence IS placeable (the 12-19 paycheck covers it) and only the
-        assertion bound refuses it; 2025-11-01 and 2025-12-01 still precede
-        the schedule, which is the other boundary and not this one.
+        origination's two bounds drop it; 2025-11-01 and 2025-12-01 still
+        precede the schedule, which is the other boundary and not this one.
         """
-        # Opened before the loan exists: a loan's books open the day before
-        # its origination, and no calendar may open at or before an account's
-        # books (ruling balance:R-HG).
+        # Opened before the loan exists: a set-up loan's books open on its
+        # origination (ruling plan#3954), and no calendar may open at or
+        # before an account's books (ruling balance:R-HG).
         rebuild_calendar(seed_user["user"].id, date(2025, 12, 5), 16, 14)
         account, ctx = _loan(seed_user)
         _definition(seed_user, account, _LEVEL, name="Payment")
@@ -375,7 +380,8 @@ class TestAnOccurrenceNoRowAnswers:
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
         # The precondition that makes the case discriminating: the schedule
-        # can place the on-origination occurrence, so nothing but R-C drops it.
+        # can place the on-origination occurrence, so only the origination's
+        # bounds (the books floor, the latest-assertion drop) drop it.
         assert ctx.calendar().span_containing(_ORIGINATION) is not None
 
         plan = loan_plan(account, ctx)

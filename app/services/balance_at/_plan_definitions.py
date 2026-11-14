@@ -110,14 +110,14 @@ def _unanswered_placements(
     books of an account it moves money in (rulings **R-PC85**, **R-PC86**:
     the walk's own floor, so the estimate and a generate pass drop the same
     occurrences), and drop what a row of this definition already answers in
-    any state (:func:`_answered_by_rows`).  An occurrence at or before the
-    loan's origination -- which the write door refuses (ruling R-C), so a
-    pass would not write it -- is left to the caller, which drops every
-    payment at or before the loan's latest assertion, the origination being
-    the earliest of those (ruling **R-R72**).  The books floor is a different
-    fact -- where the app keeps books, not what the loan owed -- and drops
-    such an occurrence first only when its row falls on or before the books'
-    opening.  An adversarial
+    any state (:func:`_answered_by_rows`).  An occurrence whose row would
+    land at or before a set-up loan's origination is dropped here by that
+    floor, because the loan's books open on its origination (ruling
+    plan#3954), so neither a generate pass nor this estimate reaches the
+    write door's refusal of it (ruling R-C).  The caller drops every payment
+    at or before the loan's latest assertion too (ruling **R-R72**), the
+    origination being the earliest of those, and a later assertion (a
+    true-up) is the bound only that drop holds.  An adversarial
     review found a second definition whose unlocked start predated its loan
     paying for months the loan did not exist; a second predicate here for
     the same boundary was measured redundant by the review after it.

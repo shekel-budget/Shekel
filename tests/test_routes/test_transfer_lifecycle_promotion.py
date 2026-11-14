@@ -39,6 +39,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+from app import ref_cache
 from app.enums import AcctTypeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -58,6 +59,7 @@ from app.services.recurrence import (
 )
 from tests._test_helpers import (
     cadence_payload,
+    create_account_of_type,
     create_loan_account,
     freeze_today,
     make_loan_payment_template,
@@ -581,26 +583,36 @@ class TestHardDeletePromotesOnBothArms:
             assert _reload(second_id).recurrence_rule.starts_on == _EARLY_START
 
 
-class TestTheUpdateDoorTranslatesTheServicesRefusal:
-    """POST /transfers/<id>: a second transfer's paycheck-dated row the service refuses is a flash."""
+class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
+    """POST /transfers/<id>: a paycheck-dated row on or before the loan's start is never walked."""
 
-    def test_an_every_paycheck_second_transfer_dated_before_origination_is_a_flash_not_a_500(
+    def test_an_every_paycheck_second_transfer_starts_on_the_first_paycheck_after_origination(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
-        """Ruling R-R81's typed-date refusal passes; the service's row-date floor refuses.
+        """Ruling plan#4233: a loan's start bounds its recurring payments as every account's books do.
 
         An every-paycheck rule dates its rows at the START of their paycheck
         (``compute_due_date`` rule 3).  A start typed the day after the
-        loan's origination (2026-04-16) passes the door, but its first row
-        lands on the start of the paycheck holding it -- before the
-        origination -- and ``transfer_service`` refuses it (ruling **R-C**).
-        The update door's regeneration translates that into the edit form's
-        flash with the service's sentence; nothing is persisted.  Until this
-        leaf's review the refusal escaped the door as a 500.
+        loan's origination (2026-04-16) passes the door's typed-date refusal
+        (ruling **R-R81**), and the paycheck holding it starts 2026-04-10,
+        before the loan exists.  A configured loan's books open on its
+        origination (ruling plan#3954), and the walk drops an occurrence
+        whose row would land on or before the books of an account it moves
+        money in (ruling **R-PC85**), so the 04-10 row is never made: the
+        edit saves, its rows are the 04-24 and 05-08 paychecks', and the one
+        flash is the routine one, with no refusal or notice beside it.  The
+        money is what the ruling worked: Checking pays $50 on 04-24 and
+        05-08 and nothing on 04-10.
 
-        NEGATIVE CONTROL: replace ``regenerate_or_refuse`` in
-        ``templates._regenerate_and_commit_template`` with the bare chooser
-        call and this raises ``ValidationError`` out of the request.
+        Until plan#4087 the walk's floor was the loan's opening record, a
+        day it does not maintain; the walk kept the 04-10 occurrence and
+        ``transfer_service`` refused that row ("before it originates",
+        ruling **R-C**), so the edit was refused whole.
+
+        NEGATIVE CONTROL: make ``cash_ledger._openings._books_start`` answer
+        the opening record for a configured loan too, and the walk keeps the
+        04-10 occurrence: the edit is refused back to its form, flashing the
+        service's "before it originates" sentence for the 04-10 installment.
         """
         with app.app_context():
             loan = _mortgage(seed_user)
@@ -615,6 +627,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
             db.session.flush()
             state_template_price(one_off, Decimal("50.00"))
             db.session.commit()
+            one_off_id = one_off.id
             period = calendar_for(seed_user["user"].id).period_containing(
                 date(2026, 4, 16),
             )
@@ -623,7 +636,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
                 f"origination, got {period}"
             )
 
-            resp = auth_client.post(f"/transfers/{one_off.id}", data={
+            resp = auth_client.post(f"/transfers/{one_off_id}", data={
                 "name": one_off.name,
                 "amount": str(newest_price(one_off)),
                 "from_account_id": str(one_off.from_account_id),
@@ -632,12 +645,91 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
                 **cadence_payload(unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 4, 16)),
             })
 
+            assert resp.status_code == 302, _flashes(auth_client)
+            assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
+            assert _flashes(auth_client) == ["Recurring transfer 'One-off' updated."]
+            assert _reload(one_off_id).recurrence_rule.unit_id == ref_cache.recurrence_unit_id(
+                RecurrenceUnitEnum.PERIOD,
+            )
+            assert _live_dates_of(one_off_id) == [date(2026, 4, 24), date(2026, 5, 8)]
+
+
+class TestTheUpdateDoorTranslatesTheServicesRefusal:
+    """POST /transfers/<id>: a row the transfer service refuses at regeneration is a flash."""
+
+    def test_a_source_moved_onto_a_loan_is_a_flash_not_a_500(
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+    ):
+        """The service's refusal of a transfer out of a loan, met at the regeneration.
+
+        ``transfer_service`` refuses a transfer OUT of an amortizing loan
+        (``_validation._reject_unmodeled_source``), and the update door asks
+        nothing of a source's kind before its regeneration, so a recurring
+        transfer whose source the edit moves onto the mortgage first meets
+        the refusal in that pass, where moving the 05-15 row's source
+        (``update_transfer``'s ``_endpoints._resolve_endpoints``) raises it.
+        The door's ``regenerate_or_refuse`` turns
+        it into the edit form's flash with the service's sentence, and
+        nothing is persisted: the source is still Checking and the 05-15 row
+        is where it was.  The rule starts after the origination so that no
+        row falls on or before the loan's books and only the service
+        refuses.  A source moved onto a credit card reaches its sibling
+        refusal the same way (measured while plan#4235 was built).
+
+        NEGATIVE CONTROL: replace ``regenerate_or_refuse`` in
+        ``templates._regenerate_and_commit_template`` with the bare chooser
+        call and this raises ``ValidationError`` out of the request.
+        """
+        with app.app_context():
+            loan = _mortgage(seed_user)
+            savings = create_account_of_type(
+                seed_user, db.session, "Savings", "Sav", anchor_balance=Decimal("100.00"),
+            )
+            sweep = TransferTemplate(
+                user_id=seed_user["user"].id,
+                from_account_id=seed_user["account"].id,
+                to_account_id=savings.id,
+                name="Sweep",
+            )
+            db.session.add(sweep)
+            db.session.flush()
+            state_template_price(sweep, Decimal("50.00"))
+            author_rule(
+                RecurrenceSpec(
+                    user_id=seed_user["user"].id,
+                    unit=RecurrenceUnitEnum.MONTH,
+                    starts_on=_OWNERS_START,
+                ),
+                calendar_for(seed_user["user"].id),
+                sweep,
+            )
+            _generate_rows(seed_user, sweep)
+            db.session.commit()
+            sweep_id, checking_id = sweep.id, seed_user["account"].id
+            assert _live_dates_of(sweep_id) == [_OWNERS_START], "precondition: one row"
+
+            resp = auth_client.post(f"/transfers/{sweep_id}", data={
+                "name": sweep.name,
+                "amount": str(newest_price(sweep)),
+                "from_account_id": str(loan.id),
+                "to_account_id": str(savings.id),
+                "version_id": str(sweep.version_id),
+                **cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=_OWNERS_START),
+            })
+
             assert resp.status_code == 302
-            assert resp.headers["Location"].endswith(f"/transfers/{one_off.id}/edit")
-            assert any(
-                "before it originates" in message for message in _flashes(auth_client)
-            ), _flashes(auth_client)
-            assert _reload(one_off.id).recurrence_rule is None, "the refusal persisted a rule"
+            assert resp.headers["Location"].endswith(f"/transfers/{sweep_id}/edit")
+            assert _flashes(auth_client) == [
+                "Could not update transfer: Cannot transfer money out of a loan: "
+                "source account 'Mortgage' is an amortizing loan."
+            ]
+            assert _reload(sweep_id).from_account_id == checking_id, (
+                "the refusal persisted the move"
+            )
+            rows = _live_rows_of(sweep_id)
+            assert [(row.occurs_on, row.from_account_id) for row in rows] == [
+                (_OWNERS_START, checking_id),
+            ]
 
 
 class TestTheUpdateDoorReadsTheSeamsIdentity:
@@ -672,7 +764,6 @@ class TestTheUpdateDoorReadsTheSeamsIdentity:
             db.session.commit()
             assert savings.id < live.id, "precondition: the moved one is older"
             # Park it on savings first so the move is a real destination change.
-            from tests._test_helpers import create_account_of_type  # pylint: disable=import-outside-toplevel
             parked = create_account_of_type(
                 seed_user, db.session, "Savings", "Sav", anchor_balance=Decimal("100.00"),
             )

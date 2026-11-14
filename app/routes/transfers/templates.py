@@ -793,8 +793,8 @@ def _regenerate_and_commit_template(
     # Regenerate future transfers, diverting to the conflict chooser when an
     # amount change would overwrite hand-edited upcoming instances -- and,
     # since plan step R7d-g-2, translating the transfer service's own refusal
-    # of a row (ruling R-C: a second transfer's every-paycheck row dated at
-    # or before its loan's origination) into this form's flash rather than a
+    # of a row (a source moved onto a loan or a credit card, which the
+    # service models no transfer out of) into this form's flash rather than a
     # 500 (``_standing_payment.regenerate_or_refuse``).
     diverted = regenerate_or_refuse(
         template, before, effective_from, redirect=edit_form,

@@ -221,7 +221,8 @@ def write_past_the_amount_seam(row, value):
     ``test_a_transfers_amount_is_declared/test_the_declaration.py``,
     ``test_a_leg_cannot_hold_a_figure_while_it_declares_a_parent``, which
     proves the database refuses a transfer's twin holding a figure; and the
-    hand-run ``tests/manual/verify_amount_resolver.py``.  Each is constructing
+    hand-run ``tests/manual/verify_amount_resolver.py``, in its
+    ``_amount_resolver_perturbations.py``.  Each is constructing
     the shape :class:`~app.models.amount_ownership.AmountOwnership` has no
     member for, so none of them can go through the seam.
 

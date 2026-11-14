@@ -24,6 +24,14 @@ cannot disagree and there is nothing to check.  What replaced it is stronger
 and simpler -- the value is derived at every read, so the tests assert the
 DERIVATION (in the resolution suite) and the AUTHORING (here), with no
 consistency relation in between.
+
+``app.services.recurrence._authoring`` is imported as a MODULE, from its
+definition site, because two cases read its SOURCE rather than its behaviour:
+``_columns_assigned_by_the_write_door`` (the columns ``_author`` assigns) and
+``TestTheAuthoredSurfaceIsWholeAndClosed.test_every_spec_field_reaches_the_row``
+(the spec fields the door reads).  ``_author`` is defined there, and neither
+the package's ``__init__`` nor ``author_rule``'s own source holds its
+definition, so the first census pointed at either would find no door to read.
 """
 
 import ast
@@ -75,9 +83,6 @@ from app.services.recurrence import (
     resolve,
     rule_occurrences,
 )
-# Imported as a MODULE, and from its DEFINITION site: the census below reads
-# ``_author``'s own source, so naming the package re-export would let the
-# assertion pass while looking at a different function than the one under test.
 from app.services.recurrence import _authoring
 from tests._test_helpers import (
     bind_rule_to_loan,

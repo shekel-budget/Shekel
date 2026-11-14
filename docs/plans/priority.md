@@ -9,9 +9,10 @@ plan#2797's triage of the open board drafted and the developer's rulings on it l
 here.
 
 Until the developer sets its Priority, the card waits on the board by its suggestion, and quill's
-regroup keeps it there: just under the High cards when suggested Urgent or High, at the bottom among
-the cards holding no Priority when suggested Medium or Low (rulings plan#4017, plan#4096). The
-module docstring of `tools/quill/_regroup.py` says where every card goes on the board.
+regroup keeps it there: at the top of the cards holding no Priority, just under the Low cards, when
+suggested Urgent or High, and at the bottom among them when suggested Medium or Low (rulings
+plan#4017, plan#4096, plan#4160). The module docstring of `tools/quill/_regroup.py` says where every
+card goes on the board.
 
 A leaf takes no suggestion, since the step it splits ranks it (ruling plan#3229), and a finding
 takes none, since its owner step's Priority decides (ruling plan#3226). `check.takes_suggestion` is

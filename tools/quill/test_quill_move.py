@@ -82,21 +82,22 @@ def test_after_is_refused_inside_another_group_and_taken_inside_its_own_or_betwe
 
 
 def test_a_card_no_priority_ranks_is_held_to_the_group_its_suggestion_gives_it(code, capsys):
-    """plan#2 and plan#3 hold no Priority and quill's suggestion of High and Urgent, so they
-    wait under the High cards, and plan#5 holds none and no suggestion, so it is in the last
-    group (ruling plan#4096): plan#2 at the bottom and plan#5 at the top are refused, nothing
-    written; plan#3 above plan#2 stays among the waiting cards, moved."""
-    tracker = _board("High", None, None, "Medium", None)
-    _suggest(tracker, 2, "High")
-    _suggest(tracker, 3, "Urgent")
-    assert run(tracker, code, "move", "plan#2", "--bottom") == 1
-    assert capsys.readouterr().err == _refused(2, "suggested Urgent or High",
+    """plan#3 and plan#4 hold no Priority and quill's suggestion of High and Urgent, so they
+    wait under the Low cards, here under Medium plan#2, the board holding none Low, and plan#5
+    holds none and no suggestion, so it is in the last group (rulings plan#4096, plan#4160):
+    plan#3 at the bottom and plan#5 at the top are refused, nothing written; plan#4 above
+    plan#3 stays among the waiting cards, moved."""
+    tracker = _board("High", "Medium", None, None, None)
+    _suggest(tracker, 3, "High")
+    _suggest(tracker, 4, "Urgent")
+    assert run(tracker, code, "move", "plan#3", "--bottom") == 1
+    assert capsys.readouterr().err == _refused(3, "suggested Urgent or High",
                                                "below plan#5 (no Priority)")
     assert run(tracker, code, "move", "plan#5", "--top") == 1
     assert capsys.readouterr().err == _refused(5, "no Priority", "above plan#1 (High)")
     assert not tracker.writes and tracker.board.items == [1, 2, 3, 4, 5]
-    assert run(tracker, code, "move", "plan#3", "--after", "plan#1") == 0
-    assert tracker.board.items == [1, 3, 2, 4, 5]
+    assert run(tracker, code, "move", "plan#4", "--after", "plan#2") == 0
+    assert tracker.board.items == [1, 2, 4, 3, 5]
 
 
 def test_a_leaf_is_grouped_by_its_split_steps_priority(code, capsys):

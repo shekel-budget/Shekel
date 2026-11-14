@@ -1,18 +1,19 @@
-"""Where a card goes on the board: the one home of it (rulings plan#4011 to plan#4017, plan#4096).
+"""Where a card goes on the board: the one home of it (rulings plan#4011 to plan#4017, plan#4096,
+plan#4160).
 Nothing here reads GitHub or writes: the caller hands over the board's order, the cards and
 quill's pending suggestions on them, and writes what this plans.
 
-**The board's groups** (:data:`_GROUPS`; rulings plan#4016, plan#4096, amending plan#1831 and
-plan#4017), top first: Urgent, High, the cards waiting under the High cards, Medium, Low, then
-the rest.  A card a Priority ranks takes its group from its rank as ``quill next`` reads it, the
-highest Priority at it or at a step above it (the group of :func:`_next.turn`), so a leaf ranks
-through its split step and takes its group from it.  A card no Priority ranks takes its group
-from quill's pending suggestion on it, which the caller reads for each (:func:`undecided`): one
-suggested Urgent or High waits under the High cards; one suggested Medium or Low, or holding no
-suggestion, is in the last group.  ``quill next`` ranks a waiting card last until its Priority
-is set, so the board shows it ahead of Medium and Low cards ``quill next`` hands out first
-(ruling plan#4017's 9B): the board's group of it is not :func:`_next.turn`'s.  Within a group
-the developer's drag decides its place (R-BAL177).
+**The board's groups** (:data:`_GROUPS`; rulings plan#4016, plan#4096, plan#4160, amending
+plan#1831 and plan#4017), top first: Urgent, High, Medium, Low, the cards waiting on their
+Priority, then the rest.  A card a Priority ranks takes its group from its rank as ``quill
+next`` reads it, the highest Priority at it or at a step above it (the group of
+:func:`_next.turn`), so a leaf ranks through its split step and takes its group from it.  A card
+no Priority ranks, which ``quill next`` ranks last, takes its group among the last from quill's
+pending suggestion on it, which the caller reads for each (:func:`undecided`): one suggested
+Urgent or High waits at the top of them, just under the Low cards (ruling plan#4160, amending
+plan#4017's 9B, which had it wait under the High cards); one suggested Medium or Low, or holding
+no suggestion, is in the last group.  So the board reads in ``quill next``'s order for every
+card.  Within a group the developer's drag decides its place (R-BAL177).
 
 **The regroup** (ruling plan#4011, :func:`moves`) makes the board a stable sort by group of the
 rows it may move (:func:`movable`): every open step and question on the board that nothing
@@ -46,21 +47,22 @@ whole pass leaves them, since each pass keeps the end of a group by the board it
 
 **A Priority changed** (ruling plan#4013) needs no rule of its own.  On a board the last pass
 grouped, a card whose Priority drops is above every card of its new group, so the sort puts it
-first there; one whose Priority rises is below every card of its new group, so it goes last.
-Nothing reads which way it moved, nor where it was changed: a Priority cleared, through ``quill
-priority --clear`` or on the web, drops the card to the top of the last group, just under the
-Low cards (ruling plan#4096), and a card dropped from High to Medium goes under the cards
-waiting under the High cards.
+first there; one whose Priority rises is below every card of its new group, so it goes last, a
+card waiting on its Priority among them, whatever it is set (ruling plan#4160).  Nothing reads
+which way it moved, nor where it was changed: a Priority cleared, through ``quill priority
+--clear`` or on the web, drops the card to the top of the last group, just under the cards
+waiting on their Priority (ruling plan#4096).
 
 **A card filed** goes on the board at the bottom, where GitHub adds it, and the regroup moves it
 like any other card: a new top-level step or question suggested Urgent or High to the end of the
-cards waiting under the High cards, where it waits until the developer sets its Priority, shown
-in the Inbox meanwhile (rulings plan#2800, plan#3231, plan#4017, plan#4096); one suggested
-Medium or Low, or nothing, stays at the bottom, in the last group.  A leaf goes where its split
-step sat (R-BAL179, :func:`_state.leaf_placement`), and the regroup moves it only if it ranks in
-another group.  Only the card the weekly update files, which holds High, is placed apart from
-the sort, which would put it last among the High cards: first in the High group, just under the
-Urgent cards (:func:`goes_after`; ruling plan#4014, amending plan#3620).
+cards waiting on their Priority, just above the rest, where it waits until the developer sets
+one, shown in the Inbox meanwhile (rulings plan#2800, plan#3231, plan#4017, plan#4096,
+plan#4160); one suggested Medium or Low, or nothing, stays at the bottom, in the last group.
+A leaf goes where its split step sat (R-BAL179, :func:`_state.leaf_placement`), and the regroup
+moves it only if it ranks in another group.  Only the card the weekly update files, which holds
+High, is placed apart from the sort, which would put it last among the High cards: first in the
+High group, just under the Urgent cards (:func:`goes_after`; ruling plan#4014, amending
+plan#3620).
 
 **A place a person picks** (``quill move``, ruling plan#4011, :func:`crossing`) is refused when it
 puts its card outside its group: when the nearest row above it the regroup may move is in a later
@@ -86,17 +88,16 @@ from tools.quill._state import held_at
 from tools.quill._tracker import Card
 
 #: The group of a card no Priority ranks on which quill's suggestion of Urgent or High is
-#: pending (:data:`_WAITS`): it waits just under the High cards (rulings plan#4017, plan#4096).
+#: pending (:data:`_WAITS`): it waits at the top of the cards no Priority ranks, just under the
+#: Low cards (rulings plan#4017, plan#4096, plan#4160).
 _WAITING = "waiting"
-#: Where :data:`_WAITING` falls among ``quill next``'s ranks: just after High.
-_AFTER_HIGH = RANKS.index(HIGH) + 1
-#: The suggestions that put a card no Priority ranks in :data:`_WAITING`: the ranks above it,
-#: Urgent and High.
-_WAITS = RANKS[:_AFTER_HIGH]
+#: The suggestions that put a card no Priority ranks in :data:`_WAITING`: the ranks down to
+#: High, Urgent and High.
+_WAITS = RANKS[:RANKS.index(HIGH) + 1]
 #: The board's groups, top first, a card's group (:func:`_group`) its index here (rulings
-#: plan#4016, plan#4096): ``quill next``'s ranks (:data:`_fields.RANKS`) with :data:`_WAITING`
-#: just after High, then None, every other card no Priority ranks.
-_GROUPS = (*RANKS[:_AFTER_HIGH], _WAITING, *RANKS[_AFTER_HIGH:], None)
+#: plan#4016, plan#4096, plan#4160): ``quill next``'s ranks (:data:`_fields.RANKS`), then
+#: :data:`_WAITING`, then None, every other card no Priority ranks.
+_GROUPS = (*RANKS, _WAITING, None)
 #: The name a refusal gives each group of the cards no Priority ranks (:func:`_name`); a
 #: Priority's group is named by it.
 _NAMES = {_WAITING: "suggested Urgent or High", None: "no Priority"}

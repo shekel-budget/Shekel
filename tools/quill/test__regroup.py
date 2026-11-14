@@ -3,9 +3,11 @@ boards, each move landing by the fake board's own ``place``: the board ends sort
 the developer's order kept inside each group, a card no Priority ranks among them, a second pass
 plans nothing, the fewest rows move, and no paused or closed card ever does (ruling plan#4015).
 A drop lands first in its new group and a raise last (plan#4013), a leaf ranks through its split
-step, a card no Priority ranks waits under the High cards when quill suggested Urgent or High
-and sits last otherwise (plan#4017, plan#4096), the rows left alone at the end of a group stay
-there, and :func:`_regroup.goes_after` names where the weekly update's card goes (plan#4014).
+step, a card no Priority ranks waits at the top of the cards holding none, under the Low cards,
+when quill suggested Urgent or High, and sits last otherwise (plan#4017, plan#4096, plan#4160),
+so a Priority set on a waiting card puts it last in its group, the rows left alone at the end of
+a group stay there, and :func:`_regroup.goes_after` names where the weekly update's card goes
+(plan#4014).
 A place ``quill move`` refuses (:func:`_regroup.crossing`) is exactly one the next pass would
 undo, and a paused card's never is (ruling plan#4011).  Every move a pass writes keeps each group
 in the developer's order, so a pass cut short after any move ends, at the next pass, with the
@@ -31,10 +33,10 @@ from tools.quill._tracker import Card, Child
 _DRAWS = 400
 #: The Priorities a random card holds, none among them.
 _PRIORITIES = (*RANKS, ON_HOLD, None)
-#: The board's groups, top first, as rulings plan#4016 and plan#4096 name them, spelled here
-#: apart from ``_regroup``: a card ranked by none waits between High and Medium when quill
-#: suggested Urgent or High, and is in the last group otherwise.
-_GROUPS = (URGENT, HIGH, "waiting", MEDIUM, LOW, "the rest")
+#: The board's groups, top first, as rulings plan#4016, plan#4096 and plan#4160 name them,
+#: spelled here apart from ``_regroup``: a card ranked by none waits between Low and the rest
+#: when quill suggested Urgent or High, and is in the last group otherwise.
+_GROUPS = (URGENT, HIGH, MEDIUM, LOW, "waiting", "the rest")
 
 
 def _card(number, priority=None, **changes):
@@ -386,13 +388,16 @@ def test_a_drag_into_another_group_is_undone():
 
 
 def test_a_dragged_card_no_priority_ranks_is_put_back():
-    """Ruling plan#4096: a card holding none dragged up among the High cards goes back first
-    among the cards holding none, and a card waiting under the High cards dragged to the bottom
-    goes back last among the cards waiting there."""
-    rows = [_card(1, HIGH), _card(2), _card(3, HIGH), _card(4), _card(5, MEDIUM), _card(6),
-            _card(7)]
-    assert _after(rows, suggested={4: HIGH, 7: URGENT}) == ([1, 3, 4, 7, 5, 2, 6], [
-        Move(7, "PVTI_7", (4, "PVTI_4")), Move(2, "PVTI_2", (5, "PVTI_5"))])
+    """Rulings plan#4096, plan#4160: a card holding none and a card waiting on its Priority,
+    each dragged up among the High cards, go back first among the cards holding none and first
+    among the cards waiting; a card waiting dragged to the bottom goes back last among them."""
+    rows = [_card(1, HIGH), _card(2), _card(3, HIGH), _card(4), _card(5, MEDIUM),
+            _card(6, MEDIUM), _card(7), _card(8)]
+    assert _after(rows, suggested={4: HIGH, 7: URGENT}) == ([1, 3, 5, 6, 4, 7, 2, 8], [
+        Move(4, "PVTI_4", (6, "PVTI_6")), Move(2, "PVTI_2", (7, "PVTI_7"))])
+    rows = [_card(1, HIGH), _card(2), _card(3), _card(4), _card(5)]
+    assert _after(rows, suggested={2: HIGH, 5: URGENT}) == ([1, 2, 5, 3, 4], [
+        Move(5, "PVTI_5", (2, "PVTI_2"))])
 
 
 def test_the_first_row_of_the_sort_goes_to_the_top():
@@ -431,39 +436,56 @@ def test_paused_and_closed_cards_stay_where_they_are():
     assert not moves(board.order(), cards, {})
 
 
-def test_a_card_dropped_from_high_goes_under_the_cards_waiting_there():
-    """A High card dropped to Medium goes under the cards waiting under the High cards (ruling
-    plan#4096), never between them and the High cards."""
-    rows = [_card(1, HIGH), _card(2, MEDIUM), _card(3, HIGH), _card(4), _card(5), _card(6, MEDIUM)]
-    assert _after(rows, suggested={4: HIGH, 5: URGENT}) == ([1, 3, 4, 5, 2, 6], [
-        Move(2, "PVTI_2", (5, "PVTI_5"))])
+def test_a_card_cleared_goes_under_the_cards_waiting_on_their_priority():
+    """A High card whose Priority is cleared goes to the top of the cards holding none, under
+    the cards waiting on their Priority, never between them and the Low cards (rulings
+    plan#4096, plan#4160)."""
+    rows = [_card(1, HIGH), _card(2), _card(3, HIGH), _card(4, LOW), _card(5), _card(6),
+            _card(7)]
+    assert _after(rows, suggested={5: HIGH, 6: URGENT}) == ([1, 3, 4, 5, 6, 2, 7], [
+        Move(2, "PVTI_2", (6, "PVTI_6"))])
 
 
-def test_the_last_high_card_dropped_goes_under_the_cards_waiting_there():
-    """The last High card dropped to Medium, above the card waiting under it, goes under that
-    card: the waiting group is above Medium's (ruling plan#4096)."""
-    rows = [_card(1, HIGH), _card(2, MEDIUM), _card(3), _card(4, MEDIUM)]
+def test_the_last_low_card_cleared_goes_under_the_card_waiting_there():
+    """The last Low card cleared, above the card waiting on its Priority under it, goes under
+    that card: the cards waiting are above the rest (ruling plan#4160)."""
+    rows = [_card(1, LOW), _card(2), _card(3), _card(4)]
     board, planned = _after(rows, suggested={3: HIGH})
     assert board == [1, 3, 2, 4] and len(planned) == 1
 
 
-def test_a_card_raised_to_high_goes_above_the_cards_waiting_there():
-    """A Medium card raised to High goes just under the last High card, above the cards
-    waiting there."""
-    rows = [_card(1, HIGH), _card(2, HIGH), _card(3), _card(4, MEDIUM), _card(5, HIGH),
-            _card(6, MEDIUM)]
-    assert _after(rows, suggested={3: HIGH}) == ([1, 2, 5, 3, 4, 6], [
+def test_a_card_set_low_at_the_bottom_goes_above_the_cards_waiting_on_their_priority():
+    """A card set Low at the bottom goes just under the last Low card, above the cards waiting
+    on their Priority and the cards holding none (finding plan#4092, ruling plan#4160)."""
+    rows = [_card(1, HIGH), _card(2, LOW), _card(3), _card(4), _card(5, LOW)]
+    assert _after(rows, suggested={3: HIGH}) == ([1, 2, 5, 3, 4], [
         Move(5, "PVTI_5", (2, "PVTI_2"))])
 
 
-def test_a_card_suggested_high_at_the_bottom_moves_under_the_high_cards():
-    """Ruling plan#4096: a card no Priority ranks that quill suggested High, at the bottom where
-    GitHub adds a card, moves to the end of the cards waiting under the High cards, above the
-    Medium cards; one suggested Medium, Low or nothing stays among the cards holding none."""
-    rows = [_card(1, URGENT), _card(2, HIGH), _card(3), _card(4, MEDIUM), _card(5, LOW),
+def test_a_card_waiting_on_its_priority_set_medium_goes_last_among_the_medium_cards():
+    """Ruling plan#4160's example: plan#6, suggested High, waits under the Low cards, so a pass
+    leaves it at the bottom; set Medium, it moves up to the end of the Medium cards, above the
+    Low cards, where a High card dropped to Medium goes first among them (plan#4013)."""
+    rows = [_card(1, HIGH), _card(2, MEDIUM), _card(3, MEDIUM), _card(4, LOW), _card(5, LOW),
+            _card(6)]
+    cards = {card.number: card for card in rows}
+    board = _board(rows)
+    assert not moves(board.order(), cards, {6: HIGH})
+    cards[6] = _card(6, MEDIUM)
+    planned = moves(board.order(), cards, {})
+    _land(board, planned)
+    assert (board.items, planned) == ([1, 2, 3, 6, 4, 5], [Move(6, "PVTI_6", (3, "PVTI_3"))])
+
+
+def test_a_card_suggested_high_at_the_bottom_moves_under_the_low_cards():
+    """Rulings plan#4096, plan#4160: a card no Priority ranks that quill suggested High, at the
+    bottom where GitHub adds a card, moves to the end of the cards waiting on their Priority,
+    under the Low cards; one suggested Medium, Low or nothing stays among the cards holding
+    none."""
+    rows = [_card(1, URGENT), _card(2, HIGH), _card(3, MEDIUM), _card(4, LOW), _card(5),
             _card(6), _card(7), _card(8)]
-    assert _after(rows, suggested={3: URGENT, 6: MEDIUM, 7: LOW, 8: HIGH}) == (
-        [1, 2, 3, 8, 4, 5, 6, 7], [Move(8, "PVTI_8", (3, "PVTI_3"))])
+    assert _after(rows, suggested={5: URGENT, 6: MEDIUM, 7: LOW, 8: HIGH}) == (
+        [1, 2, 3, 4, 5, 8, 6, 7], [Move(8, "PVTI_8", (5, "PVTI_5"))])
 
 
 def test_a_paused_card_at_the_end_of_its_group_stays_at_that_end():
@@ -516,8 +538,9 @@ def test_the_updates_card_goes_first_in_the_high_group():
 
 def test_first_in_high_under_a_paused_card_at_the_bottom_is_under_it():
     """With a paused card below the last Urgent card at the bottom, first in High is under the
-    paused card, which stays at the end of the Urgent group (ruling plan#4015); with cards
-    waiting under the High cards and none ranked High, first in High is above them."""
+    paused card, which stays at the end of the Urgent group (ruling plan#4015); with no card
+    ranked High, first in High is just under the last Urgent card, above every card below it,
+    the cards waiting on their Priority among them."""
     assert _goes_after([_card(1, URGENT), _card(2, ON_HOLD)], HIGH) == (2, "PVTI_2")
     assert _goes_after([_card(1, URGENT), _card(2), _card(3)], HIGH, {2: HIGH}) == (
         1, "PVTI_1")

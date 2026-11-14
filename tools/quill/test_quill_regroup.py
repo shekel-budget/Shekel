@@ -1,13 +1,14 @@
 """The regroup's writes (rulings plan#4011, plan#4012, plan#4096; :mod:`_regroup_pass`): a ``quill
-sync`` pass and a ``quill priority`` run each leave the board grouped, Urgent, then High, the
-cards waiting under the High cards, Medium, Low and the rest, with the developer's order kept
+sync`` pass and a ``quill priority`` run each leave the board grouped, Urgent, then High,
+Medium, Low, the cards waiting on their Priority and the rest, with the developer's order kept
 inside each group; a pass reads quill's suggestion on each card no Priority ranks and on no
 other; a dry run writes nothing; a second pass moves nothing; two rows moved down are sent after
 one row, last first, and read back where they end (plan#3906); a card ``sync`` closes in the same
 pass is never moved; a Priority cleared, through quill or on the web, puts the card at the top
 of the no-Priority group, and a card set Low at the bottom goes above it (finding plan#4092); a
 ``quill file`` filing leaves the board grouped too, a new card suggested Urgent or High waiting
-under the High cards and one suggested Medium or Low at the bottom, a card it just added and an
+under the Low cards and one suggested Medium or Low at the bottom, a waiting card set Medium last
+among the Medium cards, through quill or on the web (plan#4160), a card it just added and an
 order read does not list yet planned at the bottom, a leaf in its split step's place (R-BAL179),
 though a read lags its link, and a filing run again after a cut places its card again; the
 weekly update's card is left out of the moves and placed first in the High group after them,
@@ -177,18 +178,55 @@ def test_a_board_that_does_not_show_the_moves_yet_is_said_so(code, capsys):
         "that did not land"]
 
 
-def test_a_card_suggested_high_at_the_bottom_moves_under_the_high_cards(code, capsys):
-    """Ruling plan#4096: plan#6 holds no Priority and quill's suggestion of High, at the bottom:
-    the pass reads the suggestion and moves it under the High card, above the Medium one; plan#5,
-    suggested Low, stays in the last group."""
+def test_a_card_suggested_high_at_the_bottom_moves_under_the_low_cards(code, capsys):
+    """Rulings plan#4096, plan#4160: plan#7 holds no Priority and quill's suggestion of High, at
+    the bottom: the pass reads the suggestion and moves it under the Low card, above the cards
+    holding none; plan#5, suggested Low, and plan#6, suggested nothing, stay in the last group."""
     tracker = FakeTracker()
-    for number, priority in enumerate(("Urgent", "High", "Medium", "Low", None, None), start=1):
+    for number, priority in enumerate(("Urgent", "High", "Medium", "Low", None, None, None),
+                                      start=1):
         tracker.add(number, priority=priority)
     _suggest(tracker, 5, "Low")
+    _suggest(tracker, 7, "High")
+    assert run(tracker, code, "sync") == 0
+    assert tracker.board.items == [1, 2, 3, 4, 7, 5, 6]
+    assert _regroup_lines(capsys.readouterr().out) == [_moved(7, "after plan#4")]
+
+
+def _waiting_then_set(code):
+    """Ruling plan#4160's board: High plan#1, Medium plan#2 and plan#3, Low plan#4 and plan#5,
+    and at the bottom plan#6, which holds no Priority and quill's suggestion of High: a ``sync``
+    pass leaves it there, waiting under the Low cards."""
+    tracker = FakeTracker()
+    for number, priority in enumerate(("High", "Medium", "Medium", "Low", "Low", None), start=1):
+        tracker.add(number, priority=priority)
     _suggest(tracker, 6, "High")
     assert run(tracker, code, "sync") == 0
-    assert tracker.board.items == [1, 2, 6, 3, 4, 5]
-    assert _regroup_lines(capsys.readouterr().out) == [_moved(6, "after plan#2")]
+    assert tracker.board.items == [1, 2, 3, 4, 5, 6] and not _board_moves(tracker)
+    return tracker
+
+
+def test_a_waiting_card_set_medium_through_quill_goes_last_among_the_medium_cards(code):
+    """Ruling plan#4160: the waiting card set Medium through ``quill priority`` moves up, just
+    under the last Medium card, above the Low cards, where a High card dropped to Medium would
+    go first among them (plan#4013)."""
+    tracker = _waiting_then_set(code)
+    assert run(tracker, code, "priority", "plan#6", "--to", "Medium") == 0
+    assert tracker.cards_by_number[6].priority == "Medium"
+    assert tracker.board.items == [1, 2, 3, 6, 4, 5]
+    assert _board_moves(tracker) == [(6, "PVTI_3")]
+
+
+def test_a_waiting_card_set_medium_on_the_web_goes_last_among_the_medium_cards(code):
+    """Ruling plan#4160: the waiting card set Medium on the web, which clears quill's suggestion
+    (``_suggestion``'s doctrine), moves at the next ``sync`` just under the last Medium card, as
+    a set through quill does."""
+    tracker = _waiting_then_set(code)
+    tracker.cards_by_number[6] = replace(tracker.cards_by_number[6], priority="Medium")
+    del tracker.suggestions.held[6]
+    assert run(tracker, code, "sync") == 0
+    assert tracker.board.items == [1, 2, 3, 6, 4, 5]
+    assert _board_moves(tracker) == [(6, "PVTI_3")]
 
 
 def test_a_priority_cleared_on_the_web_goes_to_the_top_of_the_no_priority_group(code, capsys):
@@ -322,15 +360,15 @@ def test_a_clear_puts_the_card_at_the_top_of_the_no_priority_group_and_run_again
 
 
 def test_a_clear_of_a_card_holding_none_suggested_high_leaves_it_waiting(code):
-    """plan#2 holds no Priority and quill's suggestion of High, waiting under the High card:
+    """plan#3 holds no Priority and quill's suggestion of High, waiting under the Low card:
     cleared, it is written nothing and its suggestion is not taken back (``quill priority``'s
     docstring), so it keeps its group and nothing moves."""
     tracker = FakeTracker()
     tracker.add(1, priority="High")
-    tracker.add(2)
-    tracker.add(3, priority="Low")
-    _suggest(tracker, 2, "High")
-    assert run(tracker, code, "priority", "plan#2", "--clear") == 0
+    tracker.add(2, priority="Low")
+    tracker.add(3)
+    _suggest(tracker, 3, "High")
+    assert run(tracker, code, "priority", "plan#3", "--clear") == 0
     assert tracker.board.items == [1, 2, 3] and not _board_moves(tracker)
     assert not [write for write in tracker.writes if write[0] in ("set_field", "withdraw")]
 
@@ -441,10 +479,11 @@ def _grouped():
 
 
 #: Where a new card filed on :func:`_grouped`'s board ends, by its suggestion, and the moves the
-#: board was sent: under the High cards, or at the bottom, where GitHub adds it.
+#: board was sent: under the Low card, above the card holding none, or at the bottom, where
+#: GitHub adds it (ruling plan#4160).
 _WAITS = {
-    "Urgent": ([1, 2, 6, 3, 4, 5], [(6, "PVTI_2")]),
-    "High": ([1, 2, 6, 3, 4, 5], [(6, "PVTI_2")]),
+    "Urgent": ([1, 2, 3, 4, 6, 5], [(6, "PVTI_4")]),
+    "High": ([1, 2, 3, 4, 6, 5], [(6, "PVTI_4")]),
     "Medium": ([1, 2, 3, 4, 5, 6], []),
     "Low": ([1, 2, 3, 4, 5, 6], []),
 }
@@ -452,33 +491,35 @@ _WAITS = {
 
 @pytest.mark.parametrize("kind", ["step", "question"])
 @pytest.mark.parametrize("suggestion", list(_WAITS))
-def test_a_new_card_waits_by_its_suggestion_under_the_high_cards_or_at_the_bottom(
+def test_a_new_card_waits_by_its_suggestion_under_the_low_cards_or_at_the_bottom(
         code, tmp_path, capsys, kind, suggestion):
-    """Rulings plan#4017, plan#4096: a new step or question suggested Urgent or High is moved by
-    the regroup, which reads its suggestion, just under the High cards, above the Medium ones,
-    before its mark comes off; one suggested Medium or Low stays at the bottom, where GitHub adds
-    it, in the last group.  The next pass finds the board grouped and moves nothing."""
+    """Rulings plan#4017, plan#4096, plan#4160: a new step or question suggested Urgent or High is
+    moved by the regroup, which reads its suggestion, just under the Low cards, above the cards
+    holding none, before its mark comes off; one suggested Medium or Low stays at the bottom,
+    where GitHub adds it, in the last group.  The next pass finds the board grouped and moves
+    nothing."""
     board, moved = _WAITS[suggestion]
     tracker = _grouped()
     assert run(tracker, code, *_filing(tmp_path, kind, suggestion)) == 0
     assert tracker.board.items == board and _board_moves(tracker) == moved
     assert tracker.writes[-1] == ("unmark", 6)
-    lines = [f"moved on the board after plan#2 (ruling plan#4011): plan#6 [{kind}, balance] New"]
+    lines = [f"moved on the board after plan#4 (ruling plan#4011): plan#6 [{kind}, balance] New"]
     assert _regroup_lines(capsys.readouterr().out) == ([f"  {lines[0]}"] if moved else [])
     assert run(tracker, code, "sync") == 0
     assert tracker.board.items == board and _board_moves(tracker) == moved
 
 
 def test_a_filing_regroups_the_board_with_its_card_in_it(code, tmp_path, capsys):
-    """A drag left Low plan#2 above Medium plan#3: the filing of a card suggested High plans its
-    card with the rest, in the sort's order, the card first, under High plan#1, then Medium
-    plan#3 under it; one suggested Low stays at the bottom, and Medium plan#3 alone moves."""
-    lines = {"High": ["  " + _moved(4, "after plan#1").replace("card 4", "New"),
-                      "  " + _moved(3, "after plan#4")],
+    """A drag left Low plan#2 above Medium plan#3, and plan#4 holds none: the filing of a card
+    suggested High plans its card with the rest, in the sort's order, Medium plan#3 under High
+    plan#1 first, then the card under Low plan#2, above plan#4 (ruling plan#4160); one suggested
+    Low stays at the bottom, and Medium plan#3 alone moves."""
+    lines = {"High": ["  " + _moved(3, "after plan#1"),
+                      "  " + _moved(5, "after plan#2").replace("card 5", "New")],
              "Low": ["  " + _moved(3, "after plan#1")]}
-    for suggestion, board in (("High", [1, 4, 3, 2]), ("Low", [1, 3, 2, 4])):
+    for suggestion, board in (("High", [1, 3, 2, 5, 4]), ("Low", [1, 3, 2, 4, 5])):
         tracker = FakeTracker()
-        for number, priority in ((1, "High"), (2, "Low"), (3, "Medium")):
+        for number, priority in ((1, "High"), (2, "Low"), (3, "Medium"), (4, None)):
             tracker.add(number, priority=priority)
         assert run(tracker, code, *_filing(tmp_path, "step", suggestion)) == 0
         assert tracker.board.items == board
@@ -488,12 +529,12 @@ def test_a_filing_regroups_the_board_with_its_card_in_it(code, tmp_path, capsys)
 def test_a_card_the_filing_added_that_the_order_read_does_not_list_yet_is_moved(
         code, tmp_path, monkeypatch):
     """The board's order read lags the add (``_board_lag``): the card the filing just added at
-    the bottom, suggested High, is planned there all the same, and moved under the High cards."""
+    the bottom, suggested High, is planned there all the same, and moved under the Low card."""
     tracker = _grouped()
     listed = tracker.board.order
     monkeypatch.setattr(tracker.board, "order", lambda: [row for row in listed() if row[0] != 6])
     assert run(tracker, code, *_filing(tmp_path, "step", "High")) == 0
-    assert _board_moves(tracker) == [(6, "PVTI_2")]
+    assert _board_moves(tracker) == [(6, "PVTI_4")]
 
 
 def test_a_leaf_the_order_read_does_not_list_yet_keeps_its_split_steps_place(
@@ -568,7 +609,7 @@ def test_a_card_a_person_gave_a_priority_while_filed_is_the_regroups(code, tmp_p
 
 
 def test_a_filing_run_again_after_a_cut_places_its_card_again(code, tmp_path):
-    """The move under the High cards fails, the card left marked at the bottom; the same command
+    """The move under the Low card fails, the card left marked at the bottom; the same command
     run again moves it there, then removes the mark, and a run after that writes nothing."""
     tracker = _grouped()
     FailOnce(tracker.board, "move")
@@ -577,8 +618,8 @@ def test_a_filing_run_again_after_a_cut_places_its_card_again(code, tmp_path):
     assert tracker.board.items == [1, 2, 3, 4, 5, 6]
     assert FILING in tracker.cards_by_number[6].labels
     assert run(tracker, code, *argv) == 0
-    assert tracker.board.items == [1, 2, 6, 3, 4, 5]
-    assert tracker.writes[-2:] == [("board_move", 6, "PVTI_2"), ("unmark", 6)]
+    assert tracker.board.items == [1, 2, 3, 4, 6, 5]
+    assert tracker.writes[-2:] == [("board_move", 6, "PVTI_4"), ("unmark", 6)]
     writes = list(tracker.writes)
     assert run(tracker, code, *argv) == 0
     assert tracker.writes == writes

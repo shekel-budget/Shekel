@@ -65,8 +65,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
-from sqlalchemy.orm import joinedload
-
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
@@ -77,9 +75,10 @@ from app.services.cash_ledger import (
     DefinitionRow,
     TransactionDefinitionRow,
     definition_cash,
+    template_pricing_load_options,
     transaction_definition_cash,
 )
-from app.services.recurrence import stop_on_closing_date
+from app.services.recurrence import definition_recurs, stop_on_closing_date
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates_on,
     destination_account,
@@ -347,10 +346,19 @@ def _recurring_transaction_templates(
 ) -> list[TransactionTemplate]:
     """Return *account_id*'s active recurring transaction templates, oldest first.
 
-    The definitions a generate pass writes rows on the account from: active
-    (``is_active``; an archived one names no occurrence) and carrying a
-    recurrence rule.  The price series is eager-loaded because every
-    occurrence of a stated-price template reads it.
+    The definitions a generate pass writes rows on the account from: the
+    owner's templates on the account that
+    :func:`~app.services.recurrence.definition_recurs` admits (active, and
+    carrying a rule), the predicate the engine resolves a plan by.  Loaded
+    and asked rather than restated in SQL (ruling **R-IZ**, task plan#4154);
+    the rule is ``lazy="joined"`` on the template, so asking costs no
+    statement.
+
+    The pricing loads are the amount model's own
+    (:func:`~app.services.cash_ledger.template_pricing_load_options`): the
+    price series every occurrence of a stated-price template reads, and the
+    salary profiles that decide whether a template is a paycheck
+    (``cash_ledger.is_paycheck_definition``).
 
     Args:
         account_id: The account the templates' rows live on.
@@ -359,18 +367,17 @@ def _recurring_transaction_templates(
     Returns:
         The templates, ascending by id.
     """
-    return (
+    templates = (
         db.session.query(TransactionTemplate)
-        .options(joinedload(TransactionTemplate.amount_versions))
+        .options(*template_pricing_load_options())
         .filter(
             TransactionTemplate.user_id == user_id,
             TransactionTemplate.account_id == account_id,
-            TransactionTemplate.is_active.is_(True),
-            TransactionTemplate.recurrence_rule.has(),
         )
         .order_by(TransactionTemplate.id)
         .all()
     )
+    return [template for template in templates if definition_recurs(template)]
 
 
 class EstimatedCashTier:

@@ -154,6 +154,44 @@ class TestCheckingPastTheHorizon:
         assert at_june_end - at_horizon == Decimal("3900.00")
 
 
+class TestAnArchivedDefinitionIsNotEstimated:
+    """An archived definition names no occurrence, so the estimate skips it.
+
+    The predicate is ``recurrence.definition_recurs``, the one the engine
+    resolves a plan by (task plan#4154): an archived definition generates no
+    row, so its estimate would be money no row will ever move.
+    """
+
+    def test_an_archived_bill_moves_nothing_past_the_horizon(
+        self, seed_user, seed_periods,
+    ):
+        """The $1,500.00 rent, archived, is not estimated; the paycheck beside it is.
+
+        Only the paycheck and the rent are authored, and the rent carries the
+        flag the archive door sets (``is_active`` false).  Past the horizon
+        checking moves on the six projected paydays at +$2,000.00 each and on
+        no 1st of the month: 6 x $2,000.00 = $12,000.00 through 07-31.
+        Estimating the archived rent would move it -$1,500.00 on 06-01 and
+        on 07-01 as well.
+        """
+        make_income_template(db.session, seed_user, amount="2000.00")
+        rent = bare_expense_template(db.session, seed_user, name="Rent")
+        state_template_price(rent, Decimal("1500.00"))
+        make_cadence_rule(rent, MONTHLY, fires_on_day=1)
+        rent.is_active = False
+        db.session.commit()
+        checking = seed_user["account"]
+
+        series = _daily(checking, _AS_OF, _LAST_DAY)
+
+        paydays = [
+            date(2026, 5, 22), date(2026, 6, 5), date(2026, 6, 19),
+            date(2026, 7, 3), date(2026, 7, 17), date(2026, 7, 31),
+        ]
+        assert _moves(series) == dict.fromkeys(paydays, Decimal("2000.00"))
+        assert series[_LAST_DAY] - series[_HORIZON] == Decimal("12000.00")
+
+
 class TestAnEstimateCannotHaveAlreadyHappened:
     """Ruling R-G on an estimate: it lands no earlier than the day after the pass's as-of.
 

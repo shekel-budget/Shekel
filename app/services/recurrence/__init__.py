@@ -148,6 +148,12 @@ What lives where
   ``_occurrence`` at plan step salary:R15-a as a pure move when the ceiling
   took that module past pylint's line ceiling; the model's argument stays in
   ``_occurrence``'s docstring.
+* ``_definition_recurs`` -- WHETHER a definition names any occurrence
+  (:func:`definition_recurs`: active, and carrying a rule).  Moved here from
+  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9`` (task
+  plan#4154) for the reason ``_row_date`` below was: the balance seam and
+  ``recurring_transfer_query`` cannot import the engine, and each had spelled
+  the predicate again in SQL.
 * ``_row_date`` -- the DATE a generated row carries, derived from its rule
   and the placed occurrence it answers (:func:`compute_due_date`, plan step
   R5-a; it read the period alone until then).  Moved here from
@@ -251,6 +257,7 @@ from app.services.recurrence._closing import (
     Indefinite,
     stop_on_closing_date,
 )
+from app.services.recurrence._definition_recurs import definition_recurs
 from app.services.recurrence._describe import (
     RecurrenceDescription,
     RecurrenceDescriptionError,
@@ -374,6 +381,7 @@ __all__ = [
     "cadence_options",
     "canonical_cadence",
     "compute_due_date",
+    "definition_recurs",
     "describe",
     "emits_period_starts",
     "end_bound_from_columns",

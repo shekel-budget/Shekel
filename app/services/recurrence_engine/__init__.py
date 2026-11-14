@@ -104,7 +104,6 @@ from app.services.recurrence_engine._pass import (
 from app.services.recurrence_engine._plan import (
     GenerationPlan,
     PlannedOccurrence,
-    definition_recurs,
     resolve_generation_plan,
 )
 
@@ -117,7 +116,6 @@ __all__ = [
     "PlannedOccurrence",
     "RegenerationPreview",
     "create_for_unclaimed_occurrences",
-    "definition_recurs",
     "derived_by_occurrence",
     "generate_for_template",
     "log_use_resolved",

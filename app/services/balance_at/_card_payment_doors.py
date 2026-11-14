@@ -12,13 +12,15 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.exceptions import AmountUnresolvable
+from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.services.account_projection import is_revolving
 
 from ._cash_fold import assembled_fold
 
 if TYPE_CHECKING:
-    from ._card_payment import NextCardPayment
+    from ._card_payment import NextCardPayment, StatementToFallDue
     from ._context import BalanceContext
 
 
@@ -90,3 +92,40 @@ def next_card_payment(
     return assembled_fold(
         template.to_account, ctx,
     ).card_payments.next_payment(template.id, ctx.as_of)
+
+
+def statements_to_fall_due(
+    card: Account, ctx: "BalanceContext",
+) -> "list[StatementToFallDue]":
+    """Return a card's statements still to fall due, each against the plan.
+
+    What the card's page warns from (task plan#2681, rulings plan#4116,
+    plan#4117 and plan#4118): every statement falling due from the pass's day to
+    the saved horizon, nearest first, with its balance and what is still to pay
+    of it by its due date three ways, each the figure the card would work out
+    for a payment dated that day
+    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).
+
+    **Only a revolving account has statements**, asked first, as every reader
+    of a card's terms asks it: the terms rows outlive a re-type
+    (:class:`~app.models.credit_card_params.CreditCardParams`), so an account
+    re-typed from a card would otherwise list a card's statements.
+
+    Args:
+        card: The card.
+        ctx: The read pass, whose day the first statement falls due on or after.
+
+    Returns:
+        The :class:`~._card_payment.StatementToFallDue` list, in due-date
+        order; empty for a dormant card and for an account that is not a card.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario: a card's
+            balance is folded over one scenario's rows.
+    """
+    if not is_revolving(card):
+        return []
+    return assembled_fold(
+        card, ctx,
+    ).card_payments.statements_to_fall_due(ctx.as_of)

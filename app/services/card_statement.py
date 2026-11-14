@@ -77,11 +77,13 @@ flip from that held balance to an owed figure is
 step credit_card:CC-5-5a moved it into the balance seam (ruling **R-CC47**),
 and plan step CC-5-5b moved it out again beside the balance doors that read
 it, so the net-worth surfaces, the doors and the statement read ONE flip.  The statement
-balance is ``owed(cash_balance_at(account, ctx, window.valuation_date))`` for
-the producer that will state it (no ``app/`` module calls this one yet); a
-payday row's base under **R-CC22** is the same flip of the fold at the end of
-the day before its day.  A consumer that flipped the sign itself would be a
-second home for it.
+balance is the card payment rule's (**R-CC22**), stated by
+:func:`app.services.balance_at.statements_to_fall_due` (task plan#2681): the flip
+of the fold at the end of :attr:`CycleWindow.valuation_date`, less any money
+dated by then that the fold does not hold yet, since the date decides the
+statement.  A payday row's base under R-CC22 is the same flip at the end of the
+day before its day.  A consumer that flipped the sign itself would be a second
+home for it.
 
 **The due date** (developer ruling **R-CC26**, 2026-09-18) is the first
 occurrence of the due day strictly AFTER the close date -- the same month when

@@ -248,14 +248,13 @@ def _cash_plan(
             rows=[], by_day={}, basis=basis, worked_out=[], on_their_dates={},
         )
 
-    not_before = as_of + _ONE_DAY
     stated_through = _stated_through(walk) if is_revolving(account) else None
     by_day: "dict[date, list[_PlanItem]]" = defaultdict(list)
     on_their_dates: "dict[date, list[_PlanItem]]" = defaultdict(list)
     worked_out: "list[_WorkedOutRow]" = []
     for item in rows:
         dated_on = _planned_day(item, calendar)
-        lands_on = max(dated_on, not_before)
+        lands_on = _landing_day(dated_on, as_of)
         if _is_worked_out(item):
             worked_out.append(_WorkedOutRow(item, dated_on, lands_on))
             continue
@@ -270,6 +269,25 @@ def _cash_plan(
         rows=rows, by_day=dict(by_day), basis=basis, worked_out=worked_out,
         on_their_dates=dict(on_their_dates),
     )
+
+
+def _landing_day(dated_on: date, as_of: date) -> date:
+    """Return the day a planned row dated *dated_on* lands, read at *as_of*.
+
+    Ruling R-G: a plan cannot have already happened, so its day is clamped up
+    to the day after the reader's as-of (:func:`_cash_plan`).  The one spelling
+    of that landing for the cash plan, which a card payment asked of a due date
+    reads too (:meth:`~._card_payment.CardPayments.statements_to_fall_due`), so
+    it lands where a scheduled row dated that day does.
+
+    Args:
+        dated_on: The row's dated day, before the clamp.
+        as_of: The reader's NOW.
+
+    Returns:
+        *dated_on*, or the day after *as_of* when that is later.
+    """
+    return max(dated_on, as_of + _ONE_DAY)
 
 
 def _stated_through(walk: CashLedgerWalk) -> date:

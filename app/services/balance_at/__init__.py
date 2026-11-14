@@ -318,8 +318,8 @@ from ._kind_correct import (
     build_maps,
     investment_growth_since_anchor,
 )
-from ._card_payment import NextCardPayment
-from ._card_payment_doors import next_card_payment
+from ._card_payment import NextCardPayment, StatementShortfall, StatementToFallDue
+from ._card_payment_doors import next_card_payment, statements_to_fall_due
 from ._liability import liability_owed_at_dates
 from ._resolution import is_standing_loan_payment
 from ._loan_figures import (
@@ -389,6 +389,8 @@ from ._secured_debt import (
 # (finding N-52).
 __all__ = [
     "NextCardPayment",
+    "StatementShortfall",
+    "StatementToFallDue",
     "ZERO",
     "BalanceContext",
     "BooksSpan",
@@ -455,5 +457,6 @@ __all__ = [
     "positions_period_map",
     "require_scenario",
     "secured_loan_series",
+    "statements_to_fall_due",
     "tick_day_on_a_card",
 ]

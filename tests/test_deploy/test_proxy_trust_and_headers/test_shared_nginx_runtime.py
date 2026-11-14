@@ -1,9 +1,11 @@
 """Proxy trust tests (C-33, F-064/F-156): the shared nginx config run against a stub
-upstream, its security headers and version-free ``Server`` header on a 200 and on a 502.
+upstream, its security headers and version-free ``Server`` header on a 200 and on a 502,
+and the ``X-Forwarded-For`` it sends upstream (ruling plan#4213).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import shutil
 import subprocess
@@ -14,12 +16,21 @@ import pytest
 
 from tests.test_deploy._compose import NGINX_TEST_IMAGE
 
+from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
     SHARED_NGINX_CONF,
     SHARED_VHOST_CONF,
     DOCKER_SUBPROCESS_TIMEOUT_S,
     _docker_available,
 )
+
+
+# The stub upstream's script, mounted into its container.
+_ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
+
+# What the client claims in X-Forwarded-For on the 200 capture, from RFC 5737
+# TEST-NET-3: nginx must pass on the address it saw instead.
+_FORGED_CLIENT = "203.0.113.66"
 
 
 # 120s per-test timeout for the runtime header class.  The default
@@ -150,12 +161,13 @@ class TestSharedNginxRuntimeHeaders:
                 )
 
             # 2. Start a stub upstream that returns 200 OK on every
-            #    request.  ``--network-alias`` makes the stub answer
-            #    to ``shekel-prod-app`` on this network so the shared
-            #    config's ``set $upstream_shekel shekel-prod-app:
-            #    8000;`` resolves to it without colliding with the
-            #    developer's real production container of that name
-            #    on the same Docker daemon.
+            #    request and echoes the X-Forwarded-For nginx sent it
+            #    (``_echo_upstream.py``).  ``--network-alias`` makes
+            #    the stub answer to ``shekel-prod-app`` on this
+            #    network so the shared config's ``set $upstream_shekel
+            #    shekel-prod-app:8000;`` resolves to it without
+            #    colliding with the developer's real production
+            #    container of that name on the same Docker daemon.
             #
             #    PID 1 is ``tail -f /dev/null``, not the HTTP server:
             #    the container (and its alias / routable IP) must
@@ -172,9 +184,10 @@ class TestSharedNginxRuntimeHeaders:
                 "--name", stub_name,
                 "--network", net_name,
                 "--network-alias", stub_alias,
+                "-v", f"{_ECHO_UPSTREAM}:/upstream.py:ro",
                 "python:3.14-alpine",
                 "sh", "-c",
-                "python -m http.server 8000 & "
+                "python /upstream.py & "
                 "echo $! > /tmp/srv.pid; "
                 "exec tail -f /dev/null",
             )
@@ -253,15 +266,18 @@ class TestSharedNginxRuntimeHeaders:
 
     @staticmethod
     def _curl_headers(
-        host_port: str,
+        host_port: str, *request_headers: str,
     ) -> tuple[str, dict[str, str]]:
-        """Issue a HEAD request and parse the response status +
+        """Issue a HEAD request, sending each of *request_headers*
+        (``"Name: value"``), and parse the response status +
         headers.  Returns ``(status_line, headers_lower_keyed)``.
         """
+        sent = [arg for header in request_headers for arg in ("--header", header)]
         result = subprocess.run(
             [
                 "curl", "--silent", "--insecure",
                 "--head", "--max-time", "5",
+                *sent,
                 f"https://localhost:{host_port}/",
             ],
             capture_output=True,
@@ -291,9 +307,16 @@ class TestSharedNginxRuntimeHeaders:
     @pytest.fixture(scope="class")
     @classmethod
     def headers_200(cls, running_stack) -> dict[str, str]:
-        """Capture response headers from a 200 (upstream up)."""
+        """Capture response headers from a 200 (upstream up), the
+        request claiming ``X-Forwarded-For: _FORGED_CLIENT`` as a
+        client may: the stub echoes what nginx passed on in place of
+        it, which only this capture can see, since ``headers_502``
+        kills the stub's listener.
+        """
         host_port, _stub = running_stack
-        status, headers = cls._curl_headers(host_port)
+        status, headers = cls._curl_headers(
+            host_port, f"X-Forwarded-For: {_FORGED_CLIENT}",
+        )
         assert "200" in status, (
             f"expected 200 with stub upstream up; got: {status!r}"
         )
@@ -421,6 +444,25 @@ class TestSharedNginxRuntimeHeaders:
             f"got {actual!r}, expected substring "
             f"{expected_substring!r}"
         )
+
+    def test_nginx_forwards_the_address_it_saw_alone(
+        self, headers_200: dict[str, str]
+    ) -> None:
+        """nginx sends upstream the one address it saw, never the
+        client's own ``X-Forwarded-For`` (ruling plan#4213).
+
+        An appended header (``$proxy_add_x_forwarded_for``) would
+        reach the app as ``_FORGED_CLIENT, <peer>``, and the forged
+        entry was the one Flask-Login's session check read.
+        """
+        saw = headers_200.get(SAW_FORWARDED_FOR.lower(), "")
+        assert _FORGED_CLIENT not in saw, (
+            f"nginx passed on the client's own X-Forwarded-For: {saw!r}"
+        )
+        try:
+            ipaddress.ip_address(saw)
+        except ValueError:
+            pytest.fail(f"nginx must send one address upstream; it sent {saw!r}")
 
     def test_server_header_does_not_leak_version_on_200(
         self, headers_200: dict[str, str]

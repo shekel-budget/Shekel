@@ -6,8 +6,10 @@ makes ``request.remote_addr`` the client for a direct caller on the one trusted
 list, and for no other caller.
 
 ``NGINX`` is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, production's
-bridge.  ``nginx_forwarded`` spells the header the way nginx writes it:
-``$proxy_add_x_forwarded_for`` appends the client to whatever arrived.
+bridge.  ``nginx_forwarded`` spells the header a proxy writes: nginx sends the
+client's address alone (``$remote_addr``, ruling plan#4213), and a proxy that
+appends (``$proxy_add_x_forwarded_for``) puts whatever arrived in front of it,
+which the app must still never believe.
 """
 
 import os
@@ -43,11 +45,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def nginx_forwarded(client: str, arrived_with: str | None = None) -> str:
-    """Return ``X-Forwarded-For`` as nginx writes it for *client*.
+    """Return ``X-Forwarded-For`` as a proxy writes it for *client*.
 
     Args:
-        client: The address nginx saw, which it appends.
-        arrived_with: The header the request arrived with, or ``None``.
+        client: The address the proxy saw.
+        arrived_with: The header the request arrived with, which a proxy
+            that appends keeps in front of *client*, or ``None`` for what
+            nginx sends: *client* alone.
 
     Returns:
         The header's value.

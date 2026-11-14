@@ -408,13 +408,16 @@ class TestKeyFunctionIsTheOneKey:
 def _through_nginx(client_address, arrived_with=None):
     """Return the request arguments for *client_address* arriving through nginx.
 
-    The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, and
-    ``X-Forwarded-For`` is what ``$proxy_add_x_forwarded_for`` writes: whatever
-    the request arrived with, then the address nginx saw.
+    The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``.
+    ``X-Forwarded-For`` is what nginx sends, the address it saw alone
+    (``$remote_addr``, ruling plan#4213), or, given *arrived_with*, what a
+    proxy that appends writes (``$proxy_add_x_forwarded_for``): the client's
+    own claim, then the address the proxy saw.
 
     Args:
         client_address: The address nginx saw.
-        arrived_with: What the client put in the header itself, or ``None``.
+        arrived_with: What the client put in the header itself, which only a
+            proxy that appends passes on, or ``None``.
 
     Returns:
         Keyword arguments for a test client's request method.

@@ -208,6 +208,41 @@ class TestSharedNginxRealIpAndTokens:
         assert "real_ip_recursive off;" in conf_text
 
 
+class TestForwardedForIsTheAddressNginxVerified:
+    """Each nginx deployment sends ``X-Forwarded-For`` as the address it
+    verified, alone (ruling plan#4213).  An appended header
+    (``$proxy_add_x_forwarded_for``) keeps whatever the client sent in front
+    of it, and that leftmost entry is the one Flask-Login's session check
+    read before the app removed the header.
+    """
+
+    @pytest.mark.parametrize("conf_files", [
+        pytest.param((BUNDLED_NGINX_CONF,), id="bundled"),
+        pytest.param(
+            (SHARED_NGINX_CONF, *sorted(SHARED_CONF_D.iterdir())), id="shared",
+        ),
+    ])
+    def test_every_forwarded_for_is_remote_addr(
+        self, conf_files: tuple[Path, ...],
+    ) -> None:
+        """Every ``proxy_set_header X-Forwarded-For`` in the deployment's
+        files, read as nginx reads directives, sets ``$remote_addr``, and
+        there is at least one, so a deployment that forwards none fails too.
+        """
+        forwarded = [
+            (path.name, args[1:])
+            for path in conf_files
+            for args in nginx_directive_args(
+                path.read_text(encoding="utf-8"), "proxy_set_header"
+            )
+            if args and args[0].lower() == "x-forwarded-for"
+        ]
+        assert forwarded, "the deployment sets no X-Forwarded-For at all"
+        assert all(value == ["$remote_addr"] for _, value in forwarded), (
+            f"X-Forwarded-For must be $remote_addr alone; got {forwarded}"
+        )
+
+
 class TestSharedVhostSecurityHeaders:
     """The shared-mode shekel vhost (``deploy/nginx-shared/conf.d/
     shekel.conf``) must add the four defense-in-depth headers

@@ -148,7 +148,6 @@ from app import ref_cache
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
 from app.exceptions import AmountUnresolvable
 from app.models.credit_card_params import CreditCardParams
-from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_statement import (
     close_of_statement_paid_on,
@@ -156,52 +155,27 @@ from app.services.card_statement import (
     minimum_payment,
 )
 from app.services.card_terms import due_dates_of, load_card_term_versions
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    CashSourceFact,
-    InFlightMovement,
-    sum_projected,
-)
+from app.services.cash_ledger import CashLedgerWalk, sum_projected
 from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
 from ._assertions import CashAnchorCorrection
-from ._cash_plan import (
-    _CashPlan,
-    _landing_day,
-    _PlanItem,
-    _WorkedOutRow,
-    _planned_day,
+from ._card_credits import (
+    _counted_after,
+    _Credit,
+    _is_own,
+    _money_coming,
+    _planned_credits,
+    _recorded_credits,
 )
+from ._cash_plan import _CashPlan, _landing_day, _WorkedOutRow, _planned_day
 from ._fold import sample_cumulative
 from ._statements_due import StatementToFallDue, TrueUpDrop
 
 _ONE_DAY = timedelta(days=1)
 _ZERO_MONEY = Decimal("0.00")
-
-
-@dataclass(frozen=True)
-class _Credit:
-    """Money into the card, and the two days the rule reads of it.
-
-    Attributes:
-        dated_on: The day it counts from: by the last day a payment counts
-            (:attr:`_Payment.counts_to`), it can shrink that payment.
-        held_from: The day it joins the card's running total: after a day the
-            rule reads, it is not yet inside that day's balance.  Before
-            :attr:`dated_on` only for a transfer dated past its paycheck, whose legs
-            land at that paycheck's clamp.
-        amount: What it brings in, positive.
-        transfer_id: The transfer it is a side of, ``None`` for a plan row's: a
-            row's own money is never a credit against itself.
-    """
-
-    dated_on: date
-    held_from: date
-    amount: Decimal
-    transfer_id: "int | None"
 
 
 class _CardTerms:
@@ -266,83 +240,6 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
-
-
-def _is_own(credit: _Credit, own: "int | None") -> bool:
-    """Return whether *credit* is the priced payment's own money.
-
-    A plan row's credit carries no transfer id either, so a payment with none
-    owns nothing rather than every such credit.
-
-    Args:
-        credit: Money into the card.
-        own: The priced payment's :attr:`_Payment.transfer_id`.
-
-    Returns:
-        ``True`` only for a side of the payment's own row.
-    """
-    return own is not None and credit.transfer_id == own
-
-
-def _own_day(item: _PlanItem, calendar: PayCalendar) -> date:
-    """Return the day a planned credit says it falls, its paycheck's clamp aside.
-
-    Money dated Jan 28 does not count against a Jan 27 row whichever paycheck it
-    is filed in, though the fold lands a transfer's legs at that paycheck's clamp.
-
-    Args:
-        item: A plan item.
-        calendar: The owner's pay calendar.
-
-    Returns:
-        Its own date, or the day :func:`~._cash_plan._planned_day` gives one with
-        none.
-    """
-    own = None if isinstance(item, InFlightMovement) else item.due_date
-    return own if own is not None else _planned_day(item, calendar)
-
-
-def _money_coming(
-    money_in: "list[_Credit]", after: date, dated_by: date,
-) -> Decimal:
-    """Return the money not yet held at the end of *after*, and dated by *dated_by*.
-
-    Args:
-        money_in: The money to read.
-        after: The day whose balance it is not yet inside.
-        dated_by: The last day it can carry and count.
-
-    Returns:
-        The sum, never negative.
-    """
-    return sum(
-        (
-            credit.amount for credit in money_in
-            if credit.held_from > after and credit.dated_on <= dated_by
-        ),
-        ZERO,
-    )
-
-
-def _counted_after(
-    money_in: "list[_Credit]", valued_on: date, counts_to: date,
-) -> Decimal:
-    """Return X: money not yet held on the rule's day, dated after it and by *counts_to*.
-
-    Money dated by the rule's day and not yet held is A's (the module
-    docstring), so it is taken back out here.
-
-    Args:
-        money_in: The credits a payment may count.
-        valued_on: The rule's day.
-        counts_to: The latest date money can carry and still count.
-
-    Returns:
-        The sum, never negative.
-    """
-    return _money_coming(money_in, valued_on, counts_to) - _money_coming(
-        money_in, valued_on, valued_on,
-    )
 
 
 def _repeats_on_paydays(xfer: Transfer) -> bool:
@@ -421,92 +318,6 @@ _MODE_RULES = {
         _end_of_the_statement, _the_statement_minimum,
     ),
 }
-
-
-def _filed(fact: CashSourceFact) -> FiledRow:
-    """Return the row a recorded movement's parent is filed as."""
-    if fact.transfer_id is not None:
-        return FiledRow(
-            table=Transfer.__table__.fullname,
-            row_id=fact.transfer_id,
-            period_id=fact.pay_period_id,
-        )
-    return FiledRow(
-        table=Transaction.__table__.fullname,
-        row_id=fact.transaction_id,
-        period_id=fact.pay_period_id,
-    )
-
-
-def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
-    """Return the day a recorded credit counts from (the module docstring)."""
-    if not fact.is_income:
-        return fact.purchased_on
-    period = calendar.require_period(_filed(fact))
-    return min(period.attribution_day(fact.parent_due_date), fact.settled_on)
-
-
-def _recorded_credits(
-    walk: CashLedgerWalk, calendar: PayCalendar,
-) -> "list[_Credit]":
-    """Return the money the card has been recorded taking in.
-
-    Args:
-        walk: The card's walk.
-        calendar: The owner's pay calendar.
-
-    Returns:
-        One :class:`_Credit` per dated movement worth more than zero.
-    """
-    return [
-        _Credit(
-            dated_on=_recorded_credit_date(fact, calendar),
-            held_from=fact.settled_on,
-            amount=fact.delta,
-            transfer_id=fact.transfer_id,
-        )
-        for fact in walk.source_facts
-        if fact.delta > ZERO
-    ]
-
-
-def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
-    """Return the money the card's plan brings in, its worked-out rows aside.
-
-    Valued by the reduction every plan item is (``sum_projected``), one item at
-    a time, because the rule reads each credit's own two days.
-
-    Args:
-        plan: The card's plan.
-        calendar: The owner's pay calendar.
-
-    Returns:
-        One :class:`_Credit` per planned item worth more than zero.
-    """
-    dated = [
-        (item, _own_day(item, calendar), lands_on)
-        for lands_on, items in plan.by_day.items()
-        for item in items
-    ]
-    dated.extend(
-        (item, day, day)
-        for day, items in plan.on_their_dates.items()
-        for item in items
-    )
-    money_in: "list[_Credit]" = []
-    for item, dated_on, held_from in dated:
-        income, expense = sum_projected([item], plan.basis)
-        if income - expense > ZERO:
-            money_in.append(_Credit(
-                dated_on=dated_on,
-                held_from=held_from,
-                amount=income - expense,
-                transfer_id=(
-                    item.transfer.id if isinstance(item, TransferLeg)
-                    else None
-                ),
-            ))
-    return money_in
 
 
 @dataclass(frozen=True)
@@ -935,7 +746,7 @@ class CardPayments:
 
         Returns:
             The card's figure for a worked-out row; for a row typed over, its own,
-            valued as :func:`_planned_credits` values one.
+            valued as :func:`~._card_credits._planned_credits` values one.
         """
         transfer_id = leg.transfer.id
         if transfer_id in self._priced:

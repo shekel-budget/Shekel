@@ -213,16 +213,6 @@ services:
       # ``development``, in memory.
       FLASK_ENV: development-container
       FLASK_DEBUG: "1"
-      # Match prod's pinned civil timezone (parity audit 2026-06-12,
-      # finding M01; see deploy/docker-compose.prod.yml for the full
-      # rationale) so the containerized dev app computes the same
-      # calendar dates as prod and as host ``flask run`` (which
-      # inherits the host's America/New_York).  Without this the
-      # container defaults to UTC and "today" diverges from the
-      # operator's wall clock between 20:00 and midnight Eastern.  The
-      # anchor hands the migrate service the same zone, as production's
-      # override does.
-      TZ: &civil-timezone America/New_York
       # SECRET_KEY must be set in .env (or shell env) -- no placeholder
       # default.  Generate with:
       #   python -c "import secrets; print(secrets.token_hex(32))"
@@ -351,9 +341,6 @@ services:
       db:
         condition: service_healthy
     environment:
-      # The app's zone (its anchor, above): the deploy runs the app's
-      # code and computes the same dates.
-      TZ: *civil-timezone
       # The owner's password (the db service's anchor), the one credential
       # this service holds, as production's holds.
       OWNER_ROLE_PASSWORD: *owner-role-password

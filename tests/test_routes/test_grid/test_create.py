@@ -468,7 +468,7 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
     the two disagree for part of every day, and the app's own form then
     defaults to -- and caps at -- a date its own server refuses.
 
-    Latent in production, because the container pins ``TZ: America/New_York``.
+    Latent in production, because the image pins ``TZ=America/New_York``.
     NOT latent in CI, which runs ``TZ=Pacific/Kiritimati`` (UTC+14) precisely to
     catch this shape.  It is the same two-clock defect as finding N-133 / R2.
 

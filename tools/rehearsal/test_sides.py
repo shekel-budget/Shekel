@@ -17,17 +17,15 @@ import pytest
 from tools.rehearsal import bench, sides
 
 
-def _side(root: Path, dockerfile: str, compose: str) -> Path:
-    """A planted side's tree: its Dockerfile and production compose file."""
-    (root / "deploy").mkdir(parents=True)
+def _side(root: Path, dockerfile: str) -> Path:
+    """A planted side's tree: its Dockerfile."""
+    root.mkdir(parents=True, exist_ok=True)
     (root / "Dockerfile").write_text(dockerfile, encoding="utf-8")
-    (root / "deploy" / "docker-compose.prod.yml").write_text(compose, encoding="utf-8")
     return root
 
 
 _DOCKERFILE = ('FROM python\nENV PATH="/opt/venv/bin:$PATH"\nRUN true\nENV PSYCOPG_IMPL=c\n'
-               "ENV LC_ALL=C.UTF-8\n")
-_PROD_COMPOSE = "services:\n  app:\n    environment:\n      TZ: America/New_York\n"
+               "ENV LC_ALL=C.UTF-8\nENV TZ=America/New_York\n")
 
 
 def _state(worktree: Path, python: Path) -> bench.State:
@@ -35,15 +33,15 @@ def _state(worktree: Path, python: Path) -> bench.State:
     return bench.State("cut", "0" * 40, worktree, "rehearsal_cut", "postgresql:///x", python)
 
 
-#: The instant a planted deploy is pinned at: noon in New York, the planted compose file's zone.
+#: The instant a planted deploy is pinned at: noon in New York, the planted Dockerfile's zone.
 _MOMENT = datetime(2026, 10, 20, 12, tzinfo=ZoneInfo("America/New_York"))
 #: The side probe a deploy runs, by path.
 _PROBE = Path(sides.__file__).resolve().parent / "side" / "deploy.py"
 
 
 def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monkeypatch):
-    """Production's variables from the side's own Dockerfile (not PATH) and compose file,
-    the configuration, URL, key, a store password no store holds, and the seed, and the side's
+    """Production's variables from the side's own Dockerfile (not PATH; TZ among them), the
+    configuration, URL, key, a store password no store holds, and the seed, and the side's
     venv first: nothing else, so a variable of the shell that runs the kit never reaches the
     side, the store's password among them, and no store address, which the app names in its
     own code (plan#2634; ruling plan#2473)."""
@@ -51,7 +49,7 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
     monkeypatch.setenv("SHEKEL_FAKE_TODAY", "2026-01-01")
     monkeypatch.setenv("RATELIMIT_STORAGE_URI", "redis://operator:6379/0")
     monkeypatch.setenv("VALKEY_PASSWORD", "the-operator-s")
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     built = sides.side_environment(_state(tree, tmp_path / "venv" / "bin" / "python"),
                                    "postgresql:///copy", "k" * 64)
     assert built == {
@@ -64,12 +62,32 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
         "PATH": f"{tmp_path / 'venv' / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
 
-@pytest.mark.parametrize("compose", ["services: {}\n", _PROD_COMPOSE + "      TZ: UTC\n"])
-def test_a_side_whose_compose_file_pins_no_single_timezone_is_refused(tmp_path, compose):
-    """No ``TZ``, or two, is refused by name rather than guessed."""
-    tree = _side(tmp_path, _DOCKERFILE, compose)
-    with pytest.raises(bench.BenchError, match=r"docker-compose\.prod\.yml pins [02] TZ lines"):
-        sides.image_environment(tree)
+@pytest.mark.parametrize("dockerfile", [
+    _DOCKERFILE.replace("ENV TZ=America/New_York\n", ""),
+    "FROM python AS builder\nENV TZ=America/New_York\n"
+    + _DOCKERFILE.replace("ENV TZ=America/New_York\n", ""),
+], ids=["no TZ", "TZ in an earlier stage alone"])
+def test_a_side_whose_dockerfile_sets_no_tz_is_refused(tmp_path, dockerfile):
+    """No zone is guessed: a side whose image sets no ``TZ``, in its last stage, the one the
+    image runs, is refused by name (rulings plan#3807, plan#3811)."""
+    with pytest.raises(bench.BenchError, match=r"Dockerfile sets no TZ, so the zone production "
+                                               "runs the app in is not known"):
+        sides.image_environment(_side(tmp_path, dockerfile))
+
+
+@pytest.mark.parametrize("compose", [
+    "services:\n  app:\n    environment:\n      TZ: &civil-timezone America/New_York\n"
+    "  migrate:\n    environment:\n      TZ: *civil-timezone\n",
+    "services:\n  app:\n    environment:\n      TZ: UTC\n",
+], ids=["an anchor and its alias", "another zone"])
+def test_a_side_s_zone_is_its_image_s_whatever_its_compose_file_sets(tmp_path, compose):
+    """Finding plan#3772: the zone is read from the image alone (ruling plan#3807), so a
+    production compose file beside it, its ``TZ`` an anchor and its alias, as plan#3422 wrote
+    it, or another zone, changes nothing: the kit reads New York, the Dockerfile's."""
+    tree = _side(tmp_path, _DOCKERFILE)
+    (tree / "deploy").mkdir()
+    (tree / "deploy" / "docker-compose.prod.yml").write_text(compose, encoding="utf-8")
+    assert sides.image_environment(tree)["TZ"] == "America/New_York"
 
 
 _RECORDER = """#!{python}
@@ -88,7 +106,7 @@ def test_a_deploy_runs_the_side_s_step_from_its_tree_in_that_environment_alone(t
     """The side's interpreter runs the side probe ``side/deploy.py`` with the pinned instant,
     from the side's worktree in exactly :func:`sides.side_environment`; exit 0 is None, else
     its status and stderr."""
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     python = tmp_path / "venv" / "bin" / "python"
     python.parent.mkdir(parents=True)
     python.write_text(_RECORDER.format(python=sys.executable, status=status), encoding="utf-8")
@@ -114,8 +132,8 @@ def test_the_side_s_step_runs_as_the_image_runs_it_with_its_clock_pinned(tmp_pat
     """``side/deploy.py`` runs the tree's ``scripts/init_database.py`` as ``__main__``, its
     ``__file__`` and only argument its absolute path, ``sys.path[0]`` the tree's ``scripts/``
     (never the kit's ``side/``), and every wall clock frozen at the instant: local time noon
-    in the zone the side's compose file pins."""
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    in the zone the side's image pins."""
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / "scripts").mkdir()
     step = tree / "scripts" / "init_database.py"
     step.write_text(_PLANTED_STEP, encoding="utf-8")
@@ -139,7 +157,7 @@ def test_no_dotenv_file_reaches_a_side(tmp_path):
     """A ``.env`` in the side's tree, where ``load_dotenv()`` finds it from the step's own
     directory, sets nothing: the side reads only the environment built whole, as production,
     whose image holds no ``.env``."""
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / ".env").write_text("DATABASE_URL_APP=postgresql:///elsewhere\n", encoding="utf-8")
     (tree / "scripts").mkdir()
     (tree / "scripts" / "init_database.py").write_text(_DOTENV_STEP, encoding="utf-8")
@@ -151,8 +169,8 @@ def test_no_dotenv_file_reaches_a_side(tmp_path):
 
 def test_the_pinned_instant_is_noon_of_the_dump_s_day_in_base_s_zone(tmp_path):
     """A dump made at 03:30 UTC on the 20th was made on the 19th in New York, the zone base's
-    compose file pins: every side's clock is pinned at noon there on the 19th."""
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    image pins: every side's clock is pinned at noon there on the 19th."""
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     made = SimpleNamespace(
         made={"base": _state(tree, tmp_path / "python")},
         listing=bench.Listing(18, datetime(2026, 10, 20, 3, 30, tzinfo=ZoneInfo("UTC"))))
@@ -212,7 +230,7 @@ def test_the_boot_imports_the_side_s_app_and_boots_it_as_gunicorn_does_under_the
     kit's ``side/``) with the clock already pinned, calls ``create_app()`` with nothing (the
     reference cache loaded eagerly, as ``run.py`` has it), and answers its one query inside
     the app's context."""
-    tree = _side(tmp_path / "tree", _DOCKERFILE, _PROD_COMPOSE)
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / "app").mkdir()
     for name, source in _PLANTED_APP.items():
         (tree / "app" / name).write_text(source, encoding="utf-8")

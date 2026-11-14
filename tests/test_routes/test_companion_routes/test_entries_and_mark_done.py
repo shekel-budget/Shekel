@@ -386,9 +386,9 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
     the two lines above it; the review's other correct point was that a fix
     without a test is not a fix, which is what this class is.
 
-    Latent in production, which pins ``TZ: America/New_York`` in both compose
-    files.  NOT latent in CI, which runs ``TZ=Pacific/Kiritimati`` (UTC+14)
-    precisely to catch this shape.
+    Latent in production, whose image pins ``TZ=America/New_York``.  NOT
+    latent in CI, which runs ``TZ=Pacific/Kiritimati`` (UTC+14) precisely to
+    catch this shape.
 
     **It pins WHICH CLOCK the route reads rather than arranging for the two to
     disagree**, for the reason

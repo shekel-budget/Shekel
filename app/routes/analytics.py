@@ -428,8 +428,8 @@ def income_statement_tab():
     those reads defaulted to ``date.today()``, which is the process clock;
     ``display_today()`` is the clock the user's own screen is in and the one
     ``routes/_period_options.period_move_options`` already uses for the same
-    question.  The two agree only because both compose files pin
-    ``TZ: America/New_York`` (the 2026-06-12 parity audit's finding M01), so
+    question.  The two agree only because the image pins
+    ``TZ=America/New_York`` (the 2026-06-12 parity audit's finding M01), so
     this removes a dependence on a deployment setting rather than a live
     defect -- and it fixes CI, a script and a bare ``flask run`` on a
     non-Eastern host, where the pin does not reach.

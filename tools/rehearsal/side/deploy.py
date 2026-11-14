@@ -14,7 +14,7 @@ THE CLOCK.  The instant is frozen (``time_machine``, no tick) before the step's 
 so the wall clocks the step and the app read -- ``datetime.now()``, ``date.today()``,
 ``time.time()`` -- read it.  The orchestrator writes it with its fixed UTC offset, which
 ``time_machine`` applies without touching the process's zone: that stays the ``TZ`` the
-environment carries from the side's production compose file, so local time reads noon.
+environment carries from the side's image, its ``Dockerfile``, so local time reads noon.
 ``time.monotonic()`` is not frozen, so a timeout still runs out.  What no pin here reaches is
 PostgreSQL's clock: every row stamp is the server's ``now()``, so a row a deploy writes carries
 the moment the deploy ran (``kit_design/design_corrections.md`` entry 1), and a column that

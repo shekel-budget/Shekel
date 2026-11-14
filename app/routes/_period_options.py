@@ -71,12 +71,13 @@ def period_move_options(
 
     **This moves nothing in the deployed container, and saying so is the
     point** (adversarial review of plan step C2-f1, which caught a first draft
-    asserting a live production defect this repository refutes).  Both compose
-    files pin ``TZ: America/New_York`` -- the 2026-06-12 dev/prod parity
-    audit's finding **M01**, taken because the image default of UTC flipped
-    ``date.today()`` to the next day at 20:00 Eastern and made exactly this
-    dropdown drop the period the user was still in.  With the process clock
-    pinned to the display zone the two agree, so the offer set is identical.
+    asserting a live production defect this repository refutes).  The image
+    pins ``TZ=America/New_York`` (its ``Dockerfile``) -- the 2026-06-12 dev/prod
+    parity audit's finding **M01**, taken because the base image's default of
+    UTC flipped ``date.today()`` to the next day at 20:00 Eastern and made
+    exactly this dropdown drop the period the user was still in.  With the
+    process clock pinned to the display zone the two agree, so the offer set is
+    identical.
 
     What the change buys is that the rule no longer DEPENDS on that pin: all
     three call sites already compute ``display_today()`` two lines below for

@@ -403,9 +403,10 @@ expensive to find.
 ### 1. Use the APPLICATION's clock, never the process's
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
-`app.utils.dates.display_today()` (`America/New_York`). Production and `docker-compose.dev.yml` both
-pin `TZ: America/New_York`, so the two agree there -- **CI does not pin it and runs UTC**, so for
-the four hours a day the calendars disagree, a test that mixes them fails.
+`app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
+`Dockerfile`), so production and the dev stack run it and the two agree there --
+**CI does not pin it and runs UTC**, so for the four hours a day the calendars disagree, a test that
+mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**

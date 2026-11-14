@@ -202,8 +202,8 @@ def get_visible_transactions(
         # day: the companion would be shown the NEW paycheck while the form
         # defaulted to a date inside the PREVIOUS one, and every purchase they
         # added landed out of period.  One clock for the whole render.  A
-        # no-op in production, which pins ``TZ: America/New_York`` in both
-        # compose files; live in CI, which runs ``TZ=Pacific/Kiritimati``
+        # no-op in production, whose image pins ``TZ=America/New_York``; live
+        # in CI, which runs ``TZ=Pacific/Kiritimati``
         # precisely to catch this shape.  Ledger row **P49** owns the same
         # correction at the reader's remaining call sites.
         period = calendar.period_containing(display_today())

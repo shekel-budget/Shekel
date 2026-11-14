@@ -2,16 +2,27 @@
 
 **What a generate pass would write for one recurring definition and has not**
 (plan step ``pay_calendar:C9``, task plan#3939): the three steps between a
-definition and the rows it still owes, each the one generation itself takes,
-so the seam's estimate and a later pass cannot disagree about which
-occurrences a row will answer or what day it will carry.
+definition and the rows it still owes.  The last two are the ones generation
+itself takes, and the first shares generation's placement rule, so the seam's
+estimate and a later pass cannot disagree about which occurrences a row will
+answer or what day it will carry.
 
 1. **Place** each occurrence the rule names on the paycheck its row would live
    in, saved or projected
    (:func:`~app.services.recurrence.projected_occurrence_placements`), under
    the rule's AUTHORED closing alone and above its definition's books (rulings
    **R-R65**, **R-PC85**, **R-PC86**).  An occurrence the schedule cannot place
-   is dropped (ruling **R-R64**'s boundary).
+   is dropped (ruling **R-R64**'s boundary).  **This is not generation's
+   walk, and differs from it in two things.**  Generation places through
+   :func:`~app.services.recurrence.occurrence_walk`, and the two share one
+   composition (``recurrence._placement._placements``): the same occurrence
+   walk, the same placement rule and the same books floor.  What differs is
+   the SEARCH and the CLOSING.  Generation's search is the saved schedule's,
+   answering nothing past its last paycheck, where generation stops; this
+   walk's is that rule's projecting twin (``recurrence._placement._searches``),
+   which keeps placing at the owner's cadence.  And generation walks under the
+   COMPOSED closing, a loan payment's payoff included, where this walk takes
+   the authored closing alone (see :func:`unwritten_occurrences`).
 2. **Drop** each occurrence a row of the definition already answers, in ANY
    state (:func:`~app.services._recurrence_common.occurrences_to_write`, the
    generate decision both engines take, over the definition's own table,

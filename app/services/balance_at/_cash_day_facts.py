@@ -45,7 +45,7 @@ class CashDayFacts:
             from the same running total.
         recorded: What the account's OWN settled rows moved that day
             (:attr:`~app.services.cash_ledger.CashSourceFact.delta`, summed).
-            The only one of the three that is money the app believes actually
+            The only one of the four that is money the app believes actually
             changed hands on that day.
         asserted: What BALANCE ASSERTIONS moved that day -- the jump each reset
             booked, **every assertion included, the first one too** (plan step

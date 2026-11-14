@@ -21,12 +21,15 @@ Three rulings say what replaces the freeze:
   (:meth:`~._cash_fold.AssembledCashFold.through`) and the tier is
   worked out through that day.
 
-**What an occurrence is, and what it is worth, are each asked of the code
-generation asks**, so a rolling top-up that saves a projected paycheck and
+**What an occurrence is, and what it is worth, are each asked of generation's
+own rules**, so a rolling top-up that saves a projected paycheck and
 populates it moves no balance on any date.  WHICH occurrences: the seam's one
-definition walk (:func:`~._definition_walk.unwritten_occurrences`), the place,
-claim and date steps generation takes.  WHAT each is worth: the amount model's
-own arms, :func:`~app.services.cash_ledger.transaction_definition_cash` for a
+definition walk (:func:`~._definition_walk.unwritten_occurrences`), whose
+claim and date steps are the ones generation takes and whose placement shares
+generation's placement rule, searching the projected paychecks generation's
+saved search cannot reach (that module's step 1 says what differs).  WHAT each
+is worth: the amount model's own arms,
+:func:`~app.services.cash_ledger.transaction_definition_cash` for a
 transaction template and :func:`~app.services.cash_ledger.definition_cash`
 for a transfer template.  WHEN it lands: the day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
@@ -289,9 +292,10 @@ def _loan_payments(
 
     The plan drops an occurrence due at or before the loan's latest balance
     assertion (ruling R-R72) and walks no further than its own window
-    (``_plan.loan_plan``: past the contract's extension, and five years past
-    the read); this follows the loan in both, so the account paying it is
-    never debited for a payment the loan does not receive.
+    (``_plan.loan_plan``: through the LATER of the last of the sixty
+    installments past the contract's last and five years past the read);
+    this follows the loan in both, so the account paying it is never debited
+    for a payment the loan does not receive.
 
     Args:
         template: A recurring transfer template paying into *loan*.

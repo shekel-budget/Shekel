@@ -500,8 +500,10 @@ class _MonthBuildContext:
     exactly when nothing in this build repeats -- see
     :func:`~app.services.calendar_infrequency.badge_cadence`.
 
-    Seven fields, where it was ten until task plan#3945 moved the four the
-    span's items are into one record.
+    Seven fields, where it was nine until task plan#3945 moved three of them
+    (the periods, their rows and what each row is worth) into one record,
+    :class:`~app.services.calendar_items.SpanItems`, beside the estimated
+    occurrences it added.
     """
 
     year: int

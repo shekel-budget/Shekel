@@ -185,7 +185,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     X-i4 until then, six memos behind it.*
 
     *This said* ``(8/7)`` *and "the other five" until plan step
-    balance:X-f3c-3, which is one short of the nine fields below:*
+    balance:X-f3c-3, one short of the nine fields there were then:*
     :attr:`calendar` *arrived at pay-calendar plan step C4-a-1 and the prose
     was never recounted.*  **And the pairing argument above holds for only two
     of the three today**: :attr:`account_id` is read by

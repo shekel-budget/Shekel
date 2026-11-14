@@ -56,7 +56,10 @@ both, and the composition reconciles to ``net`` by construction.
 
 The today point (index 0) is each account's real today balance, so the horizon
 net at index 0 equals the net-worth hero and the ``2 years`` series' current
-point by construction.
+point by construction.  Every later sample is labelled with its year end and
+valued, on every band, at the end of the pay period holding that year end, or
+on the year end itself where no pay period holds it (ruling plan#4139,
+:func:`_build_frame`), so both producers value one sample on one day.
 
 No Flask imports; every function takes plain data (the loaded core data, the
 per-account :class:`~.._types.AccountProjection` values, each carrying its own
@@ -71,7 +74,7 @@ from typing import TYPE_CHECKING
 
 from app.enums import AcctCategoryEnum
 from app.services import balance_at, retirement_projection
-from app.services.pay_calendar import PeriodWindow
+from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 from app.services.savings_dashboard_service._debt_line import (
     debt_line_loans,
     loan_payoff_outlook,
@@ -153,33 +156,121 @@ _ENGINE_CATEGORIES = frozenset({
 class _HorizonFrame:
     """The horizon's shared time frame, threaded through the band builders.
 
-    A cohesive value object bundling the four axis-related inputs every band
+    A cohesive value object bundling the axis-related inputs every band
     builder reads, so each helper takes one ``frame`` argument rather than
-    four parallel ones.  All fields derive from ``today`` and the resolved
-    ``horizon_end``.
+    parallel ones.  Built once per render by :func:`_build_frame`; every field
+    derives from ``today`` and the resolved ``horizon_end``.
 
     Attributes:
         today: The producer's as-of date (the index-0 "Today" sample and the
             projection axis start); equals ``sample_dates[0]``.
         horizon_end: The domain end (a year end); equals ``sample_dates[-1]``.
         sample_dates: The annual sample dates -- ``today`` followed by each
-            calendar year end through ``horizon_end`` -- the output columns.
+            calendar year end through ``horizon_end`` -- the output columns
+            and the chart's labels.  A band is valued ON a year end only where
+            no pay period holds it; see :attr:`valuation_periods`.
         axis: The OWNER'S OWN paychecks from :attr:`today` to
             :attr:`horizon_end`, projected past their saved schedule at the
             cadence they recorded
             (:meth:`~app.services.balance_at.BalanceContext.projection_axis`).
-            The /retirement engine projects over it and is sampled from it;
-            the seam's forward view reads the sample dates themselves (see
-            :func:`_seam_held`).  **It was a SYNTHETIC 14-day axis until
-            plan step C2-e** -- so a monthly-paid owner's retirement band was
-            credited ``365/14`` paycheck contributions a year, ledger row
-            **P20**.
+            The /retirement engine projects over it.  **It was a SYNTHETIC
+            14-day axis until plan step C2-e** -- so a monthly-paid owner's
+            retirement band was credited ``365/14`` paycheck contributions a
+            year, ledger row **P20**.
+        valuation_periods: Parallel to :attr:`sample_dates`: the
+            :attr:`axis` period whose END values each sample on every band
+            (ruling plan#4139), or ``None`` where the sample is valued on its
+            own date.  The engine reads the period's own row
+            (:func:`_sample_projection`) and the seam reads its end date
+            (:attr:`valuation_dates`), so the two producers value one sample
+            on one day.  See :func:`_build_frame` for each ``None``.
     """
 
     today: date
     horizon_end: date
     sample_dates: list[date]
     axis: PeriodWindow
+    valuation_periods: list[DerivedPeriod | None]
+
+    @property
+    def valuation_dates(self) -> list[date]:
+        """Return the day each sample is valued on, parallel to :attr:`sample_dates`.
+
+        The end date of each sample's :attr:`valuation_periods` entry, and the
+        sample's own date where that entry is ``None``.  It is the date list
+        the seam's forward view reads (:func:`_seam_held`), whose splice
+        answers :attr:`today` with each account's own today figure.
+
+        Returns:
+            One date per sample, each on or after :attr:`today`.
+        """
+        return [
+            sample_date if period is None else period.end_date
+            for sample_date, period in zip(
+                self.sample_dates, self.valuation_periods, strict=True,
+            )
+        ]
+
+
+def _build_frame(
+    ctx: balance_at.BalanceContext, horizon_end: date,
+) -> _HorizonFrame:
+    """Build the horizon's time frame: its samples, its axis and each sample's valuation day.
+
+    **Every band values a sample at the end of the pay period holding it**
+    (ruling plan#4139), and this is the one place that period is found.  The
+    /retirement engine's rows are per pay period, so it can answer only at a
+    period's end; the seam answers any day.  Until plan task plan#4149 the
+    seam read the year end itself while the engine read the end of the period
+    holding it, a few days apart, so a planned transfer into a 401(k) due in
+    that gap read as a gain at that one sample: the 401(k) held it and checking
+    had not paid it yet.
+
+    Two samples are valued on their own date instead, each marked ``None``:
+
+    * **Index 0**, today itself: each account's own today balance, the figure
+      the net-worth hero sums.  For every account but a configured loan that
+      is already the current pay period's end
+      (:func:`.._tile.tile_balance_on`), and a loan's is today's balance.
+    * **A year end before the owner's first payday**, which no axis period
+      holds: the axis opens on that payday
+      (:meth:`~app.services.pay_calendar.PayCalendar.projection_axis`'s
+      clamp), so a new owner whose first paycheck is still ahead can have a
+      Dec 31 under no period.  The seam answers that Dec 31 exactly, an
+      in-flight purchase landing before it included (it lands on the day
+      after today at the earliest, ruling R-BAL77, in no pay period).  The
+      engine holds nothing before its axis and carries its seed flat to it
+      (:func:`_sample_projection`).  The two cannot split a transfer there:
+      a transfer lands inside the pay period it is filed in
+      (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`), and
+      every period opens on or after the first payday.
+
+    A year end inside the CURRENT period is valued at that period's end, so for
+    every account but a loan it equals index 0.
+
+    Args:
+        ctx: The render's one read pass: its ``as_of`` is the frame's today
+            and its memoized calendar the axis's source (plan step C2-e), so
+            this render derives the calendar once.
+        horizon_end: The resolved domain end, a year end
+            (:func:`_resolve_horizon_domain`).
+
+    Returns:
+        The :class:`_HorizonFrame`.
+    """
+    today = ctx.as_of
+    sample_dates = _build_sample_dates(today, horizon_end)
+    axis = ctx.calendar().projection_axis(today, horizon_end)
+    return _HorizonFrame(
+        today=today,
+        horizon_end=horizon_end,
+        sample_dates=sample_dates,
+        axis=axis,
+        valuation_periods=[
+            None if sample_date <= today else axis.containing(sample_date)
+            for sample_date in sample_dates
+        ],
+    )
 
 
 def _resolve_horizon_domain(
@@ -268,14 +359,15 @@ def _sample_projection(
     today_value: Decimal,
     frame: _HorizonFrame,
 ) -> list[Decimal]:
-    """Sample a per-axis-period balance map at the annual sample dates.
+    """Sample a per-axis-period balance map at the frame's valuation periods.
 
-    The sampler for the /retirement engine band: the today point is the
-    account's real *today_value* (so the series starts at the hero), and each
-    later point reads the projected end balance of the axis period containing
-    that year end.  An axis period absent from *balance_by_index* (a
-    non-projecting account, whose engine rows are empty) falls back to
-    *today_value* -- a flat carry.
+    The sampler for the /retirement engine band: each sample reads the
+    projected end balance of its valuation period, the axis period holding
+    that year end (:attr:`_HorizonFrame.valuation_periods`), and a sample with
+    none reads the account's real *today_value*: index 0, so the series starts
+    at the hero, and a year end before the owner's first payday.  An axis
+    period absent from *balance_by_index* (a non-projecting account, whose
+    engine rows are empty) falls back to *today_value* -- a flat carry.
 
     **Keyed on ``period_index``, and that is not interchangeable with the id**
     (plan step C2-e, ledger row **P21**).  Every period past the owner's saved
@@ -285,21 +377,20 @@ def _sample_projection(
     unique across a mixed saved/projected window because the projection
     continues the sequence.
 
-    **The containment search is the window's own** since the same step.  This
-    module carried a local scan-with-forward-clamp (``_period_id_at``) -- the
-    SEVENTH implementation of "which pay period contains this date" that ledger
-    row **P6** counts, and the one an AST census structurally could not see
+    **The containment search is the window's own** since the same step, and
+    since plan task plan#4149 it runs once per sample in :func:`_build_frame`,
+    whose answer the seam's forward view reads as well.  This module carried a
+    local scan-with-forward-clamp (``_period_id_at``) -- the SEVENTH
+    implementation of "which pay period contains this date" that ledger row
+    **P6** counts, and the one an AST census structurally could not see
     because it keyed on the containment predicate.  It existed because the
     synthetic axis periods carried no ordinal to search by; they do now.
 
-    These series are therefore period-granular: a year-end sample reads the
-    pay period's END balance (a few days past December 31), where the seam's
-    forward view (:func:`_seam_held`) reads the exact December 31.  ``net`` is
-    derived from these SAME sampled values
-    (:func:`.._net_worth._composition_series`), so the composition reconciles
-    to it regardless.  Once both legs of a transfer count, a planned transfer
-    into a 401(k) due inside that gap reads as a gain at that one sample; task
-    plan#4149 values every account at the period end (ruling plan#4139).
+    These series are period-granular: a year-end sample reads the pay period's
+    END balance, a few days past December 31, and so does every other band
+    (ruling plan#4139).  The seam's forward view (:func:`_seam_held`) read the
+    exact December 31 until plan task plan#4149, so a planned transfer into a
+    401(k) due inside that gap read as a gain at that one sample.
 
     Args:
         balance_by_index: ``{period_index: Decimal end balance}`` for one
@@ -309,19 +400,14 @@ def _sample_projection(
         frame: The horizon time frame.
 
     Returns:
-        The account's balance sampled at each of ``frame.sample_dates``.
+        The account's balance at each of ``frame.sample_dates``, valued at
+        its valuation period's end.
     """
-    series: list[Decimal] = []
-    for sample_date in frame.sample_dates:
-        if sample_date <= frame.today:
-            series.append(today_value)
-            continue
-        period = frame.axis.containing(sample_date)
-        series.append(
-            today_value if period is None
-            else balance_by_index.get(period.period_index, today_value)
-        )
-    return series
+    return [
+        today_value if period is None
+        else balance_by_index.get(period.period_index, today_value)
+        for period in frame.valuation_periods
+    ]
 
 
 def _engine_held(
@@ -478,7 +564,10 @@ def _seam_held(
     The today point is each account's ``current_balance``, the figure the hero
     sums, threaded into the view's splice rather than re-read, so index 0
     reconciles to the hero by construction.  Every later point is the seam's
-    figure for that exact date.
+    figure at the sample's valuation date
+    (:attr:`_HorizonFrame.valuation_dates`), the end of the pay period holding
+    that year end, which is the day the /retirement engine values it on
+    (ruling plan#4139), or the year end itself where no pay period holds it.
 
     **It replaced two producers** (plan task plan#4147).  The liability band
     already read this view, and crossed each figure to what it owed itself (the
@@ -495,11 +584,11 @@ def _seam_held(
         account_data: The per-account projections (each carrying its
             ``account``, its resolved ``category`` and its HELD
             ``current_balance``).
-        frame: The horizon time frame.  Its ``sample_dates`` are today plus each
-            future year end (all on or after today, the seam's domain), and its
-            ``today`` is the pass's ``as_of``, so the sample axis and the seam's
-            present/future boundary share ONE clock read rather than racing
-            across a midnight boundary.
+        frame: The horizon time frame.  Its ``valuation_dates`` are all on or
+            after today, the seam's domain, and its ``today`` is the pass's
+            ``as_of``, so the valuation axis and the seam's present/future
+            boundary share ONE clock read rather than racing across a midnight
+            boundary.
 
     Returns:
         ``{account_id: [Decimal held at each of frame.sample_dates]}`` for every
@@ -511,7 +600,7 @@ def _seam_held(
     return balance_at.forward_balances(
         [ad.account for ad in seam_ads],
         core.balance_ctx,
-        frame.sample_dates,
+        frame.valuation_dates,
         {ad.account.id: ad.current_balance for ad in seam_ads},
     )
 
@@ -781,17 +870,10 @@ def build_horizon(
     if not core.balance_ctx.reported_periods():
         return None
 
-    today = core.balance_ctx.as_of
-    horizon_end, debt_free_date = _resolve_horizon_domain(account_data, today)
-    frame = _HorizonFrame(
-        today=today,
-        horizon_end=horizon_end,
-        sample_dates=_build_sample_dates(today, horizon_end),
-        # The owner's own paychecks, projected past their saved schedule at
-        # the cadence they recorded, read off the pass's memoized calendar so
-        # this render derives it once (plan step C2-e).
-        axis=core.balance_ctx.calendar().projection_axis(today, horizon_end),
+    horizon_end, debt_free_date = _resolve_horizon_domain(
+        account_data, core.balance_ctx.as_of,
     )
+    frame = _build_frame(core.balance_ctx, horizon_end)
 
     composition, net = _assemble_composition(core, account_data, frame)
     milestones = _build_milestones(account_data, net, debt_free_date, frame)

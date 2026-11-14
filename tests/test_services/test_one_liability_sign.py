@@ -152,12 +152,18 @@ class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
             # And FORWARD: the card's fold holds its credit flat (no rows), so
             # at every future Horizon sample the band is what the loan is
             # projected to owe minus fifty -- the splice's projected half,
-            # which read the credit as fifty owed under ``abs``.
-            future = horizon["dates"][1:]
-            assert future, "the Horizon has no future sample to grade"
-            loan_forward = balance_at.positions(loan, ctx, list(future))
+            # which read the credit as fifty owed under ``abs``.  Each sample
+            # is valued at the end of the pay period holding its year end
+            # (ruling plan#4139, the developer's rule-5 confirmation for
+            # moving this oracle off the year end), so the loan is read there.
+            valued_on = [
+                ctx.calendar().span_containing(label).end_date
+                for label in horizon["dates"][1:]
+            ]
+            assert valued_on, "the Horizon has no future sample to grade"
+            loan_forward = balance_at.positions(loan, ctx, valued_on)
             assert horizon["composition"]["liability"][1:] == [
-                loan_forward[on] - Decimal("50.00") for on in future
+                loan_forward[on] - Decimal("50.00") for on in valued_on
             ]
 
             # Net worth is the plain sum of every held balance: the assets,

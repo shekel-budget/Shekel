@@ -8,17 +8,25 @@ through the seam, so a planned move between two accounts counted one leg.  Each 
 such a move, or a modelled tier, and grades the Horizon against hand-computed dollars or the seam's
 own scalar for the same date, the figure the account page shows.
 
+Every later sample is labelled with its year end and valued at the end of the pay period holding
+it (plan task plan#4149, ruling plan#4139), so a case grading a band against the seam reads the
+seam on that day (:func:`_valued_on`), and :class:`TestEveryBandValuesASampleOnOneDay` pins the
+rule itself.
+
 Split out of ``test_horizon.py``, which would pass 1,000 lines with these cases in it.
 """
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import AcctCategoryEnum, TxnTypeEnum
+from app.models.investment_params import InvestmentParams
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 
 from tests._test_helpers import (
     create_account_of_type,
@@ -26,8 +34,19 @@ from tests._test_helpers import (
     create_transfer,
     derived_span,
     make_appreciating_account,
+    make_investment_account,
     one_off_row_of,
 )
+
+
+def _valued_on(bctx: BalanceContext, sample: date) -> date:
+    """Return the day the Horizon values a later *sample* on: the end of the pay period holding it.
+
+    Ruling plan#4139.  Read off the owner's calendar, saved or projected
+    (``PayCalendar.span_containing``), rather than the Horizon's own frame, so
+    the oracle does not share the producer's search.
+    """
+    return bctx.calendar().span_containing(sample).end_date
 
 
 class TestTheHorizonReadsTheSeam:
@@ -117,7 +136,10 @@ class TestTheHorizonReadsTheSeam:
         against the ``138.09`` of interest the seam holds there.
 
         Savings is read through the seam's own scalar (``balance_at.balance_at``), the figure
-        the account page shows, so the Horizon cannot carry an interest formula of its own.
+        the account page shows, so the Horizon cannot carry an interest formula of its own.  It
+        is read at each sample's valuation day, the end of the pay period holding the year end
+        (ruling plan#4139, the developer's confirmation under CLAUDE.md rule 5 for moving this
+        oracle off the year end).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -146,13 +168,13 @@ class TestTheHorizonReadsTheSeam:
             assert len(dates) > 2, "a decade of samples, not a single point"
             assert net[0] == Decimal("1000.00") + savings_today
             for index in range(1, len(dates)):
+                valued_on = _valued_on(bctx, dates[index])
                 assert balance_at.balance_at(
-                    checking, bctx, dates[index],
+                    checking, bctx, valued_on,
                 ) == Decimal("500.00")
-                savings_held = balance_at.balance_at(
-                    savings, bctx, dates[index],
-                )
-                interest = savings_held - savings_today - Decimal("500.00")
+                interest = balance_at.balance_at(
+                    savings, bctx, valued_on,
+                ) - savings_today - Decimal("500.00")
                 # The firing control: savings really does earn, so the
                 # identity below is not an identity of two flat figures.
                 assert interest > Decimal("0.00"), dates[index]
@@ -164,7 +186,7 @@ class TestTheHorizonReadsTheSeam:
     def test_a_property_reads_the_seams_figure_at_each_sample(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """A Property's appreciation on the Horizon is the seam's, at every sample date.
+        """A Property's appreciation on the Horizon is the seam's, at every sample's valuation day.
 
         This replaces ``test_the_asset_band_compounds_to_the_EXACT_sample_date``, which pinned
         the deleted model: the Property's value at the END of the current pay period,
@@ -176,7 +198,8 @@ class TestTheHorizonReadsTheSeam:
         A ``400,000.00`` Property appreciating at 4.00% beside the seeded checking account,
         which has no row planned and so holds ``1,000.00`` at every date (asserted, from the
         seam).  The asset band at each later sample is therefore the Property's seam figure
-        plus ``1,000.00``.
+        plus ``1,000.00``, both read at the end of the pay period holding the year end (ruling
+        plan#4139, the developer's rule-5 confirmation for moving this oracle off the year end).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -199,11 +222,12 @@ class TestTheHorizonReadsTheSeam:
             assert len(dates) > 2, "a decade of samples, not a single point"
             assert band[0] == property_today + Decimal("1000.00")
             for index in range(1, len(dates)):
+                valued_on = _valued_on(bctx, dates[index])
                 assert balance_at.balance_at(
-                    checking, bctx, dates[index],
+                    checking, bctx, valued_on,
                 ) == Decimal("1000.00")
                 assert band[index] == balance_at.balance_at(
-                    prop, bctx, dates[index],
+                    prop, bctx, valued_on,
                 ) + Decimal("1000.00"), dates[index]
 
             # The firing control: the Property really does grow, by far more
@@ -270,3 +294,84 @@ class TestTheHorizonReadsTheSeam:
                 assert data["group_subtotals"].get(
                     band, Decimal("0.00"),
                 ) == amount, band
+
+
+class TestEveryBandValuesASampleOnOneDay:
+    """Every Horizon band values a later sample at the end of the pay period holding its year end.
+
+    Ruling plan#4139.  The /retirement engine's rows are per pay period, so it reads each sample
+    at the end of the period holding the year end; until plan task plan#4149 the seam read the
+    year end itself, a few days earlier.
+    """
+
+    def test_a_transfer_into_a_401k_due_just_after_a_year_end_moves_no_net(
+        self, app, db, seed_user, seed_schedule_at_cadence,
+    ):
+        """A planned transfer from checking into a 401(k), due inside the gap, leaves net flat.
+
+        A 40-paycheck biweekly calendar, so the pay period holding the first year end is saved and
+        a transfer can be filed in it, and the read pass pinned to Dec 30, inside that period:
+        the year end is in the CURRENT period, so the sample is valued at that period's end, as
+        today's point is for every account but a loan.  The 401(k) holds ``10,000.00`` and earns
+        0%, with no employer money, so the engine moves it by the transfer alone.  ``250.00``
+        moves from checking (``1,000.00``, nothing else planned) into it, due Jan 1, inside that
+        period.  Hand-computed, both bands read at the period's end::
+
+            today (Dec 30)   checking   750.00   401(k) 10,250.00   net 11,000.00
+            Dec 31           checking   750.00   401(k) 10,250.00   net 11,000.00
+                             (1,000 - 250)      (10,000 + 250)
+
+        Before plan task plan#4149 checking was read on Dec 31, before the transfer lands, while
+        the 401(k) was read at the period's end, after it: net ``11,250.00``, the transfer as a
+        ``250.00`` gain at that one sample.
+
+        **Why the pass is pinned to the year end's own period.**  Read from the service suite's
+        clock in March, the engine also credits the transfer's AVERAGE to every earlier period
+        that has none (finding plan#3923, owned by plan#4143), so the 401(k) would hold
+        ``15,250.00`` there and no fixture with one transfer could read net worth flat.  In the
+        current period no earlier engine period is left to take it.
+        """
+        with app.app_context():
+            checking = seed_user["account"]
+            periods = seed_schedule_at_cadence(14)
+            k401 = make_investment_account(
+                seed_user, db.session, periods[0], Decimal("10000.00"),
+            )
+            db.session.query(InvestmentParams).filter_by(
+                account_id=k401.id,
+            ).one().assumed_annual_return = Decimal("0.00000")
+            year_end = date(display_today().year, 12, 31)
+            holding = next(
+                period for period in periods
+                if derived_span(period).start_date <= year_end
+                <= derived_span(period).end_date
+            )
+            as_of = year_end - timedelta(days=1)
+            due = year_end + timedelta(days=1)
+            # The premise: the pass and the transfer sit in the period holding
+            # Dec 31, the transfer in the gap past it.
+            assert derived_span(holding).start_date <= as_of
+            assert due <= derived_span(holding).end_date
+            create_transfer(
+                seed_user, db.session, checking, k401, holding,
+                Decimal("250.00"), due_date=due, name="To the 401(k)",
+            )
+            db.session.commit()
+
+            data = savings_dashboard_service.compute_dashboard_data(
+                BalanceContext.build(seed_user["user"].id, as_of=as_of),
+            )
+            horizon = data["net_worth"].horizon
+            composition = horizon["composition"]
+
+            # The premise: the 401(k) is the engine's, on the retirement band.
+            assert next(
+                ad.category for ad in data["account_data"]
+                if ad.account.id == k401.id
+            ) is AcctCategoryEnum.RETIREMENT
+            assert horizon["dates"][:2] == [as_of, year_end]
+            assert composition["asset"][:2] == [Decimal("750.00")] * 2
+            # The firing control: the engine credits the transfer by that
+            # sample, so the flat net below is checking paying it.
+            assert composition["retirement"][:2] == [Decimal("10250.00")] * 2
+            assert horizon["net"][:2] == [Decimal("11000.00")] * 2

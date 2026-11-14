@@ -5,7 +5,7 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -37,10 +37,12 @@ class TestNetWorthHorizon:
     -- an AST census found its 10 call sites were all in this file -- so the
     suite was grading a second producer no screen reached while the page read
     the horizon out of the full build.  The narrow producer is deleted; the
-    horizon is read where the route reads it.  The one exception is the
-    no-pay-periods test below, which calls ``build_horizon`` directly because
-    the state it needs -- a user with no pay periods -- is upstream of
-    the build rather than inside it.
+    horizon is read where the route reads it.  Two exceptions: the
+    no-pay-periods test below calls ``build_horizon`` directly because the
+    state it needs -- a user with no pay periods -- is upstream of the build
+    rather than inside it, and the valuation-day test reads the frame
+    (``_build_frame``) because the day a sample is valued on is in no
+    published key.
     """
 
     def test_none_without_periods(self, app, db, bare_user_with_cadence):
@@ -252,6 +254,46 @@ class TestNetWorthHorizon:
                     "which is the P21 collapse"
                 )
             assert len(set(band)) == len(band)
+
+    def test_a_year_end_before_the_first_payday_is_valued_on_itself(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """A year end no pay period holds is valued on its own date.
+
+        Every later sample is valued at the end of the pay period holding its
+        year end (ruling plan#4139; the case that pins it is in
+        ``test_horizon_seam.py``).  A new owner whose first paycheck is still
+        ahead can have a Dec 31 under no pay period: the engine's axis opens on
+        the first payday.  The seam answers that Dec 31 itself, and the engine
+        carries its seed flat to it; no transfer can land between, because
+        every pay period opens on or after the first payday.  The pass is
+        pinned to the day before the Dec 31 that precedes the seeded first
+        payday.
+        """
+        # Pylint: import-outside-toplevel -- deferred import is the file-wide
+        # test convention.
+        from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
+            _build_frame,
+        )
+        with app.app_context():
+            first_payday = derived_span(seed_periods_today[0]).start_date
+            orphan_year_end = date(first_payday.year - 1, 12, 31)
+            as_of = orphan_year_end - timedelta(days=1)
+            bctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
+
+            frame = _build_frame(bctx, date(as_of.year + 10, 12, 31))
+
+            # The premise: that Dec 31 really precedes every pay period.
+            assert bctx.calendar().span_containing(orphan_year_end) is None
+            assert frame.sample_dates[:2] == [as_of, orphan_year_end]
+            assert frame.valuation_periods[:2] == [None, None]
+            assert frame.valuation_dates[:2] == [as_of, orphan_year_end]
+            # The next year end is held by a period, and valued at its end.
+            next_year_end = frame.sample_dates[2]
+            assert frame.valuation_dates[2] == (
+                bctx.calendar().span_containing(next_year_end).end_date
+            )
+            assert frame.valuation_dates[2] >= next_year_end
 
     def test_group_subtotal_equals_horizon_band_at_today(
         self, app, db, seed_user, seed_periods_today,

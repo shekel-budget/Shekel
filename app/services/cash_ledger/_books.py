@@ -60,9 +60,12 @@ event stream.
 **The DATABASE is the structural half, and none of these is.**
 :mod:`app.opening_infrastructure` installs deferrable constraint triggers over
 ``budget.transactions``, ``budget.transaction_entries``,
-``budget.statement_match_members``, ``budget.bank_statement_lines`` AND
-``budget.account_openings``, so the state is unstorable by any single
-transaction from any client -- a bulk ``UPDATE``, a raw statement, a psql
+``budget.statement_match_members``, ``budget.bank_statement_lines`` and
+``budget.account_openings``, AND, for its loan-origination arm, over the three
+writes that decide whether an account is a configured loan
+(``budget.loan_params``, ``budget.accounts.account_type_id`` and
+``ref.account_types.has_amortization``), so the state is unstorable by any
+single transaction from any client -- a bulk ``UPDATE``, a raw statement, a psql
 session, a writer nobody enumerated.  These functions exist so an ordinary
 date box gets a sentence instead of a database driver's exception at COMMIT: the
 same pairing ``ck_transaction_entries_positive_amount`` has with

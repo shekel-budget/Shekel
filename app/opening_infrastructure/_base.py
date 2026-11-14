@@ -240,8 +240,8 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     -- A CONFIGURED LOAN's books open on its origination (ruling
     -- plan#3954), every other account's on its GOVERNING opening record's
     -- day; NULL when the account has neither.  ``budget.account_openings``
-    -- is append-only and the latest RECORDING instant governs (ruling R-HE);
-    -- ``id`` breaks a same-instant tie, exactly as the Python loader does.
+    -- is append-only and the latest restatement governs (ruling R-HE): the
+    -- highest ``id``, the order the Python loader reads it in.
     SELECT COALESCE(
         {_CONFIGURED_LOAN_ORIGINATION_SQL},
         ({_GOVERNING_OPENED_ON_SQL}));

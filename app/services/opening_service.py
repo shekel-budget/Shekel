@@ -127,10 +127,7 @@ class AmortizingAccountOpeningError(ValueError):
     written: on a params-less amortizing account the opening is read by the
     fold, is rendered nowhere, and cannot be corrected here.  It is accepted
     because the state is a half-built account whose repair is to finish the
-    loan-params form -- at which point nothing reads the row at all -- and
-    because widening the refusal's predicate from the account KIND to
-    ``configured_loan`` would put a private ``balance_at`` submodule's question
-    in a service that must not import one.
+    loan-params form, at which point nothing reads the row at all.
     """
 
 

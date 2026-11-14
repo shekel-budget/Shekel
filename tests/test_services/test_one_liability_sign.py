@@ -83,14 +83,16 @@ class TestAConfiguredLoanReportsTheHeldSign:
                 assert held_map[period_id] == -owed_in_period
                 assert batch_map[period_id] == -owed_in_period
 
-    def test_the_liability_view_reports_what_the_loan_owes(
+    def test_the_forward_view_reports_what_the_loan_holds(
         self, app, db, seed_user, seed_periods,
     ):
-        """``liability_owed_at_dates`` reads owed: positive for a loan owing.
+        """``forward_balances`` reads held: negative for a loan owing.
 
         Handed the loan's HELD balance as its today figure (what the hero
-        sums), it answers what the loan owes at today and at a forward date --
-        the positive figures ``positions`` states.
+        sums), it answers what the loan holds at today and at a forward date --
+        minus the owed figures ``positions`` states.  It answered the owed
+        figures themselves as ``liability_owed_at_dates`` until plan task
+        plan#4146 (ruling plan#4141).
         """
         with app.app_context():
             loan = _car_loan(seed_user, db.session)
@@ -99,13 +101,13 @@ class TestAConfiguredLoanReportsTheHeldSign:
             later = date(ctx.as_of.year + 1, ctx.as_of.month, 1)
             owed_by_date = balance_at.positions(loan, ctx, [ctx.as_of, later])
 
-            owed = balance_at.liability_owed_at_dates(
+            held = balance_at.forward_balances(
                 [loan], ctx, [ctx.as_of, later],
                 {loan.id: -owed_by_date[ctx.as_of]},
             )[loan.id]
 
-            assert owed == [owed_by_date[ctx.as_of], owed_by_date[later]]
-            assert owed[0] > owed[1] >= Decimal("0.00")
+            assert held == [-owed_by_date[ctx.as_of], -owed_by_date[later]]
+            assert held[0] < held[1] <= Decimal("0.00")
 
 
 class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:

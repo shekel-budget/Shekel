@@ -36,6 +36,7 @@ from app.services.pay_calendar import DerivedPeriod
 from ._context import BalanceContext
 
 from . import _asset_fold
+from ._asset_contributions import ContributionInputs
 from ._inputs import (
     _account_balance_map,
     _contribution_inputs_for_account,
@@ -166,53 +167,13 @@ def build_maps(
     }
 
 
-def _modelled_balances(
-    account: Account, ctx: BalanceContext, dates: list[date],
+def _account_balances_at_dates(
+    account: Account,
+    ctx: BalanceContext,
+    dates: list[date],
+    inputs: ContributionInputs,
 ) -> dict[date, Decimal]:
-    """Return the account's replayed balance at each of *dates*.
-
-    The non-loan arm of :func:`balance_at_dates`, for EVERY non-loan kind: a
-    plain checking account, an HYSA, a brokerage, a Property and a Credit Card
-    all read the one replay, which is the cash fold plus whatever modelled
-    tiers the account's own parameters put on it.
-
-    **It reaches the replay through the SAME loader the map does**
-    (:func:`._inputs._contribution_inputs_for_account`), so the scalar and the period
-    map cannot be given different contribution feeds for one account -- the
-    shape plan Section 8 rules a defect rather than a contract.  The load costs
-    one indexed investment-params lookup for an account that has none, and its
-    deduction and gross loads are already scoped to the accounts that do.
-
-    Measured before the PLAIN branch was routed here: on the real Checking
-    account (804 transaction rows, 840-day horizon) the replay costs
-    ``92.3 ms`` against the cash fold's ``91.7 ms`` -- the load dominates, and
-    an account that models no return adds only the per-day collapse.  N dates
-    cost ONE assembly (:func:`._asset_fold.fold_asset_balances` samples the
-    resolved step list at every requested date), which is why this takes the
-    list rather than one date: the liability band asks ~25 dates per account.
-
-    Args:
-        account: The account to value; its kind is consulted only by the replay.
-        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
-            (its scenario scopes the fold; its ``as_of`` is the reader's NOW).
-        dates: The VALUATION dates, in any order; duplicates collapse.
-
-    Returns:
-        ``{date: balance}`` -- one cent-quantized ``Decimal`` per distinct
-        requested date.
-
-    Raises:
-        PayCalendarError: See :func:`._asset_fold._assemble`.
-    """
-    return _asset_fold.fold_asset_balances(
-        account, ctx, dates, _contribution_inputs_for_account(account, ctx),
-    )
-
-
-def balance_at_dates(
-    account: Account, ctx: BalanceContext, dates: list[date],
-) -> dict[date, Decimal]:
-    """Return one account's balance at each of *dates* -- the kind-correct multi-date read.
+    """Dispatch ONE account's balance at each of *dates*, given its feed.
 
     **The ONE spelling of the seam's DATE-keyed kind dispatch** (plan step
     credit_card:CC-1, rule 14's ONE WALK), and since plan step X-g2b that
@@ -231,21 +192,99 @@ def balance_at_dates(
       :func:`app.services.liability_sign.owed` of each figure (ruling
       **R-CC47**, plan step credit_card:CC-5-5c), so a configured loan owing
       ``176,719.77`` reads ``-176,719.77`` like every other account's balance.
-    * **Everything else** -> the event REPLAY (:func:`_modelled_balances`) over
-      the whole list.  That includes an AMORTIZING account with no
-      ``LoanParams`` -- a Mortgage typed but never filled in, which has no
-      schedule to fold and whose balance is its transaction rows -- and a
-      revolving Credit Card, whose balance is ``opening + SUM(movements)`` and
-      nothing more (ruling credit_card:R-CC14).
+      A configured loan models no contribution, so this arm reads no feed.
+    * **Everything else** -> the event REPLAY
+      (:func:`._asset_fold.fold_asset_balances`) over the whole list, for EVERY
+      non-loan kind: a plain checking account, an HYSA, a brokerage, a Property
+      and a Credit Card all read the one replay, which is the cash fold plus
+      whatever modelled tiers the account's own parameters put on it.  That
+      includes an AMORTIZING account with no ``LoanParams`` -- a Mortgage typed
+      but never filled in, which has no schedule to fold and whose balance is
+      its transaction rows -- and a revolving Credit Card, whose balance is
+      ``opening + SUM(movements)`` and nothing more (ruling
+      credit_card:R-CC14).  N dates cost ONE assembly (the replay samples the
+      resolved step list at every requested date), which is why this takes the
+      list rather than one date: the forward view asks ~25 dates per account.
 
     The branch is :func:`._resolution.configured_loan`, the seam's ONE spelling
     of that question (plan step X-g3b-0): this dispatch, the per-period map and
     -- until CC-1 -- the forward liability band each used to write it out for
     themselves, so "the three agree" was an argument rather than a property.
-    The liability band now reads THIS function for every liability and holds
-    no copy of the dispatch; the scalar :func:`balance_at` is a one-date
-    reading of it.  The degrade is decided on the resolver's own fact, never on
-    a kind test that could disagree with it.
+    The degrade is decided on the resolver's own fact, never on a kind test
+    that could disagree with it.
+
+    **It TAKES the feed, and that is what lets a batch read share it** (plan
+    task plan#4146), the date-keyed twin of how
+    :func:`._inputs._account_balance_map` serves the period map.  Its two
+    readers load the feed two ways and dispatch through this one body:
+    :func:`balance_at_dates` loads THIS account's feed
+    (:func:`._inputs._contribution_inputs_for_account`), and the forward view
+    (:func:`._forward.forward_balances`) loads the whole set's at once
+    (:func:`._inputs._contribution_inputs_for_accounts`), so a scalar and a
+    batch read cannot be given different feeds for one account -- the shape
+    plan Section 8 rules a defect rather than a contract.  It runs no
+    no-baseline guard: each entry above it runs one first, as
+    :func:`build_maps` does before :func:`._inputs._account_balance_map`.
+
+    Args:
+        account: The account to value.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            (its scenario scopes the resolver / loan schedule / fold; its
+            ``as_of`` is the resolver's NOW -- see :func:`balance_at` for why
+            the two dates are distinct).
+        dates: The calendar dates to value the account at, in any order.
+            Duplicates collapse; an empty list answers ``{}``.
+        inputs: The account's
+            :class:`~app.services.balance_at._asset_contributions.ContributionInputs`,
+            consumed by the replay arm only.
+
+    Returns:
+        ``{date: balance}`` -- one HELD, cent-quantized ``Decimal`` per
+        distinct requested date: negative when the account owes, a configured
+        loan included.
+
+    Raises:
+        PayCalendarError: The owner's paydays cannot define a calendar.  The
+            REPLAY arm reaches it through :func:`._asset_fold._assemble`
+            since plan step C2-f2a; that function's ``Raises`` censuses
+            which surfaces the widening reached.  The loan arm does not.
+    """
+    if configured_loan(account, ctx) is not None:
+        # positions() states what the loan OWES; the held balance is owed() of
+        # it, because the flip is its own inverse -- this is R-CC29's ONE flip
+        # applied at the seam's loan arm, not a second spelling of it.
+        return {
+            on: owed(owed_on)
+            for on, owed_on in positions(account, ctx, dates).items()
+        }
+    return _asset_fold.fold_asset_balances(account, ctx, dates, inputs)
+
+
+def balance_at_dates(
+    account: Account, ctx: BalanceContext, dates: list[date],
+) -> dict[date, Decimal]:
+    """Return one account's balance at each of *dates* -- the kind-correct multi-date read.
+
+    The single-account reader of the seam's date-keyed dispatch
+    (:func:`_account_balances_at_dates`, which states the two arms): it loads
+    THIS account's modelled-contribution feed through the shared
+    :func:`._inputs._contribution_inputs_for_account` and hands it over -- the
+    same body the forward view runs per account over its batch-loaded feed, so
+    the two cannot drift.  The scalar :func:`balance_at` is a one-date reading
+    of this.
+
+    The load is free for every account no payroll funds.  The investment-params
+    loader issues no query for an account the canonical classifier does not
+    mark INVESTMENT, and the payroll-feed load none for an empty set
+    (:func:`app.services.projection_inputs.load_investment_params_for_accounts`,
+    :func:`~app.services.projection_inputs.load_payroll_feeds`).  Measured at
+    plan task plan#4146: a configured loan's scalar read issued the same 12
+    statements on a fresh pass, and 0 on a warm one, before and after the load
+    moved ahead of the dispatch.  Measured before the PLAIN branch was routed
+    to the replay: on the real Checking account (804 transaction rows, 840-day
+    horizon) the replay costs ``92.3 ms`` against the cash fold's ``91.7 ms``
+    -- the load dominates, and an account that models no return adds only the
+    per-day collapse.
 
     Args:
         account: The account to value.
@@ -264,21 +303,13 @@ def balance_at_dates(
         BaselineMissingError: When ``scenario`` is None.  A ``ValueError``
             subclass; ONE application-level handler answers it (plan step
             X-v2, ruling R-BW), so no caller pre-checks.
-        PayCalendarError: The owner's paydays cannot define a calendar.  The
-            REPLAY arm reaches it through :func:`._asset_fold._assemble`
-            since plan step C2-f2a; that function's ``Raises`` censuses
-            which surfaces the widening reached.  The loan arm does not.
+        PayCalendarError: The owner's paydays cannot define a calendar; see
+            :func:`_account_balances_at_dates`.
     """
     _require_scenario(ctx)
-    if configured_loan(account, ctx) is not None:
-        # positions() states what the loan OWES; the held balance is owed() of
-        # it, because the flip is its own inverse -- this is R-CC29's ONE flip
-        # applied at the seam's loan arm, not a second spelling of it.
-        return {
-            on: owed(owed_on)
-            for on, owed_on in positions(account, ctx, dates).items()
-        }
-    return _modelled_balances(account, ctx, dates)
+    return _account_balances_at_dates(
+        account, ctx, dates, _contribution_inputs_for_account(account, ctx),
+    )
 
 
 def balance_at(
@@ -287,13 +318,13 @@ def balance_at(
     """Return one account's balance as of a calendar date *as_of*.
 
     The scalar-at-a-date producer: a ONE-DATE reading of
-    :func:`balance_at_dates`, which holds the seam's kind dispatch (a
-    configured loan is its :func:`~app.services.balance_at.positions`;
-    everything else is the event replay) so that this scalar, the forward
-    liability band and any future multi-date reader answer from one spelling
-    of it.  This scalar is also the accessor a consumer wanting a loan's PAST
-    balance must use; the seam's forward-only liability view
-    (:func:`~app.services.balance_at.liability_owed_at_dates`) deliberately
+    :func:`balance_at_dates`, which reads the seam's kind dispatch
+    (:func:`_account_balances_at_dates`: a configured loan is its
+    :func:`~app.services.balance_at.positions`; everything else is the event
+    replay) so that this scalar, the forward view and any future multi-date
+    reader answer from one spelling of it.  This scalar is also the accessor a
+    consumer wanting a loan's PAST balance must use; the seam's forward-only
+    view (:func:`~app.services.balance_at.forward_balances`) deliberately
     refuses a past date.
 
     **Every kind is DATE-precise now** (plan step X-g2b, finding N-71).  INTEREST,

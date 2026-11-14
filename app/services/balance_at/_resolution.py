@@ -254,9 +254,10 @@ def configured_loan(
 
     The seam's ONE spelling of "does this account's balance come from an
     amortization schedule?", and the gate every balance surface splits on: the
-    kind-correct dispatch (:func:`._kind_correct.balance_at_dates`, which the
-    scalar :func:`._kind_correct.balance_at` and the forward liability band
-    :func:`._liability.liability_owed_at_dates` both read) and the per-period
+    kind-correct date-keyed dispatch
+    (:func:`._kind_correct._account_balances_at_dates`, which the scalar
+    :func:`._kind_correct.balance_at` and the forward view
+    :func:`._forward.forward_balances` both read) and the per-period
     map (:func:`._inputs._account_balance_map`) ask it here -- TWO call sites
     in ``app/`` since plan step credit_card:CC-1 (a grep of
     ``configured_loan(`` at that step's as-built), which folded the band's own

@@ -189,8 +189,8 @@ def require_scenario(ctx: "BalanceContext") -> None:
     N-107); that made the callers agree on the QUESTION while they still
     disagreed on the ANSWER, so the property is gone with them.
 
-    **The callers that keep their own handling say why at the guard**
-    (ruling R-BY):
+    **The two callers ruling R-BY let keep their own handling are both
+    gone:**
 
     * ``loan_recurrence_sync.sync_recurring_payment_bounds`` -- a WRITER,
       running mid-mutation, UNTIL plan step R7d-g.  A raise there would have
@@ -202,11 +202,14 @@ def require_scenario(ctx: "BalanceContext") -> None:
       writers, and the START-only sync that survives
       (:func:`app.services.loan_recurrence_sync.sync_loan_payment_start`)
       builds no pass, so this carve-out is spent.
-    * :func:`app.services.balance_at.liability_owed_at_dates` -- the ONE seam
-      entry that does not run this guard at all, because a missing baseline
-      there is not an error but the degenerate case of its own rule (no loan is
-      resolvable and no plan can be folded, so every liability holds flat); its
-      docstring owns that rationale.
+    * ``liability_owed_at_dates`` -- the ONE seam entry that did not run this
+      guard at all, UNTIL plan task plan#4146.  It held every liability flat at
+      what it owed today on the ground that a missing baseline there was the
+      degenerate case of its own rule rather than an error.  No page reached
+      that state, because the page's other balance reads refuse first, so its
+      successor :func:`app.services.balance_at.forward_balances` runs this
+      guard like every other entry (ruling plan#4136), and this carve-out is
+      spent too.
 
     Args:
         ctx: The read pass's :class:`~._context.BalanceContext`.

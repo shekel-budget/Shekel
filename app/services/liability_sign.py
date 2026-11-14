@@ -24,9 +24,11 @@ DOORS became its callers, for two reasons.  The rule a door needs -- is this
 account a liability? -- is account metadata, which
 :mod:`app.services.account_category` owns and the seam deliberately does not.
 And the seam's own configured-loan arms read the flip (plan step CC-5-5c)
-while ``_liability`` imports those arms, so a flip living there would be a
-circular import.  This module imports :mod:`app.services.account_category`
-and nothing of the seam, so every layer can reach it.
+while ``_liability`` imported those arms, so a flip living there would have
+been a circular import.  That module is ``_forward`` since plan task plan#4146,
+and it reads no flip at all (ruling plan#4141).  This module imports
+:mod:`app.services.account_category` and nothing of the seam, so every layer
+can reach it.
 
 Boundary discipline (``CLAUDE.md``): no Flask import, no database access.  All
 money is :class:`~decimal.Decimal`.
@@ -55,8 +57,9 @@ def owed(balance: Decimal) -> Decimal:
     statement producer will state its figures as ``owed(cash_balance_at(...))``
     (none is wired in ``app/`` yet).  Since plan step CC-5-5c it is every
     owed figure the app shows: the seam's two configured-loan arms report the
-    held sign through it (:func:`app.services.balance_at.balance_at_dates`'s
-    loan arm and the per-period map's), and the liability band, the net-worth
+    held sign through it (the date-keyed loan arm,
+    :func:`app.services.balance_at._kind_correct._account_balances_at_dates`,
+    and the per-period map's), and the liability band, the net-worth
     hero, the debt summary, /debt-strategy, the loan pages, home equity and
     the archived drawer read what a debt owes through it -- directly, or through
     :func:`shown_figure`.

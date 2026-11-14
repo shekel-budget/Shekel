@@ -6,8 +6,9 @@ dispatch reads: the event FOLD
 (:func:`app.services.balance_at._fold.fold_from_walk`) over the read pass's
 memoized TIMELINE -- the loan's recorded facts and its forward plan in ONE walk
 since plan step **recurrence:R16-c-1** (:mod:`._loan_stream`).  The seam's SCALAR
-(:func:`app.services.balance_at.balance_at`) and its LIABILITY band
-(:func:`app.services.balance_at.liability_owed_at_dates`) read it as of step C3b1;
+(:func:`app.services.balance_at.balance_at`) and its FORWARD view
+(:func:`app.services.balance_at.forward_balances`, the liability band's
+``liability_owed_at_dates`` until plan task plan#4146) read it as of step C3b1;
 the per-period map (:func:`app.services.balance_at._inputs._account_balance_map`'s
 CONFIGURED-LOAN branch) reads :func:`positions_period_map` as of step C3b3, so every
 loan balance surface -- point, band, and map -- now answers from this one

@@ -360,7 +360,8 @@ class TestBalanceAt:
         seed: every skipped month since the loan's latest assertion (its
         origination, 2024-01-01) is CHARGED, and the first plan payment
         capitalizes the shortfall (see
-        ``TestLiabilityOwedAtDates.test_forward_owed_credits_only_future_installments_not_overdue_ones``).
+        ``test_forward.py``, ``TestForwardBalances``'s
+        ``test_forward_held_credits_only_future_installments_not_overdue_ones``).
         This asserted ``seam <= projection_seed`` until then.
 
         The scalar reports what the loan HOLDS, negative when owed (ruling

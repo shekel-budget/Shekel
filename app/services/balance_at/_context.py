@@ -460,14 +460,16 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         every dereference, seam read or query scope, fail the same named way at
         its first use.
 
-        **The nullable itself is still :attr:`scenario`, read by the callers
-        ruling R-BY carves out**, each documenting why at its own guard:
-        :func:`app.services.balance_at.liability_owed_at_dates` (a missing
-        baseline is the degenerate case of its own rule).  The second carve-out
-        -- the closing-bound writer ``sync_recurring_payment_bounds``, where
-        raising would have rolled back the user's edit -- ended at plan step
-        R7d-g: the bound it wrote is derived on every read now, and the
-        opening-bound sync that survives builds no pass at all.  An earlier
+        **The nullable itself is still :attr:`scenario`, and both callers
+        ruling R-BY carved out are gone.**  The forward
+        view ``liability_owed_at_dates`` held every debt flat with no baseline
+        until plan task plan#4146, whose successor
+        :func:`app.services.balance_at.forward_balances` refuses like every
+        other seam entry (ruling plan#4136).  The closing-bound writer
+        ``sync_recurring_payment_bounds``, where raising would have rolled back
+        the user's edit, ended at plan step R7d-g: the bound it wrote is
+        derived on every read now, and the opening-bound sync that survives
+        builds no pass at all.  An earlier
         draft of this paragraph said ONE, and X-v2's adversarial design review
         counted four -- the writer named in :func:`~._memoize.require_scenario`'s docstring, an
         emergency-fund reducer that fabricated ``$0.00``, and a template
@@ -529,9 +531,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         raise has nothing to protect there.  It scopes no query, which is the
         line the paragraph below draws.
 
-        A third reader tests the nullable directly rather than its id:
-        :func:`app.services.balance_at.liability_owed_at_dates`, the one seam
-        entry with no :func:`~._memoize.require_scenario` at all.
+        A seam entry tested the nullable directly rather than its id until
+        plan task plan#4146: ``liability_owed_at_dates``, the one entry with no
+        :func:`~._memoize.require_scenario` at all.  Its successor,
+        :func:`app.services.balance_at.forward_balances`, runs the guard
+        (ruling plan#4136).
 
         Anything else -- and in particular anything that SCOPES A QUERY with
         this id -- takes :attr:`scenario_id` and gets the raise, because a query

@@ -32,12 +32,13 @@ the P-AC1 ruling fixed on worked real-data examples:
   parallel math).  It compounds straight to each sample date rather than
   walking the paycheck axis, because it carries no contributions and so has
   nothing an axis decides -- see :func:`_asset_bands`.
-* **Liability band** = the :mod:`app.services.balance_at` seam's liability view
-  (:func:`app.services.balance_at.liability_owed_at_dates`), which reads every
-  debt's kind-correct forward balance -- an amortizing loan follows its resolver
+* **Liability band** = the :mod:`app.services.balance_at` seam's forward view
+  (:func:`app.services.balance_at.forward_balances`), which reads every debt's
+  kind-correct forward balance -- an amortizing loan follows its resolver
   schedule, every other liability (a revolving Credit Card) its cash fold, the
-  planned rows included -- so this module only SUMS what the seam returns.  Same
-  amortization the ``2 years`` band and the debt card consume.
+  planned rows included -- so this module only crosses each HELD figure to what
+  it owes and SUMS them.  Same amortization the ``2 years`` band and the debt
+  card consume.
 
 The today point (index 0) is each band's real today balance, so the horizon
 net at index 0 equals the net-worth hero and the ``2 years`` series' current
@@ -59,6 +60,7 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
+from app.services.liability_sign import owed
 from app.services.pay_calendar import PeriodWindow
 from app.services.savings_dashboard_service._debt_line import (
     debt_line_loans,
@@ -603,12 +605,12 @@ def _liability_band(
     """Sum the liability band from EVERY liability account.
 
     Pure band ASSEMBLY: it selects the ``is_liability`` accounts, asks the
-    :mod:`app.services.balance_at` seam what each owes at every sample date
-    (:func:`~app.services.balance_at.liability_owed_at_dates`), and sums the
-    answers into one series.  No debt can silently vanish from the horizon --
-    the band includes a revolving Credit Card (no amortization schedule), not
-    just amortizing loans -- so the today point reconciles to the net-worth
-    hero's liability total.
+    :mod:`app.services.balance_at` seam what each HOLDS at every sample date
+    (:func:`~app.services.balance_at.forward_balances`), crosses each figure to
+    what it owes, and sums the answers into one series.  No debt can silently
+    vanish from the horizon -- the band includes a revolving Credit Card (no
+    amortization schedule), not just amortizing loans -- so the today point
+    reconciles to the net-worth hero's liability total.
 
     The forward models (an amortizing loan follows its resolver schedule; every
     other liability follows its cash fold, planned rows included, since plan
@@ -616,21 +618,26 @@ def _liability_band(
     module's -- a balance-at-T boundary rule
     living in a presentation module is the exact pattern the balance seam exists
     to prevent, and this band held half of one until the seam grew the liability
-    view (``followup_fence_loan_owed_at_dates.md``).  The seam also owns the
-    sign -- what each liability OWES, ``owed()`` of its HELD balance, a credit
-    counting negative (ruling R-CC47, plan step credit_card:CC-5-5c; it took
-    ``abs`` until then) -- and the today point, so index 0 is what each
-    liability owes on its ledger-confirmed current balance by construction,
-    the hero's liability total.
+    view (``followup_fence_loan_owed_at_dates.md``).  The seam owns the today
+    point, so index 0 is each liability's ledger-confirmed current balance by
+    construction.  The crossing is this band's: what each liability OWES is
+    :func:`app.services.liability_sign.owed` of the HELD balance the seam
+    answers, a credit counting negative (ruling R-CC47, plan step
+    credit_card:CC-5-5c; it took ``abs`` until then), so index 0 is the hero's
+    liability total.  The seam applied it for this band until plan task
+    plan#4146 (ruling plan#4141); the ``2 years`` reduction
+    (``_net_worth._sum_composition_at_period``) crosses its own figures the
+    same way.
 
     Args:
         account_data: The per-account projections (each carrying an
             ``account``, answering ``is_liability``, and carrying the
             HELD ``current_balance`` -- the already-resolved balance the hero
             sums, threaded into the seam rather than re-resolved).
-        core: The loaded dashboard core data (its ``scenario`` scopes the loan
-            resolver; ``None`` is a valid no-baseline state the seam handles by
-            holding every liability flat).
+        core: The loaded dashboard core data, whose ``balance_ctx`` is the
+            render's one read pass.  A pass with no baseline is refused by the
+            seam (``BaselineMissingError``, ruling plan#4136), as every other
+            balance read on the page refuses it first.
         frame: The horizon time frame.  Its ``sample_dates`` are today plus each
             future year end (all on or after today, the seam's domain), and its
             ``today`` is threaded to the seam as the as-of date, so the sample
@@ -646,14 +653,14 @@ def _liability_band(
     if not liability_ads:
         return band
 
-    owed_by_account = balance_at.liability_owed_at_dates(
+    held_by_account = balance_at.forward_balances(
         [ad.account for ad in liability_ads],
         core.balance_ctx,
         frame.sample_dates,
         {ad.account.id: ad.current_balance for ad in liability_ads},
     )
     for ad in liability_ads:
-        _add_into(band, owed_by_account[ad.account.id])
+        _add_into(band, [owed(held) for held in held_by_account[ad.account.id]])
     return band
 
 

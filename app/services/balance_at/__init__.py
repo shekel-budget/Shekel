@@ -107,17 +107,18 @@ kill.
   plan#2525), so the posted corrections and the fold's are one walk where
   they were two: the writer had summed its own STORED postings.  See
   :mod:`._assertions`.
-* The LIABILITY entry (:func:`liability_owed_at_dates`) answers what every
-  debt OWES at a list of FORWARD calendar dates in one resolution pass --
-  the shape a long-horizon liability band needs, which neither the period-keyed
-  maps nor the scalar can serve without re-resolving each loan per date.  Since
-  plan step credit_card:CC-1 it is kind-blind: every liability's future is the
-  kind-correct multi-date read (``_kind_correct.balance_at_dates``, which the
-  scalar is a one-date reading of), so a Credit Card's projected balance reaches
-  the horizon instead of holding flat.  See :mod:`._liability`.  The ONE sign
-  flip (what an account owes is minus the balance it holds; ruling R-CC29's
-  flip) is NOT a seam export: it was one from plan step credit_card:CC-5-5a
-  (ruling R-CC47) until CC-5-5b moved it to
+* The FORWARD entry (:func:`forward_balances`) answers what every account
+  HOLDS at a list of FORWARD calendar dates in one pass, its feeds loaded once
+  for the set -- the shape a long-horizon chart needs, which neither the
+  period-keyed maps nor the scalar can serve without re-resolving each loan per
+  date.  It is kind-blind: every account's future is the kind-correct
+  date-keyed dispatch (``_kind_correct._account_balances_at_dates``, which the
+  scalar reads for one date).  It is sign-blind too since plan task plan#4146
+  (ruling plan#4141): it was ``liability_owed_at_dates`` until then, handed
+  debts alone and answering what each OWES.  See :mod:`._forward`.  The ONE
+  sign flip (what an account owes is minus the balance it holds; ruling
+  R-CC29's flip) is NOT a seam export: it was one from plan step
+  credit_card:CC-5-5a (ruling R-CC47) until CC-5-5b moved it to
   :func:`app.services.liability_sign.owed`, beside the crossing the balance
   doors read, and outside the seam so the seam's own configured-loan arms can
   read it without a circular import.  They do since CC-5-5c: every balance
@@ -203,7 +204,7 @@ FROM here, not the other way round.  Inside the package the direction is
 ``{_inputs, _positions, _loan_interest} -> _kernel -> _asset_fold ->
 {_asset_contributions, _cash_fold}``, ``_kind_correct -> {_asset_fold,
 _inputs}``,
-``_liability -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
+``_forward -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
 _loan_interest} -> _loan_stream -> _plan`` -- the ONE timeline, the recorded
@@ -252,10 +253,11 @@ Net worth is the plain sum of those balances -- no sign branch -- and what a
 liability OWES is :func:`app.services.liability_sign.owed` of its balance,
 which ``_net_worth.compute_net_worth_today`` (the hero's liability total) and
 ``_net_worth._sum_composition_at_period`` (the per-period liability band) read,
-and which :func:`liability_owed_at_dates` below applies for
-``_horizon._liability_band``.  Until plan step credit_card:CC-5-5c all three
-took ``abs`` instead, because a configured loan reported owed and every other
-account held, and a card holding a credit read as debt (ledger row CC-354).
+and which ``_horizon._liability_band`` applies to what :func:`forward_balances`
+below answers (in that view until plan task plan#4146, ruling plan#4141).
+Until plan step credit_card:CC-5-5c all three took ``abs`` instead, because a
+configured loan reported owed and every other account held, and a card holding
+a credit read as debt (ledger row CC-354).
 All three classify asset-vs-liability through the one
 ``account_category.is_liability_account`` home.
 """
@@ -299,13 +301,13 @@ from ._kernel import (
     interest_by_period_for_account,
     interest_projection_for_account,
 )
+from ._forward import forward_balances
 from ._kind_correct import (
     balance_at,
     balance_map,
     build_maps,
     investment_growth_since_anchor,
 )
-from ._liability import liability_owed_at_dates
 from ._resolution import is_standing_loan_payment
 from ._loan_figures import (
     LoanFigures,
@@ -410,11 +412,11 @@ __all__ = [
     "definition_books",
     "definition_money_accounts",
     "empty_grid_view",
+    "forward_balances",
     "grid_balance_view",
     "interest_by_period_for_account",
     "interest_projection_for_account",
     "investment_growth_since_anchor",
-    "liability_owed_at_dates",
     "is_standing_loan_payment",
     "loan_closing_date",
     "loan_figures",

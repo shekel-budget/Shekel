@@ -192,23 +192,27 @@ class TestLoanNotYetOriginated:
             unclamped = positions(acct, bctx, [last_covered_day(current)])
             assert unclamped[last_covered_day(current)] == self.OPENING
 
-    def test_liability_band_owes_nothing_before_origination(
+    def test_the_forward_view_holds_nothing_before_origination(
         self, app, db, seed_user, seed_periods,
     ):
-        """The long-horizon liability band walks the same trajectory."""
+        """The long-horizon forward view walks the same trajectory.
+
+        It reports what the loan HOLDS, negative when owed (ruling plan#4141,
+        plan task plan#4146), so the figures below are minus what it owes.
+        """
         with app.app_context():
             periods = seed_periods
             acct = self._upcoming_mortgage(seed_user, db.session, periods)
             bctx = BalanceContext.build(seed_user["user"].id)
             current = balance_at.balance_at(acct, bctx, bctx.as_of)
 
-            owed = balance_at.liability_owed_at_dates(
+            held = balance_at.forward_balances(
                 [acct], bctx,
                 [date(2026, 4, 14), date(2026, 4, 20), date(2026, 5, 7)],
                 {acct.id: current},
             )
-            assert owed[acct.id] == [
-                self.ZERO, self.OPENING, self.AFTER_FIRST_PAYMENT,
+            assert held[acct.id] == [
+                self.ZERO, -self.OPENING, -self.AFTER_FIRST_PAYMENT,
             ]
 
     def test_seam_reports_nothing_owed_today(

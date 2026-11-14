@@ -1,13 +1,14 @@
 #!/bin/bash
-# Shekel Budget App -- the shell scripts' one home of "is this container
-# running?".
+# Shekel Budget App -- the shell scripts' one home of what they ask a
+# container: "is it running?", and "does this custom-format dump decode in
+# its pg_restore?".
 # SOURCE this file; do not execute it.
 #
-# Asked by deploy/shekel-deploy.sh before the pre-deploy dump, by
-# scripts/_backup_lib.sh (`require_db_container`) before every backup,
-# restore and verification, and by scripts/restore.sh while it waits for the
-# app container.  Each used to spell it itself, and the developer ruled it
-# ONE home (plan step balance:X-dm, ruling R-BAL254).
+# "Is it running?" is asked by deploy/shekel-deploy.sh before the pre-deploy
+# dump, by scripts/_backup_lib.sh (`require_db_container`) before every
+# backup, restore and verification, and by scripts/restore.sh while it waits
+# for the app container.  Each used to spell it itself, and the developer
+# ruled it ONE home (plan step balance:X-dm, ruling R-BAL254).
 # (scripts/build_test_db_image.py asks the converse in Python -- has it
 # STOPPED, where a failed inspect is no answer -- and cannot load this.)
 #
@@ -17,6 +18,11 @@
 # made shekel-deploy.sh's migration check read a listed revision as absent
 # (finding BAL-618).  Here docker writes its one-line answer at once, so
 # this site was never seen to fail; it left with the rest of the class.
+#
+# "Does the dump decode?" is asked by deploy/shekel-deploy.sh of the dump it
+# has just taken, before the pin moves, and by scripts/restore.sh of a
+# pre-deploy dump before it changes anything (ruling plan#3675): the same
+# check of the same artifact, so one spelling of it.
 
 # 0 when docker reports the named container running; 1 when it reports it
 # stopped, cannot find it, or cannot be asked.
@@ -24,4 +30,20 @@ container_running() {
     local container="$1" running
     running=$(docker inspect --format '{{.State.Running}}' "${container}" 2>/dev/null) || return 1
     [ "${running}" = true ]
+}
+
+# 0 when the file, a custom-format archive (pg_dump -Fc), decodes end to end
+# in the named container's pg_restore; 1 when it does not, or docker cannot
+# run it there.  The tool is the container's, so it is the server's major.
+#
+# `pg_restore -f /dev/null`, NOT `pg_restore -l`.  Measured 2026-08-08 on a
+# real 1.1 MB archive: -l reads only the table of contents, which lives in
+# the first ~8 KB, so archives truncated at 50% and even 99% PASS it.
+# Restoring one of those after `--clean` empties the database and then
+# stops.  -f decodes every data block, which is the -Fc analogue of the gzip
+# integrity decode `_backup_lib.sh:validate_backup_artifact` does for the
+# nightly backups.
+dump_decodes() {
+    local container="$1" file="$2"
+    docker exec -i "${container}" pg_restore -f /dev/null <"${file}" >/dev/null 2>&1
 }

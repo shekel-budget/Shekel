@@ -1,24 +1,41 @@
 #!/bin/bash
 # Shekel Budget App -- Database Restore
 #
-# Restores the Shekel database from a backup file produced by backup.sh.
+# Restores the Shekel database from one of two artifacts, told apart by name:
+#
+#   * a NIGHTLY BACKUP backup.sh made (.sql.gz, or .sql.gz.gpg): plain SQL
+#     of the app's schemas, taken --no-owner --no-privileges;
+#   * a PRE-DEPLOY DUMP deploy/shekel-deploy.sh took (.dump): pg_dump -Fc of
+#     the whole database, its owners and grants included, the restore point
+#     a failed release's rollback goes back to (runbook 2.3, ruling
+#     plan#3675).
 #
 # Restore sequence:
-#     1. VALIDATE the backup artifact end-to-end (decrypt + gzip integrity +
-#        non-empty) -- nothing destructive happens until the artifact proves
-#        restorable (polyglot audit 2026-06-12, OPS/SH-01: the previous
-#        sequence dropped the production database before reading a single
-#        byte, so a wrong passphrase or truncated file left an empty DB with
-#        no recovery path)
+#     1. VALIDATE the artifact end-to-end -- nothing destructive happens
+#        until it proves restorable (polyglot audit 2026-06-12, OPS/SH-01:
+#        the previous sequence dropped the production database before
+#        reading a single byte, so a wrong passphrase or truncated file left
+#        an empty DB with no recovery path).  A nightly backup must decrypt,
+#        pass a gzip integrity decode and be non-empty; a pre-deploy dump
+#        must decode end to end in the database container's pg_restore, the
+#        check shekel-deploy made of it when it took it
 #     2. Take a pre-restore SAFETY DUMP of the current database
 #     3. Stop the application container (if running)
 #     4. Terminate existing database connections
-#     5. Drop and recreate the database with schemas
-#     6. Restore from the backup file (via psql --single-transaction)
+#     5. A nightly backup: drop and recreate the database with schemas.  A
+#        pre-deploy dump: nothing here; step 6 drops inside its transaction
+#     6. Restore.  A nightly backup: via psql --single-transaction.  A
+#        pre-deploy dump: in ONE transaction that first drops the app's
+#        schemas with everything in them and then restores the dump into
+#        them, so nothing the dump lacks survives there (a table a failed
+#        release's migration added: finding plan#3674), and a restore that
+#        fails part way changes nothing
 #     7. Hand every restored object to the owner login, shekel_owner, with
-#        the database container's provisioning script: the dump is taken
-#        --no-owner --no-privileges (backup.sh), so the restore makes each
-#        object the superuser's, which the owner's deploy cannot change
+#        the database container's provisioning script: a nightly backup is
+#        taken --no-owner --no-privileges (backup.sh), so the restore makes
+#        each object the superuser's, which the owner's deploy cannot
+#        change, and a pre-deploy dump taken before the owner login existed
+#        names the superuser as each one's owner
 #     8. Start the app the way docker compose made it, read from the app
 #        container's own labels: the start runs the deploy in the migrate
 #        service first (the migrations, the web login's grants), while the
@@ -26,10 +43,15 @@
 #     9. Verify the restore with basic sanity checks
 #
 # The app's compose project and the provisioning script are both checked
-# before anything is changed.  If anything fails once the database is
-# dropped, the script prints the state it left and how to recover from it
-# or finish: the safety dump while the restore is incomplete, the step to
-# run once it is restored.
+# before anything is changed.  If anything fails once the restore has begun,
+# the script prints the state it left and how to recover from it or finish:
+# the safety dump while a nightly restore is incomplete, the restore again
+# when a pre-deploy dump's transaction rolled back, the step to run once it
+# is restored.
+#
+# Step 8 starts the image .env pins, so a rollback puts the pin back on the
+# previous release's digest BEFORE this script runs, never after: the failed
+# release's image must never start on the restored database (runbook 2.3).
 #
 # Usage:
 #     ./scripts/restore.sh <backup_file>
@@ -68,10 +90,16 @@ PROVISION_ROLES="/docker-entrypoint-initdb.d/10-provision-roles.sh"
 HAND_OVER=(docker exec --env "POSTGRES_DB=${PGDATABASE}" "${DB_CONTAINER}" "${PROVISION_ROLES}")
 
 # How far the restore has gone, which the exit trap's guidance reads:
-# empty until the DROP DATABASE runs, then dropped, restored, handed-over
-# and started.
+# empty until the restore begins: dropped once a nightly restore's DROP
+# DATABASE runs, transaction once a pre-deploy dump's transaction does;
+# then restored, handed-over and started.
 RESTORE_STAGE=""
 SAFETY_DUMP_PATH=""
+
+# The artifact, and which of the two kinds it is (the header): nightly or
+# predeploy, set by main from the file's name.
+BACKUP_FILE=""
+BACKUP_KIND=""
 
 # The docker compose command that made the app container, without its
 # subcommand, and the start this script runs with it, both built from the
@@ -93,19 +121,22 @@ Usage: $(basename "$0") [OPTIONS] <backup_file>
 Restore the Shekel database from a backup file.
 
 This will:
-    1. Validate the backup artifact (decrypt + integrity) BEFORE any
-       destructive step
+    1. Validate the backup artifact (decrypt + integrity, or a pre-deploy
+       dump's end-to-end decode) BEFORE any destructive step
     2. Take a pre-restore safety dump of the current database
     3. Stop the application container (if running)
-    4. Drop and recreate the database
-    5. Restore from the backup file
-    6. Hand every restored object to the owner login, shekel_owner
-    7. Start the app the way docker compose made it, which runs the
-       deploy (the migrations, the web login's grants) first
-    8. Verify the restore
+    4. Restore.  A nightly backup: drop and recreate the database, then
+       restore it.  A pre-deploy dump: in ONE transaction, drop the app's
+       schemas and restore the dump into them
+    5. Hand every restored object to the owner login, shekel_owner
+    6. Start the app the way docker compose made it, which runs the
+       deploy (the migrations, the web login's grants) first, with the
+       image .env pins: in a rollback, put the pin back first
+    7. Verify the restore
 
 Arguments:
-    backup_file     Path to a .sql.gz or .sql.gz.gpg backup file
+    backup_file     Path to a nightly backup (.sql.gz or .sql.gz.gpg), or
+                    to a pre-deploy dump shekel-deploy took (.dump)
 
 Options:
     --skip-confirm      Skip the interactive confirmation prompt
@@ -125,8 +156,8 @@ EOF
 }
 
 recovery_guidance() {
-    # The exit trap.  Once the database has been dropped, a failure leaves a
-    # state the operator must be told, with the way back or forward
+    # The exit trap.  Once the restore has begun, a failure leaves a state
+    # the operator must be told, with the way back or forward
     # (OPS/SH-01: the script once died under set -e leaving an empty
     # database and no instructions).  An EXIT trap, because bash runs no ERR
     # trap inside a function without errtrace, and every step here runs
@@ -141,6 +172,7 @@ recovery_guidance() {
     fi
     case "${RESTORE_STAGE}" in
         dropped) headline="RESTORE FAILED INSIDE THE DESTRUCTIVE WINDOW" ;;
+        transaction) headline="RESTORE FAILED, AND ITS TRANSACTION ROLLED BACK" ;;
         restored) headline="RESTORED, BUT NOT HANDED TO THE OWNER" ;;
         handed-over) headline="RESTORED, BUT THE APP DID NOT START" ;;
         *) return 0 ;;
@@ -165,11 +197,29 @@ recovery_guidance() {
                 fi
                 echo "  The app container was left STOPPED on purpose."
                 ;;
+            transaction)
+                echo "  The pre-deploy dump is restored in ONE transaction, which a"
+                echo "  failure before its COMMIT rolls back whole: '${PGDATABASE}' is"
+                echo "  as it was before the restore.  Only a connection lost during"
+                echo "  the COMMIT itself, which the error above would name, leaves"
+                echo "  that unknown.  The app container was left STOPPED on purpose."
+                echo "  Put right what stopped the restore (its error is above), then"
+                echo "  run the same command again, with the same settings and dump:"
+                echo "      ${BACKUP_FILE}"
+                ;;
             restored)
-                echo "  The backup is restored into '${PGDATABASE}', but every object"
-                echo "  in it is still the superuser's and the web login holds no"
-                echo "  grant on any: the owner's deploy cannot change them, and the"
-                echo "  app cannot read them.  The app was not started.  Put right"
+                if [[ "${BACKUP_KIND}" == predeploy ]]; then
+                    echo "  The pre-deploy dump is restored into '${PGDATABASE}', with"
+                    echo "  the owners and grants it holds, but not handed to the owner:"
+                    echo "  an object a dump from before the owner login gives the"
+                    echo "  superuser is still the superuser's, which the owner's deploy"
+                    echo "  cannot change.  The app was not started.  Put right"
+                else
+                    echo "  The backup is restored into '${PGDATABASE}', but every object"
+                    echo "  in it is still the superuser's and the web login holds no"
+                    echo "  grant on any: the owner's deploy cannot change them, and the"
+                    echo "  app cannot read them.  The app was not started.  Put right"
+                fi
                 echo "  what stopped the hand-over (its error is above), then finish"
                 echo "  with the hand-over and the start:"
                 print_command "${HAND_OVER[@]}"
@@ -310,14 +360,33 @@ stop_app() {
     fi
 }
 
-drop_and_recreate_database() {
-    log "INFO" "Dropping and recreating database: ${PGDATABASE}"
-    RESTORE_STAGE=dropped
+validate_predeploy_dump() {
+    # The OPS/SH-01 gate for a pre-deploy dump: it decodes end to end in the
+    # database container's pg_restore (dump_decodes, _container_lib.sh, the
+    # check shekel-deploy made of it when it took it) BEFORE anything is
+    # stopped or changed.  An empty file fails it too.
+    local file="$1"
+    # shellcheck disable=SC2310 # dump_decodes is a boolean predicate (one docker exec, its status the answer); this if IS the OPS/SH-01 refusal
+    if ! dump_decodes "${DB_CONTAINER}" "${file}"; then
+        log "ERROR" "Pre-deploy dump does not decode end to end in ${DB_CONTAINER}'s pg_restore,"
+        log "ERROR" "so it is truncated, corrupt or not a pg_dump -Fc archive: ${file}"
+        return 1
+    fi
+    log "INFO" "Pre-deploy dump validated: ${file} (decoded end to end)"
+    return 0
+}
 
-    # Terminate existing connections to the target database.
+terminate_connections() {
+    # Terminate existing connections to the target database, so none holds
+    # a lock the restore's drop waits on, or the database it drops.
     docker exec "${DB_CONTAINER}" psql -U "${PGUSER}" -d postgres -c \
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${PGDATABASE}' AND pid <> pg_backend_pid();" \
         >/dev/null 2>&1 || true
+}
+
+drop_and_recreate_database() {
+    log "INFO" "Dropping and recreating database: ${PGDATABASE}"
+    RESTORE_STAGE=dropped
 
     # Drop and recreate the database: the superuser's, like every object the
     # restore then makes in it, until hand_over_to_owner gives it all to the
@@ -352,14 +421,64 @@ restore_backup() {
     RESTORE_STAGE=restored
 }
 
+predeploy_restore_sql() {
+    # Print the SQL that restores the pre-deploy dump FILE in one
+    # transaction: BEGIN; the app's schemas dropped with everything in them;
+    # the dump as pg_restore --clean --if-exists writes it; then COMMIT, and
+    # only once pg_restore has written the whole archive and exited 0.  A
+    # stream cut short therefore ends with no COMMIT, and the server rolls
+    # the transaction back when psql disconnects.  (psql's own
+    # --single-transaction would not do: it sends COMMIT at the end of its
+    # input however the input ended, so a truncated stream would commit
+    # whatever came before.)
+    #
+    # The schemas are SHEKEL_APP_SCHEMAS (_backup_lib.sh), their one home.
+    # public is not among them: every database holds it, the dump does not
+    # make it, and --clean drops and makes again what the dump holds there
+    # (alembic_version).  The dump's own --clean drops then find nothing in
+    # the app's schemas and pass by IF EXISTS.  The drop's NOTICE names
+    # every object it cascades to, about 120 lines in production, so the
+    # transaction raises the floor to WARNING first, as the dump's own SQL
+    # does near its top.
+    local file="$1" schemas
+    printf -v schemas '%s, ' "${SHEKEL_APP_SCHEMAS[@]}"
+    printf 'BEGIN;\nSET LOCAL client_min_messages = warning;\nDROP SCHEMA IF EXISTS %s CASCADE;\n' \
+        "${schemas%, }"
+    if ! docker exec -i "${DB_CONTAINER}" pg_restore --clean --if-exists --file - <"${file}"; then
+        return 1
+    fi
+    printf 'COMMIT;\n'
+}
+
+restore_predeploy_dump() {
+    # A pre-deploy dump, restored in ONE transaction that first drops the
+    # app's schemas (predeploy_restore_sql).  pg_restore --clean drops only
+    # what the archive holds, so a table a failed release's committed
+    # migration added stopped the dump's own DROP SCHEMA and the restore
+    # refused (finding plan#3674); dropped first, nothing the dump lacks
+    # survives in them (ruling plan#3675).  The dump holds its owners and
+    # grants, which the superuser running it can give.
+    local file="$1"
+    log "INFO" "Restoring the pre-deploy dump in one transaction: ${file}"
+    RESTORE_STAGE=transaction
+    predeploy_restore_sql "${file}" \
+        | docker exec -i "${DB_CONTAINER}" psql -U "${PGUSER}" -d "${PGDATABASE}" \
+            --quiet --set ON_ERROR_STOP=1 --output /dev/null
+
+    log "INFO" "Database restore complete"
+    RESTORE_STAGE=restored
+}
+
 hand_over_to_owner() {
-    # The dump is taken --no-owner --no-privileges (backup.sh), so every
-    # object the restore made is the superuser's and holds no grant, schema
-    # public among them, which the dump drops and makes again.  The database
-    # container's provisioning script, the caller its header names for this
-    # case, hands each one to the owner, shekel_owner, and gives public back
-    # to pg_database_owner, as a fresh database has it; the owner's deploy
-    # (the start below) then grants the web login.
+    # A nightly backup is taken --no-owner --no-privileges (backup.sh), so
+    # every object the restore made is the superuser's and holds no grant,
+    # schema public among them, which the backup drops and makes again.  A
+    # pre-deploy dump gives each object the owner it names, the superuser
+    # in one taken before the owner login existed.  The database container's
+    # provisioning script, the caller its header names for this case, hands
+    # each one to the owner, shekel_owner, and gives public back to
+    # pg_database_owner, as a fresh database has it; the owner's deploy (the
+    # start below) then grants the web login.
     log "INFO" "Handing the restored database to the owner login: ${PROVISION_ROLES}"
     "${HAND_OVER[@]}"
     RESTORE_STAGE=handed-over
@@ -442,10 +561,13 @@ verify_restore() {
     fi
     log "INFO" "Verification: ${period_count} pay period(s) in restored database"
 
-    local table_count
+    # The app's schemas, from their one home (SHEKEL_APP_SCHEMAS), quoted
+    # for the IN list.
+    local table_count schemas
+    printf -v schemas "'%s'," "${SHEKEL_APP_SCHEMAS[@]}"
     if ! table_count=$(docker exec "${DB_CONTAINER}" psql -U "${PGUSER}" -d "${PGDATABASE}" -t -c \
         "SELECT COUNT(*) FROM information_schema.tables
-         WHERE table_schema IN ('ref','auth','budget','salary','system');" | tr -d ' '); then
+         WHERE table_schema IN (${schemas%,});" | tr -d ' '); then
         log "ERROR" "Verification query failed: table count"
         return 1
     fi
@@ -498,15 +620,25 @@ main() {
     fi
 
     BACKUP_FILE="${backup_file}"
+    # shekel-deploy names every dump it takes .dump; backup.sh names its
+    # backups .sql.gz or .sql.gz.gpg.
+    case "${backup_file}" in
+        *.dump) BACKUP_KIND=predeploy ;;
+        *) BACKUP_KIND=nightly ;;
+    esac
 
     check_prerequisites
-    # shellcheck disable=SC2310 # require_passphrase_for is a boolean predicate (explicit return 1, no internal set -e reliance); the trailing || exit 1 is the intended abort on failure
-    require_passphrase_for "${backup_file}" "${BACKUP_ENCRYPTION_PASSPHRASE}" || exit 1
-
-    # The OPS/SH-01 gate: prove the artifact decrypts and decompresses
-    # end-to-end BEFORE anything destructive runs.
-    # shellcheck disable=SC2310 # validate_backup_artifact returns explicit codes (subshell-local set -o pipefail so pipe failures reach the caller without errexit); the trailing || exit 1 IS the OPS/SH-01 abort-before-destructive gate
-    validate_backup_artifact "${backup_file}" || exit 1
+    # The OPS/SH-01 gate: prove the artifact restorable BEFORE anything
+    # destructive runs.
+    if [[ "${BACKUP_KIND}" == predeploy ]]; then
+        # shellcheck disable=SC2310 # validate_predeploy_dump returns explicit codes; the trailing || exit 1 IS the OPS/SH-01 abort-before-destructive gate
+        validate_predeploy_dump "${backup_file}" || exit 1
+    else
+        # shellcheck disable=SC2310 # require_passphrase_for is a boolean predicate (explicit return 1, no internal set -e reliance); the trailing || exit 1 is the intended abort on failure
+        require_passphrase_for "${backup_file}" "${BACKUP_ENCRYPTION_PASSPHRASE}" || exit 1
+        # shellcheck disable=SC2310 # validate_backup_artifact returns explicit codes (subshell-local set -o pipefail so pipe failures reach the caller without errexit); the trailing || exit 1 IS the OPS/SH-01 abort-before-destructive gate
+        validate_backup_artifact "${backup_file}" || exit 1
+    fi
 
     # Confirmation prompt (default: No).
     if [[ "${skip_confirm}" == false ]]; then
@@ -520,8 +652,13 @@ main() {
     fi
 
     stop_app
-    drop_and_recreate_database
-    restore_backup "${backup_file}"
+    terminate_connections
+    if [[ "${BACKUP_KIND}" == predeploy ]]; then
+        restore_predeploy_dump "${backup_file}"
+    else
+        drop_and_recreate_database
+        restore_backup "${backup_file}"
+    fi
     hand_over_to_owner
     start_app
     verify_restore

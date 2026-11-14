@@ -19,6 +19,10 @@ from tests._repo_root import REPO_ROOT
 _DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
 
 
+#: The restore a refusal names, in the script's own checkout (ruling plan#3675).
+_RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore.sh"
+
+
 #: The files the script sources from beside itself, every ``deploy/_*.sh``: with
 #: :data:`_DEPLOY_SCRIPT`, the one script's text.
 _DEPLOY_PARTS = tuple(sorted((REPO_ROOT / "deploy").glob("_*.sh")))

@@ -376,13 +376,10 @@ take_dump() {
     # backup family).  DUMP_PART is global so the EXIT trap sweeps a straggler
     # left by a Ctrl-C, which is OPS/SH-04's third part.
     #
-    # The readback is `pg_restore -f /dev/null`, NOT `pg_restore -l`.  Measured
-    # 2026-08-08 on a real 1.1 MB archive: -l reads only the table of contents,
-    # which lives in the first ~8 KB, so archives truncated at 50% and even 99%
-    # PASS it.  Restoring one of those after `--clean` empties the database and
-    # then stops.  -f decodes every data block, which is the -Fc analogue of
-    # the gzip integrity decode `_backup_lib.sh:validate_backup_artifact` does
-    # for the nightly backups.
+    # The readback is `dump_decodes` (scripts/_container_lib.sh, which says
+    # why it decodes every data block rather than reading the table of
+    # contents), the check scripts/restore.sh makes of this dump before it
+    # restores it (ruling plan#3675).
     local label="$1" ts
     ts=$(date +%Y%m%d_%H%M%S)
     DUMP_PATH="${BACKUP_DIR}/shekel_prod_${label}_${ts}.dump"
@@ -415,8 +412,8 @@ ${reason}"
     fi
     rm -f "$errfile"
 
-    if ! docker exec -i "$DB_CONTAINER" \
-        pg_restore -f /dev/null <"$DUMP_PART" >/dev/null 2>&1; then
+    # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
+    if ! dump_decodes "$DB_CONTAINER" "$DUMP_PART"; then
         rm -f "$DUMP_PART"
         DUMP_PART=""
         die "the dump was written but does not decode end to end -- treating

@@ -21,7 +21,11 @@ plan#3534): it hands the restored database to the owner login with the
 database container's provisioning script, and starts the app the way docker
 compose made it, read from the app container's own labels, so the deploy
 runs before the app serves; its exit trap says where a failure left the
-restore.
+restore.  And for task plan#3677 (ruling plan#3675): it takes a pre-deploy
+dump too, validated before anything is changed and restored in one
+transaction that drops the app's schemas first.  What that transaction does
+to a real database, a table the dump lacks and a dump cut short, is graded
+in ``tests/test_deploy/test_provision_roles.py``, which starts a cluster.
 
 **Neither the reconcile script nor the restore script is run here.**  One
 writes production's ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``), the
@@ -172,6 +176,11 @@ _HOOK_CHECK = (
 _HAND_OVER = f"exec --env POSTGRES_DB=shekel probe-db {_PROVISION_ROLES}"
 
 
+#: What the stub's ``pg_restore`` writes for a pre-deploy dump: a stand-in for
+#: the dump as SQL.
+_DUMP_SQL = "SELECT 'the dump as SQL';\n"
+
+
 def _restore_stub(bin_dir: Path, *, health: str | None = None,
                   running: str = "true\n", status: int = 0,
                   app_exists: bool = True,
@@ -186,10 +195,14 @@ def _restore_stub(bin_dir: Path, *, health: str | None = None,
     ``start_app`` reads ``none``).  The running-check is answered with
     *running* and *status*.  Each step named in *failing* exits 1:
     ``hook-check`` (the provisioning script's prerequisite check),
-    ``config`` (the compose project's parse), ``restore`` (the restore's
-    ``psql``), ``hand-over`` and ``up``.  Every other call exits 0 and
-    prints nothing.  ``sleep`` returns at once, so thirty retries cost
-    nothing.  The logs and the labels are :func:`docker_stub`'s.
+    ``config`` (the compose project's parse), ``decode`` (a pre-deploy
+    dump's ``pg_restore -f /dev/null``), ``dump-sql`` (its ``pg_restore``
+    writing the dump as SQL, which prints :data:`_DUMP_SQL` first, as one cut
+    short does), ``restore`` (the restore's ``psql``), ``hand-over`` and
+    ``up``.  What the restore's ``psql`` reads is kept in ``psql.in`` beside
+    *bin_dir*.  Every other call exits 0 and prints nothing.  ``sleep``
+    returns at once, so thirty retries cost nothing.  The logs and the
+    labels are :func:`docker_stub`'s.
 
     Args:
         bin_dir: Directory placed first on ``PATH``.
@@ -204,6 +217,7 @@ def _restore_stub(bin_dir: Path, *, health: str | None = None,
         The invocation log's path.
     """
     (bin_dir.parent / "health.out").write_text(health or "", encoding="utf-8")
+    (bin_dir.parent / "dump.sql").write_text(_DUMP_SQL, encoding="utf-8")
     (bin_dir.parent / "running.out").write_text(running, encoding="utf-8")
     health_arm = (
         "exit 1" if health is None
@@ -220,6 +234,11 @@ def _restore_stub(bin_dir: Path, *, health: str | None = None,
         "inspect probe-app") {"exit 0" if app_exists else "exit 1"} ;;
         "exec probe-db sh -c "*) {outcome("hook-check")} ;;
         "exec --env "*) {outcome("hand-over")} ;;
+        "exec -i probe-db pg_restore -f /dev/null") cat >/dev/null; {outcome("decode")} ;;
+        "exec -i probe-db pg_restore "*)
+            cat >/dev/null; cat '{bin_dir.parent}/dump.sql'; {outcome("dump-sql")} ;;
+        "exec -i probe-db psql "*)
+            cat >>'{bin_dir.parent}/psql.in'; {outcome("restore")} ;;
         "exec -i "*) cat >/dev/null; {outcome("restore")} ;;
         "compose "*" config --quiet") {outcome("config")} ;;
         "compose "*" up "*) {outcome("up")} ;;
@@ -551,24 +570,36 @@ class TestRestoreHandsTheDatabaseToTheOwner:
         assert calls == [call], calls
 
 
-def _restore_main(tmp_path: Path, *, safety_dump: bool = False, **stub,
+#: A pre-deploy dump's name, as ``shekel-deploy``'s ``take_dump`` makes it.
+_PREDEPLOY_DUMP = "shekel_prod_predeploy_bbbbbbbbbbbb_20261114_120000.dump"
+
+
+def _restore_main(tmp_path: Path, *, safety_dump: bool = False,
+                  predeploy: bool = False, **stub,
                   ) -> tuple[subprocess.CompletedProcess, list[str]]:
     """Run the restore's ``main`` from its text, with its exit trap armed.
 
     The backup is a real ``.sql.gz``, so the artifact's validation runs for
-    real; ``--skip-confirm`` answers the prompt.  The safety dump is skipped
-    unless *safety_dump*, and is then written under *tmp_path*.
+    real; or, for *predeploy*, a pre-deploy dump named as ``shekel-deploy``
+    names one (:data:`_PREDEPLOY_DUMP`), whose decode is the stub's.
+    ``--skip-confirm`` answers the prompt.  The safety dump is skipped unless
+    *safety_dump*, and is then written under *tmp_path*.
 
     Args:
         tmp_path: pytest's per-test temporary directory.
         safety_dump: Whether the safety dump is taken.
+        predeploy: Whether the artifact is a pre-deploy dump.
         **stub: :func:`_restore_stub`'s keyword arguments.
 
     Returns:
         The completed process and the docker stub's log, a line per call.
     """
-    backup = tmp_path / "shekel_backup_20261112_020000.sql.gz"
-    backup.write_bytes(gzip.compress(b"SELECT 1;\n"))
+    if predeploy:
+        backup = tmp_path / _PREDEPLOY_DUMP
+        backup.write_bytes(b"PGDMP stand-in")
+    else:
+        backup = tmp_path / "shekel_backup_20261112_020000.sql.gz"
+        backup.write_bytes(gzip.compress(b"SELECT 1;\n"))
     flags = ["--skip-confirm"] + ([] if safety_dump else ["--skip-safety-dump"])
     return _restore_functions(
         tmp_path, 'BACKUP_LOCAL_DIR="$1"; eval "$2"; shift 2; main "$@"',
@@ -669,6 +700,137 @@ class TestRestoreSaysWhereAFailureLeftIt:
             first("exec -i probe-db psql"), first(_HAND_OVER), first(_START),
         ]
         assert order == sorted(order), calls
+
+
+class TestRestoreTakesAPreDeployDump:
+    """Ruling plan#3675: a pre-deploy dump is restored in ONE transaction.
+
+    ``pg_restore --clean`` drops only what the dump holds, so a table the failed
+    release's committed migration added made the typed restore refuse (finding
+    plan#3674).  The script drops the app's schemas inside the transaction first,
+    and sends its COMMIT only once ``pg_restore`` has written the whole dump.
+    """
+
+    _BANNER = "============================================================"
+
+    #: What the restore's ``psql`` reads, worked by hand: the transaction, the
+    #: app's schemas as ``_backup_lib.sh`` lists them, the dump, the COMMIT.
+    _STREAM = (
+        "BEGIN;\n"
+        "SET LOCAL client_min_messages = warning;\n"
+        "DROP SCHEMA IF EXISTS ref, auth, budget, salary, system CASCADE;\n"
+        + _DUMP_SQL
+        + "COMMIT;\n"
+    )
+
+    def test_it_runs_its_steps_in_order_and_never_drops_the_database(
+        self, tmp_path,
+    ):
+        """Checked, decoded, dumped, stopped, connections ended, restored in the
+        transaction, handed over, started: each step's docker call in that order,
+        and no DROP DATABASE, which a nightly restore runs.
+
+        The transaction's two calls, ``pg_restore`` writing the dump as SQL and
+        ``psql`` reading it, are the two ends of one pipeline, started together,
+        so either may reach the stub first: each is held only to its place
+        between the connections' end and the hand-over.
+        """
+        result, calls = _restore_main(tmp_path, safety_dump=True, predeploy=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._BANNER not in result.stderr
+
+        def first(prefix: str) -> int:
+            """The index of the first call opening with *prefix*."""
+            return next(i for i, call in enumerate(calls) if call.startswith(prefix))
+
+        ended = first("exec probe-db psql -U shekel_user -d postgres -c SELECT"
+                      " pg_terminate_backend")
+        order = [
+            first(_HOOK_CHECK), first(_START.replace("up --pull never -d app",
+                                                     "config --quiet")),
+            first("exec -i probe-db pg_restore -f /dev/null"),
+            first("exec probe-db pg_dump"), first("stop probe-app"), ended,
+            first(_HAND_OVER), first(_START),
+        ]
+        assert order == sorted(order), calls
+        for end in ("exec -i probe-db pg_restore --clean --if-exists --file -",
+                    "exec -i probe-db psql -U shekel_user -d shekel --quiet"
+                    " --set ON_ERROR_STOP=1 --output /dev/null"):
+            assert ended < first(end) < first(_HAND_OVER), calls
+        assert not [call for call in calls if "DATABASE" in call], calls
+
+    def test_the_restore_is_one_transaction_that_drops_the_app_schemas_first(
+        self, tmp_path,
+    ):
+        """psql reads BEGIN, the drop, the dump and COMMIT, in that order, and
+        nothing else: psql runs no ``--single-transaction`` of its own."""
+        result, calls = _restore_main(tmp_path, predeploy=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (tmp_path / "psql.in").read_text(encoding="utf-8") == self._STREAM
+        assert not [call for call in calls if "--single-transaction" in call
+                    and "psql -U shekel_user -d shekel " in call], calls
+
+    def test_the_schemas_dropped_are_the_backup_library_s(self, tmp_path):
+        """The drop names ``SHEKEL_APP_SCHEMAS`` as it stands, so the list has one
+        home: two schemas set in its place are the two the drop names."""
+        result, _ = _restore_functions(
+            tmp_path, 'SHEKEL_APP_SCHEMAS=(alpha beta); predeploy_restore_sql "$1"',
+            str(tmp_path),
+        )
+        assert result.returncode == 0, result.stderr
+        assert (
+            "DROP SCHEMA IF EXISTS alpha, beta CASCADE;" in result.stdout.splitlines()
+        ), result.stdout
+
+    def test_a_dump_that_does_not_decode_is_refused_before_anything_is_changed(
+        self, tmp_path,
+    ):
+        """A truncated or corrupt dump: refused by name, nothing dumped, stopped
+        or restored, and no banner, since nothing changed."""
+        result, calls = _restore_main(
+            tmp_path, safety_dump=True, predeploy=True,
+            failing=frozenset({"decode"}),
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert (
+            "Pre-deploy dump does not decode end to end in probe-db's pg_restore,"
+            in result.stdout
+        ), result.stdout
+        assert self._BANNER not in result.stderr
+        assert not [call for call in calls if call.startswith(
+            ("exec probe-db pg_dump", "stop ", "exec -i probe-db psql"))], calls
+
+    def test_a_stream_cut_short_ends_without_its_commit(self, tmp_path):
+        """``pg_restore`` stopped part way: psql reads no COMMIT, so the server
+        rolls the transaction back, and the guidance says nothing changed and
+        to run the same restore again; nothing is handed over or started."""
+        result, calls = _restore_main(
+            tmp_path, predeploy=True, failing=frozenset({"dump-sql"}),
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert (tmp_path / "psql.in").read_text(encoding="utf-8") == (
+            self._STREAM.removesuffix("COMMIT;\n")
+        )
+        assert "RESTORE FAILED, AND ITS TRANSACTION ROLLED BACK" in result.stderr
+        lines = result.stderr.splitlines()
+        assert f"      {tmp_path / _PREDEPLOY_DUMP}" in lines, result.stderr
+        assert "The app container was left STOPPED on purpose." in result.stderr
+        assert _HAND_OVER not in calls, calls
+        assert _START not in calls, calls
+
+    def test_a_failed_hand_over_says_the_dump_kept_its_owners(self, tmp_path):
+        """Restored, not handed over: the guidance says the dump's owners and
+        grants are in place, not that every object is the superuser's as a
+        nightly backup's are, and gives the hand-over and the start."""
+        result, _ = _restore_main(
+            tmp_path, predeploy=True, failing=frozenset({"hand-over"}),
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "RESTORED, BUT NOT HANDED TO THE OWNER" in result.stderr
+        assert "with\n  the owners and grants it holds" in result.stderr
+        assert "every object\n  in it is still the superuser's" not in result.stderr
+        assert "what stopped the hand-over (its error is above)" in result.stderr
+        assert "      docker " + _START in result.stderr.splitlines()
 
 
 def _extract_env_value(env_file_text: str | None, key: str, tmp_path: Path,

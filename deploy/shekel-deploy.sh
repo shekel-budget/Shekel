@@ -130,15 +130,16 @@ cannot_load() {
 }
 
 # "Is this container running?" has one home in the shell scripts, shared
-# with the backup scripts (plan step balance:X-dm, ruling R-BAL254), loaded
-# from THIS script's checkout, where scripts/_container_lib.sh sits beside
-# deploy/.  First, so a copy without it refuses to start, before it touches
-# anything (the ruling's words) -- and names itself, since the startup report
-# below does not run.
+# with the backup scripts (plan step balance:X-dm, ruling R-BAL254), and so
+# has the dump's readback, shared with scripts/restore.sh (ruling
+# plan#3675), both loaded from THIS script's checkout, where
+# scripts/_container_lib.sh sits beside deploy/.  First, so a copy without
+# it refuses to start, before it touches anything (the ruling's words) --
+# and names itself, since the startup report below does not run.
 _container_lib="${_self%/*}/../scripts/_container_lib.sh"
 # shellcheck source=../scripts/_container_lib.sh
-source "$_container_lib" || cannot_load "$_container_lib" "the running-check it reads from its own checkout.  Run the repository copy
-   (see its header): a copy needs scripts/_container_lib.sh at ../scripts/."
+source "$_container_lib" || cannot_load "$_container_lib" "the running-check and the dump's readback it reads from its own checkout.
+   Run the repository copy (see its header): a copy needs scripts/_container_lib.sh at ../scripts/."
 
 # This script's own functions, in the two files beside it (ruling plan#3544:
 # no file over 1,000 lines), loaded from its checkout as the running-check

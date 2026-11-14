@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from ._helpers import (
     _DEPLOY_SCRIPT,
+    _RESTORE_SCRIPT,
     _OLD,
     _NEW,
     _image_id,
@@ -66,7 +67,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
             "the refusal does not name the dump it took, so the operator has "
             "nothing to restore from"
         )
-        assert "pg_restore" in output, "no restore command was given"
+        assert str(_RESTORE_SCRIPT) in output, "no restore command was given"
         assert "0002_b.py" in output and "0003_c.py" in output, (
             "the refusal does not name the migrations the release added"
         )
@@ -511,8 +512,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         restart = f"cd {stack.shekel_dir} && docker compose up -d app"
         assert restart in refusal
         assert "It resolves this stamp, so" in refusal
-        assert "pg_restore" in refusal, output
-        assert refusal.index(restart) < refusal.index("pg_restore")
+        assert str(_RESTORE_SCRIPT) in refusal, output
+        assert refusal.index(restart) < refusal.index(str(_RESTORE_SCRIPT))
 
     def test_a_stamp_neither_image_resolves_names_only_the_restore(self, stack):
         """A stamp the new image cannot resolve either: no commit claimed, no restart offered.
@@ -534,7 +535,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         )
         assert "It resolves this stamp" not in refusal
         assert f"start {_NEW_SHORT} again" not in refusal
-        assert "pg_restore" in refusal
+        assert str(_RESTORE_SCRIPT) in refusal
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
@@ -547,3 +548,46 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert len(saved) == 1, output
         assert _REFUSAL_LINE in saved[0].read_text(encoding="utf-8")
         assert str(saved[0]) in _refusal(output)
+
+
+class TestTheRefusalRestoresThroughTheRestoreScript:
+    """Ruling plan#3675: the refusal names ``scripts/restore.sh``, and types no restore.
+
+    The typed ``pg_restore --clean`` it replaced drops only what the dump holds, so a
+    table the failed release's committed migration added made it refuse (finding
+    plan#3674).  The script drops the app's schemas and restores the dump into them in
+    one transaction, and ends by starting the app with docker compose, which runs the
+    image ``.env`` pins: so the app is stopped first, the pin put back second, and the
+    restore run third, never the pin after the restore.
+    """
+
+    def test_it_stops_the_app_then_puts_the_pin_back_then_runs_the_restore(
+        self, stack,
+    ):
+        """The three instructions, in that order, each naming this run's own stack:
+        its compose service, its ``.env``, its containers, its dump and the backup
+        directory the restore's safety dump goes beside it in."""
+        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        refusal = _as_read(_refusal(result.stdout + result.stderr))
+        stop = "docker compose stop app"
+        repin = (
+            f"sed -i 's|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST={_OLD}|' "
+            f"{stack.shekel_dir}/.env"
+        )
+        restore = (
+            f"BACKUP_LOCAL_DIR='{stack.backup_dir}' DB_CONTAINER=probe-db \\ "
+            "APP_CONTAINER=probe-app PGUSER=shekel_user PGDATABASE=shekel \\ "
+            f"{_RESTORE_SCRIPT} '{stack.dumps[0]}'"
+        )
+        for instruction in (stop, repin, restore):
+            assert instruction in refusal, refusal
+        assert (
+            refusal.index(stop) < refusal.index(repin) < refusal.index(restore)
+        ), refusal
+
+    def test_it_types_no_restore_of_its_own(self, stack):
+        """No ``pg_restore`` and no leftover-table check: the script does both jobs."""
+        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        refusal = _refusal(result.stdout + result.stderr)
+        assert "pg_restore" not in refusal, refusal
+        assert "\\dt" not in refusal, refusal

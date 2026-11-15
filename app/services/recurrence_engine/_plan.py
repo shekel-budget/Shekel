@@ -251,7 +251,7 @@ def resolve_generation_plan(
     payoff reads one installment late before the rows exist and after them
     (plan ledger row **REC-517**, owned by R16-f; ``$0.00`` live).  Each of
     the three is pinned in
-    ``tests/test_services/test_loan_bound_at_generation.py`` on the re-cut
+    ``tests/test_services/test_loan_bound_at_generation/`` on the re-cut
     tree (2026-09-11): the reset door reads ``2026-04-15`` in its hole and
     writes three rows; two full definitions into one loan close it on
     ``2026-03-15`` before any row exists and generate to that stop; and the

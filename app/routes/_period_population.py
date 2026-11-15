@@ -55,11 +55,11 @@ of the step that moved generation onto the door.  The payoff no longer depends
 on whether generation has run, so the hole this docstring describes is
 invisible to the fold: measured on the re-cut tree, 2026-09-11, the reset
 door's pass reads ``2026-04-15`` in the hole and writes three rows
-(``tests/test_services/test_loan_bound_at_generation.py``, the population
-door's reset case).  ``regenerate_pay_periods`` never reached it for the loan
-door's own payment even before: that rule fires ON the contractual day
-(``CONTAINING_DATE``), so a past slot's row sits in a period that has STARTED
-and is kept.
+(``tests/test_services/test_loan_bound_at_generation/
+test_the_population_door.py``, the reset case).  ``regenerate_pay_periods``
+never reached it for the loan door's own payment even before: that rule
+fires ON the contractual day (``CONTAINING_DATE``), so a past slot's row sits
+in a period that has STARTED and is kept.
 
 The doors therefore RECORD and return -- ``extend_pay_periods``,
 ``regenerate_pay_periods``, ``reset_pay_periods`` and, through the first of

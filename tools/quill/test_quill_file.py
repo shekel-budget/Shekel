@@ -354,12 +354,14 @@ def test_a_question_becomes_a_ruling_only_in_its_own_arc(code, tmp_path, capsys)
 
 
 def test_a_placement_the_board_has_not_shown_yet_is_said(code, tmp_path, capsys):
-    """Review M3: the fake showed every placement at once, so this was never run."""
+    """Review M3: the fake showed every placement at once, so this was never run.  plan#2 holds
+    plan#1's Priority, so its move to the top stays inside its group: `quill move` refuses a
+    place in another (ruling plan#4011)."""
     spec = tmp_path / "spec.md"
     spec.write_text("Half.")
     tracker = FakeTracker()
     tracker.add(1, priority="Medium")
-    tracker.add(2)
+    tracker.add(2, priority="Medium")
     tracker.board.lagging = True
     assert run(tracker, code, "move", "plan#2", "--top") == 0
     assert "the board has not shown it yet" in capsys.readouterr().out
@@ -802,7 +804,9 @@ def test_a_marked_leaf_is_moved_only_by_a_leaf_filed_before_it_on_the_board(code
     """Review cp4d A1-A3, L5, R-BAL202: a marked leaf is moved after the leaves filed before
     it when the board shows one (here a move to where it already is, which no read can tell
     from a person's drag); with none on the board -- alone, or beside another step -- there
-    is nothing to place it by, and it stays where it is."""
+    is nothing to place it by, and it stays where it is.  The other step, plan#4, holds Medium,
+    as the leaves do through plan#1, so every board here is grouped and the regroup moves
+    nothing (ruling plan#4096: a card holding none would be the last group's)."""
     spec = tmp_path / "spec.md"
     spec.write_text("Half.")
     tracker = FakeTracker()
@@ -810,7 +814,7 @@ def test_a_marked_leaf_is_moved_only_by_a_leaf_filed_before_it_on_the_board(code
                              Child(5, "step", True)), on_board=False)
     tracker.add(2, parent=1, on_board=False)
     tracker.add(3, parent=1, on_board=False)
-    tracker.add(4, on_board=False)
+    tracker.add(4, priority="Medium", on_board=False)
     tracker.add(5, parent=1, body="Half.", title="half", on_board=False,
                 labels=("balance", FILING), effort="2")
     tracker.board.items[:] = board

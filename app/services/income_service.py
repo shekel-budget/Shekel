@@ -8,8 +8,10 @@ paycheck count>`` one silently dropped any applicable
 :class:`~app.models.salary_raise.SalaryRaise` row pre-Commit-17, and the
 column it read is gone since plan step salary:X-av-3a.
 :class:`ProfilePaychecks` is the ONE spelling of a profile's projection (ledger
-row **N-443**, plan step **salary:R14-a**) and :class:`SalaryPricing` is what
-prices a generated row from it.
+row **N-443**, plan step **salary:R14-a**), and
+:class:`~app.services.salary_row_pricing.SalaryPricing` is what prices a
+generated row from it: a module of its own since plan step ``pay_calendar:C9``
+(ruling plan#4188), when this one passed 1,000 lines.
 
 **It became a FUNCTION of the payday rather than a LIST at plan step
 salary:S3-d**, and that is what deletes the horizon question rather than
@@ -50,7 +52,8 @@ that test's own docstring records two of four callers falling through.  A
 consumer is handed the pricer now, so there is nothing left to forget to pass.
 
 **ONE source of a paycheck per read pass since plan step salary:C12.**  Two
-survived S3-d -- the pass held one and :class:`SalaryPricing` derived a
+survived S3-d -- the pass held one and
+:class:`~app.services.salary_row_pricing.SalaryPricing` derived a
 second, because the amount basis was built from two ids and had nothing to
 hand it (ledger row **P63**) -- and C12 closed it by making the basis TAKE
 the pass's pricer.  What it cost, and the interim a pass-less producer still
@@ -81,16 +84,14 @@ searched.  Its consumers read
 for as long as it had them; the list is gone with the function.
 
 Boundary discipline (``CLAUDE.md``: "services are isolated from Flask"):
-this module imports no Flask symbol.  All inputs are plain data (a user id, a
-scenario id, an ORM profile, a calendar or a callable that answers one).
+this module imports no Flask symbol.  All inputs are plain data (a user id,
+an ORM profile, a calendar or a callable that answers one).
 """
 
 from collections.abc import Callable
 from datetime import date
-from decimal import Decimal
 from functools import partial
 
-from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.services import paycheck_calculator
 from app.services.payroll_basis import PayrollBasis
@@ -112,8 +113,8 @@ class ProfilePaychecks:
     :func:`paycheck_calculator.project_salary` on a
     :class:`~app.services.payroll_basis.PayrollBasis` with the profile's
     calibration -- was written out longhand in three places over the same
-    calendar: :class:`SalaryPricing` below, ``routes/salary/views.py`` and
-    ``routes/salary/cockpit.py``.
+    calendar: :class:`~app.services.salary_row_pricing.SalaryPricing`,
+    ``routes/salary/views.py`` and ``routes/salary/cockpit.py``.
 
     **The three could not simply call each other, and that is why moving the
     leaf was the remedy rather than picking one.**  The two route sites keep
@@ -167,7 +168,8 @@ class ProfilePaychecks:
     any of those reads issues a SELECT depends on how the caller loaded the
     profile, not on this class.
     :func:`~app.services.projection_inputs.load_payroll_feeds` eager-loads
-    them (``subqueryload`` on all three); :meth:`SalaryPricing._profile_by_template`
+    them (``subqueryload`` on all three);
+    :meth:`~app.services.salary_row_pricing.SalaryPricing._profile_by_template`
     does not, and that is a pre-existing property of the amount model's
     profile lookup rather than something this step introduced.  It is
     reported, not fixed here: adding eager options to that query changes what
@@ -257,6 +259,21 @@ class ProfilePaychecks:
             The profile this pricer was built for.
         """
         return self._profile
+
+    @property
+    def basis(self) -> PayrollBasis:
+        """The :class:`~app.services.payroll_basis.PayrollBasis` this prices through.
+
+        Published so a reader asking the walk a question beside a paycheck --
+        the Pay Stub page's offer, which asks whether a raise starts inside
+        the paycheck whose base it set beside the stub's (plan step
+        salary:X-av-4) -- asks the walk that priced it, under the same raise
+        set and in the same memo, rather than building a second one.
+
+        Returns:
+            The basis built at construction.
+        """
+        return self._basis
 
     def law(self, tax_year: int) -> dict[str, object]:
         """Return the tax law that applies to *tax_year* for this profile.
@@ -393,7 +410,8 @@ class PaycheckPricing:
 
     **A read pass holds ONE of these and every producer under it reads that
     one, the amount model included** (plan step **salary:C12**, closing ledger
-    row **P63**).  Until C12, :class:`SalaryPricing` built a SECOND one,
+    row **P63**).  Until C12,
+    :class:`~app.services.salary_row_pricing.SalaryPricing` built a SECOND one,
     because ``cash_ledger.amount_basis`` took an owner and a scenario and had
     nothing to hand it -- so a render that read a salary ROW and a payroll
     FEED derived the calendar twice and priced the overlapping paydays twice
@@ -414,7 +432,8 @@ class PaycheckPricing:
     one; a producer holding NO pass hands
     :func:`~app.services.pay_calendar.calendar_for` bound to its owner
     (:func:`derived_paycheck_pricing`), which is the laziness
-    :class:`SalaryPricing` had when it derived its own.  (A test holding a
+    :class:`~app.services.salary_row_pricing.SalaryPricing` had when it
+    derived its own.  (A test holding a
     calendar already hands ``lambda: calendar`` through
     ``tests/_test_helpers.pricing_over``.)  The owner is pinned BESIDE the
     source, because the amount model scopes its profile lookup by owner
@@ -508,7 +527,8 @@ class PaycheckPricing:
         """The owner this pricer prices for, answered without deriving.
 
         **The amount model's owner since plan step salary:C12**:
-        :class:`SalaryPricing` scopes its profile lookup by this rather than
+        :class:`~app.services.salary_row_pricing.SalaryPricing` scopes its
+        profile lookup by this rather than
         by a ``user_id`` handed in beside the pricer, so an (owner, pricer)
         mismatch is unrepresentable rather than unchecked -- the same reason
         :class:`ProfilePaychecks` reads the owner off the profile.  It is the
@@ -623,8 +643,9 @@ def derived_paycheck_pricing(user_id: int) -> PaycheckPricing:
     this is the pricer their basis is built over: :func:`paycheck_pricing` with
     :func:`~app.services.pay_calendar.calendar_for` bound to the owner.  It
     derives the calendar on the first paycheck it prices and never before,
-    which is exactly the laziness :class:`SalaryPricing` had when it derived
-    its own and the two reasons it had it: a settle of a non-salary row
+    which is exactly the laziness
+    :class:`~app.services.salary_row_pricing.SalaryPricing` had when it
+    derived its own and the two reasons it had it: a settle of a non-salary row
     derives nothing and issues no calendar query, and an owner with no
     ``budget.pay_schedule`` row -- whom ``calendar_for`` REFUSES -- is refused
     only when a paycheck is actually asked for.  A caller holding a pass reads
@@ -638,265 +659,3 @@ def derived_paycheck_pricing(user_id: int) -> PaycheckPricing:
         The empty pricer, its calendar not yet derived.
     """
     return paycheck_pricing(user_id, partial(calendar_for, user_id))
-
-
-class SalaryPricing:
-    """What the owner's active salary profiles pay, resolved per profile ASKED.
-
-    **The DERIVATION half of the salary amount rule, split from its per-row
-    lookup at plan step X-au-c2b, and the one producer of a ROW's amount since
-    plan step X-au-d** (finding **N-443** is the two other spellings of the
-    projection itself).  What rows a caller happens to have loaded reaches
-    none of it: this is pinned to a scenario and a PRICER -- whose owner is
-    the owner -- which is what lets one read pass resolve it ONCE however
-    many row sets ask (:class:`~app.services.cash_ledger.AmountBasis`).
-
-    **It holds a PRICER since plan step salary:S3-d, where it held a whole
-    projection**, and the change is what a row's figure costs.  It memoized
-    ``{profile_id: {period_id: PaycheckBreakdown}}`` over the owner's WHOLE
-    saved window, so a single row's live amount ran the engine over every
-    payday the owner has; it resolves the ONE period the row names now.
-
-    **It TAKES the read pass's pricer since plan step salary:C12**, where it
-    derived a second one -- ledger row **P63**, closed there and argued once,
-    at :class:`PaycheckPricing`.  The owner is read off that pricer rather
-    than handed in beside it, so the pair cannot disagree.
-
-    It was a ``{transaction_id: Decimal}`` map built per row set until that step,
-    and the two consequences are why this type exists.  A request that loaded two
-    row sets ran the paycheck engine twice (findings **N-268**, **N-269**), and a
-    row outside the set it was built over had no answer -- which forced the basis
-    to carry the set as a membership guard so the miss could be REFUSED rather
-    than read as "this row has no live figure".  Keyed on the definition and the
-    period instead, there is no membership question left to get wrong: the pair
-    IS the paycheck's identity.
-
-    **Laziness is in TWO stages, and an adversarial review of this step's own
-    build is why.**  The first draft resolved one map for every active profile
-    on first read, gated only by ``is_income and template_id is not None`` -- a
-    test that cannot tell a paycheck template from any other recurring income.
-    Both halves of that were a regression against the row-set producer it
-    replaced, which filtered its profile query by the CANDIDATE rows' templates
-    and returned ``{}`` without projecting anything:
-
-      * a recurring *Interest* or *Dividend* income row -- templated, projected,
-        not a paycheck -- forced the whole paycheck engine, where the old path
-        paid one indexed query and stopped; and
-      * an owner with TWO active profiles paid ``project_salary`` twice on a
-        pass whose rows named one of them.
-
-    So the PROFILE LOOKUP is memoized here: asking about a template no profile
-    names costs one indexed query and no engine run, and a profile is priced
-    only when a row actually asks about it.  The pricing behind it lives for
-    the pass, so the sharing this class exists for is unchanged.
-    """
-
-    def __init__(self, scenario_id: int, paychecks: PaycheckPricing) -> None:
-        """Pin the scenario and the pricer; resolve nothing yet.
-
-        Args:
-            scenario_id: The scenario to resolve profiles against.
-            paychecks: The pricer a row's paycheck is read from -- the read
-                pass's, or the one a pass-less producer builds
-                (:func:`derived_paycheck_pricing`).  Its ``user_id`` is the
-                owner whose active profiles price these rows, answered
-                without deriving a calendar.
-        """
-        self._scenario_id = scenario_id
-        self._paychecks = paychecks
-        self._profiles: "dict[int, SalaryProfile] | None" = None
-
-    def paycheck_on(
-        self, template_id: int, period,
-    ) -> "paycheck_calculator.PaycheckBreakdown | None":
-        """Return the paycheck the profile driving *template_id* pays on *period*.
-
-        **The one walk from a recurring definition to its paycheck** (plan step
-        salary:X-av-2, ruling **R-SAL71**): :meth:`net_for` reads a ROW's
-        figure through it, and the Recurring surface's salary row reads
-        TODAY's paycheck through it
-        (``obligations_aggregator.todays_price``) -- the net AND the
-        rhythm it was priced at
-        (:attr:`~app.services.paycheck_calculator.PeriodInfo.cadence`), which a
-        monthly figure must convert with.  The whole breakdown rather than a
-        net because that pair is what the second reader needs, and one door
-        answering both keeps them one pricing of one paycheck.
-
-        Args:
-            template_id: The recurring definition.
-            period: The :class:`~app.services.pay_calendar.DerivedPeriod` to
-                price -- saved, or projected past the horizon; the pricer
-                prices either.
-
-        Returns:
-            The :class:`~app.services.paycheck_calculator.PaycheckBreakdown`,
-            or ``None`` when no ACTIVE profile in this scenario names that
-            template.
-
-        Raises:
-            UnsupportedStateError: The profile is in a state the tax law does
-                not list (:meth:`PaycheckPricing.for_profile`; plan step
-                salary:X-at-3).
-        """
-        profile = self._profile_by_template().get(template_id)
-        if profile is None:
-            return None
-        return self._paychecks.for_profile(profile).at(period)
-
-    def net_for(
-        self, template_id: int, pay_period_id: int,
-    ) -> Decimal | None:
-        """Return what the profile driving *template_id* pays for that period.
-
-        Args:
-            template_id: The recurring definition the row was generated from.
-            pay_period_id: The period the row is funded in.
-
-        Returns:
-            The live net pay, or ``None`` when no ACTIVE profile in this
-            scenario names that template, or when that period is not one the
-            owner's saved calendar holds.  Both are the refusals amount rule 2
-            raises rather than substituting a stored figure.
-
-        Raises:
-            UnsupportedStateError: The profile is in a state the tax law does
-                not list (:meth:`paycheck_on`; plan step salary:X-at-3).
-        """
-        # The profile is asked FIRST, before the calendar, so a row on a
-        # template no profile names derives nothing (the laziness this class
-        # docstring argues); :meth:`paycheck_on` then prices it.
-        if self._profile_by_template().get(template_id) is None:
-            return None
-        paychecks = self._paychecks
-        # The period is resolved by ID off the owner's calendar, and that is
-        # amount rule 2's second refusal stated where it belongs: a row names
-        # a ``budget.pay_periods`` row, so a ``pay_period_id`` the calendar
-        # does not hold has no paycheck to price rather than a paycheck worth
-        # nothing.  It replaced a membership test against a projected MAP at
-        # plan step salary:S3-d, which answered the same question by pricing
-        # the owner's whole window first.
-        period = paychecks.calendar.period_by_id(pay_period_id)
-        if period is None:
-            return None
-        return self.paycheck_on(template_id, period).earnings.net_pay
-
-    def _profile_by_template(self) -> "dict[int, SalaryProfile]":
-        """Return ``{template_id: profile}`` for this owner and scenario.
-
-        One indexed query, memoized -- the CHEAP stage, so a row on a template
-        no profile names is answered without projecting anything.
-
-        **One profile per template in a scenario is the TABLE's rule since plan
-        step salary:X-av-1** (``uq_salary_profiles_scenario_template``, ruling
-        **R-SAL63** as scoped by **R-SAL69**, closing finding **N-294**), and
-        this query reads ONE scenario, so no key here can have two profiles
-        behind it.  Until then two active profiles naming one template were
-        storable and this map kept whichever the query returned last; an
-        ``ORDER BY id`` made that the same profile on every request without
-        deciding which should price the row, and it is deleted with the state
-        it ordered.  A profile whose template was hard-deleted (``SET NULL``)
-        is left out: it prices no row, and several may share that NULL.
-
-        Returns:
-            ``{template_id: SalaryProfile}``; empty for an owner with no active
-            profile on a template in this scenario.
-        """
-        if self._profiles is None:
-            profiles = (
-                db.session.query(SalaryProfile)
-                .filter(
-                    SalaryProfile.user_id == self._paychecks.user_id,
-                    SalaryProfile.scenario_id == self._scenario_id,
-                    SalaryProfile.is_active.is_(True),
-                    SalaryProfile.template_id.isnot(None),
-                )
-                .all()
-            )
-            self._profiles = {p.template_id: p for p in profiles}
-        return self._profiles
-
-
-def salary_pricing(scenario_id: int, paychecks: PaycheckPricing) -> SalaryPricing:
-    """Return the read pass's :class:`SalaryPricing` for a scenario and pricer.
-
-    The named constructor the amount model calls, so no caller reaches for the
-    class directly and the two pins are always supplied together.  Resolves
-    nothing: every stage behind it is lazy, so a pass that prices no paycheck
-    issues no query -- and a DERIVED pricer derives no calendar either, so
-    that holds for a pass-less producer too.
-
-    Args:
-        scenario_id: The scenario to resolve profiles against.
-        paychecks: The pricer the rows' paychecks are read from; its owner is
-            the owner whose profiles price them.
-
-    Returns:
-        The unresolved :class:`SalaryPricing` handle.
-    """
-    return SalaryPricing(scenario_id, paychecks)
-
-
-def salary_net_for(txn, pricing: SalaryPricing) -> Decimal | None:
-    """Return what the salary profile pays for *txn*'s period, or ``None``.
-
-    **The PRICING lookup -- amount rule 2's whole body** (ruling **R-FI**), and
-    since plan step **X-au-d** the only producer of a ROW's amount.  It was
-    split from a read-time repair (``live_projected_net``) at plan step
-    X-au-c2b and stood beside it until that cutover declared salary rows
-    DERIVED, at which point there was no stored figure left for a repair to
-    supersede and the repair was deleted rather than left as a second walk to
-    one answer (``CLAUDE.md`` rule 14, rulings **R-IZ** / **R-JA**).
-
-    *It became the only spelling of the CALENDAR-WIDE projection at plan
-    step* **salary:R14-a**, *which is finding* **N-443** *closed.*  The
-    qualifier was load bearing and a second adversarial review put it back:
-    ``tax_withholding_service`` and ``tax_report_service`` ran
-    ``project_salary`` themselves over a single tax YEAR with
-    ``tax_configs=``, a different question and not a fourth spelling.  They
-    moved onto this pricer at plan step **salary:S11-c-2c**, when a pay stub
-    began pricing on its own payday's year (ruling **R-SAL77**) and a year
-    slice could need two years' law, so no ``app/`` site calls
-    ``project_salary`` but this one -- and the arch test's census has counted
-    every call of it since that step, so a new single-year caller fails it
-    as a second spelling does.
-    ``routes/salary/views`` and ``routes/salary/cockpit`` each built the same
-    ``project_salary`` call over the same calendar, because they render the
-    whole breakdown rather than the net -- so the shared leaf had to BE the
-    breakdown, which is what :class:`ProfilePaychecks` holds and what
-    :meth:`ProfilePaychecks.over` answers.  All three read it, and
-    ``tests/test_arch/
-    test_the_calendar_wide_projection_has_one_spelling.py`` is what keeps a
-    fourth from appearing.
-
-    It asks only what a paycheck IS worth, so it reads nothing about whether
-    the row still counts: not ``is_projected``, not ``is_override``, not
-    ``is_deleted``.  That is finding **N-262**'s rule applied one tier down --
-    those three say whether a row COUNTS and who last touched it, never who
-    prices it -- and it is why a Cancelled paycheck resolves like any other
-    instead of refusing for a reason that has nothing to do with pricing.  The
-    repair that DID read those three is what X-au-d removed, so the split it
-    was written to protect is now simply the shape of the module.
-
-    ``is_income`` IS read, and it is a pricing fact rather than a status one: a
-    salary profile states a NET PAY, so an expense row on a salary-linked
-    template has no figure here to find.  ``amount_rule`` still places such a
-    row under rule 2 (it classifies by the definition, which is salary-linked),
-    so this returning ``None`` is what turns it into that rule's refusal.
-
-    Args:
-        txn: The row being priced.  ``is_income``, ``template_id`` and
-            ``pay_period_id`` are read.
-        pricing: The read pass's :class:`SalaryPricing`.
-
-    Returns:
-        The live net pay for the row's period, or ``None`` when no active
-        profile in this scenario names its template, when the projection does
-        not cover its period, or when it is not an income row.
-
-    Raises:
-        UnsupportedStateError: The profile is in a state the tax law does not
-            list (:meth:`SalaryPricing.net_for`; plan step salary:X-at-3).
-    """
-    if not txn.is_income or txn.template_id is None:
-        return None
-    return pricing.net_for(txn.template_id, txn.pay_period_id)

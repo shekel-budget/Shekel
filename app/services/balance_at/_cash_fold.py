@@ -10,9 +10,10 @@ consumer legitimately holding a
 :class:`~app.services.cash_ledger.CashLedgerWalk` (the posting writer at plan
 step X-d) cannot reach a balance from a public leaf name.
 
-**Three tiers, ONE :func:`~app.services.balance_at._fold.sample_cumulative`, no
+**Four tiers, ONE :func:`~app.services.balance_at._fold.sample_cumulative`, no
 branch.**  Every date is answered off a single running total
-(:func:`_running_steps`) assembled from:
+(:func:`_running_steps`, then :meth:`AssembledCashFold.through`) assembled
+from:
 
 * the **SEED** -- the account's stored OPENING EQUITY: what it held before its
   records begin, read from ``budget.account_openings`` rather than backed out of
@@ -27,6 +28,12 @@ branch.**  Every date is answered off a single running total
   already happened").  The cash twin of the loan timeline's projections
   (:mod:`app.services.balance_at._loan_stream`).  See :func:`_cash_plan`
   and :func:`_planned_day_nets`.
+* the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
+  row exists, what each recurring definition on the account would generate
+  there, priced as its row would be and landing where its row would (plan
+  step ``pay_calendar:C9``, rulings plan#3930 and plan#3932).  Worked out as
+  far as the reader samples (ruling plan#4036), so it is the one tier the
+  assembly does not hold whole: see :mod:`._cash_estimate`.
 
 **Three readers of that ONE row set** (plan steps X-c1 / X-c2b2, ruling R-K).
 :func:`balances_at` samples the running total at a list of dates -- the
@@ -107,8 +114,8 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import OrderedDict, defaultdict
-from dataclasses import dataclass
-from datetime import date, timedelta
+from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
@@ -126,39 +133,59 @@ from app.services.pay_calendar import FiledRow, PayCalendar, PeriodWindow
 from app.services.transfer_legs import TransferLeg, parent_of
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._cash_estimate import EstimatedCashTier
 from ._context import BalanceContext
+from ._landing import landing_day
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
 
 _PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
 _ZERO_MONEY = Decimal("0.00")
-# Ruling R-G's clamp floor: the earliest day a plan can still happen is the day
-# AFTER the reader's as-of.  Named (and spelled the same way) as the loan twin's
-# ``_plan._ONE_DAY``, because it is the same rule -- ruling D1 for loans, R-G for
-# cash -- and the two are meant to read as one.
-_ONE_DAY = timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class FoldThrough:
+    """A cash fold's running total through one day, and its estimate's share.
+
+    What :meth:`AssembledCashFold.through` returns, so a reader that needs
+    both the balance and the ESTIMATED tier's share of each day's movement
+    (:func:`~._cash_day_facts.day_facts`) works the estimate out once.
+
+    Attributes:
+        steps: Every tier's dated deltas, ASCENDING by date, covering every
+            day through the day asked for -- what
+            :func:`~app.services.balance_at._fold.sample_cumulative` samples.
+        estimated: The ESTIMATED tier's ``{day: net}`` among them; ``{}``
+            when none lands by that day.
+    """
+
+    steps: "list[tuple[date, Decimal]]"
+    estimated: "dict[date, Decimal]"
 
 
 @dataclass(frozen=True)
 class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     """One account's whole running total, plus the facts it was built from.
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- suppressed because the
-    count is the POINT rather than an accident.  Three of the nine are the
+    Pylint: ``too-many-instance-attributes`` (10/7) -- suppressed because the
+    count is the POINT rather than an accident.  Three of the ten are the
     inputs this record was built FROM (:attr:`account_id`, :attr:`scenario_id`,
     :attr:`calendar`), carried so a reader holding both this and one of them
-    cannot pair them wrongly; the other six (:attr:`seed`, :attr:`steps`,
+    cannot pair them wrongly; six (:attr:`seed`, :attr:`_unestimated_steps`,
     :attr:`walk`, :attr:`corrections`, :attr:`plan`, :attr:`day_nets`) are one
-    derivation and its groupings.  Collapsing the three into a nested value
-    would hide exactly
+    derivation and its groupings, and the tenth (:attr:`estimate`) is the
+    tier that derivation is extended by as far as a reader samples.
+    Collapsing the three into a nested value would hide exactly
     what each is here to make visible, and dropping one is what findings
     **N-354** and this step's own review re-opened.  Same disposition as
-    :class:`~._context.BalanceContext` (10/7) one module over, for the same
-    reason.
+    :class:`~._context.BalanceContext` (17/7) one module over, for the same
+    reason.  *The count read (9/7) until plan step* ``pay_calendar:C9``
+    *added the estimate, and the context's read (10/7) here from plan step
+    X-i4 until then, six memos behind it.*
 
     *This said* ``(8/7)`` *and "the other five" until plan step
-    balance:X-f3c-3, which is one short of the nine fields below:*
+    balance:X-f3c-3, one short of the nine fields there were then:*
     :attr:`calendar` *arrived at pay-calendar plan step C4-a-1 and the prose
     was never recounted.*  **And the pairing argument above holds for only two
     of the three today**: :attr:`account_id` is read by
@@ -174,10 +201,20 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
 
     The output of :func:`~._cash_fold.assembled_fold`, and the reason the three readers below are
     readings of ONE valued row set rather than three producers a test keeps in
-    step (ruling R-K).  It carries the sampling inputs (:attr:`seed` /
-    :attr:`steps`) AND the groupings the period view regroups the same rows by
-    (:attr:`walk` / :attr:`plan` / :attr:`day_nets`), so no reader re-loads or
-    re-values anything a sibling reader already has.
+    step (ruling R-K).  It carries the sampling inputs (:attr:`seed` and the
+    steps :meth:`through` hands out) AND the groupings the period view
+    regroups the same rows by (:attr:`walk` / :attr:`plan` /
+    :attr:`day_nets`), so no reader re-loads or re-values anything a sibling
+    reader already has.
+
+    **A reader samples through** :meth:`through` **and never reads the steps
+    whole** (plan step ``pay_calendar:C9``, ruling plan#4036).  The ESTIMATED
+    tier past the last saved paycheck has no end of its own, so the steps a
+    reader samples are the recorded and planned ones plus the estimate
+    through the last day that reader samples.  The recorded and planned
+    steps are therefore a private field: a reader sampling them whole would
+    read every balance past the last saved paycheck frozen, which is the
+    defect that step closes.
 
     **A fourth reader lives one module over** (plan step X-g1): the modelled
     asset fold (:mod:`app.services.balance_at._asset_fold`) takes this whole
@@ -205,15 +242,16 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             second's `$2,000.00` opening.
         seed: The balance before every step -- the account's stored OPENING
             EQUITY (plan step X-f3c-2a, ruling R-GX).
-        steps: The dated deltas, ASCENDING by date -- the ACTUAL tier and the
-            PLANNED tier merged into one list.
+        _unestimated_steps: The dated deltas, ASCENDING by date -- the
+            ACTUAL tier and the PLANNED tier merged into one list.  Read only
+            by :meth:`through`, which adds the ESTIMATED tier to them.
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`
             (its settled source facts and its balance assertions).
         corrections: One
             :class:`~._assertions.CashAnchorCorrection` per assertion, replayed
             ONCE here (:func:`~._assertions.assertion_corrections`) rather than
             by each of the FIVE readers that need them -- the step list below,
-            :func:`day_facts`' assertion split, :mod:`._cash_periods`'
+            :func:`~._cash_day_facts.day_facts`' assertion split, :mod:`._cash_periods`'
             per-period component, and both of :mod:`._cash_flow`'s
             (``records_balance_at`` and ``cash_anchor_history``).  Redundant
             derivation
@@ -237,17 +275,53 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             than taking one beside it: :func:`~._asset_fold.resolve` DROPPED
             its own ``calendar`` parameter here, which removes the mis-pairing
             rather than adding a check that catches it.
+        estimate: The account's ESTIMATED tier
+            (:class:`~._cash_estimate.EstimatedCashTier`), worked out through
+            whatever day a reader asks :meth:`through` for.  Excluded from
+            equality and ``repr``: it holds the read pass it was built in.
     """
 
     account_id: int
     scenario_id: int
     seed: Decimal
-    steps: "list[tuple[date, Decimal]]"
+    _unestimated_steps: "list[tuple[date, Decimal]]"
     walk: CashLedgerWalk
     corrections: "list[CashAnchorCorrection]"
     plan: _CashPlan
     day_nets: "dict[date, Decimal]"
     calendar: PayCalendar
+    estimate: EstimatedCashTier = field(repr=False, compare=False)
+
+    def through(self, last_day: date) -> "FoldThrough":
+        """Return the running total's steps covering every day through *last_day*.
+
+        The recorded and planned steps, plus the ESTIMATED tier's day nets
+        through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
+        .day_nets_through`), merged ascending.  Every reader that samples
+        this fold asks here with the LAST day it samples, so the estimate
+        runs as far as that reader asks and no further (ruling plan#4036).
+        A step after *last_day* would move no sample at or before it, so
+        sampling any day up to *last_day* reads the same balance whichever
+        later day was asked for.
+
+        Args:
+            last_day: The last day the reader samples.
+
+        Returns:
+            The :class:`FoldThrough`: the steps, and the estimated nets that
+            went into them.
+
+        Raises:
+            AmountUnresolvable: When a definition states no price for an
+                occurrence the estimate reaches -- exactly where its written
+                row would refuse.
+        """
+        estimated = self.estimate.day_nets_through(last_day)
+        if not estimated:
+            return FoldThrough(steps=self._unestimated_steps, estimated={})
+        steps = self._unestimated_steps + list(estimated.items())
+        steps.sort(key=lambda step: step[0])
+        return FoldThrough(steps=steps, estimated=estimated)
 
     def require_account(self, account: Account) -> None:
         """Refuse an *account* these steps were not assembled for.
@@ -283,9 +357,9 @@ def assembled_fold(
     **The seam's ONE door to a cash fold** (plan step **X-i4**), and the cash
     counterpart of :meth:`~._context.BalanceContext.loan_walk`: one walk of the
     account's facts, one load of its plan and one valuation, however many
-    readings ask.  The four readings below take the record this returns, so
-    none of them carries an account or a clock and there is nothing left for a
-    caller to pair wrongly.
+    readings ask.  The readings below and :func:`~._cash_day_facts.day_facts`
+    take the record this returns, so none of them carries an account or a
+    clock and there is nothing left for a caller to pair wrongly.
 
     **What it replaced.**  :func:`_assemble` and four siblings each took
     ``(account, basis, as_of[, window])``, and every call site spelled
@@ -375,12 +449,17 @@ def assembled_fold(
         ctx, cache, account,
         lambda: _assemble(
             account, ctx.amounts(), ctx.as_of, ctx.calendar(),
+            EstimatedCashTier(account, ctx),
         ),
     )
 
 
 def _assemble(
-    account: Account, basis: AmountBasis, as_of: date, calendar: PayCalendar,
+    account: Account,
+    basis: AmountBasis,
+    as_of: date,
+    calendar: PayCalendar,
+    estimate: EstimatedCashTier,
 ) -> AssembledCashFold:
     """Walk the account's facts and load its plan -- ONCE, for every reader.
 
@@ -414,6 +493,10 @@ def _assemble(
             carries neither a scenario nor a clock, so passing one alongside
             *basis* and *as_of* reintroduces nothing they could disagree
             about.
+        estimate: The account's ESTIMATED tier, bound to the same pass
+            (plan step ``pay_calendar:C9``).  Nothing of it is worked out
+            here: it has no end until a reader names one
+            (:meth:`AssembledCashFold.through`).
 
     Returns:
         The :class:`AssembledCashFold`.
@@ -440,8 +523,9 @@ def _assemble(
     return AssembledCashFold(
         account_id=account.id,
         scenario_id=basis.scenario_id,
-        seed=seed, steps=steps, walk=walk, corrections=corrections,
-        plan=plan, day_nets=day_nets, calendar=calendar,
+        seed=seed, _unestimated_steps=steps, walk=walk,
+        corrections=corrections, plan=plan, day_nets=day_nets,
+        calendar=calendar, estimate=estimate,
     )
 
 
@@ -469,6 +553,11 @@ def balances_at(
     long after (a projection).  Two dates that are not the same date used to be
     a contract this docstring stated; it is now a property of the signature.
 
+    **Past the last saved paycheck it reads the ESTIMATED tier through the
+    latest of *dates*** (plan step ``pay_calendar:C9``, ruling plan#4036), so
+    a date there counts every recurring item through that day rather than
+    reading the balance the saved schedule ended on.
+
     Args:
         folded: The account's :class:`AssembledCashFold`
             (:func:`~._cash_fold.assembled_fold`).
@@ -479,159 +568,10 @@ def balances_at(
         ``{date: balance}`` -- one cent-quantized ``Decimal`` per distinct
         requested date.  ``{}`` for an empty *dates*.
     """
-    return sample_cumulative(folded.seed, folded.steps, dates)
-
-
-@dataclass(frozen=True)
-class CashDayFacts:
-    """One day's folded balance, and the THREE things that moved it.
-
-    **The decomposition lives here, beside :func:`_running_steps`, because it
-    is that assembly read back.**  A consumer deriving it -- "whatever the
-    balance moved by, less the rows I can see, must be a true-up" -- would be
-    correct today and silently WRONG the day a fourth tier joins the running
-    total, labelling it as something it is not.  Stating the split where the
-    steps are built means a new tier is a change to this class rather than a
-    mislabelled number on a report.
-
-    Attributes:
-        balance: The account's cash-flow balance at the END of the day, cent
-            quantized -- the same figure :func:`balances_at` samples,
-            from the same running total.
-        recorded: What the account's OWN settled rows moved that day
-            (:attr:`~app.services.cash_ledger.CashSourceFact.delta`, summed).
-            The only one of the three that is money the app believes actually
-            changed hands on that day.
-        asserted: What BALANCE ASSERTIONS moved that day -- the jump each reset
-            booked, **every assertion included, the first one too** (plan step
-            X-f3c-2a).  The opening used to contribute nothing by construction,
-            because the fold swallowed its correction into the seed and
-            cancelled it on its own day (ruling R-I).  The seed is a stored fact
-            now, so the first assertion books what it actually is: the
-            difference between what the owner declared and what the books held,
-            which is ``0.00`` wherever the two agree and a real movement
-            wherever a BACK-DATED assertion disagrees with the recorded
-            opening.
-        planned: What still-Projected rows contribute that day, each landing at
-            ``max(its attribution date, as_of + 1)`` (ruling R-G).  Zero for
-            every day at or before *as_of*, which is what lets a reader
-            comparing PAST days against an outside record ignore it.
-    """
-
-    balance: Decimal
-    recorded: Decimal
-    asserted: Decimal
-    planned: Decimal
-
-
-@dataclass(frozen=True)
-class CashDaySeries:
-    """A day-grain reading of one account's fold, and the day its books OPENED.
-
-    Attributes:
-        facts: One :class:`CashDayFacts` per requested day.
-        opened_on: The day the account's books opened -- the governing
-            :attr:`~app.services.cash_ledger.CashOpeningFact.opened_on` off
-            the walk this fold was built from.  Never ``None``: the walk cannot
-            be loaded without an opening.
-
-    **``opened_on`` travels with the facts because the walk already holds it.**
-    A reader comparing the app against an outside record has to tell "we
-    disagree here" from "the books do not know this day", and the books'
-    boundary is read two ways (:mod:`app.utils.books_boundary`, ruling
-    **R-HG**): a balance from ``opened_on`` on, a movement only after it.  The
-    facts stay TOTAL -- the flat opening level included -- because what a
-    day's figures MEAN beside an outside record is that reader's question
-    (:mod:`app.services.bank_agreement`, plan step ``balance:X-f3c-2b-2c``).
-    *Until that step this carried the account's first CASH FACT instead*
-    (finding **BAL-616**), which counted the opening day's lines as
-    disagreements wherever an assertion fell on it and compared a quiet books
-    day only once something (a row or a back-dated balance) was recorded on
-    or before it.
-    """
-
-    facts: "dict[date, CashDayFacts]"
-    opened_on: date
-
-
-def _day_sums(
-    pairs: "list[tuple[date, Decimal]]",
-) -> "dict[date, Decimal]":
-    """Return ``{day: total}`` for ``(day, amount)`` pairs.
-
-    Args:
-        pairs: The dated amounts to reduce.
-
-    Returns:
-        One entry per DISTINCT day present, summed.
-    """
-    sums: "dict[date, Decimal]" = {}
-    for day, amount in pairs:
-        sums[day] = sums.get(day, _ZERO_MONEY) + amount
-    return sums
-
-
-def day_facts(
-    folded: AssembledCashFold, days: list[date],
-) -> "CashDaySeries":
-    """Return each day's folded balance beside the three tiers that moved it.
-
-    The fourth reading of the ONE assembled row set (plan step
-    ``bank_import:X-f6e-2``), and a reading rather than a second producer: the
-    balance it reports is :func:`sample_cumulative` over the very
-    ``(seed, steps)`` :func:`balances_at` samples, so the two cannot
-    disagree about a day's balance.  What it adds is the SPLIT of that day's
-    movement, which no other reader needs and a consumer must not re-derive
-    (see :class:`CashDayFacts`).
-
-    Args:
-        folded: The account's :class:`AssembledCashFold`
-            (:func:`~._cash_fold.assembled_fold`).
-        days: The days to answer, in any order.  Duplicates collapse.
-
-    Returns:
-        The :class:`CashDaySeries` -- one :class:`CashDayFacts` per distinct
-        requested day, and the day the account's books opened.
-
-    **The three components sum to the day's change in the running total**, and
-    that is arithmetic rather than a claim: ``_running_steps`` assembles exactly
-    ``dated_deltas`` (the source facts) plus this fold's assertion corrections
-    plus the planned nets, so a day's steps ARE these three sums.  The opening
-    equity is in the SEED, not in any day's steps, so it moves no day (plan step
-    X-f3c-2a; before it a compensator had to cancel the opening correction on
-    its own day to achieve the same thing).  ``balance`` is quantized where the
-    components are exact, so a
-    reader wanting the identity to the cent must compare the components rather
-    than differencing two rounded balances.
-    """
-    balances = sample_cumulative(folded.seed, folded.steps, days)
-    recorded = _day_sums(
-        [(fact.settled_on, fact.delta) for fact in folded.walk.source_facts]
-    )
-    # EVERY assertion's correction, the first included (plan step X-f3c-2a).
-    # The opening's used to be excluded because the fold swallowed it into its
-    # seed and cancelled it on its own day; with the seed a stored fact the
-    # first assertion is an ordinary correction -- ``0.00`` where the books
-    # opened at the level the records imply, and a real movement where a
-    # BACK-DATED assertion disagrees with the recorded opening, which is
-    # precisely the day a reader needs to see it.
-    asserted = _day_sums(
-        [
-            (correction.observed_on, correction.delta)
-            for correction in folded.corrections
-        ]
-    )
-    return CashDaySeries(
-        facts={
-            day: CashDayFacts(
-                balance=balance,
-                recorded=recorded.get(day, _ZERO_MONEY),
-                asserted=asserted.get(day, _ZERO_MONEY),
-                planned=folded.day_nets.get(day, _ZERO_MONEY),
-            )
-            for day, balance in balances.items()
-        },
-        opened_on=folded.walk.opening.opened_on,
+    if not dates:
+        return {}
+    return sample_cumulative(
+        folded.seed, folded.through(max(dates)).steps, dates,
     )
 
 
@@ -680,10 +620,16 @@ def period_balances(
 
     Returns:
         ``OrderedDict`` period id -> cent-quantized ``Decimal``, in payday
-        order.  EVERY period of *window* is present.
+        order.  EVERY period of *window* is present.  A projected period in
+        *window* reads the ESTIMATED tier through its end (plan step
+        ``pay_calendar:C9``); every caller today passes saved periods, which
+        no estimate reaches.
     """
+    ends = [period.end_date for period in window]
+    if not ends:
+        return OrderedDict()
     sampled = sample_cumulative(
-        folded.seed, folded.steps, [period.end_date for period in window],
+        folded.seed, folded.through(max(ends)).steps, ends,
     )
     return OrderedDict(
         (period.period_id, sampled[period.end_date]) for period in window
@@ -766,13 +712,16 @@ def _running_steps(
     corrections: "list[CashAnchorCorrection]",
     day_nets: "dict[date, Decimal]",
 ) -> "tuple[Decimal, list[tuple[date, Decimal]]]":
-    """Return the ``(seed, steps)`` a whole cash account folds from.
+    """Return the ``(seed, steps)`` a whole cash account folds from, short of the estimate.
 
     The ONE assembly, and the reason both readers in this module are readings of
     ONE valued row set rather than two producers a test keeps in step (ruling
     R-K): :func:`balances_at` samples these steps for a balance, and
     :func:`~._cash_periods.period_view_of` samples them for its balance row while grouping the
-    SAME facts on the budget clock beside it.
+    SAME facts on the budget clock beside it.  Each samples them through
+    :meth:`AssembledCashFold.through`, which adds the ESTIMATED tier as far
+    as that reader samples (plan step ``pay_calendar:C9``); this is every
+    tier with an end of its own.
 
     Args:
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
@@ -852,7 +801,9 @@ def _cash_plan(
     its pay period's ``start_date``, clamped into that period's span -- the SAME
     rule the calendar groups its day cells by, so a flow's cell and the balance
     line's step for it cannot land on different days.  That day is then clamped
-    UP to ``as_of + 1``: a plan cannot have already happened, so an overdue bill
+    UP to ``as_of + 1`` (:func:`~._landing.landing_day`, the one statement of
+    the rule every tier placing a plan calls): a plan cannot have already
+    happened, so an overdue bill
     moves forward rather than being absorbed by the next assertion's reset.
     Rejected at the ruling: landing it on its nominal date, which on real data
     (one re-anchor every 2.3 days on Checking) silently deletes nearly every
@@ -938,17 +889,16 @@ def _cash_plan(
     if not rows:
         return _CashPlan(rows=[], by_day={}, basis=basis)
 
-    not_before = as_of + _ONE_DAY
     by_day: "dict[date, list[_PlanItem]]" = defaultdict(list)
     for item in rows:
         if isinstance(item, InFlightMovement):
             # No due date and no attribution clamp: money already spent lands
             # no earlier than the day it happened (ruling **R-BAL77**).
-            by_day[max(item.purchased_on, not_before)].append(item)
+            by_day[landing_day(item.purchased_on, as_of)].append(item)
             continue
         period = calendar.require_period(FiledRow.for_row(parent_of(item)))
         nominal = period.attribution_day(item.due_date)
-        by_day[max(nominal, not_before)].append(item)
+        by_day[landing_day(nominal, as_of)].append(item)
     return _CashPlan(rows=rows, by_day=dict(by_day), basis=basis)
 
 

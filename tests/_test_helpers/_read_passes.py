@@ -305,7 +305,7 @@ class PlantedPricing:
     or a loan, and this is what they plant it with.
 
     It satisfies the seam: :meth:`net_for` is what
-    ``income_service.salary_net_for`` asks.
+    ``salary_row_pricing.salary_net_for`` asks.
 
     **It answered a LOAN half too until plan step X-au-g-2c-2**, and planting
     was keyed by TRANSACTION id because that half (``LoanPricing.live_cash``)

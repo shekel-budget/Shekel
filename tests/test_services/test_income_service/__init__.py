@@ -5,7 +5,10 @@ Grades what ``app.services.income_service`` says a salary profile pays:
 the paycheck engine's own figure, priced per payday with its raises
 applied and under its own year's tax rules, and the one figure every
 consumer of it reads.  Each part's module docstring names which of
-these it grades.
+these it grades.  Two parts, ``test_the_salary_net.py`` and
+``test_the_pass_pricer.py``, also grade what a salary ROW is priced at off
+it, which ``app.services.salary_row_pricing`` holds since plan step
+``pay_calendar:C9`` split it out of ``income_service`` (ruling plan#4188).
 
 C17 wrote this file for ``income_service.get_current_gross_biweekly``,
 the raise-aware gross helper, and plan step salary:R14-b deleted the

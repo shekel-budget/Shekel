@@ -329,7 +329,7 @@ class TestNetBiweeklyMismatchFixes:
         **Read through the AMOUNT MODEL since plan step balance:X-au-d**, where
         it read ``Transaction.estimated_amount``: a salary row stores no figure
         at all now, so the per-year resolution the case is about lives in
-        ``income_service.SalaryPricing._breakdown_by_period`` and this asks the rule
+        :meth:`~app.services.income_service.ProfilePaychecks.over` and this asks the rule
         that consults it.  The claim and the figures are unchanged.
         """
         with app.app_context():

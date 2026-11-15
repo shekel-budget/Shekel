@@ -588,12 +588,12 @@ class TestTheParallelRun:
             if not emitted:
                 # One shape, deliberate (two until plan step R7d-g retired
                 # ``bounds.window.inverted``, whose end date preceded its
-                # anchor).  ``horizon_bound.monthly_first`` is bounded past
-                # the biweekly schedule's last payday, so the fallback anchor
-                # (2027-02-01) lands past the horizon and the walk emits
-                # nothing at all -- plan ledger row D10's shape on the SHORT
-                # cadence, where its long-cadence twin instead emits two
-                # occurrences that fail to place (:data:`_EXPECTED_UNPLACED`).
+                # anchor).  ``horizon_bound.monthly_first`` states a first
+                # occurrence, 2027-02-01, past the biweekly schedule's
+                # horizon, 2027-01-10, so the walk emits nothing at all --
+                # plan ledger row D10's shape on the SHORT cadence, where its
+                # long-cadence twin instead emits two occurrences that fail to
+                # place (:data:`_EXPECTED_UNPLACED`).
                 # Counted, not skipped silently -- a threshold plus a silent
                 # skip lets a shape that quietly stops emitting hide.
                 skipped.append(shape.label)

@@ -604,8 +604,10 @@ runs between them, as 2.3's does but for the pin, which the first block puts bac
    provisioning script the restore hands the objects over with is still in it; the second block
    would make it again without that script, and the restore would then refuse before changing
    anything. The restore reads the app container's labels, which name the paths that now hold
-   today's files, so its start runs today's image under them.
-4. The second block.
+   today's files, so its start runs today's image under them. That start makes the database
+   container again from today's files too, once the hand-over is done.
+4. The second block, which then removes the migrate container and finds the rest as today's files
+   make it.
 
 Before step 2 the restore cannot run: its start would bring up the failed release's image under the
 new files, or, with only the pin put back, today's image, which cannot run the new files' migrate
@@ -681,20 +683,28 @@ reconcile script with only those changed), to an image of this card's branch mer
   healthy 10 seconds after, `VERIFY OK`, and the signed-in page 200 before and after on one session.
   The app held its four secret files and no superuser or owner password, in its files or in
   gunicorn's environment.
-- **Step 4, both ways, as this section then gave it**: one block, files and `up` together, and for a
-  restore 2.3's typed `pg_restore --clean` before it. A release whose migration raised before the
-  deploy committed: the refusal said `it needs no restore`, and the block exited 0. One whose
-  migration committed before its app failed: `the dump must be restored before it starts`; the typed
-  restore refused on the release's table,
-  `cannot drop schema budget because other objects depend on it` (finding plan#3674), and with that
-  table dropped by hand it restored the dump, and the hand-over and the block exited 0. On
-  2026-11-14 `scripts/restore.sh` took the typed restore's place (plan#3677) and the block split in
-  two; that order is measured in sequence by plan#4259, and the restore itself on a cluster of the
-  db service's image by `tests/test_deploy/test_provision_roles.py`. Each ended on today's image and
-  today's files, byte for byte, with `VERIFY OK` from today's check (the same bytes as
-  `c9a43df68`'s, the copy step 4 now runs) and every object still the owner's. On 2026-11-13 step
-  4's verify block, run against a container of today's image, read its label, `c9a43df68`, and ran
-  that commit's check; against an image with no label it stopped at the label and ran none.
+- **Step 4, both ways, as written above** (plan#4259), on 2026-11-14 on the same layout rebuilt from
+  production's files that day: its running image, release 2026-11-14's (`main` at `136ca2423`), on
+  its pre-deploy dump of that evening, and an image of this card's branch as it stood. Steps 1 to 3
+  ran first each time; the first step 2 handed over 122 objects (the database, 5 schemas, 91 tables,
+  25 routines). A release whose migration raised before the deploy committed: the refusal said
+  `it needs no restore`; the first block exited 0 and started nothing, and the second exited 0,
+  making the database and app containers again and removing the migrate container, 29 seconds for
+  the two. One whose migration committed a table before its app failed:
+  `the dump must be restored before it starts`; the stop, the first block, `scripts/restore.sh` and
+  the second block each exited 0, 56 seconds from the stop to the end. The restore validated the
+  dump, took its safety dump, restored the dump in its one transaction, which took the release's
+  table with the schemas, handed over nothing (the dump, taken after step 2, already names the
+  owner) and started today's image under today's files from the app's labels, healthy 30 seconds
+  later; that start made the database container again too, so the second block removed only the
+  migrate container. Each ended on today's image, healthy, with `VERIFY OK` from step 4's verify
+  block (it read the label, `136ca2423`, and ran that commit's check), today's files byte for byte,
+  every object the owner's, the stamp at today's head and no table of either release left. After
+  each, step 1 kept the owner's password file and step 2 handed over nothing; after the restore,
+  steps 1 to 3 to this card's image ended `deploy OK` and `VERIFY OK` from this checkout's check.
+  The restore alone is also measured on a cluster of the db service's image by
+  `tests/test_deploy/test_provision_roles.py`. On 2026-11-13 the verify block, against an image with
+  no label, stopped at the label and ran none.
 - **A retry after each rollback.** Step 1 kept the owner's password file each time. Step 2 handed
   over what was made in between: after the first, the one table made as the superuser (a stand-in
   for a later release of today's image, as today's own start made none); after the second, nothing.

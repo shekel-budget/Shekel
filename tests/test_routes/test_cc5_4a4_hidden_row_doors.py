@@ -78,6 +78,9 @@ and two of review 6's corrected payback sentences graded by no test (L4,
 :class:`TestThePaybackSentencesSayDollars`); review 8 found the same flush
 for an EXPIRED row, the third payback sentence's format and the salary case
 ungraded (L1, L5, L4).  Every figure is made up.
+
+The statement-match builders are the one way a test stages an act that MINTS
+an envelope as the app does.
 """
 
 from __future__ import annotations
@@ -127,10 +130,6 @@ from tests._test_helpers import (
 )
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages an act that MINTS an envelope as the app does (the
-# convention ``test_cc5_4a3_captions`` keeps).
-# pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_purchase_in_a_minted_envelope,

@@ -67,8 +67,8 @@ the three calendar patterns that take BOTH a month and a day
 the six days that matter -- ``1`` and ``15`` for the ordinary cases and
 ``28``-``31`` for every month-length clamp -- rather than all 372 combinations.
 Days 2-14 and 16-27 differ from 15 in no branch of the walk: it clamps with
-``min(day, monthrange(...))``, which is the identity for every day below 28.  ``MONTHLY`` sweeps all 31 days anyway,
-because there the day IS the whole rule.
+``min(day, monthrange(...))``, which is the identity for every day below 28.
+``MONTHLY`` sweeps all 31 days anyway, because there the day IS the whole rule.
 """
 
 import re
@@ -872,43 +872,42 @@ def _add_anchor_normalisation_shapes(acc: _ShapeAccumulator) -> None:
 
 
 def _add_horizon_bound_shapes(acc: _ShapeAccumulator) -> None:
-    """``Monthly First`` rules whose opening bound is past the last payday.
+    """``Monthly First`` rules whose first occurrence is past the last payday.
 
-    **Plan ledger row D10, added at plan step R4b-2.**  That pattern's anchor is
-    derived by SCANNING the schedule's own months for the first one whose own
-    first paycheck clears the bound; past the last payday there is no month left
-    to inspect, so ``_resolution._first_of_month_anchor`` falls back to "the 1st
-    of the month after the bound".  The fallback's answer is HORIZON-DEPENDENT:
-    extending the schedule can move it a month earlier.  No shape reached that
-    branch, so the re-freeze at plan step R4a gated an unmeasured code path --
-    a hole in a baseline is not a smaller baseline, it is a green gate over
-    behaviour nobody looked at.
+    **Plan ledger row D10, added at plan step R4b-2**, while that pattern's
+    first occurrence was DERIVED: the resolver scanned the schedule's own
+    months for the first whose own first paycheck cleared the rule's opening
+    bound, and past the last payday, with no month left to inspect, it fell
+    back to "the 1st of the month after the bound" -- an answer extending the
+    schedule could move a month earlier.  No shape reached that branch, so the
+    re-freeze at plan step R4a gated an unmeasured code path -- a hole in a
+    baseline is not a smaller baseline, it is a green gate over behaviour
+    nobody looked at.  Plan step R7c-b deleted the scan and its fallback, and
+    closed D10, when a rule came to state its first occurrence: each shape
+    states the date the fallback answered for its old bound, 2027-02-01 for
+    2027-01-05 and 2026-11-01 for 2026-10-01.
+    ``test_recurrence_resolution.TestTheFirstOccurrenceIsAuthored`` asserts
+    the property that replaced the row.
 
     Both shapes capture ``(none)``, and that is all a blob keyed on PERIODS
-    can say: a rule bounded past the last payday generates NOTHING.  It is
-    deliberately NOT the gate on the anchor itself -- a neutral review measured
-    two one-month mutants of the fallback leaving these lines unmoved, which is
-    D10's own failure direction.  What gates the anchor is
-    ``tests/test_services/test_recurrence_occurrence.py``'s
+    can say: a rule first occurring past the last payday generates NOTHING.
+    The two lines do not pin the dates: either shape's first occurrence moved
+    a month earlier or later still captures ``(none)`` (measured 2026-11-14).
+    What pins what they emit is
+    ``tests/test_services/test_recurrence_occurrence/test_the_parallel_run.py``'s
     ``_EXPECTED_UNPLACED``, which these shapes FEED and which names every
-    unplaced occurrence date exactly.  The two are not redundant, because they
-    reach ``(none)`` differently:
+    unplaced occurrence date exactly.  The two reach ``(none)`` differently:
 
-    * ``biweekly`` (bound 2027-01-05, last payday 2026-12-28, horizon
-      2027-01-10) -- the fallback anchors 2027-02-01, past the horizon, so the
-      walk emits no occurrence at all;
-    * ``long_cadence`` (bound 2026-10-01, last payday 2026-09-17, horizon
-      2026-12-15) -- the fallback anchors 2026-11-01, INSIDE the horizon, so
-      two occurrences are emitted and both fail to place, because
-      ``PERIOD_STARTING_ON_OR_AFTER`` needs a paycheck opening on or after them
-      and the schedule has none.  It is the only shape whose lines are
-      dropped ENTIRELY by ``placed_periods``; two others
-      (``monthly_first``, ``long_cadence.monthly_first``) lose one occurrence
-      each the same way.
-
-    ``tests/test_services/test_recurrence_resolution.py`` carries the
-    measurement of the horizon dependence itself, which a blob keyed on
-    periods cannot express.
+    * ``biweekly`` (first occurrence 2027-02-01, last payday 2026-12-28,
+      horizon 2027-01-10) -- past the horizon, so the walk emits no
+      occurrence at all, and the dict holds no entry for it;
+    * ``long_cadence`` (first occurrence 2026-11-01, last payday 2026-09-17,
+      horizon 2026-12-15) -- INSIDE the horizon, so two occurrences are
+      emitted and both fail to place, because ``PERIOD_STARTING_ON_OR_AFTER``
+      needs a paycheck opening on or after them and the schedule has none.
+      It is the only shape whose lines are dropped ENTIRELY by
+      ``placed_occurrences``; ``monthly_first`` loses its last occurrence and
+      ``long_cadence.monthly_first`` its last three the same way.
     """
     acc.add(RuleShape(
         "horizon_bound.monthly_first",
@@ -1042,11 +1041,15 @@ def capture_shape(
     occurrences of one monthly bill land in one paycheck.  Until plan step
     R5-a the repeated lines were byte-identical, because ``compute_due_date``
     dated a row from its PERIOD and could not tell them apart -- plan ledger
-    row D18 made visible.  It dates each from its own occurrence now, so the
-    repeats differ in their ``due=`` column wherever the cadence names a day
-    of the month.  The occurrence DATES themselves are pinned independently,
-    by ``tests/test_services/test_recurrence_occurrence.py``'s day-by-day
-    sweep.
+    row D18 made visible.  It dates a row from its own occurrence now when a
+    calendar cadence's occurrence is funded by the paycheck CONTAINING it
+    (ruling R-R94), so those repeats differ in their ``due=`` column.  A
+    ``Monthly First`` row is dated on its funding paycheck's payday (ruling
+    R-R95), so ``long_cadence.monthly_first``'s repeats are still
+    byte-identical lines.  The occurrence DATES themselves are pinned
+    independently, for each of the four shapes that repeat a period, by
+    ``tests/test_services/test_recurrence_occurrence/test_the_parallel_run.py``'s
+    day-by-day sweep (``_day_sweep_occurrences``).
 
     Args:
         shape: The configuration to capture.
@@ -1069,11 +1072,12 @@ def capture_shape(
     # R4b-2** (``placed_occurrences`` since R5-a, which keeps the occurrence
     # the row is dated from), where the retired ``match_periods`` adapter dropped them, which
     # is why the blob did not move across that step.  They are NOT rare even on
-    # the contiguous schedules this module builds: three shapes have one --
-    # ``PERIOD_STARTING_ON_OR_AFTER`` cannot defer an occurrence dated after
-    # the last payday onto anything.  A blob keyed on PERIODS cannot record
-    # them, so ``tests/test_services/test_recurrence_occurrence.py``'s
-    # ``_EXPECTED_UNPLACED`` names each one exactly and is what gates them.
+    # the contiguous schedules this module builds: three shapes have them, six
+    # occurrences in all -- ``PERIOD_STARTING_ON_OR_AFTER`` cannot defer an
+    # occurrence dated after the last payday onto anything.  A blob keyed on
+    # PERIODS cannot record them, so ``_EXPECTED_UNPLACED``, in
+    # ``tests/test_services/test_recurrence_occurrence/test_the_parallel_run.py``,
+    # names each one exactly and is what gates them.
     matched = _reading.placed_occurrences(
         _reading.rule_occurrences(rule, calendar),
     )

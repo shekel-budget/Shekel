@@ -1,7 +1,7 @@
 """A set-up loan's books open on its origination
 
 Revision ID: e5b2c8a41f73
-Revises: c3a7e5d91f42
+Revises: dc6a49d5f720
 Create Date: 2026-11-13 22:30:00.000000
 
 Card plan#2436, task plan#3960, ruling **plan#3954** (option A): a configured
@@ -98,7 +98,13 @@ _ARMS_BEFORE = (MOVEMENT_ARM, MATCHED_LINE_ARM)
 
 # revision identifiers, used by Alembic.
 revision = "e5b2c8a41f73"
-down_revision = "c3a7e5d91f42"
+# The head of ``dev`` at ``3151df30f``, measured on this branch after its merge
+# (merge commit ``16d05feed``).  It was ``c3a7e5d91f42`` at authoring, until
+# plan#2171 landed ``764fd7dfb6d4`` and ``dc6a49d5f720`` on it first.  Another
+# lane landing a revision first makes two heads, which git merges cleanly and
+# ``flask db upgrade`` refuses: re-point this at the measured head as the last
+# edit before the pull request.
+down_revision = "dc6a49d5f720"
 branch_labels = None
 depends_on = None
 

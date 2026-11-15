@@ -111,7 +111,8 @@ class HiddenRow:
         and all three verbs flushed it before raising (review 7 of this step,
         measured 2026-09-24), and a read of an expired row's columns outside
         the guard did the same (review 8); both are graded by
-        ``test_cc5_4a4_hidden_row_doors.TestTheHiddenRowsWordsFlushNothing``.
+        ``test_cc5_4a4_hidden_row_doors.test_what_a_refusal_writes_and_says``
+        ``.TestTheHiddenRowsWordsFlushNothing``.
         What it reads is the loaded definition's ``is_active``, so a caller
         that staged an archive would read the item archived.  None does: the
         two route modules that write ``TransactionTemplate.is_active``

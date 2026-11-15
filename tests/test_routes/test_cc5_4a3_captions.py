@@ -257,10 +257,11 @@ class TestTheDeleteDialogKeepsItsSentence:
         its dialog rightly names no line.  Only the withdrawal CLAUSE is
         pinned here.  The dialog's first sentence counts purchases only, the
         row's own payment not among them (``test_cc5_4a4_hidden_row_doors``
-        ``TestTheDialogCountsPurchasesOnly``), read off the delete's own
-        preview since ruling R-CC131 (``test_cc5_4a5_delete_dialog``); ledger
-        row BAL-504, which this docstring quoted as open, closed at the tick
-        of plan step ``credit_card:CC-5-4a-5``'s first leaf.
+        ``.test_a_deleted_row_holds_no_money.TestTheDialogCountsPurchasesOnly``),
+        read off the delete's own preview since ruling R-CC131
+        (``test_cc5_4a5_delete_dialog``); ledger row BAL-504, which this
+        docstring quoted as open, closed at the tick of plan step
+        ``credit_card:CC-5-4a-5``'s first leaf.
         """
         with app.app_context():
             txn = a_transaction(

@@ -542,8 +542,8 @@ class TestAProbeOfAnotherOwnersDeletedRowIsADenial:
     log, for either requester (for the companion, at the deletion's parent too).  These
     cases are that grade.  Moving the whole block ahead also hands the requester the row's
     NAME: every case fails on that too, and ``TestNothingLeaksThroughTheName``
-    (``tests/test_routes/test_cc5_4a4_hidden_row_doors.py``) grades the name at every
-    surface.
+    (``tests/test_routes/test_cc5_4a4_hidden_row_doors/test_the_name_and_the_archive.py``)
+    grades the name at every surface.
     """
 
     @staticmethod

@@ -241,9 +241,10 @@ class TestAnArmSetInstallsExactlyItself:
         :data:`LOAN_ORIGINATION_ARM`, so each must install the day its own
         point in history had: the governing opening record, and no loan
         object at all.  Generate the loan-aware body unconditionally and
-        ``d3b6f1c8a274`` would judge loans by their origination 77 revisions
+        ``d3b6f1c8a274`` would judge loans by their origination 79 revisions
         before any census asked whether the rows allowed it (walking
-        ``down_revision`` from ``e5b2c8a41f73``, measured 2026-11-14).
+        ``down_revision`` from ``e5b2c8a41f73``, measured 2026-11-14 after it
+        was re-pointed onto ``dc6a49d5f720``).
         """
         statements = _statements((MOVEMENT_ARM, MATCHED_LINE_ARM))
         created = " ".join(_creates(statements))

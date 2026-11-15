@@ -1,7 +1,7 @@
 """Proxy trust tests (C-33, F-015/F-156): the bundled and shared nginx configs' real-IP
 trust, ``server_tokens``, forwarded address and the security headers they leave to the app
-(ruling plan#4210), read as text, and the shared config parsed by ``nginx -t`` in a
-container.
+(ruling plan#4210), and the shared vhost's flood brake (ruling plan#4215), read as text, and
+the shared config parsed by ``nginx -t`` in a container.
 """
 
 from __future__ import annotations
@@ -24,8 +24,11 @@ from ._helpers import (
     CLOUDFLARED_TUNNEL_ADDRESS,
     SECURITY_HEADERS,
     DOCKER_SUBPROCESS_TIMEOUT_S,
+    NginxBlock,
     _docker_available,
     nginx_directive_args,
+    nginx_directives_in,
+    parse_nginx,
 )
 
 
@@ -238,6 +241,50 @@ class TestNoNginxFileSetsTheSecurityHeaders:
         assert set_by_nginx == [], (
             f"no nginx file may set {SECURITY_HEADERS}, whose one home is "
             f"the app; these do: {set_by_nginx}"
+        )
+
+
+class TestSharedVhostTakesTheFloodBrake:
+    """``shekel.conf``'s HTTPS server takes the shared per-address flood
+    brake, as the host's other public vhosts do (ruling plan#4215): nginx
+    drops a one-address flood before it ties up Gunicorn's two sync
+    workers.  ``nginx.conf`` defines ``zone=public``, and
+    ``TestSharedVhostNginxParse``'s ``nginx -t`` refuses a limit naming a
+    zone no file defines.
+    """
+
+    def test_the_https_server_alone_holds_the_limit(self) -> None:
+        """Every ``limit_req`` in ``shekel.conf``, read with the block that
+        holds it, is the one at the HTTPS server's own level.  One set in
+        a location would replace the server's there rather than add to it,
+        and one in the port-80 server would leave the app unbraked.
+        """
+        root = parse_nginx(SHARED_VHOST_CONF.read_text(encoding="utf-8"))
+        https_servers = [
+            block for block in root.body
+            if isinstance(block, NginxBlock)
+            and block.head == ("server",)
+            and ("listen", "443", "ssl") in block.body
+        ]
+        assert len(https_servers) == 1, (
+            f"{SHARED_VHOST_CONF.name} must hold one `listen 443 ssl` "
+            f"server; it holds {len(https_servers)}"
+        )
+        limits = [
+            (
+                "the HTTPS server" if holder is https_servers[0]
+                else " ".join(holder.head) or "the file's top level",
+                words[1:],
+            )
+            for holder, words in nginx_directives_in(root)
+            if words[:1] == ("limit_req",)
+        ]
+        assert limits == [
+            ("the HTTPS server", ("zone=public", "burst=100", "nodelay"))
+        ], (
+            f"{SHARED_VHOST_CONF.name}'s HTTPS server must set "
+            f"`limit_req zone=public burst=100 nodelay;` and no block "
+            f"another; its limits are {limits}"
         )
 
 

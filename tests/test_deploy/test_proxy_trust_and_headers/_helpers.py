@@ -1,6 +1,6 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
 ``tests/test_deploy/test_proxy_trust_and_headers.py``, moved verbatim by ``tools/split``, and the
-addresses and the nginx directive reader added since.
+addresses and the nginx reader added since.
 """
 
 from __future__ import annotations
@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from tests._repo_root import REPO_ROOT
 
@@ -63,27 +65,81 @@ _NGINX_TOKEN = re.compile(
 )
 
 
-def nginx_directive_args(conf_text: str, name: str) -> list[list[str]]:
-    """Return the arguments of each ``name`` directive in ``conf_text``.
+@dataclass(frozen=True)
+class NginxBlock:
+    """One block of an nginx file, as nginx reads it.
+
+    ``head`` is the directive that opens it (``("server",)``,
+    ``("location", "/")``), or ``()`` for the file itself.  ``body`` holds
+    what it contains in file order: each directive as its words, and each
+    block inside it as a ``NginxBlock``.
+    """
+
+    head: tuple[str, ...]
+    body: tuple[tuple[str, ...] | NginxBlock, ...]
+
+
+def parse_nginx(conf_text: str) -> NginxBlock:
+    """Return ``conf_text`` as the block tree nginx reads.
 
     The text is tokenized as nginx reads it: comments dropped, and each
     directive ended by ``;`` or a brace however its whitespace falls, so
     a space before the ``;``, a directive sharing a line with another, or
-    one split over lines is still found.  Quoted arguments keep their
-    quotes.
+    one split over lines is still read.  Quoted arguments keep their
+    quotes.  Braces that do not pair raise ``ValueError``, so no directive
+    is dropped unread.
     """
-    found: list[list[str]] = []
+    # Each block still open, outermost first: its head and its body so far.
+    open_blocks: list[
+        tuple[tuple[str, ...], list[tuple[str, ...] | NginxBlock]]
+    ] = [((), [])]
     statement: list[str] = []
     for token in _NGINX_TOKEN.findall(conf_text):
         if token.startswith("#"):
             continue
-        if token in (";", "{", "}"):
-            if statement and statement[0] == name:
-                found.append(statement[1:])
-            statement = []
-        else:
+        if token not in (";", "{", "}"):
             statement.append(token)
-    return found
+            continue
+        if token == "{":
+            open_blocks.append((tuple(statement), []))
+        elif statement:
+            # A ``;`` ends a directive, and so does a ``}`` after one.
+            open_blocks[-1][1].append(tuple(statement))
+        if token == "}":
+            if len(open_blocks) == 1:
+                raise ValueError("a '}' closes no block")
+            head, body = open_blocks.pop()
+            open_blocks[-1][1].append(NginxBlock(head, tuple(body)))
+        statement = []
+    if len(open_blocks) != 1:
+        raise ValueError(f"{len(open_blocks) - 1} block(s) left unclosed")
+    return NginxBlock((), tuple(open_blocks[0][1]))
+
+
+def nginx_directives_in(
+    block: NginxBlock,
+) -> Iterator[tuple[NginxBlock, tuple[str, ...]]]:
+    """Yield each directive at every depth under ``block``, in file order,
+    with the block that directly holds it.  A block's own head is a
+    directive of the block holding it.
+    """
+    for item in block.body:
+        if isinstance(item, NginxBlock):
+            yield block, item.head
+            yield from nginx_directives_in(item)
+        else:
+            yield block, item
+
+
+def nginx_directive_args(conf_text: str, name: str) -> list[list[str]]:
+    """Return the arguments of each ``name`` directive in ``conf_text``, at
+    any depth and in file order, read by ``parse_nginx``.
+    """
+    return [
+        list(words[1:])
+        for _holder, words in nginx_directives_in(parse_nginx(conf_text))
+        if words[:1] == (name,)
+    ]
 
 
 # The four security headers whose one home is the app's after-request

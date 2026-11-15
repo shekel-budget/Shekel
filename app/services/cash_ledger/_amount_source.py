@@ -39,7 +39,7 @@ tracing -- because two of them are SUBSETS of two others:
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
   2. **SALARY** -- a paycheck, priced by the salary profile driving its
-     template (``income_service.salary_net_for`` over the pass's
+     template (``salary_row_pricing.salary_net_for`` over the pass's
      ``SalaryPricing``).  A SUBSET of rule 3: ``SalaryProfile.template_id``
      names an ordinary transaction template.
   3. **TEMPLATE** -- an ordinary recurring row, priced by its definition's
@@ -175,7 +175,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # named here for the same reason until plan step X-au-g-2a; rule 4's
     # producer is a module of THIS package now, so nothing about it needs
     # deferring and there is no import to keep.
-    from app.services.income_service import SalaryPricing
+    from app.services.salary_row_pricing import SalaryPricing
 
 
 def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -559,8 +559,9 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
 def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     """Rule 2: a paycheck is worth what its salary profile pays for that period.
 
-    Delegates to :func:`app.services.income_service.salary_net_for` over the
-    pass's :class:`~app.services.income_service.SalaryPricing`, which since
+    Delegates to :func:`app.services.salary_row_pricing.salary_net_for` over
+    the pass's :class:`~app.services.salary_row_pricing.SalaryPricing`, which
+    since
     plan step **X-au-d** is the only producer of a ROW's amount: generation
     used to write a second copy of this derivation into ``estimated_amount``
     and it now declares the row instead.
@@ -626,7 +627,7 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     # this module's load path, the same reason ``amount_basis`` imports it at
     # call time (finding N-267).
     # pylint: disable=import-outside-toplevel
-    from app.services.income_service import salary_net_for
+    from app.services.salary_row_pricing import salary_net_for
     net = salary_net_for(txn, basis.salary)
     if net is None:
         raise AmountUnresolvable(
@@ -766,7 +767,8 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     both on the installment (as ruling D5 had put the escrow), so the
     derivation takes no date and the whole package makes no clock call --
     an AST census over all thirteen modules, asserted by
-    ``test_amount_source.TestTheAmountModelReadsNoClock``.
+    ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``.
     Dormant on production (``budget.loan_payment_settings`` is empty), so this
     rule prices ``$0.00`` there and is graded only on a seeded loan.
 
@@ -801,7 +803,8 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
 # rather than a chain of ``if``s so that adding a member to :class:`AmountRule`
 # without an answer for it raises at the lookup instead of falling through to
 # whichever branch happens to be last -- which is how a three-rule dispatch
-# silently becomes a two-rule one.  ``tests/test_services/test_amount_source.py``
+# silently becomes a two-rule one.
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the table against the enum, so the completeness is a predicate rather
 # than a comment.
 _RULE_ANSWERS = {
@@ -813,7 +816,8 @@ _RULE_ANSWERS = {
 # The same table for the OTHER row table, and the two are what make the four
 # rules total across both.  A transfer takes rule 1, rule 3 or rule 4; a
 # transaction takes any but rule 4, which stopped being a shadow rule at plan
-# step X-au-f-2 (ruling **R-BAL10**).  ``tests/test_services/test_amount_source.py``
+# step X-au-f-2 (ruling **R-BAL10**).
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the UNION of the two against the enum -- so a rule with an answer in
 # neither table is caught -- and each table's own key set besides, so a member
 # added to :class:`AmountRule` has to arrive with a decision about BOTH rather

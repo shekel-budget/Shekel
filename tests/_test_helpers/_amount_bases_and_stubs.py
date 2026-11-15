@@ -93,7 +93,7 @@ def count_amount_bases(monkeypatch):
     patching a name in one module says nothing about the copy another module
     already holds -- and the arm rebuilding its caller's basis was invisible.
 
-    ``amount_basis`` calls ``income_service.salary_pricing`` unconditionally on
+    ``amount_basis`` calls ``salary_row_pricing.salary_pricing`` unconditionally on
     every construction, through a module ATTRIBUTE resolved at call time, so a
     patch here is seen no matter which module reached the factory -- and
     ``derived_amount_basis``, the pass-less constructor since plan step
@@ -110,16 +110,16 @@ def count_amount_bases(monkeypatch):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services import income_service
+    from app.services import salary_row_pricing
 
     built = []
-    real = income_service.salary_pricing
+    real = salary_row_pricing.salary_pricing
 
     def _counted(scenario_id, paychecks):
         built.append((paychecks.user_id, scenario_id))
         return real(scenario_id, paychecks)
 
-    monkeypatch.setattr(income_service, "salary_pricing", _counted)
+    monkeypatch.setattr(salary_row_pricing, "salary_pricing", _counted)
     return built
 
 
@@ -213,15 +213,14 @@ def write_past_the_amount_seam(row, value):
     typo in application code and the wrong one for a control that means to
     write.
 
-    Its callers (read 2026-10-20): in ``test_amount_source.py``'s
+    Its callers (read 2026-11-14): in
+    ``test_amount_source/test_what_pricing_reads.py``'s
     ``TestTheRulesDoNotReadTheColumnTheyReplace``, the two cases that prove a
     derived answer is invariant under a rival figure (a definition's row
     under its own column, a generated transfer's leg under its parent's) and
-    the one that proves the database refuses a declared row carrying one; in
-    ``test_a_transfers_amount_is_declared/test_the_declaration.py``,
-    ``test_a_leg_cannot_hold_a_figure_while_it_declares_a_parent``, which
-    proves the database refuses a transfer's twin holding a figure; and the
-    hand-run ``tests/manual/verify_amount_resolver.py``.  Each is constructing
+    the one that proves the database refuses a declared row carrying one;
+    and the hand-run ``tests/manual/verify_amount_resolver.py``, in its
+    ``_amount_resolver_perturbations.py``.  Each is constructing
     the shape :class:`~app.models.amount_ownership.AmountOwnership` has no
     member for, so none of them can go through the seam.
 

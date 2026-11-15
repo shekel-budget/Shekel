@@ -86,7 +86,7 @@ def is_salary_linked_template(template) -> bool:
     """Return True iff an ACTIVE salary profile drives this template's amounts.
 
     A salary-linked template's instance amounts are paycheck-calculated per
-    period (``income_service.SalaryPricing``), so it states no price of its
+    period (``salary_row_pricing.SalaryPricing``), so it states no price of its
     own.  :func:`owns_its_amount` refuses such a template a price series on this
     answer, and that refusal is also why its edit never asks the conflict
     chooser's question: the edit writes the series nothing, and the chooser

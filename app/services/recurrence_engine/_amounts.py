@@ -165,9 +165,10 @@ def _derive_row_fields(template, rule, occurrence, period):
     the owner's whole schedule -- four of the engine's judgements read it, and
     narrowing it to a write window is what stored one salary row ``$502.45``
     low (migration ``a3f8b1c40d92``) -- so the requirement did not go away; it
-    MOVED, to :meth:`app.services.income_service.SalaryPricing._breakdown_by_period`,
-    which derives the calendar it projects over and is the amount model's one
-    walk to a paycheck.  Nothing left here reads a period beyond the one it is
+    MOVED, to the amount model's one walk to a paycheck,
+    :meth:`app.services.salary_row_pricing.SalaryPricing.paycheck_on`, which
+    prices through its :class:`~app.services.income_service.PaycheckPricing`
+    over the owner's whole calendar.  Nothing left here reads a period beyond the one it is
     dating a row in.
 
     Args:

@@ -59,13 +59,13 @@ one question:
     the single statement of the columns a template derives, and which of ruling
     **R-FI**'s two states a generated row's amount is in.  It PRICED a paycheck
     until plan step balance:X-au-d; a salary-linked definition's rows declare it
-    now and ``income_service.SalaryPricing`` is what prices them;
+    now and ``salary_row_pricing.SalaryPricing`` is what prices them;
   - ``_generate`` -- filling periods that hold no row;
   - ``_maintain`` -- the acts of bringing the rows a definition already
     generated back into line with it, and refusing to do so where the owner's
     own records are in the way;
   - ``_pass`` -- what a regeneration IS, for BOTH engines: the transfer engine
-    performs the same pass with its own five acts
+    performs the same pass with its own four acts
     (:class:`~._pass.MaintainActs`), which is why that module and not
     ``_recurrence_common`` is where it lives (see its docstring);
   - ``_conflicts`` -- applying the owner's keep/use decisions afterwards.
@@ -104,7 +104,6 @@ from app.services.recurrence_engine._pass import (
 from app.services.recurrence_engine._plan import (
     GenerationPlan,
     PlannedOccurrence,
-    definition_recurs,
     resolve_generation_plan,
 )
 
@@ -117,7 +116,6 @@ __all__ = [
     "PlannedOccurrence",
     "RegenerationPreview",
     "create_for_unclaimed_occurrences",
-    "definition_recurs",
     "derived_by_occurrence",
     "generate_for_template",
     "log_use_resolved",

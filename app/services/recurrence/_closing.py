@@ -61,9 +61,9 @@ in ``app/`` (census 2026-09-11 on the tree R7d-c-2 shipped on, re-read
 2026-09-13 on R7d-f-2's) is two readers that ask no closing question -- the
 write door's refusal and the opening-bound comparison in
 ``loan_recurrence_sync._sync_loan_cadence`` -- and ONE that goes round it on
-purpose: the balance seam's definition walk (``balance_at._plan_definitions``,
-plan step R16-b-2), which sums every definition paying into a loan under its
-AUTHORED closing alone, because the derived stop is that fold's own output and
+purpose: the balance seam's definition walk (``balance_at._definition_walk``,
+plan steps R16-b-2 and C9), which walks every definition paying into a loan under
+its AUTHORED closing alone, because the derived stop is that fold's own output and
 a fold reading its own answer would be a fixed point (ruling **R-R65**).  So
 since R7d-f-2 "a reader that asks the closing question cannot reach the
 un-narrowed answer" is a claim this module may make, and the seam's walk is
@@ -369,6 +369,41 @@ INDEFINITE: Indefinite = Indefinite()
 #: occurrence.  See :data:`INDEFINITE` for why it is a singleton.
 EMPTY: Empty = Empty()
 
+
+def stop_on_closing_date(
+    closes: "date | None", first_occurrence: date,
+) -> DerivedStop:
+    """Return the derived stop a source's closing date states for one definition.
+
+    **The ONE mapping from a closing date to a shape.**  A source that never
+    closes (``None``) stops nothing (:data:`INDEFINITE`); one that closed
+    before the definition's first occurrence admits nothing (:data:`EMPTY`);
+    any other admits through its closing day (:class:`ClosesOn`).  Two readers
+    ask it, and the second is why it is stated here rather than in either:
+    ``loan_recurrence_sync.loan_payment_window``, the stop generation, the
+    Recurring surface and the form read through the composed door, and the
+    balance seam's estimate of a loan payment's paying side past the last
+    saved paycheck (plan step ``pay_calendar:C9``, task plan#3941).  So the
+    occurrences generation writes and the occurrences the estimate debits are
+    admitted by one rule (``CLAUDE.md`` rule 14).
+
+    Args:
+        closes: The source's closing date (for a loan,
+            :attr:`~app.services.balance_at.LoanFigures.closing_date`), or
+            ``None`` when it never closes.
+        first_occurrence: The definition's RESOLVED first occurrence
+            (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`),
+            never a stored column (plan ledger row **D39**).
+
+    Returns:
+        The :class:`DerivedStop` the closing date states.
+    """
+    if closes is None:
+        return INDEFINITE
+    if closes < first_occurrence:
+        return EMPTY
+    return ClosesOn(on=closes)
+
 #: The closed set of shapes a derived stop can take.
 #:
 #: **A weaker guarantee than :data:`.._bounds.END_BOUND_KINDS`, and an
@@ -497,4 +532,5 @@ __all__ = [
     "DerivedStop",
     "Empty",
     "Indefinite",
+    "stop_on_closing_date",
 ]

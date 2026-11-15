@@ -238,8 +238,8 @@ get_current, get_next, get_all, get_periods_in_range all covered.
 
 Deleted with `companion_service.get_previous_period`.  Both cases below moved,
 with the behaviour, to
-`test_services/test_pay_calendar_value.py::TestPeriodStartingAfter`, which
-grades `PayCalendar.period_starting_after` and its `period_starting_before`
+`test_services/test_pay_calendar_value/test_which_period_holds_a_day.py::TestPeriodStartingAfter`,
+which grades `PayCalendar.period_starting_after` and its `period_starting_before`
 mirror.
 
 | Category | Tests Needed                             |

@@ -9,7 +9,8 @@ priority matrix and legend are [`tests/TEST_PLAN.md`](../TEST_PLAN.md).
 tests/
 ├── conftest.py                          # Shared fixtures (existing)
 ├── test_audit_fixes.py                  # Audit-specific tests (existing)
-├── TEST_PLAN.md                         # This document
+├── TEST_PLAN.md                         # This plan's front page
+├── TEST_PLAN/                           # Its numbered sections, this file among them
 │
 ├── test_models/
 │   ├── test_transaction_model.py        # effective_amount, is_income, is_expense

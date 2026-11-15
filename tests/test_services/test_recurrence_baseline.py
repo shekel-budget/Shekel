@@ -209,7 +209,7 @@ class TestBaselineFiringControls:
 
     Verification standard: "every guard gets a negative control that is shown
     to fire" and "ask of every harness: can it SEE the code under test?"
-    (``docs/audits/balance_architecture/README.md`` Section 7.2).  Both
+    (``docs/plans/verification.md``, its clauses 4 and 3).  Both
     controls patch the module the PRODUCTION PATH resolves the name through --
     never a re-export the oracle happens to share -- which is the only target
     that proves the harness sees the engine rather than proving it can read its

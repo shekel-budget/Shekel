@@ -85,25 +85,6 @@ from app.services.recurrence import (
     build_transient_rule,
     end_bound_from_columns,
 )
-# Both imported as MODULES, not as names, and the recurrence producer is
-# imported from its DEFINITION site (``_reading``) rather than through the
-# package's re-export.  ``from ... import rule_occurrences`` would bind the
-# function at import time; reaching it through the package alias would make the
-# firing control in ``tests/test_services/test_recurrence_baseline.py`` prove
-# only that this module reads the attribute it reads.  Patching the definition
-# site is the testing standards' preferred target and is what makes the control
-# say something -- a harness that cannot SEE the code under test is the failure
-# mode the balance arc's verification standard names (plan Section 7.2).
-# ``_reading`` is package-private to ``app/`` (the W9910 checker runs on
-# ``pylint app/``); a test naming it is naming the thing it is testing.
-#
-# **``compute_due_date`` follows the same rule since plan step R10-a**, and it
-# had to start doing so at that step: ``recurrence_engine`` was a flat module
-# until then, so the package attribute WAS the definition and this module
-# already obeyed the paragraph above by accident.  The split made it a
-# re-export, which silently turned the due-date firing control into the exact
-# thing this comment says to avoid -- a proof that the oracle can read its own
-# alias.  Caught by an adversarial review of that step.
 from app.services.recurrence import _reading, _row_date
 from app.services.recurrence._months import clamped_day, month_ordinal
 
@@ -1023,6 +1004,26 @@ def build_shapes() -> list[RuleShape]:
     return sorted(acc.shapes, key=lambda shape: shape.label)
 
 
+# This module imports ``_reading`` and ``_row_date`` as MODULES, not as names,
+# and the recurrence producer from its DEFINITION site (``_reading``) rather
+# than through the package's re-export.  ``from ... import rule_occurrences``
+# would bind the function at import time; reaching it through the package
+# alias would make the firing control in
+# ``tests/test_services/test_recurrence_baseline.py`` prove only that this
+# module reads the attribute it reads.  Patching the definition site is what
+# makes the control say something -- a harness that cannot SEE the code under
+# test is the failure the verification standard's third clause names
+# (``docs/plans/verification.md``).  ``_reading`` is package-private to
+# ``app/`` (the W9910 checker runs on ``pylint app/``); a test naming it is
+# naming the thing it is testing.
+#
+# **``compute_due_date`` follows the same rule since plan step R10-a**, and it
+# had to start doing so at that step: ``recurrence_engine`` was a flat module
+# until then, so the package attribute WAS the definition and this module
+# already obeyed the paragraph above by accident.  The split made it a
+# re-export, which silently turned the due-date firing control into the exact
+# thing this comment says to avoid -- a proof that the oracle can read its own
+# alias.  Caught by an adversarial review of that step.
 def capture_shape(
     shape: RuleShape, periods: list[PayPeriod], cadence_days: int,
 ) -> list[str]:

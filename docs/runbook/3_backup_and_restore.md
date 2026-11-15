@@ -38,30 +38,41 @@ ls -lht /var/backups/shekel/
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
 ./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+
+# A pre-deploy dump shekel-deploy took, a failed release's way back (2.3 says when, and puts the
+# pin back first).
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump
 ```
 
-The restore script will:
+The script tells the two apart by name: a pre-deploy dump ends `.dump`, and is `pg_dump -Fc` of the
+whole database with its owners and grants; a nightly backup is plain SQL of the app's schemas, taken
+with neither. The restore script will:
 
 1. Check, before it changes anything, that the database container holds its provisioning script and
    that the compose project the app container was made from still parses, read from the container's
    own labels
-2. Validate the backup file: it decrypts, its gzip stream is whole, and it is not empty
+2. Validate the backup file: a nightly backup decrypts, its gzip stream is whole, and it is not
+   empty; a pre-deploy dump decodes end to end in the database container's `pg_restore`
 3. Display a confirmation prompt (skip with `--skip-confirm`)
 4. Take a safety dump of the current database (skip with `--skip-safety-dump`)
 5. Stop the application container
-6. Drop and recreate the database with schemas
-7. Restore from the backup file
-8. Hand every restored object to the owner login, `shekel_owner`, with the database container's
+6. Restore. A nightly backup: drop and recreate the database with schemas, then restore the backup
+   into it. A pre-deploy dump: in ONE transaction, drop the app's schemas and restore the dump into
+   them, so nothing the dump lacks survives there (a table a failed release's migration added:
+   finding plan#3674), and a restore that fails part way changes nothing
+7. Hand every restored object to the owner login, `shekel_owner`, with the database container's
    provisioning script: a backup holds no owners or grants, so the restore makes every object the
-   superuser's
-9. Start the app the way docker compose made it (`docker compose up --pull never -d app`, in the
+   superuser's, and a pre-deploy dump from before the cutover names the superuser as each one's
+   owner
+8. Start the app the way docker compose made it (`docker compose up --pull never -d app`, in the
    project, directory and files its labels name), which runs the deploy in the migrate service
    first: the migrations, then the web login's grants
-10. Run basic sanity checks
+9. Run basic sanity checks
 
-If a step fails once the database has been dropped, the script prints the state it left and what to
-run next: the safety dump to restore while the restore is incomplete, or the hand-over or the start
-once the data is back.
+If a step fails once the restore has begun, the script prints the state it left and what to run
+next: the safety dump to restore while a nightly restore is incomplete, the same command again when
+a pre-deploy dump's transaction rolled back, or the hand-over or the start once the data is back.
 
 **Post-restore verification:**
 

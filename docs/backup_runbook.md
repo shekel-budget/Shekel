@@ -205,6 +205,11 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
 ./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+
+# A pre-deploy dump shekel-deploy took (.dump), a failed release's way back:
+# docs/runbook/2_deployment.md, 2.3, says when, and puts the pin back first.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump
 ```
 
 The restore script will:
@@ -212,21 +217,24 @@ The restore script will:
 1. Check, before it changes anything, that the database container holds its provisioning script and
    that the compose project the app container was made from still parses, read from the container's
    own labels
-2. Validate the backup file, then take a safety dump of the current database
+2. Validate the backup file (a pre-deploy dump: it decodes end to end in the database container's
+   `pg_restore`), then take a safety dump of the current database
 3. Stop the application container (if it exists)
-4. Drop and recreate the database
-5. Restore from the backup file
-6. Hand every restored object to the owner login, `shekel_owner`, with the database container's
+4. Restore. A nightly backup: drop and recreate the database, then restore the backup into it. A
+   pre-deploy dump: in ONE transaction, drop the app's schemas and restore the dump into them, so
+   nothing the dump lacks survives there, and a restore that fails part way changes nothing
+5. Hand every restored object to the owner login, `shekel_owner`, with the database container's
    provisioning script: the backup is taken `--no-owner --no-privileges`, so the restore makes every
-   object the superuser's
-7. Start the application the way docker compose made it, which runs the deploy in the migrate
+   object the superuser's, and a pre-deploy dump from before the cutover names the superuser as each
+   one's owner
+6. Start the application the way docker compose made it, which runs the deploy in the migrate
    service first (the migrations, then the web login's grants). With no application container, it
    says to run `flask db upgrade` on the host instead, with `.env`'s `DATABASE_URL` naming the owner
    login
-8. Run basic verification checks
+7. Run basic verification checks
 
-If a step fails once the database has been dropped, the script prints the state it left and what to
-run next.
+If a step fails once the restore has begun, the script prints the state it left and what to run
+next.
 
 ### 6.3 Verify the Restore
 

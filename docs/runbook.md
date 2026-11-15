@@ -98,7 +98,7 @@ the secrets the entrypoint loaded.
 | `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign) | `shekel-deploy [sha256:... ] [--dry-run] [--no-verify]`, or `shekel-deploy --dump-only` |
 | `deploy/verify_prod_deploy.sh` | Read-only check of production after a deploy | `deploy/verify_prod_deploy.sh [SINCE]` |
 | `scripts/backup.sh` | Create database backup | `./scripts/backup.sh [--no-nas] [--local-dir DIR]` |
-| `scripts/restore.sh` | Restore database from backup | `./scripts/restore.sh <backup_file>` |
+| `scripts/restore.sh` | Restore the database from a nightly backup or a pre-deploy dump (`.dump`) | `./scripts/restore.sh <backup_file>` |
 | `scripts/verify_backup.sh` | Verify backup integrity | `./scripts/verify_backup.sh <backup_file>` |
 | `scripts/backup_retention.sh` | Prune old backups | `./scripts/backup_retention.sh [--dry-run]` |
 | `scripts/integrity_check.py` | Validate database integrity (reads only) | `docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py [--verbose] [--category CAT]` |

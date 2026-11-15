@@ -13,6 +13,13 @@ login at 127.0.0.1 with a wrong password measured accepted, 2026-11-10), and ask
 every other address.  The superuser's work runs over the socket, which is how an operator's run
 reaches it with no password.
 
+``scripts/restore.sh`` is the script's third caller: it hands a restored database over with the
+same file.  One class runs that script whole on a pre-deploy dump, as a failed release's rollback
+does (ruling plan#3675), against the cluster and no app container, which only a real database can
+grade: the one transaction that drops the app's schemas before the dump goes in, and its rollback
+when the dump is cut short.  ``tests/test_scripts/test_ops_shell_readers.py`` grades the rest of
+the script against a stub ``docker``.
+
 The last two classes run what the deploy then runs as the owner, ``scripts/init_db.sql`` and
 ``scripts/init_db_role.sql`` (``scripts/deploy.sh``'s first two steps), each as the deploy runs
 it, logged in as the owner at the bridge address, so a grant that needs a superuser's right
@@ -26,7 +33,10 @@ daemon outside CI.  A cluster that does not start FAILS the test rather than ski
 from __future__ import annotations
 
 import contextlib
+import gzip
+import os
 import secrets
+import shutil
 import subprocess
 import time
 from collections.abc import Iterator
@@ -125,6 +135,54 @@ FROM unnest(ARRAY['budget.journal_entries', 'budget.account_postings']) AS ledge
 """
 #: The application name the session that pauses the grants file connects under.
 _BLOCKER = "shekel-test-blocker"
+#: ``scripts/restore.sh``, as committed, run whole by the restore's class.
+_RESTORE = REPO_ROOT / "scripts" / "restore.sh"
+#: A pre-deploy dump's name, as ``shekel-deploy``'s ``take_dump`` makes it: the restore tells a
+#: pre-deploy dump from a nightly backup by its ``.dump``.
+_PREDEPLOY_DUMP = "shekel_prod_predeploy_bbbbbbbbbbbb_20261114_120000.dump"
+#: Added to the app-shaped schema for the restore: the two tables its verification counts, which
+#: it exits 1 without, the dump's stamp, and an account.
+_RESTORE_COUNTED = """
+CREATE SCHEMA auth;
+CREATE TABLE auth.users (id serial PRIMARY KEY);
+CREATE TABLE budget.pay_periods (id serial PRIMARY KEY);
+INSERT INTO public.alembic_version (version_num) VALUES ('a');
+INSERT INTO budget.accounts (name) VALUES ('Checking');
+"""
+#: What a failed release's committed migration leaves, written as the owner the migrate service
+#: logs in as: a table the dump lacks that references one it holds (finding plan#3674's case, on
+#: which ``pg_restore --clean``'s own ``DROP SCHEMA budget`` refused), the stamp moved on, and a
+#: row written since the dump.
+_FAILED_RELEASE = """
+CREATE TABLE budget.release_table (id integer PRIMARY KEY,
+                                   account_id integer REFERENCES budget.accounts (id));
+UPDATE public.alembic_version SET version_num = 'b';
+INSERT INTO budget.accounts (name) VALUES ('Savings');
+"""
+#: The stamp, the accounts' names in order, and whether the release's table exists.
+_STATE = """
+SELECT (SELECT version_num FROM public.alembic_version),
+       (SELECT string_agg(name, ',' ORDER BY id) FROM budget.accounts),
+       to_regclass('budget.release_table') IS NOT NULL
+"""
+#: ``_STATE`` as the dump holds it, and as the failed release left it.
+_DUMPED_STATE = "a|Checking|f"
+_FAILED_STATE = "b|Checking,Savings|t"
+#: How much of a dump the cut-short copy keeps: the cut the 2026-11-14 measurement made, which
+#: ``pg_restore -l`` passed and the restore's decode check refused.
+_KEPT_FRACTION = 0.95
+#: A ``docker`` placed first on ``PATH``: it answers the restore's decode check of a dump
+#: (``dump_decodes``, ``scripts/_container_lib.sh``: ``docker exec -i <db> pg_restore -f
+#: /dev/null``) with yes, its input read and dropped, and runs every other call through the real
+#: ``docker``, whose path is formatted in.  It lets a dump cut short reach the restore's
+#: transaction, as a dump that changed after its check would.
+_DECODE_ANSWERED_YES = """#!/bin/sh
+if [ "$1 $2 $4 $5 $6" = "exec -i pg_restore -f /dev/null" ]; then
+    cat >/dev/null
+    exit 0
+fi
+exec '{docker}' "$@"
+"""
 
 
 def _password() -> str:
@@ -312,6 +370,71 @@ def _attributes(cluster: _Cluster, role: str) -> dict[str, str]:
     return dict(zip(columns, row.split("|"), strict=True))
 
 
+def _take_dump(cluster: _Cluster, dump: Path) -> None:
+    """Write the dump ``shekel-deploy``'s ``take_dump`` takes, ``pg_dump -Fc`` of the whole
+    database as the superuser, to ``dump``.
+
+    Raises:
+        AssertionError: when pg_dump exits non-zero, with its error.
+    """
+    dump.parent.mkdir(exist_ok=True)
+    with dump.open("wb") as out:
+        done = subprocess.run(["docker", "exec", cluster.container, "pg_dump", "-U", _SUPERUSER,
+                               "-d", _DATABASE, "-Fc"], stdout=out, stderr=subprocess.PIPE,
+                              timeout=_DOCKER_TIMEOUT_S, check=False)
+    assert done.returncode == 0, f"pg_dump failed: {done.stderr!r}"
+
+
+def _dump_then_fail_a_release(cluster: _Cluster, owner: str, dump: Path, *,
+                              before_hand_over: bool = False) -> None:
+    """Lay out what a failed release's rollback finds: the app-shaped database built by the
+    superuser and handed to the owner, the pre-deploy dump in ``dump``, and then the failed
+    release's committed migration, written as the owner.
+
+    The dump is taken after the hand-over, as every dump since the cutover is, or before it when
+    ``before_hand_over``, so that it names the superuser as each object's owner, as a dump from
+    before the cutover does.
+
+    Raises:
+        AssertionError: when a step fails, with its error.
+    """
+    cluster.superuser(_APP_SHAPED_SCHEMA + _RESTORE_COUNTED)
+    if before_hand_over:
+        _take_dump(cluster, dump)
+    handed = cluster.provision()
+    assert handed.returncode == 0, handed.stderr
+    if not before_hand_over:
+        _take_dump(cluster, dump)
+    failed = cluster.login(_OWNER, owner, _FAILED_RELEASE)
+    assert failed.returncode == 0, failed.stderr
+    assert cluster.superuser(_STATE) == _FAILED_STATE
+
+
+def _cut_short(dump: Path, folder: Path) -> Path:
+    """Copy the first ``_KEPT_FRACTION`` of ``dump`` into ``folder`` under the same name, so it
+    is still read as a pre-deploy dump; the copy's path."""
+    folder.mkdir()
+    data = dump.read_bytes()
+    cut = folder / dump.name
+    cut.write_bytes(data[:int(len(data) * _KEPT_FRACTION)])
+    return cut
+
+
+def _restore(cluster: _Cluster, dump: Path, backups: Path, *, path_prefix: Path | None = None
+             ) -> subprocess.CompletedProcess[str]:
+    """Run ``scripts/restore.sh`` whole on ``dump``, as a rollback runs it but for the prompt
+    (``--skip-confirm``): the cluster its database container, its superuser the login, no app
+    container (a name docker finds nothing by, so nothing is stopped or started), and the safety
+    dump written under ``backups``.  ``path_prefix`` goes first on ``PATH``."""
+    env = {**os.environ, "DB_CONTAINER": cluster.container,
+           "APP_CONTAINER": f"{cluster.container}-no-app", "PGUSER": _SUPERUSER,
+           "PGDATABASE": _DATABASE, "BACKUP_LOCAL_DIR": str(backups)}
+    if path_prefix is not None:
+        env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
+    return subprocess.run(["bash", str(_RESTORE), "--skip-confirm", str(dump)], env=env,
+                          capture_output=True, text=True, timeout=_DOCKER_TIMEOUT_S, check=False)
+
+
 @pytest.mark.timeout(120)
 class TestFirstBoot:
     """The hook the image runs once, when it makes the cluster."""
@@ -475,6 +598,104 @@ class TestOperatorRun:
             assert cluster.superuser(
                 "SELECT pg_get_userbyid(relowner) FROM pg_class "
                 "WHERE oid = 'budget.accounts'::regclass") == _SUPERUSER
+
+
+@pytest.mark.timeout(120)
+class TestTheRestoreOfAPreDeployDump:
+    """``scripts/restore.sh`` on a pre-deploy dump, run whole as a failed release's rollback runs
+    it (ruling plan#3675): one transaction that drops the app's schemas and restores the dump
+    into them, then the hand-over with this file."""
+
+    def test_a_table_the_dump_lacks_goes_and_the_dump_comes_back_whole(
+        self, tmp_path: Path,
+    ) -> None:
+        """The release's table, which references a dumped one, is gone; the stamp and the rows
+        are the dump's; every object is still the owner's, the web login writes through the
+        grant the dump holds, and the audit trigger is back.  The failed state is kept first,
+        in the safety dump."""
+        owner, app = _password(), _password()
+        dump, backups = tmp_path / "dumps" / _PREDEPLOY_DUMP, tmp_path / "backups"
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            _dump_then_fail_a_release(cluster, owner, dump)
+
+            ran = _restore(cluster, dump, backups)
+
+            assert ran.returncode == 0, ran.stdout + ran.stderr
+            assert cluster.superuser(_STATE) == _DUMPED_STATE
+            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            written = cluster.login(_APP, app, "INSERT INTO budget.accounts (name) "
+                                               "VALUES ('Brokerage')")
+            assert written.returncode == 0, written.stderr
+            assert cluster.superuser("SELECT count(*) FROM pg_trigger "
+                                     "WHERE tgname = 'audit_entries'") == "1"
+            (safety,) = backups.glob("pre_restore_safety_*.sql.gz")
+            kept = gzip.decompress(safety.read_bytes()).decode("utf-8")
+            assert "CREATE TABLE budget.release_table" in kept
+
+    def test_a_dump_from_before_the_owner_login_is_handed_to_it(self, tmp_path: Path) -> None:
+        """A dump that names the superuser as each object's owner, as one from before the
+        cutover does, is restored and then handed over: every object is the owner's, and the
+        owner can migrate it."""
+        owner, app = _password(), _password()
+        dump, backups = tmp_path / "dumps" / _PREDEPLOY_DUMP, tmp_path / "backups"
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            _dump_then_fail_a_release(cluster, owner, dump, before_hand_over=True)
+
+            ran = _restore(cluster, dump, backups)
+
+            assert ran.returncode == 0, ran.stdout + ran.stderr
+            assert cluster.superuser(_STATE) == _DUMPED_STATE
+            # Restored as the dump names them, the superuser's: three schemas (auth, budget,
+            # system), six tables (alembic_version, accounts, entries, audit_log, users,
+            # pay_periods) and two functions: 11.
+            assert "11 object(s) handed to shekel_owner" in ran.stderr
+            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            migrated = cluster.login(_OWNER, owner, "ALTER TABLE budget.accounts "
+                                                    "ADD COLUMN memo text")
+            assert migrated.returncode == 0, migrated.stderr
+
+    def test_a_dump_cut_short_is_refused_before_anything_is_changed(
+        self, tmp_path: Path,
+    ) -> None:
+        """The restore's own decode check refuses a dump cut short: exit 1, naming why, with
+        no safety dump taken and the failed release's state untouched."""
+        owner, app = _password(), _password()
+        dump, backups = tmp_path / "dumps" / _PREDEPLOY_DUMP, tmp_path / "backups"
+        backups.mkdir()
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            _dump_then_fail_a_release(cluster, owner, dump)
+            cut = _cut_short(dump, tmp_path / "cut")
+
+            ran = _restore(cluster, cut, backups)
+
+            assert ran.returncode == 1, ran.stdout + ran.stderr
+            assert "does not decode end to end" in ran.stdout
+            assert not list(backups.iterdir())
+            assert cluster.superuser(_STATE) == _FAILED_STATE
+
+    def test_a_restore_whose_dump_ends_early_changes_nothing(self, tmp_path: Path) -> None:
+        """Past the decode check, a dump cut short ends the stream with no COMMIT, so its one
+        transaction rolls back, the drop of the app's schemas with it: the failed release's
+        state and owners are untouched, and the exit trap says so."""
+        owner, app = _password(), _password()
+        dump, backups = tmp_path / "dumps" / _PREDEPLOY_DUMP, tmp_path / "backups"
+        real_docker = shutil.which("docker")
+        assert real_docker, "no docker on PATH"
+        bypass = tmp_path / "bin"
+        bypass.mkdir()
+        docker = bypass / "docker"
+        docker.write_text(_DECODE_ANSWERED_YES.format(docker=real_docker), encoding="utf-8")
+        docker.chmod(0o755)
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            _dump_then_fail_a_release(cluster, owner, dump)
+            cut = _cut_short(dump, tmp_path / "cut")
+
+            ran = _restore(cluster, cut, backups, path_prefix=bypass)
+
+            assert ran.returncode != 0, ran.stdout + ran.stderr
+            assert "RESTORE FAILED, AND ITS TRANSACTION ROLLED BACK" in ran.stderr
+            assert cluster.superuser(_STATE) == _FAILED_STATE
+            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
 
 
 @pytest.mark.timeout(120)

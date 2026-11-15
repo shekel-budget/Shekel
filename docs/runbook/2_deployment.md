@@ -101,8 +101,8 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
      `cd /opt/docker/shekel && docker compose up -d app`, which runs the deploy again first and then
      starts the app. Nothing is restored and nothing is lost. The right first move when the log
      shows a transient failure, such as a release that was only slower than the health window.
-  2. **Restore the pre-deploy dump** and re-pin the previous digest (below). This discards
-     everything written since the dump.
+  2. **Re-pin the previous digest and restore the pre-deploy dump**, in that order (below). This
+     discards everything written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
   nothing about a commit and leaves the pin. Once the database answers, roll back through
   `shekel-deploy <old-digest>`: its pre-flight reads the stamp and refuses up front, naming the
@@ -191,41 +191,44 @@ as printed, and the start above brought it up healthy in about 15 seconds, with 
 trigger identical to the dropped one and no table changed.)
 
 **Restoring discards everything written since the dump was taken** -- minutes of real entries in a
-budgeting app. Capture the failed state first so that window stays recoverable.
+budgeting app. The restore keeps the failed state first, as a safety dump beside the dump, and names
+it, so that window stays recoverable. The restore is `scripts/restore.sh` of the checkout
+`shekel-deploy` runs from, the command its refusal prints; with production's settings it is the
+third below:
 
 ```bash
 cd /opt/docker/shekel
 
 # 1. STOP THE APP FIRST.  A live app writes during the restore, and under
 #    `restart: unless-stopped` a crash-looping one comes back up until it
-#    is stopped.
+#    is stopped.  The restore stops it only after its safety dump.
 docker compose stop app
 
-# 2. Keep the failed state before overwriting it.
-docker exec shekel-prod-db pg_dump -U shekel_user -d shekel -Fc \
-    >'/home/josh/shekel-backups/failed-state.dump'
-
-# 3. Restore the dump shekel-deploy named in its output.
-#    --single-transaction --exit-on-error are NOT optional: without them a
-#    stream that ends early leaves the database EMPTY after --clean has
-#    already dropped everything, with no transaction to roll back (OPS/SH-01).
-docker exec -i shekel-prod-db pg_restore -U shekel_user \
-    -d shekel --clean --if-exists --single-transaction --exit-on-error \
-    <'/home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump'
-
-#    Then hand every object to the owner login.  A dump from before the
-#    cutover names the superuser as each one's owner, which the owner's
-#    deploy cannot change; on a later dump this changes nothing.
-docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
-
-# 4. --clean drops only what the archive knows about, so a table the failed
-#    migration created survives and will collide when it is retried.
-docker exec shekel-prod-db psql -U shekel_user -d shekel -c '\dt budget.*'
-
-# 5. Only now put the pin back.
+# 2. Put the pin back BEFORE the restore.  The restore ends by starting the
+#    app with docker compose, which runs the image .env pins: the failed
+#    release's image must never start on the restored database.
 sed -i 's|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST=<old-digest>|' /opt/docker/shekel/.env
-docker compose up -d app
+
+# 3. Restore the dump shekel-deploy named in its output.  It asks before it
+#    changes anything; answer y.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ~/projects/Shekel/scripts/restore.sh \
+    '/home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump'; echo "exit=$?"
 ```
+
+The script checks that the dump decodes end to end before it changes anything, then takes the safety
+dump and stops the app. It restores the dump in ONE transaction that first drops the app's schemas,
+so a table the failed release's migration added goes with them (`pg_restore --clean` alone drops
+only what the dump holds, and refused on such a table: finding plan#3674), and a restore that fails
+part way changes nothing. It then hands every object to the owner login, `shekel_owner`, with the
+database container's provisioning script, as a dump from before the cutover names the superuser as
+each one's owner; and starts the app the way docker compose made it, read from the app container's
+own labels, so the previous image's deploy runs in the migrate service before its app serves. Exit 0
+with `Application container is healthy` ends the rollback; exit 0 with
+`did not become ready within 60s` means the app is still starting or failing, and
+`docker logs shekel-prod-app` says which. Any other exit prints the state it left and what to run
+next: after a transaction that rolled back, the same command again once its error is put right.
+`BACKUP_LOCAL_DIR` names where the safety dump goes; the script's own default,
+`/var/backups/shekel`, is root's (finding plan#4251).
 
 ### 2.4 First-Time Setup
 
@@ -570,13 +573,8 @@ digest, and says what the re-read stamp needs: `it needs no restore`, or
 `the dump must be restored before it starts` when the new image's deploy committed its migrations
 and something after them failed.
 
-When the dump must be restored, run 2.3's restore through its step 4 first, while the database
-container is still the new files' (2.3's step 3 runs the provisioning script, which only that
-container holds). A table the failed release's migration added makes 2.3's step 3 refuse,
-`cannot drop schema budget because other objects depend on it`, and its one transaction changes
-nothing (finding plan#3674): `--clean` drops only what the dump holds. Measured: with the table its
-`DETAIL` line names dropped, step 3 run again restored the dump. Then, in place of 2.3's step 5, and
-directly when no restore is needed, with step 1's two paths:
+Going back takes two blocks, with step 1's two paths. The first puts back today's pin, both compose
+files and the Valkey copy, and starts nothing:
 
 ```bash
 P=/opt/docker/shekel; S=<step 1's snapshot directory>; B=<step 1's .env copy>
@@ -585,13 +583,36 @@ P=/opt/docker/shekel; S=<step 1's snapshot directory>; B=<step 1's .env copy>
     && cp -p "$S/docker-compose.yml.pre-reconcile" "$P/docker-compose.yml" \
     && cp -p "$S/docker-compose.override.yml.pre-reconcile" "$P/docker-compose.override.yml" \
     && cp -p "$S/valkey.pre-reconcile/"* "$P/deploy/valkey/" \
-    && (cd "$P" && docker compose config -q && docker compose up -d --wait --remove-orphans); echo "exit=$?"
+    && (cd "$P" && docker compose config -q); echo "exit=$?"
 ```
 
-It puts back today's pin, both compose files and the Valkey copy, makes the database container again
-without the new mounts and the app on today's image, whose own start deploys as the superuser, and
-removes the migrate container, an orphan to today's files. The database needs no change:
-`shekel_owner` keeps every object, and the superuser reaches them all. What else step 1 changed
+The second makes the database container again without the new mounts and the app on today's image,
+whose own start deploys as the superuser, and removes the migrate container, an orphan to today's
+files:
+
+```bash
+cd /opt/docker/shekel && docker compose up -d --wait --remove-orphans; echo "exit=$?"
+```
+
+When no restore is needed, run the two blocks in turn. When the dump must be restored, the restore
+runs between them, as 2.3's does but for the pin, which the first block puts back:
+
+1. `cd /opt/docker/shekel && docker compose stop app`, as 2.3 opens.
+2. The first block.
+3. 2.3's third command, `scripts/restore.sh` on the dump `shekel-deploy` named, from
+   `~/projects/Shekel` at `main`. The database container is still the new files', so the
+   provisioning script the restore hands the objects over with is still in it; the second block
+   would make it again without that script, and the restore would then refuse before changing
+   anything. The restore reads the app container's labels, which name the paths that now hold
+   today's files, so its start runs today's image under them.
+4. The second block.
+
+Before step 2 the restore cannot run: its start would bring up the failed release's image under the
+new files, or, with only the pin put back, today's image, which cannot run the new files' migrate
+service.
+
+Without a restore the database needs no change: `shekel_owner` keeps every object, and the superuser
+reaches them all; the restore's hand-over leaves them the owner's too. What else step 1 changed
 stays, and today's image runs alike with it: the owner's password file, which the database's
 `shekel_owner` holds and a later run of step 1 keeps; the provisioning script's copy;
 `app_role_password` at 0644, which today's app reads as the file's owner; and the shared
@@ -660,14 +681,20 @@ reconcile script with only those changed), to an image of this card's branch mer
   healthy 10 seconds after, `VERIFY OK`, and the signed-in page 200 before and after on one session.
   The app held its four secret files and no superuser or owner password, in its files or in
   gunicorn's environment.
-- **Step 4, both ways.** A release whose migration raised before the deploy committed: the refusal
-  said `it needs no restore`, and the block exited 0. One whose migration committed before its app
-  failed: `the dump must be restored before it starts`; 2.3's step 3 refused as above, and with that
-  table dropped, steps 3 and 4 and the block exited 0. Each ended on today's image and today's
-  files, byte for byte, with `VERIFY OK` from today's check (the same bytes as `c9a43df68`'s, the
-  copy step 4 now runs) and every object still the owner's. On 2026-11-13 step 4's verify block, run
-  against a container of today's image, read its label, `c9a43df68`, and ran that commit's check;
-  against an image with no label it stopped at the label and ran none.
+- **Step 4, both ways, as this section then gave it**: one block, files and `up` together, and for a
+  restore 2.3's typed `pg_restore --clean` before it. A release whose migration raised before the
+  deploy committed: the refusal said `it needs no restore`, and the block exited 0. One whose
+  migration committed before its app failed: `the dump must be restored before it starts`; the typed
+  restore refused on the release's table,
+  `cannot drop schema budget because other objects depend on it` (finding plan#3674), and with that
+  table dropped by hand it restored the dump, and the hand-over and the block exited 0. On
+  2026-11-14 `scripts/restore.sh` took the typed restore's place (plan#3677) and the block split in
+  two; that order is measured in sequence by plan#4259, and the restore itself on a cluster of the
+  db service's image by `tests/test_deploy/test_provision_roles.py`. Each ended on today's image and
+  today's files, byte for byte, with `VERIFY OK` from today's check (the same bytes as
+  `c9a43df68`'s, the copy step 4 now runs) and every object still the owner's. On 2026-11-13 step
+  4's verify block, run against a container of today's image, read its label, `c9a43df68`, and ran
+  that commit's check; against an image with no label it stopped at the label and ran none.
 - **A retry after each rollback.** Step 1 kept the owner's password file each time. Step 2 handed
   over what was made in between: after the first, the one table made as the superuser (a stand-in
   for a later release of today's image, as today's own start made none); after the second, nothing.

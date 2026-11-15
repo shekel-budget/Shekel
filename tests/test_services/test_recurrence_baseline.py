@@ -32,15 +32,12 @@ by a second run before any suite can report success.
 
 import os
 from datetime import date, timedelta
-from pathlib import Path
 
 import pytest
 
 from app.services.recurrence import _reading, _row_date
 from tests.oracles import recurrence_baseline
-
-#: The committed snapshot.  Lives beside the harness that writes it.
-BASELINE_PATH = Path(recurrence_baseline.__file__).with_suffix(".txt")
+from tests.oracles.recurrence_baseline import BASELINE_PATH
 
 #: Set to regenerate rather than compare.  Named in full so it cannot be
 #: exported by accident from a shell that also runs the rest of the suite.

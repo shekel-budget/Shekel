@@ -9,7 +9,6 @@ snapshot gate and the totality test turn red when the engine changes.
 
 import calendar as calendar_module
 from datetime import date, timedelta
-from pathlib import Path
 
 import pytest
 
@@ -18,12 +17,9 @@ from app.services.recurrence import occurrence_placements, resolve
 from app.services.recurrence import _placement
 
 from tests.oracles import recurrence_baseline
+from tests.oracles.recurrence_baseline import BASELINE_PATH
 
 from ._helpers import _baseline_schedules, _baseline_calendars
-
-
-#: The committed R1 snapshot the parallel run is measured against.
-BASELINE_PATH = Path(recurrence_baseline.__file__).with_suffix(".txt")
 
 
 #: The four ``bounds.*`` shapes ruling R-R6 predicted would move, each mapped
@@ -718,7 +714,8 @@ class TestTheParallelRunFiringControls:
         A neutral review built exactly this: emit one occurrence per rule that
         no paycheck can host.  It moved no PLACED index, so every
         snapshot-comparison test stayed green while the engine invented an
-        occurrence.  :meth:`TestTheParallelRun.test_no_occurrence_is_unplaceable_without_being_declared`
+        occurrence.
+        :meth:`TestTheParallelRun.test_no_occurrence_is_unplaceable_without_being_declared`
         is what closes it, and this is the control proving it fires.
         """
         real_occurrences = _placement.occurrences

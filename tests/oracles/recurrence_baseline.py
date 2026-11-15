@@ -74,6 +74,7 @@ Days 2-14 and 16-27 differ from 15 in no branch of the walk: it clamps with
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from pathlib import Path
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.pay_period import PayPeriod
@@ -106,6 +107,7 @@ from app.services.recurrence import (
 from app.services.recurrence import _reading, _row_date
 from app.services.recurrence._months import clamped_day, month_ordinal
 
+from tests import oracles
 from tests._test_helpers import (
     eras_of,
 )
@@ -1093,6 +1095,15 @@ def capture_shape(
             f"due={due.isoformat()}"
         )
     return lines
+
+
+#: The committed snapshot :func:`capture_baseline` is compared against, one
+#: home for both of its readers: ``tests/test_services/test_recurrence_baseline.py``
+#: compares a capture to it (or rewrites it, when asked to) and the parallel run
+#: in ``tests/test_services/test_recurrence_occurrence/`` parses it.  Named off
+#: the ``tests.oracles`` package rather than off this module's own ``__file__``,
+#: so it names the same file wherever in that package the capture is defined.
+BASELINE_PATH: Path = Path(oracles.__file__).with_name("recurrence_baseline.txt")
 
 
 def capture_baseline() -> str:

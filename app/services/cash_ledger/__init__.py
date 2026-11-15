@@ -47,6 +47,10 @@ payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.
+A transaction template's occurrence is priced there too (plan step
+``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
+paycheck its row would live in, rule 3 on its due date, by the arms a written
+transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -227,8 +231,10 @@ from ._amount_rule import (
 from ._definition_cash import (
     DefinitionDay,
     DefinitionRow,
+    TransactionDefinitionRow,
     definition_cash_by_row,
     stated_prices,
+    transaction_definition_cash_by_row,
 )
 from ._amount_source import (
     amounts_by_key,
@@ -305,6 +311,7 @@ __all__ = [
     "AmountRule",
     "DefinitionDay",
     "DefinitionRow",
+    "TransactionDefinitionRow",
     "AnchorPoint",
     "LoanPricing",
     "governing_account_opening",
@@ -370,5 +377,6 @@ __all__ = [
     "stated_prices",
     "statement_coverage",
     "sum_projected",
+    "transaction_definition_cash_by_row",
     "walk_cash_ledger",
 ]

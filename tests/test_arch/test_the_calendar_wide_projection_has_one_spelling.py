@@ -3,7 +3,7 @@
 Plan step **salary:R14-a**, closing ledger row **N-443**.  Running the paycheck
 engine over an owner's WHOLE saved calendar, with tax configs resolved per
 period year, was written out longhand in three places --
-``income_service.SalaryPricing``, ``routes/salary/views.py`` and
+``salary_row_pricing.SalaryPricing``, ``routes/salary/views.py`` and
 ``routes/salary/cockpit.py`` -- each pairing
 ``tax_config_service.load_tax_configs_for_periods`` (the door plan step
 salary:S3-d replaced with :func:`~app.services.tax_config_service

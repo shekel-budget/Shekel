@@ -157,6 +157,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``definition_cash`` was ruled here until that step made it private.
     "definition_cash_by_row",
     "is_loan_payment_definition",
+    # Their TRANSACTION twins (plan step pay_calendar:C9, task plan#3940; a
+    # set since plan#4093, ruling plan#4162): what each occurrence of a
+    # transaction template no row answers yet would resolve to, rule 2 or
+    # rule 3 by the arms a written row takes, keyed by the occurrence, and
+    # the salary refinement the row classifier and that estimate both ask.
+    # ROW amounts and a bool, non-producers on the ground of the two above.
+    # Its one-occurrence form ``transaction_definition_cash`` was ruled here
+    # until plan#4093 made it private.
+    "transaction_definition_cash_by_row",
+    "is_paycheck_definition",
     # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
     # a day rather than rows (plan step X-bp, ruling plan#2693: the Recurring
     # and savings pages price a definition as of the read pass's day; a set

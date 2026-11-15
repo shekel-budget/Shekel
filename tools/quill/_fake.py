@@ -38,6 +38,7 @@ from tools.ci.scratch import run as _run
 from tools.quill import _git, _waits, quill
 from tools.quill._arcs import ARC_FIELD, ArcCard
 from tools.quill._board_fields import STATUS_OPTIONS
+from tools.quill._board_lag import sits
 from tools.quill._command import on_board as goes_on_board
 from tools.quill._fields import FIELDS
 from tools.quill._github import GitHubError
@@ -100,12 +101,30 @@ class FakeBoard:
     def place(self, item, after):
         """Move an item to just after ``after`` (the top when None); whether the board
         shows it there (not while :attr:`lagging`)."""
+        self._put(item, after, "board_place")
+        return not self.lagging
+
+    def move(self, item, after):
+        """Move an item to just after ``after`` (the top when None), not read back, as
+        :meth:`_tracker.Board.move` sends one of several back to back; logged apart from
+        :meth:`place`, which reads one back."""
+        self._put(item, after, "board_move")
+
+    def shows(self, placed):
+        """Whether the board shows each item of ``placed`` just after the item paired with it,
+        by the check :meth:`_tracker.Board.shows` reads the board with
+        (:func:`_board_lag.sits`): at once, as it shows a placement, unless :attr:`lagging`, so
+        a read back asking for a place no item sits in is said, as on the board."""
+        assert placed, "a read back of no placement"
+        return not self.lagging and sits(placed, self.held())
+
+    def _put(self, item, after, write):
+        """Move an item to just after ``after`` (the top when None), logged as ``write``."""
         number = int(item.removeprefix("PVTI_"))
-        self.writes.append(("board_place", number, after))
+        self.writes.append((write, number, after))
         self.items.remove(number)
         index = 0 if after is None else self.items.index(int(after.removeprefix("PVTI_"))) + 1
         self.items.insert(index, number)
-        return not self.lagging
 
     def statuses(self):
         """The Status field and every card on the board with the Status it holds."""
@@ -168,13 +187,14 @@ _LAST_PAGE = {"hasNextPage": False, "endCursor": None}
 
 
 class FakeGitHub:
-    """The client ``quill sync``'s pass over the update's waits reads through (``_waits``), in
-    memory: every card's text, as :func:`_waits.every_text` lists it, from the tracker's own
-    cards, so a card the pass filed holds its markers at the next pass; and the code
-    repository's open pull requests and issues, which a test puts in :attr:`pulls` and
-    :attr:`issues` as GraphQL answers each node, a pull request's comments one page whole
-    (paging is graded in ``test__waits.py``).  Any other query is a read the tool must never
-    send, so it fails loudly; each query it answers is logged in :attr:`queries`."""
+    """The client ``quill sync``'s pass over the update's waits reads through (``_waits``),
+    and ``quill scan``'s filing (``_scan``), in memory: every card's text, as
+    :func:`_waits.every_text` lists it, from the tracker's own cards, so a card the pass filed
+    holds its markers at the next pass; and the code repository's open pull requests and
+    issues, which a test puts in :attr:`pulls` and :attr:`issues` as GraphQL answers each
+    node, a pull request's comments one page whole (paging is graded in ``test__waits.py``).
+    Any other query is a read the tool must never send, so it fails loudly; each query it
+    answers is logged in :attr:`queries`."""
 
     def __init__(self, tracker):
         """No pull request and no issue open, the cards ``tracker``'s."""
@@ -717,3 +737,19 @@ def ruling_filing(tmp_path, owner):
 def run(tracker, root, *argv):
     """Run one command against ``tracker`` and ``root``; its exit status."""
     return quill.main(list(argv), connect=lambda: tracker, root=root)
+
+
+def assert_filed_high(tracker, number, title, *, moved):
+    """``tracker``'s writes are those of one card, ``number``, filed by ``_waits``'s pass as
+    ``title`` and nothing else: created marked, a step in the tooling arc, added to the board at
+    its bottom, then, where ``moved``, moved to its top, first in the High group of a board
+    holding no Urgent card and some card below it (where it was added, it is first there
+    already), and unmarked last (R-BAL202); and it holds Priority High and no Effort, open
+    (rulings plan#3620, plan#4014)."""
+    placed = [("board_move", number, None)] if moved else []
+    assert tracker.writes == [
+        ("create", number, "step", title, ("filing", "tooling"), "tooling"),
+        ("board_add", number), *placed, ("unmark", number)]
+    card = tracker.cards_by_number[number]
+    assert (card.priority, card.effort, card.labels, card.is_open) == (
+        "High", None, ("tooling",), True)

@@ -1,9 +1,10 @@
 """The definition doors load what they price (plan#4093, ruling plan#4162).
 
 Pricing a recurring definition with no row -- what its row on a day would
-cost (``definition_cash_by_row``) or what it states on a day
-(``stated_prices``) -- reads the definition's salary link or settings row and
-its price series, all ``lazy="select"``.  Each door re-selects the
+cost (``definition_cash_by_row`` for a transfer definition,
+``transaction_definition_cash_by_row`` for a transaction definition) or what
+it states on a day (``stated_prices``) -- reads the definition's salary link
+or settings row and its price series, all ``lazy="select"``.  Each door re-selects the
 definitions the declared graph (:data:`~app.utils.amount_relationships
 .DEFINITION`) says pricing would fetch for, before it prices, as the row
 doors do (``test_the_door_loads_what_it_prices``).  These are the controls on
@@ -12,8 +13,9 @@ loaded bare and expired by a commit; a set already loaded costs none; and
 after a door's own load no arm fetches anything.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import NamedTuple
 
 import pytest
 
@@ -21,15 +23,27 @@ from app.extensions import db as _db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     DefinitionDay,
     DefinitionRow,
+    TransactionDefinitionRow,
     definition_cash_by_row,
     stated_prices,
+    transaction_definition_cash_by_row,
 )
 from app.services.cash_ledger._inputs import _load_inputs
+from app.services.pay_calendar import DerivedPeriod
 from app.utils.amount_relationships import DEFINITION, load_options
-from tests._test_helpers import capture_sql_statements, create_savings_account
+from tests._test_helpers import (
+    NO_TAX_LAW,
+    capture_sql_statements,
+    create_savings_account,
+)
+from tests.test_services.test_income_service._helpers import (
+    _create_profile,
+    _make_salary_template,
+)
 
 from ._helpers import (
     _OLD_PRICE,
@@ -48,6 +62,16 @@ _PRICED_ON = date(2026, 2, 1)
 
 #: How many definitions the larger set holds.
 _MANY = 20
+
+#: The paycheck a rule 3 transaction ask's row would live in.  Rule 3 never
+#: reads it, so it is a constant projected span, read off no definition.
+_UNREAD_PERIOD = DerivedPeriod(
+    period_id=None,
+    period_index=0,
+    start_date=_PRICED_ON,
+    end_date=_PRICED_ON + timedelta(days=13),
+    end_is_projected=True,
+)
 
 
 def _transfer_definition(seed_user, to_account, number):
@@ -94,9 +118,27 @@ def _cash_asks(templates, to_account_id):
     }
 
 
+def _transaction_asks(templates):
+    """Ask the transaction door for each of *templates*' row on :data:`_PRICED_ON`.
+
+    The door is :func:`transaction_definition_cash_by_row`.
+
+    The paycheck is :data:`_UNREAD_PERIOD`, for the reason
+    :func:`_stated_asks` gives for its subject.
+    """
+    return {
+        TransactionDefinitionRow(
+            template=template, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
+        ): "a transaction ask"
+        for template in templates
+    }
+
+
 def _no_basis():
-    """The basis source for a set holding no loan payment: never asked."""
-    raise AssertionError("a set holding no loan payment asked for a basis")
+    """The basis source for a set holding no loan payment or paycheck: never asked."""
+    raise AssertionError(
+        "a set holding no loan payment or paycheck asked for a basis"
+    )
 
 
 def _many_definitions(seed_user):
@@ -160,6 +202,12 @@ _DOORS = {
         TransferTemplate,
         lambda templates, destination: definition_cash_by_row(
             _cash_asks(templates, destination), _no_basis,
+        ),
+    ),
+    "transaction": (
+        TransactionTemplate,
+        lambda templates, _destination: transaction_definition_cash_by_row(
+            _transaction_asks(templates), _no_basis,
         ),
     ),
 }
@@ -234,19 +282,43 @@ class TestALoadedSetOfDefinitionsCostsNothing:
         assert list(priced.values()) == [_OLD_PRICE] * _MANY
 
 
-def _every_arm(seed_user):
-    """One definition per arm the two doors reach, committed, with its asks.
+class _Arms(NamedTuple):
+    """One definition per arm the three doors reach, and the asks reaching each.
+
+    Attributes:
+        definitions: Every definition below, for the loader.
+        stated: The asks of :func:`stated_prices`.
+        cash: The asks of :func:`definition_cash_by_row`.
+        transactions: The asks of :func:`transaction_definition_cash_by_row`.
+        installment: The derive arm's installment, ``derive_cash``'s four
+            arguments, so a case can resolve the loan before it measures.
+        paycheck: The paycheck definition's id and the saved period its row
+            would live in, ``SalaryPricing.net_on``'s two arguments, so a case
+            can resolve the salary derivation before it measures.
+    """
+
+    definitions: list
+    stated: dict
+    cash: dict
+    transactions: dict
+    installment: tuple
+    paycheck: tuple
+
+
+def _every_arm(seed_user, seed_periods):
+    """One definition per arm the three doors reach, committed, with its asks.
 
     Through :func:`stated_prices`: a transaction definition's series (rule
     3).  Through :func:`definition_cash_by_row`: a transfer definition's
     series (rule 3), a manual loan payment's series plus its standing extra
     and a derive-mode loan payment the loan prices (rule 4's two arms), each
-    into a mortgage of its own.
+    into a mortgage of its own.  Through
+    :func:`transaction_definition_cash_by_row`: the same transaction
+    definition's series (rule 3) and a paycheck its salary profile prices on
+    the saved period of 2026-01-16 (rule 2).
 
     Returns:
-        ``(definitions, stated asks, cash asks, the derive arm's
-        installment)``; the installment is ``derive_cash``'s four arguments,
-        so a case can resolve the loan before it measures.
+        The :class:`_Arms`.
     """
     savings = create_savings_account(
         seed_user, _db.session, "Money Market", Decimal("5000.00"),
@@ -257,6 +329,10 @@ def _every_arm(seed_user):
     manual = _loan_payment(
         seed_user, derive=False, extra=Decimal("150.00"),
         to_account=_mortgage(seed_user, name="Second Mortgage"),
+    )
+    paycheck = _make_salary_template(
+        seed_user,
+        _create_profile(seed_user["user"].id, seed_user["scenario"].id),
     )
     _db.session.commit()
     stated = {DefinitionDay(transaction, _PRICED_ON): "the transaction"}
@@ -272,12 +348,29 @@ def _every_arm(seed_user):
             period_start=payment.pay_period.start_date,
             to_account_id=payment.to_account_id,
         )] = "a loan payment"
-    installment = (
-        derived.due_date, derived.pay_period.start_date,
-        derived.to_account_id, Decimal("0.00"),
+    saved = BalanceContext.build(seed_user["user"].id, _PRICED_ON).calendar(
+    ).period_by_id(seed_periods[1].id)
+    transactions = {
+        TransactionDefinitionRow(
+            template=transaction, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
+        ): "the transaction",
+        TransactionDefinitionRow(
+            template=paycheck, due_date=saved.start_date, period=saved,
+        ): "the paycheck",
+    }
+    return _Arms(
+        definitions=[
+            transaction, transfer, derived.template, manual.template, paycheck,
+        ],
+        stated=stated,
+        cash=cash,
+        transactions=transactions,
+        installment=(
+            derived.due_date, derived.pay_period.start_date,
+            derived.to_account_id, Decimal("0.00"),
+        ),
+        paycheck=(paycheck.id, saved),
     )
-    definitions = [transaction, transfer, derived.template, manual.template]
-    return definitions, stated, cash, installment
 
 
 class TestAfterTheLoadNoDefinitionArmFetches:
@@ -286,42 +379,54 @@ class TestAfterTheLoadNoDefinitionArmFetches:
     The control on the GRAPH rather than on the loader: a rule that starts
     reading a relationship :data:`DEFINITION` does not name is fetched lazily
     after the load, and shows here.  Every attribute is expired after the set
-    is built, and a fresh basis's loan derivation is resolved through the
-    derivation itself (it reads its own objects, none of a definition's
-    inputs), so the only thing that can load a definition's inputs before
-    the measured pricing is the door's loader.
+    is built, and a fresh basis's loan and salary derivations are resolved
+    through the derivations themselves (each reads its own objects, none of a
+    definition's inputs), so the only thing that can load a definition's
+    inputs before the measured pricing is the door's loader.
     """
 
-    @pytest.mark.usefixtures("seed_periods")
     def test_pricing_after_the_load_fetches_nothing(
-        self, app, db, seed_user,
+        self, app, db, seed_user, seed_periods, tax_law,
     ):
-        """Every arm of both doors prices with no relationship load or refresh."""
-        definitions, stated, cash, installment = _every_arm(seed_user)
-        expected_stated = stated_prices(stated)
+        """Every arm of the three doors prices with no relationship load or refresh."""
+        tax_law(NO_TAX_LAW)
+        arms = _every_arm(seed_user, seed_periods)
+        expected_stated = stated_prices(arms.stated)
         expected_cash = definition_cash_by_row(
-            cash, lambda: _basis_for(seed_user),
+            arms.cash, lambda: _basis_for(seed_user),
+        )
+        expected_transactions = transaction_definition_cash_by_row(
+            arms.transactions, lambda: _basis_for(seed_user),
         )
         db.session.expire_all()
         basis = _basis_for(seed_user)
-        assert basis.loans.derive_cash(*installment) is not None
+        assert basis.loans.derive_cash(*arms.installment) is not None
+        assert basis.salary.net_on(*arms.paycheck) is not None
 
-        _load_inputs(definitions, DEFINITION)
+        _load_inputs(arms.definitions, DEFINITION)
         with _lazy_loads() as fetched:
-            priced_stated = stated_prices(stated)
-            priced_cash = definition_cash_by_row(cash, lambda: basis)
+            priced_stated = stated_prices(arms.stated)
+            priced_cash = definition_cash_by_row(arms.cash, lambda: basis)
+            priced_transactions = transaction_definition_cash_by_row(
+                arms.transactions, lambda: basis,
+            )
 
         assert fetched == []
         assert priced_stated == expected_stated
         assert priced_cash == expected_cash
+        assert priced_transactions == expected_transactions
         # The arms' own figures, so the equality above is not two wrong
         # answers agreeing: rule 3 at the first stated price for the
         # transaction and the transfer; the manual payment's stated
         # $1,300.00 plus its standing $150.00.  The derive arm's P&I $1,199.10
-        # + escrow $300.00 = $1,499.10.
+        # + escrow $300.00 = $1,499.10.  The paycheck's $104,000.00 a year
+        # over 26 paychecks, untaxed: $4,000.00.
         assert list(expected_stated.values()) == [_OLD_PRICE]
         assert sorted(expected_cash.values()) == sorted([
             _OLD_PRICE, Decimal("1450.00"), Decimal("1499.10"),
+        ])
+        assert sorted(expected_transactions.values()) == sorted([
+            _OLD_PRICE, Decimal("4000.00"),
         ])
 
     def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(
@@ -332,7 +437,10 @@ class TestAfterTheLoadNoDefinitionArmFetches:
         Ruling R-R30 allows the refusal building a basis makes (an owner with
         no baseline scenario) only for a definition paying into a loan; the
         door takes its basis as a source for that reason, and this is the
-        control that it does not ask it for a rule 3 definition.
+        control that it does not ask it for a rule 3 definition.  The
+        transaction door's twin of this control is its rows in
+        :class:`TestOneDefinitionCostsWhatTwentyDo`, which price twenty
+        rule 3 definitions over the same refusing source.
         """
         _transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         templates = _loaded(TransferTemplate, transfer_ids)

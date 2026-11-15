@@ -158,7 +158,7 @@ class TestAPaydayIsPricedONCEPerPricer:
     """The per-payday memo is load bearing, so it is measured rather than read.
 
     **Plan step salary:S3-d made this hotter, not cooler.**
-    :meth:`~app.services.income_service.SalaryPricing.net_for` prices the one
+    :meth:`~app.services.salary_row_pricing.SalaryPricing.net_for` prices the one
     period a ROW names, so it is called once per salary row where the producer
     it replaced ran once per profile.  If
     :meth:`~app.services.income_service.ProfilePaychecks.over`'s memo silently

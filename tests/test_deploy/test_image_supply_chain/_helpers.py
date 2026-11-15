@@ -266,13 +266,24 @@ def _taken_from_elsewhere(stage: list[str]) -> list[str]:
 TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 
 
-#: The images whose own line carries no digest, each as ``(compose file, service)``: the
-#: app's.  The base file names it ``:latest`` for an end user's ``docker compose up``, and
-#: the prod override pins it through ``SHEKEL_IMAGE_DIGEST``
-#: (:class:`TestProdComposeOverridePinsByDigest`).
+#: The images whose own line carries no digest, each as ``(compose file, service)``.
+#:
+#: - The app's: the base file names it ``:latest`` for an end user's ``docker compose up``,
+#:   and the prod override pins it through ``SHEKEL_IMAGE_DIGEST``
+#:   (:class:`TestProdComposeOverridePinsByDigest`).
+#: - The image scan's probe, production's own image, whichever it is running (ruling
+#:   plan#4234): ``tools/update/scan.py`` hands it, as ``SCAN_PROBE``, the id of the image
+#:   production's container runs, refuses one that is not ``sha256:`` and its 64 hex
+#:   digits, and runs no probe unless the load names that image
+#:   (``tools/update/test_scan.py``'s
+#:   ``test_a_container_that_names_no_image_digest_saves_nothing`` and
+#:   ``test_a_load_that_names_another_image_runs_no_probe``); its line is that variable
+#:   alone, required (``tests/test_deploy/test_scan_compose.py``'s
+#:   ``test_it_runs_the_loaded_image_s_own_python``).
 PINNED_ELSEWHERE = frozenset({
     ("docker-compose.yml", "app"),
     ("deploy/docker-compose.prod.yml", "app"),
+    ("docker-compose.scan.yml", "probe"),
 })
 
 

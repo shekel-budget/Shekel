@@ -145,8 +145,8 @@ def _apply_own_column(records):
     only negatively, so a ``write_past_the_amount_seam`` that stopped reaching
     the mapped column would report every derived row as held and exit 0: N-445's
     outcome through a new door.  The suite proves that helper reaches the real
-    column (``test_amount_source
-    .test_a_declared_row_cannot_carry_a_rival_figure_at_all`` flushes one and
+    column (``test_amount_source.test_what_pricing_reads``'s
+    ``test_a_declared_row_cannot_carry_a_rival_figure_at_all`` flushes one and
     catches the ``IntegrityError``), but that is out of band from the run whose
     report quotes the number.
 

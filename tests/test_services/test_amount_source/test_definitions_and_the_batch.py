@@ -12,7 +12,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transfer_template import TransferTemplate
-from app.services import income_service
+from app.services import salary_row_pricing
 from app.services.cash_ledger import (
     AmountBasis,
     AmountRule,
@@ -214,7 +214,7 @@ class TestTheBatchTier:
         # the two do not CROSS -- the salary derivation answered nothing for
         # the loan payment's shadow -- and that clause went with the shadow
         # (the docstring), so this asserts each answers, not that they part.
-        assert income_service.salary_net_for(
+        assert salary_row_pricing.salary_net_for(
             paycheck, basis.salary,
         ) != Decimal(_NOT_AN_ANSWER)
         assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")

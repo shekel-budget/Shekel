@@ -664,8 +664,13 @@ class Transaction(
 
     @property
     def is_income(self):
-        """True if this transaction is income."""
-        return self.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+        """True if this transaction is income.
+
+        The one test (:func:`app.ref_cache.transaction_type_is_income`) asked
+        of the row's own type, which :attr:`TransactionTemplate.is_income`
+        asks of a definition's (task plan#4154).
+        """
+        return ref_cache.transaction_type_is_income(self.transaction_type_id)
 
     @property
     def is_expense(self):

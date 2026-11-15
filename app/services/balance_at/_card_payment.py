@@ -117,9 +117,14 @@ the $25.00 row paying the rest, but planned, $775 drops that row to $0.00, so
 the statement balance is offered at $800.00.  Payoff rows each payday and $500
 sent dated Jan 28 in Jan 16's paycheck: Jan 16's row is $300.00 and $500.00 is
 left, but a payment dated Jan 27 is in that paycheck too, so that row drops,
-and the statement balance is offered at $800.00.  **A second press cannot plan
-twice**: two payments dated one day count as one of their sum, so planning any
-amount lowers each figure offered by as much, to $0.00 at the least, and a page
+and the statement balance is offered at $800.00.  An offer above what is left
+says by how much, which only the card's own rows paying less can make (task
+plan#4189): $25.00 in the first example, $300.00 in the second.  And where
+less of a statement is owed now than is left of its minimum (a true-up after
+its close), the minimum's offer is what meets it.  **A second press cannot
+plan twice**: two payments
+dated one day count as one of their sum, so planning any amount lowers each
+figure offered by as much, to $0.00 at the least, and a page
 drawn before it is stale (:mod:`app.services.card_statement_payment`).  **A
 due date whose balance is already stated offers nothing**: a payment dated by
 the card's last true-up is inside that figure (ruling plan#2963,
@@ -186,6 +191,8 @@ from ._assertions import CashAnchorCorrection
 from ._card_credits import (
     _counted_after,
     _Credit,
+    _first_day_of,
+    _first_paid_after,
     _is_own,
     _money_coming,
     _planned_credits,
@@ -203,6 +210,8 @@ from ._fold import sample_cumulative
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
+    NextCardPayment,
+    PaidWith,
     StatementChoices,
     StatementToFallDue,
     TrueUpDrop,
@@ -377,20 +386,6 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
         )
         for mode in CardPaymentModeEnum
     }
-
-
-@dataclass(frozen=True)
-class NextCardPayment:
-    """A card payment definition's next payment: its day and what it asks.
-
-    Attributes:
-        dated_on: The first day one of its rows still planned is dated on or
-            after the pass's day.
-        amount: What its rows dated that day ask together.
-    """
-
-    dated_on: date
-    amount: Decimal
 
 
 @dataclass(frozen=True)
@@ -680,6 +675,7 @@ class CardPayments:
         lands_on = _landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced)
+        payments = [credit for credit in others if credit.transfer_id is not None]
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
@@ -687,7 +683,14 @@ class CardPayments:
             minimum=_MODE_RULES[CardPaymentModeEnum.MINIMUM_PAYMENT].figure(
                 balance, valued_on, self._terms,
             ),
-            paid_by_due_date=_counted_after(others, valued_on, due_on),
+            paid_with=PaidWith(
+                payments=_counted_after(payments, valued_on, due_on),
+                credits=_counted_after(
+                    [credit for credit in others if credit.transfer_id is None],
+                    valued_on, due_on,
+                ),
+                next_payment=_first_paid_after(payments, due_on),
+            ),
             still_to_pay={
                 mode: self._price(payment, priced)
                 for mode, payment in _asked_of(due_on, on).items()
@@ -724,22 +727,42 @@ class CardPayments:
             AmountUnresolvable: The card has no terms, so no statement.
         """
         if _held_by_a_true_up(statement.due_on, _stated_through(self.walk)):
-            return StatementChoices(offered=(), due_date_stated=True)
+            return StatementChoices(
+                offered=(), due_date_stated=True, above_what_is_left={},
+                enough_for_the_minimum=None,
+            )
         if statement.shortfall is None:
-            return StatementChoices(offered=(), due_date_stated=False)
+            return StatementChoices(
+                offered=(), due_date_stated=False, above_what_is_left={},
+                enough_for_the_minimum=None,
+            )
         asked = _asked_of(statement.due_on, on)
+        offered = tuple(
+            (
+                mode,
+                _least_payment_paying_it(
+                    partial(self._left_once_planned, asked[mode]),
+                ),
+            )
+            for mode in _CHOICE_ORDER
+            if statement.still_to_pay[mode] > ZERO
+        )
+        figures = dict(offered)
+        minimum = figures.get(CardPaymentModeEnum.MINIMUM_PAYMENT)
         return StatementChoices(
-            offered=tuple(
-                (
-                    mode,
-                    _least_payment_paying_it(
-                        partial(self._left_once_planned, asked[mode]),
-                    ),
-                )
-                for mode in _CHOICE_ORDER
-                if statement.still_to_pay[mode] > ZERO
-            ),
+            offered=offered,
             due_date_stated=False,
+            above_what_is_left={
+                mode: figure - statement.still_to_pay[mode]
+                for mode, figure in offered
+                if figure > statement.still_to_pay[mode]
+            },
+            enough_for_the_minimum=(
+                minimum
+                if minimum is not None
+                and minimum < statement.minimum - statement.paid_by_due_date
+                else None
+            ),
         )
 
     def _left_once_planned(self, asked: _Payment, amount: Decimal) -> Decimal:
@@ -849,7 +872,7 @@ class CardPayments:
             list(self._priced.values()),
         )
 
-    def next_payment(self, template_id: int, on: date) -> "NextCardPayment | None":
+    def next_payment(self, template_id: int, on: date) -> NextCardPayment | None:
         """Return a definition's next payment: its first day on or after *on*.
 
         **The one answer the Recurring page reads for both its Next and Amount
@@ -876,7 +899,7 @@ class CardPayments:
         Returns:
             The :class:`NextCardPayment`, or ``None`` with no row dated then.
         """
-        by_day: "dict[date, Decimal]" = {}
+        dated: "list[tuple[date, Decimal]]" = []
         for item in self.plan.rows:
             if not (
                 isinstance(item, TransferLeg)
@@ -885,11 +908,8 @@ class CardPayments:
                 continue
             dated_on = _planned_day(item, self.calendar)
             if dated_on >= on:
-                by_day[dated_on] = by_day.get(dated_on, _ZERO_MONEY) + self._figure(item)
-        if not by_day:
-            return None
-        first = min(by_day)
-        return NextCardPayment(dated_on=first, amount=by_day[first])
+                dated.append((dated_on, self._figure(item)))
+        return _first_day_of(dated)
 
     def _figure(self, leg: TransferLeg) -> Decimal:
         """Return what one of the card's planned payment rows asks, as every reader reads it.

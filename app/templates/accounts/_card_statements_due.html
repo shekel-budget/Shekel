@@ -3,9 +3,13 @@
    plan#4119; rulings plan#4116, plan#4117, plan#4118, plan#4159 and plan#4178), above
    the balance band on the cash detail page, nearest due date first.
 
-   Below the minimum: a warning that anything paid after the due date is late,
-   so the minimum is missed, a late fee, and interest.  Paid in part: a softer
-   note that the card will charge interest on the rest.  Either says how much
+   Below the minimum: a warning naming the payments by the due date apart from
+   a refund or other money in, and the next payment after it, which is late,
+   so the minimum is missed, a late fee, and interest; where less of the
+   statement is owed now than is left of its minimum, the minimum choice's
+   figure, which meets it (task plan#4189).  Paid in part: a softer note that the
+   card will charge interest on the rest, drawn for the nearest such statement
+   alone, which names the later ones (routes/card/_page._drawn).  Either says how much
    the balance updates since the statement lowered the card with no payment
    recorded, added up as of the latest (plan#4178), asking that the payment be
    recorded if it was one: the figures stay the rule's, so the minimum stands
@@ -16,7 +20,8 @@
    minimum, the statement balance, everything on the card, or an amount typed.
    Each figure is what a payment dated the due date must be for that amount to
    be paid in full by then, counting what the card's own payment then drops by
-   (task plan#4185, ruling plan#4195).  A choice with nothing to pay is not
+   (task plan#4185, ruling plan#4195), so a choice says how much its figure is
+   above what is left, where it is (task plan#4189).  A choice with nothing to pay is not
    drawn, and no radio is checked.  The form posts back the figures it drew,
    which the door (card.plan_statement_payment) compares with its own pass and
    plans from, never from these.  A statement due on a day whose balance is
@@ -43,8 +48,21 @@
       <p class="mb-1">
         <span class="fw-semibold">The statement closing {{ statement.closes.strftime('%b %-d') }} needs at least
         <span class="font-mono">{{ money(statement.minimum) }}</span> by {{ due }}.</span>
-        Your payments by then come to <span class="font-mono">{{ money(statement.paid_by_due_date) }}</span>.
+        {% set enough = warning.enough_for_the_minimum %}
+        {% if enough is not none %}
+        Less of it is owed now, so <span class="font-mono">{{ money(enough) }}</span> more by then meets the minimum.
+        {% endif %}
+        {% set credits = statement.paid_with.credits_named %}
+        Your payments by then come to <span class="font-mono">{{ money(statement.paid_with.payments) }}</span>
+        {%- if credits is not none %}, plus <span class="font-mono">{{ money(credits) }}</span>
+        of refunds or other money into the card{% endif %}.
+        {% set late = statement.paid_with.next_payment %}
+        {% if late is not none %}
+        Your next payment to the card, <span class="font-mono">{{ money(late.amount) }}</span>
+        on {{ late.dated_on.strftime('%b %-d') }}, is after {{ due }}: the minimum is missed, so a late fee, and interest.
+        {% else %}
         Anything paid after {{ due }} is late: the minimum is missed, so a late fee, and interest.
+        {% endif %}
       </p>
       {% else %}
       <p class="mb-1">
@@ -52,6 +70,18 @@
         <span class="font-mono">{{ money(statement.balance) }}</span> statement is paid by {{ due }},
         so the card will charge interest on the rest.
       </p>
+      {% set later = warning.later_in_part %}
+      {% if later %}
+      <p class="mb-1 small" id="card-statement-{{ key }}-later">
+        {% if later | length == 1 %}
+        The statement due {{ later[0].strftime('%b %-d, %Y') }} is paid in part too; it is noted here once
+        this one is paid in full.
+        {% else %}
+        {{ later | length }} later statements, the last due {{ later[-1].strftime('%b %-d, %Y') }}, are paid
+        in part too; each is noted here once those before it are paid in full.
+        {% endif %}
+      </p>
+      {% endif %}
       {% endif %}
       {% set drop = statement.lowered_by_true_ups %}
       {% if drop is not none %}
@@ -76,6 +106,9 @@
                    id="card-statement-{{ key }}-{{ choice.token }}" value="{{ choice.token }}">
             <label class="form-check-label" for="card-statement-{{ key }}-{{ choice.token }}">
               {{ choice.label }}, <span class="font-mono">{{ money(choice.figure) }}</span>
+              {%- set above = choice.above_what_is_left %}
+              {%- if above is not none %} (<span class="font-mono">{{ money(above) }}</span> more than is left,
+              as your card payment then pays less){% endif %}
             </label>
           </div>
           {% endfor %}

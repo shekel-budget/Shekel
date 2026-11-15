@@ -2,9 +2,11 @@
 
 Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and plan#2666.
 Each movement into the card, recorded or planned, as the two days the rule
-reads of it (:class:`_Credit`), and the sums the rule takes over them
-(:func:`_money_coming`, :func:`_counted_after`).  The rule itself, and why each
-day is the one it reads, is :mod:`._card_payment`'s module docstring.
+reads of it (:class:`_Credit`), the sums the rule takes over them
+(:func:`_money_coming`, :func:`_counted_after`), and the first payment after a
+statement's due date (:func:`_first_paid_after`, task plan#4189).  The rule
+itself, and why each day is the one it reads, is :mod:`._card_payment`'s module
+docstring.
 
 **A module of its own since task plan#4185**, a pure move: :mod:`._card_payment`
 stood at 944 lines against the 1,000-line ceiling, and the statements' choices
@@ -17,6 +19,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -34,6 +37,7 @@ from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
 from ._cash_plan import _CashPlan, _PlanItem, _planned_day
+from ._statements_due import NextCardPayment
 
 
 @dataclass(frozen=True)
@@ -132,6 +136,57 @@ def _counted_after(
     """
     return _money_coming(money_in, valued_on, counts_to) - _money_coming(
         money_in, valued_on, valued_on,
+    )
+
+
+def _first_day_of(
+    dated: "Iterable[tuple[date, Decimal]]",
+) -> "NextCardPayment | None":
+    """Return the first day among *dated*, and what is paid that day together.
+
+    The one spelling of "the next payment" both questions ask
+    (:class:`~._statements_due.NextCardPayment`): two payments dated one day
+    are one payment that day.
+
+    Args:
+        dated: Each payment's day and figure.
+
+    Returns:
+        The :class:`~._statements_due.NextCardPayment`, or ``None`` for none.
+    """
+    by_day: "dict[date, Decimal]" = {}
+    for dated_on, amount in dated:
+        by_day[dated_on] = by_day.get(dated_on, ZERO) + amount
+    if not by_day:
+        return None
+    first = min(by_day)
+    return NextCardPayment(dated_on=first, amount=by_day[first])
+
+
+def _first_paid_after(
+    payments: "list[_Credit]", day: date,
+) -> "NextCardPayment | None":
+    """Return the first payment into the card dated after *day*.
+
+    Task plan#4189: the payment the plan pays a statement short by its due date
+    with, late.  Each day's payments are one payment that day, as the Recurring
+    page's Next reads two rows on one day (:func:`_first_day_of`); and a $0.00
+    row pays nothing, so it is none (ruling plan#3854), where the Recurring
+    page names a payoff row with nothing to pay as its next.
+
+    Args:
+        payments: The transfers into the card, recorded and planned, each
+            worked-out row at its price.
+        day: The due date.
+
+    Returns:
+        The :class:`~._statements_due.NextCardPayment`, or ``None`` with no
+        payment in the plan dated after *day*, which holds rows only through
+        the saved horizon's paycheck.
+    """
+    return _first_day_of(
+        (credit.dated_on, credit.amount) for credit in payments
+        if credit.dated_on > day and credit.amount > ZERO
     )
 
 

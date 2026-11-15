@@ -20,9 +20,12 @@ from app.services.account_projection import is_revolving
 from ._cash_fold import assembled_fold
 
 if TYPE_CHECKING:
-    from ._card_payment import NextCardPayment
     from ._context import BalanceContext
-    from ._statements_due import StatementChoices, StatementToFallDue
+    from ._statements_due import (
+        NextCardPayment,
+        StatementChoices,
+        StatementToFallDue,
+    )
 
 
 def card_payment_price(xfer: Transfer, ctx: "BalanceContext") -> Decimal:
@@ -80,7 +83,7 @@ def next_card_payment(
         ctx: The read pass, whose day the next row is dated on or after.
 
     Returns:
-        The :class:`~._card_payment.NextCardPayment`, or ``None`` with no row
+        The :class:`~._statements_due.NextCardPayment`, or ``None`` with no row
         dated on or after the pass's day.
 
     Raises:

@@ -216,7 +216,9 @@ class TestTheWarning:
             assert "The statement closing Jan 5 needs at least" in page
             assert "$25.00</span> by Jan 27." in page
             assert "Your payments by then come to <span class=\"font-mono\">$0.00</span>." in page
-            assert "Anything paid after Jan 27 is late" in page
+            # Task plan#4189 (L3): the payment that pays it after the due date
+            # is named, Jan 30's payoff row, the $800.00 owed at the end of Jan 29.
+            assert "on Jan 30, is after Jan 27: the minimum is missed" in page
             assert "The minimum, <span class=\"font-mono\">$25.00</span>" in page
             assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
             assert "Everything on the card, <span class=\"font-mono\">$800.00</span>" in page

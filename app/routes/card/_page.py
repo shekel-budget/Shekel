@@ -10,11 +10,11 @@ partials render it: ``accounts/_card_terms.html`` and
 ``accounts/_card_payment.html``.
 
 **And the warnings above the band** (task plan#4119): each statement the plan
-pays below its minimum, or in part, by its due date, with what it offers to
-pay (:func:`statements_due_context`; task plan#4185, ruling plan#4195: what
-pays each amount in full), drawn by
-``accounts/_card_statements_due.html`` on the page and by the fragment that
-redraws it (``card.statements_due``).
+pays below its minimum by its due date, and the nearest it pays in part, with
+what it offers to pay (:func:`statements_due_context`; task plan#4185, ruling
+plan#4195: what pays each amount in full; task plan#4189: which are drawn),
+drawn by ``accounts/_card_statements_due.html`` on the page and by the
+fragment that redraws it (``card.statements_due``).
 
 It moved here from ``routes/accounts/detail.py`` with the payment's half,
 because both halves are the card's and that module was at the 1,000-line
@@ -22,6 +22,7 @@ ceiling.
 """
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
@@ -75,11 +76,15 @@ class StatementChoice:
         label: Its words.
         figure: What a payment dated the due date must be for it to be paid
             in full by then (ruling plan#4195).
+        above_what_is_left: How much :attr:`figure` is above what is left of
+            the amount, the card's own payment then paying less (task
+            plan#4189); ``None`` where it is what is left.
     """
 
     token: str
     label: str
     figure: Decimal
+    above_what_is_left: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -100,6 +105,12 @@ class StatementWarning:
             something left to pay; the amount typed is always offered besides.
         shown: The hidden fields the form posts back, each choice's figure
             under its :data:`SHOWN_FIELDS` name.
+        enough_for_the_minimum: What meets the minimum where less of the
+            statement is owed now than is left of it
+            (:attr:`StatementChoices.enough_for_the_minimum`), else ``None``.
+        later_in_part: The due dates of the later statements paid in part
+            that are folded into this one's note, it being the nearest
+            (:func:`_drawn`); empty for every other warning.
     """
 
     statement: StatementToFallDue
@@ -107,16 +118,21 @@ class StatementWarning:
     stated_note: str | None
     choices: tuple[StatementChoice, ...]
     shown: tuple[tuple[str, Decimal], ...]
+    enough_for_the_minimum: Decimal | None
+    later_in_part: tuple[date, ...]
 
 
 def _warning(
-    statement: StatementToFallDue, choices: StatementChoices,
+    statement: StatementToFallDue,
+    choices: StatementChoices,
+    later_in_part: tuple[date, ...],
 ) -> StatementWarning:
     """Return *statement*'s warning, which must be short.
 
     Args:
         statement: A statement whose ``shortfall`` is not ``None``.
         choices: What can be planned toward it, from the same pass.
+        later_in_part: The later statements paid in part folded into it.
 
     Returns:
         The :class:`StatementWarning`.
@@ -138,13 +154,64 @@ def _warning(
                 token=card_statement_payment.CHOICE_TOKENS[mode],
                 label=card_statement_payment.CHOICE_LABELS[mode],
                 figure=figure,
+                above_what_is_left=choices.above_what_is_left.get(mode),
             )
             for mode, figure in choices.offered
         ),
         shown=tuple(
             (field, figures[mode]) for mode, field in SHOWN_FIELDS.items()
         ),
+        enough_for_the_minimum=choices.enough_for_the_minimum,
+        later_in_part=later_in_part,
     )
+
+
+def _drawn(
+    short: list[StatementToFallDue],
+) -> list[tuple[StatementToFallDue, tuple[date, ...]]]:
+    """Return the short statements drawn, each with the later ones folded into it.
+
+    Task plan#4189.  **Every statement below its minimum is drawn**: each is a
+    missed minimum, a late fee, so none is folded away.  **Of those paid in
+    part only the nearest is**, the later ones named in its note by their due
+    dates.  A scheduled minimum pays every statement to the saved horizon in
+    part (about 24 over two years), and each note would say the one thing,
+    that the card charges interest on the rest; and each later statement holds
+    what the nearer ones leave unpaid, so its figures move with what is
+    planned toward them, and a form drawn for it would offer what a choice
+    above it changes.  Once the nearest is paid in full, the next is nearest.
+
+    **A statement is its close, not its due date**: under a change of terms
+    that cuts a cycle one statement is listed under two due dates (the seam's
+    :class:`~app.services.balance_at.StatementToFallDue`), so a later listing
+    of the nearest is no other statement, and a later one listed twice is
+    named once, by the first due date it is listed under.
+
+    Args:
+        short: The statements paid short, nearest due date first.
+
+    Returns:
+        ``(statement, the later due dates folded into it)`` for each drawn,
+        nearest first.
+    """
+    drawn: list[StatementToFallDue] = []
+    nearest_in_part: StatementToFallDue | None = None
+    folded: dict[date, date] = {}
+    for statement in short:
+        if statement.shortfall is StatementShortfall.PAID_IN_PART:
+            if nearest_in_part is not None:
+                if statement.closes != nearest_in_part.closes:
+                    folded.setdefault(statement.closes, statement.due_on)
+                continue
+            nearest_in_part = statement
+        drawn.append(statement)
+    return [
+        (
+            statement,
+            tuple(sorted(folded.values())) if statement is nearest_in_part else (),
+        )
+        for statement in drawn
+    ]
 
 
 def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
@@ -152,10 +219,11 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
 
     Rulings plan#4116 and plan#4118: a statement whose minimum is not all paid
     by its due date is warned of, and one paid in part is noted more softly; a
-    statement paid in full is not drawn.  Nearest due date first, as the seam
-    lists them, each named by the due date it is listed under, with what can be
-    planned toward it (ruling plan#4195): one whose due date's balance is
-    already stated draws a sentence in place of the form.
+    statement paid in full is not drawn, and of those paid in part only the
+    nearest, the rest named in its note (:func:`_drawn`).  Nearest due date
+    first, as the seam lists them, each named by the due date it is listed
+    under, with what can be planned toward it (ruling plan#4195): one whose due
+    date's balance is already stated draws a sentence in place of the form.
 
     Args:
         account: A card (an account of another kind lists no statement).
@@ -169,9 +237,11 @@ def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
         door refuses.
     """
     warnings = [
-        _warning(statement, statement_choices(account, ctx, statement))
-        for statement in statements_to_fall_due(account, ctx)
-        if statement.shortfall is not None
+        _warning(statement, statement_choices(account, ctx, statement), later)
+        for statement, later in _drawn([
+            statement for statement in statements_to_fall_due(account, ctx)
+            if statement.shortfall is not None
+        ])
     ]
     settings = card_payoff.card_payment_on(account.id) if warnings else None
     plan_from = (

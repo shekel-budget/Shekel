@@ -318,8 +318,8 @@ from ._kind_correct import (
     build_maps,
     investment_growth_since_anchor,
 )
-from ._card_payment import NextCardPayment
 from ._statements_due import (
+    NextCardPayment,
     StatementChoices,
     StatementShortfall,
     StatementToFallDue,

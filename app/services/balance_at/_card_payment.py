@@ -20,7 +20,11 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
   worked out as if it were held.
 * **X** is every other transfer or credit into the card that the row counts,
   dated after the rule's day and not yet inside A: placed and unpaid, or paid
-  later.
+  later.  For the minimum, payments alone (ruling plan#4258): a refund or a
+  redemption lowers what is owed, so it is inside A dated by the close and in
+  the ceiling after it, but it is no payment, and a minimum is met by a
+  payment.  So $800 owed at the close, a $25.00 minimum and a $50 refund
+  after it ask $25.00; a refund that clears the card asks nothing.
 * **B - Y is the ceiling, what is left now of what this row pays** (ruling
   plan#2887: "The scheduled payment always covers what the balance is now").
   **B** is what the card owes on the rule's day, or at the last true-up before
@@ -120,8 +124,8 @@ left, but a payment dated Jan 27 is in that paycheck too, so that row drops,
 and the statement balance is offered at $800.00.  An offer above what is left
 says by how much, which only the card's own rows paying less can make (task
 plan#4189): $25.00 in the first example, $300.00 in the second.  And where
-less of a statement is owed now than is left of its minimum (a true-up after
-its close), the minimum's offer is what meets it.  **A second press cannot
+less of a statement is owed now than is left of its minimum (a true-up or a
+refund after its close), the minimum's offer is what meets it.  **A second press cannot
 plan twice**: two payments
 dated one day count as one of their sum, so planning any amount lowers each
 figure offered by as much, to $0.00 at the least, and a page
@@ -338,27 +342,33 @@ def _the_statement_minimum(
 
 @dataclass(frozen=True)
 class _ModeRule:
-    """What one mode reads: the rule's day, and A from what was owed on it.
+    """What one mode reads: the rule's day, A from what was owed on it, and X.
 
     Attributes:
         valued_on: Whether the payment repeats on paydays, its dated day and
             the card's terms to the rule's day.
         figure: What was owed on that day, that day and the terms, to A.
+        payments_only: Whether X counts payments alone: a minimum is met by
+            a payment, and a refund lowers what is owed but is none (ruling
+            plan#4258), so it shrinks A, and the ceiling, but not X.
     """
 
     valued_on: "Callable[[bool, date, _CardTerms], date]"
     figure: "Callable[[Decimal, date, _CardTerms], Decimal]"
+    payments_only: bool
 
 
 # One entry per amount, keyed by the member.  A member added to the enum raises
 # at this lookup instead of pricing as whichever arm happened to be last.
 _MODE_RULES = {
-    CardPaymentModeEnum.CARD_BALANCE: _ModeRule(_day_before_the_row, _what_is_owed),
+    CardPaymentModeEnum.CARD_BALANCE: _ModeRule(
+        _day_before_the_row, _what_is_owed, payments_only=False,
+    ),
     CardPaymentModeEnum.STATEMENT_BALANCE: _ModeRule(
-        _end_of_the_statement, _what_is_owed,
+        _end_of_the_statement, _what_is_owed, payments_only=False,
     ),
     CardPaymentModeEnum.MINIMUM_PAYMENT: _ModeRule(
-        _end_of_the_statement, _the_statement_minimum,
+        _end_of_the_statement, _the_statement_minimum, payments_only=True,
     ),
 }
 
@@ -473,6 +483,7 @@ class CardPayments:
                     [*priced.values(), *planned],
                 ),
                 transfer_id=transfer.id,
+                is_payment=True,
             )
         return priced
 
@@ -614,7 +625,11 @@ class CardPayments:
         asked = rule.figure(
             self._owed_by_date(payment.transfer_id, valued_on, others, priced),
             valued_on, self._terms,
-        ) - _counted_after(others, valued_on, payment.counts_to)
+        ) - _counted_after(
+            [credit for credit in others if credit.is_payment]
+            if rule.payments_only else others,
+            valued_on, payment.counts_to,
+        )
 
         before_landing = payment.lands_on - _ONE_DAY
         restated_on = self._last_true_up(before_landing)
@@ -675,7 +690,7 @@ class CardPayments:
         lands_on = _landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced)
-        payments = [credit for credit in others if credit.transfer_id is not None]
+        payments = [credit for credit in others if credit.is_payment]
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
@@ -686,7 +701,7 @@ class CardPayments:
             paid_with=PaidWith(
                 payments=_counted_after(payments, valued_on, due_on),
                 credits=_counted_after(
-                    [credit for credit in others if credit.transfer_id is None],
+                    [credit for credit in others if not credit.is_payment],
                     valued_on, due_on,
                 ),
                 next_payment=_first_paid_after(payments, due_on),
@@ -760,7 +775,7 @@ class CardPayments:
             enough_for_the_minimum=(
                 minimum
                 if minimum is not None
-                and minimum < statement.minimum - statement.paid_by_due_date
+                and minimum < statement.minimum - statement.paid_with.payments
                 else None
             ),
         )
@@ -789,7 +804,7 @@ class CardPayments:
         """
         planned = [_Credit(
             dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
-            transfer_id=None,
+            transfer_id=None, is_payment=True,
         )]
         priced = self._rows_priced(
             list(takewhile(

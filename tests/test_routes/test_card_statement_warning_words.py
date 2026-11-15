@@ -154,10 +154,10 @@ class TestARefundIsNoPayment:
     def test_the_note_paid_in_part_counts_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """$300 typed over Jan 16's row and a $50 refund Jan 10: $350.00 of $800.00 paid.
+        """$300 typed over Jan 16's row and a $50 refund Jan 10: $300.00 paid, $50.00 lower.
 
-        The paid-in-part note keeps its ruled words and its one figure
-        (plan#4118), what the rule counts: ``300.00 + 50.00 = 350.00``.
+        The note keeps plan#4118's words and names the refund apart, which
+        lowers what is owed but is no payment (ruling plan#4258).
         """
         with app.app_context():
             card = _card(seed_user)
@@ -172,15 +172,16 @@ class TestARefundIsNoPayment:
             words = _words(_page(auth_client, card), "2026-01-27")
 
             assert (
-                "$350.00 of the $800.00 statement is paid by Jan 27, so the card "
-                "will charge interest on the rest."
+                "$300.00 of the $800.00 statement is paid by Jan 27, and refunds or "
+                "other money into the card lower it $50.00, so the card will charge "
+                "interest on the rest."
             ) in words
 
     def test_a_refund_on_the_card(self, app, auth_client, seed_user, seed_periods):
-        """A $10 refund Jan 10: $0.00 of payments, plus $10.00 of refunds; $15.00 left.
+        """A $10 refund Jan 10: $0.00 of payments, and the refund no payment; $25.00 left.
 
-        The rule counts the refund (R-CC22), so ``25.00 - 10.00 = 15.00`` of the
-        minimum is still to pay.
+        The refund lowers what is owed but is no payment toward the minimum
+        (ruling plan#4258), so all ``25.00`` of it is still to pay.
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
@@ -193,10 +194,12 @@ class TestARefundIsNoPayment:
             words = _words(_page(auth_client, card), "2026-01-27")
 
             assert (
-                "Your payments by then come to $0.00, plus $10.00 of refunds or "
-                "other money into the card."
+                "Your payments by then come to $0.00. Refunds or other money into "
+                "the card, $10.00, lower what is owed but are no payment toward "
+                "the minimum."
             ) in words
-            assert "The minimum, $15.00" in words
+            assert "The minimum, $25.00" in words
+            assert "The statement balance, $790.00" in words
 
 
 class TestAMinimumTheCardNowOwesLessThan:

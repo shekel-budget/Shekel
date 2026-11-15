@@ -520,10 +520,11 @@ class TestTheMoneyCounted:
     def test_a_refund_planned_on_the_card_counts(self, seed_user, seed_periods):
         """A $100 refund planned on the card Jan 10, Jan 16 cancelled: $700.00 left.
 
-        The refund is no transfer, so it carries no row's id, and it is money
-        into the card like any other: the minimum ``25.00 - 100.00 < 0``, so
-        ``0.00``; the statement ``800.00 - 100.00 = 700.00``; the card at the
-        end of Jan 26 ``800.00 - 100.00 = 700.00``.
+        The refund is no transfer, so it carries no row's id, and it lowers
+        what is owed like any money into the card: the statement ``800.00 -
+        100.00 = 700.00``; the card at the end of Jan 26 ``800.00 - 100.00 =
+        700.00``.  It is no payment, so the minimum is still ``25.00`` to pay
+        (ruling plan#4258, which changed this test's minimum from ``0.00``).
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
         _cancel(_row(template, _JAN_16))
@@ -537,8 +538,10 @@ class TestTheMoneyCounted:
         jan_27 = _statements(card)[0]
 
         assert jan_27.balance == Decimal("800.00")
-        assert _left(jan_27) == (_ZERO, Decimal("700.00"), Decimal("700.00"))
-        assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
+        assert _left(jan_27) == (
+            Decimal("25.00"), Decimal("700.00"), Decimal("700.00"),
+        )
+        assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
 
 
 class TestATrueUpThatLoweredTheCard:

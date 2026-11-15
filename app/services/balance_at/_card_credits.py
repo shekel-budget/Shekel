@@ -54,12 +54,17 @@ class _Credit:
         amount: What it brings in, positive.
         transfer_id: The transfer it is a side of, ``None`` for a plan row's: a
             row's own money is never a credit against itself.
+        is_payment: Whether it is a payment: a transfer into the card, or one
+            planned beside the plan, which has no row.  A refund or a
+            redemption is none: it lowers what is owed, but a minimum counts
+            payments alone (ruling plan#4258).
     """
 
     dated_on: date
     held_from: date
     amount: Decimal
     transfer_id: "int | None"
+    is_payment: bool
 
 
 def _is_own(credit: _Credit, own: "int | None") -> bool:
@@ -175,8 +180,8 @@ def _first_paid_after(
     page names a payoff row with nothing to pay as its next.
 
     Args:
-        payments: The transfers into the card, recorded and planned, each
-            worked-out row at its price.
+        payments: The payments into the card (:attr:`_Credit.is_payment`),
+            recorded and planned, each worked-out row at its price.
         day: The due date.
 
     Returns:
@@ -231,6 +236,7 @@ def _recorded_credits(
             held_from=fact.settled_on,
             amount=fact.delta,
             transfer_id=fact.transfer_id,
+            is_payment=fact.transfer_id is not None,
         )
         for fact in walk.source_facts
         if fact.delta > ZERO
@@ -264,13 +270,12 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     for item, dated_on, held_from in dated:
         income, expense = sum_projected([item], plan.basis)
         if income - expense > ZERO:
+            is_transfer = isinstance(item, TransferLeg)
             money_in.append(_Credit(
                 dated_on=dated_on,
                 held_from=held_from,
                 amount=income - expense,
-                transfer_id=(
-                    item.transfer.id if isinstance(item, TransferLeg)
-                    else None
-                ),
+                transfer_id=item.transfer.id if is_transfer else None,
+                is_payment=is_transfer,
             ))
     return money_in

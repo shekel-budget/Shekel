@@ -38,6 +38,9 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _scheduled,
     _true_up,
 )
+from tests.test_services.test_card_statements_to_fall_due import (
+    _paid_off_by_payoff_rows,
+)
 from tests.test_services.test_card_payment_price import (
     _card,
     _one_off,
@@ -68,9 +71,7 @@ def _unpaid(seed_user, seed_periods):
 
     Nothing pays the Jan 5 statement by Jan 27, as plan#4116's example has it.
     """
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
     _cancel(_row(template, _JAN_16))
     return card, template
 
@@ -89,8 +90,9 @@ class TestTheMoneyInByTheDueDate:
     def test_a_refund_is_no_payment(self, seed_user, seed_periods):
         """A $10 refund on the card Jan 10: $0.00 of payments, $10.00 of credits.
 
-        The rule counts both (R-CC22), so ``25.00 - 10.00 = 15.00`` of the
-        minimum is still to pay; the warning names the two apart.
+        The refund lowers what is owed, ``800.00 - 10.00 = 790.00`` of the
+        statement left, but is no payment, so the whole ``25.00`` minimum is
+        still to pay (ruling plan#4258).
         """
         card, _template = _unpaid(seed_user, seed_periods)
         add_txn(
@@ -104,7 +106,8 @@ class TestTheMoneyInByTheDueDate:
         assert statement.paid_with.payments == _ZERO
         assert statement.paid_with.credits == Decimal("10.00")
         assert statement.paid_by_due_date == Decimal("10.00")
-        assert statement.still_to_pay[_MINIMUM] == Decimal("15.00")
+        assert statement.still_to_pay[_MINIMUM] == Decimal("25.00")
+        assert statement.still_to_pay[_STATEMENT] == Decimal("790.00")
 
     def test_a_payment_is_no_credit(self, seed_user, seed_periods):
         """$10 typed over Jan 16's payoff row: $10.00 of payments, $0.00 of credits.
@@ -121,6 +124,65 @@ class TestTheMoneyInByTheDueDate:
         assert statement.paid_with.payments == Decimal("10.00")
         assert statement.paid_with.credits == _ZERO
         assert statement.still_to_pay[_MINIMUM] == Decimal("15.00")
+
+
+class TestARefundIsNoPaymentTowardTheMinimum:
+    """Ruling plan#4258: a refund lowers what is owed but is no payment.
+
+    A scheduled minimum on each due date, $800 bought Jan 3, so the Jan 27
+    row is the Jan 5 statement's minimum, ``25.00``, less the payments dated
+    Jan 5-27, no higher than what is left of the statement.
+    """
+
+    @staticmethod
+    def _refunded(seed_user, seed_periods, amount, on):
+        """The scheduled minimum and $800, and *amount* refunded on the card *on*."""
+        card = _card(seed_user)
+        template = _scheduled(seed_user, card, _MINIMUM)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        add_txn(
+            db.session, seed_user, seed_periods[0], "Visa refund",
+            Decimal(amount), is_income=True, due_date=on, account=card,
+        )
+        db.session.commit()
+        return card, template
+
+    def test_the_rulings_example_keeps_the_25(self, seed_user, seed_periods):
+        """A $50 refund Jan 10: the scheduled minimum stays $25.00, not $0.00.
+
+        ``min(25.00 - 0.00, 800.00 - 50.00) = 25.00``: the refund is in the
+        ceiling, what is left of the statement, but not in X.
+        """
+        _, template = self._refunded(seed_user, seed_periods, "50.00", _JAN_10)
+
+        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
+
+    def test_a_refund_clearing_the_card_leaves_nothing(self, seed_user, seed_periods):
+        """An $800 refund Jan 10: nothing is owed, so the minimum asks $0.00.
+
+        ``min(25.00 - 0.00, 800.00 - 800.00) = 0.00``.
+        """
+        _, template = self._refunded(seed_user, seed_periods, "800.00", _JAN_10)
+
+        assert _price(template, _JAN_27, as_of=_JAN_8) == _ZERO
+
+    def test_a_refund_before_the_close_lowers_the_minimum(
+        self, seed_user, seed_periods,
+    ):
+        """A $790 refund Jan 4: the Jan 5 statement is $10.00, its minimum $10.00.
+
+        Dated by the close, it is inside the statement: ``800.00 - 790.00 =
+        10.00``, and the minimum is clamped to it, ``min(25.00, 10.00)``.
+        """
+        card, template = self._refunded(
+            seed_user, seed_periods, "790.00", date(2026, 1, 4),
+        )
+
+        _ctx, statement = _jan_27(card)
+
+        assert statement.balance == Decimal("10.00")
+        assert statement.minimum == Decimal("10.00")
+        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("10.00")
 
 
 class TestTheNextPaymentAfterTheDueDate:

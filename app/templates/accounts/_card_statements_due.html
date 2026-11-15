@@ -4,7 +4,8 @@
    the balance band on the cash detail page, nearest due date first.
 
    Below the minimum: a warning naming the payments by the due date apart from
-   a refund or other money in, and the next payment after it, which is late,
+   a refund or other money in, which lowers what is owed but is no payment
+   toward the minimum (ruling plan#4258), and the next payment after it, which is late,
    so the minimum is missed, a late fee, and interest; where less of the
    statement is owed now than is left of its minimum, the minimum choice's
    figure, which meets it (task plan#4189).  Paid in part: a softer note that the
@@ -53,9 +54,11 @@
         Less of it is owed now, so <span class="font-mono">{{ money(enough) }}</span> more by then meets the minimum.
         {% endif %}
         {% set credits = statement.paid_with.credits_named %}
-        Your payments by then come to <span class="font-mono">{{ money(statement.paid_with.payments) }}</span>
-        {%- if credits is not none %}, plus <span class="font-mono">{{ money(credits) }}</span>
-        of refunds or other money into the card{% endif %}.
+        Your payments by then come to <span class="font-mono">{{ money(statement.paid_with.payments) }}</span>.
+        {% if credits is not none %}
+        Refunds or other money into the card, <span class="font-mono">{{ money(credits) }}</span>, lower what is
+        owed but are no payment toward the minimum.
+        {% endif %}
         {% set late = statement.paid_with.next_payment %}
         {% if late is not none %}
         Your next payment to the card, <span class="font-mono">{{ money(late.amount) }}</span>
@@ -65,9 +68,12 @@
         {% endif %}
       </p>
       {% else %}
+      {% set credits = statement.paid_with.credits_named %}
       <p class="mb-1">
-        <span class="font-mono">{{ money(statement.paid_by_due_date) }}</span> of the
-        <span class="font-mono">{{ money(statement.balance) }}</span> statement is paid by {{ due }},
+        <span class="font-mono">{{ money(statement.paid_with.payments) }}</span> of the
+        <span class="font-mono">{{ money(statement.balance) }}</span> statement is paid by {{ due }}
+        {%- if credits is not none %}, and refunds or other money into the card lower it
+        <span class="font-mono">{{ money(credits) }}</span>{% endif %},
         so the card will charge interest on the rest.
       </p>
       {% set later = warning.later_in_part %}

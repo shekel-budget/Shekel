@@ -322,6 +322,8 @@ class TestARefundHasOneDate:
         The date decides the statement, so the refund is on Jan 5's whichever day it
         posts.  Dated the day it posted, Jan 7, it fell after the close: 2% of 2,000 =
         $40.00 less a $500.00 credit = $0.00, so posting it wiped out the payment.
+        Since ruling plan#4258 a refund after the close is no payment toward the
+        minimum, so that misdating would read the whole $40.00 instead.
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -336,10 +338,17 @@ class TestARefundHasOneDate:
     @pytest.mark.parametrize(
         "posted_on", [None, date(2026, 1, 12)], ids=["in_flight", "posted"],
     )
-    def test_the_minimum_reads_a_refund_made_after_the_close_as_a_credit(
+    def test_the_minimum_reads_a_refund_made_after_the_close_as_no_payment(
         self, seed_user, seed_periods, posted_on,
     ):
-        """$10 refunded Jan 10, after the Jan 5 close: 2% of 2,000 = $40.00 - $10.00 = $30.00."""
+        """$10 refunded Jan 10, after the Jan 5 close: the whole 2% of 2,000 = $40.00.
+
+        A refund lowers what is owed but is no payment toward the minimum
+        (ruling plan#4258, which changed this test from ``40.00 - 10.00 =
+        30.00``): ``min(40.00 - 0.00, 2,000.00 - 10.00) = 40.00`` whichever day
+        it posts.  The test below still reads the refund's one date, through a
+        statement row, which counts it.
+        """
         card = _card(seed_user)
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
@@ -348,7 +357,7 @@ class TestARefundHasOneDate:
         )
         template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
 
-        assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("30.00")
+        assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("40.00")
 
     @pytest.mark.parametrize(
         "posted_on", [None, date(2026, 1, 28)], ids=["in_flight", "posted_after_the_row"],

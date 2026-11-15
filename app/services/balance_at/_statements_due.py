@@ -106,8 +106,9 @@ class PaidWith:
         payments: The transfers into the card dated after its balance was
             taken and by its due date.
         credits: The other money into the card in that window, a refund or a
-            redemption, which the rule counts all the same (R-CC22: "every
-            transfer or credit into the card").
+            redemption, which lowers what is owed, and so the statement
+            balance's and the card's figures, but is no payment toward the
+            minimum (ruling plan#4258).
         next_payment: The first payment into the card dated after its due
             date, by the saved horizon: the day, and what the transfers into
             the card dated that day pay together, a refund being no payment
@@ -176,7 +177,9 @@ class StatementToFallDue:
 
         Every transfer or credit into the card dated after its balance was
         taken and by :attr:`due_on`: the rule's X for a payment dated
-        :attr:`due_on` (the module docstring of :mod:`._card_payment`).
+        :attr:`due_on` toward the statement balance (the module docstring of
+        :mod:`._card_payment`).  The minimum's X is the payments alone (ruling
+        plan#4258).
         """
         return self.paid_with.payments + self.paid_with.credits
 
@@ -225,15 +228,17 @@ class StatementChoices:
             payment lowers what is left one for one.  No key for an amount
             offered at what is left.
         enough_for_the_minimum: The minimum's offer where it is below the
-            minimum less what is paid by the due date (task plan#4189): less of
+            minimum less the payments by the due date, the minimum's X
+            (task plan#4189, ruling plan#4258): less of
             the statement is owed now than is left of its minimum, which ruling
             plan#4159 leaves standing: the rule's ceiling binds, which it can
-            only where the card's balance is stated after the close (a true-up,
-            or its books opening), the minimum being clamped to the balance it
-            is taken from (the card trued up to $10.00 on a $25.00 minimum,
-            nothing paid).  The offer, and not what is left, is
-            what meets the minimum, the card's own rows paying less once it is
-            planned (ruling plan#4195).  ``None`` otherwise.
+            only after the close, the minimum being clamped to the balance it
+            is taken from: a true-up or the books opening then, or a refund,
+            which lowers what is owed but is no payment (ruling plan#4258) (the
+            card trued up to $10.00 on a $25.00 minimum, nothing paid).  The
+            offer, and not what is left, is what meets the minimum, the card's
+            own rows paying less once it is planned (ruling plan#4195).
+            ``None`` otherwise.
     """
 
     offered: "tuple[tuple[CardPaymentModeEnum, Decimal], ...]"

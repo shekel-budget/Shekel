@@ -18,7 +18,8 @@ state.  These tests assert, without re-executing DML in the worker:
     sources, ``equity_opening`` kind) -- membership, not the exact row set,
     since Steps 2-4 also populate these tables.  The cumulative inline-seed
     coverage for every enum member lives in ``test_posting_ref_seed_parity.py``
-    and the exact enum<->DB-row parity in ``tests/test_ref_cache.py``;
+    and the exact enum<->DB-row parity in
+    ``tests/test_ref_cache/test_the_ledger_vocabularies.py``;
   * the ``downgrade`` is not a bare pass -- it deletes exactly the five rows
     the ``upgrade`` adds across the three tables.
 

@@ -85,7 +85,7 @@ that this scan has never covered and does not claim to.)
 
 These are SOURCE-level guards.  The complementary RUNTIME guarantee -- that
 the seeded database actually contains a row for every member -- is enforced
-by the enum<->DB-row parity tests in ``tests/test_ref_cache.py`` and, at app
+by the enum<->DB-row parity tests in ``tests/test_ref_cache/`` and, at app
 start, by ``ref_cache.init()`` itself (which raises if any member is
 unresolved).  A migration that deletes a previously-seeded value would slip
 past the source scans but be caught by those runtime tests; the layers

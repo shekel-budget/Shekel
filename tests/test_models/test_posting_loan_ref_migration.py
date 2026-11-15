@@ -21,7 +21,7 @@ state.  These tests assert, without re-executing DDL/DML in the worker:
     its own later migration, so f8e025a8be41 is no longer this table's sole
     producer.  The exact row set is pinned against the enum (the source of
     truth) by ``test_ledger_account_kind_enum_matches_db`` in
-    ``tests/test_ref_cache.py``;
+    ``tests/test_ref_cache/test_the_ledger_vocabularies.py``;
   * this migration's own contributions to the shared tables are present
     (the four loan kinds, the ``loan_payment`` source) -- membership, not
     the exact row set, since Steps 2/3 also populate them and later steps
@@ -105,7 +105,7 @@ class TestMigratedState:
         asserts f8e025a8be41's own seven contributions survive at HEAD; the
         exact row set (no stray INSERT, no dropped value) is pinned against
         the enum by ``test_ledger_account_kind_enum_matches_db`` in
-        ``tests/test_ref_cache.py``.
+        ``tests/test_ref_cache/test_the_ledger_vocabularies.py``.
         """
         with app.app_context():
             kinds = {

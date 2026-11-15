@@ -478,7 +478,7 @@ def raise_type_id(member):
     earlier wording here ("what any future reader must go through") as
     exactly the speculative justification CLAUDE.md rule 13 forbids.  It is
     retained rather than deleted because it is one member of a uniform
-    per-enum accessor set that ``tests/test_ref_cache.py`` grades as a set;
+    per-enum accessor set that ``tests/test_ref_cache/`` grades as a set;
     deleting one member alone is its own change, and it is named here so the
     next reader does not have to rediscover that it is unused.
 

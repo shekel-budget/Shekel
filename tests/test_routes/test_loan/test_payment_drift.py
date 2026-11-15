@@ -547,7 +547,7 @@ class TestPaymentDrift:
         (``_resync_scalar``, until plan step X-bp), so the first cut of the
         card -- and the drift before it -- would have shown $9,999.00 as what
         the loan is paid and judged the drift on it.  The strip prices the
-        next occurrence through ``cash_ledger.definition_cash`` (ruling
+        next occurrence through ``cash_ledger.definition_cash_by_row`` (ruling
         R-R67's one producer), so it shows the price in effect for that date,
         and the shortfall sentence names the same figure.
         """

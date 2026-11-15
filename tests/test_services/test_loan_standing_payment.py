@@ -18,7 +18,7 @@ Three properties are pinned here:
   R7d-g-3 went with the last figure read off the picked definition (ruling
   **R-R83**; plan ledger row **D49**);
 * the ESTIMATED tier prices an occurrence through the amount model's own arm
-  (:func:`~app.services.cash_ledger.definition_cash`, plan step R16-b-2, which
+  (:func:`~app.services.cash_ledger.definition_cash_by_row`, plan step R16-b-2, which
   deleted the ``standing_installment_cash`` copy this module used to grade;
   its three arms are graded against the row's own rule in
   ``test_amount_source``);
@@ -202,7 +202,7 @@ class TestStandingPayment:
         assert standing is template
         assert loan_payment_config(standing) == (False, Decimal("0.00"))
         # The PRICE is not on the value: the tier resolves it per occurrence
-        # through the amount model (``cash_ledger.definition_cash``).
+        # through the amount model (``cash_ledger.definition_cash_by_row``).
 
     def test_it_reads_the_mode_and_the_extra_from_the_settings_row(
         self, seed_user, db,  # pylint: disable=unused-argument

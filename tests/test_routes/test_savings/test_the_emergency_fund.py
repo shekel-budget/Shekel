@@ -481,7 +481,7 @@ class TestEmergencyFundCommittedBaseline:
         (``obligations_aggregator.todays_price``, ruling plan#2693), and the
         nearest state a definition can reach -- a price series left EMPTY by
         a writer that went around the one write door -- is one its rows
-        refuse (``cash_ledger.stated_price``).  Skipping it would understate
+        refuse (``cash_ledger.stated_prices``).  Skipping it would understate
         what the owner is committed to with nothing on the page saying so,
         the disposition plan step R7a-2b removed from this same total for a
         rule the app cannot read.

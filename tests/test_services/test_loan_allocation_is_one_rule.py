@@ -17,146 +17,32 @@ until plan step recurrence:R16-d, :func:`~app.utils.money.installment_interest`
 since) -- so both halves of a loan payment's arithmetic are reachable from
 every walk.
 
-Two properties are pinned, and they fail for different reasons:
+:class:`TestTheAllocationSitsBelowEveryWalk` pins that the shared rule is still
+reachable from every walk: it fails if the rule is moved back up, which is the
+state that MADE restating it necessary.
 
-* :class:`TestEveryWalkAllocatesThroughTheOneRule` -- each producer's split
-  EQUALS the shared rule's over a swept input space.  It fails if a producer
-  restates the rule, however subtly.
-* :class:`TestTheAllocationSitsBelowEveryWalk` -- the shared rule is still
-  reachable from every walk.  It fails if the rule is moved back up, which is
-  the state that MADE restating it necessary.  A green first class with a red
-  second one means the duplication is about to be re-forced.
+*A second class, ``TestEveryWalkAllocatesThroughTheOneRule``, held each
+producer's split EQUAL to the shared rule's over a swept input space, so a
+producer restating the rule, however subtly, failed it.  Its last producer was
+the contract's forward projection (``amortization_engine._projection``'s
+``_apply_contractual_payment`` and the ``is_last_month`` closing rule beside
+it), until plan step recurrence:R16-f (ruling R-R53) deleted that walk: the
+one replay (``loan_ledger.replay_loan_events``) is the rule's one caller, and
+it closes a loan by its own closing payment (``loan_ledger.ClosingCash``),
+graded in ``test_a_closing_payment_in_the_replay``.  The class went with the
+arm it graded, as the override arm's test went at plan step R7d-g-3 (ruling
+**R-R88**).*
 """
 
 import ast
 import pathlib
-import random
-from datetime import date
-from decimal import Decimal
 
 import pytest
-
-from app.enums import InterestAccrualConventionEnum
-from app.services.amortization_engine._projection import (
-    _apply_contractual_payment,
-)
-from app.services.installment_calendar import accrual_window
-from app.utils.money import (
-    apply_payment_cash,
-    installment_interest,
-    round_money,
-)
 
 # Anchored to THIS file, not the working directory: the closure tests below
 # walk the tree, and a relative path would silently grade an empty set from
 # any cwd but the repo root.
 APP_ROOT = pathlib.Path(__file__).resolve().parents[2] / "app"
-
-ZERO = Decimal("0.00")
-PAY_DATE = date(2026, 10, 1)
-#: The window the installment due on ``PAY_DATE`` charges for: September.
-PAY_WINDOW = accrual_window(PAY_DATE, PAY_DATE.day)
-# Fixed seed: a sweep that changes run to run cannot be quoted in a review.
-SWEEP_SEED = 20260901
-SWEEP_TRIALS = 2_000
-
-
-def _sweep():
-    """Yield ``(balance, annual_rate, interest, cash, extra)`` across the space.
-
-    Deliberately includes the boundaries each producer branches on: a payment
-    below the period interest (negative amortization), one that exactly clears
-    the balance, and one that overruns it.
-    """
-    rng = random.Random(SWEEP_SEED)
-    for _ in range(SWEEP_TRIALS):
-        balance = Decimal(str(round(rng.uniform(0.01, 400_000), 2)))
-        rate = Decimal(str(round(rng.uniform(0.0, 0.15), 5)))
-        interest = installment_interest(
-            balance, rate, *PAY_WINDOW,
-            InterestAccrualConventionEnum.MONTHLY_1_12,
-        )
-        # A third of the draws land at or past the balance, so the cap and
-        # overrun arms are swept rather than left to chance on a wide uniform.
-        cash = rng.choice([
-            Decimal(str(round(rng.uniform(0.0, 6_000), 2))),
-            round_money(balance + interest),
-            round_money(balance + interest + Decimal(str(rng.uniform(0, 500)))),
-        ])
-        extra = Decimal(str(round(rng.choice(
-            [0.0, 0.0, rng.uniform(0, 3_000)]), 2)))
-        yield balance, rate, interest, cash, extra
-
-
-class TestEveryWalkAllocatesThroughTheOneRule:
-    """Each walk's split equals :func:`apply_payment_cash`'s, over the sweep.
-
-    Three walks since plan step R7d-g-3: the projection's override path
-    (``_apply_override_payment``, the planned-outlay arm the loan resolver's
-    committed slice rode) went with that slice when the balance seam's fold
-    became the one planned walk (ruling **R-R88**), so the arm this class
-    graded beside the two below no longer exists to restate anything.
-    """
-
-    def test_the_sweep_reaches_every_branch_it_claims_to(self):
-        """The sweep is only evidence if it visits the arms it names.
-
-        Without this, a change that narrowed the generator would leave the
-        three tests below green while testing one branch each.
-        """
-        seen = set()
-        for balance, _rate, interest, cash, _extra in _sweep():
-            parts = apply_payment_cash(cash, balance, interest, ZERO)
-            if parts.principal < 0:
-                seen.add("negative_amortization")
-            if parts.excess > 0:
-                seen.add("overrun")
-            if parts.balance_after == ZERO and parts.excess == ZERO:
-                seen.add("exact_payoff")
-            if parts.balance_after > 0 and parts.principal > 0:
-                seen.add("ordinary")
-        assert seen == {
-            "negative_amortization", "overrun", "exact_payoff", "ordinary",
-        }, f"sweep missed branches: {seen}"
-
-    def test_the_contractual_path_allocates_through_the_one_rule(self):
-        """``amortization_engine._apply_contractual_payment`` restates nothing.
-
-        ``is_last_month`` stays its own and is asserted separately: forcing the
-        final row to absorb the residue is a SCHEDULE-closing rule, not a
-        statement about how cash divides.
-        """
-        for balance, _rate, interest, cash, extra in _sweep():
-            principal, payment, applied_extra, new_balance = (
-                _apply_contractual_payment(
-                    balance, interest, cash, extra, False)
-            )
-            parts = apply_payment_cash(cash, balance, interest, ZERO)
-            if parts.excess > 0 or parts.balance_after <= 0:
-                assert (principal, payment) == (balance, balance + interest)
-                assert (applied_extra, new_balance) == (ZERO, ZERO)
-            else:
-                assert principal == parts.principal
-                assert payment == cash
-                assert new_balance == round_money(
-                    parts.balance_after - applied_extra)
-
-    def test_the_last_scheduled_month_absorbs_the_residue_regardless(self):
-        """``is_last_month`` closes the schedule and is NOT the allocation.
-
-        Pinned separately so the test above cannot be read as saying the final
-        row is a split like any other.
-        """
-        balance, interest, cash = (
-            Decimal("5000.00"), Decimal("25.00"), Decimal("100.00"))
-        assert _apply_contractual_payment(
-            balance, interest, cash, ZERO, True,
-        ) == (balance, balance + interest, ZERO, ZERO)
-        # The same inputs on a NON-final month leave the balance standing, so
-        # the assertion above is about ``is_last_month`` and nothing else.
-        assert _apply_contractual_payment(
-            balance, interest, cash, ZERO, False,
-        )[3] > ZERO
 
 
 class TestTheAllocationSitsBelowEveryWalk:
@@ -236,16 +122,17 @@ class TestTheAllocationSitsBelowEveryWalk:
         )
 
     @pytest.mark.parametrize("walk", [
-        "app.services.amortization_engine",
         "app.services.loan_ledger",
         "app.services.balance_at",
     ])
     def test_every_walk_can_reach_the_rule(self, walk):
         """Each loan walk imports the leaf the rule lives in.
 
-        Three since plan step recurrence:R16-e deleted the fourth, the rate
-        engine's ``replay_schedule``; its row step and its entry here went with
-        it (ruling plan#3382).
+        Two since plan step recurrence:R16-f deleted the amortization engine's
+        contractual projection, which made the engine no walk; it went from
+        three when plan step recurrence:R16-e deleted the rate engine's
+        ``replay_schedule``, its row step and its entry here going with it
+        (ruling plan#3382).
         """
         assert "app.utils.money" in self._closure(walk), (
             f"{walk} cannot reach app.utils.money, so it cannot call the one "

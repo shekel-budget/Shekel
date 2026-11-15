@@ -875,15 +875,16 @@ _FENCED_MODULE_RULINGS = {
         # ROWS, no balance-at-T).  Its contractual forward went at plan step
         # recurrence:R16-f.
         "compute_payoff_scenarios",
-        # Rate-period machinery: the period set and the projection's terms
-        # off it -- contract terms, not balances.  The level P&I and the
-        # annual rate of the period containing a date
-        # (``compute_monthly_payment_baseline``, ``current_rate_baseline``)
-        # were ruled here too until plan task plan#3498 deleted them
-        # (ruling plan#3496); their entries go in the same edit, for the
-        # reason the ``row_valuation`` entry gives.
+        # Rate-period machinery: the period set -- contract terms, not
+        # balances.  The level P&I and the annual rate of the period
+        # containing a date (``compute_monthly_payment_baseline``,
+        # ``current_rate_baseline``) were ruled here too until plan task
+        # plan#3498 deleted them (ruling plan#3496), and the amortization
+        # engine's projection terms off the period set (``engine_terms``)
+        # until plan step recurrence:R16-f deleted them with the projection;
+        # each entry went in the same edit, for the reason the
+        # ``row_valuation`` entry gives.
         "resolve_periods",
-        "engine_terms",
         # How the note accrues interest: the stored convention id read back as
         # its enum member (plan step recurrence:R16-d) -- a contract term, the
         # furthest thing from a balance.

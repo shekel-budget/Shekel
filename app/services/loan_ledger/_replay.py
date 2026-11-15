@@ -149,7 +149,7 @@ The hypothetical ``extra_per_period`` does not join it, since nothing is left
 for it to pay; on a loan already at 0.00 it pays nothing.  The contractual
 projection's own walk stated this rule for itself
 (``amortization_engine._projection._apply_contractual_payment``'s
-``is_last_month``) until a later task of that step deletes the walk.
+``is_last_month``) until a later task of that step deleted the walk.
 
 Pure: plain data in, plain values out.  No I/O, no clock, no Flask.  All money is
 :class:`~decimal.Decimal`.

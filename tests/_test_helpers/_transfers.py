@@ -22,7 +22,8 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
     *The view carried the balance the loan's recorded events fold to until plan
     task plan#4165, and the payoff oracle's reference
     (:func:`contract_forward_references`) seeded its engine walk from it; that
-    reference reads the fold at the read itself now.*
+    walk went at plan step recurrence:R16-f, and the reference is the contract
+    line replayed with its extra since.*
 
     Pins the scenario and the as-of EXPLICITLY rather than through
     ``BalanceContext.build``, because the callers are frozen-clock or
@@ -61,34 +62,42 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     (:func:`app.services.balance_at.loan_contract_installments`): the record's
     facts, then every installment from the first after its last event (ruling
     plan#3382) at its level P&I, the term's last closing the loan.
-    ``with_extra`` is the amortization engine's own walk with *extra* a month
-    on top (``project_forward``'s what-if ``extra_monthly``), from the seam's
-    balance at the read (:func:`app.services.balance_at.positions` on the pass
-    the contract is read on, the fold over the same walk) at the contract's
-    first installment over the installments it has left -- a walk that
-    amortizes month by month and reads no payment record, so it reads nothing
-    off the fold it grades but its start.  *It started from the confirmed
-    view's balance until plan task plan#4165 deleted that second home of the
-    same fold.*
+    ``with_extra`` is the same line with *extra* a month joined, its own stream
+    replayed with it (``balance_at._loan_stream.replayed_with``, the replay
+    the raw target-date search probes).  So it is the one replay with a cash
+    source the fold it grades does not read: the contract's level P&I and
+    escrow, where the fold's plan prices the loan's recurring payment (ruling
+    **R-R53**, one fold with three cash sources).  Agreement says the plan
+    bills each installment as the contract does, with the standing extra on
+    top, on every month.  Past the payoff each of its installments is a refund
+    in full into a zero balance (finding REC-539), so its payoff is the first
+    whose balance reaches zero (:func:`app.services.balance_at.installments_payoff`).
 
-    *The composer produced this reference itself -- its ACCELERATED slice,
-    ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step R7d-g-3
-    deleted the composer's planned slices (ruling **R-R88**), and the contract
-    was the composer's ``original_forward``, ``project_forward`` over the
-    contract, until plan step recurrence:R16-f moved the contract onto the one
-    replay (ruling **R-R53**).*
+    *It was the amortization engine's own walk with the extra
+    (``project_forward``'s what-if ``extra_monthly``), started at the seam's
+    balance at the read, until plan step recurrence:R16-f deleted that walk;
+    the two gave the same dates and balances through the payoff (measured
+    2026-11-14 on the hand-stated notes ``test_the_contract_line_amortizes``
+    re-cut from the engine's tests).  It started from the confirmed view's
+    balance until plan task plan#4165 deleted that second home of the same
+    fold.  The composer produced this reference itself -- its ACCELERATED
+    slice, ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step
+    R7d-g-3 deleted the composer's planned slices (ruling **R-R88**), and the
+    contract was the composer's ``original_forward``, ``project_forward`` over
+    the contract, until plan step recurrence:R16-f moved the contract onto the
+    one replay.*
 
     Args:
         loan_params: The loan's :class:`LoanParams`.
         scenario_id: The scenario to scope the read pass to.
         as_of: The evaluation date the read pass folds the record to.
         extra: The what-if extra per month; ``0.00`` makes ``with_extra`` the
-            contract's own rows.
+            contract's own installments.
 
     Returns:
-        ``(contract, with_extra)``: the contract line's installments
-        (``PaymentOutcome``, in installment order) and the engine's
-        contract-plus-extra rows (``AmortizationRow``, in date order).
+        ``(contract, with_extra)``: the contract line's installments, and the
+        same line's replayed with *extra* (each a list of ``PaymentOutcome``,
+        in installment order).
     """
     # Pylint: import-outside-toplevel -- helper-local, matching this module's
     # convention of importing app symbols inside the helper that needs them,
@@ -98,17 +107,17 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     from app.models.account import Account  # pylint: disable=import-outside-toplevel
     # Pylint: import-outside-toplevel -- as above.
     from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- as above: the seam, the loan's rate
-    # history and its terms for the engine walk.
-    from app.services import (  # pylint: disable=import-outside-toplevel
-        balance_at, loan_payment_service, loan_resolver,
-    )
-    # Pylint: import-outside-toplevel -- as above: the engine's own walk.
-    from app.services.amortization_engine import (  # pylint: disable=import-outside-toplevel
-        ProjectionInputs, project_forward,
+    # Pylint: import-outside-toplevel -- as above: the seam.
+    from app.services import balance_at  # pylint: disable=import-outside-toplevel
+    # Pylint: import-outside-toplevel, shekel-private-module-import -- as
+    # above, and the seam publishes the contract line's projections over a
+    # stored loan alone (``balance_at.loan_contract_installments``), so the
+    # line replayed with an extra is read off the seam module that composes
+    # and replays it, as the contract line's own tests do.
+    from app.services.balance_at._loan_stream import (  # pylint: disable=import-outside-toplevel,shekel-private-module-import
+        contract_line, replayed_with,
     )
 
-    ctx_loan = loan_payment_service.load_loan_context(loan_params.account_id)
     loan = db.session.get(Account, loan_params.account_id)
     pass_ctx = balance_at.BalanceContext(
         user_id=loan.user_id,
@@ -116,18 +125,9 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
         as_of=as_of,
     )
     contract = balance_at.loan_contract_installments(loan, pass_ctx)
-    with_extra = project_forward(
-        ProjectionInputs(
-            starting_balance=balance_at.positions(loan, pass_ctx, [as_of])[as_of],
-            starting_date=contract[0].due_date,
-            remaining_months=len(contract),
-            payment_day=loan_params.payment_day,
-            terms_schedule=loan_resolver.engine_terms(
-                loan_params, ctx_loan.rate_changes,
-            ),
-        ),
-        extra_monthly=extra,
-    )
+    with_extra = replayed_with(
+        contract_line(pass_ctx.loan_walk(loan).stream, as_of), extra,
+    ).projected_splits
     return contract, with_extra
 
 

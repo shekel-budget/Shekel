@@ -32,12 +32,10 @@ from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
 from app.services.amortization_engine import (
     AmortizationRow,
-    PeriodTerms,
     RateChangeRecord,
 )
 from app.services.rate_period_engine import (
     LoanTerms,
-    RatePeriod,
     build_rate_periods,
 )
 
@@ -202,9 +200,11 @@ def resolve_periods(loan_params, rate_changes):
     """Build the loan's rate periods from its params and rate-change feed.
 
     One construction shared by every resolver entry point
-    (:func:`._state.resolve_loan`, :func:`engine_terms`) so the period set
-    they read cannot drift apart.  The payoff composer read it too until plan
-    step recurrence:R16-f deleted its contractual forward.  Re-exported from
+    (:func:`._state.resolve_loan`) so the period set they read cannot drift
+    apart.  The payoff composer read it too until plan step recurrence:R16-f
+    deleted its contractual forward, and so did ``engine_terms``, which mapped
+    the periods onto the amortization engine's projection terms, until the
+    same step deleted that projection.  Re-exported from
     the package so the out-of-package Build-Order Step 4 split walk
     (:func:`app.services.loan_ledger.compute_loan_payment_splits`) reads the
     identical period set -- its accrued-interest rate per payment is sampled
@@ -226,61 +226,6 @@ def resolve_periods(loan_params, rate_changes):
         rate_changes=rate_changes,
         recorded_period_pi=_recorded_pi_from(rate_changes),
     )
-
-
-def _terms_from_periods(periods: list[RatePeriod]) -> list[PeriodTerms]:
-    """Map the loan's rate periods onto the projection engine's terms feed.
-
-    One :class:`~app.services.amortization_engine.PeriodTerms` per
-    :class:`~app.services.rate_period_engine.RatePeriod`, carrying the
-    period's start date, rate, level P&I and accrual convention verbatim -- the rate-period
-    engine stays the single producer of those figures and
-    ``project_forward`` consumes them unchanged, so the schedule's
-    projected rows and the loan card cannot diverge (DH-#1).  The full
-    period set is mapped, past periods included: a projection whose
-    ``starting_date`` lags ``as_of`` (a stale anchor with no confirmed
-    payments) is still governed month by month by its true periods.
-
-    Args:
-        periods: The ordered :class:`RatePeriod` list from
-            :func:`resolve_periods`.
-
-    Returns:
-        The corresponding :class:`PeriodTerms` list, in the same order.
-    """
-    return [
-        PeriodTerms(
-            start_date=period.start_date,
-            annual_rate=period.annual_rate,
-            monthly_pi=period.period_pi,
-            convention=period.convention,
-        )
-        for period in periods
-    ]
-
-
-def engine_terms(loan_params, rate_changes) -> list[PeriodTerms]:
-    """Build the projection engine's terms schedule for a loan.
-
-    Public entry point for a caller OUTSIDE the resolver that drives the
-    amortization engine's projection directly, so its projection reads the
-    same rate-period figures the resolver and the loan card do.  *The loan
-    route's raw target-date search (``amortization_engine.PayoffRequest``)
-    was that caller until plan step recurrence:R16-f moved the answer onto
-    the contract line; no production reader is left, and the projection it
-    feeds goes with it in the same step.*  *The payoff composer mapped its own period list through
-    :func:`_terms_from_periods` until plan step recurrence:R16-f deleted its
-    contractual forward.*
-
-    Args:
-        loan_params: The loan's :class:`LoanParams`-shaped object.
-        rate_changes: Optional :class:`RateChangeRecord` feed (must
-            contain the origination row, per :func:`_origination_rate`).
-
-    Returns:
-        The loan's full :class:`PeriodTerms` schedule.
-    """
-    return _terms_from_periods(resolve_periods(loan_params, rate_changes))
 
 
 @dataclass(frozen=True)

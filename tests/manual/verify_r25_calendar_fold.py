@@ -71,7 +71,6 @@ from app.models.loan_params import LoanParams
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
 from app.services import (
-    amortization_engine,
     balance_at,
     card_statement,
     installment_calendar,
@@ -315,12 +314,14 @@ def pure_semi_monthly():
 
 
 def pure_loan_engines():
-    """The rate engine's boundaries, the projection and both calculators.
+    """The rate engine's boundaries.
 
     The schedule-slot walk (``amortization_engine.schedule_dates``) was
     digested here too, between the projection and the payoff calculator,
-    until plan task plan#3389 deleted it (plan step recurrence:R16-e), so
-    this tree prints one ``PURE`` line fewer than R25's base and branch.
+    until plan task plan#3389 deleted it (plan step recurrence:R16-e), and
+    the projection and both calculators until plan step recurrence:R16-f
+    deleted them (see the note below), so this tree prints four ``PURE``
+    lines fewer than R25's base and branch.
     """
     periods_digest = _Digest("build_rate_periods")
     for ordinal in MONTHS[:612]:
@@ -346,47 +347,16 @@ def pure_loan_engines():
                 ])
     print(periods_digest.line())
 
-    projection = _Digest("project_forward")
-    for ordinal in MONTHS[:612:3]:
-        for nominal in NOMINAL_DAYS:
-            starting = clamped_day(ordinal, (ordinal + nominal) % 31 + 1)
-            for remaining in (1, 13, 61):
-                rows = amortization_engine.project_forward(
-                    amortization_engine.ProjectionInputs(
-                        starting_balance=Decimal("20000.00"),
-                        starting_date=starting,
-                        remaining_months=remaining,
-                        payment_day=nominal,
-                        terms_schedule=[
-                            amortization_engine.PeriodTerms(
-                                start_date=starting, annual_rate=Decimal("0.06"),
-                                monthly_pi=Decimal("386.66"),
-                                convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                            ),
-                            amortization_engine.PeriodTerms(
-                                start_date=add_months(starting, 7),
-                                annual_rate=Decimal("0.08"),
-                                monthly_pi=Decimal("402.10"),
-                                convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                            ),
-                        ],
-                    ),
-                    extra_monthly=Decimal("25.00"),
-                )
-                projection.add([
-                    (row.month, row.payment_date, row.payment, row.principal,
-                     row.interest, row.extra_payment, row.remaining_balance)
-                    for row in rows
-                ])
-    print(projection.line())
-
-    # *A ``calculate_payoff_by_date`` digest stood here until plan step
-    # recurrence:R16-f deleted the engine's payoff search (the raw target-date
-    # answer is the contract line's since), and a ``_project_refinance`` digest
-    # until the same step made the refinance's new loan the one replay over its
-    # opening (``balance_at.loan_refinance_installments``): this harness runs
-    # only names both of R25's trees hold, and a tree after R16-f holds neither
-    # name.*
+    # *A ``project_forward`` digest stood here until plan step recurrence:R16-f
+    # deleted the amortization engine's projection (the contract is the one
+    # replay with the contract's cash since), a ``calculate_payoff_by_date``
+    # digest until the same step deleted the engine's payoff search (the raw
+    # target-date answer is the contract line's since), and a
+    # ``_project_refinance`` digest until the same step made the refinance's
+    # new loan the one replay over its opening
+    # (``balance_at.loan_refinance_installments``): this harness runs only
+    # names both of R25's trees hold, and a tree after R16-f holds none of the
+    # three.*
 
 
 def pure_installment_price():

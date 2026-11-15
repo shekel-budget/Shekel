@@ -22,7 +22,9 @@ sub-modules; the public surface is re-exported here so
   :class:`LoanInputs` bundle :func:`resolve_loan` takes.  It selected the
   loan's governing anchor too (``select_latest_anchor``) until plan task
   plan#4165: its one reader was the contract's old forward, gone at plan step
-  recurrence:R16-f.
+  recurrence:R16-f.  The same step deleted its map of the periods onto the
+  amortization engine's projection terms (``engine_terms``) with the
+  projection.
 * :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer:
   the payment and the rate) and :class:`LoanState`.  Its two cheap lookups, the level payment
   (``compute_monthly_payment_baseline``) and the rate
@@ -106,7 +108,6 @@ from ._periods import (
     ConfirmedLedgerView,
     LoanInputs,
     accrual_convention,
-    engine_terms,
     resolve_periods,
 )
 from ._state import (
@@ -121,7 +122,6 @@ __all__ = [
     "PayoffScenarios",
     "accrual_convention",
     "compute_payoff_scenarios",
-    "engine_terms",
     "resolve_loan",
     "resolve_periods",
 ]

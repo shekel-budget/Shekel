@@ -53,9 +53,9 @@ class AccountProjectionKind(Enum):
        line the same replay over the facts with the contract's cash
        (:func:`app.services.balance_at.loan_contract_installments`).  *The
        contract's reference schedule was*
-       :func:`app.services.amortization_engine.project_forward` *fed by the
-       resolver's payoff composer until plan step recurrence:R16-f, and the
-       past half was*
+       ``amortization_engine.project_forward`` *fed by the resolver's payoff
+       composer until plan step recurrence:R16-f deleted it, and the past
+       half was*
        ``rate_period_engine.replay_schedule`` *until that walk took it; plan
        step recurrence:R16-e deleted the replay.*
     2. :data:`INTEREST` -- a modelled accrual over the account's folded
@@ -100,8 +100,8 @@ def classify_account(account) -> AccountProjectionKind:
     The order matters: an :class:`~app.models.ref.AccountType` for
     which both ``has_amortization`` and ``has_interest`` are True
     (no such row exists in the seed catalog today, but the schema
-    permits it) classifies as :data:`AMORTIZING` because the
-    amortization engine consumes the schedule and the interest
+    permits it) classifies as :data:`AMORTIZING` because the loan's
+    walk charges the balance its own interest and the interest
     calculator's layered interest accrual is irrelevant for a
     liability balance.
 

@@ -16,8 +16,10 @@ ways:
 * :class:`TestLoanPayoffDateSeam` -- the seam entry against the contract
   (the contract line's payoff, ``balance_at.loan_contract_installments``; the
   composer's contractual slice until plan step recurrence:R16-f) and the
-  engine's OWN projection with the extra (``project_forward``, an independent
-  producer) on real loans,
+  contract line replayed with the extra (a cash source the fold does not
+  read, the contract's own installments; the engine's own projection,
+  ``project_forward``, until plan step recurrence:R16-f deleted it) on real
+  loans,
   so a HEALTHY or OVERPAYING loan's derived payoff EQUALS the contract's (those
   cutovers at C8c move no baseline) and a standing extra beats the contractual
   date (the fold-to-zero, not ``plan[-1].date``).

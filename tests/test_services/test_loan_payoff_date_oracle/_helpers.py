@@ -125,21 +125,26 @@ def _reference_payoffs(loan_params, scenario_id, as_of, extra):
     """Return (payoff with *extra* a month, pure-contractual payoff) -- the reference.
 
     The reference (:func:`tests._test_helpers.contract_forward_references`):
-    with *extra*, ``project_forward`` over the CONTRACT from the confirmed
-    balance, a walk that amortizes month by month and consumes no payment
-    records at all -- a different code path from the seam's fold, so agreement
-    is meaningful, not tautological; without, the contract line's payoff
-    (:func:`app.services.balance_at.installments_payoff`, the one payoff
-    rule), the date its balance first reaches zero.  *The extra side was the
-    composer's ACCELERATED slice until plan step R7d-g-3 deleted the
-    composer's planned slices (ruling **R-R88**), and the contractual side
-    the composer's ``original_forward[-1]`` until plan step recurrence:R16-f
-    (ruling **R-R53**).*
+    with *extra*, the CONTRACT line replayed with the extra, the one replay
+    paying the contract's own installments rather than the plan's priced
+    payments -- a different cash source from the seam's fold, so agreement
+    says the plan bills what the contract does, not that the fold agrees with
+    itself; without, the contract line itself.  Each side's payoff is the one
+    payoff rule (:func:`app.services.balance_at.installments_payoff`), the
+    date its balance first reaches zero.  *The extra side was the composer's
+    ACCELERATED slice until plan step R7d-g-3 deleted the composer's planned
+    slices (ruling **R-R88**), then the amortization engine's own walk
+    (``project_forward``, whose last row was the payoff) until plan step
+    recurrence:R16-f deleted it, and the contractual side the composer's
+    ``original_forward[-1]`` until that step (ruling **R-R53**).*
     """
     contract, with_extra = contract_forward_references(
         loan_params, scenario_id, as_of, extra,
     )
-    return with_extra[-1].payment_date, balance_at.installments_payoff(contract)
+    return (
+        balance_at.installments_payoff(with_extra),
+        balance_at.installments_payoff(contract),
+    )
 
 
 def _current_period(periods, today):

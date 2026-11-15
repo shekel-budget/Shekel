@@ -377,9 +377,10 @@ class _PeriodInputs:
 
     Bundles the inputs that stay fixed for the whole forward walk so the
     per-period helper takes one cohesive object rather than a fistful of
-    parallel constants.  Mirrors ``amortization_engine.ProjectionInputs``
-    (a projection's fixed forward-only terms); the values that evolve
-    period to period live in :class:`_ProjectionState`.
+    parallel constants; the values that evolve period to period live in
+    :class:`_ProjectionState`.  *It mirrored ``amortization_engine.ProjectionInputs``
+    (a loan projection's fixed forward-only terms) until plan step
+    recurrence:R16-f deleted that projection.*
 
     Attributes:
         assumed_annual_return: Decimal annual return rate, normalized once.

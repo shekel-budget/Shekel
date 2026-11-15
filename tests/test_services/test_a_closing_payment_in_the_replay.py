@@ -7,7 +7,8 @@ payment states no cash (:class:`~app.services.loan_ledger.ClosingCash`) and
 balance and every charge standing when it walks it: no excess, and the loan
 closes at 0.00.  This is the rule the contractual projection's own walk
 stated for itself (``amortization_engine._projection._apply_contractual_payment``'s
-``is_last_month``), now in the one replay.
+``is_last_month``), now in the one replay; plan step recurrence:R16-f deleted
+that walk.
 
 Every loan here is $3,000.00 at 5%, opened 2026-01-01, its installments due
 on the 1st, so the level payment over three months is $1,008.34

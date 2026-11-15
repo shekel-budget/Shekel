@@ -189,12 +189,15 @@ def timeline_payoff_date(
     last date: a recurring payment's plan runs PAST the contractual payoff (its
     occurrences' window, ``_plan._PAYOFF_EXTENSION_MONTHS`` installments past the
     contract's last), so a loan paying extra reaches zero at an EARLIER
-    installment (the date the engine's own contract-plus-extra projection
-    reaches, ``project_forward(extra_monthly=...)``) and an underpaying one at a
-    LATER installment in the window (a real date, where the contract's
-    projection forces its last date via ``is_last_month``).  A loan with no
+    installment (the date the contract line replayed with that extra reaches,
+    :func:`._loan_stream.replayed_with`) and an underpaying one at a LATER
+    installment in the window (a real date, where the contract line closes the
+    loan on the term's last installment with whatever it then owes, a CLOSING
+    payment, :class:`~app.services.loan_ledger.ClosingCash`).  A loan with no
     recurring payment is planned as its contract line, which closes it on the
-    term's last installment (ruling **plan#3982**).
+    term's last installment (ruling **plan#3982**).  *The contract's own walk,
+    ``amortization_engine.project_forward``, gave both reference dates until
+    plan step recurrence:R16-f deleted it (ruling R-R53).*
 
     Two ``None`` cases, kept distinct from a real payoff date so the caller can
     tell "already done" from "never pays off" (both differ from "pays off on date
@@ -261,11 +264,12 @@ def required_extra(
 
     **Why it is not the schedule search it replaced.**  The retired
     ``loan_resolver.target_date_outlook`` binary-searched
-    ``amortization_engine.project_forward``, which amortizes one contractual
-    installment per month whether or not a payment stands behind it (finding
-    B-9).  For a delinquent or drifted loan that walk retires the debt EARLIER
-    than the fold does, so it could report "no extra needed" for a target the
-    loan does not actually reach -- contradicting the payoff chip on the same
+    ``amortization_engine.project_forward`` (deleted at plan step
+    recurrence:R16-f), which amortized one contractual installment per month
+    whether or not a payment stood behind it (finding B-9).  For a delinquent
+    or drifted loan that walk retired the debt EARLIER than the fold does, so
+    it could report "no extra needed" for a target the loan does not actually
+    reach -- contradicting the payoff chip on the same
     screen, which folds.  Searching the fold removes the second model rather than
     relabelling its answer.
 

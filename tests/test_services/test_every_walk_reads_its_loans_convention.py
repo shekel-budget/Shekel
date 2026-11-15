@@ -3,8 +3,11 @@
 Plan step **recurrence:R16-d**, its third piece (finding **D52**; ruling
 plan#3345).  The convention enters ONCE, where the stored id is read back as
 its member (:func:`app.services.loan_resolver.accrual_convention`), and rides
-the values every walk already holds: the rate periods, the projection's terms,
-the replay's charges, and the payoff strategy's debts.
+the values every walk already holds: the rate periods, the replay's charges,
+and the payoff strategy's debts.  *It rode the contract's forward projection's
+terms too (``amortization_engine.PeriodTerms``), until plan step
+recurrence:R16-f deleted that walk: the contract is the one replay since, which
+charges under the periods' convention, graded below as the replay.*
 
 **Why a sentinel.**  The list has one member, so a walk that ignored the loan
 and named ``MONTHLY_1_12`` itself would pass any test that only compared
@@ -36,12 +39,7 @@ import pytest
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
 from app.services import debt_strategy_service, loan_resolver
-from app.services.amortization_engine import (
-    PeriodTerms,
-    ProjectionInputs,
-    RateChangeRecord,
-    project_forward,
-)
+from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import installment_dates
 from app.services.loan_ledger import (
     LoanCalendar,
@@ -65,16 +63,17 @@ _PRINCIPAL = Decimal("100000.00")
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every module that calls the one interest producer, by the walk it is: the
-#: posted ledger's replay, the contractual schedule (its walk between two rate
-#: periods), the forward projection, and the payoff strategy.
-#: :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that hold the
-#: producer, by identity, so a fifth module cannot bind it under any name
-#: unspied.  *The schedule's replay rows (``rate_period_engine.replay_schedule``)
-#: charged through it too until plan step recurrence:R16-e deleted that walk.*
+#: one replay (the posted ledger, the plan's timeline and the contract line),
+#: the contractual schedule (its walk between two rate periods), and the payoff
+#: strategy.  :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that
+#: hold the producer, by identity, so a fourth module cannot bind it under any
+#: name unspied.  *The schedule's replay rows (``rate_period_engine.replay_schedule``)
+#: charged through it too until plan step recurrence:R16-e deleted that walk, and
+#: the contract's forward projection (``amortization_engine._projection``) until
+#: plan step recurrence:R16-f deleted that one.*
 _WALKS = {
     "replay": "app.services.loan_ledger._replay",
     "schedule": "app.services.rate_period_engine",
-    "projection": "app.services.amortization_engine._projection",
     "strategy": "app.services.debt_strategy_service",
 }
 
@@ -201,32 +200,6 @@ class TestTheConventionEntersOnce:
         periods = loan_resolver.resolve_periods(_params(), _origination_rate())
         assert periods
         assert all(period.convention is sentinel_convention for period in periods)
-
-    def test_the_projections_terms_carry_it_too(self, sentinel_convention):
-        """``engine_terms`` maps each period's convention onto its ``PeriodTerms``."""
-        terms = loan_resolver.engine_terms(_params(), _origination_rate())
-        assert terms
-        assert all(entry.convention is sentinel_convention for entry in terms)
-
-    @pytest.mark.parametrize(
-        "not_a_member", [1, None, "monthly_1_12"],
-        ids=["a-stored-id", "none", "the-members-name"],
-    )
-    def test_projection_terms_refuse_a_value_that_is_not_a_member(
-        self, not_a_member,
-    ):
-        """The stored id, ``None`` and the name string are refused where terms are built.
-
-        Not at the first row the projection charges: the three values a
-        caller could hand over by mistake fail at construction.
-        """
-        with pytest.raises(TypeError, match="convention must be an"):
-            PeriodTerms(
-                start_date=date(2026, 1, 1),
-                annual_rate=Decimal("0.06"),
-                monthly_pi=Decimal("1500.00"),
-                convention=not_a_member,
-            )
 
 
 class TestEachChargeCarriesItsWindow:
@@ -358,38 +331,6 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             for call in producer_calls["schedule"]
         )
 
-    def test_the_projection_charges_each_row_under_it(
-        self, producer_calls, sentinel_convention,
-    ):
-        """``amortization_engine._projection``: each row's installment window.
-
-        Three rows from Feb 1.  The first row's window opens Jan 1, the due
-        day before it, never on the projection's own starting day: a window
-        inside one month would charge nothing.
-        """
-        rows = project_forward(ProjectionInputs(
-            starting_balance=_PRINCIPAL,
-            starting_date=date(2026, 2, 1),
-            remaining_months=3,
-            payment_day=1,
-            terms_schedule=loan_resolver.engine_terms(
-                _params(), _origination_rate(),
-            ),
-        ))
-
-        assert [row.payment_date for row in rows] == [
-            date(2026, 2, 1), date(2026, 3, 1), date(2026, 4, 1),
-        ]
-        assert _windows(producer_calls["projection"]) == [
-            (date(2026, 1, 1), date(2026, 2, 1)),
-            (date(2026, 2, 1), date(2026, 3, 1)),
-            (date(2026, 3, 1), date(2026, 4, 1)),
-        ]
-        assert all(
-            call.convention is sentinel_convention
-            for call in producer_calls["projection"]
-        )
-
     def test_the_payoff_strategy_charges_a_stored_loan_under_it(
         self, auth_client, seed_user, db, seed_periods_today,
         producer_calls, sentinel_convention,
@@ -439,7 +380,9 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         new loan was the engine's projection until plan step
         recurrence:R16-f made it the one replay over its opening
         (``balance_at.loan_refinance_installments``), so its first charge is
-        the replay's call now, where it was the projection's.
+        the replay's call now, where it was the projection's; the same step
+        deleted the projection, and with it this test's check that the page
+        made no projection call.
         """
         account = create_loan_account(
             seed_user, db.session, name="Van", principal=Decimal("25000.00"),
@@ -459,7 +402,6 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             call.balance for call in producer_calls["replay"]
             if call.balance == Decimal("123456.78")
         ] == [Decimal("123456.78")]
-        assert not producer_calls["projection"]
         assert all(
             call.convention is sentinel_convention
             for calls in producer_calls.values() for call in calls

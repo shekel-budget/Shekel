@@ -401,14 +401,19 @@ def loan_payoff_date(
     loan paying extra reaches zero at an EARLIER installment, and this returns that
     earlier date.  **The baseline is unmoved for a HEALTHY or OVERPAYING loan** --
     the fold reaches zero at or before the contractual last installment, the same
-    date the engine's contractual projection (``project_forward``) reports.  A loan
-    whose recurring payment UNDERPAYS gets a slightly-LATER date -- the fold keeps
-    paying its occurrences past the contractual date until it clears -- where
-    ``project_forward`` forces the contractual date via ``is_last_month`` (a phantom
-    final payment); a drift so severe it never clears within the window folds to
-    ``None``.  The drift is what C7's payment-drift warning surfaces.  A loan with
-    NO recurring payment is planned as its contract line, whose last installment
-    closes it at maturity whatever it owes then (ruling **plan#3982**).
+    date the loan's contract line reports (:func:`installments_payoff` over
+    :func:`loan_contract_installments`).  A loan whose recurring payment UNDERPAYS
+    gets a slightly-LATER date -- the fold keeps paying its occurrences past the
+    contractual date until it clears -- where the contract line closes the loan on
+    the term's last installment with whatever it then owes (a CLOSING payment,
+    :class:`~app.services.loan_ledger.ClosingCash`); a drift so severe it never
+    clears within the window folds to ``None``.  *The contract's date was the
+    amortization engine's own walk's, ``project_forward``, which forced it with a
+    phantom final payment (``is_last_month``), until plan step recurrence:R16-f
+    deleted that walk (ruling R-R53).*  The drift is what C7's payment-drift
+    warning surfaces.  A loan with NO recurring payment is planned as its
+    contract line, whose last installment closes it at maturity whatever it
+    owes then (ruling **plan#3982**).
 
     ``None`` for a loan already retired (owing nothing at ``ctx.as_of`` -- no
     forward crossing), negative amortization, an underpayment too severe to clear

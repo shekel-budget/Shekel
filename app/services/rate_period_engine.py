@@ -90,10 +90,10 @@ class RatePeriod:
             from :attr:`LoanTerms.convention`, the same on every period.  It
             rides the period because the period is what every walk already
             holds when it charges interest: the replay through
-            :attr:`~app.services.loan_ledger.AccrualCharge.period`, the
-            projection through its
-            :class:`~app.services.amortization_engine.PeriodTerms` (plan step
-            recurrence:R16-d).
+            :attr:`~app.services.loan_ledger.AccrualCharge.period` (plan step
+            recurrence:R16-d).  *The contract's forward projection held it
+            through its ``amortization_engine.PeriodTerms`` until plan step
+            recurrence:R16-f deleted that projection.*
     """
 
     index: int

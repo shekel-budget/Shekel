@@ -7,7 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from app.enums import AcctTypeEnum, InterestAccrualConventionEnum, StatusEnum
+from app.enums import AcctTypeEnum, StatusEnum
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
@@ -540,64 +540,27 @@ class TestAmortizationSchedule:
     ):
         """C-5.13-11: Totals row values match the sum of individual data rows.
 
-        Computes expected totals from the amortization engine directly
-        and verifies they appear in the rendered HTML.
+        For $250K at 6.5% for 360 months with no escrow, no extra, the plan
+        is the contract: 359 installments of the level M(250000, 0.065/12,
+        360) = $1,580.17 and a last that closes the loan for $1,580.55
+        ($1,572.03 left and its $8.52 of interest), so the payments total
+        359 x 1,580.17 + 1,580.55 = $568,861.58 and the interest that less
+        the $250,000.00 lent, $318,861.58.  No escrow means Payment total =
+        P&I total.
 
-        For $250K at 6.5% for 360 months with no escrow, no extra:
-        Total interest = sum of all monthly interest values over the
-        full schedule.  The engine computes this precisely using Decimal.
-        No escrow means Payment total = P&I total.
+        *The expected totals were summed off the amortization engine's own
+        contractual walk (``project_forward``) until plan step
+        recurrence:R16-f deleted it (ruling R-R53); it and the one replay
+        gave these two figures alike, measured 2026-11-14, so they are
+        pinned as figures.*
         """
-        # Compute expected totals from the engine via
-        # ``project_forward`` (Commit 9 of the amortization-engine
-        # split removed ``generate_schedule``).  The fixture loan has
-        # no payments and no overrides, so a pure contractual
-        # projection over the full term replicates the legacy
-        # surface's output exactly.
-        from app.services.amortization_engine import (  # pylint: disable=import-outside-toplevel
-            PeriodTerms,
-            ProjectionInputs,
-            calculate_monthly_payment,
-            project_forward,
-        )
-        from app.services.installment_calendar import (  # pylint: disable=import-outside-toplevel
-            first_installment_date,
-        )
-
-        principal = Decimal("250000.00")
-        rate = Decimal("0.06500")
-        term = 360
         # Originated on the first of the frozen today's month (2026-03-01)
         # so the first installment (Apr 1) is after today and the plan is
         # the whole contract: 360 installments, none overdue (see
         # ``test_schedule_has_correct_row_count``).
         origination_date = date(2026, 3, 1)
-        starting_date = first_installment_date(origination_date, 1)
-        contractual = calculate_monthly_payment(principal, rate, term)
-
-        schedule = project_forward(
-            ProjectionInputs(
-                starting_balance=principal,
-                starting_date=starting_date,
-                remaining_months=term,
-                payment_day=1,
-                terms_schedule=[PeriodTerms(
-                    start_date=starting_date,
-                    annual_rate=rate,
-                    monthly_pi=contractual,
-                    convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                )],
-            ),
-        )
-        expected_interest = sum(
-            (row.interest for row in schedule), Decimal("0.00"),
-        )
-        # No escrow on this test loan, so Payment = P&I total.
-        expected_payment = sum(
-            (row.payment for row in schedule), Decimal("0.00"),
-        )
-        formatted_interest = f"${expected_interest:,.2f}"
-        formatted_payment = f"${expected_payment:,.2f}"
+        formatted_interest = "$318,861.58"
+        formatted_payment = "$568,861.58"
 
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=origination_date,

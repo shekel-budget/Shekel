@@ -483,10 +483,12 @@ def _accrue_interest(state: _SimulationState, window: tuple[date, date]) -> None
 
     Charges through :func:`~app.utils.money.installment_interest`, the ONE
     interest producer, under each debt's own convention -- the same call
-    ``amortization_engine._projection``, ``rate_period_engine`` and the loan
-    replay make, so this simulation and the loan surfaces accrue
-    byte-identically by construction (plan step recurrence:R16-d moved all
-    five onto it from ``accrue_monthly_interest``, which it deleted).
+    ``rate_period_engine`` and the loan replay make, so this simulation and
+    the loan surfaces accrue byte-identically by construction (plan step
+    recurrence:R16-d moved all five onto it from ``accrue_monthly_interest``,
+    which it deleted).  *The contract's forward projection,
+    ``amortization_engine._projection``, made it too until plan step
+    recurrence:R16-f deleted that walk.*
 
     **It was a FIFTH inline spelling until this step, and the two were not the
     same function.**  It computed ``round_money(balance * rate / 12)``, which

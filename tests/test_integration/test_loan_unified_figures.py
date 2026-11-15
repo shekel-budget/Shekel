@@ -648,9 +648,11 @@ def test_standing_extra_folds_past_the_materialized_horizon(
     so the fold and the contractual schedule agree on the whole timeline rather
     than diverging on unpaid history via B-9), and has a recurring template but
     NO generated transfer, so its ENTIRE forward is the ESTIMATED tier
-    -- the pure N-15 path.  The fold is parallel-run against the engine's
-    contract-plus-extra forward (an INDEPENDENT producer, ``project_forward``
-    with the extra as its what-if) on EVERY month: equal on all of them means
+    -- the pure N-15 path.  The fold is parallel-run against the contract
+    line replayed with the extra (a cash source the fold does not read: the
+    contract's own installments, where the fold's plan prices the recurring
+    payment; the engine's own walk, ``project_forward``, until plan step
+    recurrence:R16-f deleted it) on EVERY month: equal on all of them means
     the ESTIMATED tier now applies the extra across the whole horizon.  The
     teeth: at a
     post-horizon date the fold must sit STRICTLY BELOW the pure-contractual
@@ -708,17 +710,18 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         _add_recurring_payment_with_extra(seed_user, account, extra)
         scenario_id = seed_user["scenario"].id
 
-        # One reference call yields BOTH references: the engine's
-        # contract-plus-extra forward (the extra applied every month, the
-        # fold's target) and the contract line (extra-free, the teeth's third
+        # One reference call yields BOTH references: the contract line
+        # replayed with the extra (the extra applied every month, the fold's
+        # target) and the contract line itself (extra-free, the teeth's third
         # reference).  The reference was the composer's COMMITTED slice with
         # the extra passed as the loan-level ``extra_principal``, then its
         # ACCELERATED slice, until plan step R7d-g-3 deleted the composer's
-        # planned slices (ruling **R-R88**); ``project_forward`` with the same
-        # figure as ``extra_monthly`` is the same walk, so the reference is
-        # byte-identical and still comes from an INDEPENDENT producer.  The
-        # extra-free side was the composer's ``original_forward`` until plan
-        # step recurrence:R16-f.
+        # planned slices (ruling **R-R88**), then ``project_forward`` with the
+        # same figure as ``extra_monthly`` until plan step recurrence:R16-f
+        # deleted that walk; the contract line replayed with the extra gives
+        # its dates and balances through the payoff, and refunds every
+        # installment past it into a zero balance (REC-539).  The extra-free
+        # side was the composer's ``original_forward`` until that step.
         contract, accelerated_forward = contract_forward_references(
             loan_params, scenario_id, as_of, extra,
         )
@@ -729,16 +732,16 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         # Not vacuous: the schedule runs years out (so the tail is genuinely past
         # the ~24-month horizon), and the extra genuinely accelerates payoff.
         assert accelerated_forward, "no accelerated forward to parallel-run against"
-        assert accelerated_forward[-1].payment_date < (
+        assert balance_at.installments_payoff(accelerated_forward) < (
             balance_at.installments_payoff(contract)
         ), "standing extra did not accelerate payoff; test would be vacuous"
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
 
-        # The fold reproduces the engine's contract-plus-extra forward on EVERY
-        # month the forward projection OWNS, including the ESTIMATED tail -- an
-        # independent producer (project_forward) agreeing with the fold that the
-        # extra is applied for the whole term.
+        # The fold reproduces the contract line with the extra on EVERY
+        # installment it bills, including the ESTIMATED tail and the zero
+        # balance past the payoff -- a second cash source over the one replay
+        # agreeing with the fold that the extra is applied for the whole term.
         #
         # Rows dated at or before the resolver's NOW are excluded, and the
         # exclusion is the seam's own rule rather than a convenience: a date at or
@@ -748,14 +751,14 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         # ``as_of + 1 day`` (``balance_at._plan`` for loans, ``_cash_fold`` for
         # cash, ruling D1 / R-G: "a plan cannot have already happened").  So on a
         # day that IS an installment due date, ``balance_at(today)`` is the
-        # balance before that payment while the engine's row for that same day
-        # is the post-payment projection.  Both are right and they answer different
+        # balance before that payment while the contract's installment that same
+        # day is the post-payment projection.  Both are right and they answer different
         # questions; comparing them is a category error, and it fired as a real
         # CI failure on 2026-08-01 because this fixture originates at the current
         # period with ``payment_day=1``.  On every other day of the month the
         # filter removes nothing.
         comparable = [
-            row for row in accelerated_forward if row.payment_date > ctx.as_of
+            row for row in accelerated_forward if row.due_date > ctx.as_of
         ]
         assert len(comparable) > 1, (
             "the forward projection owns no comparable rows; the parallel-run "
@@ -763,11 +766,11 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         )
         for row in comparable:
             # What the fold OWES: the seam reports the loan held (see the
-            # docstring), and ``remaining_balance`` is what the engine owes.
-            folded = owed(balance_at.balance_at(account, ctx, row.payment_date))
-            assert folded == row.remaining_balance, (
-                f"Fold {folded} != the engine's {row.remaining_balance} at "
-                f"{row.payment_date}: the ESTIMATED tail dropped the standing "
+            # docstring), and ``balance_after`` is what the contract owes.
+            folded = owed(balance_at.balance_at(account, ctx, row.due_date))
+            assert folded == row.balance_after, (
+                f"Fold {folded} != the contract's {row.balance_after} at "
+                f"{row.due_date}: the ESTIMATED tail dropped the standing "
                 "extra (N-15)."
             )
 

@@ -60,7 +60,7 @@ name: shekel-scan
 
 services:
   scan:
-    image: anchore/grype:v0.121.2-nonroot@sha256:1a0788d4ebdfcc19e4d6378041ac26877ca6c444f85a4dba31438c81b671db6e
+    image: anchore/grype:v0.122.1-nonroot@sha256:35e6adfef62c2d04fa4995a30dd28829963ce62506c343bf3ed4ae9b5db1dadc
     command: ["docker-archive:/scan/image.tar", "--output", "json",
               "--output", "cyclonedx-json=/scan/catalog.json"]
     read_only: true

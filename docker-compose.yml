@@ -550,7 +550,7 @@ services:
     # multi-arch index's) pins the bytes, the line below their one home;
     # update both halves together.
     # The deploy tests run this image too (tests/test_deploy/_compose.py).
-    image: nginx:1.31-alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
+    image: nginx:1.31-alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
     container_name: shekel-prod-nginx
     restart: unless-stopped
     labels:

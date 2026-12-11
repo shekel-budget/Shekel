@@ -33,7 +33,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
 
 # -- Stage 1: Builder -------------------------------------------------
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS builder
 
 # Apply Debian security upgrades to the OpenSSL packages and install
 # the build-only deps (libpq headers + ``pg_config`` + a C toolchain)
@@ -80,7 +80,7 @@ RUN uv sync --locked --compile-bytecode --no-install-project \
         --no-default-groups --group server
 
 # -- Stage 2: Runtime -------------------------------------------------
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 
 # Apply the same Debian OpenSSL upgrade to the runtime stage.  The
 # runtime image carries libssl3t64 (pulled in transitively by

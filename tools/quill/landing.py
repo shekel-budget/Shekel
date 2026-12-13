@@ -230,6 +230,9 @@ from tools.quill._github import GitHub, GitHubError, reading
 PULL_TOKEN_VARIABLE = "GITHUB_TOKEN"
 #: The environment variable naming the repository the run is of (a runner default).
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"
+#: The environment variables holding the three secrets the plan tracker's door is asked with,
+#: as its client reads them (:mod:`_ci_door`): the job hands each to the check under its name.
+DOOR_VARIABLES = (_ci_door.ACCESS_ID, _ci_door.ACCESS_SECRET, _ci_door.KEY)
 #: Each integration branch, by the name a pull request's base gives it, with its full name.
 BRANCHES = {branch.partition("/")[2]: tracking(branch) for branch in (DEV, MAIN)}
 #: A pull request's number, as an event names it.

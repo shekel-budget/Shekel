@@ -64,11 +64,11 @@
 # main reaches the key, whatever a branch's copy of this file says; each keyed
 # run leaves a deployment record.  GitHub's own action mints an installation
 # token for one job, scoped to this repository and to Contents and Pull
-# requests alone, and revokes it when the job ends, as CI's landing job mints
-# the tracker's (ruling balance:R-BAL311).  Only the mint is handed the key
-# and only the step that uses it the token.  The workflow's own GITHUB_TOKEN
-# could not do this: a pull request it opens or a queue entry it makes starts
-# no workflow run.
+# requests alone, and revokes it when the job ends, as CI's landing job minted
+# the GitHub tracker's until step 9.1 (ruling balance:R-BAL311).  Only the
+# mint is handed the key and only the step that uses it the token.  The
+# workflow's own GITHUB_TOKEN could not do this: a pull request it opens or a
+# queue entry it makes starts no workflow run.
 #
 # Those two permissions are what each job was measured to need, act by act,
 # on a public probe repository whose dev carried a copy of dev's ruleset
@@ -137,13 +137,13 @@
 # after its mint whatever the job does.  Each step's 5 minutes is the least of
 # CI's rule, twice the longest run rounded up to a whole five minutes (rulings
 # plan#2328, plan#2330), as this workflow has no run to size one from.  The
-# nearest figures: CI's landing job, which checks out, installs the landing
-# check's packages, mints a token and runs one short program (ci.yml's figure:
-# longest of 114 runs, 2026-10-01 to 10-30 on ubuntu-24.04, 0.52 min), and,
-# on the development host 2026-11-03 with no uv cache and no Python, the uv
-# export with BuildKit's cache warm (0.97 s), the landing install (1.47 s)
-# and ``uv lock --upgrade`` (1.04 s).  The queue's own wait is not among
-# them: for the trial merges GitHub has not made, tools/update/queue.py
+# nearest figures: CI's landing job, which then checked out, installed the
+# landing check's packages, minted a token and ran one short program
+# (ci.yml's figure: longest of 114 runs, 2026-10-01 to 10-30 on ubuntu-24.04,
+# 0.52 min), and, on the development host 2026-11-03 with no uv cache and no
+# Python, the uv export with BuildKit's cache warm (0.97 s), the landing
+# install (1.47 s) and ``uv lock --upgrade`` (1.04 s).  The queue's own wait
+# is not among them: for the trial merges GitHub has not made, tools/update/queue.py
 # sleeps ``REREADS`` times ``REREAD_SECONDS`` a run at most, however many pull
 # requests it judges, beside one read a round of each still unmade (ruling
 # plan#2764).  The workflow's own runs re-size each limit (plan#2763).

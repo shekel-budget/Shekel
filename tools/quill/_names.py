@@ -23,11 +23,13 @@ DOING = "plan/doing"
 CARD_BRANCH = "card/"
 #: Where a released claim's work is kept (:func:`tools.quill._git.release`).
 RELEASED = "released/"
-#: A card's number, as a marker's file and a claim's branch spell it (:func:`card_number`).
-_NUMBER = re.compile(r"[1-9][0-9]*")
 #: The largest card number: the plan tracker stores one as SQLite's 64-bit integer (its
 #: ``server/db.py``, ``LARGEST_INTEGER``), so a larger one names no card (ruling plan#4288).
 LARGEST_CARD = 2**63 - 1
+#: A card's number, as a marker's file and a claim's branch spell it (:func:`card_number`): no
+#: more digits than :data:`LARGEST_CARD` has, so a longer run never reaches ``int()``, which
+#: refuses one past 4,300 digits with a ``ValueError``.
+_NUMBER = re.compile(rf"[1-9][0-9]{{0,{len(str(LARGEST_CARD)) - 1}}}")
 #: The trailer by which a commit names the task it builds, ``Task: plan#T`` (ruling plan#1872).
 TASK_TRAILER = "Task"
 #: A task as :data:`TASK_TRAILER`'s value names it.

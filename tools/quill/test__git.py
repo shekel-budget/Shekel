@@ -379,6 +379,17 @@ def test_a_path_names_a_cards_marker_only_as_plan_ships_and_its_number(path, car
     assert _git.card_of(path) == card
 
 
+@pytest.mark.parametrize("digits", [20, 4_301, 10_000])
+def test_a_number_of_twenty_digits_or_more_names_no_card_however_long(digits):
+    """A card number has at most 19 digits (2^63 - 1, ruling plan#4288), so a run of 20 or
+    more names no card in a marker's name, a claim's branch or a task's trailer, however long:
+    ``int()`` would refuse one past 4,300 digits with a ``ValueError``."""
+    number = "1" + "0" * (digits - 1)
+    assert _git.card_of(f"plan/ships/{number}") is None
+    assert _git.claimed_card(f"card/{number}") is None
+    assert _git.task_named(f"plan#{number}") is None
+
+
 @pytest.mark.parametrize(("branch", "card"), [
     ("card/12", 12), ("card/9223372036854775807", 2**63 - 1), ("card/9223372036854775808", None),
     ("card/012", None), ("card/x", None), ("card/12/x", None),

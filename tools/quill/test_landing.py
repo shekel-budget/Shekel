@@ -327,11 +327,12 @@ def test_a_branch_of_another_repository_is_no_claim(check, code):
 
 
 @pytest.mark.parametrize("path", ["plan/ships/notes", "plan/ships/07", "plan/ships/7/inner",
-                                  "plan/ships"])
+                                  "plan/ships", "plan/ships/9223372036854775808"])
 def test_an_entry_that_is_no_cards_marker_is_refused_and_its_delete_lands(check, code, path):
-    """A name that is no card number, a leading zero, a directory below, and the directory
-    itself a file are no card's marker: no change may add one, card/7 included (which then
-    records nothing either); a change deleting one lands."""
+    """A name that is no card number, a leading zero, a directory below, the directory itself
+    a file, and a number past the plan's largest (ruling plan#4288) are no card's marker: no
+    change may add one, card/7 included (which then records nothing either); a change deleting
+    one lands."""
     root, base = code
     status, out, _ = check(base,
                            commit_files(root, base, "stray", {path: "x\n"}), "card/7")

@@ -227,7 +227,8 @@ import requests
 
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, is_ancestor, tracking
-from tools.quill import _doing, _findings, _git, _production, _stamps, _tasks, _unrecorded
+from tools.quill import _doing, _findings, _git, _names, _production, _stamps, _tasks
+from tools.quill import _unrecorded
 from tools.quill._command import with_closure
 from tools.quill._exits import described
 from tools.quill._github import GitHub, GitHubError, reading
@@ -291,7 +292,7 @@ _CARDS = _Kind(_git.MARKERS, _git.marker, _git.card_of, attrgetter("conflicts"),
     "a card undone ships again from a fresh claim (quill claim {n}), which writes a new line",
     "claim card {n} again (quill claim {n}), which writes a new line", "those cards shipped"))
 #: A task's done file (R-BAL386), which no release reads.
-_TASKS = _Kind(_git.TASKS, _git.task_file, _git.task_of, attrgetter("task_conflicts"), False,
+_TASKS = _Kind(_git.TASKS, _git.task_file, _names.task_of, attrgetter("task_conflicts"), False,
                _Said("task", "done file", "done", "mark{s} {it} done again",
                      "a task undone is done again from a fresh done file (quill task-file "
                      "plan#{n}), which writes a new line",
@@ -303,7 +304,7 @@ _KINDS = (_CARDS, _TASKS)
 _DIRECTORIES = tuple(kind.directory for kind in _KINDS)
 #: Each kind's directory and the one holding each card's file naming its task in progress
 #: (:mod:`_doing`): what M's tree is read for, and the other branch's one walk.
-_WALKED = (*_DIRECTORIES, _git.DOING)
+_WALKED = (*_DIRECTORIES, _names.DOING)
 
 
 class NotSet(LookupError):
@@ -637,7 +638,7 @@ def _written(landing: Landing, kind: _Kind, entry: _git.Entry) -> tuple[str | No
 def _judged(landing: Landing) -> tuple[list[str], dict[str, set[int]]]:
     """One sentence for each refusal of rules 1-6 over ``landing``'s entries under
     :data:`_git.MARKERS` and :data:`_git.TASKS`, then of :mod:`_doing`'s over those under
-    :data:`_git.DOING`, and the cards it records and the tasks it writes a done file of that
+    :data:`_names.DOING`, and the cards it records and the tasks it writes a done file of that
     the tracker must be read for, by directory."""
     written = [(kind, entry) for entry in landing.entries
                if entry.blob is not None and (kind := _kind_of(entry.path)) is not None]
@@ -656,7 +657,7 @@ def _judged(landing: Landing) -> tuple[list[str], dict[str, set[int]]]:
             reasons.append(why)
         if number is not None:
             read[kind.directory].add(number)
-    reasons += _doing.refused(landing, landing.records[_git.DOING])
+    reasons += _doing.refused(landing, landing.records[_names.DOING])
     return reasons, read
 
 

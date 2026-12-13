@@ -370,23 +370,28 @@ def test_lines_in_reads_each_markers_line_beside_the_entries_markers_in_names(re
 
 @pytest.mark.parametrize(("path", "card"), [
     ("plan/ships/7", 7), ("plan/ships/1234", 1234), ("plan/ships/07", None),
+    ("plan/ships/9223372036854775807", 2**63 - 1), ("plan/ships/9223372036854775808", None),
     ("plan/ships/0", None), ("plan/ships/notes", None), ("plan/ships/8/inner", None),
     ("plan/ships", None), ("plan/shipsX/7", None), ("docs/plan/ships/7", None)])
 def test_a_path_names_a_cards_marker_only_as_plan_ships_and_its_number(path, card):
-    """A marker is the file ``plan/ships/<card number>``, and nothing else is one."""
+    """A marker is the file ``plan/ships/<card number>``, a number the plan can hold (at most
+    2^63 - 1, ruling plan#4288), and nothing else is one."""
     assert _git.card_of(path) == card
 
 
 @pytest.mark.parametrize(("branch", "card"), [
-    ("card/12", 12), ("card/012", None), ("card/x", None), ("card/12/x", None),
+    ("card/12", 12), ("card/9223372036854775807", 2**63 - 1), ("card/9223372036854775808", None),
+    ("card/012", None), ("card/x", None), ("card/12/x", None),
     ("card/", None), ("cards/12", None), ("feat/card/12", None)])
 def test_a_branch_is_a_cards_claim_only_as_card_and_its_number(branch, card):
-    """A claim is the branch ``card/<card number>``, and no other name is one."""
+    """A claim is the branch ``card/<card number>``, a number the plan can hold (ruling
+    plan#4288), and no other name is one."""
     assert _git.claimed_card(branch) == card
 
 
 @pytest.mark.parametrize(("branch", "card"), [
-    ("released/12/20261019T130000Z", 12), ("released/012/x", None), ("released/12", None),
+    ("released/12/20261019T130000Z", 12), ("released/9223372036854775808/x", None),
+    ("released/012/x", None), ("released/12", None),
     ("released/12/", None), ("released/x/y", None), ("card/12", None),
     ("feat/released/12/x", None)])
 def test_a_branch_keeps_a_released_claim_only_as_released_its_number_and_when(branch, card):

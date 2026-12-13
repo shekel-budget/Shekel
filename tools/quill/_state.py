@@ -187,7 +187,8 @@ def no_work(card: BareCard, cards: Mapping[int, BareCard], shipped: Iterable[int
     """What ``card`` is when it is no work (:func:`is_work`), for a line saying so -- ``a
     container`` (:func:`is_container`), ``a card with no type``, or its type, ``a ruling``,
     ``a question``, ``a task`` or any other -- or None when it is work: how ``sync``'s
-    history and CI's landing check both name such a card.  (``tools/release/_cards._what``
+    history names such a card (CI's landing check reads none of quill's since plan#4279: the
+    plan tracker's door names one by its own rules).  (``tools/release/_cards._what``
     still names a card with no type its own way, ``a card of no type``: a tracker card at
     the cutover.)"""
     if is_work(card, cards, shipped):
@@ -726,10 +727,11 @@ def names_no_task(number: int, cards: Mapping[int, BareCard],
     """Why the task file ``plan/tasks/<number>`` marks nothing done (:func:`done_tasks`): the
     card it names does not exist, or is no task, or -- read at the tip of card ``under``'s
     claim -- is a task under another card, or under none; None when it names a task (under
-    ``under``, when given).  The ONE reading of which branch a task's file is done on: what
-    git says is done reads each file by it (:func:`done_tasks`), ``sync`` reports each file
-    it says marks nothing done (:func:`_task_files`), and CI's landing check refuses a change
-    from ``card/<under>`` writing such a file (``tools/quill/landing.py``, R-BAL386)."""
+    ``under``, when given).  Quill's ONE reading of which branch a task's file is done on:
+    what git says is done reads each file by it (:func:`done_tasks`), and ``sync`` reports
+    each file it says marks nothing done (:func:`_task_files`).  CI's landing check refuses a
+    change from ``card/<under>`` writing such a file (``tools/quill/landing.py``'s rule 7,
+    R-BAL386) by the plan tracker's door, which reads it by the tracker's own rules."""
     card = cards.get(number)
     if card is None:
         return f"plan#{number} does not exist"

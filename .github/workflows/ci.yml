@@ -168,16 +168,25 @@ jobs:
       # task's done file, with three repository secrets, which
       # tools/quill/_ci_door.py reads by these names: PLAN_CI_ACCESS_ID and
       # PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
-      # and PLAN_CI_KEY, the tracker's own key.  They are repository secrets,
-      # not an environment's as the update App's key is (ruling plan#2472):
-      # this job runs on every pull request and queue group, which an
-      # environment only main may use would refuse.  Only this step is handed
-      # them, in its env; but the secrets a job names are in the runner's
-      # memory for the whole job, so this narrows what a leak from the job
-      # yields and does not close it.  No condition: GitHub documents that a
-      # Dependabot run and a fork's pull request get no Actions secrets, so
-      # there each is empty, and the check refuses to judge a change the door
-      # must judge (exit 2) and judges one it need not without it.
+      # and PLAN_CI_KEY, the tracker's landing key (never its alert key: the
+      # tracker keeps two, its Q119 2A).  They are repository secrets, not an
+      # environment's as the update App's key is (ruling plan#2472): this job
+      # runs on every pull request and queue group, which an environment only
+      # main may use would refuse.
+      #
+      # What this exposes: this step runs the pull request's own code (the
+      # check and the landing group's packages) with the three in its env, so
+      # any branch pushed to this repository can read them, where until step
+      # 9.1 it was handed a read-only token GitHub expired within the hour.
+      # They do not expire.  The service token is let in at the tracker's /ci/
+      # path alone (its Access application), and there the landing key opens
+      # only /ci/landing, which only reads the plan; the remedy for a leak is to
+      # rotate all three.  Only this step is handed them, though the
+      # secrets a job names are in the runner's memory for the whole job.  No
+      # condition: GitHub documents that a Dependabot run and a fork's pull
+      # request get no Actions secrets, so there each is empty, and the check
+      # refuses to judge a change the door must judge (exit 2) and judges one
+      # it need not without it.
       # The rules: tools/quill/landing.py.
       - name: Ship markers against the write rule
         env:

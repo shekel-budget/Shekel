@@ -9,7 +9,8 @@ merge (:class:`Merge`) and reads its answer (:func:`refusals`):
 - **The request**: ``POST`` :data:`URL`, with :class:`Merge`'s members as its JSON body,
   through ``requests``.  It carries three headers made of the run's secrets, each read only
   when the request is sent (:func:`_headers`): Cloudflare Access's service token
-  (:data:`ACCESS_ID`, :data:`ACCESS_SECRET`) and the tracker's key as a bearer (:data:`KEY`).
+  (:data:`ACCESS_ID`, :data:`ACCESS_SECRET`) and the tracker's landing key as a bearer
+  (:data:`KEY`), the one of its two keys its ``/ci/landing`` alone admits.
   A secret holding anything but visible ASCII is refused by its name, never sent: a header
   cannot carry it as it is, and ``requests``' own refusal quotes the value.  It names itself
   :data:`USER_AGENT` rather than by a library's default name, since Cloudflare refuses a
@@ -57,7 +58,9 @@ URL = "https://plan.saltyreformed.com/ci/landing"
 ACCESS_ID = "PLAN_CI_ACCESS_ID"
 #: The secret holding that service token's Client Secret, sent as ``CF-Access-Client-Secret``.
 ACCESS_SECRET = "PLAN_CI_ACCESS_SECRET"
-#: The secret holding the tracker's key, sent as ``Authorization: Bearer <key>``.
+#: The secret holding the tracker's landing key, sent as ``Authorization: Bearer <key>``: the
+#: key its ``/ci/landing`` admits, never its alert key, which its ``/ci/alert`` alone admits
+#: (the tracker's ``server/ci_key.py``, Q119 2A).
 KEY = "PLAN_CI_KEY"
 #: The name every request gives itself, in place of ``requests``' own (the module docstring).
 USER_AGENT = "shekel-landing-check"
@@ -76,7 +79,7 @@ WAITS = (5, 10, 15, 30)
 #: (``_github._refusal``): the door's JSON error whole, and a page's title.
 QUOTED = 500
 #: A secret's value a header carries as it is: visible ASCII, one character or more.  Every
-#: value the three take is so (Cloudflare's service token, and the tracker's key, made by
+#: value the three take is so (Cloudflare's service token, and the tracker's landing key, made by
 #: ``secrets.token_urlsafe``); whitespace, a control or a non-ASCII character is a value
 #: mistyped or pasted with more than it holds.
 _SENDABLE = re.compile(r"[!-~]+")
@@ -140,7 +143,7 @@ def _secret(name: str) -> str:
 
 
 def _headers() -> dict[str, str]:
-    """The headers every request carries: the service token's two, the tracker's key and
+    """The headers every request carries: the service token's two, the tracker's landing key and
     :data:`USER_AGENT`, each secret read now (:func:`_secret`).
 
     Raises:

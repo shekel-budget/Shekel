@@ -98,7 +98,7 @@ def _ask(*answers: requests.Response | requests.RequestException):
 
 @pytest.mark.usefixtures("secrets")
 def test_the_request_posts_the_merge_with_the_three_secrets_and_its_name():
-    """One POST to the door's URL: the service token's two headers, the tracker's key as a
+    """One POST to the door's URL: the service token's two headers, the tracker's landing key as a
     bearer and the client's own name in place of ``requests``' default, a JSON body of the
     door's seven members, each set of numbers in order and each commit's trailers in theirs,
     and the timeout."""
@@ -202,7 +202,7 @@ def test_a_200_of_another_shape_raises_quoting_it(made):
 @pytest.mark.usefixtures("secrets")
 def test_a_redirect_is_not_followed():
     """A 3xx is an answer that judged nothing: the request is never sent on, with the
-    tracker's key, to where it points."""
+    tracker's landing key, to where it points."""
     outcome, transport, _ = _ask(_answer(307, "", headers={"Location": "https://elsewhere/"}))
     assert isinstance(outcome, DoorError) and str(outcome) == f"POST {URL} -> 307: "
     assert len(transport.sent) == 1

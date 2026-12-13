@@ -123,8 +123,9 @@ def never(facts):
 def sent(head, records, **facts):
     """Git's facts of a merge from ``head`` recording the cards ``records``, as the check sends
     them to the door (:func:`landing.sent`): each other fact as ``facts`` names it, and none
-    where it names none, but ``shipped``, which is ``records`` unless named, since a settled
-    AFTER holds every marker M writes."""
+    where it names none, but ``shipped``, which is ``records`` unless named, as AFTER holds
+    every marker M writes in each history that sends one.  (A history whose AFTER drops a
+    marker M writes sends a body the door refuses as CI's defect: step plan#4295.)"""
     return replace(Merge(head, frozenset(records), frozenset(), frozenset(), frozenset(), (),
                          frozenset(records)), **facts)
 

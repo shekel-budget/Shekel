@@ -403,8 +403,8 @@ def test_the_records_door_opens_only_into_main_for_a_change_of_markers_alone(che
     ("on dev, undone by the change", False)])
 def test_what_shipped_is_sent_as_the_change_and_the_other_branch_meet(check, code, where,
                                                                      shipped):
-    """What the door reads as shipped, which decides whether a step is split and whether a
-    finding is owed, is every marker git says shipped once the merge and the other branch meet,
+    """What the door reads as shipped, which decides whether a finding is owed, is every
+    marker git says shipped once the merge and the other branch meet,
     as sync reads it once they have: card 6 shipped on main (a hotfix dev lacks yet) or on dev
     is sent with card/5's own card; card 6 nowhere, only on a branch nothing says lands, or on
     dev but undone by card/5's own change, is not."""

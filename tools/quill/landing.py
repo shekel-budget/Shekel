@@ -81,9 +81,9 @@ it leaves as it was (rule 8):**
    ``card/N`` recording card N, each task under N neither done nor dropped, each commit of
    the claim naming no task under N, each finding N or a step above N owes (rulings
    plan#1777 and plan#1784), and each finding a step rule 6's door records owes.  Whether a
-   card shipped, which decides whether a step is split and whether a finding is owed, is
-   git's answer once M and the other branch meet (the merge of the two, AFTER below), as
-   ``quill sync`` reads it once they have.
+   card shipped, which decides whether a finding is owed, is git's answer once M and the
+   other branch meet (the merge of the two, AFTER below), as ``quill sync`` reads it once
+   they have.
 8. **No marker the change leaves as M's first parent holds it may change what ``dev`` and
    ``main`` together say of its card** (``R-BAL385``, widened by ``R-BAL390``), which rules
    1-7, reading what a change writes, never see.  A resync built by hand writes nothing on
@@ -184,7 +184,7 @@ branch; and an entry there that is no card's file, or a file naming no task, is 
 change records a card by rule 5 or 6, or a claim writes a task's done file, and only once
 AFTER settles every marker, since what shipped is defined only then.  Its request carries
 three secrets the job is handed (:mod:`_ci_door`): Cloudflare Access's service token and the
-tracker's key.  A run handed none (GitHub documents that a Dependabot run and a fork's pull
+tracker's landing key.  A run handed none (GitHub documents that a Dependabot run and a fork's pull
 request get no Actions secrets) asks nothing, so there a change that needs the door refuses
 to judge, and one that needs none is judged without it.
 

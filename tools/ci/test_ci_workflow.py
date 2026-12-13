@@ -538,7 +538,7 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     handed to the check alone.
 
     Step 9.1 (card plan#4279): rule 7 is the tracker's to judge, and the check asks its door
-    with Cloudflare Access's service token and the tracker's key, each a repository secret
+    with Cloudflare Access's service token and the tracker's landing key, each a repository secret
     handed to the check step's env under the name the door's client reads it by
     (:data:`tools.quill.landing.DOOR_VARIABLES`).  They replaced step X-cx's L9d token, minted
     from the GitHub tracker's reader App (ruling balance:R-BAL311), whose two steps went with

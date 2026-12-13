@@ -10,7 +10,7 @@ from ``card/N`` recording card N, beside its open-task arm).  Each of the claim'
 (:func:`_git.stamps`: those neither ``dev`` nor ``main`` holds) is refused by :func:`unnamed`
 when it names no task, and for each card it names that is no task under N, as the tracker says
 (:func:`_state.names_no_task`, the one reading of which card a task is under).  Never held to
-it (:func:`_work`):
+it (:func:`work`):
 
 - a merge, which builds nothing of its own;
 - the claim's commit, which ``quill claim`` makes from objects alone, so no hook runs: a commit
@@ -60,7 +60,7 @@ def _claims(root: Path, stamp: _git.Stamp, card: int) -> bool:
         (_git.marker(card), True)]
 
 
-def _work(root: Path, head: str, card: int) -> list[_git.Stamp]:
+def work(root: Path, head: str, card: int) -> list[_git.Stamp]:
     """Each of the claim at ``head``'s own commits held to naming its task (the module's
     list), oldest first: neither a merge, nor a claim of card ``card`` nor a commit one no
     other grew from was made on, and its tree holding :data:`HOOK`.
@@ -88,7 +88,7 @@ def _rewritten(branch: str) -> str:
 def unnamed(reader: CardReader, root: Path, head: str, card: BareCard,
             held: dict[int, BareCard]) -> list[str]:
     """One sentence for each commit of the claim at ``head`` held to naming its task
-    (:func:`_work`) that names none, and for each card one names that is no task under
+    (:func:`work`) that names none, and for each card one names that is no task under
     ``card``, the claim's card (:func:`_state.names_no_task`), oldest commit first.  ``held``
     holds the cards read so far: each card a commit names that it lacks is read through
     ``reader`` in one read and added to it, and one the tracker lacks is named as no card.
@@ -98,11 +98,11 @@ def unnamed(reader: CardReader, root: Path, head: str, card: BareCard,
         _tracker.TrackerError, _github.GitHubError, requests.RequestException: When the
             tracker cannot be read, as :meth:`_tracker.CardReader.cards` raises them.
     """
-    work, branch = _work(root, head, card.number), _git.card_branch(card.number)
-    if lacked := {number for stamp in work for number in stamp.tasks} - set(held):
+    held_to, branch = work(root, head, card.number), _git.card_branch(card.number)
+    if lacked := {number for stamp in held_to for number in stamp.tasks} - set(held):
         held.update(reader.cards(lacked))
     reasons = []
-    for stamp in work:
+    for stamp in held_to:
         commit = f"commit {stamp.sha[:12]} ({stamp.subject})"
         if not stamp.tasks:
             reasons.append(

@@ -1,26 +1,34 @@
-"""The git histories CI's landing check is tested over, the tracker it reads, and the one way
-its tests judge one.
+"""The git histories CI's landing check is tested over, the plan tracker's door it asks, and the
+one way its tests judge one.
 
 Shared by ``test_landing.py`` (rules 1-7), ``test_landing_done.py`` (rule 8),
 ``test_landing_tasks.py`` (a task's done file), ``test_landing_doing.py`` (the file naming a
 card's task in progress), ``test_landing_stamps.py`` (the commit hook's backstop) and
 ``test_landing_findings.py`` (a finding's marker, and the findings a claim's card owes), so each
-history and each card's node is spelled once.  Every history is a throwaway repository's
-(:mod:`tools.ci.scratch`), its markers written as files and its merges REAL ones (:func:`merge`:
-git's three-way merge, two parents), judged as CI judges one: the merge of the pull request's
-head into its base's tip (:func:`judging`).  The tracker is a stand-in for GitHub answering the
-REAL card-only reader (:class:`Lookup`, :func:`reader`), each card a node in the shape GitHub
-answers a read without the board (:func:`card_node`), held key for key to the recorded lookup's
-by ``test_landing.py`` and, with a blocker, to the recorded read of what a card blocks by
-``test_landing_findings.py``, which holds :meth:`Lookup.graphql`'s answer to that read's too.
-Nothing here calls GitHub.
+history is spelled once.  Every history is a throwaway repository's (:mod:`tools.ci.scratch`),
+its markers written as files and its merges REAL ones (:func:`merge`: git's three-way merge,
+two parents), judged as CI judges one: the merge of the pull request's head into its base's tip
+(:func:`judging`).  Rule 7 is the plan tracker's to judge, at its ``/ci/landing`` door, so the
+door is a stand-in (:class:`Door`) keeping git's facts of each merge it is asked about
+(:class:`_ci_door.Merge`, spelled by :func:`sent`) and answering what a test gives it: the
+tests grade the facts each history sends and how each answer ends, and the tracker's own tests
+grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).  The door's client
+on the wire is graded apart (``test__ci_door.py``).
+
+The stand-in for GitHub answering the card-only reader (:class:`Lookup`, :func:`reader`, each
+card a node in the shape GitHub answers a read without the board, :func:`card_node`) is what the
+check asked before the door, held key for key to the recorded lookup's by ``test_landing.py``
+and, with a blocker, to the recorded read of what a card blocks by
+``test_landing_findings.py``.  Nothing here calls GitHub or the door.
 """
 from __future__ import annotations
 
 import copy
 import re
+from dataclasses import replace
 
 from tools.ci.scratch import commit, commit_files, point_dev, point_main, repository, run
+from tools.quill._ci_door import Merge
 from tools.quill._git import doing_file, marker, task_file
 from tools.quill._queries import blocking
 from tools.quill._tracker import CardReader
@@ -133,9 +141,38 @@ def reader(github):
     return lambda: CardReader(github, PLAN)
 
 
-def never():
-    """A connection no test may make: the tracker is read only when a card must be."""
-    raise AssertionError("the tracker was read")
+class Door:
+    """The plan tracker's door as a test stands it in for :func:`_ci_door.refusals`: it keeps
+    git's facts of each merge it is asked about (``asked``), and answers ``refusals``, rule 7's
+    sentences as the door would, or raises ``fails`` (a :class:`_ci_door.DoorError`, or the
+    ``NotSet`` of a secret the request lacks)."""
+
+    def __init__(self, *refusals: str, fails: Exception | None = None) -> None:
+        """Hold the answer to give."""
+        self.refusals = list(refusals)
+        self.fails = fails
+        self.asked: list[Merge] = []
+
+    def __call__(self, facts: Merge) -> list[str]:
+        """Keep ``facts``; answer as held."""
+        self.asked.append(facts)
+        if self.fails is not None:
+            raise self.fails
+        return list(self.refusals)
+
+
+def never(facts):
+    """A door no test may ask: rule 7 is asked only when a card or a task must be judged."""
+    raise AssertionError(f"the door was asked: {facts}")
+
+
+def sent(head, records, **facts):
+    """Git's facts of a merge from ``head`` recording the cards ``records``, as the check sends
+    them to the door (:func:`landing.sent`): each other fact as ``facts`` names it, and none
+    where it names none, but ``shipped``, which is ``records`` unless named, since a settled
+    AFTER holds every marker M writes."""
+    return replace(Merge(head, frozenset(records), frozenset(), frozenset(), frozenset(), (),
+                         frozenset(records)), **facts)
 
 
 def start(parent):
@@ -218,16 +255,16 @@ def pull(head, sha, base="dev"):
 
 def judging(capsys, root):
     """The check run over the merge-queue group of pull request #600 in ``root``, as a test
-    calls it: with ``onto``, the tip of ``base``, branch ``head`` at ``head_sha``, and
-    ``connect``, which makes the tracker's reader, it judges GitHub's merge of the two and
-    answers its exit status, output and error, as pytest's ``capsys`` captured them."""
-    def _judge(onto, head_sha, head, base, connect):
+    calls it: with ``onto``, the tip of ``base``, branch ``head`` at ``head_sha``, and ``door``,
+    which judges rule 7 (:class:`Door`, or :func:`never`), it judges GitHub's merge of the two
+    and answers its exit status, output and error, as pytest's ``capsys`` captured them."""
+    def _judge(onto, head_sha, head, base, door):
         """Judge pull request #600 of ``head`` into ``base`` (:func:`judging`)."""
         (point_dev if base == "dev" else point_main)(root, onto)
         merged = merge(root, onto, head_sha, f"Merge pull request #600 from {head}")
         status = main(["merge_group", merged,
                        f"refs/heads/gh-readonly-queue/{base}/pr-600-{onto}"],
-                      connect, pull(head, head_sha, base), root)
+                      door, pull(head, head_sha, base), root)
         out = capsys.readouterr()
         return status, out.out, out.err
 

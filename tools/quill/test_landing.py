@@ -70,8 +70,8 @@ def test_the_nodes_are_shaped_as_github_answers_the_reader():
     sub-issue and a close, hold exactly the key paths the recorded lookup's nodes hold
     between them, less their board items: the fields the card-only reader asks for
     (``_queries.BARE_CARD_FIELDS``).  No recorded node has a blocker, and :func:`_card`
-    builds none, so a blocker's own shape is not held here.  The landing check no longer
-    reads them: they go with the stand-in tracker (plan#4292)."""
+    builds none here, so a blocker's own shape is held in ``test_landing_findings.py``, whose
+    revert's cards quill's ``sync`` reads."""
     recorded = next(exchange["answer"]["data"]["repository"]
                     for exchange in recording("tracker")["exchanges"]
                     if "c99999: issue(number: 99999)" in ((exchange["body"] or {}).get("query")

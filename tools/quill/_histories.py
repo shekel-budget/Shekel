@@ -15,23 +15,20 @@ tests grade the facts each history sends and how each answer ends, and the track
 grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).  The door's client
 on the wire is graded apart (``test__ci_door.py``).
 
-The stand-in for GitHub answering the card-only reader (:class:`Lookup`, :func:`reader`, each
-card a node in the shape GitHub answers a read without the board, :func:`card_node`) is what the
-check asked before the door, held key for key to the recorded lookup's by ``test_landing.py``
-and, with a blocker, to the recorded read of what a card blocks by
-``test_landing_findings.py``.  Nothing here calls GitHub or the door.
+The cards quill's ``sync`` reads in ``test_landing_findings.py``, once a history lands and is
+reverted, are nodes in the shape GitHub answers a read without the board (:func:`card_node`,
+:func:`tracker`), held key for key to the recorded lookup's by ``test_landing.py`` and, with a
+blocker, to the recorded node of one by ``test_landing_findings.py``.  Nothing here calls GitHub
+or the door.
 """
 from __future__ import annotations
 
 import copy
-import re
 from dataclasses import replace
 
 from tools.ci.scratch import commit, commit_files, point_dev, point_main, repository, run
 from tools.quill._ci_door import Merge
 from tools.quill._git import doing_file, marker, task_file
-from tools.quill._queries import blocking
-from tools.quill._tracker import CardReader
 from tools.quill.landing import PullRequest, main
 from tools.quill.setup_tracker import PLAN
 
@@ -96,49 +93,6 @@ def tracker(*cards):
                                     "repository": node["parent"]["repository"]})
             listed["totalCount"] += 1
     return nodes
-
-
-class Lookup:
-    """A GitHub answering each lookup of cards by number from ``nodes``, a number it lacks
-    answered None (as GitHub answers a number nobody filed), and each read of what a card
-    blocks from the cards whose blockers name it; it keeps the numbers each lookup asked
-    for (``asked``), and each card whose blocking was read (``blocks_asked``).  ``fails``: what
-    every read raises instead, if anything."""
-
-    def __init__(self, nodes, fails=None):
-        """Hold the tracker's nodes."""
-        self.nodes = nodes
-        self.fails = fails
-        self.asked = []
-        self.blocks_asked = []
-
-    def graphql_lookup(self, query):
-        """Answer the cards ``query`` asks for by number."""
-        if self.fails is not None:
-            raise self.fails
-        numbers = [int(number) for number in re.findall(r"c(\d+): issue\(number: \1\)", query)]
-        self.asked.append(sorted(numbers))
-        return {"repository": {f"c{number}": copy.deepcopy(self.nodes.get(number))
-                               for number in numbers}}
-
-    def graphql(self, query, number):
-        """Answer the read of the cards card ``number`` blocks (:func:`_queries.blocking`), in
-        card order, as GitHub answers it: None for a number nobody filed."""
-        if self.fails is not None:
-            raise self.fails
-        assert query == blocking(PLAN), query
-        self.blocks_asked.append(number)
-        nodes = [{"number": node["number"], "state": node["state"],
-                  "issueType": node["issueType"], "repository": {"nameWithOwner": PLAN.full_name}}
-                 for _, node in sorted(self.nodes.items())
-                 if any(link["number"] == number for link in node["blockedBy"]["nodes"])]
-        issue = {"number": number, "blocking": {"totalCount": len(nodes), "nodes": nodes}}
-        return {"repository": {"issue": issue if number in self.nodes else None}}
-
-
-def reader(github):
-    """A connection making the card-only reader of the plan's tracker through ``github``."""
-    return lambda: CardReader(github, PLAN)
 
 
 class Door:

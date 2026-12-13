@@ -19,10 +19,9 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import marker, shipped
-from tools.quill._histories import MON, Door, Lookup, card_node, claim, closed, judging
+from tools.quill._histories import MON, Door, card_node, claim, closed, judging
 from tools.quill._histories import key_paths, landed, merge, never, sent, start, tracker
 from tools.quill._histories import verdict
-from tools.quill._queries import blocking
 from tools.quill._recorded import recording
 from tools.quill._state import sync_plan
 from tools.quill._tracker import card_from
@@ -66,22 +65,17 @@ def _foreign(head):
 # ------------------------------------------------------- the stand-in, held to GitHub's answer
 
 
-def test_a_blocker_and_the_read_of_what_a_card_blocks_are_shaped_as_github_answers_them():
-    """The recorded read of what step #220 blocks (``recorded/blocking.json``) and the
-    recorded node of finding #221, blocked by it: a node :func:`card_node` builds with a
-    blocker and, as #221 was recorded, no label holds exactly #221's key paths, less its
-    board items, and the stand-in's answer to the read of what a card blocks holds exactly the
-    recorded answer's.  The landing check no longer reads them: they go with the stand-in
-    tracker (plan#4292)."""
+def test_a_blocker_is_shaped_as_github_answers_one():
+    """The recorded node of finding #221, blocked by step #220 (``recorded/blocking.json``): a
+    node :func:`card_node` builds with a blocker and, as #221 was recorded, no label holds
+    exactly #221's key paths, less its board items, so quill's ``sync`` reads the revert's
+    cards (:func:`test_a_revert_of_the_steps_merge_reopens_each_finding_it_marked`) as it reads
+    GitHub's."""
     exchanges = recording("blocking")["exchanges"]
     node = next(exchange["answer"]["data"]["repository"]["c221"] for exchange in exchanges
                 if "c221: issue(number: 221)" in ((exchange["body"] or {}).get("query") or ""))
-    read = next(exchange["answer"]["data"] for exchange in exchanges
-                if "blocking(first" in ((exchange["body"] or {}).get("query") or ""))
     assert key_paths(card_node(221, "finding", labels=(), blocked_by=(220,))) == {
         path for path in key_paths(node) if not path.startswith("projectItems")}
-    github = Lookup(tracker(card_node(220), card_node(221, "finding", blocked_by=(220,))))
-    assert key_paths(github.graphql(blocking(PLAN), number=220)) == key_paths(read)
 
 
 # ------------------------------------------------------------- rule 5: whose claim may write it

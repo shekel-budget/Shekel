@@ -479,8 +479,8 @@ def stamps(root: Path, tip: str) -> list[Stamp]:
     them, newest first (git's ``--topo-order``: a commit before each it grew from).  Git
     matches each key in any case, and a value naming no card (``plan#<number>``) names
     nothing (:func:`task_named`).  The ONE reading of what a claim's commits name, which CI's
-    landing check reads for each of a card's commits naming no task under it
-    (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
+    landing check sends the plan tracker's door, which refuses each naming no task under its
+    card (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
     (:func:`in_progress`).
 
     Raises:

@@ -214,7 +214,6 @@ refused; 1 refused, each reason printed; 2 nothing judged, saying why.
 """
 from __future__ import annotations
 
-import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping
@@ -230,6 +229,7 @@ from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, is_ancestor, trac
 from tools.quill import _doing, _findings, _git, _names, _production, _stamps, _tasks
 from tools.quill import _unrecorded
 from tools.quill._command import with_closure
+from tools.quill._environment import NotSet, variable
 from tools.quill._exits import described
 from tools.quill._github import GitHub, GitHubError, reading
 from tools.quill._state import filing_ended, filing_unfinished, names_no_task, no_work
@@ -305,10 +305,6 @@ _DIRECTORIES = tuple(kind.directory for kind in _KINDS)
 #: Each kind's directory and the one holding each card's file naming its task in progress
 #: (:mod:`_doing`): what M's tree is read for, and the other branch's one walk.
 _WALKED = (*_DIRECTORIES, _names.DOING)
-
-
-class NotSet(LookupError):
-    """An environment variable the check reads is unset or empty."""
 
 
 class CannotJudge(ValueError):
@@ -437,25 +433,13 @@ class _Facts:
     door: frozenset[int]
 
 
-def _variable(name: str, what: str) -> str:
-    """The value of the environment variable ``name``, without which ``what``.
-
-    Raises:
-        NotSet: when that variable is unset or empty.
-    """
-    value = os.environ.get(name, "")
-    if not value:
-        raise NotSet(f"{name} is not set, so {what}")
-    return value
-
-
 def reader_from_environment() -> CardReader:
     """The plan tracker's card-only reader, through the token :data:`TOKEN_VARIABLE` holds.
 
     Raises:
         NotSet: when that variable is unset or empty.
     """
-    return CardReader(GitHub(_variable(TOKEN_VARIABLE, "the tracker cannot be read")), PLAN)
+    return CardReader(GitHub(variable(TOKEN_VARIABLE, "the tracker cannot be read")), PLAN)
 
 
 def pull_request(number: int, answer: object, repository: str) -> PullRequest:
@@ -489,8 +473,8 @@ def pull_from_environment(number: int) -> PullRequest:
         _github.GitHubError: when GitHub answers the read with an error.
         requests.RequestException: when GitHub cannot be reached.
     """
-    token = _variable(PULL_TOKEN_VARIABLE, "the pull request cannot be read")
-    repository = _variable(REPOSITORY_VARIABLE, "the pull request cannot be read")
+    token = variable(PULL_TOKEN_VARIABLE, "the pull request cannot be read")
+    repository = variable(REPOSITORY_VARIABLE, "the pull request cannot be read")
     with reading(f"pull request #{number} of {repository}"):
         answer = GitHub(token).rest("GET", f"/repos/{repository}/pulls/{number}")
     return pull_request(number, answer, repository)

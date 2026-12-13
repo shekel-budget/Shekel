@@ -146,7 +146,8 @@ def test_a_200_of_refusals_answers_its_sentences_in_the_doors_order():
 FINAL: dict[str, Callable[[], requests.Response]] = {
     "Access's 401 page": lambda: _answer(401, "<!DOCTYPE html><html><head><title>Unauthorized "
                                               "| Cloudflare Access</title></head></html>"),
-    "cloudflared's 403": lambda: _answer(403, "error code: 1010", "text/plain"),
+    "Cloudflare's 403 (its Browser Integrity Check)": lambda: _answer(403, "error code: 1010",
+                                                                     "text/plain"),
     "nginx's 413 page": lambda: _answer(413, "<html><head><title>413 Request Entity Too "
                                              "Large</title>"),
     "the door's 400": lambda: _door(400, {"error": "a landing check's `door` holds 9, not in "
@@ -311,3 +312,44 @@ def test_a_secret_unset_or_empty_raises_when_the_request_would_be_sent(
                                      "cannot be asked$"):
         refusals(merge, _session(transport), [].append)
     assert not transport.sent
+
+
+#: Values of a secret no header carries as it is, each a value mistyped or pasted with more
+#: than it holds: a newline and a space ``requests`` would refuse quoting the value, a tab, a
+#: character Latin-1 holds and one it does not, which ``requests`` cannot encode at all.
+MALFORMED = {"a trailing newline": "the-value\n", "a leading space": " the-value",
+             "a tab inside": "the\tvalue", "an e acute": "the-value-\u00e9",
+             "a euro sign": "the-value-\u20ac"}
+
+
+@pytest.mark.usefixtures("secrets")
+@pytest.mark.parametrize("name", list(SECRETS))
+@pytest.mark.parametrize("value", MALFORMED.values(), ids=MALFORMED.keys())
+def test_a_secret_no_header_carries_raises_naming_it_and_never_its_value(monkeypatch, name,
+                                                                          value):
+    """A secret holding anything but visible ASCII refuses before anything is sent, naming the
+    secret and never its value, which the check would print to the run's log: the sentence is
+    the same whatever the value."""
+    monkeypatch.setenv(name, value)
+    transport = _Transport()
+    with pytest.raises(DoorError) as raised:
+        refusals(MERGE, _session(transport), [].append)
+    assert str(raised.value) == (
+        f"{name} holds whitespace, a control or a non-ASCII character, which no value of it "
+        "holds, so the plan tracker's ci door cannot be asked: set the secret again (its value "
+        "is not shown)")
+    assert not transport.sent
+
+
+@pytest.mark.usefixtures("secrets")
+def test_a_session_it_makes_is_closed_and_one_handed_in_is_not(monkeypatch):
+    """Asked with no session, it makes one and closes it once answered; a session handed in is
+    the caller's, left open."""
+    closed = []
+    handed = _session(_Transport(_door(200, {"refusals": []})))
+    monkeypatch.setattr(handed, "close", lambda: closed.append("handed"))
+    assert refusals(MERGE, handed, [].append) == [] and not closed
+    made = _session(_Transport(_door(200, {"refusals": ["one"]})))
+    monkeypatch.setattr(made, "close", lambda: closed.append("made"))
+    monkeypatch.setattr(requests, "Session", lambda: made)
+    assert refusals(MERGE, sleep=[].append) == ["one"] and closed == ["made"]

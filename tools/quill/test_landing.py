@@ -507,7 +507,7 @@ def test_without_the_doors_secrets_a_change_recording_a_card_is_not_judged(capsy
     recording a card exits 2 saying which, and one recording none is judged without them."""
     root, base = code
     for name in (ACCESS_ID, ACCESS_SECRET, KEY):
-        monkeypatch.setenv(name, f"the {name}")
+        monkeypatch.setenv(name, f"the-{name}")
     tip = _claim(root, base, 7)[1]
     merge = _merge(root, base, tip)
     for value in (None, ""):

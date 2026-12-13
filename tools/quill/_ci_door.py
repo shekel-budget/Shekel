@@ -10,9 +10,11 @@ merge (:class:`Merge`) and reads its answer (:func:`refusals`):
   through ``requests``.  It carries three headers made of the run's secrets, each read only
   when the request is sent (:func:`_headers`): Cloudflare Access's service token
   (:data:`ACCESS_ID`, :data:`ACCESS_SECRET`) and the tracker's key as a bearer (:data:`KEY`).
-  It names itself :data:`USER_AGENT` rather than by a library's default name, since
-  Cloudflare refuses a client by its name before Access (the standard library's, the
-  contract).  It waits at most :data:`TIMEOUT_SECONDS` for an answer, and follows no
+  A secret holding anything but visible ASCII is refused by its name, never sent: a header
+  cannot carry it as it is, and ``requests``' own refusal quotes the value.  It names itself
+  :data:`USER_AGENT` rather than by a library's default name, since Cloudflare refuses a
+  client by its name before Access (the standard library's, the contract).  It waits at most
+  :data:`TIMEOUT_SECONDS` to connect and for each next part of an answer, and follows no
   redirect: ``requests`` would send the service token's secret on to wherever one points,
   dropping only ``Authorization`` for another host, and keeping that too for the same one.
 - **The answer**: a 200 whose body is exactly ``{"refusals": [text, ...]}`` gives rule 7's
@@ -35,8 +37,10 @@ anywhere by a test.
 """
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import requests
@@ -57,8 +61,11 @@ ACCESS_SECRET = "PLAN_CI_ACCESS_SECRET"
 KEY = "PLAN_CI_KEY"
 #: The name every request gives itself, in place of ``requests``' own (the module docstring).
 USER_AGENT = "shekel-landing-check"
-#: The longest one request waits for an answer.  It bounds a request that hangs, apart from
-#: the waits between requests: five requests that each hang add up to 150 s more.
+#: How long a request waits to connect, and then for each next part of the answer
+#: (``requests``' timeout): it bounds a request that hangs, never one whose answer trickles in,
+#: nor the lookup of the host's address.  Five requests that each hang, and the waits between
+#: them, come to 210 s, inside the landing job's ``timeout-minutes`` of 5 (``ci.yml``); a run
+#: past that is cancelled, which CI's verdict reads as red, without this module's message.
 TIMEOUT_SECONDS = 30
 #: The answers that mean the door is down for now (ruling plan#4287), asked again.
 DOWN = frozenset({502, 503, 504})
@@ -68,11 +75,18 @@ WAITS = (5, 10, 15, 30)
 #: How much of an answer's body an error quotes, as quill quotes GitHub's
 #: (``_github._refusal``): the door's JSON error whole, and a page's title.
 QUOTED = 500
+#: A secret's value a header carries as it is: visible ASCII, one character or more.  Every
+#: value the three take is so (Cloudflare's service token, and the tracker's key, made by
+#: ``secrets.token_urlsafe``); whitespace, a control or a non-ASCII character is a value
+#: mistyped or pasted with more than it holds.
+_SENDABLE = re.compile(r"[!-~]+")
+#: What a refusal of a secret says cannot be done without it.
+_CANNOT = "the plan tracker's ci door cannot be asked"
 
 
 class DoorError(RuntimeError):
-    """The door judged nothing: it answered anything but its refusals, or could not be
-    reached (the module docstring)."""
+    """The door judged nothing: it answered anything but its refusals, could not be reached,
+    or a secret its request carries holds what no header can (the module docstring)."""
 
 
 @dataclass(frozen=True)
@@ -109,18 +123,33 @@ def _body(merge: Merge) -> dict[str, object]:
     }
 
 
-def _headers() -> dict[str, str]:
-    """The headers every request carries: the service token's two, the tracker's key and
-    :data:`USER_AGENT`, each secret read now.
+def _secret(name: str) -> str:
+    """The value of the secret ``name``, read now.
 
     Raises:
-        _environment.NotSet: when any of the three secrets is unset or empty.
+        _environment.NotSet: when it is unset or empty.
+        DoorError: when it holds anything but visible ASCII (:data:`_SENDABLE`), naming the
+            secret and never its value, which a log would show.
     """
-    what = "the plan tracker's ci door cannot be asked"
+    value = variable(name, _CANNOT)
+    if not _SENDABLE.fullmatch(value):
+        raise DoorError(f"{name} holds whitespace, a control or a non-ASCII character, which no "
+                        f"value of it holds, so {_CANNOT}: set the secret again (its value is "
+                        "not shown)")
+    return value
+
+
+def _headers() -> dict[str, str]:
+    """The headers every request carries: the service token's two, the tracker's key and
+    :data:`USER_AGENT`, each secret read now (:func:`_secret`).
+
+    Raises:
+        _environment.NotSet, DoorError: as :func:`_secret` raises them, for any of the three.
+    """
     return {
-        "CF-Access-Client-Id": variable(ACCESS_ID, what),
-        "CF-Access-Client-Secret": variable(ACCESS_SECRET, what),
-        "Authorization": f"Bearer {variable(KEY, what)}",
+        "CF-Access-Client-Id": _secret(ACCESS_ID),
+        "CF-Access-Client-Secret": _secret(ACCESS_SECRET),
+        "Authorization": f"Bearer {_secret(KEY)}",
         "User-Agent": USER_AGENT,
     }
 
@@ -158,32 +187,33 @@ def _answered(response: requests.Response, times: int) -> list[str]:
 def refusals(merge: Merge, session: requests.Session | None = None,
              sleep: Callable[[float], None] = time.sleep) -> list[str]:
     """Rule 7's sentences over ``merge``, as the door answers them, none when the merge
-    breaks no rule; asked through ``session`` (a new one when None), and asked again after
-    each of :data:`WAITS` while it answers down for now, waiting with ``sleep`` (the module
-    docstring).
+    breaks no rule; asked through ``session`` (a new one when None, closed once answered),
+    and asked again after each of :data:`WAITS` while it answers down for now, waiting with
+    ``sleep`` (the module docstring).
 
     Raises:
         _environment.NotSet: when a secret the request carries is unset or empty: read as
             the request is about to be sent, so nothing is sent.
-        DoorError: when the door judged nothing (:func:`_answered`), was down for now each
-            time it was asked, or could not be asked (a ``requests`` failure other than a
+        DoorError: when such a secret holds what no header can (:func:`_secret`), so nothing
+            is sent; or when the door judged nothing (:func:`_answered`), was down for now
+            each time it was asked, or could not be asked (a ``requests`` failure other than a
             connection that fails or times out, raised at once).
     """
     headers, body = _headers(), _body(merge)
-    session = session or requests.Session()
-    waits, times = iter(WAITS), 0
-    while True:
-        times += 1
-        try:
-            response = session.request("POST", URL, headers=headers, json=body,
-                                       timeout=TIMEOUT_SECONDS, allow_redirects=False)
-        except (requests.ConnectionError, requests.Timeout) as error:
-            if (wait := next(waits, None)) is None:
-                raise DoorError(f"POST {URL} -> no answer{_asked(times)}: "
-                                f"{described(error)}") from error
-        except requests.RequestException as error:
-            raise DoorError(f"POST {URL} -> no answer: {described(error)}") from error
-        else:
-            if response.status_code not in DOWN or (wait := next(waits, None)) is None:
-                return _answered(response, times)
-        sleep(wait)
+    with requests.Session() if session is None else nullcontext(session) as asking:
+        waits, times = iter(WAITS), 0
+        while True:
+            times += 1
+            try:
+                response = asking.request("POST", URL, headers=headers, json=body,
+                                          timeout=TIMEOUT_SECONDS, allow_redirects=False)
+            except (requests.ConnectionError, requests.Timeout) as error:
+                if (wait := next(waits, None)) is None:
+                    raise DoorError(f"POST {URL} -> no answer{_asked(times)}: "
+                                    f"{described(error)}") from error
+            except requests.RequestException as error:
+                raise DoorError(f"POST {URL} -> no answer: {described(error)}") from error
+            else:
+                if response.status_code not in DOWN or (wait := next(waits, None)) is None:
+                    return _answered(response, times)
+            sleep(wait)

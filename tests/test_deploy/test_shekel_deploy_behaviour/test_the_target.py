@@ -4,12 +4,12 @@ the repository the script names, and the one signing identity cosign is handed.
 
 from __future__ import annotations
 
-import pathlib
-import shlex
-
 from tests.test_deploy._repository import image_address, signing_identity
 
-from ._helpers import _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _NO_MIGRATIONS
+from ._helpers import (
+    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
+    _install_cosign, _verifies,
+)
 
 
 class TestTheLatestTagResolvesToTheAddressesDigest:
@@ -113,54 +113,6 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
-
-
-#: What the stub ``cosign`` prints on stdout for a signature it accepts, as cosign prints the
-#: verified payload: the script drops it.
-_PAYLOAD = '[{"critical": {"type": "cosign container image signature"}}]'
-
-#: The issuer of every GitHub Actions token, which keyless signing records beside the SAN.
-_ISSUER = "https://token.actions.githubusercontent.com"
-
-
-def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
-    """Put a stub ``cosign`` first on the stack's ``PATH``, logging each call's arguments.
-
-    Args:
-        stack: The stack whose ``PATH`` it joins.
-        refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
-            None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
-
-    Returns:
-        The log it writes: a line a call, its arguments separated by tabs.
-    """
-    log = stack.root / "cosign.log"
-    answer = (
-        f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n" if refusal is None
-        else f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
-    )
-    cosign = stack.bin_dir / "cosign"
-    cosign.write_text(
-        "#!/usr/bin/env bash\n"
-        f"(IFS=$'\\t'; printf '%s\\n' \"$*\") >>'{log}'\n" + answer,
-        encoding="utf-8",
-    )
-    cosign.chmod(0o755)
-    return log
-
-
-def _verifies(log: pathlib.Path) -> list[list[str]]:
-    """Each call the stub ``cosign`` logged, as its list of arguments.
-
-    Args:
-        log: The log :func:`_install_cosign` returned.
-
-    Returns:
-        One list a call, empty when the stub was never called.
-    """
-    if not log.exists():
-        return []
-    return [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()]
 
 
 class TestOnlyMainsBuildInTheNamedRepositoryVerifies:

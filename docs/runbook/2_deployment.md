@@ -14,9 +14,18 @@ CI builds and signs, and updates by 2.2. Development is `docker-compose.dev.yml`
 ```bash
 shekel-deploy                  # pull :latest, deploy if the digest is new
 shekel-deploy sha256:abc...    # deploy one specific digest
+shekel-deploy --rollback <address>@sha256:abc...
+                               # return to an image this machine holds (2.3)
 shekel-deploy --dry-run        # resolve, verify, report the pre-flight, change nothing
 shekel-deploy --dump-only      # step 4's dump alone, its path printed last; nothing else
 ```
+
+`--rollback` takes the full reference of an image the machine's docker holds, and refuses one it
+does not hold before anything is touched. It runs that copy: it pulls nothing and checks no
+signature (step 2), as the automatic rollback (step 7) does: the image's address may serve it no
+longer, and after a move its signature names the repository's earlier home, which step 2 refuses.
+The rest is a deploy's: the pre-flight, the dump, the rewrite, the health wait and step 7. It takes
+`--dry-run`, and no digest.
 
 `--dump-only` takes no other argument (`-h` aside). Beyond the daemon check, the database's
 running-check, the dump and its readback it makes no call: no pull, no pre-flight, no pin written,
@@ -26,10 +35,10 @@ dump is never mistaken for a deploy's restore point.
 
 **What it does (in order):**
 
-1. Resolves the target digest (pulls `:latest`, or takes an explicit `sha256:...`). No-ops if it
-   already matches the current pin.
+1. Resolves the target digest (pulls `:latest`, or takes an explicit `sha256:...`; `--rollback`'s is
+   its argument, held on the machine). No-ops if it already matches the current pin.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
-   Aborts if `cosign` is missing; `--no-verify` is for emergencies only.
+   Aborts if `cosign` is missing; `--no-verify` is for emergencies only. Not for `--rollback`.
 3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
    database). It reports the revisions the target adds: a **migration-bearing** release. `--dry-run`
@@ -93,11 +102,19 @@ more, then re-reads the database's Alembic stamp. That stamp, not the release, d
   2. **Restore the pre-deploy dump** and re-pin the previous digest (below). This discards
      everything written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
-  nothing about a commit and leaves the pin. Once the database answers, roll back through
-  `shekel-deploy <old-digest>`: its pre-flight reads the stamp and refuses up front, naming the
-  restore, if the previous image cannot resolve it.
+  nothing about a commit and leaves the pin. Once the database answers, roll back by hand (below)
+  with the command the refusal printed.
 - **The new container could not be stopped.** No stamp read is final, so the script refuses and
-  leaves the pin: `docker stop shekel-prod-app`, then `shekel-deploy <old-digest>`.
+  leaves the pin: `docker stop shekel-prod-app`, then the rollback by hand the refusal printed.
+
+**A rollback by hand** is `shekel-deploy --rollback <previous full reference>`: the reference whole,
+`<address>@sha256:<digest>`, as those two refusals print it, or as the deploy printed its
+`current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls
+nothing and checks no signature, so it works where the image's address serves it no longer, as the
+old address after a move; a reference the daemon does not hold is refused before anything is
+touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous image
+cannot resolve the stamp (the restore below is then the way back), the dump, the rewrite, the health
+wait, and the automatic rollback of its own failure to the pin it found.
 
 **Read the saved log first** (the path is in the output and the ntfy alert). It names the step that
 failed, and whether a restart can clear it.

@@ -4,6 +4,8 @@
 # Usage:
 #   shekel-deploy.sh                   # pull :latest and deploy if new
 #   shekel-deploy.sh sha256:abc...     # deploy that digest, from the image's address
+#   shekel-deploy.sh --rollback <address>@sha256:abc...
+#                                      # return to an image this machine holds
 #   shekel-deploy.sh --no-verify       # skip cosign (emergencies only)
 #   shekel-deploy.sh --dry-run         # show the plan, change nothing
 #   shekel-deploy.sh --dump-only       # dump the database, print the dump's path
@@ -12,6 +14,16 @@
 # Every run dumps the database before it touches the pin, and refuses to
 # re-pin when the previous image cannot resolve the schema revision the
 # database has been left at.  The notes below say why.
+#
+# --rollback takes the full reference of an image this machine's docker holds,
+# the previous pin, as a refusal prints it whole or a deploy printed it as its
+# `current pin:`, and does by hand what the automatic rollback does: it runs
+# the copy held here, pulls nothing and checks no signature.  The image's
+# address may serve it no longer, and after a move its signature names the
+# repository's earlier home, which the signature check refuses.  A reference
+# the daemon does not hold is refused before anything is touched.  The rest is
+# a deploy's: the stamp pre-flight, the dump, the rewrite, the health wait and
+# the automatic rollback of a failure.  It takes --dry-run, and no digest.
 #
 # --dump-only takes no other argument (-h aside).  It takes the same dump a
 # deploy takes, through the same function, and prints the dump's path as its
@@ -200,8 +212,8 @@ IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
 # repository's earlier homes among them, as is an explicit
 # `shekel-deploy sha256:<digest signed before the move>`.  Built from
 # REPOSITORY and read from no variable, so nothing overrides it: `--no-verify`
-# skips the check, never widens it.  The automatic rollback re-pins without
-# verifying, so this check never refuses it.
+# skips the check, never widens it.  The automatic rollback and --rollback
+# re-pin without verifying, so this check never refuses either.
 COSIGN_IDENTITY="https://github.com/${REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
@@ -226,12 +238,31 @@ verify=true
 dryrun=false
 dumponly=false
 explicit_digest=""
+# --rollback and its reference, the argument after it.  A flag of its own, so
+# an empty reference is refused below rather than read as no --rollback, which
+# would deploy :latest.
+rollback=false
+rollback_ref=""
+rollback_ref_next=false
 for a in "$@"; do
+    if $rollback_ref_next; then
+        rollback_ref="$a"
+        rollback_ref_next=false
+        continue
+    fi
     case "$a" in
         -h | --help) usage 0 ;;
         --no-verify) verify=false ;;
         --dry-run) dryrun=true ;;
         --dump-only) dumponly=true ;;
+        --rollback)
+            if $rollback; then
+                echo "ERROR: --rollback given more than once." >&2
+                exit 2
+            fi
+            rollback=true
+            rollback_ref_next=true
+            ;;
         sha256:*)
             if [ -n "$explicit_digest" ]; then
                 echo "ERROR: more than one digest argument given." >&2
@@ -250,6 +281,23 @@ done
 if $dumponly && [ "$#" -ne 1 ]; then
     echo "ERROR: --dump-only takes no other argument." >&2
     exit 2
+fi
+if $rollback; then
+    if $rollback_ref_next; then
+        echo "ERROR: --rollback takes the full reference of the image to return to." >&2
+        exit 2
+    fi
+    # One target a run: a digest is pulled from IMAGE_REPO, and a rollback
+    # pulls nothing.
+    if [ -n "$explicit_digest" ]; then
+        echo "ERROR: --rollback names its target whole; a digest argument beside it is a second." >&2
+        exit 2
+    fi
+    if ! [[ "$rollback_ref" =~ $REFERENCE_SHAPE ]]; then
+        echo "ERROR: --rollback takes <address>@sha256:<64 hex digits>, its address in
+   lowercase, as a refusal prints it (got '${rollback_ref}')." >&2
+        exit 2
+    fi
 fi
 
 # ── Pre-flight ─────────────────────────────────────────────────────
@@ -340,9 +388,19 @@ if $dumponly; then
 fi
 
 # ── Resolve the target ─────────────────────────────────────────────
-# The target's full reference, at IMAGE_REPO: the one place a reference is
-# built from it.
-if [ -n "$explicit_digest" ]; then
+# A rollback's target is its argument, held here; any other target's full
+# reference is at IMAGE_REPO, the one place a reference is built from it.
+if $rollback; then
+    new_ref="$rollback_ref"
+    log "rollback target: $new_ref, the copy this machine holds"
+    # Held, or refused here: the pre-flight's `docker run` and compose would
+    # each try to pull an image the daemon does not hold.
+    if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
+        die "this machine's docker holds no image ${new_ref}.  --rollback runs
+   the copy held here and pulls nothing: give the previous pin's full
+   reference, as a refusal printed it or a deploy printed its 'current pin:'."
+    fi
+elif [ -n "$explicit_digest" ]; then
     new_ref="${IMAGE_REPO}@${explicit_digest}"
     log "explicit target: $new_ref"
     if ! docker pull -q "$new_ref" >/dev/null; then
@@ -412,7 +470,10 @@ if [ "$old_ref" = "$new_ref" ]; then
 fi
 
 # ── cosign verify ──────────────────────────────────────────────────
-if $verify; then
+# Not for a rollback, which runs the copy held here (the header's --rollback).
+if $rollback; then
+    log "no signature check: a rollback runs the copy held here, as the automatic rollback does."
+elif $verify; then
     if ! command -v cosign >/dev/null 2>&1; then
         cat >&2 <<EOF
 [shekel-deploy] ERROR: cosign is not installed.

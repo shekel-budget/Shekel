@@ -240,9 +240,11 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         ["--dump-only", _NEW_DIGEST],
         [_NEW_DIGEST, "--dump-only"],
         ["--dump-only", "--dump-only"],
+        ["--dump-only", "--rollback", _OLD],
     ])
     def test_it_takes_no_other_argument(self, stack, args):
-        """Beside a digest, a dry run or a skipped check it would read as one: refused first."""
+        """Beside a digest, a rollback, a dry run or a skipped check it would read as one:
+        refused first."""
         result = stack.run(args=args)
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)

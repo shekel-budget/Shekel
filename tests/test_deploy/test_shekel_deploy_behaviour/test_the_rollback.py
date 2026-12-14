@@ -11,7 +11,6 @@ import pytest
 from ._helpers import (
     _DEPLOY_SCRIPT,
     _OLD,
-    _OLD_DIGEST,
     _NEW,
     _image_id,
     _flat,
@@ -331,7 +330,7 @@ class TestTheStampIsReadOnceTheTargetIsStopped:
             < _position(calls, "stop probe-app", result)
         ), _said(result, calls)
         assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
-        assert f"{_DEPLOY_SCRIPT} {_OLD_DIGEST}" in _flat(output)
+        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(output)
 
 
 class TestTheRefusalSaysOnlyWhatTheStampShows:
@@ -366,7 +365,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert "UNKNOWN" in refusal
         assert "COMMITTED" not in refusal
         assert "stamped at" not in refusal
-        assert f"{_DEPLOY_SCRIPT} {_OLD_DIGEST}" in _flat(refusal)
+        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(refusal)
 
     def test_a_stamp_the_target_resolves_names_starting_it_again(self, stack):
         """Step 3 committed a stamp the new image wrote: restart first, restore second."""

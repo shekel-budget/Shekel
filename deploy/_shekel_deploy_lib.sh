@@ -428,8 +428,9 @@ refuse_to_repin() {
     #     deploy moved it, and only the dump is named.
     #   * STAMPED_REVISIONS is EMPTY: the re-read failed, so whether step 3
     #     committed is unknown and nothing about it is claimed.  Once the
-    #     database answers, the rollback goes through this script, whose
-    #     pre-flight asks the stamp question again before writing anything.
+    #     database answers, the rollback goes through this script's
+    #     --rollback, with the previous pin's full reference, whose pre-flight
+    #     asks the stamp question again before writing anything.
     #
     # The failed container's log is saved first, as on the re-pin paths: the
     # restore below ends in a `compose up` that recreates the container, and
@@ -463,12 +464,12 @@ refuse_to_repin() {
         log "  restore, if ${old_short} cannot resolve it:"
         log "    docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} \\"
         log "        -tAc 'SELECT version_num FROM public.alembic_version'"
-        log "    $0 ${old_ref##*@}"
+        log "    $0 --rollback ${old_ref}"
         log ""
         log "  Pre-deploy dump:"
         log "    ${DUMP_PATH}"
         ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy ${old_ref##*@}. Dump: ${DUMP_PATH}. Failed container's log: ${failed_log}"
+            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}. Failed container's log: ${failed_log}"
         exit 1
     fi
     local stamped_line restart_hint=""
@@ -543,10 +544,11 @@ refuse_unstoppable() {
     # stopped, so its entrypoint step 3 may still commit a migration and no
     # stamp read is final yet.  Re-pinning on such a read can produce the F-8
     # pair of dead containers, so the pin stays and the operator re-runs the
-    # decision once the container is down -- through this script's own
-    # pre-flight, the one place that question is asked before anything is
-    # written, which refuses up front and names the restore if the previous
-    # image cannot resolve the stamp.
+    # decision once the container is down -- through this script's
+    # --rollback, with the previous pin's full reference, whose pre-flight is
+    # the one place that question is asked before anything is written, and
+    # refuses up front, naming the restore, if the previous image cannot
+    # resolve the stamp.
     local why="$1"
     log ""
     log "REFUSING to roll back."
@@ -560,13 +562,13 @@ refuse_unstoppable() {
     log "  re-reads the stamp and refuses up front if ${old_short} cannot"
     log "  resolve it:"
     log "    docker stop ${CONTAINER_NAME}"
-    log "    $0 ${old_ref##*@}"
+    log "    $0 --rollback ${old_ref}"
     log ""
     log "  Pre-deploy dump:"
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its container could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${CONTAINER_NAME}, then run: shekel-deploy ${old_ref##*@}. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and its container could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${CONTAINER_NAME}, then run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}"
     exit 1
 }
 

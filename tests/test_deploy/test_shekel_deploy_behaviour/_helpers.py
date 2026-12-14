@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import os
 import pathlib
+import shlex
 import subprocess
 import textwrap
 
@@ -114,11 +115,15 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         image)
             # `docker image inspect --format {{{{.Id}}}} <ref>`: the target's
             # image ID once it is held (an empty FAKE_TARGET_IMAGE_ID models
-            # one that cannot be read), or resolving :latest to its digests.
+            # one that cannot be read), refused in docker's words for one
+            # the daemon does not hold, or resolving :latest to its digests.
             for arg in "$@"; do
                 if [ "$arg" = '{{{{.Id}}}}' ]; then
                     ref=$(named "$@") || exit 1
-                    held "$ref" || exit 1
+                    if ! held "$ref"; then
+                        printf 'Error response from daemon: No such image: %s\\n' "$ref" >&2
+                        exit 1
+                    fi
                     [ "$ref" = "$FAKE_NEW_REF" ] || exit 1
                     [ -z "$FAKE_TARGET_IMAGE_ID" ] && exit 1
                     printf '%s\\n' "$FAKE_TARGET_IMAGE_ID"
@@ -343,6 +348,8 @@ class _Stack:
             pull_latest: bool = False,
             repo_digests: str | None = None,
             served: list[str] | None = None,
+            held: list[str] | None = None,
+            rollback: str | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
             script: pathlib.Path | None = None,
@@ -385,8 +392,14 @@ class _Stack:
                 RepoDigests of ``:latest``; defaults to the one line naming
                 *target* at the address the script pulls from.
             served: The references a registry serves; defaults to the
-                target's and its address's ``:latest``.  The daemon holds the
-                stack's pin, which no registry serves.
+                target's and its address's ``:latest``, and to none for a
+                *rollback*.
+            held: The references the daemon holds; defaults to the stack's
+                pin, and the *rollback* target beside it.  No registry serves
+                the pin.
+            rollback: A full reference to return to, the target in place of
+                *target*: passed as ``--rollback`` (then ``--dry-run`` per
+                *dry_run*) when *args* is absent.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -394,7 +407,7 @@ class _Stack:
                 repository's ``deploy/shekel-deploy.sh``.
             args: The script's arguments, given whole; when absent they are
                 ``--no-verify``, then ``--dry-run`` per *dry_run*, then
-                *target* unless *pull_latest*.
+                *target* unless *pull_latest*, or those of a *rollback*.
             environment: Variables set for the run beyond the stack's own,
                 set last, so one of the same name replaces the stack's.
 
@@ -406,21 +419,23 @@ class _Stack:
         old_listing.write_text(old_migrations, encoding="utf-8")
         new_listing.write_text(new_migrations, encoding="utf-8")
         address = (environment or {}).get("SHEKEL_IMAGE_REPO", image_address())
-        target_reference = f"{address}@{target}"
+        target_reference = f"{address}@{target}" if rollback is None else rollback
         digests = self.root / "repo_digests.txt"
         digests.write_text(
             f"{target_reference}\n" if repo_digests is None else repo_digests,
             encoding="utf-8",
         )
         pin = self._pin_line()
-        held = self.root / "held.txt"
-        held.write_text("" if pin is None else f"{pin}\n", encoding="utf-8")
+        if held is None:
+            held = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+        holding = self.root / "held.txt"
+        holding.write_text("".join(f"{reference}\n" for reference in held), encoding="utf-8")
+        if served is None:
+            served = [] if rollback is not None else [target_reference, f"{address}:latest"]
         serving = self.root / "served.txt"
-        serving.write_text("".join(
-            f"{reference}\n" for reference in (
-                [target_reference, f"{address}:latest"] if served is None else served
-            )
-        ), encoding="utf-8")
+        serving.write_text(
+            "".join(f"{reference}\n" for reference in served), encoding="utf-8",
+        )
         # No SHEKEL_* variable is inherited: the script reads every target
         # from one, so an exported SHEKEL_ENV_FILE would aim these runs at
         # that file's pin.
@@ -438,7 +453,7 @@ class _Stack:
             "FAKE_LOG": str(self.log),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
-            "FAKE_HELD_FILE": str(held),
+            "FAKE_HELD_FILE": str(holding),
             "FAKE_SERVED_FILE": str(serving),
             "FAKE_OLD_REF": "" if pin is None else pin,
             "FAKE_NEW_REF": target_reference,
@@ -470,7 +485,9 @@ class _Stack:
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
         })
         env.update(environment or {})
-        if args is None:
+        if args is None and rollback is not None:
+            args = ["--rollback", rollback] + (["--dry-run"] if dry_run else [])
+        elif args is None:
             args = ["--no-verify"]
             if dry_run:
                 args.append("--dry-run")
@@ -595,3 +612,51 @@ def _refusal(output: str) -> str:
 
 
 _NEW_SHORT = _NEW_DIGEST[7:19]
+
+
+#: What the stub ``cosign`` prints on stdout for a signature it accepts, as cosign prints the
+#: verified payload: the script drops it.
+_PAYLOAD = '[{"critical": {"type": "cosign container image signature"}}]'
+
+#: The issuer of every GitHub Actions token, which keyless signing records beside the SAN.
+_ISSUER = "https://token.actions.githubusercontent.com"
+
+
+def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
+    """Put a stub ``cosign`` first on the stack's ``PATH``, logging each call's arguments.
+
+    Args:
+        stack: The stack whose ``PATH`` it joins.
+        refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
+            None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
+
+    Returns:
+        The log it writes: a line a call, its arguments separated by tabs.
+    """
+    log = stack.root / "cosign.log"
+    answer = (
+        f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n" if refusal is None
+        else f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
+    )
+    cosign = stack.bin_dir / "cosign"
+    cosign.write_text(
+        "#!/usr/bin/env bash\n"
+        f"(IFS=$'\\t'; printf '%s\\n' \"$*\") >>'{log}'\n" + answer,
+        encoding="utf-8",
+    )
+    cosign.chmod(0o755)
+    return log
+
+
+def _verifies(log: pathlib.Path) -> list[list[str]]:
+    """Each call the stub ``cosign`` logged, as its list of arguments.
+
+    Args:
+        log: The log :func:`_install_cosign` returned.
+
+    Returns:
+        One list a call, empty when the stub was never called.
+    """
+    if not log.exists():
+        return []
+    return [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()]

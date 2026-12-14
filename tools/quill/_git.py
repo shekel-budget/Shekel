@@ -242,15 +242,20 @@ def on_origin(root: Path, tips: dict[str, str] | None = None) -> dict[int, str]:
             if (number := claimed_card(branch)) is not None}
 
 
-def fetch(root: Path, cards: Iterable[int] = ()) -> None:
+def fetch(root: Path, cards: Iterable[int] = (), timeout: float | None = None) -> None:
     """Bring :data:`tools.ci.gitcmd.DEV`, :data:`tools.ci.gitcmd.MAIN` and the branch
     ``card/N`` of each of ``cards`` up to date in ONE fetch, each by its name into its own
     tracking ref, so "shipped" and "claimed" are today's answers: the refs a claim's push
-    writes too (git's update of a pushed branch's tracking ref), and no other."""
+    writes too (git's update of a pushed branch's tracking ref), and no other.  ``timeout``
+    caps it in seconds (:func:`tools.ci.gitcmd.run`); None waits however long it takes.
+
+    Raises:
+        tools.ci.gitcmd.GitError: when git fails, or has not finished within ``timeout``.
+    """
     refspecs = [f"+refs/heads/dev:{tracking(DEV)}", f"+refs/heads/main:{tracking(MAIN)}"]
     refspecs += [f"+refs/heads/{card_branch(number)}:refs/remotes/origin/{card_branch(number)}"
                  for number in sorted(set(cards))]
-    git(root, "fetch", "--quiet", "origin", *refspecs)
+    git(root, "fetch", "--quiet", "origin", *refspecs, timeout=timeout)
 
 
 #: The two tips whose merge says what shipped: ``dev`` and ``main``, by their full names.

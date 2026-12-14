@@ -82,10 +82,10 @@ def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> 
     card = _git.claimed_card(branch)
     if begun is None:
         raise Refused(f"no task of plan#{card} is in progress on {branch}, so this commit is no "
-                      f"piece's: begin the next with `python -m tools.quill.quill start plan#T` "
-                      f"(`quill show plan#{card}` lists its tasks in order), then commit.  To "
-                      "amend the commit that finished a piece, whose file is at the tip: `git "
-                      "reset --soft HEAD~1`, then commit again")
+                      f"piece's: begin the next with `quill start plan#T` (`quill show "
+                      f"plan#{card}` lists its tasks in order), then commit.  To amend the commit "
+                      "that finished a piece, whose file is at the tip: `git reset --soft "
+                      "HEAD~1`, then commit again")
     if bad := [value for value in values if _git.task_named(value) is None]:
         raise Refused(f"its trailer `{_git.TASK_TRAILER}: {bad[0]}` names no task: a task is "
                       f"named `{_git.TASK_TRAILER}: plan#<number>`")

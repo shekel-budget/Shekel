@@ -4,11 +4,11 @@ mentions him and lists what a release of ``dev`` would move, and it closes once 
 carries them.  He still approves each release and logs out as usual.
 
 **One question.**  What a release of ``dev`` would move is
-:func:`tools.quill.door.versions_waiting`, the one ``quill next`` asks too, over every file that
-pins versions (ruling plan#2876): ``main`` runs its own copy of every workflow, so an action only
-the update's own jobs use waits for a release too.  In a week that moved only such a pin, the
-release this asks for changes nothing the app runs; each line names its file, and the issue can
-wait open for the next release, mentioning no one again.
+:func:`tools.quill.door.versions_waiting`, the one the session-start hook asks too, over every
+file that pins versions (ruling plan#2876): ``main`` runs its own copy of every workflow, so an
+action only the update's own jobs use waits for a release too.  In a week that moved only such a
+pin, the release this asks for changes nothing the app runs; each line names its file, and the
+issue can wait open for the next release, mentioning no one again.
 
 **State is read, never stored.**  Each run lists the repository's open issues and finds its
 own (:func:`_ours`): the exact title, opened by the workflow's own token.  The repository is

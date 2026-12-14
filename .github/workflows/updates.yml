@@ -55,8 +55,8 @@
 #            the release tool's refusal of an update older than 8 days is the
 #            backstop for a run that never failed loudly.
 #
-# THE KEY.  The App "Shekel updates" (Contents, Pull requests and Workflows
-# read and write, installed on Shekel alone; rulings plan#2448, plan#2807),
+# THE KEY.  The update App (Contents, Pull requests and Workflows read and
+# write, installed on Shekel alone; rulings plan#2448, plan#2807),
 # its private key the UPDATE_APP_KEY secret of the deployment environment
 # ``update``, whose deployment branches are main alone (ruling plan#2472),
 # and its Client ID the UPDATE_APP_CLIENT_ID repository variable.  GitHub
@@ -68,7 +68,10 @@
 # the GitHub tracker's until step 9.1 (ruling balance:R-BAL311).  Only the
 # mint is handed the key and only the step that uses it the token.  The
 # workflow's own GITHUB_TOKEN could not do this: a pull request it opens or a
-# queue entry it makes starts no workflow run.
+# queue entry it makes starts no workflow run.  The queue's step is handed
+# the App's slug from the mint too (``app-slug``), by which it knows the App's
+# pull requests, so the App may be called anything and no copy of its name is
+# kept (ruling plan#4394).
 #
 # Those two permissions are what each job was measured to need, act by act,
 # on a public probe repository whose dev carried a copy of dev's ruleset
@@ -309,6 +312,7 @@ jobs:
         timeout-minutes: 5
         env:
           UPDATE_TOKEN: ${{ steps.token.outputs.token }}
+          UPDATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
           PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
           PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
           PLAN_ALERT_KEY: ${{ secrets.PLAN_ALERT_KEY }}

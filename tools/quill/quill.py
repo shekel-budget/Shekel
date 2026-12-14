@@ -158,7 +158,6 @@ from tools.quill import (
     _sync,
     _tasks,
     _versions,
-    _waits,
     _watch,
 )
 from tools.quill._arcs import other_labels
@@ -404,17 +403,14 @@ def _card_refusal(card: Card) -> str | None:
     return None
 
 
-def _text_refusal(card: Card, path: str, body: str, old: str) -> str | None:
-    """Why ``body``, read from ``path``, is not ``card``'s new text over ``old``, its text as
-    it stands; None when it may be.
+def _text_refusal(card: Card, path: str, body: str) -> str | None:
+    """Why ``body``, read from ``path``, is not ``card``'s new text; None when it may be.
 
     A text that is only space would blank the card's spec or question: edit
     never blanks a text (a finding's, the check refuses too).  A question's
     text in a ruling's shape is what only its conversion writes: ``_filing``
     reads such an edit of quill's as an earlier conversion's
-    (``_Asked.converted_before``).  A text dropping a line that holds what the weekly update
-    told or the image scan found is one ``quill sync`` or ``quill scan`` would file again
-    (:func:`_waits.edit_refusal`).
+    (``_Asked.converted_before``).
     """
     if not body.strip():
         return f"{path} holds no text: edit never blanks a card's text"
@@ -423,7 +419,7 @@ def _text_refusal(card: Card, path: str, body: str, old: str) -> str | None:
                 "...\" then \"Answer: ...\"), which only its conversion writes: `quill file "
                 f"ruling --from-question plan#{card.number}` turns an answered question into "
                 "its ruling")
-    return _waits.edit_refusal(f"plan#{card.number}", old, body)
+    return None
 
 
 def cmd_edit(args, tracker: Tracker, _root: Path) -> int:
@@ -446,7 +442,7 @@ def cmd_edit(args, tracker: Tracker, _root: Path) -> int:
     body = old = None
     if args.body_file is not None:
         body, old = _read(args.body_file), tracker.body(card.number)
-        if why := _text_refusal(card, args.body_file, body, old):
+        if why := _text_refusal(card, args.body_file, body):
             raise Refused(why)
     written = {part for part, new in ((TITLE, args.title), (BODY, body)) if new is not None}
     draft = Draft(card.kind, card.title if args.title is None else args.title, body,
@@ -738,12 +734,9 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     :func:`_tasks.put_on_board`); and then write the board's Status of every card it holds
     from git (rulings plan#1873, plan#1905, :func:`_status.sync_statuses`).  Each is display
     of the plan, so a failed write in one costs nothing above it; run again, it makes the
-    writes still owed.  Last, file a card for each pull request or issue the weekly update
-    told a wait on while no card for it is open, and put each later wait told there on that
-    card (rulings plan#3619, plan#3620, plan#3722, :func:`_waits.file_waits`); and move each
-    card the board holds out of its Priority's group back into it, over the cards it read (the
-    regroup, rulings plan#4011, plan#4012, :func:`_regroup_pass.sync_pass`), where a Priority
-    set on the web is seen.
+    writes still owed.  Last, move each card the board holds out of its Priority's group back
+    into it, over the cards it read (the regroup, rulings plan#4011, plan#4012,
+    :func:`_regroup_pass.sync_pass`), where a Priority set on the web is seen.
 
     Prints a REPORT for each thing a person must fix in the tracker, which makes
     it exit 1, and a HISTORY line for each thing ``dev`` and ``main`` already hold
@@ -751,8 +744,8 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     about the cards it decides, and each entry under ``plan/ships`` or ``plan/tasks`` there
     that is no card's (:attr:`_git.Shipped.history`).
 
-    What it reads: :func:`_sync.every_card`, and the waits pass its own (:mod:`_waits`).
-    ``quill watch`` runs the same producer over the cards a moved branch names (:mod:`_watch`).
+    What it reads: :func:`_sync.every_card`.  ``quill watch`` runs the same producer over the
+    cards a moved branch names (:mod:`_watch`).
     """
     reads = _git.read(root)
     shipped = reads.shipped.cards
@@ -765,9 +758,8 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     _tasks.put_on_board(tracker, decided.cards, args.dry_run)
     for line in (shown := _status.sync_statuses(tracker, decided.cards, reads, args.dry_run)):
         print(f"REPORT: {line}")
-    waits = _waits.file_waits(tracker, args.dry_run)
     _regroup_pass.sync_pass(tracker, decided.cards, changes, args.dry_run)
-    return 1 if changes.reports or reports or shown or waits else 0
+    return 1 if changes.reports or reports or shown else 0
 
 
 # -- the command line -----------------------------------------------------------------

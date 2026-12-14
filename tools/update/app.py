@@ -5,18 +5,12 @@ developer the release-due job's issue mentions (ruling plan#2829); each bot the 
 by the login GitHub's GraphQL names it, and which bot wrote a node (:func:`bot_of`); and the
 mark the queue gives each thing it tells the plan tracker (:func:`mark`).
 
-Until plan#4326 deletes ``tools/quill/_waits.py``, the marker the App's comments held for each
-thing they told (:func:`marker`, :func:`markers`) stays for its readers: ``quill sync``'s waits
-pass, which read those comments, and the image scan's findings (``tools/update/scan.py``,
-until plan#4325).  The queue writes no comment (plan#4324).
-
 A leaf of the standard library and :mod:`tools.ci.gitcmd`, which quill imports too.
 """
 from __future__ import annotations
 
 import hashlib
 import os
-import re
 
 from tools.ci.gitcmd import DEV
 
@@ -39,14 +33,6 @@ APP = "shekel-updates"
 #: it ``github-actions[bot]``).
 ACTIONS = "github-actions"
 
-#: A marker in a comment of the App's, naming by its digest one thing it told
-#: (:func:`marker`), so nothing a pull request carried was spelled inside an HTML comment; and
-#: the expression finding each in a text, made from it.  Its word ``mention`` is from when the
-#: comments mentioned the developer (until plan#3627).  Read by ``quill sync`` and the scan
-#: alone, until plan#4326 deletes it.
-_MARKER = "<!-- update: mention {} -->"
-_MARKED = re.compile(re.escape(_MARKER).replace(r"\{\}", "([0-9a-f]{64})"))
-
 
 def unset(*names: str) -> list[str]:
     """Each of the variables ``names`` that is unset or empty, in their order."""
@@ -58,8 +44,8 @@ def bot_of(node: dict) -> str | None:
     answers its ``author { __typename login }``: None for a person's, whatever its login, and
     for an author since deleted, which GitHub answers as null.  A login alone names no bot: a
     user may hold one a bot's slug spells, as no user held ``shekel-updates`` on 2026-11-13
-    (``gh api users/shekel-updates``: 404) but nothing says none can, and a comment of theirs
-    holding a marker would be read as the App's.  GraphQL's ``__typename`` tells them apart:
+    (``gh api users/shekel-updates``: 404) but nothing says none can, and the queue would judge
+    a pull request of theirs as the App's.  GraphQL's ``__typename`` tells them apart:
     ``Bot`` for the App's comment on PR 668 and the workflow's issue #676 (measured
     2026-11-13 13:12 UTC)."""
     author = node["author"]
@@ -73,14 +59,3 @@ def mark(told: str) -> str:
     refusal of the landing check's walk, past the 100 characters the tracker holds a mark to:
     its digest is 64 whatever it digests."""
     return hashlib.sha256(told.encode()).hexdigest()
-
-
-def marker(told: str) -> str:
-    """The marker naming ``told``, one thing the update told, by its digest (:func:`mark`): the
-    one form of it, which every reader of the App's comments found (:func:`markers`)."""
-    return _MARKER.format(mark(told))
-
-
-def markers(text: str) -> tuple[str, ...]:
-    """Each marker (:func:`marker`) ``text`` holds, in its order, each once."""
-    return tuple(dict.fromkeys(_MARKER.format(digest) for digest in _MARKED.findall(text)))

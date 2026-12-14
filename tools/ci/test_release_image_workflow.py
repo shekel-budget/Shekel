@@ -1,6 +1,6 @@
 """Controls for ``docker-publish.yml``'s weekly rebuild (ruling plan#3724): the schedule, one
 build at a time, the build's refusal of a run that is no longer of ``main``'s tip, and the alert
-a failed scheduled run opens.
+a failed scheduled run tells the plan tracker.
 
 The tax-law check every build waits for is held by ``test_ci_workflow``'s
 ``test_the_release_image_waits_for_the_tax_law_check``, and the alert's running the runner's own
@@ -11,6 +11,7 @@ from __future__ import annotations
 import yaml
 
 from tools.ci.test_ci_workflow import _run_step, _workflows
+from tools.ci.test_updates_workflow import DOOR_SECRETS, secrets_named
 
 #: The release-image workflow.
 PUBLISH = "docker-publish.yml"
@@ -95,30 +96,34 @@ class TestTheWeeklyRebuild:
                 assert "is main's newest commit." not in result.stdout, (body, sha)
             assert calls.read_text() == f"ls-remote --exit-code {remote} refs/heads/main\n"
 
-    def test_a_failed_scheduled_run_opens_the_update_alert_s_issue(self):
+    def test_a_failed_scheduled_run_tells_the_plan_tracker(self):
         """The alert runs when a scheduled run's build failed, and on no other run: never for
         the tax-law job's refusal, which skips the build (ruling plan#3742), and never for a
-        release, which watches its own build.  It holds no secret or variable and only the
-        workflow's token, widened to issues, so it can publish nothing; in two steps, the
-        checkout and the alert, so it installs nothing and runs on the standard library alone
-        (``-S``; plan#2481), handed each job's result (ruling plan#3724)."""
+        release, which watches its own build.  It holds the workflow's token reading the code
+        alone (no issue, ruling plan#4318), no variable, and the door's three secrets alone
+        (:data:`tools.ci.test_updates_workflow.DOOR_SECRETS`), the alerts' key the ``update``
+        environment's, which it names, so it can publish nothing; in two steps, the checkout
+        and the alert as the teller ``image-build``, so it installs nothing and runs on the
+        standard library alone (``-S``; plan#2481), handed each job's result (ruling
+        plan#3724)."""
         alert = _workflow()["jobs"]["alert"]
-        assert set(alert) == {"needs", "if", "runs-on", "timeout-minutes", "permissions",
-                              "steps"}
+        assert set(alert) == {"needs", "if", "runs-on", "timeout-minutes", "environment",
+                              "permissions", "steps"}
         assert alert["needs"] == ["tax-law", "build-and-push"]
         assert alert["if"] == ("failure() && github.event_name == 'schedule'"
                                " && needs.build-and-push.result == 'failure'")
-        assert alert["permissions"] == {"contents": "read", "issues": "write"}
-        text = yaml.safe_dump(alert)
-        assert "secrets." not in text and "vars." not in text
+        assert alert["environment"] == "update"
+        assert alert["permissions"] == {"contents": "read"}
+        assert "vars." not in yaml.safe_dump(alert)
+        assert secrets_named(alert) == set(DOOR_SECRETS)
         checkout, step = alert["steps"]
         assert checkout["uses"].startswith("actions/checkout@")
         assert checkout["with"] == {"persist-credentials": False}
         variables = {job: job.upper().replace("-", "_") for job in alert["needs"]}
         assert step["env"] == {
-            "GH_TOKEN": "${{ github.token }}",
+            **DOOR_SECRETS,
             "RUN": "${{ github.server_url }}/${{ github.repository }}/actions/runs/"
                    "${{ github.run_id }}",
             **{name: f"${{{{ needs.{job}.result }}}}" for job, name in variables.items()}}
-        assert step["run"] == ('python3 -S -m tools.update.alert "${RUN}" ' + " ".join(
-            f'"{job}=${{{name}}}"' for job, name in variables.items()))
+        assert step["run"] == ('python3 -S -m tools.update.alert image-build "${RUN}" ' +
+                               " ".join(f'"{job}=${{{name}}}"' for job, name in variables.items()))

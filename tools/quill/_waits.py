@@ -13,8 +13,8 @@ stays the one judge of what waits:
   comments are read, and only the App's count, a bot's by its type and not its login alone
   (:func:`tools.update.app.bot_of`), as the queue reads its own.
 - each open issue of the code repository the update's alert opened (``tools/update/alert.py``):
-  one by the workflow's own bot (:data:`tools.update.app.ACTIONS`) titled as the alert titles
-  one (:data:`tools.update.alert.FAILED`).  The alert writes no marker, so this pass makes the
+  one by the workflow's own bot (:data:`tools.update.app.ACTIONS`) titled as the alert titled
+  one until plan#4324 (:data:`_FAILED`).  The alert wrote no marker, so this pass makes the
   one its card holds from the issue's number (:func:`_alert`).
 
 **A card holds each thing told as where it was told and the queue's marker for it**, one to a
@@ -89,7 +89,6 @@ from tools.quill._state import filing_unfinished
 from tools.quill._tracker import Card, Tracker
 from tools.quill.check import TITLE_CAP, Draft, violations
 from tools.quill.setup_tracker import PLAN, Place
-from tools.update.alert import FAILED
 from tools.update.app import ACTIONS, APP, bot_of, marker, markers
 
 #: The code repository whose update's record the pass reads: the tracker's organization's
@@ -98,6 +97,10 @@ from tools.update.app import ACTIONS, APP, bot_of, marker, markers
 CODE = (PLAN.owner, "Shekel")
 #: The arc each card the pass files is in (plan#3626's spec).
 ARC = "tooling"
+#: How the title of each issue the update's alert opened began, the failed run's day after it,
+#: until plan#4324 had the alert tell the plan tracker instead: what the pass knows such an
+#: issue by, beside the bot that opened it (ruling plan#3619).
+_FAILED = "The weekly update failed "
 #: The line holding one thing told: where it was told, as :class:`Told` names it, then the
 #: queue's marker for it (:func:`tools.update.app.marker`, its one form), each an HTML comment,
 #: which GitHub renders as nothing.
@@ -319,7 +322,7 @@ def told(github: GitHub) -> list[Told]:
                       lambda answer: answer["repository"]["issues"],
                       f"the open issues of {owner}/{name}")
     found += [_alert(issue) for issue in issues
-              if bot_of(issue) == ACTIONS and issue["title"].startswith(FAILED)]
+              if bot_of(issue) == ACTIONS and issue["title"].startswith(_FAILED)]
     return sorted(found, key=lambda item: item.when)
 
 

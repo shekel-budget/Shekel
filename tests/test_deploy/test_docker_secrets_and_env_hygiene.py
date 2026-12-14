@@ -39,9 +39,8 @@ import pytest
 import yaml
 
 from app import config as config_module
+from tests._repo_root import REPO_ROOT
 
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ── Files under assertion ──────────────────────────────────────────
 ENV_EXAMPLE = REPO_ROOT / ".env.example"

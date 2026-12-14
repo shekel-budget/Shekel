@@ -23,7 +23,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_deploy._compose import BASE_COMPOSE, NGINX_TEST_IMAGE, service
+from tests.test_deploy._compose import (
+    BASE_COMPOSE,
+    NGINX_TEST_IMAGE,
+    committed_services,
+    service,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
@@ -423,17 +428,10 @@ class TestTheHostScanSkipsTheAppImage:
         """Of every service of every committed compose file, ``docker-compose.yml``'s app alone
         carries the label, set ``true``; the census read the base file, so it cannot pass by
         reading nothing."""
-        listed = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
-            capture_output=True, text=True, check=True, timeout=DOCKER_SUBPROCESS_TIMEOUT_S)
-        files = listed.stdout.split()
+        files, services = committed_services()
         assert BASE_COMPOSE.name in files, files
-        carrying = {}
-        for name in files:
-            with (REPO_ROOT / name).open(encoding="utf-8") as fh:
-                services = yaml.safe_load(fh).get("services", {})
-            for service_name, defined in services.items():
-                carrying.update({(name, service_name): label.partition("=")[2]
-                                 for label in defined.get("labels", [])
-                                 if label.partition("=")[0] == self.LABEL})
+        carrying = {where: label.partition("=")[2]
+                    for where, defined in services.items()
+                    for label in defined.get("labels", [])
+                    if label.partition("=")[0] == self.LABEL}
         assert carrying == {(BASE_COMPOSE.name, "app"): self.VALUE}

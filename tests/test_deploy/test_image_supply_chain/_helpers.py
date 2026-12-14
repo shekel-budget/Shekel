@@ -8,9 +8,8 @@ import re
 import shutil
 import subprocess
 
-import yaml
-
 from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import committed_services
 
 
 # ── Files under assertion ──────────────────────────────────────────
@@ -288,18 +287,7 @@ PINNED_ELSEWHERE = frozenset({
 
 
 def _compose_images() -> tuple[list[str], dict[tuple[str, str], str]]:
-    """Every committed compose file (``git ls-files``, so a new one anywhere in the tree is
-    read too) and every ``image:`` its services name, by ``(compose file, service)``."""
-    listed = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
-        capture_output=True, text=True, check=True, timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-    )
-    files = listed.stdout.split()
-    images: dict[tuple[str, str], str] = {}
-    for name in files:
-        with (REPO_ROOT / name).open(encoding="utf-8") as fh:
-            services = yaml.safe_load(fh).get("services") or {}
-        for service, spec in services.items():
-            if "image" in spec:
-                images[(name, service)] = spec["image"]
-    return files, images
+    """Every committed compose file and every ``image:`` its services name, by ``(compose
+    file, service)``, read from the one walk of them (:func:`committed_services`)."""
+    files, services = committed_services()
+    return files, {where: spec["image"] for where, spec in services.items() if "image" in spec}

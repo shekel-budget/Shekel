@@ -7,10 +7,10 @@ Graded hardest on a revert of a card's merge, which lands from a branch of no ca
 the file (ruling plan#2022), and on a re-claim writing the very line its first claim did, which
 the marker's rule 3 would refuse.  A release and a resync carrying the file are graded where
 they carry the task files beside it (``test_landing_tasks.py``, whose cards begin each task as
-``quill start`` does).  Every history is built and judged, and every tracker answered, by the
-builders the landing tests share (:mod:`tools.quill._histories`): card 7, a step with task 12
-under it; card 8, a step with task 13 under it; and card 9, a step.  Each refusal's sentence is
-held word for word once.
+``quill start`` does).  Every history is built and judged by the builders the landing tests
+share (:mod:`tools.quill._histories`), the plan tracker's door a stand-in, asked only where the
+change records a card (:class:`_histories.Door`): card 7, with task 12; card 8, with task 13;
+and card 9.  Each refusal's sentence is held word for word once.
 """
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import doing_file
-from tools.quill._histories import TUE, Lookup, built, card_node, claim, judging, merge, never
-from tools.quill._histories import reader, start, tracker, undone, verdict
+from tools.quill._histories import TUE, Door, built, claim, judging, merge, never, sent, start
+from tools.quill._histories import undone, verdict
 
 
 @pytest.fixture(name="code")
@@ -32,21 +32,15 @@ def _code(tmp_path):
 @pytest.fixture(name="check")
 def _check(capsys, code):
     """Judge pull request #600 of branch ``head`` at ``head_sha`` into ``base``, whose tip is
-    ``onto`` (:func:`_histories.judging`), reading the tracker through ``github`` (no read
-    allowed when None): its exit status, output and error."""
+    ``onto`` (:func:`_histories.judging`), asking ``door`` for rule 7 (none may be asked when
+    None): its exit status, output and error."""
     judged = judging(capsys, code[0])
 
-    def _run(onto, head_sha, head, *, base="dev", github=None):
+    def _run(onto, head_sha, head, *, base="dev", door=None):
         """Judge pull request #600 of ``head`` into ``base`` (the fixture)."""
-        return judged(onto, head_sha, head, base, reader(github) if github else never)
+        return judged(onto, head_sha, head, base, door or never)
 
     return _run
-
-
-def _cards():
-    """The tracker the module's docstring names, as GitHub answers it."""
-    return Lookup(tracker(card_node(7), card_node(12, "task", parent=7), card_node(8),
-                          card_node(13, "task", parent=8), card_node(9)))
 
 
 def _not_own(card, who):
@@ -70,12 +64,11 @@ def _stray(path):
 
 def test_a_claim_lands_its_own_file_naming_its_task_in_progress(check, code):
     """card/7 begins task 12 (``plan/doing/7`` names it) and finishes it: its own claim writes
-    its own card's file, so it lands, the tracker read for its card and task alone."""
+    its own card's file, so it lands: the file is git's alone to judge, so the door is asked
+    about the card and the task, as ``test_landing_tasks.py`` grades, and never about it."""
     root, base = code
-    github = _cards()
-    status, out, _ = check(base, built(root, base, 7, 12), "card/7", github=github)
-    assert (status, out) == (0, verdict("card/7", 1, 0, tasks=1) + "\n")
-    assert github.asked == [[7, 12]]
+    assert check(base, built(root, base, 7, 12), "card/7", door=Door())[:2] == (
+        0, verdict("card/7", 1, 0, tasks=1) + "\n")
 
 
 def test_a_re_claim_writes_the_very_line_its_first_claim_did(check, code):
@@ -86,14 +79,14 @@ def test_a_re_claim_writes_the_very_line_its_first_claim_did(check, code):
     root, base = code
     reverted = undone(root, merge(root, base, built(root, base, 7, 12), "Merge card/7"), 7, 12)
     again = built(root, reverted, 7, 12, when=TUE)
-    assert check(reverted, again, "card/7", github=_cards())[:2] == (
+    assert check(reverted, again, "card/7", door=Door())[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
 
 
 @pytest.mark.parametrize("head", ["feat/x", None], ids=["a branch of no card", "a fork's"])
 def test_a_cards_file_added_from_no_claim_is_refused_unread(check, code, head):
     """A branch that is no claim adds card 7's file naming task 12: only card/7 may, so it is
-    refused, the tracker never read."""
+    refused, the door never asked."""
     root, base = code
     added = commit_files(root, base, "begin it by hand", {doing_file(7): "plan#12\n"})
     who = head or "a branch of another repository"
@@ -103,7 +96,7 @@ def test_a_cards_file_added_from_no_claim_is_refused_unread(check, code, head):
 
 def test_a_cards_file_changed_from_no_claim_is_refused_unread(check, code):
     """Card 7 lands on dev, its file naming task 12.  A branch of no card changes it to name
-    task 13: refused, the tracker never read."""
+    task 13: refused, the door never asked."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
     changed = commit_files(root, landed, "point it elsewhere", {doing_file(7): "plan#13\n"})
@@ -117,7 +110,7 @@ def test_a_claim_writing_another_cards_file_is_refused(check, code):
     root, base = code
     written = commit_files(root, claim(root, base, 9)[1], "begin card 7's task",
                            {doing_file(7): "plan#12\n"})
-    status, out, _ = check(base, written, "card/9", github=_cards())
+    status, out, _ = check(base, written, "card/9", door=Door())
     assert (status, out.splitlines()) == (1, [_not_own(7, "card/9"), verdict("card/9", 1, 1)])
 
 
@@ -129,7 +122,7 @@ def test_a_claim_writing_another_cards_file_is_refused(check, code):
 def test_a_revert_of_a_cards_merge_deletes_its_file_from_any_branch_unread(check, code, head):
     """Card 7 lands on dev with its file naming task 12.  A revert of its merge deletes the
     file with its marker, work and done file, from a branch of no card (ruling plan#2022): a
-    delete, which lands, the tracker never read."""
+    delete, which lands, the door never asked."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
     who = head or "a branch of another repository"
@@ -139,7 +132,7 @@ def test_a_revert_of_a_cards_merge_deletes_its_file_from_any_branch_unread(check
 
 def test_a_cards_file_deleted_alone_lands_unread(check, code):
     """Card 7 lands on dev with its file naming task 12.  A branch of no card deletes that
-    file alone: a delete, which lands, the tracker never read."""
+    file alone: a delete, which lands, the door never asked."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
     cleared = commit_files(root, landed, "clear it", {doing_file(7): None})
@@ -151,16 +144,15 @@ def test_a_cards_file_deleted_alone_lands_unread(check, code):
 
 def test_a_claim_that_merged_main_in_carries_a_hotfixs_file(check, code):
     """Hotfix card 8 lands on main with its file naming task 13.  card/7, which merged main
-    in, lands card 8's file with its own: carried from main, so only card 7 and task 12 are
-    read, and it lands."""
+    in, lands card 8's file with its own: carried from main, so the door is asked about card 7
+    and task 12 alone, card 8 and task 13 sent only as shipped and done, and it lands."""
     root, base = code
     point_main(root, hotfix := merge(root, base, built(root, base, 8, 13), "Merge card/8"))
     own = built(root, base, 7, 12)
-    github = _cards()
-    status, out, _ = check(base, merge(root, own, hotfix, "merge main in"), "card/7",
-                           github=github)
+    door = Door()
+    status, out, _ = check(base, merge(root, own, hotfix, "merge main in"), "card/7", door=door)
     assert (status, out) == (0, verdict("card/7", 2, 0, tasks=2) + "\n")
-    assert github.asked == [[7, 12]]
+    assert door.asked == [sent("card/7", {7}, tasks={12}, done={12, 13}, shipped={7, 8})]
 
 
 def test_a_copy_of_the_file_dev_took_in_is_refused(check, code):
@@ -182,7 +174,7 @@ def test_a_copy_of_the_file_dev_took_in_is_refused(check, code):
 def test_an_entry_that_is_no_cards_file_is_refused_and_its_delete_lands(check, code, path):
     """A name that is no card number, a leading zero, a directory below, and the directory
     itself a file are no card's file naming its task in progress: refused from any branch; a
-    change deleting one lands, the tracker never read."""
+    change deleting one lands, the door never asked."""
     root, base = code
     status, out, _ = check(base, commit_files(root, base, "stray", {path: "plan#12\n"}), "feat/x")
     assert (status, out.splitlines()) == (1, [_stray(path), verdict("feat/x", 0, 1)])
@@ -209,7 +201,7 @@ def test_a_file_naming_no_task_is_refused_from_its_own_claim(check, code, line):
     root, base = code
     tip = built(root, base, 7, 12)
     written = commit_files(root, tip, "a hand-written line", {doing_file(7): line})
-    status, out, _ = check(base, written, "card/7", github=_cards())
+    status, out, _ = check(base, written, "card/7", door=Door())
     assert (status, out.splitlines()) == (1, [
         "REFUSED -- plan/doing/7: what this change writes there names no task, which reads as "
         "nothing in progress on card/7, silently: the file is one line, plan#<task number>, as "

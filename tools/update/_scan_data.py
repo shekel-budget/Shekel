@@ -11,7 +11,8 @@ import re
 #: What each value a counted match names may hold: letters and digits, then those and the marks
 #: the names and versions of Debian's packages, of PEP 440 and of Go's modules use.  No space,
 #: backtick, ``<``, ``>`` or ``@``, so nothing it holds can end a code span it is quoted in,
-#: mention anyone or spell a marker; and no comma, which would part a list of versions.
+#: mention anyone or open an HTML tag or comment; and no comma, which would part a list of
+#: versions.
 _LISTABLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+~:!/-]*")
 
 

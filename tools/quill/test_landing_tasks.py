@@ -7,9 +7,12 @@ A task is a piece of one card, a commit inside its one pull request, done when i
 card's branch writes a file for a task under it; the card's pull request is refused while an
 open task lacks its file; an entry under ``plan/tasks/`` that is no task's file is refused.
 Graded hardest, as the plan asks (``plan-tracker-2026-10-23/r385_r386_s3_plan.md``, T2), on a
-release and a resync carrying task files, and on a task re-parented.  Every history is built
-and judged, and every tracker answered, by the builders the landing tests share
-(:mod:`tools.quill._histories`).
+release and a resync carrying task files.  Which card a task is under, and whether it was
+dropped, are the plan's, so the plan tracker's door judges the first two rules, its own tests
+grading each sentence (``shekel-tracker:tests/test_landing.py``): the tests here grade the
+done files each history sends it as written and as held (:func:`_histories.sent`), and that
+what no claim writes asks it nothing.  Every history is built and judged by the builders the
+landing tests share (:mod:`tools.quill._histories`).
 """
 from __future__ import annotations
 
@@ -17,10 +20,8 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import marker, task_file
-from tools.quill._histories import MON, PERSON, TUE, Lookup, built, card_node, claim, closed
-from tools.quill._histories import judging, merge, never, piece, reader, start, tracker, undone
-from tools.quill._histories import verdict
-from tools.quill.setup_tracker import APP_LOGIN
+from tools.quill._histories import MON, TUE, Door, built, claim, judging, merge, never, piece
+from tools.quill._histories import sent, start, undone, verdict
 
 
 @pytest.fixture(name="code")
@@ -33,136 +34,48 @@ def _code(tmp_path):
 @pytest.fixture(name="check")
 def _check(capsys, code):
     """Judge pull request #600 of branch ``head`` at ``head_sha`` into ``base``, whose tip is
-    ``onto`` (:func:`_histories.judging`), reading the tracker through ``github`` (no read
-    allowed when None): its exit status, output and error."""
+    ``onto`` (:func:`_histories.judging`), asking ``door`` for rule 7 (none may be asked when
+    None): its exit status, output and error."""
     judged = judging(capsys, code[0])
 
-    def _run(onto, head_sha, head, *, base="dev", github=None):
+    def _run(onto, head_sha, head, *, base="dev", door=None):
         """Judge pull request #600 of ``head`` into ``base`` (the fixture)."""
-        return judged(onto, head_sha, head, base, reader(github) if github else never)
+        return judged(onto, head_sha, head, base, door or never)
 
     return _run
-
-
-def _owes(number, card=7, head="card/7", *, shown=False):
-    """The open-task arm's refusal of ``head``, recording card ``card``, which owes task
-    ``number``'s done file; ``shown``, the task closed by the tool as done, which ``quill
-    drop`` drops only once ``quill sync`` has reopened it."""
-    why, drop = ((" (quill closed it as done while a branch held that file)",
-                  f"drop the task once quill sync reopens it (quill sync, then quill drop "
-                  f"plan#{number})") if shown else
-                 ("", f"drop the task (quill drop plan#{number})"))
-    return (f"REFUSED -- plan/tasks/{number}: {head} records card {card}, but holds no done file "
-            f"for task plan#{number} under it, which is neither done nor dropped{why}: write it "
-            f"in the commit that finishes the task (quill task-file plan#{number}), or {drop}")
 
 
 # ------------------------------------------------- the card's claim, and the tasks it owes
 
 
-def test_a_claim_lands_its_card_with_the_done_file_of_each_task_under_it(check, code):
-    """card/7 lands card 7 with the piece finishing task 12, its done file beside it: task 12
-    is a task under card 7, read once with it, so it lands."""
+def test_a_claim_sends_the_done_file_it_writes_as_its_tasks_and_as_done(check, code):
+    """card/7 lands card 7 with the piece finishing task 12, its done file beside it: the door
+    is sent task 12 as a done file the change writes, which it judges is under card 7, and as
+    one M holds, so card 7 owes it nothing; it lands when the door answers no refusal."""
     root, base = code
-    github = Lookup(tracker(card_node(7), card_node(12, "task", parent=7)))
-    status, out, _ = check(base, built(root, base, 7, 12), "card/7", github=github)
+    door = Door()
+    status, out, _ = check(base, built(root, base, 7, 12), "card/7", door=door)
     assert (status, out) == (0, verdict("card/7", 1, 0, tasks=1) + "\n")
-    assert github.asked == [[7, 12]]
+    assert door.asked == [sent("card/7", {7}, tasks={12}, done={12})]
 
 
-@pytest.mark.parametrize(("close", "owed"), [
-    (None, _owes(12)), (("COMPLETED", APP_LOGIN), _owes(12, shown=True)),
-    (("COMPLETED", PERSON), None), (("NOT_PLANNED", APP_LOGIN), None)],
-    ids=["open", "closed by the tool as done", "closed by a person", "dropped by quill drop"])
-def test_a_claim_is_refused_while_a_task_under_its_card_lacks_its_done_file(check, code, close,
-                                                                           owed):
-    """card/7 records card 7 with no done file for task 12 under it.  An open task is owed,
-    and so is one the TOOL closed as done, as that close only shows git (the branch it
-    showed may since have been rewritten, or the piece reverted on it): refused, the task
-    read by its number, and the drop it offers for that one waits for ``quill sync`` to
-    reopen it, as ``quill drop`` refuses a closed card.  A person's close is a drop, and so
-    is ``quill drop``'s: it lands."""
-    root, base = code
-    task = card_node(12, "task", parent=7)
-    github = Lookup(tracker(card_node(7), closed(task, *close) if close else task))
-    status, out, _ = check(base, claim(root, base, 7)[1], "card/7", github=github)
-    assert (status, out.splitlines()) == ((1, [owed, verdict("card/7", 1, 1)]) if owed
-                                          else (0, [verdict("card/7", 1, 0)]))
-    assert github.asked == [[7], [12]]
-
-
-def test_a_sub_issue_of_its_card_that_is_no_task_is_never_owed(check, code):
-    """Card 7 lists sub-issue 11, of no type: no task, so card/7 owes no done file for it,
-    and it is never read by its number."""
-    root, base = code
-    github = Lookup(tracker(card_node(7), card_node(11, None, parent=7)))
-    status, out, _ = check(base, claim(root, base, 7)[1], "card/7", github=github)
-    assert (status, out) == (0, verdict("card/7", 1, 0) + "\n")
-    assert github.asked == [[7]]
-
-
-def test_a_task_its_card_lists_that_the_tracker_lacks_refuses_to_judge(check, code):
-    """Card 7 lists task 12, which the tracker no longer holds when read by its number:
-    whether it is owed cannot be read, so nothing is judged (exit 2)."""
-    root, base = code
-    nodes = tracker(card_node(7), card_node(12, "task", parent=7))
-    del nodes[12]
-    status, out, err = check(base, claim(root, base, 7)[1], "card/7", github=Lookup(nodes))
-    assert (status, out) == (2, "")
-    assert "cards [12] are named by others but do not exist" in err
-
-
-def test_a_task_re_parented_is_done_on_its_new_cards_claim_only(check, code):
-    """Task 12 was a piece of card 7 when card/7 wrote its done file; a person then moved it
-    under card 9.  card/7's file marks nothing done, as sync reads it: refused there.  card/9
-    owes it: refused without its file, and it lands with a done file of its own."""
-    root, base = code
-    github = Lookup(tracker(card_node(7), card_node(9), card_node(12, "task", parent=9)))
-    status, out, _ = check(base, built(root, base, 7, 12), "card/7", github=github)
-    assert (status, out.splitlines()) == (1, [
-        "REFUSED -- plan/tasks/12: card/7 writes it, but task plan#12 is under plan#9, not "
-        "plan#7, so it marks nothing done (a task is done on its own card's branch only): take "
-        "it off card/7", verdict("card/7", 1, 1, tasks=1)])
-    status, out, _ = check(base, claim(root, base, 9)[1], "card/9", github=github)
-    assert (status, out.splitlines()) == (1, [_owes(12, 9, "card/9"), verdict("card/9", 1, 1)])
-    assert check(base, built(root, base, 9, 12), "card/9", github=github)[:2] == (
-        0, verdict("card/9", 1, 0, tasks=1) + "\n")
-
-
-def test_a_task_whose_done_file_landed_under_its_old_card_is_not_owed_by_its_new(check, code):
+def test_a_done_file_landed_before_is_sent_as_done_and_not_as_written(check, code):
     """Card 7 landed on dev with task 12's piece; a person then moved task 12 under card 9.
     card/9, cut from that dev, writes no done file for task 12, but M's tree holds the one
-    card 7 landed, so task 12 is done in git, as sync reads it: card/9 does not owe it."""
+    card 7 landed, so task 12 is sent as done, as sync reads it, and never as written: the door
+    judges card 9 owing it nothing."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
-    github = Lookup(tracker(card_node(7), card_node(9), card_node(12, "task", parent=9)))
-    status, out, _ = check(landed, claim(root, landed, 9)[1], "card/9", github=github)
+    door = Door()
+    status, out, _ = check(landed, claim(root, landed, 9)[1], "card/9", door=door)
     assert (status, out) == (0, verdict("card/9", 1, 0) + "\n")
-    assert github.asked == [[9], [12]]
-
-
-@pytest.mark.parametrize(("cards", "why"), [
-    ((card_node(12),), "plan#12 is a step, no task"),
-    ((), "plan#12 does not exist"),
-    ((card_node(12, "task"),), "task plan#12 is under no card, not plan#7"),
-], ids=["a step", "no card", "a task under no card"])
-def test_a_claim_writing_the_done_file_of_no_task_of_its_card_is_refused(check, code, cards,
-                                                                        why):
-    """card/7 writes ``plan/tasks/12`` where 12 is a step, no card at all, or a task linked
-    under none: the file marks nothing done, as sync reads it, so it is refused."""
-    root, base = code
-    github = Lookup(tracker(card_node(7), *cards))
-    status, out, _ = check(base, built(root, base, 7, 12), "card/7", github=github)
-    assert (status, out.splitlines()) == (1, [
-        f"REFUSED -- plan/tasks/12: card/7 writes it, but {why}, so it marks nothing done (a "
-        "task is done on its own card's branch only): take it off card/7",
-        verdict("card/7", 1, 1, tasks=1)])
+    assert door.asked == [sent("card/9", {9}, done={12}, shipped={7, 9})]
 
 
 @pytest.mark.parametrize("head", ["feat/x", None], ids=["a branch of no card", "a fork's"])
 def test_a_done_file_from_no_claim_is_refused_unread(check, code, head):
     """A branch that is no claim writes task 12's done file: only the claim of the card the
-    task is under may, so it is refused, the tracker never read."""
+    task is under may, so it is refused, the door never asked."""
     root, base = code
     status, out, _ = check(base, piece(root, base, 12), head)
     who = head or "a branch of another repository"
@@ -176,11 +89,11 @@ def test_a_done_file_from_no_claim_is_refused_unread(check, code, head):
 
 
 @pytest.mark.parametrize("path", ["plan/tasks/notes", "plan/tasks/012", "plan/tasks/12/inner",
-                                  "plan/tasks"])
+                                  "plan/tasks", "plan/tasks/9223372036854775808"])
 def test_an_entry_that_is_no_tasks_done_file_is_refused_and_its_delete_lands(check, code, path):
-    """A name that is no task number, a leading zero, a directory below, and the directory
-    itself a file are no task's done file: refused from any branch; a change deleting one
-    lands, the tracker never read."""
+    """A name that is no task number, a leading zero, a directory below, the directory itself
+    a file, and a number past the plan's largest (ruling plan#4288) are no task's done file:
+    refused from any branch; a change deleting one lands, the door never asked."""
     root, base = code
     status, out, _ = check(base, commit_files(root, base, "stray", {path: "x\n"}), "feat/x")
     assert (status, out.splitlines()[0]) == (1, (
@@ -192,7 +105,7 @@ def test_an_entry_that_is_no_tasks_done_file_is_refused_and_its_delete_lands(che
 
 def test_a_delete_of_a_done_file_lands_from_any_branch_unread(check, code):
     """Card 7 landed on dev with task 12's piece.  A branch of no card deletes task 12's done
-    file, a person's "not done": a delete, which lands, the tracker never read."""
+    file, a person's "not done": a delete, which lands, the door never asked."""
     root, base = code
     landed = merge(root, base, built(root, base, 7, 12), "Merge card/7")
     not_done = commit_files(root, landed, "task 12 is not done", {task_file(12): None})
@@ -216,7 +129,7 @@ def test_a_gitlink_at_a_tasks_done_file_is_no_done_file(check, code):
 def test_the_records_door_never_opens_for_a_done_file(check, code):
     """A change into main adding card 2's marker and task 3's done file is no records-only
     change (R-BAL363 records cards alone): each is refused as its own claim's to write, the
-    tracker never read."""
+    door never asked."""
     root, base = code
     records = commit_files(root, base, "records", {marker(2): "landed before records\n",
                                                    task_file(3): f"done {MON}\n"})
@@ -236,7 +149,7 @@ def test_a_release_carries_the_done_files_dev_took_in_unread(check, code):
     """Card 7 lands on dev with task 12's piece, begun as ``quill start`` begins it.  The
     release brings the merge through which dev took the done file in with the marker and
     card 7's file naming its task in progress: carried, judged where they landed, so it lands
-    in main, the tracker never read."""
+    in main, the door never asked."""
     root, base = code
     point_dev(root, dev := merge(root, base, built(root, base, 7, 12), "Merge card/7"))
     assert check(base, dev, "dev", base="main")[:2] == (
@@ -246,7 +159,7 @@ def test_a_release_carries_the_done_files_dev_took_in_unread(check, code):
 def test_a_resync_carries_a_hotfixs_done_files_unread(check, code):
     """Hotfix card 8 lands on main with task 13's piece, begun as ``quill start`` begins it;
     main, brought back into dev, carries the merge through which main took its done file and
-    card 8's file naming its task in progress in: it lands, the tracker never read."""
+    card 8's file naming its task in progress in: it lands, the door never asked."""
     root, base = code
     point_main(root, hotfix := merge(root, base, built(root, base, 8, 13), "Merge card/8"))
     dev = commit_files(root, base, "dev's own work", {"app.py": "dev\n"})
@@ -273,21 +186,23 @@ def test_a_copy_of_a_done_file_dev_took_in_is_refused(check, code):
 def test_a_task_undone_is_done_again_only_from_a_fresh_done_file(check, code):
     """Card 7 lands on dev with task 12's piece, and dev reverts it, done file and all.  A
     fresh claim of card 7 bringing back task 12's old line (a revert of its revert) would
-    mark it done with no change to its record: refused, the claim's own branch included.  A
-    fresh done file, a new line, lands."""
+    mark it done with no change to its record: refused, the claim's own branch included, and
+    never sent to the door as a done file it writes.  A fresh done file, a new line, lands."""
     root, base = code
     landed = merge(root, base, built(root, base, 7, 12), "Merge card/7")
     reverted = undone(root, landed, 7, 12)
     again = claim(root, reverted, 7, TUE)[1]
-    github = Lookup(tracker(card_node(7), card_node(12, "task", parent=7)))
-    status, out, _ = check(reverted, piece(root, again, 12), "card/7", github=github)
+    door = Door()
+    status, out, _ = check(reverted, piece(root, again, 12), "card/7", door=door)
     assert (status, out.splitlines()) == (1, [
         "REFUSED -- plan/tasks/12: origin/dev held this very line once and undid it, so it "
         "would mark task 12 done again with no change to its record: a task undone is done "
         "again from a fresh done file (quill task-file plan#12), which writes a new line",
         verdict("card/7", 1, 1, tasks=1)])
-    assert check(reverted, piece(root, again, 12, TUE), "card/7", github=github)[:2] == (
+    assert check(reverted, piece(root, again, 12, TUE), "card/7", door=door)[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
+    assert door.asked == [sent("card/7", {7}, done={12}),
+                          sent("card/7", {7}, tasks={12}, done={12})]
 
 
 # ------------------------------------------------ rule 8: a done file left as it was, changed

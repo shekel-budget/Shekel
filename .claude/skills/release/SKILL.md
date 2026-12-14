@@ -166,12 +166,14 @@ crash, which also exits 1: STOP and report it; it is never a refusal and never c
 
 Then, line by line:
 
-- `plan` reads the cards through quill's App, so a failed tracker read exits 2. What it carries is
-  the change the release makes to the ship markers (`plan/ships/<N>`, R-BAL359), and whether a
-  card moves money is its moves-money label (R-BAL287). A card reading `UNDONE` is one whose
-  marker the release deletes, judged as a ship is (R-BAL288): a money mover's undo needs its kit
-  too. A group's way out is reverting the merge that landed each member it names, never deleting a
-  marker by hand (that leaves the code in production, unseen).
+- `plan` reads the cards through the installed `quill`, by the plan server's `release-cards` read
+  (ruling plan#4303), so a read that cannot run, is refused, fails, or answers what is not of the
+  read's shape exits 2. What it carries is the change the release makes to the ship markers
+  (`plan/ships/<N>`, R-BAL359), and whether a card moves money is its moves-money label
+  (R-BAL287). A card reading `UNDONE` is one whose marker the release deletes, judged as a ship is
+  (R-BAL288): a money mover's undo needs its kit too. A group's way out is reverting the merge that
+  landed each member it names, never deleting a marker by hand (that leaves the code in
+  production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
   kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling plan#1980); a kit
   written before that ruling is named by its lane's handoff file,
@@ -566,8 +568,8 @@ git -C ~/projects/Shekel fetch origin && git -C ~/projects/Shekel merge --ff-onl
 `scripts/_container_lib.sh`, which the deploy script sources from beside it (R-BAL254), is live from
 this moment: `shekel-deploy` runs that checkout's copy (trap u).
 
-Then that checkout's venv, at every release: the edit hooks in every worktree (ruling plan#1848) and
-the tracker's sync service run it, and each lane has its own for the rest (ruling plan#2828).
+Then that checkout's venv, at every release: the edit hooks in every worktree run it (ruling
+plan#1848), and each lane has its own for the rest (ruling plan#2828).
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1

@@ -218,8 +218,7 @@ from tools.quill.setup_tracker import (
     TASK,
 )
 
-#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.  The
-#: release tool's command line reaches it the same way (``tools/release/release.py``).
+#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.
 CONNECT = partial(Tracker.connect, PLAN)
 
 

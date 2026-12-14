@@ -129,8 +129,9 @@ OWNED = ("finding", "ruling", "question")
 
 def moves_money(card: BareCard) -> bool:
     """Whether ``card``'s release moves money: its OWN moves-money label (R-BAL287), never a
-    parent's.  The one reading of it: ``/release``'s card reader takes it through the door,
-    and ``quill claim`` for a card's Release kit (ruling plan#2860)."""
+    parent's.  The one reading of it in quill: ``quill claim`` reads it for a card's Release
+    kit (ruling plan#2860).  ``/release``'s card reader reads the flag from the plan server's
+    ``release-cards`` answer instead (plan#4309)."""
     return MOVES_MONEY_LABEL in card.labels
 
 
@@ -188,9 +189,7 @@ def no_work(card: BareCard, cards: Mapping[int, BareCard], shipped: Iterable[int
     container`` (:func:`is_container`), ``a card with no type``, or its type, ``a ruling``,
     ``a question``, ``a task`` or any other -- or None when it is work: how ``sync``'s
     history names such a card (CI's landing check reads none of quill's since plan#4279: the
-    plan tracker's door names one by its own rules).  (``tools/release/_cards._what``
-    still names a card with no type its own way, ``a card of no type``: a tracker card at
-    the cutover.)"""
+    plan tracker's door names one by its own rules)."""
     if is_work(card, cards, shipped):
         return None
     if is_container(card, cards, shipped):

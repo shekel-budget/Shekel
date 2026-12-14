@@ -10,7 +10,9 @@ import subprocess
 
 import pytest
 
-from ._helpers import _OLD, _NEW, _flat, _said, _MIGRATION_BEARING, _NO_MIGRATIONS
+from ._helpers import (
+    _OLD, _OLD_DIGEST, _NEW_DIGEST, _flat, _said, _MIGRATION_BEARING, _NO_MIGRATIONS,
+)
 
 
 class TestNoDumpNoDeploy:
@@ -149,7 +151,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert _docker_calls(calls) == _DUMP_ONLY_CALLS, _said(result, calls)
         assert len(stack.dumps) == 1, _said(result, calls)
         assert re.fullmatch(
-            rf"shekel_prod_dump_{_OLD[7:19]}_\d{{8}}_\d{{6}}\.dump",
+            rf"shekel_prod_dump_{_OLD_DIGEST[7:19]}_\d{{8}}_\d{{6}}\.dump",
             stack.dumps[0].name,
         ), stack.dumps[0].name
         _dump_written_as_part(calls, stack.dumps[0], result)
@@ -207,18 +209,25 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         ], _said(result, calls)
 
     @pytest.mark.parametrize("env_text", [
-        "OTHER=1\n", "SHEKEL_IMAGE_DIGEST=\n", "SHEKEL_IMAGE_DIGEST=latest\n",
-        "SHEKEL_IMAGE_DIGEST=sha256:\n", "SHEKEL_IMAGE_DIGEST=sha256:zz\n",
-        f"SHEKEL_IMAGE_DIGEST={_OLD}0\n",
-    ], ids=["no-pin-line", "empty-pin", "not-a-digest", "bare-prefix", "not-hex",
-            "too-long"])
+        "OTHER=1\n", "SHEKEL_IMAGE=\n", "SHEKEL_IMAGE=latest\n",
+        f"SHEKEL_IMAGE={_OLD_DIGEST}\n",
+        f"SHEKEL_IMAGE={_OLD.split('@', 1)[0]}:latest\n",
+        f"SHEKEL_IMAGE={_OLD.split('@', 1)[0]}@sha256:\n",
+        f"SHEKEL_IMAGE={_OLD.split('@', 1)[0]}@sha256:zz\n",
+        f"SHEKEL_IMAGE={_OLD}0\n",
+        f"SHEKEL_IMAGE={_OLD.replace('shekel@', 'Shekel@')}\n",
+        f"SHEKEL_IMAGE={_OLD.replace('shekel@', 'shekel&x@')}\n",
+        f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\n",
+    ], ids=["no-pin-line", "empty-pin", "not-a-reference", "no-address", "tag-not-digest",
+            "bare-prefix", "not-hex", "too-long", "capital-in-the-name", "sed-reads-it",
+            "the-layout-before"])
     def test_a_pin_it_cannot_read_dumps_nothing(self, stack, env_text):
         """The dump is named for the current pin, so no readable pin, no dump."""
         stack.env_file.write_text(env_text, encoding="utf-8")
         result = stack.run(args=["--dump-only"])
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
-        assert "SHEKEL_IMAGE_DIGEST" in result.stderr, _said(result, calls)
+        assert "SHEKEL_IMAGE" in result.stderr, _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
         assert not [c for c in calls if c.startswith("exec")], (
             _said(result, calls)
@@ -228,8 +237,8 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         ["--dump-only", "--dry-run"],
         ["--dry-run", "--dump-only"],
         ["--dump-only", "--no-verify"],
-        ["--dump-only", _NEW],
-        [_NEW, "--dump-only"],
+        ["--dump-only", _NEW_DIGEST],
+        [_NEW_DIGEST, "--dump-only"],
         ["--dump-only", "--dump-only"],
     ])
     def test_it_takes_no_other_argument(self, stack, args):
@@ -250,7 +259,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert result.returncode == 0, _said(result, calls)
         assert len(stack.dumps) == 1, _said(result, calls)
         assert re.fullmatch(
-            rf"shekel_prod_predeploy_{_NEW[7:19]}_\d{{8}}_\d{{6}}\.dump",
+            rf"shekel_prod_predeploy_{_NEW_DIGEST[7:19]}_\d{{8}}_\d{{6}}\.dump",
             stack.dumps[0].name,
         ), stack.dumps[0].name
         _dump_written_as_part(calls, stack.dumps[0], result)

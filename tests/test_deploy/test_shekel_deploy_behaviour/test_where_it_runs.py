@@ -25,13 +25,13 @@ class TestTheHarnessInheritsNoTarget:
     ):
         """A deploy with ``SHEKEL_ENV_FILE`` exported pins the stack's file, not that one."""
         decoy = tmp_path / "decoy.env"
-        decoy.write_text(f"SHEKEL_IMAGE_DIGEST={_OLD}\n", encoding="utf-8")
+        decoy.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         monkeypatch.setenv("SHEKEL_ENV_FILE", str(decoy))
         result = stack.run(health="healthy", **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert decoy.read_text(encoding="utf-8") == f"SHEKEL_IMAGE_DIGEST={_OLD}\n", (
+        assert decoy.read_text(encoding="utf-8") == f"SHEKEL_IMAGE={_OLD}\n", (
             _said(result, calls))
 
 

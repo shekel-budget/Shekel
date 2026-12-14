@@ -3,7 +3,7 @@
 #
 # Usage:
 #   shekel-deploy.sh                   # pull :latest and deploy if new
-#   shekel-deploy.sh sha256:abc...     # deploy that specific digest
+#   shekel-deploy.sh sha256:abc...     # deploy that digest, from the image's address
 #   shekel-deploy.sh --no-verify       # skip cosign (emergencies only)
 #   shekel-deploy.sh --dry-run         # show the plan, change nothing
 #   shekel-deploy.sh --dump-only       # dump the database, print the dump's path
@@ -90,9 +90,17 @@
 # re-pinning recreates the container and `docker logs` then shows the previous
 # image instead (`save_failed_container_log`).
 #
-# Shekel's prod image is pinned in /opt/docker/shekel/.env via
-# SHEKEL_IMAGE_DIGEST (the compose override's app image line consumes it,
-# `deploy/docker-compose.prod.yml`).
+# ── The pin ────────────────────────────────────────────────────────
+# Shekel's prod image is pinned in /opt/docker/shekel/.env by its full
+# reference, SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352),
+# which the compose override's app image line consumes
+# (`deploy/docker-compose.prod.yml`).  The pin carries its own address, so every
+# reference this script makes to the image production runs -- the pre-flight's
+# listing, the rewrite, the rollback, the printed restore -- is the pin's own,
+# never rebuilt from IMAGE_REPO: once the image's address moves, the running
+# image is at the old address, which may serve it no longer, and is held only
+# on this machine.  A .env in the layout before, the digest alone in
+# SHEKEL_IMAGE_DIGEST, is refused, naming the host steps that convert it.
 # bump-digest.sh can't touch this because it rejects env-var-templated
 # images on purpose -- this script is the canonical path for shekel.
 
@@ -151,9 +159,21 @@ SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
 CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-shekel-prod-app}"
-# GHCR names a package in lowercase only.
+# Where a NEW target is pulled from: a bare `sha256:` argument's image, or
+# MOVING_TAG's.  Nothing else is named from it, since the image production
+# runs is the pin's own reference (the header's "The pin").  GHCR names a
+# package in lowercase only.
 IMAGE_REPO="${SHEKEL_IMAGE_REPO:-ghcr.io/${REPOSITORY,,}}"
 MOVING_TAG="${SHEKEL_MOVING_TAG:-latest}"
+
+# What a pin and a target must look like, checked where each is read or
+# built: an address of lowercase letters, digits and `._:/-` (docker refuses
+# a repository name with a capital), then `@sha256:` and the 64 hex digits of
+# a whole digest.  Every character a reference may hold is one sed's
+# replacement reads literally, so the rewrite (`write_env_pin`) can put it in
+# place verbatim, and a dump-only run names its file for a digest no later
+# call would have refused.
+REFERENCE_SHAPE='^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$'
 
 # Pre-deploy dump target.  The directory and naming match the predeploy dumps
 # the operator has been taking by hand before each migration-bearing release
@@ -268,19 +288,46 @@ whoami_name=$(id -un)
 $dumponly || [ -w "$ENV_FILE" ] || die "$ENV_FILE not writable by ${whoami_name}."
 docker info >/dev/null 2>&1 || die "docker daemon unreachable for ${whoami_name}."
 
+# The layout before the pin was a full reference: the digest alone, in
+# SHEKEL_IMAGE_DIGEST.  Read once; both refusals below turn on it.
+if grep -q '^SHEKEL_IMAGE_DIGEST=' "$ENV_FILE"; then
+    holds_digest_pin=true
+else
+    holds_digest_pin=false
+fi
+
 # shellcheck disable=SC2311 ## one awk, whose status the assignment carries
-# to set -e; an empty answer is refused on the next line.
-old_digest=$(read_env_digest)
-[ -n "$old_digest" ] || die "no SHEKEL_IMAGE_DIGEST in $ENV_FILE."
-# The whole digest, not its prefix: a dump-only run names its file for it
-# and makes no later call that would refuse a malformed one.
-[[ "$old_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
-    || die "current SHEKEL_IMAGE_DIGEST is not sha256:<64 hex digits> (got '$old_digest')."
+# to set -e; an empty answer is refused on the next lines.
+old_ref=$(read_env_pin)
+if [ -z "$old_ref" ]; then
+    if $holds_digest_pin; then
+        die "$ENV_FILE pins the image by SHEKEL_IMAGE_DIGEST, the layout before
+   plan#4352, and holds no SHEKEL_IMAGE.  The pin is the image's full reference
+   now: run plan#4352's host steps in docs/runbook/2_deployment.md 2.6 first,
+   which add SHEKEL_IMAGE=<address>@<digest> for the image production runs."
+    fi
+    die "no SHEKEL_IMAGE in $ENV_FILE."
+fi
+[[ "$old_ref" =~ $REFERENCE_SHAPE ]] \
+    || die "current SHEKEL_IMAGE is not <address>@sha256:<64 hex digits>, its address
+   in lowercase (got '$old_ref')."
+# A deploy beside the old line is refused, since the compose override before
+# plan#4352 starts the image that line names: compose would leave the running
+# image up, healthy, and this run would report a target it never started.  A
+# dry run and a dump read the pin alone, and the release's dry run runs while
+# both lines are there (plan#4384 point 6).
+if $holds_digest_pin && ! $dryrun && ! $dumponly; then
+    die "$ENV_FILE still holds SHEKEL_IMAGE_DIGEST beside SHEKEL_IMAGE.  The
+   compose override before plan#4352 starts the image that line names, so this
+   deploy would report a target it never started.  Finish plan#4352's host
+   steps in docs/runbook/2_deployment.md 2.6 first: copy both compose files in,
+   then remove SHEKEL_IMAGE_DIGEST."
+fi
 # Captured once rather than substituted inside each message, for the same
 # reason as ``whoami_name`` above.
-# shellcheck disable=SC2311 ## one printf | cut on a digest already checked,
-# whose status pipefail gives the assignment.
-old_short=$(short "$old_digest")
+# shellcheck disable=SC2311 ## one printf | cut on a reference already
+# checked, whose status pipefail gives the assignment.
+old_short=$(short "$old_ref")
 
 # ── Dump only ──────────────────────────────────────────────────────
 # Before the pull: a dump-only run reads the pin and the database, nothing
@@ -292,41 +339,57 @@ if $dumponly; then
     exit 0
 fi
 
-# ── Resolve target digest ──────────────────────────────────────────
+# ── Resolve the target ─────────────────────────────────────────────
+# The target's full reference, at IMAGE_REPO: the one place a reference is
+# built from it.
 if [ -n "$explicit_digest" ]; then
-    new_digest="$explicit_digest"
-    log "explicit target: $new_digest"
-    if ! docker pull -q "${IMAGE_REPO}@${new_digest}" >/dev/null; then
-        die "docker pull ${IMAGE_REPO}@${new_digest} failed."
+    new_ref="${IMAGE_REPO}@${explicit_digest}"
+    log "explicit target: $new_ref"
+    if ! docker pull -q "$new_ref" >/dev/null; then
+        die "docker pull ${new_ref} failed."
     fi
 else
     log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
     if ! docker pull -q "${IMAGE_REPO}:${MOVING_TAG}" >/dev/null; then
         die "docker pull ${IMAGE_REPO}:${MOVING_TAG} failed."
     fi
-    # Resolve the just-pulled tag's index/manifest digest: the first digest
-    # among its RepoDigests.  Captured, then matched in bash, with no pipe
-    # (plan step balance:X-dm).  `| grep -oE ... | head -1` under pipefail
-    # could kill grep once head had its line, and set -e then ended the run
-    # with no message of its own -- as it did for a failed inspect, and for
-    # an answer holding no digest, whose refusal below never ran.
+    # Resolve the just-pulled tag to its index/manifest digest: the
+    # RepoDigests line listed for IMAGE_REPO.  Not the first line, since the
+    # image may also be held at another address, the old one among them after
+    # a move, and a reference at that address is not the target.  Captured,
+    # then matched in bash, with no pipe (plan step balance:X-dm).
+    # `| grep -oE ... | head -1` under pipefail could kill grep once head had
+    # its line, and set -e then ended the run with no message of its own -- as
+    # it did for a failed inspect, and for an answer holding no digest, whose
+    # refusal below never ran.
     if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
         --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
         die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
     fi
-    [[ "$repo_digests" =~ sha256:[a-f0-9]{64} ]] \
+    new_ref=""
+    while IFS= read -r listed; do
+        if [[ "$listed" == "${IMAGE_REPO}@"* ]]; then
+            new_ref="$listed"
+            break
+        fi
+    done <<<"$repo_digests"
+    [ -n "$new_ref" ] \
         || die "could not resolve digest for ${IMAGE_REPO}:${MOVING_TAG}."
-    new_digest=${BASH_REMATCH[0]}
 fi
+[[ "$new_ref" =~ $REFERENCE_SHAPE ]] \
+    || die "the target is not <address>@sha256:<64 hex digits>, its address in
+   lowercase (got '$new_ref')."
 
 # Captured once, as ``old_short`` is above.
 # shellcheck disable=SC2311 ## as old_short above.
-new_short=$(short "$new_digest")
+new_short=$(short "$new_ref")
 
-log "current pin: $old_digest"
-log "target pin:  $new_digest"
+log "current pin: $old_ref"
+log "target pin:  $new_ref"
 
-if [ "$old_digest" = "$new_digest" ]; then
+# The whole references, address and digest: the same image at another
+# address is a pin to move, not nothing to do.
+if [ "$old_ref" = "$new_ref" ]; then
     # "Nothing to do" is a claim about the PIN.  After a refused rollback the
     # pin deliberately equals the target while the app is down, and re-running
     # this script is the operator's most natural next move -- so exiting 0
@@ -335,10 +398,10 @@ if [ "$old_digest" = "$new_digest" ]; then
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
         2>/dev/null || echo missing)
     if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
-        log "already at target digest; nothing to do."
+        log "already at target; nothing to do."
         exit 0
     fi
-    log "already at target digest, but $CONTAINER_NAME is '${health}'."
+    log "already at target, but $CONTAINER_NAME is '${health}'."
     log "  The pin is not the problem, so re-running a deploy will not fix it."
     log "  If a previous run REFUSED a rollback, the database still needs"
     log "  restoring -- that run named the dump and the exact sequence."
@@ -368,7 +431,7 @@ if $verify; then
 EOF
         exit 1
     fi
-    log "cosign verify ${IMAGE_REPO}@${new_digest},"
+    log "cosign verify ${new_ref},"
     log "  signed by ${COSIGN_IDENTITY} ..."
     # Its stdout, the verified payload, is dropped and its stderr kept: on a
     # refusal it names the identity the signature does carry.  After a move
@@ -377,8 +440,8 @@ EOF
     if ! cosign_said=$(cosign verify \
         --certificate-identity "$COSIGN_IDENTITY" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
-        "${IMAGE_REPO}@${new_digest}" 2>&1 >/dev/null); then
-        die "cosign verify FAILED for ${IMAGE_REPO}@${new_digest}. Aborting.
+        "$new_ref" 2>&1 >/dev/null); then
+        die "cosign verify FAILED for ${new_ref}. Aborting.
    cosign said:
 ${cosign_said}"
     fi
@@ -392,7 +455,7 @@ fi
 # this database, and says whether a failure would be recoverable by
 # re-pinning -- the dry-run reports it, so that is answerable without
 # deploying.
-preflight_migrations "$old_digest" "$new_digest"
+preflight_migrations "$old_ref" "$new_ref"
 
 if [ -n "$ADDED_REVISIONS" ]; then
     log "MIGRATION-BEARING release: the target adds these revisions --"
@@ -411,8 +474,8 @@ fi
 # ── Dry-run exit ───────────────────────────────────────────────────
 if $dryrun; then
     log "dry-run: would dump the database, rewrite .env, and recreate $CONTAINER_NAME."
-    log "         $old_digest"
-    log "      -> $new_digest"
+    log "         $old_ref"
+    log "      -> $new_ref"
     exit 0
 fi
 
@@ -424,8 +487,8 @@ fi
 take_dump "predeploy_${new_short}"
 
 # ── Deploy ─────────────────────────────────────────────────────────
-log "rewriting SHEKEL_IMAGE_DIGEST in $ENV_FILE ..."
-write_env_digest "$new_digest"
+log "rewriting SHEKEL_IMAGE in $ENV_FILE ..."
+write_env_pin "$new_ref"
 
 log "docker compose up -d $COMPOSE_SERVICE ..."
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
@@ -445,9 +508,9 @@ if ! compose_up; then
     if ! repin_is_safe; then
         refuse_to_repin "docker compose up rejected ${new_short}."
     fi
-    log "compose up failed; reverting .env to $old_digest."
+    log "compose up failed; reverting .env to $old_ref."
     save_failed_container_log
-    write_env_digest "$old_digest"
+    write_env_pin "$old_ref"
     # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
     compose_up || log "WARN: revert compose up also failed; container state unknown."
     ntfy_notify 5 "Shekel deploy FAILED (compose)" \
@@ -483,13 +546,13 @@ if ! repin_is_safe; then
     refuse_to_repin "${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
 fi
 
-log "rolling back to $old_digest ..."
+log "rolling back to $old_ref ..."
 save_failed_container_log
-write_env_digest "$old_digest"
+write_env_pin "$old_ref"
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
 # own failure is the branch being taken -- not an error to propagate.
 if compose_up && wait_healthy; then
-    log "rollback healthy. Failed digest: $new_digest"
+    log "rollback healthy. Failed target: $new_ref"
     log "pre-deploy dump kept at: ${DUMP_PATH}"
     log "failed container's log: ${FAILED_LOG_PATH:-in Loki only}"
     ntfy_notify 5 "Shekel deploy FAILED, rolled back" \

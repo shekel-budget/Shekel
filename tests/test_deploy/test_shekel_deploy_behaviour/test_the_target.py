@@ -1,5 +1,5 @@
-"""The target the run deploys: :latest resolved to its digest, at the address built from the
-repository the script names, and the one signing identity cosign is handed.
+"""The target the run deploys: :latest resolved to the digest listed for the address built from
+the repository the script names, and the one signing identity cosign is handed.
 """
 
 from __future__ import annotations
@@ -9,11 +9,11 @@ import shlex
 
 from tests.test_deploy._repository import image_address, signing_identity
 
-from ._helpers import _OLD, _NEW, _said, _NO_MIGRATIONS
+from ._helpers import _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _NO_MIGRATIONS
 
 
-class TestTheLatestTagResolvesToItsFirstDigest:
-    """The ``:latest`` path, where no digest is given: the first RepoDigest.
+class TestTheLatestTagResolvesToTheAddressesDigest:
+    """The ``:latest`` path, where no digest is given: the RepoDigest listed for the address.
 
     Plan step balance:X-dm.  It read ``docker image inspect ... | grep -oE
     'sha256:...' | head -1`` under pipefail, and no test drove it, since
@@ -21,12 +21,14 @@ class TestTheLatestTagResolvesToItsFirstDigest:
     could die writing the rest, and ``set -e`` then ended the run with no
     message of the script's own; a failed inspect, or an answer holding no
     digest, ended it the same way, so the refusal written for the second
-    case never ran.
+    case never ran.  Since plan#4384 point 5 the digest taken is the one listed
+    for the address the target is pulled from, not the first listed: an image
+    held at two addresses lists both, the old one among them after a move.
     """
 
     def test_the_latest_tag_deploys_its_digest(self, stack):
         """Pulled from the named repository's package, in GHCR's lowercase, resolved to its
-        digest, and pinned."""
+        digest, and pinned as its full reference."""
         result = stack.run(pull_latest=True, health="healthy", **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
@@ -36,24 +38,53 @@ class TestTheLatestTagResolvesToItsFirstDigest:
         )
 
     def test_a_digest_list_larger_than_a_pipe_still_resolves(self, stack):
-        """The FIRST digest is taken, however long the list after it.
+        """The address's digest is found however long the list around it.
 
-        Every later line holds a digest too, so ``grep -oE`` had far more to
+        Every other line holds a digest too, so ``grep -oE`` had far more to
         write than a pipe holds once ``head -1`` had left: the replaced
         spelling failed this every run.
         """
-        mirrors = "".join(
+        mirrors = [
             f"registry.example/mirror{i}@sha256:{i:064x}\n"
             for i in range(20000)
-        )
+        ]
         result = stack.run(
             pull_latest=True, health="healthy",
-            repo_digests=f"{image_address()}@{_NEW}\n" + mirrors,
+            repo_digests="".join(mirrors[:10000] + [f"{_NEW}\n"] + mirrors[10000:]),
             **_NO_MIGRATIONS,
         )
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
+
+    def test_a_digest_listed_first_for_another_address_is_not_the_target(self, stack):
+        """The image held at its earlier home too lists that reference first: the address's
+        own line is the one pinned, its digest and its address."""
+        earlier = f"{_EARLIER_HOME}@sha256:{'c' * 64}"
+        result = stack.run(
+            pull_latest=True, health="healthy", repo_digests=f"{earlier}\n{_NEW}\n",
+            **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+        assert not [call for call in calls if earlier in call], _said(result, calls)
+
+    def test_a_list_holding_only_other_addresses_is_refused(self, stack):
+        """No line for the address: refused before the dump, the pin and any container, though
+        every line holds a digest."""
+        result = stack.run(
+            pull_latest=True, repo_digests=f"{_EARLIER_HOME}@{_NEW_DIGEST}\n",
+            **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert (
+            f"could not resolve digest for {image_address()}:latest"
+            in result.stdout + result.stderr
+        ), _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
 
     def test_a_failed_inspect_is_refused_in_the_script_s_own_words(self, stack):
         """Before the dump, the pin and any container."""
@@ -149,14 +180,14 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         """One verify, of the target at the address, accepting the one identity built from the
         repository the script names; the payload cosign prints is not repeated."""
         log = _install_cosign(stack)
-        result = stack.run(args=["--dry-run", _NEW], **_NO_MIGRATIONS)
+        result = stack.run(args=["--dry-run", _NEW_DIGEST], **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _verifies(log) == [[
             "verify",
             "--certificate-identity", signing_identity(),
             "--certificate-oidc-issuer", _ISSUER,
-            f"{image_address()}@{_NEW}",
+            _NEW,
         ]], _said(result, calls)
         assert "cosign verify OK." in result.stdout, _said(result, calls)
         assert _PAYLOAD not in result.stdout + result.stderr, _said(result, calls)
@@ -170,7 +201,7 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         elsewhere = "registry.example:5000/rehearsal/shekel"
         someone_else = "someone-else/Shekel"
         result = stack.run(
-            args=["--dry-run", _NEW],
+            args=["--dry-run", _NEW_DIGEST],
             environment={
                 "SHEKEL_IMAGE_REPO": elsewhere,
                 "REPOSITORY": someone_else,
@@ -188,12 +219,12 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         )
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert f"pull -q {elsewhere}@{_NEW}" in calls, _said(result, calls)
+        assert f"pull -q {elsewhere}@{_NEW_DIGEST}" in calls, _said(result, calls)
         assert _verifies(log) == [[
             "verify",
             "--certificate-identity", signing_identity(),
             "--certificate-oidc-issuer", _ISSUER,
-            f"{elsewhere}@{_NEW}",
+            f"{elsewhere}@{_NEW_DIGEST}",
         ]], _said(result, calls)
 
     def test_a_refused_signature_ends_the_run_saying_why(self, stack):
@@ -207,13 +238,11 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
             "Shekel/.github/workflows/docker-publish.yml@refs/heads/main]"
         )
         log = _install_cosign(stack, refusal=reason)
-        result = stack.run(args=[_NEW], **_NO_MIGRATIONS)
+        result = stack.run(args=[_NEW_DIGEST], **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert len(_verifies(log)) == 1, _said(result, calls)
-        assert (
-            f"cosign verify FAILED for {image_address()}@{_NEW}" in result.stderr
-        ), _said(result, calls)
+        assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
         assert reason in result.stderr, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
         assert stack.dumps == [], _said(result, calls)

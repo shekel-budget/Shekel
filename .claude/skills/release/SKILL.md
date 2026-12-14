@@ -612,7 +612,8 @@ plan#3740): the weekly rebuild moves `:latest` every Monday (ruling plan#3724), 
 deploys exactly the image it checked, and a rebuild newer than it waits for the next release or a
 `shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
 
-- `current pin` is production now; `target pin` must be `$DIGEST`.
+- `current pin` is production's image now, its full reference; `target pin` must end `@$DIGEST`, at
+  the address the deploy script builds from its `REPOSITORY` line.
 - The stamp line, `database is stamped at: <revision>`, is a real check. With `ADDED` migrations:
   `plan.txt` lists them in PATH order, not chain order, so take the one whose `down_revision`
   (`git show "$CUT":<its path>`) is not itself an `ADDED` revision; the stamp must be that

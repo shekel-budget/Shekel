@@ -36,23 +36,28 @@ ntfy_notify() {
         || log "WARN: ntfy publish failed (non-fatal)."
 }
 
-short() { printf '%s' "${1#sha256:}" | cut -c1-12; }
+# The first 12 hex digits of a reference's digest: a label for the log and
+# ntfy, never a reference, so nothing is pulled or run by it.
+short() { printf '%s' "${1##*@sha256:}" | cut -c1-12; }
 
-read_env_digest() {
-    awk -F= '/^SHEKEL_IMAGE_DIGEST=/{sub(/^SHEKEL_IMAGE_DIGEST=/,""); print; exit}' "$ENV_FILE"
+read_env_pin() {
+    # The pin: the value of the first SHEKEL_IMAGE= line, the image's full
+    # reference.  SHEKEL_IMAGE_DIGEST= is another line, which this never reads.
+    awk '/^SHEKEL_IMAGE=/{sub(/^SHEKEL_IMAGE=/,""); print; exit}' "$ENV_FILE"
 }
 
-write_env_digest() {
+write_env_pin() {
     # In-place rewrite preserving file perms (.env is mode 600 josh:josh).
+    # Handed a reference that has passed REFERENCE_SHAPE, so it holds no `|`,
+    # `&` or backslash: sed's replacement puts it in place verbatim.
     local new="$1"
     local tmp
     tmp=$(mktemp "${ENV_FILE}.XXXXXX")
     trap 'rm -f "$tmp"' RETURN
-    # POSIX sed with a quoted | delimiter is safe -- sha256:... has no |.
-    sed "s|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST=${new}|" "$ENV_FILE" >"$tmp"
-    if ! grep -q "^SHEKEL_IMAGE_DIGEST=${new}$" "$tmp"; then
+    sed "s|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${new}|" "$ENV_FILE" >"$tmp"
+    if ! grep -qxF "SHEKEL_IMAGE=${new}" "$tmp"; then
         rm -f "$tmp"
-        die "failed to rewrite SHEKEL_IMAGE_DIGEST in $ENV_FILE (line missing?)"
+        die "failed to rewrite SHEKEL_IMAGE in $ENV_FILE (line missing?)"
     fi
     chmod --reference="$ENV_FILE" "$tmp"
     mv "$tmp" "$ENV_FILE"
@@ -96,24 +101,28 @@ image_migration_revisions() {
     # changed WORKDIR -- must surface as a failure, because an empty list is
     # otherwise indistinguishable from "this image has no migrations" and
     # would silently disable every check built on it.
-    local digest="$1"
-    docker run --rm --entrypoint /bin/sh "${IMAGE_REPO}@${digest}" -c \
+    #
+    # Handed the pin's or the target's own reference.  docker runs the copy
+    # the daemon holds when it holds one, so the CURRENT image is listed from
+    # this machine even where its address serves it no longer, as after a move.
+    local ref="$1"
+    docker run --rm --entrypoint /bin/sh "$ref" -c \
         "ls -1 ${IMAGE_MIGRATIONS_DIR}/*.py | xargs -r -n1 basename | LC_ALL=C sort"
 }
 
 image_listing_or_die() {
     # Echo one image's migration listing, refusing an empty or failed answer.
-    local digest="$1" role="$2" listing
+    local ref="$1" role="$2" listing
     # shellcheck disable=SC2310 ## deliberate, and the shape used throughout
     # this script: the helper is one `docker run` whose status IS the branch
     # condition, so errexit being disabled inside it masks nothing.
-    if ! listing=$(image_migration_revisions "$digest"); then
+    if ! listing=$(image_migration_revisions "$ref"); then
         die "could not list ${IMAGE_MIGRATIONS_DIR} in the ${role} image
-   (${digest}).  Refusing to deploy: every check below rests on that listing,
+   (${ref}).  Refusing to deploy: every check below rests on that listing,
    and guessing would re-arm the failure this script exists to stop."
     fi
     if [ -z "$listing" ]; then
-        die "the ${role} image (${digest}) reports ZERO migrations in
+        die "the ${role} image (${ref}) reports ZERO migrations in
    ${IMAGE_MIGRATIONS_DIR}.  Every real image carries over a hundred, so this
    is a broken probe -- a renamed directory or a changed WORKDIR -- not an
    image without migrations.  Refusing to read it as 'nothing to worry about',
@@ -212,12 +221,12 @@ preflight_migrations() {
    stamped at, so it would die at entrypoint step 3 exactly as the previous
    image does in finding F-8.  This is what deploying an image OLDER than the
    database looks like.  A genuine downgrade means restoring a dump taken at
-   or before that revision FIRST, then deploying this digest."
+   or before that revision FIRST, then deploying this target."
     fi
 }
 
-# shellcheck disable=SC2154 ## new_digest and new_short are the run's,
-# set by deploy/shekel-deploy.sh before any failure path can call this.
+# shellcheck disable=SC2154 ## new_ref and new_short are the run's, set by
+# deploy/shekel-deploy.sh before any failure path can call this.
 stop_failed_container() {
     # Make the stamp read that follows FINAL (plan step balance:X-cv, rulings
     # R-BAL115 and R-BAL119).  A container running the TARGET image may still
@@ -248,7 +257,7 @@ stop_failed_container() {
         log "no ${CONTAINER_NAME} container to stop."
         return 0
     fi
-    target=$(docker image inspect --format '{{.Id}}' "${IMAGE_REPO}@${new_digest}" 2>/dev/null || true)
+    target=$(docker image inspect --format '{{.Id}}' "$new_ref" 2>/dev/null || true)
     if [ -n "$target" ] && [ "$running" != "$target" ]; then
         log "${CONTAINER_NAME} runs another image than ${new_short}; left running."
         return 0
@@ -366,7 +375,7 @@ save_failed_container_log() {
     # Write the failed container's log beside the pre-deploy dump, BEFORE a
     # re-pin recreates the container.  Sets FAILED_LOG_PATH.
     #
-    # Re-pinning runs `docker compose up -d` with the previous digest, which
+    # Re-pinning runs `docker compose up -d` with the previous pin, which
     # REPLACES the container, and `docker logs` then shows the previous image
     # booting.  The failed run's own log is the one that says why it failed --
     # an init_database refusal names what to repair (plan step balance:X-cv made
@@ -397,11 +406,11 @@ save_failed_container_log() {
     fi
 }
 
-# shellcheck disable=SC2154 ## old_digest, old_short and new_short are the
+# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
 # run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 refuse_to_repin() {
     # The F-8 failure path: re-pinning the previous image is not known to
-    # recover, so the pin stays at the new digest and the ways out are named.
+    # recover, so the pin stays at the target and the ways out are named.
     # `repin_is_safe` leaves one of three states, and each gets only the
     # claims it can support (finding BAL-535):
     #
@@ -454,12 +463,12 @@ refuse_to_repin() {
         log "  restore, if ${old_short} cannot resolve it:"
         log "    docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} \\"
         log "        -tAc 'SELECT version_num FROM public.alembic_version'"
-        log "    $0 ${old_digest}"
+        log "    $0 ${old_ref##*@}"
         log ""
         log "  Pre-deploy dump:"
         log "    ${DUMP_PATH}"
         ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy ${old_digest}. Dump: ${DUMP_PATH}. Failed container's log: ${failed_log}"
+            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy ${old_ref##*@}. Dump: ${DUMP_PATH}. Failed container's log: ${failed_log}"
         exit 1
     fi
     local stamped_line restart_hint=""
@@ -511,7 +520,7 @@ refuse_to_repin() {
     log "    docker exec -i ${DB_CONTAINER} pg_restore -U ${DB_USER} \\"
     log "        -d ${DB_NAME} --clean --if-exists \\"
     log "        --single-transaction --exit-on-error <'${DUMP_PATH}'"
-    log "    sed -i 's|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST=${old_digest}|' ${ENV_FILE}"
+    log "    sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${old_ref}|' ${ENV_FILE}"
     log "    docker compose up -d ${COMPOSE_SERVICE}"
     log ""
     log "  --single-transaction --exit-on-error matter: without them a stream"
@@ -527,7 +536,7 @@ refuse_to_repin() {
     exit 1
 }
 
-# shellcheck disable=SC2154 ## old_digest, old_short and new_short are the
+# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
 # run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 refuse_unstoppable() {
     # Ruling R-BAL119's refusal: the target image's container could not be
@@ -551,13 +560,13 @@ refuse_unstoppable() {
     log "  re-reads the stamp and refuses up front if ${old_short} cannot"
     log "  resolve it:"
     log "    docker stop ${CONTAINER_NAME}"
-    log "    $0 ${old_digest}"
+    log "    $0 ${old_ref##*@}"
     log ""
     log "  Pre-deploy dump:"
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its container could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${CONTAINER_NAME}, then run: shekel-deploy ${old_digest}. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and its container could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${CONTAINER_NAME}, then run: shekel-deploy ${old_ref##*@}. Dump: ${DUMP_PATH}"
     exit 1
 }
 

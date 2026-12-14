@@ -27,7 +27,10 @@ status.  None of that can be satisfied by a comment.
 issues, logs every invocation so ordering is observable, and is scripted per
 test: which migrations each image "contains" (a listing FILE per image, since
 the regression below needs a listing past 128 KiB, the most one environment
-string may hold), and through environment variables whether the database
+string may hold), each image named by its full reference, the ones the daemon
+holds told apart from the ones a registry serves, so a pull or a run of an
+image at an address that serves it no longer fails as docker's would
+(``test_the_pin``), and through environment variables whether the database
 container is "running", whether ``pg_dump`` writes a readable archive, and
 whether the container ever reports healthy.  Nothing here touches a real
 daemon, so these tests are NOT ``@pytest.mark.docker`` and run in CI like any

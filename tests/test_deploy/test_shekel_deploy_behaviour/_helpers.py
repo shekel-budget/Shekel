@@ -1,5 +1,5 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_deploy/test_shekel_deploy_behaviour.py``, moved verbatim by ``tools/split``.
+"""The helpers and constants every part of this package shares, first the module-level helpers of
+``tests/test_deploy/test_shekel_deploy_behaviour.py``, moved by ``tools/split``.
 """
 
 from __future__ import annotations
@@ -17,28 +17,47 @@ from tests.test_deploy._repository import (
 )
 
 
-_OLD = "sha256:" + "a" * 64
+#: The digest of the image the stack runs before a deploy.
+_OLD_DIGEST = "sha256:" + "a" * 64
 
 
-_NEW = "sha256:" + "b" * 64
+#: The digest of the image a deploy targets.
+_NEW_DIGEST = "sha256:" + "b" * 64
 
 
-def _image_id(digest: str) -> str:
-    """Return the local image ID the stub reports for the image at *digest*.
+#: Where the stack's running image was published: an address that serves it no longer, as the
+#: image's home before a move does, so the stack's machine is the one place it is held.
+_EARLIER_HOME = "registry.example/earlier-home/shekel"
+
+
+#: The stack's pin before a deploy, the full reference of the image it runs (ruling D11): at its
+#: earlier home, so a script that rebuilt it from the address it pulls targets from would ask a
+#: registry for an image no registry serves there.
+_OLD = f"{_EARLIER_HOME}@{_OLD_DIGEST}"
+
+
+#: The pin a deploy of the default target writes: the target's full reference at the address the
+#: script pulls a new target from.
+_NEW = f"{image_address()}@{_NEW_DIGEST}"
+
+
+def _image_id(reference: str) -> str:
+    """Return the local image ID the stub reports for the image at *reference*.
 
     ``stop_failed_container`` tells the target's container apart by image ID
     (``docker inspect --format '{{.Image}}'`` on the container against
     ``docker image inspect --format '{{.Id}}'`` on the pulled target), never by
-    reference spelling.  The stub's IDs are derived from the digest but differ
-    from it, so a script that compared an ID with a digest would be seen.
+    reference spelling.  The stub's IDs are derived from the reference but
+    differ from it, so a script that compared an ID with a reference or a
+    digest would be seen.
 
     Args:
-        digest: A ``sha256:...`` image digest.
+        reference: An image's full reference, ``<address>@sha256:...``.
 
     Returns:
-        A ``sha256:...`` image ID unique to that digest.
+        A ``sha256:...`` image ID unique to that reference.
     """
-    return "sha256:" + hashlib.sha256(digest.encode("ascii")).hexdigest()
+    return "sha256:" + hashlib.sha256(reference.encode("ascii")).hexdigest()
 
 
 #: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and
@@ -64,15 +83,43 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # the test can assert ORDER; behaviour is driven by FAKE_* env vars.
         printf '%s\\n' "$*" >>"$FAKE_LOG"
 
+        # An image is named by its full reference, and the daemon tells the
+        # images it HOLDS (FAKE_HELD_FILE, one reference a line) from those a
+        # registry SERVES (FAKE_SERVED_FILE).  The pin's image is held and, at
+        # an address that serves it no longer, not served.
+        named() {{
+            # The reference a call names: its one argument holding a digest.
+            local arg
+            for arg in "$@"; do
+                case "$arg" in *@sha256:*) printf '%s\\n' "$arg"; return 0 ;; esac
+            done
+            return 1
+        }}
+        held() {{ grep -qxF -- "$1" "$FAKE_HELD_FILE"; }}
+        served() {{ grep -qxF -- "$1" "$FAKE_SERVED_FILE"; }}
+
         case "$1" in
         info) exit 0 ;;
-        pull) exit 0 ;;
+        pull)
+            # `docker pull -q <ref>`: only a reference a registry serves
+            # pulls, and pulling it puts it among the images held.
+            ref="${{!#}}"
+            if ! served "$ref"; then
+                printf 'Error response from daemon: %s: denied\\n' "$ref" >&2
+                exit 1
+            fi
+            printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
+            exit 0
+            ;;
         image)
-            # `docker image inspect <ref> --format ...`: the target's image ID
-            # (an empty FAKE_TARGET_IMAGE_ID models one that cannot be read),
-            # or resolving :latest to its digest.
+            # `docker image inspect --format {{{{.Id}}}} <ref>`: the target's
+            # image ID once it is held (an empty FAKE_TARGET_IMAGE_ID models
+            # one that cannot be read), or resolving :latest to its digests.
             for arg in "$@"; do
                 if [ "$arg" = '{{{{.Id}}}}' ]; then
+                    ref=$(named "$@") || exit 1
+                    held "$ref" || exit 1
+                    [ "$ref" = "$FAKE_NEW_REF" ] || exit 1
                     [ -z "$FAKE_TARGET_IMAGE_ID" ] && exit 1
                     printf '%s\\n' "$FAKE_TARGET_IMAGE_ID"
                     exit 0
@@ -86,15 +133,27 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         run)
-            # The migration pre-flight: one line per migration file, read from
-            # a FILE, since the regression's listing is larger than one
-            # environment string may be (128 KiB, MAX_ARG_STRLEN).
-            for arg in "$@"; do
-                case "$arg" in
-                *{_OLD[7:19]}*) cat "$FAKE_OLD_MIGRATIONS_FILE"; exit 0 ;;
-                *{_NEW[7:19]}*) cat "$FAKE_NEW_MIGRATIONS_FILE"; exit 0 ;;
-                esac
-            done
+            # The migration pre-flight: one line per migration file of the
+            # image the WHOLE reference names, read from a FILE, since the
+            # regression's listing is larger than one environment string may
+            # be (128 KiB, MAX_ARG_STRLEN).  docker runs the copy it holds,
+            # pulls one a registry serves, and finds nothing else.
+            ref=$(named "$@") || exit 125
+            if ! held "$ref"; then
+                if ! served "$ref"; then
+                    printf "Unable to find image '%s' locally: denied\\n" "$ref" >&2
+                    exit 125
+                fi
+                printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
+            fi
+            case "$ref" in
+            "$FAKE_OLD_REF") cat "$FAKE_OLD_MIGRATIONS_FILE" ;;
+            "$FAKE_NEW_REF") cat "$FAKE_NEW_MIGRATIONS_FILE" ;;
+            *)
+                printf 'stub: no listing for %s\\n' "$ref" >&2
+                exit 1
+                ;;
+            esac
             exit 0
             ;;
         inspect)
@@ -223,25 +282,33 @@ class _Stack:
         for path in (self.shekel_dir, self.backup_dir, self.bin_dir):
             path.mkdir(parents=True, exist_ok=True)
         self.env_file = self.shekel_dir / ".env"
-        self.env_file.write_text(
-            f"SHEKEL_IMAGE_DIGEST={_OLD}\n", encoding="utf-8"
-        )
+        self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         self.env_file.chmod(0o600)
         self.log = tmp_path / "docker.log"
         self.log.write_text("", encoding="utf-8")
         _write_fake_docker(self.bin_dir)
 
-    @property
-    def pin(self) -> str:
-        """The digest currently written into the stack's ``.env``.
+    def _pin_line(self) -> str | None:
+        """The value of ``.env``'s first ``SHEKEL_IMAGE=`` line, as the script reads it.
 
         Returns:
-            The ``SHEKEL_IMAGE_DIGEST`` value.
+            The value, or None when the file holds no such line.
         """
         for line in self.env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("SHEKEL_IMAGE_DIGEST="):
+            if line.startswith("SHEKEL_IMAGE="):
                 return line.split("=", 1)[1]
-        raise AssertionError("the stack's .env lost its digest line entirely")
+        return None
+
+    @property
+    def pin(self) -> str:
+        """The reference currently written into the stack's ``.env``.
+
+        Returns:
+            The ``SHEKEL_IMAGE`` value.
+        """
+        pin = self._pin_line()
+        assert pin is not None, "the stack's .env lost its pin line entirely"
+        return pin
 
     @property
     def dumps(self) -> list[pathlib.Path]:
@@ -261,7 +328,7 @@ class _Stack:
         """
         return self.log.read_text(encoding="utf-8").splitlines()
 
-    def run(self, *, target: str = _NEW, old_migrations: str = "0001_a.py\n",
+    def run(self, *, target: str = _NEW_DIGEST, old_migrations: str = "0001_a.py\n",
             new_migrations: str = "0001_a.py\n", health: str = "unhealthy",
             db_running: str = "true", pgdump_rc: str = "0",
             pgdump_err: str = "no space left on device",
@@ -275,6 +342,7 @@ class _Stack:
             stamp_reread_rc: str = "0",
             pull_latest: bool = False,
             repo_digests: str | None = None,
+            served: list[str] | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
             script: pathlib.Path | None = None,
@@ -284,7 +352,9 @@ class _Stack:
         """Run the real deploy script against this stack.
 
         Args:
-            target: Digest to deploy.
+            target: Digest to deploy, the script's argument: its image is at
+                the address the script builds, or ``SHEKEL_IMAGE_REPO`` when
+                *environment* sets it.
             old_migrations: Migration listing the CURRENT image reports.
             new_migrations: Migration listing the TARGET image reports.
             health: What the health poll reports (``healthy``/``unhealthy``).
@@ -314,6 +384,9 @@ class _Stack:
             repo_digests: What ``docker image inspect`` reports as the
                 RepoDigests of ``:latest``; defaults to the one line naming
                 *target* at the address the script pulls from.
+            served: The references a registry serves; defaults to the
+                target's and its address's ``:latest``.  The daemon holds the
+                stack's pin, which no registry serves.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -332,12 +405,22 @@ class _Stack:
         new_listing = self.root / "new_migrations.txt"
         old_listing.write_text(old_migrations, encoding="utf-8")
         new_listing.write_text(new_migrations, encoding="utf-8")
+        address = (environment or {}).get("SHEKEL_IMAGE_REPO", image_address())
+        target_reference = f"{address}@{target}"
         digests = self.root / "repo_digests.txt"
         digests.write_text(
-            f"{image_address()}@{target}\n" if repo_digests is None
-            else repo_digests,
+            f"{target_reference}\n" if repo_digests is None else repo_digests,
             encoding="utf-8",
         )
+        pin = self._pin_line()
+        held = self.root / "held.txt"
+        held.write_text("" if pin is None else f"{pin}\n", encoding="utf-8")
+        serving = self.root / "served.txt"
+        serving.write_text("".join(
+            f"{reference}\n" for reference in (
+                [target_reference, f"{address}:latest"] if served is None else served
+            )
+        ), encoding="utf-8")
         # No SHEKEL_* variable is inherited: the script reads every target
         # from one, so an exported SHEKEL_ENV_FILE would aim these runs at
         # that file's pin.
@@ -355,6 +438,10 @@ class _Stack:
             "FAKE_LOG": str(self.log),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
+            "FAKE_HELD_FILE": str(held),
+            "FAKE_SERVED_FILE": str(serving),
+            "FAKE_OLD_REF": "" if pin is None else pin,
+            "FAKE_NEW_REF": target_reference,
             "FAKE_IMAGE_INSPECT_RC": image_inspect_rc,
             "FAKE_DB_INSPECT_RC": db_inspect_rc,
             "FAKE_OLD_MIGRATIONS_FILE": str(old_listing),
@@ -372,11 +459,11 @@ class _Stack:
             "FAKE_CONTAINER_LOG": container_log,
             "FAKE_LOGS_RC": logs_rc,
             "FAKE_CONTAINER_IMAGE_ID": (
-                _image_id(target) if container_image_id is None
+                _image_id(target_reference) if container_image_id is None
                 else container_image_id
             ),
             "FAKE_TARGET_IMAGE_ID": (
-                _image_id(target) if target_image_id is None
+                _image_id(target_reference) if target_image_id is None
                 else target_image_id
             ),
             "FAKE_STOP_RC": stop_rc,
@@ -507,4 +594,4 @@ def _refusal(output: str) -> str:
     return output.split("REFUSING to roll back.", 1)[1]
 
 
-_NEW_SHORT = _NEW[7:19]
+_NEW_SHORT = _NEW_DIGEST[7:19]

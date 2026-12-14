@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 
 import pytest
 
@@ -122,13 +123,17 @@ def test_a_read_the_client_refuses_or_fails_judges_nothing(repo, stand_in, capsy
         2, f"release plan: nothing was judged: quill release-cards exited {status}: {told}\n")
 
 
-def test_a_client_that_cannot_be_run_is_an_error_the_command_line_reports(
-        tmp_path, monkeypatch):
-    """No ``quill`` on PATH: the run raises, which the command line reports as nothing
-    judged (``release.main`` turns an ``OSError`` into exit 2)."""
-    monkeypatch.setenv("PATH", str(tmp_path))
-    with pytest.raises(FileNotFoundError):
-        _cards.ask({"cards": [], "shipped": []})
+def test_a_client_that_cannot_be_run_judges_nothing(repo, tmp_path, monkeypatch, capsys):
+    """No ``quill`` on PATH, which holds git alone: ``release plan`` judges nothing (exit 2),
+    its line naming the client it could not run, never a pass."""
+    base, cutover = after_cutover(repo)
+    cut = pull_request(repo, cutover, ship(40))
+    only_git = tmp_path / "only-git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    monkeypatch.setenv("PATH", str(only_git))
+    assert _plan(repo, base, cut, capsys) == (
+        2, "release plan: nothing was judged: [Errno 2] No such file or directory: 'quill'\n")
 
 
 # -- an answer not the read's ----------------------------------------------------------------

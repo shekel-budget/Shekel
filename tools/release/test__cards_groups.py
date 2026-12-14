@@ -212,6 +212,26 @@ def test_a_group_leaf_reverted_and_split_since_is_held_to_its_group(repo):
         "ships whole",)
 
 
+def test_a_step_below_a_leaf_reverted_and_split_since_names_each_step_it_is_under(repo):
+    """The same one level down (plan#4309's review, its 4): #511, the leaf #51 was split into,
+    shipped with #52, is undone and re-planned as #5111, not shipped.  #511 is no leaf now and
+    production holds it at neither cut nor will it never ship, so it is no member, and the
+    group's line names its way up: under #51, a step, never ``owned by`` it, which a finding's
+    first link alone reads.  Production keeping #52 without #5111 is refused."""
+    _, cutover = after_cutover(repo)
+    base = pull_request(repo, cutover, ship(511), ship(52))
+    cut = pull_request(repo, base, undo(511))
+    planned = FakePlan()
+    deploy_group(planned)
+    replan(planned, 51, (511,))
+    replan(planned, 511, (5111,))
+    verdict = judge(repo, base, cut, planned).verdict
+    assert verdict.status == REFUSED
+    (group,) = verdict.carried.groups
+    assert (group.released, group.missing, group.undone, group.through) == (
+        ("plan#52",), ("plan#5111",), (), ("plan#511 under plan#51",))
+
+
 def test_a_group_leaf_reverted_and_split_since_is_whole_once_its_new_leaves_ship(repo):
     """The third delta review's P5, k1's own workflow: #51 undone and re-planned as #511
     and #512, both shipped in the same window.  Production holds every leaf the group has

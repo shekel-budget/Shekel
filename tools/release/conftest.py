@@ -171,10 +171,12 @@ class FakePlan:
     plan (``Readers.cards``) in place of the installed client's (``_cards.ask``), so no test
     reaches the live plan.  Each card is :class:`Planned` (:meth:`add`); each card the test says
     will never ship is in :attr:`never`, since when a card is dropped is the plan's rule, read
-    with git's answer, and the test states the plan's answer.  Its lines up, a group's steps and
-    its leaves are the plain walks of the plan's links the server's are (``line_up``,
-    ``steps_below``, ``server.state.leaves_below``), whose rules the tracker's own tests grade.
-    :attr:`asked` holds each read's inputs, in order."""
+    with git's answer, and the test states the plan's answer: never derived from the
+    ``shipped`` it is sent, which only :attr:`asked` keeps.  The answer's ``never_ships`` holds
+    those of them the server judges, the named cards that are work and each step of a group on
+    their lines.  Its lines up, a group's steps and its leaves are the plain walks of the plan's
+    links the server's are (``line_up``, ``steps_below``, ``server.state.leaves_below``), whose
+    rules the tracker's own tests grade.  :attr:`asked` holds each read's inputs, in order."""
 
     def __init__(self) -> None:
         """A plan holding no card."""
@@ -215,6 +217,7 @@ class FakePlan:
                  if number in self.cards and self.cards[number].kind in _WORK}
         groups = sorted({number for line in lines.values() for number in line
                          if self.cards[number].group and self.steps(number)})
+        judged = set(lines) | {step for group in groups for step in self.steps(group)}
         return json.dumps({
             "cards": [{"card": number,
                        "kind": self.cards[number].kind if number in self.cards else None,
@@ -223,7 +226,7 @@ class FakePlan:
                       for number in named],
             "groups": [{"card": group, "steps": list(self.steps(group)),
                         "leaves": self.leaves(group)} for group in groups],
-            "never_ships": sorted(self.never)})
+            "never_ships": sorted(self.never & judged)})
 
 
 def deploy_group(planned, container=50, leaves=(51, 52)):

@@ -35,6 +35,10 @@ IMAGE_BUILD = "image-build"
 TITLE_CAP = 100
 #: What marks a title cut short.
 _CUT = "..."
+#: The one mark of every failure a teller tells (ruling plan#4319), so a failure while the card
+#: an earlier one filed is open files nothing: the update's and the image build's
+#: (:mod:`tools.update.alert`) and the image scan's (:mod:`tools.update.scan_alerts`).
+FAILED_MARK = "failed"
 
 
 class Untaken(RuntimeError):

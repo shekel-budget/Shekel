@@ -1,8 +1,8 @@
 """The daily scan of the image production is running (plan#2444; rulings plan#3786, plan#3820,
 plan#3822, plan#3825), and its judge (ruling plan#3720).  Its findings stay off GitHub: no
 issue, log or artifact there holds them, as an open security finding is never public (ruling
-plan#3785).  ``quill scan`` runs it (:func:`scanned`), says what it found, and files it into the
-private tracker (``tools/quill/_scan.py``, ruling plan#3787).
+plan#3785).  ``tools/update/scan_alerts.py`` runs it (:func:`scanned`), says what it found, and
+tells the plan tracker (rulings plan#3787, plan#4317).
 
 **The scan reads production and writes nothing there** (ruling plan#3822).  Production's app
 container runs on the system daemon (:data:`PRODUCTION`), under the name main's deploy script
@@ -72,14 +72,13 @@ writes, where a fix state, a mark or a rating deciding a match is one Grype does
 at its pinned v0.121.2, :data:`FIX_STATES`, :func:`_exploited`, :data:`RATINGS`), where a match
 counted for its fix names no version it is fixed in, and where a value a counted match names
 holds a character outside :data:`tools.update._scan_data._LISTABLE`: none can then close a code
-span it is quoted in, mention anyone, or spell a marker that ``quill sync`` reads.  The catalog
-and the report are read so too (:mod:`tools.update.scan_seen`), and refused where they are not
-as Grype and the scan's own probe write them.  A scan refused is never read as a clean one.
+span it is quoted in, mention anyone, or break the one line its alert gives it.  The catalog and
+the report are read so too (:mod:`tools.update.scan_seen`), and refused where they are not as
+Grype and the scan's own probe write them.  A scan refused is never read as a clean one.
 
-**It imports the standard library alone**, with :mod:`tools.update.app`,
-:mod:`tools.update._scan_data`, :mod:`tools.update.scan_seen`, :mod:`tools.ci.gitcmd` and
-``scripts/private_cluster.py``, which do too, so it runs on an interpreter given no installed
-package (ruling plan#3825).
+**It imports the standard library alone**, with :mod:`tools.update._scan_data`,
+:mod:`tools.update.scan_seen`, :mod:`tools.ci.gitcmd` and ``scripts/private_cluster.py``, which
+do too, so it runs on an interpreter given no installed package (ruling plan#3825).
 """
 from __future__ import annotations
 
@@ -96,7 +95,6 @@ from pathlib import Path
 
 from scripts import private_cluster
 from tools.ci.gitcmd import MAIN, git, tracking
-from tools.update.app import marker
 from tools.update._scan_data import NotAScan, _apart, _listable, _value, parsed
 from tools.update.scan_seen import (REPORT, Catalogued, Interpreter, Reported, catalogued,
                                     reported, seen, seen_debian)
@@ -148,7 +146,7 @@ PRODUCTION = "unix:///var/run/docker.sock"
 #: SKILL.md``, its step 1).
 DEPLOY_SCRIPT = "deploy/shekel-deploy.sh"
 #: The branch whose deploy script production is deployed with, by its remote-tracking ref as
-#: ``quill scan``'s one fetch brings it in (ruling plan#3970): ``main`` (ruling plan#4069).
+#: the scan's one fetch brings it in (ruling plan#3970): ``main`` (ruling plan#4069).
 DEPLOYED = tracking(MAIN)
 #: That line, the name in it as docker allows a container's (a letter or digit, then those and
 #: ``_``, ``.`` and ``-``).
@@ -246,17 +244,8 @@ class Counted:
     exploited: bool
 
     @property
-    def marker(self) -> str:
-        """The marker naming the CVE alone (:func:`tools.update.app.marker`): a card's line
-        pairs it with the component it was found in, so a finding is one CVE in one component,
-        the same whichever of a source package's packages, and whatever version, it is found in
-        (ruling plan#4167), and a CVE still unfixed the next day is the same thing found
-        again."""
-        return marker(f"scan {self.vulnerability}")
-
-    @property
     def line(self) -> str:
-        """The match as one line, as ``quill scan`` prints it and a card it files lists it: its
+        """The match as one line, as the scan prints it and its alert lists it: its
         CVE, its rating, whether it is known exploited, the package it is in and each version
         Grype names its fix in, or that Grype knows no fix."""
         return (f"{self.vulnerability}, rated {RATINGS[self.rating]}"
@@ -657,7 +646,7 @@ def _locks(root: Path, commit: str, interpreter: Interpreter,
            uv: Uv) -> frozenset[tuple[str, str]]:
     """The lock's set for the image built from ``commit`` (:func:`locked`; ruling plan#3877):
     the commit's :data:`LOCK_FILES`, read from the git of the checkout at ``root``, which
-    ``quill scan``'s one fetch of ``dev`` and ``main`` brings it into first (ruling plan#3970),
+    the scan's one fetch of ``dev`` and ``main`` brings it into first (ruling plan#3970),
     written to a directory of the scan's own, deleted however the run ends, where ``uv tree``
     works the set out from the lock alone, offline, for the groups the commit's
     :data:`DOCKERFILE` chooses (:func:`chosen`, ruling plan#3884) and the image :func:`told`

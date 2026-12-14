@@ -13,10 +13,10 @@ it, so what reaches the developer is the card, first in the High group, as a pul
 waiting for a card reaches him (ruling plan#3622).
 
 **One fixed mark for each teller** (ruling plan#4319, plan#3788's rule for every teller): each
-failure a teller tells is the one thing :data:`MARK` at its place (:data:`FAILURES`), so a
-failure while the card an earlier one filed is open files nothing and puts nothing on it, and
-the next failure once that card is done with (shipped or dropped) files a card of its own.  So
-a card holds the run and results of the failure that filed it alone.
+failure a teller tells is the one thing :data:`tools.update.teller.FAILED_MARK` at its place
+(:data:`FAILURES`), so a failure while the card an earlier one filed is open files nothing and
+puts nothing on it, and the next failure once that card is done with (shipped or dropped) files a
+card of its own.  So a card holds the run and results of the failure that filed it alone.
 
 **It installs nothing** (plan#2481).  Each ``alert`` job runs this module on the runner's own
 Python with the standard library alone (``python3 -S``, which puts no installed package on the
@@ -46,7 +46,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from tools.ci.plan_door import Answer, Route, posted
-from tools.update.teller import IMAGE_BUILD, UPDATE, Untaken, told
+from tools.update.teller import FAILED_MARK, IMAGE_BUILD, UPDATE, Untaken, told
 
 #: Each teller's place, as no other teller names one, and the title of the card a failure
 #: there files.
@@ -54,8 +54,6 @@ FAILURES = {
     UPDATE: ("the weekly update", "The weekly update failed"),
     IMAGE_BUILD: ("the weekly image build", "The weekly image build failed"),
 }
-#: The one mark of every failure a teller tells (ruling plan#4319).
-MARK = "failed"
 
 
 def inputs(teller: str, run: str, results: Sequence[tuple[str, str]]) -> dict[str, object]:
@@ -65,7 +63,7 @@ def inputs(teller: str, run: str, results: Sequence[tuple[str, str]]) -> dict[st
     each name and result GitHub's own."""
     place, title = FAILURES[teller]
     jobs = "\n".join(f"- {job}: {result}" for job, result in results)
-    return {"kind": "failed", "place": place, "marks": [MARK], "title": title,
+    return {"kind": "failed", "place": place, "marks": [FAILED_MARK], "title": title,
             "body": f"A run of {place} failed: <{run}>\n\nEach job's result:\n\n{jobs}"}
 
 

@@ -10,5 +10,6 @@ with no App's token; and the alert of a failed run (``alert``), which
 queue and the alert tell the plan tracker through what its tellers share (``teller``).  Beside
 them, the daily scan of the image production is running and its judge (``scan``, rulings
 plan#3720, plan#3825), with what it saw (``scan_seen``) and the readers each part shares
-(``_scan_data``), which ``quill scan`` runs on this host and no job of the workflow runs: the
-scan's findings stay off GitHub (ruling plan#3785)."""
+(``_scan_data``), which the scan's command runs on this host and tells the plan tracker
+through the installed ``quill`` (``scan_alerts``, ruling plan#4317), and no job of the workflow
+runs: the scan's findings stay off GitHub (ruling plan#3785)."""

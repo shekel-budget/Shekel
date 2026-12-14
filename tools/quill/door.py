@@ -85,6 +85,10 @@ Each name, and who reads it:
   printer of one does: one line, naming the read it cut short (plan#1809).  ``GitHubError``
   and ``described``: ``tools/update.queue`` too, for a read or a write GitHub refused;
   ``described``: ``tools/update.due`` too, for a read it failed.
+- ``fetch``, ``markers_in``, ``instant`` and ``described``: ``tools/update.scan_alerts``, the
+  daily image scan's command, for its one fetch of ``dev`` and ``main`` (ruling plan#3970), the
+  cards whose ship marker the tree of the image's commit holds (its alerts' ``in_image``), the
+  instant its alerts name, and the one line it says a failure in.
 - ``FakeTracker`` and ``OutsideLink``: ``tools/release``'s tests, which drive the card
   reader against quill's own in-memory tracker, a card's link to an issue outside the
   tracker built as quill's read builds one.  The fake's cost, accepted so quill keeps ONE
@@ -102,6 +106,7 @@ from tools.quill._git import (
     card_of,
     changes,
     fetch,
+    instant,
     marker_changes,
     markers_in,
     merged_tree,
@@ -168,6 +173,7 @@ __all__ = [
     "dropped",
     "dropped_above",
     "fetch",
+    "instant",
     "leaves_below",
     "lock_change",
     "lock_moves",

@@ -31,8 +31,8 @@ from tools.quill.door import LOCK, GitHub
 from tools.update import queue
 from tools.update.queue import DEPENDABOT, REREAD_SECONDS, REREADS
 
-#: The update App's slug, as GraphQL names its bot and as the queue is handed it, from the mint
-#: of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394).
+#: A slug the tests' update App goes by, as GraphQL names its bot and as the queue is handed it
+#: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394).
 _APP = "shekel-updates"
 #: The repository the queue reads.
 _REPOSITORY = "owner/shekel"

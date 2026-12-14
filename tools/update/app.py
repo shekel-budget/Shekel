@@ -18,11 +18,13 @@ from tools.ci.gitcmd import DEV
 #: The variable holding the update App's token, minted for the one job that reads it.
 TOKEN_VARIABLE = "UPDATE_TOKEN"
 #: The variable naming the update App by its slug, the login GraphQL names the bot it acts as
-#: by, which opens its pull requests (measured 2026-11-12 on PR 668: ``shekel-updates``, where
-#: REST names it ``shekel-updates[bot]``).  The mint of the token outputs it
-#: (``actions/create-github-app-token``'s ``app-slug``, the installation's ``app_slug``), so it
-#: names the App whose key minted the token, whatever the App is called, and no copy of the
-#: App's name is kept to fall out of step with it (ruling plan#4394).
+#: by, which opens its pull requests: measured 2026-12-14 on ``shekel-budget/Shekel`` #14,
+#: whose author GraphQL names ``{"__typename": "Bot", "login": "shekel-update"}`` where the
+#: App's installation names its ``app_slug`` ``shekel-update`` (REST: ``app/shekel-update``).
+#: The mint of the token outputs it (``actions/create-github-app-token``'s ``app-slug``, the
+#: installation's ``app_slug``), so it names the App whose key minted the token, whatever the
+#: App is called, and no copy of the App's name is kept to fall out of step with it (ruling
+#: plan#4394).
 SLUG_VARIABLE = "UPDATE_APP_SLUG"
 #: The variable naming the repository, ``<owner>/<name>``, as GitHub Actions sets it.
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"

@@ -13,16 +13,19 @@ a test until now:
   grades its side);
 * ``scripts/restore.sh``'s ``start_app``, whose wait for the app container
   asks it through that same check;
-* ``scripts/reconcile_prod_to_canonical.sh``'s ``extract_env_value`` and
-  ``compose_image_digest``.
+* ``scripts/reconcile_prod_to_canonical.sh``'s ``extract_env_value``.
+
+The reconcile's ``.env`` is graded here too, by its text: it holds every
+variable the compose files it copies in require (plan#4390, when the pin
+became ``SHEKEL_IMAGE``).
 
 **Neither the reconcile script nor the restore script is run here.**  One
 writes production's ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``), the
 other drops a database, so each test reads ONE function's text out of its
 script and runs that, against a temporary tree or a stub ``docker``.  The
 expected values are worked by hand from what the old spellings printed.  The
-reconcile pipelines keep grep, now ending in a reader that drains, and both
-carried ``|| true``, so their race only ever cost a status nobody read: these
+reconcile's pipeline keeps grep, now ending in a reader that drains, and
+carries ``|| true``, so its race only ever cost a status nobody read: these
 tests grade the meaning, not a race.
 """
 from __future__ import annotations
@@ -33,6 +36,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CONTAINER_LIB = _REPO_ROOT / "scripts" / "_container_lib.sh"
@@ -40,9 +44,11 @@ _BACKUP_LIB = _REPO_ROOT / "scripts" / "_backup_lib.sh"
 _RECONCILE = _REPO_ROOT / "scripts" / "reconcile_prod_to_canonical.sh"
 _RESTORE = _REPO_ROOT / "scripts" / "restore.sh"
 
-_DIGEST_A = "sha256:" + "a" * 64
-_DIGEST_B = "sha256:" + "b" * 64
-_DIGEST_C = "sha256:" + "c" * 64
+#: The compose files the reconcile copies into production (its step 7).
+_RECONCILED_COMPOSE = (
+    _REPO_ROOT / "docker-compose.yml",
+    _REPO_ROOT / "deploy" / "docker-compose.prod.yml",
+)
 
 
 def _function_text(script: Path, name: str) -> str:
@@ -380,71 +386,54 @@ class TestReconcileReadsTheFirstLineOfAKey:
         assert result.stdout == ""
 
 
-def _compose_image_digest(compose_text: str | None, tmp_path: Path,
-                          ) -> subprocess.CompletedProcess:
-    """Run reconcile's ``compose_image_digest`` against a temporary compose file.
+def _strings(node: object) -> list[str]:
+    """Every string a parsed YAML document holds, its keys' and its values',
+    at any depth.
 
     Args:
-        compose_text: The ``docker-compose.yml`` to write, or ``None``.
-        tmp_path: The temporary ``PROD_ROOT``.
+        node: A parsed document, or any node within one.
 
     Returns:
-        The completed process.
+        The strings, in no promised order.
     """
-    if compose_text is not None:
-        (tmp_path / "docker-compose.yml").write_text(
-            compose_text, encoding="utf-8",
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [s for key, value in node.items() for s in (*_strings(key), *_strings(value))]
+    if isinstance(node, list):
+        return [s for item in node for s in _strings(item)]
+    return []
+
+
+class TestTheReconciledEnvHoldsWhatComposeRequires:
+    """The ``.env`` the reconcile writes (its step 4 heredoc) assigns every
+    variable the compose files it copies in (its step 7) require with
+    ``${VAR:?...}``, so the stack it leaves parses.  A renamed variable is the
+    case this guards: the pin became ``SHEKEL_IMAGE`` (ruling D11), and a
+    reconcile still writing ``SHEKEL_IMAGE_DIGEST`` would leave production's
+    compose refusing to parse."""
+
+    def test_every_required_variable_is_written(self):
+        """The heredoc's assignments cover the compose files' required names,
+        the pin among them, each read from the files' parsed values (so a
+        comment that spells ``${VAR:?...}`` is not one) rather than listed
+        here."""
+        script = _RECONCILE.read_text(encoding="utf-8")
+        heredoc = re.search(
+            r'^cat >"\$PROD_ROOT/\.env" <<ENVEOF\n(.*?)^ENVEOF$',
+            script, flags=re.S | re.M,
         )
-    return _bash(
-        'PROD_ROOT="$1"; eval "$2"; digest=$(compose_image_digest); '
-        'printf "%s" "$digest"',
-        str(tmp_path), _function_text(_RECONCILE, "compose_image_digest"),
-    )
-
-
-class TestReconcileFindsTheLegacyInlineDigest:
-    """``compose_image_digest``: the first digest on a SHEKEL image line."""
-
-    @pytest.mark.parametrize(
-        ("compose", "digest"),
-        [
-            (
-                f"  db:\n    image: postgres:16@{_DIGEST_A}\n"
-                f"  app:\n    image: ghcr.io/saltyreformed/shekel@{_DIGEST_B}\n",
-                _DIGEST_B,
-            ),
-            (
-                "    image: ghcr.io/saltyreformed/shekel:latest\n"
-                f"    image: ghcr.io/saltyreformed/shekel@{_DIGEST_C}\n",
-                _DIGEST_C,
-            ),
-            (
-                f"    image: ghcr.io/saltyreformed/shekel@{_DIGEST_B} "
-                f"# was {_DIGEST_C}\n",
-                _DIGEST_B,
-            ),
-            ("    image: ghcr.io/saltyreformed/shekel:latest\n", ""),
-        ],
-        ids=[
-            "not-the-postgres-pin", "first-shekel-line-with-a-digest",
-            "leftmost-on-its-line", "none",
-        ],
-    )
-    def test_it_prints_the_digest(self, tmp_path, compose, digest):
-        """Postgres's pin is never it; the first shekel digest is."""
-        result = _compose_image_digest(compose, tmp_path)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout == digest, result.stdout
-
-    def test_a_missing_file_is_an_empty_digest_not_a_failure(self, tmp_path):
-        """The caller's own die names both places it looked."""
-        result = _compose_image_digest(None, tmp_path)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout == ""
-
-    def test_an_unreadable_file_is_an_empty_digest_not_a_failure(self, tmp_path):
-        """A directory where the compose file should be: no digest, status 0."""
-        (tmp_path / "docker-compose.yml").mkdir()
-        result = _compose_image_digest(None, tmp_path)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout == ""
+        assert heredoc is not None, "the reconcile no longer writes .env by its heredoc"
+        written = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", heredoc.group(1), flags=re.M))
+        required = {
+            name
+            for path in _RECONCILED_COMPOSE
+            for value in _strings(yaml.safe_load(path.read_text(encoding="utf-8")))
+            for name in re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", value)
+        }
+        assert "SHEKEL_IMAGE" in required, sorted(required)
+        missing = required - written
+        assert not missing, (
+            f"the reconcile's .env leaves out {sorted(missing)}, which the compose files "
+            f"it copies in require: production's compose would refuse to parse"
+        )

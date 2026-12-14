@@ -7,9 +7,10 @@ Section 2 of the runbook, whose contents and quick reference are
 
 ### 2.1 Deploying a New Version
 
-Production deploys with `shekel-deploy`, which pins `ghcr.io/saltyreformed-labs/shekel@sha256:...`,
-cosign-verified, on the hardened stack at `/opt/docker/shekel`. A self-hosted install runs the image
-CI builds and signs, and updates by 2.2. Development is `docker-compose.dev.yml`.
+Production deploys with `shekel-deploy`, which pins the image by its full reference,
+`SHEKEL_IMAGE=<address>@sha256:<digest>` in `/opt/docker/shekel/.env`, cosign-verified, on the
+hardened stack at `/opt/docker/shekel`. A self-hosted install runs the image CI builds and signs,
+and updates by 2.2. Development is `docker-compose.dev.yml`.
 
 ```bash
 shekel-deploy                  # pull :latest, deploy if the digest is new
@@ -35,8 +36,9 @@ dump is never mistaken for a deploy's restore point.
 
 **What it does (in order):**
 
-1. Resolves the target digest (pulls `:latest`, or takes an explicit `sha256:...`; `--rollback`'s is
-   its argument, held on the machine). No-ops if it already matches the current pin.
+1. Resolves the target's full reference (pulls `:latest` from the repository's address, or an
+   explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine).
+   No-ops if it already matches the current pin, address and digest.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
    Aborts if `cosign` is missing; `--no-verify` is for emergencies only. Not for `--rollback`.
 3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
@@ -47,12 +49,13 @@ dump is never mistaken for a deploy's restore point.
    `SHEKEL_BACKUP_DIR`), written to a `.part` file and renamed only after `pg_restore -f /dev/null`
    decodes every data block of it (a table-of-contents read passes a truncated archive).
    **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
-5. Rewrites `SHEKEL_IMAGE_DIGEST` in `/opt/docker/shekel/.env` and `docker compose up -d app`.
-   Entrypoint step 3 runs the migrations, the reference seed, the three ledger hooks and the
-   audit-trigger check in ONE transaction: they commit together or not at all.
+5. Rewrites `SHEKEL_IMAGE` in `/opt/docker/shekel/.env` and `docker compose up -d app`, which pulls
+   nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning"). Entrypoint
+   step 3 runs the migrations, the reference seed, the three ledger hooks and the audit-trigger
+   check in ONE transaction: they commit together or not at all.
 6. Polls the container healthcheck for up to 4 minutes; ntfy ping either way.
 7. **On failure**, stops the new container, re-reads the stamp, and either re-pins the previous
-   digest or refuses (2.3).
+   image, the copy the machine holds, or refuses (2.3).
 
 After a deploy, `deploy/verify_prod_deploy.sh <the deploy's start time>`, run from this checkout,
 checks production read-only: health, the login gate's redirects, and the log since the deploy. Its
@@ -87,20 +90,20 @@ more, then re-reads the database's Alembic stamp. That stamp, not the release, d
   failed and rolled back: since plan step `X-cv` the migrations, the reference seed, the ledger
   hooks and the audit-trigger check are ONE transaction, so a failure there leaves the stamp unmoved
   even for a migration-bearing release. The script saves the failed container's log beside the dump
-  (its name with `.failed-container.log` for `.dump`) and re-pins the previous digest. After a
-  health failure it then waits for that image to be healthy; after a compose failure it does not
-  wait. Nothing is restored. When the previous image does not come up either, see below.
+  (its name with `.failed-container.log` for `.dump`) and re-pins the previous image. After a health
+  failure it then waits for that image to be healthy; after a compose failure it does not wait.
+  Nothing is restored. When the previous image does not come up either, see below.
 - **The previous image cannot resolve the stamp.** Step 3 COMMITTED and something later failed (the
   first-boot user seed, the static copy, or the app never became healthy). Re-pinning would give a
   second dead container -- reproduced as `CommandError: Can't locate revision identified by ...`
-  (finding F-8) -- so the script **refuses**, leaves the pin at the new digest, saves the log, and
+  (finding F-8) -- so the script **refuses**, leaves the pin at the new image, saves the log, and
   names the ways out:
   1. **Start the new pin again**, offered when the new image resolves the stamp (it wrote it):
      `cd /opt/docker/shekel && docker compose up -d app`. Nothing is restored and nothing is lost.
      The right first move when the log shows a transient failure, such as a release that was only
      slower than the health window.
-  2. **Restore the pre-deploy dump** and re-pin the previous digest (below). This discards
-     everything written since the dump.
+  2. **Restore the pre-deploy dump** and re-pin the previous image (below). This discards everything
+     written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
   nothing about a commit and leaves the pin. Once the database answers, roll back by hand (below)
   with the command the refusal printed.
@@ -203,8 +206,11 @@ docker exec -i shekel-prod-db pg_restore -U shekel_user \
 #    migration created survives and will collide when it is retried.
 docker exec shekel-prod-db psql -U shekel_user -d shekel -c '\dt budget.*'
 
-# 5. Only now put the pin back.
-sed -i 's|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST=<old-digest>|' /opt/docker/shekel/.env
+# 5. Only now put the pin back: the previous image's full reference, as the
+#    refusal printed it.  A sed and compose, not `shekel-deploy --rollback`:
+#    a failed health check there re-pins the failed image, which migrates
+#    forward over the dump just restored.
+sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=<previous full reference>|' /opt/docker/shekel/.env
 docker compose up -d app
 ```
 
@@ -369,8 +375,9 @@ The script:
    `secrets/` (mode 0600), and writes Valkey's password file `secrets/valkey_password` (mode 0640,
    for the valkey container's gid) from `.env`'s `SHEKEL_VALKEY_PASSWORD`
 4. Rewrites `/opt/docker/shekel/.env` with `replaced_by_docker_secret` placeholders for the four
-   secrets and `SHEKEL_VALKEY_PASSWORD`, plus `SHEKEL_IMAGE_DIGEST` and
-   `REGISTRATION_ENABLED=false`. Backs up the old `.env` to `.env.bak.<timestamp>`.
+   secrets and `SHEKEL_VALKEY_PASSWORD`, plus `SHEKEL_IMAGE` carried forward and
+   `REGISTRATION_ENABLED=false`. It refuses a `.env` without `SHEKEL_IMAGE`, before the rewrite.
+   Backs up the old `.env` to `.env.bak.<timestamp>`.
 5. Creates the `shekel-frontend` bridge with the pinned subnet (172.32.0.0/24) if missing
 6. Snapshots `/opt/docker/nginx/nginx.conf` and prints critical- directive presence (limit_req_zone,
    set_real_ip_from, timeouts) before overwriting from `deploy/nginx-shared/`. The pre-overwrite
@@ -413,14 +420,14 @@ pulling the trigger. Its trailing output prints the exact post-script commands.
   entrypoint contains the `_load_secret` function:
 
   ```bash
-  docker run --rm --entrypoint sh ghcr.io/saltyreformed-labs/shekel@sha256:<pinned> \
+  docker run --rm --entrypoint sh <the SHEKEL_IMAGE pin> \
       -c "grep -cE '^_load_secret (SECRET_KEY|POSTGRES_PASSWORD|APP_ROLE_PASSWORD|TOTP_ENCRYPTION_KEY|VALKEY_PASSWORD) ' /home/shekel/app/entrypoint.sh"
   # Output must be 5: one call for each secret the script turns into a placeholder.
   ```
 
   An image without `_load_secret` reads the placeholders as the literal SECRET_KEY value and fails
-  the 32-char minimum check at every boot. Rebuild via CI (push to `main`) and update
-  `SHEKEL_IMAGE_DIGEST` in `/opt/docker/shekel/.env` before the flip.
+  the 32-char minimum check at every boot. Rebuild via CI (push to `main`) and deploy it with
+  `shekel-deploy` (2.1) before the flip.
 
 ##### Post-script verification
 

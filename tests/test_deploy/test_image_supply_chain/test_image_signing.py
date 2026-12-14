@@ -7,12 +7,20 @@ rotation (audit finding F-155).
 from __future__ import annotations
 
 import re
+import subprocess
+from pathlib import Path
 
 import pytest
 import yaml
 
 from tests._repo_root import REPO_ROOT
-from tests.test_deploy._repository import DEPLOY_LIB, DEPLOY_SCRIPT, named
+from tests.test_deploy._repository import (
+    DEPLOY_LIB,
+    DEPLOY_SCRIPT,
+    image_address,
+    named,
+    signing_identity,
+)
 from tools.release._model import ReleaseError
 from tools.release._updates import repository
 
@@ -116,24 +124,54 @@ class TestDockerPublishWorkflowSignsImage:
             "detach the signature)."
         )
 
-    def test_workflow_outputs_digest_for_pinning(self, text: str) -> None:
-        """The workflow emits the build digest in a discoverable spot.
+    def test_the_summary_prints_the_pin_and_the_deploy_s_check(
+        self, parsed: dict, tmp_path: Path,
+    ) -> None:
+        """The digest step, its script run as written under the environment GitHub gives it,
+        writes a summary holding the ``SHEKEL_IMAGE`` line ``shekel-deploy`` writes and a
+        ``cosign verify`` of the one signer the deploy accepts, each built from the repository
+        the deploy names (ruling D12): the address lowercased, as docker accepts a reference
+        only so (the summary once printed ``ghcr.io/shekel-budget/Shekel@...``), and the
+        identity matched whole, not the anchored regexp the deploy no longer checks.
 
-        The digest is what the operator pastes into
-        SHEKEL_IMAGE_DIGEST; without an emit step, every deploy
-        requires the operator to look up the digest manually.
+        The script reads only its environment: ``REGISTRY`` and ``IMAGE_NAME`` from the
+        workflow's ``env``, ``DIGEST`` from the build step, ``GITHUB_REPOSITORY`` from the
+        runner.  So it is run here with the values GitHub would give a run of the repository
+        the deploy names, under the shell GitHub runs a ``run:`` in.
         """
-        # Match either the workflow summary write or a literal echo.
-        assert "GITHUB_STEP_SUMMARY" in text, (
-            ".github/workflows/docker-publish.yml does not write the "
-            "build digest to GITHUB_STEP_SUMMARY; operators have no "
-            "discoverable surface for the SHEKEL_IMAGE_DIGEST value."
+        step = next(
+            (s for s in parsed["jobs"]["build-and-push"]["steps"]
+             if s.get("name") == "Emit image digest for downstream pinning"),
+            None,
         )
-        assert "SHEKEL_IMAGE_DIGEST" in text, (
-            ".github/workflows/docker-publish.yml does not name "
-            "SHEKEL_IMAGE_DIGEST in the digest emit step; the "
-            "operator has to know which env var to set."
+        assert step is not None, "docker-publish.yml lost its digest summary step"
+        assert step["env"] == {"DIGEST": "${{ steps.build.outputs.digest }}"}, step["env"]
+        assert parsed["env"]["IMAGE_NAME"] == "${{ github.repository }}", parsed["env"]
+        assert "${{" not in step["run"], (
+            "the summary step's script holds an expression, which this test cannot give it "
+            "as GitHub would: pass the value through the step's env instead"
         )
+        digest = "sha256:" + "d" * 64
+        summary = tmp_path / "summary.md"
+        environment = {
+            "PATH": "/usr/bin:/bin",
+            "REGISTRY": parsed["env"]["REGISTRY"],
+            "IMAGE_NAME": named(),
+            "GITHUB_REPOSITORY": named(),
+            "DIGEST": digest,
+            "GITHUB_STEP_SUMMARY": str(summary),
+        }
+        ran = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+            env=environment, capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert ran.returncode == 0, ran.stderr
+        written = summary.read_text(encoding="utf-8")
+        reference = f"{image_address()}@{digest}"
+        assert f"\nSHEKEL_IMAGE={reference}\n" in written, written
+        assert f"\n    --certificate-identity '{signing_identity()}' \\\n" in written, written
+        assert f"\n    {reference}\n" in written, written
+        assert "regexp" not in written, written
 
 
 class TestTheDeployNamesTheRepositoryOnce:
@@ -250,7 +288,7 @@ class TestDeployReadmeDocumentsRotation:
     @pytest.mark.parametrize(
         "marker",
         (
-            "SHEKEL_IMAGE_DIGEST",
+            "SHEKEL_IMAGE=",
             "cosign verify",
             "F-060",
             "F-155",
@@ -265,4 +303,21 @@ class TestDeployReadmeDocumentsRotation:
         assert marker in text, (
             f"deploy/README.md does not mention {marker!r}; the "
             f"operator workflow documentation is incomplete."
+        )
+
+    def test_the_verify_example_checks_the_deploy_s_one_signer(self, text: str) -> None:
+        """The README's ``cosign verify`` names the one identity the deploy accepts, whole
+        (``--certificate-identity``, ruling D12), and the address it pulls from, each built
+        from the deploy script's one name of the repository: a move of the code that the
+        deploy follows fails here until this example follows too."""
+        assert f"--certificate-identity '{signing_identity()}'" in text, (
+            f"deploy/README.md's cosign verify does not name {signing_identity()!r} whole, the "
+            f"one signer the deploy accepts."
+        )
+        assert f"{image_address()}@sha256:<digest>" in text, (
+            f"deploy/README.md does not name {image_address()!r}, the address the deploy pulls "
+            f"a new image from."
+        )
+        assert "--certificate-identity-regexp" not in text, (
+            "deploy/README.md still verifies by a regexp, which the deploy no longer checks."
         )

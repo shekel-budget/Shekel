@@ -26,9 +26,6 @@ APP_CONFIG = REPO_ROOT / "app" / "config.py"
 ENTRYPOINT_SCRIPT = REPO_ROOT / "entrypoint.sh"
 
 
-DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
-
-
 DOCKER_COMPOSE_PROD = REPO_ROOT / "deploy" / "docker-compose.prod.yml"
 
 

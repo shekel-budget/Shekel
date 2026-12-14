@@ -59,13 +59,11 @@ UV_STAGE_PATTERN = re.compile(
 )
 
 
-# Pattern matching the ``SHEKEL_IMAGE_DIGEST`` interpolation in the
-# prod override.  Required-form (``:?``) is what makes the missing-
-# digest case a hard parse failure instead of a silent fallback to
-# ``:latest``.
-REQUIRED_DIGEST_INTERPOLATION_PATTERN = re.compile(
-    r"image:\s+ghcr\.io/saltyreformed-labs/shekel@\$\{SHEKEL_IMAGE_DIGEST:\?[^}]+\}",
-)
+#: The prod override's whole app image: the ``SHEKEL_IMAGE`` interpolation alone, the
+#: image's full reference read from ``.env`` (ruling D11), so the line names no address of
+#: its own.  Required-form (``:?``) is what makes the missing-pin case a hard parse failure
+#: instead of a silent fallback to ``:latest``.
+REQUIRED_PIN_PATTERN = re.compile(r"\$\{SHEKEL_IMAGE:\?[^}]+\}")
 
 
 DOCKER_SUBPROCESS_TIMEOUT_S = 60
@@ -269,7 +267,7 @@ TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 #: The images whose own line carries no digest, each as ``(compose file, service)``.
 #:
 #: - The app's: the base file names it ``:latest`` for an end user's ``docker compose up``,
-#:   and the prod override pins it through ``SHEKEL_IMAGE_DIGEST``
+#:   and the prod override pins it through ``SHEKEL_IMAGE``, the image's full reference
 #:   (:class:`TestProdComposeOverridePinsByDigest`).
 #: - The image scan's probe, production's own image, whichever it is running (ruling
 #:   plan#4234): ``tools/update/scan.py`` hands it, as ``SCAN_PROBE``, the id of the image

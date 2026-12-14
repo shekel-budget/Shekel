@@ -17,15 +17,33 @@ repo, and on 2026-09-20 it ran ``nginx:1.31.6`` against the bundled
 under a different minor line than production parses it with.  Nothing in
 this repo establishes that parity; the docstring states the gap rather
 than a wish.
+
+It also renders production's configuration as production renders it
+(:func:`render_production_compose`): the base file merged with the
+shared-mode override by ``docker compose config``, which interpolates every
+variable the two read.  The tests that grade the merge (hardening, TLS,
+secrets, the image pin) render it here, so the environment it needs has one
+home (:func:`production_compose_environment`): a variable a compose file
+comes to require, or one renamed, as the pin was (``SHEKEL_IMAGE_DIGEST`` to
+``SHEKEL_IMAGE``, ruling D11), is one line here rather than one per module.
 """
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import yaml
 
+from tests.test_deploy._repository import image_address
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASE_COMPOSE = REPO_ROOT / "docker-compose.yml"
+
+#: Production's override, which compose merges over the base file.
+PROD_COMPOSE_OVERRIDE = REPO_ROOT / "deploy" / "docker-compose.prod.yml"
+
+#: How long one ``docker compose config`` may take; it renders YAML and starts nothing.
+RENDER_TIMEOUT_S = 60
 
 
 def service(name: str) -> dict[str, object]:
@@ -65,3 +83,52 @@ def bundled_nginx_image() -> str:
 
 # Read once at import: the image every ``nginx -t`` and proxy test runs.
 NGINX_TEST_IMAGE = bundled_nginx_image()
+
+
+def production_compose_environment() -> dict[str, str]:
+    """A fresh environment holding a synthetic value for every variable the two
+    files require with ``${VAR:?...}``, the pin among them, and nothing of the
+    caller's.
+
+    The values reach no container: ``config`` only renders the merged YAML.  The
+    pin, ``SHEKEL_IMAGE``, has the shape the deploy writes, the image's full
+    reference: the address a new image is pulled from and a digest of zeros,
+    which names no image, so nothing can pull it.  Built per call, so a deploy
+    script the address cannot be read from fails the test that renders, not
+    the import of every module reading this one.  A test of a missing variable
+    deletes it from the copy it is handed.
+
+    Returns:
+        The environment, a new dict on every call.
+    """
+    return {
+        "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin",
+        "POSTGRES_PASSWORD": "test-postgres-password",
+        "SECRET_KEY": "test-secret-key",
+        "APP_ROLE_PASSWORD": "test-app-role-password",
+        # The Valkey password the app and the valkey service interpolate.
+        "SHEKEL_VALKEY_PASSWORD": "test-valkey-password",
+        "SHEKEL_IMAGE": f"{image_address()}@sha256:{'0' * 64}",
+    }
+
+
+def render_production_compose(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run ``docker compose config`` on the base file and the override under ``env``.
+
+    ``--env-file /dev/null`` keeps a ``.env`` at the checkout's root out of the
+    render, so no developer's real values reach a test's output.  The caller
+    judges the exit status.
+
+    Args:
+        env: The whole environment the render sees, as
+            :func:`production_compose_environment` builds it.
+
+    Returns:
+        The completed process, its stdout the merged YAML when it exits 0.
+    """
+    return subprocess.run(
+        ["docker", "compose", "--env-file", "/dev/null",
+         "-f", str(BASE_COMPOSE), "-f", str(PROD_COMPOSE_OVERRIDE), "config"],
+        capture_output=True, text=True, timeout=RENDER_TIMEOUT_S, check=False,
+        cwd=str(REPO_ROOT), env=env,
+    )

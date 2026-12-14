@@ -40,14 +40,14 @@ def unset(*names: str) -> list[str]:
 
 
 def bot_of(node: dict) -> str | None:
-    """The login of the bot that wrote ``node``, a pull request, issue or comment as GraphQL
-    answers its ``author { __typename login }``: None for a person's, whatever its login, and
+    """The login of the bot that wrote ``node``, a pull request as the queue reads it, GraphQL
+    answering its ``author { __typename login }``: None for a person's, whatever its login, and
     for an author since deleted, which GitHub answers as null.  A login alone names no bot: a
     user may hold one a bot's slug spells, as no user held ``shekel-updates`` on 2026-11-13
     (``gh api users/shekel-updates``: 404) but nothing says none can, and the queue would judge
     a pull request of theirs as the App's.  GraphQL's ``__typename`` tells them apart:
     ``Bot`` for the App's comment on PR 668 and the workflow's issue #676 (measured
-    2026-11-13 13:12 UTC)."""
+    2026-11-13 13:12 UTC), whose author is the same ``Actor`` a pull request's is."""
     author = node["author"]
     return author["login"] if author and author["__typename"] == "Bot" else None
 

@@ -1,5 +1,7 @@
-"""The variables a CI job hands a tool: each read when what it opens is first used, and refused
-unset or empty (:func:`variable`), the ONE spelling of that refusal.
+"""The variables a CI job hands the landing check and the plan tracker's door client: each read
+when what it opens is first used, and refused unset or empty (:func:`variable`).  The weekly
+update's queue, publish and release-due jobs refuse an unset or empty variable by a second
+spelling, ``tools/update/app.py``'s ``unset``, which step plan#4328 deletes for this one.
 
 Its readers: :mod:`tools.quill.landing`, for the job's own token and the repository it reads the
 pull request from, and :mod:`tools.ci.plan_door`, for the secrets each request to the plan

@@ -42,11 +42,14 @@ wrote needs.
 **Its output.**  The image's digest, the commit it was built from, how many matches count and
 each one, then each ``quill alert``'s output, then, when anything was not clean, one line saying
 what: the scan's own failure and each alert the plan did not take (:func:`_closed`).  The
-installed ``quill`` runs ``python3 -I``, which ignores ``PYTHONUNBUFFERED``, and journald reads
-standard output and standard error as two streams, so this command flushes each thing it writes
-as it writes it (:func:`_say`), and captures each run's output and writes it itself, standard
-error first (its ``resending:`` lines come before its answer): a failure is then the log's last
-line, which the unit's failure push shows.
+unit hands the journal one stream, standard error a copy of standard output
+(``StandardError=journal`` after ``StandardOutput=journal``), and Python holds what is written
+to a standard output that is no terminal until its buffer fills, while it writes standard error
+a line at a time; the installed ``quill`` runs ``python3 -I``, which ignores
+``PYTHONUNBUFFERED``.  So this command flushes each thing it writes as it writes it
+(:func:`_say`), and captures each run's output and writes it itself, standard error first (its
+``resending:`` lines come before its answer): the log keeps the order written, and a failure is
+its last line, which the unit's failure push shows.
 
 Exit status: 0 the scan ran and every alert was taken; 1 the scan was refused, or an alert was
 refused (``quill alert``'s 1); 2 the scan could not run, or an alert failed (``quill alert``'s

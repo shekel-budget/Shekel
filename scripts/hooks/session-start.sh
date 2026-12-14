@@ -39,12 +39,14 @@
 # is stopped the line is read from the copies last fetched and says so.  It
 # runs from the root of this hook's own checkout, so the module is the one this
 # script shipped with, under the venv _hooklib.sh puts first on PATH, and it
-# reads the session's checkout's repository.  Should it fail outright, its last
-# line of error is said in its place, and the hook still exits 0.
+# reads the session's checkout's repository.  Should it fail outright, the
+# hook says in its own words that whether a release is due is unknown, with the
+# module's last line of error, and still exits 0.
 #
 # The next step is the tracker's answer, `quill next`, and this hook only
 # points at it: reading the plan needs the plan server, whose `next` reads git
-# from the code host, and the hook waits on nothing but the one capped fetch.
+# from the code host, and the hook's one wait on the network is the capped
+# fetch.
 
 set -u
 
@@ -82,7 +84,7 @@ hook_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if due="$(cd "${hook_root}" && python -m tools.quill.release_due "${toplevel}" 2>&1)"; then
     [ -z "${due}" ] || printf '%s\n' "${due}"
 else
-    echo "- RELEASE DUE UNKNOWN: python -m tools.quill.release_due failed: ${due##*$'\n'}"
+    echo "- whether a release is due is unknown: python -m tools.quill.release_due failed: ${due##*$'\n'}"
 fi
 
 echo "- next step: the tracker's, by quill next (not read here)"

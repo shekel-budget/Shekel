@@ -18,7 +18,8 @@ sentinel's controls joined it for BAL-609, each once spelled in both suites; the
 the bare ``origin`` quill's claims are pushed to (:func:`with_origin`) at X-cx's M1, and the
 second clone of it that moves ``dev`` and claims as GitHub and other sessions do
 (:func:`elsewhere`) at M1's review, and the commit pushed from that clone (:func:`land`) with
-the session-start hook's release line (plan#4311).
+the session-start hook's release line (plan#4311), and the ``uv.lock`` those commits hold
+(:func:`lock`) at its review, once spelled alike in the tests of both.
 """
 from __future__ import annotations
 
@@ -64,6 +65,15 @@ def commit_files(root: Path, base: str, message: str, files: dict[str, str | Non
     run(root, "add", "--all", "--", *files)
     run(root, "commit", "--quiet", "--allow-empty", "-m", message)
     return run(root, "rev-parse", "HEAD")
+
+
+def lock(*packages: tuple[str, str]) -> str:
+    """The text of a ``uv.lock`` holding each of ``packages``, a name and a version, from PyPI:
+    what the tests of the versions a branch pins (``tools/quill/_versions.py``) commit, as
+    :func:`land` or :func:`commit_files` writes it."""
+    return "version = 1\nrevision = 5\n" + "".join(
+        f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+        'source = { registry = "https://pypi.org/simple" }\n' for name, version in packages)
 
 
 def repository(parent: Path, name: str = "code") -> Path:

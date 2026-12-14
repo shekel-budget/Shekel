@@ -931,21 +931,38 @@ def versions_waiting(root: Path) -> tuple[Moved, ...]:
                                             tree(root, tracking(DEV))))
 
 
-def due_line(root: Path) -> str | None:
+#: The words that open :func:`due_line`'s line when whether a release is due cannot be said.
+_DUE_UNKNOWN = "RELEASE DUE UNKNOWN"
+
+
+def due_line(root: Path, unfetched: str | None = None) -> str | None:
     """The line a session is told while a release is due for a version (ruling plan#2829,
     option D), by :func:`versions_waiting` over the references as last fetched; None while
     none is.  The session-start hook prints it, after its fetch
     (:mod:`tools.quill.release_due`, ruling plan#4305), and the old ``quill next`` after its
     read of git.  It says how many and lists none of them, and what it says is for a session
     to pass on to the developer, never a step to take: a release starts only on his word.  A
-    pin, or a branch, that cannot be read is said so too, never raised, so it stops none of
+    branch, or a pin, that cannot be read is said so too, never raised, so it stops none of
     the lines printed beside it.
+
+    ``unfetched`` says why ``dev`` and ``main`` could not be fetched just before (the hook's
+    fetch), None when they were.  A line read from copies that could not be fetched says so,
+    since a release can have gone out or come due since: where those copies pin the same
+    versions it is unknown, never the silence that means none is due.  A line that could not
+    read them never says it read them.
     """
+    why = f"they could not be fetched now: {unfetched}"
+    stale = "" if unfetched is None else f"; read from dev and main as last fetched, since {why}"
     try:
         versions = versions_waiting(root)
-    except (NotVersions, GitError) as error:
-        return f"RELEASE DUE UNKNOWN: a pin on dev or main cannot be read: {described(error)}"
-    if not versions:
+    except GitError as error:
+        return (f"{_DUE_UNKNOWN}: dev or main cannot be read: {described(error)}"
+                + ("" if unfetched is None else f"; and {why}"))
+    except NotVersions as error:
+        return f"{_DUE_UNKNOWN}: a pin on dev or main cannot be read: {described(error)}{stale}"
+    if versions:
+        return (f"RELEASE DUE: dev and main pin different versions ({len(versions)}) -- tell the "
+                f"developer; only his word starts a release (/release){stale}")
+    if unfetched is None:
         return None
-    return (f"RELEASE DUE: dev and main pin different versions ({len(versions)}) -- tell the "
-            "developer; only his word starts a release (/release)")
+    return f"{_DUE_UNKNOWN}: dev and main, as last fetched, pin the same versions, but {why}"

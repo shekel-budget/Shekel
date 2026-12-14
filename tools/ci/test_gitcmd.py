@@ -135,14 +135,15 @@ def _fake_ssh(repo: Path, tmp_path: Path, monkeypatch, script: str) -> Path:
 def _gone(pid: int) -> bool:
     """Whether the process ``pid`` has ended: it is no process, or one ended and not yet
     reaped (a zombie, ``Z`` in ``/proc/<pid>/stat``), waiting ``_GONE_WITHIN`` seconds for
-    either."""
+    either.  A process reaped between the file's opening and its read fails the read with
+    ``ESRCH`` (``ProcessLookupError``), not ``FileNotFoundError``: gone all the same."""
     stat = Path(f"/proc/{pid}/stat")
     ends = time.monotonic() + _GONE_WITHIN
     while time.monotonic() < ends:
         try:
             if stat.read_text(encoding="utf-8").rpartition(")")[2].split()[0] == "Z":
                 return True
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return True
         time.sleep(_LOOK_EVERY)
     return False

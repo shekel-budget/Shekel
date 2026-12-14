@@ -114,9 +114,11 @@ def test_a_fetch_that_fails_is_said_and_the_copies_last_fetched_are_read(session
 
 def test_a_module_that_cannot_run_is_said_and_the_hook_still_exits_0(session):
     """With the module out of Python's reach (``PYTHONSAFEPATH`` keeps the hook's checkout off
-    its path, and nothing installs it), the hook says so in the line's place, naming the
-    error, and exits 0."""
+    its path, and nothing installs it), the hook says in its own words, in the line's place,
+    that whether a release is due is unknown, naming the error, and exits 0."""
     checkout, _ = session
-    [line] = [line for line in _run(checkout, PYTHONSAFEPATH="1") if "RELEASE" in line]
-    assert line.startswith("- RELEASE DUE UNKNOWN: python -m tools.quill.release_due failed: ")
+    said = _run(checkout, PYTHONSAFEPATH="1")
+    [line] = [line for line in said if "release" in line.lower()]
+    assert line.startswith("- whether a release is due is unknown: python -m "
+                           "tools.quill.release_due failed: ")
     assert "No module named 'tools'" in line

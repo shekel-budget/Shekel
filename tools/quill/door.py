@@ -64,6 +64,10 @@ Each name, and who reads it:
   read it cut short (plan#1809).  ``GitHubError`` and ``described``: ``tools/update.queue``
   too, for a read or a write GitHub refused; ``described``: ``tools/update.due`` too, for a
   read it failed.
+- ``fetch``, ``markers_in``, ``instant`` and ``described``: ``tools/update.scan_alerts``, the
+  daily image scan's command, for its one fetch of ``dev`` and ``main`` (ruling plan#3970), the
+  cards whose ship marker the tree of the image's commit holds (its alerts' ``in_image``), the
+  instant its alerts name, and the one line it says a failure in.
 """
 from __future__ import annotations
 
@@ -74,6 +78,7 @@ from tools.quill._git import (
     card_of,
     changes,
     fetch,
+    instant,
     marker_changes,
     markers_in,
     merged_tree,
@@ -118,6 +123,7 @@ __all__ = [
     "changes",
     "described",
     "fetch",
+    "instant",
     "lock_change",
     "lock_moves",
     "lock_pins",

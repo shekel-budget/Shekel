@@ -165,8 +165,8 @@ jobs:
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
       # card plan#4279), asked only when the change records a card or writes a
-      # task's done file, with three repository secrets, which
-      # tools/quill/_ci_door.py reads by these names: PLAN_CI_ACCESS_ID and
+      # task's done file, with three repository secrets, which the door's
+      # client, tools/ci/plan_door.py, reads by these names: PLAN_CI_ACCESS_ID and
       # PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
       # and PLAN_CI_KEY, the tracker's landing key (never its alert key: the
       # tracker keeps two, its Q119 2A).  They are repository secrets, not an

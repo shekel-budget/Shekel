@@ -19,10 +19,10 @@ import inspect
 import pytest
 import requests
 
+from tools.ci.environment import NotSet
+from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, LANDING, DoorError
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
-from tools.quill._ci_door import ACCESS_ID, ACCESS_SECRET, KEY, URL, DoorError
-from tools.quill._environment import NotSet
 from tools.quill._git import marker
 from tools.quill._github import GitHubError
 from tools.quill._histories import MON, PERSON, TUE, Door, judging, sent
@@ -41,6 +41,9 @@ from tools.quill._histories import verdict as _verdict
 from tools.quill._recorded import recording
 from tools.quill.landing import CannotJudge, PullRequest, main, named, pull_from_environment
 from tools.quill.landing import pull_request
+
+#: The landing route's place and the secret holding its key, as the client's words name them.
+URL, KEY = LANDING.url, LANDING.key
 
 
 @pytest.fixture(name="code")

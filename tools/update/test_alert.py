@@ -1,101 +1,89 @@
-"""A failed run of the weekly update, told to the developer (:mod:`tools.update.alert`, ruling
-plan#2466): one issue that mentions him, links the run and names each job's result, sent by the
-runner's ``gh`` from a module that imports the standard library alone (plan#2481).  ``gh`` is
-faked as a recorder of what it is handed; what the real one does with it is measured in the
-module's notes."""
+"""A failed run of the weekly update or the weekly image build, told to the plan tracker
+(:mod:`tools.update.alert`, rulings plan#2466, plan#4318, plan#4319): one ``failed`` alert, one
+fixed mark for each teller, linking the run and naming each job's result, sent from a module
+that imports the standard library alone (plan#2481).  The door is faked as the door's client
+returns its answers; what the client sends is graded in ``tools/ci/test_plan_door.py``, and
+how a teller reads each answer in ``test_teller.py``."""
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-from datetime import date
 
 import pytest
 
 from tools.ci.arcs import REPO
+from tools.ci.plan_door import ALERT, Answer
 from tools.update import alert
-from tools.update.app import DEVELOPER
 
 _RUN = "https://github.com/owner/shekel/actions/runs/7"
-_DAY = date(2026, 11, 2)
-_LINK = "https://github.com/owner/shekel/issues/9"
+#: What the plan's answer says, as the faked door gives it.
+_FILED = "filed plan#4401 for 1 thing told at the weekly update (ruling plan#3788)"
 
 
-class _Send:
-    """The alert's sender as :func:`alert.opened` calls it: each issue recorded, answered as
-    ``gh`` exits ``status`` with ``stdout`` and ``stderr``."""
+class _Door:
+    """The door as the client returns its answers: each request kept in ``sent``, answered
+    with ``status`` and the JSON ``payload``."""
 
-    def __init__(self, status=0, stdout="", stderr=""):
-        """Hold the answer to give each send."""
-        self.answer = (status, stdout, stderr)
+    def __init__(self, status=200, payload=None):
+        """Hold the answer to give."""
+        self.status = status
+        self.payload = {"answer": {"text": _FILED}} if payload is None else payload
         self.sent = []
 
-    def __call__(self, repository, body):
-        """Record the send; answer it."""
-        self.sent.append((repository, body))
-        status, stdout, stderr = self.answer
-        return subprocess.CompletedProcess(["gh"], status, stdout, stderr)
+    def __call__(self, route, body):
+        """Keep the request; answer it."""
+        self.sent.append((route, body))
+        return Answer(route, self.status, json.dumps(self.payload).encode(), 1)
 
 
-def test_the_issue_mentions_the_developer_links_the_run_and_names_each_job():
-    """Its title is the day; its body opens with the mention and the run, then each job."""
-    assert alert.issue(_DAY, _RUN, [("refresh", "success"), ("publish", "failure")]) == {
-        "title": "The weekly update failed 2026-11-02",
-        "body": f"@{DEVELOPER} the weekly update's run failed: {_RUN}\n\n"
-                "- refresh: success\n- publish: failure\n\n"
-                "Close this issue once what failed is fixed (ruling plan#2466)."}
+@pytest.mark.parametrize(("teller", "place", "title"), [
+    ("update", "the weekly update", "The weekly update failed"),
+    ("image-build", "the weekly image build", "The weekly image build failed"),
+])
+def test_each_teller_tells_its_one_failure_at_its_own_place(teller, place, title):
+    """A ``failed`` alert at the teller's place, each failure its one fixed mark (ruling
+    plan#4319), titled for the place, its text the run's link and each job's result."""
+    assert alert.inputs(teller, _RUN, [("refresh", "success"), ("publish", "failure")]) == {
+        "kind": "failed", "place": place, "marks": ["failed"], "title": title,
+        "body": f"A run of {place} failed: <{_RUN}>\n\nEach job's result:\n\n"
+                "- refresh: success\n- publish: failure"}
 
 
-def test_one_issue_is_opened_in_the_repository_and_its_link_printed(capsys):
-    """One send of the issue to the repository, and the link ``gh`` prints printed."""
-    send = _Send(stdout=_LINK + "\n")
-    assert alert.opened(send, "owner/shekel", _DAY, _RUN, [("queue", "failure")]) == 0
-    assert send.sent == [("owner/shekel", alert.issue(_DAY, _RUN, [("queue", "failure")]))]
-    assert capsys.readouterr().out == f"update alert: opened {_LINK}\n"
+def test_main_tells_the_plan_as_the_teller_it_names_and_prints_its_answer(capsys):
+    """One request to the door's alert route, the teller the command line names as its
+    writer, the inputs :func:`alert.inputs` makes; the plan's answer printed; exit 0."""
+    door = _Door()
+    assert alert.main(["image-build", _RUN, "tax-law=success", "build-and-push=failure"],
+                      door) == 0
+    assert door.sent == [(ALERT, {"teller": "image-build", "inputs": alert.inputs(
+        "image-build", _RUN, [("tax-law", "success"), ("build-and-push", "failure")])})]
+    assert capsys.readouterr() == (f"update alert: {_FILED}\n", "")
 
 
-def test_a_refused_issue_exits_1_saying_so(capsys):
-    """GitHub refusing the write (a token not widened to issues) is a failed job, its reason
-    the one ``gh`` gives."""
-    send = _Send(status=1, stdout='{"message":"Resource not accessible by integration"}',
-                 stderr="gh: Resource not accessible by integration (HTTP 403)\n")
-    assert alert.opened(send, "owner/shekel", _DAY, _RUN, [("refresh", "failure")]) == 1
-    assert capsys.readouterr() == ("", "update alert: no issue was opened: gh: Resource not "
-                                       "accessible by integration (HTTP 403)\n")
+@pytest.mark.parametrize(("door", "why"), [
+    (_Door(409, {"refused": "its title is a short name", "detail": {}}),
+     "the plan refused it: its title is a short name"),
+    (_Door(401, {"error": "a ci door request carries no key it admits"}),
+     'POST https://plan.saltyreformed.com/ci/alert -> 401: {"error": "a ci door request '
+     'carries no key it admits"}'),
+], ids=["refused", "a wrong key"])
+def test_an_alert_the_plan_took_nothing_of_exits_1_saying_why(capsys, door, why):
+    """A refusal, or any answer but the door's 200, is a failed job, its reason the plan's or
+    the door's."""
+    assert alert.main(["update", _RUN, "queue=failure"], door) == 1
+    assert capsys.readouterr() == ("", f"update alert: nothing was told: {why}\n")
 
 
-def test_gh_is_handed_the_issue_on_its_input_and_prints_the_link(tmp_path, monkeypatch):
-    """The real sender runs the ``gh`` first on PATH as one POST to the repository's issues,
-    the issue's JSON on its input, and answers what it printed."""
-    gh = tmp_path / "gh"
-    gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\ncat > "$0.input"\necho {_LINK}\n',
-                  encoding="utf-8")
-    gh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    body = alert.issue(_DAY, _RUN, [("queue", "failure")])
-    done = alert.sent("owner/shekel", body)
-    assert (done.returncode, done.stdout, done.stderr) == (0, _LINK + "\n", "")
-    assert (tmp_path / "gh.args").read_text(encoding="utf-8").splitlines() == [
-        "api", "repos/owner/shekel/issues", "--method", "POST", "--input", "-",
-        "--jq", ".html_url"]
-    assert json.loads((tmp_path / "gh.input").read_text(encoding="utf-8")) == body
-
-
-def test_gh_is_handed_a_change_to_an_issue_by_its_number(tmp_path, monkeypatch):
-    """Given an issue's number, the real sender runs one PATCH of that issue, the JSON on its
-    input, and answers what it printed (the due job's write, ruling plan#2829)."""
-    gh = tmp_path / "gh"
-    gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\ncat > "$0.input"\necho {_LINK}\n',
-                  encoding="utf-8")
-    gh.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    done = alert.sent("owner/shekel", {"body": "a list"}, 9)
-    assert (done.returncode, done.stdout, done.stderr) == (0, _LINK + "\n", "")
-    assert (tmp_path / "gh.args").read_text(encoding="utf-8").splitlines() == [
-        "api", "repos/owner/shekel/issues/9", "--method", "PATCH", "--input", "-",
-        "--jq", ".html_url"]
-    assert json.loads((tmp_path / "gh.input").read_text(encoding="utf-8")) == {"body": "a list"}
+def test_main_with_a_secret_unset_sends_nothing_and_exits_1(monkeypatch, capsys):
+    """Sent by the door's own client, with the alerts' key unset: nothing reaches a network,
+    the job fails, and its line names the secret."""
+    monkeypatch.setenv("PLAN_CI_ACCESS_ID", "the-client-id.access")
+    monkeypatch.setenv("PLAN_CI_ACCESS_SECRET", "the-client-secret")
+    monkeypatch.delenv(ALERT.key, raising=False)
+    assert alert.main(["update", _RUN, "refresh=failure"]) == 1
+    assert capsys.readouterr() == ("", "update alert: nothing was told: PLAN_ALERT_KEY is not "
+                                       "set, so the plan tracker's ci door cannot be asked\n")
 
 
 def test_the_module_runs_with_no_package_installed():
@@ -108,32 +96,18 @@ def test_the_module_runs_with_no_package_installed():
     assert done.stdout.startswith("usage: python3 -S -m tools.update.alert ")
 
 
-def test_main_exits_1_naming_each_variable_unset(monkeypatch, capsys):
-    """No token or no repository opens nothing, naming each missing."""
-    monkeypatch.delenv(alert.ISSUE_TOKEN_VARIABLE, raising=False)
-    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
-    assert alert.main([_RUN, "refresh=failure"]) == 1
-    assert capsys.readouterr().err == (
-        "update alert: GH_TOKEN, GITHUB_REPOSITORY unset, so no issue was opened\n")
-
-
-def test_main_opens_the_issue_for_the_day_and_results_the_command_line_names(monkeypatch):
-    """The repository from the environment, sent by ``gh``, the day from its clock, each result
-    as the workflow passes it."""
-    monkeypatch.setenv(alert.ISSUE_TOKEN_VARIABLE, "t0k")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/shekel")
-    calls = []
-    monkeypatch.setattr(alert, "opened", lambda *args: calls.append(args) or 0)
-    assert alert.main([_RUN, "refresh=success", "publish=failure", "queue=skipped"],
-                      today=lambda: _DAY) == 0
-    assert calls == [(alert.sent, "owner/shekel", _DAY, _RUN,
-                      [("refresh", "success"), ("publish", "failure"), ("queue", "skipped")])]
-
-
-@pytest.mark.parametrize("given", ["refresh", "=failure", "refresh="])
-def test_a_result_that_is_no_job_and_result_is_refused(given, capsys):
-    """Each result is ``<job>=<result>``, both named."""
+@pytest.mark.parametrize(("given", "said"), [
+    (["build", _RUN, "refresh=failure"], "argument teller: invalid choice: 'build'"),
+    (["update", _RUN, "refresh"], "'refresh' is no <job>=<result>"),
+    (["update", _RUN, "=failure"], "'=failure' is no <job>=<result>"),
+    (["update", _RUN, "refresh="], "'refresh=' is no <job>=<result>"),
+], ids=["no teller of the alert's", "no result", "no job", "an empty result"])
+def test_a_teller_or_result_the_alert_does_not_take_is_refused(given, said, capsys):
+    """The teller is one of :data:`alert.FAILURES`, and each result ``<job>=<result>``, both
+    named; nothing is sent."""
+    door = _Door()
     with pytest.raises(SystemExit) as raised:
-        alert.main([_RUN, given])
+        alert.main(given, door)
     assert raised.value.code == 2
-    assert "is no <job>=<result>" in capsys.readouterr().err
+    assert not door.sent
+    assert said in capsys.readouterr().err

@@ -316,10 +316,19 @@ services:
     # production override names the image by digest alone, which WUD 9.8.0
     # reads as tag `latest` at that digest (its Docker.ts, read 2026-11-13;
     # ruling plan#3725).
+    #
+    # ``shekel.own-image-scan``: Shekel's own daily image scan scans the
+    # image this container runs (tools/update/scan.py; rulings plan#3817,
+    # plan#3820), so the homelab's general image scan, on the developer's
+    # production host, skips a running container carrying this label, and
+    # scans its image still where a container without it runs that image
+    # too (ruling plan#4275).  This service alone carries it
+    # (tests/test_deploy/test_deploy_configs.py).
     labels:
       - "wud.tag.include=^latest$$"
       - "wud.watch=true"
       - "wud.watch.digest=true"
+      - "shekel.own-image-scan=true"
     depends_on:
       db:
         condition: service_healthy

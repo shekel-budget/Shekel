@@ -63,7 +63,11 @@ one moment, and a step's parent is always a step (``server/check.py``, the impor
 step sits below a group under a card the walk down does not read.  The plan has no filing
 state either (a card is filed in one write), so no step is left out of a group's leaves
 while it is filed (finding plan#4294).  The two checks that refused a torn read and a step
-hung under a card that is no step guarded GitHub's tracker, and went with it (plan#4309).
+hung under a card that is no step guarded GitHub's tracker, and went with it (plan#4309);
+so did the two that refused a finding with no one owner (two blockers, or one outside the
+tracker) and a card of no type, since the plan keys a finding's ``owner`` row on its card,
+its owner a card the plan holds, and holds every card's ``kind`` NOT NULL, checked against
+its five kinds (the tracker's ``server/migrations/0001_plan.sql``).
 
 **No refusal of a group is permanent.**  A refusal names each member the release lacks
 (missing, or taken out by it) and, when a member will never ship, every member it would

@@ -172,7 +172,8 @@ def _with(**changed):
 def test_an_answer_not_the_reads_judges_nothing(repo, answer, why):
     """A document not of the read's shape, or answering for other cards than the release
     names, is refused whole: misread, it would judge a release by facts the plan never
-    stated (a money flag read as text, a line lost)."""
+    stated (a money flag read as text, a step's line read as null beside its flag).  What an
+    answer of that shape says is the plan's word, checked against no kind (ruling plan#4347)."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40))
     with pytest.raises(ReleaseError) as refused:

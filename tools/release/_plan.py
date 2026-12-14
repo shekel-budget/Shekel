@@ -261,7 +261,7 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
     Raises:
         ReleaseError: when the range holds no commit; when an unrehearsed name is not a
             money mover the cut carries; when ``inputs`` gives no way to read the plan; when
-            the plan's read refuses, fails, or answers what is not the read's
+            the plan's read refuses, fails, or answers what is not of the read's shape
             (:func:`tools.release._cards.read`); when the update workflow's runs must
             be read and cannot be reached (:func:`tools.release._updates.read`); or when
             no way to read the image scan's journal was given, or a record of it is refused

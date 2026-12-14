@@ -33,7 +33,11 @@ first, for a finding from its owner, the one step it belongs to (ruling ``R-BAL3
 with no owner is under no step; each deploy-together group on those lines with a step below
 it, with every step below it, read down the steps each splits into, and its leaves, the
 steps below it that are work; and which of those steps and named cards will never ship
-(dropped, or under a step that was, R-BAL185), read with git's answer of what shipped.
+(dropped, or under a step that was, R-BAL185), read with git's answer of what shipped.  An
+answer not of the read's shape judges nothing (:func:`answered`); one of that shape is the
+plan's word, so this reader takes a card as work by its money flag and its line as given,
+and checks neither against its kind: knowing which kinds ship would be a second home of the
+server's rule (ruling plan#4347; step plan#4348 makes the answer say each fact once).
 
 **A group is a card labelled deploy-together**, and **after a release that touches a
 group, production holds it wholly or not at all** (R-BAL288; the coordinator's C', under
@@ -331,8 +335,11 @@ def answered(text: str, named: Collection[int]) -> Cards:
     ``groups``, each group's ``card``, ``steps`` and ``leaves``; and ``never_ships``.
 
     Raises:
-        ReleaseError: when ``text`` is not that document, or answers for other cards than
-            ``named``: a misread one would judge a release by facts the plan never stated.
+        ReleaseError: when ``text`` is not of that document's shape (its members, their
+            types, ``money`` and ``line`` null together, both null for a card of no kind), or
+            answers for other cards than ``named``: misread, it would judge a release by facts
+            the plan never stated.  What an answer of that shape says is the plan's word
+            (ruling plan#4347).
     """
     try:
         document = _shaped(json.loads(text), _ANSWER, "the document")
@@ -366,8 +373,8 @@ def read(root: Path, base: str, cut: str, ask_plan: Callable[[Mapping[str, objec
     the windows and the shipped sets are cached by them.
 
     Raises:
-        ReleaseError: when the plan's answer is not the read's (:func:`answered`), or
-            ``ask_plan`` refuses (:func:`ask`).
+        ReleaseError: when the plan's answer is not of the read's shape (:func:`answered`),
+            or ``ask_plan`` refuses (:func:`ask`).
         OSError, UnicodeDecodeError: when the read cannot be run (:func:`ask`).
         tools.quill.door.MarkerConflict: when a marker conflicts in the merge of ``base``
             and ``cut`` (an earlier cut's conflict refuses that cut alone: :func:`carried`).

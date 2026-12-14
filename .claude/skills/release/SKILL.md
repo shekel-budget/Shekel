@@ -167,8 +167,8 @@ crash, which also exits 1: STOP and report it; it is never a refusal and never c
 Then, line by line:
 
 - `plan` reads the cards through the installed `quill`, by the plan server's `release-cards` read
-  (ruling plan#4303), so a read that cannot run, is refused, fails, or answers what is not the
-  read's exits 2. What it carries is the change the release makes to the ship markers
+  (ruling plan#4303), so a read that cannot run, is refused, fails, or answers what is not of the
+  read's shape exits 2. What it carries is the change the release makes to the ship markers
   (`plan/ships/<N>`, R-BAL359), and whether a card moves money is its moves-money label
   (R-BAL287). A card reading `UNDONE` is one whose marker the release deletes, judged as a ship is
   (R-BAL288): a money mover's undo needs its kit too. A group's way out is reverting the merge that

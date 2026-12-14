@@ -255,14 +255,14 @@ def scan_started(at: datetime, invocation: int) -> dict[str, str]:
     ``at``, as PID 1 writes it: no result."""
     return {"__REALTIME_TIMESTAMP": str((at - _EPOCH) // timedelta(microseconds=1)),
             "_PID": "1", "UNIT": UNIT, "JOB_TYPE": "start", "INVOCATION_ID": f"{invocation:032x}",
-            "MESSAGE": "Starting Shekel production image CVE scan, daily (quill scan)..."}
+            "MESSAGE": "Starting Shekel production image CVE scan, daily..."}
 
 
 def scan_ended(at: datetime, result: str = DONE, invocation: int = 1) -> dict[str, str]:
     """The journal's record of the end of run ``invocation``'s start job at ``at``, ending
     ``result``, as PID 1 writes it."""
     return {**scan_started(at, invocation), "JOB_RESULT": result,
-            "MESSAGE": "Finished Shekel production image CVE scan, daily (quill scan)."}
+            "MESSAGE": "Finished Shekel production image CVE scan, daily."}
 
 
 def answering(*records: dict[str, str]) -> Callable[[], str]:

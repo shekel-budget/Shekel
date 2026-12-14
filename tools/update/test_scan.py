@@ -304,7 +304,7 @@ def test_an_image_whose_python_uv_cannot_be_told_of_runs_no_uv():
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize("failing", ["probe", "scan"])
-def test_the_loaded_image_is_removed_before_the_scanner_runs_however_the_probe_ends(failing):
+def test_the_run_s_name_is_removed_before_the_scanner_runs_however_the_probe_ends(failing):
     """The name the scan gives its loaded copy of production's image stands on the rootless
     daemon only while the probe runs: removed after a probe that fails, which is then the
     failure, and before the scanner runs."""
@@ -478,8 +478,10 @@ def _terminated():
 
 
 class _Stopping(_Docker):
-    """The stand-in for docker, the process sent SIGTERM as the command ``at`` names runs, as
-    systemd stops a run at its unit's limit or at a shutdown."""
+    """The stand-in for docker, the process sent SIGTERM once the command ``at`` names has
+    answered, still inside the scan's call to it, as systemd stops a run at its unit's limit or
+    at a shutdown.  So it stops a scan between a command's end and its next step, never one
+    whose command docker is still at work on, which plan#4400 is for."""
 
     def __init__(self, at: str) -> None:
         """A stand-in that answers as :class:`_Docker` does, sending SIGTERM at ``at``."""
@@ -500,10 +502,10 @@ class _Stopping(_Docker):
     ("scan", ["inspect", "save", "load", "tag", "probe", "rm", "scan", "down"]),
 ])
 def test_a_scan_systemd_stops_removes_what_it_made_then_exits(at, ran, terminated):
-    """SIGTERM as the probe or the scanner runs: the scan exits as a shell reports a process
-    the signal ended, 143, once the loaded image is removed and the compose project taken
-    down, the saved file gone; the signal is the scan's alone, and SIGTERM's action before the
-    scan is its action again after."""
+    """SIGTERM as the probe or the scanner answers (:class:`_Stopping`): the scan exits as a
+    shell reports a process the signal ended, 143, once the run's name for the loaded image is
+    removed and the compose project taken down, the saved file gone; the signal is the scan's
+    alone, and SIGTERM's action before the scan is its action again after."""
     docker = _Stopping(at)
     with pytest.raises(SystemExit) as stopped:
         scan.scanned(REPO, docker, _Uv())

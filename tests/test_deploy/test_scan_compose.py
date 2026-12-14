@@ -10,7 +10,8 @@ rootless daemon 2026-11-13 (plan#3715): a run on a real image's file exits 0 wit
 standard output; an update source it cannot reach, a database older than the age allowed, a
 file that is no image and an unset ``SCAN_IMAGE`` each exit 1 with nothing there.  And
 2026-11-13 (plan#3798): the scanner writes its catalog into the file it is handed, made 0666
-for it, and the probe runs production's image loaded by its id, making no network.
+for it, and the probe runs production's image loaded there, making no network: then by the
+image's id, since ruling plan#4274 by a name of the run's own.
 """
 from __future__ import annotations
 
@@ -118,10 +119,10 @@ class TestTheDatabaseIsFreshAndAStaleOneIsRefused:
 
 
 class TestTheProbeHoldsNothingOfTheHost:
-    """The probe runs the image the scan loaded, by the name of the run's own ``SCAN_PROBE``
-    names (ruling plan#4274), as its own python, on no network, holding no mount, no variable,
-    no secret and no port, hardened and capped as the scanner is, as the image's own non-root
-    user (ruling plan#3876)."""
+    """The probe runs the image the scan loaded, by the name ``SCAN_PROBE`` hands it, one of
+    the run's own (ruling plan#4274), as its own python, on no network, holding no mount, no
+    variable, no secret and no port, hardened and capped as the scanner is, as the image's own
+    non-root user (ruling plan#3876)."""
 
     def test_it_runs_the_loaded_image_s_own_python(self) -> None:
         """Its image is the one the scan names; its entrypoint the image's python, isolated

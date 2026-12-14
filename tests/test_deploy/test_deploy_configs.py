@@ -418,7 +418,9 @@ class TestTheHostScanSkipsTheAppImage:
     outside this repository) skips a running container carrying :attr:`LABEL` and scans every
     other (ruling plan#4275).  Production's app is the one service of any compose file to carry
     it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
-    and those of the containers the dev and scan compose files start, stay the host scan's."""
+    and those of the containers the dev compose file starts, stay the host scan's.  The scan
+    compose file's containers run on the developer's rootless daemon, which the host scan,
+    reading the system daemon, never sees."""
 
     #: The label's name, and its value on the app, as the host scan reads them from a running
     #: container.

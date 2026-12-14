@@ -118,9 +118,10 @@ class TestTheDatabaseIsFreshAndAStaleOneIsRefused:
 
 
 class TestTheProbeHoldsNothingOfTheHost:
-    """The probe runs the image the scan loaded, by the id ``SCAN_PROBE`` names, as its own
-    python, on no network, holding no mount, no variable, no secret and no port, hardened and
-    capped as the scanner is, as the image's own non-root user (ruling plan#3876)."""
+    """The probe runs the image the scan loaded, by the name of the run's own ``SCAN_PROBE``
+    names (ruling plan#4274), as its own python, on no network, holding no mount, no variable,
+    no secret and no port, hardened and capped as the scanner is, as the image's own non-root
+    user (ruling plan#3876)."""
 
     def test_it_runs_the_loaded_image_s_own_python(self) -> None:
         """Its image is the one the scan names; its entrypoint the image's python, isolated

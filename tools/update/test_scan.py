@@ -80,8 +80,8 @@ _TREE = ["tree", "--frozen", "--offline", "--python", "cpython", "--python-platf
 
 def _command(arguments: list[str]) -> str:
     """The name of the docker command ``arguments`` runs: its first, but a compose run's
-    service, ``probe`` or ``scan``, the compose project's teardown, ``down``, and an image's
-    removal, ``rm``."""
+    service, ``probe`` or ``scan``, the compose project's teardown, ``down``, and the removal
+    of an image's name, ``rm``."""
     if arguments[0] == "compose":
         return "down" if arguments[3] == "down" else arguments[arguments.index("--no-TTY") + 1]
     return "rm" if arguments[:2] == ["image", "rm"] else arguments[0]
@@ -99,15 +99,16 @@ class _Docker:
                  **answers: bytes) -> None:
         """A stand-in whose inspect answers ``image`` and whose ``failing`` commands fail;
         ``answers`` replace, by name, what it answers otherwise: ``load``, that it loaded
-        ``image``; ``probe``, :data:`_REPORTED`; ``rm``, that it deleted ``image``; ``scan``, a
+        ``image``; ``tag``, nothing, as docker's tag writes on its standard output;
+        ``probe``, :data:`_REPORTED`; ``rm``, that it removed the probe's name; ``scan``, a
         labelled copy of the recorded scan; ``down``, nothing, as compose's teardown writes on
         its standard output; and ``catalog``, what the scanner writes, the recorded catalog."""
         self.calls: list[tuple[str, list[str], dict[str, str], int]] = []
         self.image = image
         self.failing = failing
         self.answers = {"load": f"Loaded image ID: {image}\n".encode(),
-                        "probe": json.dumps(_REPORTED).encode(),
-                        "rm": f"Deleted: {image}\n".encode(),
+                        "tag": b"", "probe": json.dumps(_REPORTED).encode(),
+                        "rm": f"Untagged: {scan.PROBED}:a-run-s-tag\n".encode(),
                         "scan": json.dumps(_labelled({scan.REVISION: _BUILT_FROM})).encode(),
                         "down": b"", "catalog": CATALOGUED.read_bytes(), **answers}
         self.modes: tuple[int, ...] | None = None
@@ -177,19 +178,35 @@ _RUN = ["compose", "--file", str(REPO / scan.COMPOSE), "run", "--rm", "--no-TTY"
 _DOWN = ["compose", "--file", str(REPO / scan.COMPOSE), "down"]
 
 
+#: The name the scan gives its loaded copy of production's image: its repository and a tag of
+#: the run's own, a uuid's 32 hex digits (ruling plan#4274).
+_PROBE_NAME = re.compile(re.escape(scan.PROBED) + r":[0-9a-f]{32}")
+
+
+def _named(docker: _Docker) -> str:
+    """The name the stand-in's scan handed its first compose command as the image the probe
+    runs, which is the run's own (:data:`_PROBE_NAME`)."""
+    name = next(added for _, arguments, added, _ in docker.calls
+                if arguments[0] == "compose")["SCAN_PROBE"]
+    assert _PROBE_NAME.fullmatch(name), name
+    return name
+
+
 def _handed(docker: _Docker) -> dict[str, str]:
     """The variables each compose command of the stand-in's scan is handed: the file its save
-    wrote, the catalog's file beside it, and the image the probe runs."""
+    wrote, the catalog's file beside it, and the name of the run's own the probe runs the
+    loaded image by (:func:`_named`)."""
     saved = _saved(docker)
     return {"SCAN_IMAGE": str(saved), "SCAN_CATALOG": str(saved.with_name("catalog.json")),
-            "SCAN_PROBE": _IMAGE}
+            "SCAN_PROBE": _named(docker)}
 
 
 @pytest.mark.usefixtures("rootless")
 def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_rootless_one():
     """Production's container's image is read and saved on the system daemon, by its digest;
-    on the rootless daemon the saved file is loaded, the image's own python run in it and the
-    loaded image removed (ruling plan#3876), then the scanner reads the file, world-readable,
+    on the rootless daemon the saved file is loaded, given a name of the run's own, the
+    image's own python run in it by that name and that name removed, no other (rulings
+    plan#3876, plan#4274), then the scanner reads the file, world-readable,
     and writes its catalog to a file made for it to write (ruling plan#3875), each run handed
     every variable the compose file names; the commit is the scanned image's label; uv works
     out the lock's set from that commit's lock, for the groups its Dockerfile installs and the
@@ -200,14 +217,15 @@ def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_r
     docker, uv = _Docker(), _Uv()
     assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
         "libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl", "perl": "perl"})
-    saved, added = str(_saved(docker)), _handed(docker)
+    saved, added, name = str(_saved(docker)), _handed(docker), _named(docker)
     assert docker.calls == [
         (scan.PRODUCTION, ["inspect", "--format", "{{.Image}}", "shekel-prod-app"], {},
          scan.DOCKER_SECONDS),
         (scan.PRODUCTION, ["save", "--output", saved, _IMAGE], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, ["load", "--input", saved], {}, scan.DOCKER_SECONDS),
+        (_ROOTLESS, ["tag", _IMAGE, name], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, [*_RUN, "probe", scan.REPORT], added, scan.DOCKER_SECONDS),
-        (_ROOTLESS, ["image", "rm", _IMAGE], {}, scan.DOCKER_SECONDS),
+        (_ROOTLESS, ["image", "rm", name], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, [*_RUN, "scan"], added, scan.SCAN_SECONDS),
         (_ROOTLESS, _DOWN, added, scan.DOCKER_SECONDS)]
     assert docker.modes == (0o644, 0o666)
@@ -287,47 +305,72 @@ def test_an_image_whose_python_uv_cannot_be_told_of_runs_no_uv():
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize("failing", ["probe", "scan"])
 def test_the_loaded_image_is_removed_before_the_scanner_runs_however_the_probe_ends(failing):
-    """The loaded copy of production's image lives on the rootless daemon only while the probe
-    runs: removed after a probe that fails, which is then the failure, and before the scanner
-    runs."""
+    """The name the scan gives its loaded copy of production's image stands on the rootless
+    daemon only while the probe runs: removed after a probe that fails, which is then the
+    failure, and before the scanner runs."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
         scan.scanned(REPO, docker, _Uv())
     commands = [_command(arguments) for _, arguments, _, _ in docker.calls]
-    assert commands[2:] == ["load", "probe", "rm", *(["scan"] if failing == "scan" else []),
-                            "down"]
+    assert commands[2:] == ["load", "tag", "probe", "rm",
+                            *(["scan"] if failing == "scan" else []), "down"]
 
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize("probe_fails", [False, True])
 def test_a_removal_that_fails_is_reported_never_read_as_a_clean_scan(probe_fails):
-    """A loaded image left on the rootless daemon fails the scan, the scanner never run; the
-    failure says so, and names the probe's own failure where the removal followed one."""
+    """The scan's name for its loaded image left on the rootless daemon fails the scan, the
+    scanner never run; the failure names it, and the probe's own failure where the removal
+    followed one."""
     docker = _Docker(failing=frozenset({"rm", *(["probe"] if probe_fails else [])}))
-    said = (f"the copy of production's image loaded onto {_ROOTLESS} was not removed: docker rm "
-            "failed" + (", after this failure: docker probe failed" if probe_fails else ""))
-    with pytest.raises(scan.ScanFailed, match=f"^{re.escape(said)}$"):
+    with pytest.raises(scan.ScanFailed) as failed:
         scan.scanned(REPO, docker, _Uv())
+    assert str(failed.value) == (
+        f"the name {_named(docker)} given the copy of production's image loaded onto "
+        f"{_ROOTLESS} was not removed: docker rm failed"
+        + (", after this failure: docker probe failed" if probe_fails else ""))
     assert "scan" not in [_command(arguments) for _, arguments, _, _ in docker.calls]
 
 
 @pytest.mark.usefixtures("rootless")
 def test_a_load_that_names_another_image_runs_no_probe():
     """The probe runs the image the load says it loaded, production's, or nothing runs; the
-    image is still removed."""
+    scan named nothing, so it removes nothing (ruling plan#4274)."""
     docker = _Docker(load=b"Loaded image: shekel:latest\n")
     with pytest.raises(scan.ScanFailed, match=f"loaded no image {_IMAGE}, production's"):
         scan.scanned(REPO, docker, _Uv())
-    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "rm",
+    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "down"]
+
+
+@pytest.mark.usefixtures("rootless")
+def test_a_tag_that_fails_removes_nothing():
+    """A tag that fails gave the loaded image no name of the run's: the probe never runs, and
+    the scan removes nothing, as any name the image holds is another's (ruling plan#4274)."""
+    docker = _Docker(failing=frozenset({"tag"}))
+    with pytest.raises(scan.ScanFailed, match="^docker tag failed$"):
+        scan.scanned(REPO, docker, _Uv())
+    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "tag",
                                                                                 "down"]
 
 
 @pytest.mark.usefixtures("rootless")
-@pytest.mark.parametrize("failing", ["load", "probe", "scan"])
+def test_each_scan_names_the_loaded_image_by_a_tag_of_its_own():
+    """Two scans give production's image two names, each the scan's repository and a tag of
+    the run's own, so neither removes a name the other made (ruling plan#4274)."""
+    names = []
+    for _ in range(2):
+        docker = _Docker()
+        scan.scanned(REPO, docker, _Uv())
+        names.append(_named(docker))
+    assert names[0] != names[1]
+
+
+@pytest.mark.usefixtures("rootless")
+@pytest.mark.parametrize("failing", ["load", "tag", "probe", "scan"])
 def test_the_compose_project_is_taken_down_however_its_runs_end(failing):
-    """A load, a probe or a scanner that fails: the scanner's compose project is taken down all
-    the same, last, on the rootless daemon, handed the variables the runs are, and the failure
-    is the one that ended the runs (plan#3864)."""
+    """A load, a tag, a probe or a scanner that fails: the scanner's compose project is taken
+    down all the same, last, on the rootless daemon, handed the variables the runs are, and the
+    failure is the one that ended the runs (plan#3864)."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
         scan.scanned(REPO, docker, _Uv())
@@ -400,9 +443,9 @@ def test_a_container_that_names_no_image_digest_saves_nothing(image):
 
 
 @pytest.mark.usefixtures("rootless")
-@pytest.mark.parametrize("failing", ["save", "load", "probe", "scan"])
+@pytest.mark.parametrize("failing", ["save", "load", "tag", "probe", "scan"])
 def test_the_saved_file_is_deleted_however_the_scan_fails(failing):
-    """A save, a load, a probe or a scan that fails leaves no saved image and no catalog
+    """A save, a load, a tag, a probe or a scan that fails leaves no saved image and no catalog
     behind."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"docker {failing} failed"):
@@ -453,8 +496,8 @@ class _Stopping(_Docker):
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize(("at", "ran"), [
-    ("probe", ["inspect", "save", "load", "probe", "rm", "down"]),
-    ("scan", ["inspect", "save", "load", "probe", "rm", "scan", "down"]),
+    ("probe", ["inspect", "save", "load", "tag", "probe", "rm", "down"]),
+    ("scan", ["inspect", "save", "load", "tag", "probe", "rm", "scan", "down"]),
 ])
 def test_a_scan_systemd_stops_removes_what_it_made_then_exits(at, ran, terminated):
     """SIGTERM as the probe or the scanner runs: the scan exits as a shell reports a process
@@ -527,7 +570,8 @@ case "$1" in
   inspect) {inspect} ;;
   save) printf 'an image' > "$3"; chmod 600 "$3" ;;
   load) echo 'Loaded image ID: {image}' ;;
-  image) echo 'Deleted: {image}' ;;
+  tag) ;;
+  image) echo "Untagged: $3" ;;
   compose)
     case "$7" in
       probe) cat "$SCAN_TEST_REPORT" ;;
@@ -539,8 +583,9 @@ esac
 
 def _on_path(tmp_path: Path, monkeypatch, inspect: str) -> Path:
     """A stand-in ``docker`` first on the path whose inspect runs ``inspect``, its log's path;
-    its load and removal name :data:`_IMAGE`, its probe reports :data:`_REPORTED`, and the
-    scanner writes the recorded catalog and answers a labelled copy of the recorded scan."""
+    its load names :data:`_IMAGE`, its removal the name it was asked to remove, its probe
+    reports :data:`_REPORTED`, and the scanner writes the recorded catalog and answers a
+    labelled copy of the recorded scan."""
     binary = tmp_path / "bin" / "docker"
     binary.parent.mkdir()
     binary.write_text(_FAKE_DOCKER.replace("{inspect}", inspect).replace("{image}", _IMAGE),
@@ -563,14 +608,17 @@ def _on_path(tmp_path: Path, monkeypatch, inspect: str) -> Path:
 def test_each_docker_command_runs_on_the_daemon_the_scan_names(tmp_path, monkeypatch):
     """The real docker runner: each command is handed its own daemon whatever ``DOCKER_HOST``
     this process holds, and only the compose commands, the probe's and the scanner's runs and
-    the project's teardown, the saved file's path."""
+    the project's teardown, the saved file's path; the tag and the removal run on the
+    rootless daemon too."""
     log = _on_path(tmp_path, monkeypatch, f"echo {_IMAGE}")
     done = scan.scanned(REPO, uv=_Uv())
     assert (done.image, done.revision, done.found) == (_IMAGE, _BUILT_FROM, (_CRITICAL,))
-    inspect, save, load, probe, remove, run, down = log.read_text(encoding="utf-8").splitlines()
+    inspect, save, load, tag, probe, remove, run, down = (
+        log.read_text(encoding="utf-8").splitlines())
     assert inspect == save.replace("save", "inspect", 1) == (
         f"inspect {scan.PRODUCTION} /an/inherited/file")
-    assert load == remove.replace("image", "load", 1) == f"load {_ROOTLESS} /an/inherited/file"
+    assert load == tag.replace("tag", "load", 1) == remove.replace("image", "load", 1) == (
+        f"load {_ROOTLESS} /an/inherited/file")
     assert probe == run == down and run.startswith(f"compose {_ROOTLESS} /")
     assert run.endswith("/image.tar")
 

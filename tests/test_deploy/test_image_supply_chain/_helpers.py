@@ -272,10 +272,10 @@ TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 #:   and the prod override pins it through ``SHEKEL_IMAGE_DIGEST``
 #:   (:class:`TestProdComposeOverridePinsByDigest`).
 #: - The image scan's probe, production's own image, whichever it is running (ruling
-#:   plan#4234): ``tools/update/scan.py`` hands it, as ``SCAN_PROBE``, the id of the image
-#:   production's container runs, refuses one that is not ``sha256:`` and its 64 hex
-#:   digits, and runs no probe unless the load names that image
-#:   (``tools/update/test_scan.py``'s
+#:   plan#4234): ``tools/update/scan.py`` reads the id of the image production's container
+#:   runs, refuses one that is not ``sha256:`` and its 64 hex digits, runs no probe unless
+#:   the load names that image, and hands it, as ``SCAN_PROBE``, the name of the run's own
+#:   it gives that id (ruling plan#4274; ``tools/update/test_scan.py``'s
 #:   ``test_a_container_that_names_no_image_digest_saves_nothing`` and
 #:   ``test_a_load_that_names_another_image_runs_no_probe``); its line is that variable
 #:   alone, required (``tests/test_deploy/test_scan_compose.py``'s

@@ -13,7 +13,7 @@ door is a stand-in (:class:`Door`) keeping git's facts of each merge it is asked
 (:class:`_ci_door.Merge`, spelled by :func:`sent`) and answering what a test gives it: the
 tests grade the facts each history sends and how each answer ends, and the tracker's own tests
 grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).  The door's client
-on the wire is graded apart (``test__ci_door.py``).
+on the wire is graded apart (``test__ci_door.py``, ``tools/ci/test_plan_door.py``).
 
 The cards quill's ``sync`` reads in ``test_landing_findings.py``, once a history lands and is
 reverted, are nodes in the shape GitHub answers a read without the board (:func:`card_node`,
@@ -98,7 +98,7 @@ def tracker(*cards):
 class Door:
     """The plan tracker's door as a test stands it in for :func:`_ci_door.refusals`: it keeps
     git's facts of each merge it is asked about (``asked``), and answers ``refusals``, rule 7's
-    sentences as the door would, or raises ``fails`` (a :class:`_ci_door.DoorError`, or the
+    sentences as the door would, or raises ``fails`` (a :class:`plan_door.DoorError`, or the
     ``NotSet`` of a secret the request lacks)."""
 
     def __init__(self, *refusals: str, fails: Exception | None = None) -> None:

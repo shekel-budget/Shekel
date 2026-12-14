@@ -45,10 +45,10 @@ rules).  A read of the board's order that does not list a card the filing just a
 add (``_board_lag``), so the plan holds the card where GitHub put it, at the bottom.  A card filed
 already holding its Priority goes first in that Priority's group (rulings plan#4014, plan#4249):
 it is left out of the order the moves are planned over and placed after them (:func:`_placing`).
-Only ``_waits``'s pass files one, High, for the weekly update's waits and the image scan's
-findings; ``quill file`` files a step or question holding a suggestion alone.  The filing's
-mark comes off after the pass, so the same command run again places the card again (R-BAL202),
-and moves it only if it is not there.
+No command files one since ``_waits``, whose pass alone did, High, for the weekly update's
+waits and the image scan's findings, was deleted (plan#4326); ``quill file`` files a step or
+question holding a suggestion alone.  The filing's mark comes off after the pass, so the same
+command run again places the card again (R-BAL202), and moves it only if it is not there.
 """
 from __future__ import annotations
 

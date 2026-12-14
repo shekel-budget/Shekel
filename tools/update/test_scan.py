@@ -30,7 +30,6 @@ from scripts import private_cluster
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError, git
 from tools.update import scan, scan_seen
-from tools.update.app import marker, markers
 
 #: The trimmed copy of a real scan.
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
@@ -311,8 +310,8 @@ def test_a_scan_read_with_no_list_of_exploited_cves_is_refused(descriptor, said)
         "a_comma", "a_backtick_in_a_fix", "a_number_for_a_fix"])
 def test_a_value_that_cannot_be_listed_refuses_the_scan(where, value):
     """What the image holds writes a package's name and version: none a counted match names may
-    end a code span it is quoted in, mention anyone or spell a marker ``quill sync`` would
-    read."""
+    end a code span it is quoted in, mention anyone or break the one line its alert gives
+    it."""
     match = _match("CVE-2026-1999903", "python")
     node = match
     for key in where[:-1]:
@@ -353,8 +352,8 @@ def test_a_counted_match_missing_what_it_names_is_refused(dropped):
 
 def test_each_match_is_listed_once_for_each_package_and_version_installed():
     """A match repeated is counted once; the same CVE in a second copy of the package, at
-    another version, is counted again, and in another package, each under the same marker, as a
-    finding is one CVE in one component, its place on a card naming which (ruling plan#4167)."""
+    another version, is counted again, and in another package: each a line of its own, which
+    the scan's alert lists under the one CVE (ruling plan#4167)."""
     first = _match("CVE-2026-1999903", "python")
     second = copy.deepcopy(first)
     second["artifact"]["version"] = "3.14.9"
@@ -364,7 +363,6 @@ def test_each_match_is_listed_once_for_each_package_and_version_installed():
     assert [(item.kind, item.package, item.installed) for item in found] == [
         ("binary", "python", "3.14.8"), ("binary", "python", "3.14.9"),
         ("deb", "python3.14", "3.14.8")]
-    assert found[0].marker == found[1].marker == found[2].marker
 
 
 def test_the_highest_rated_are_listed_first_then_by_cve():
@@ -374,14 +372,6 @@ def test_the_highest_rated_are_listed_first_then_by_cve():
     found = scan.judged(_scan(perl, _match("CVE-2026-1999903", "python"), older))
     assert [item.vulnerability for item in found] == [
         "CVE-2026-1999903", "CVE-2026-1999902", "CVE-2026-9999901"]
-
-
-def test_the_marker_names_the_cve_alone_in_the_form_quill_sync_reads():
-    """One marker per CVE (:func:`tools.update.app.marker`), a card's line naming the component
-    as its place (ruling plan#4167), which the reader of the update's record finds again
-    (:func:`tools.update.app.markers`)."""
-    assert _CRITICAL.marker == marker("scan CVE-2026-1999903")
-    assert markers(_CRITICAL.marker) == (_CRITICAL.marker,)
 
 
 def test_an_answer_that_is_no_utf_8_json_is_refused():

@@ -396,10 +396,11 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # EVERY other job but the alert waits for the check: a second publishing
         # job added beside the build would otherwise escape it.  The alert runs
         # after the check fails, so it must be unable to publish: its token
-        # reads the code and writes issues, and nothing else.
+        # reads the code, and nothing else (it tells the plan tracker, ruling
+        # plan#4318; test_release_image_workflow holds the secrets it names).
         for name, job in jobs.items():
             if name == "alert":
-                assert job["permissions"] == {"contents": "read", "issues": "write"}
+                assert job["permissions"] == {"contents": "read"}
                 continue
             if name != "tax-law":
                 assert job.get("needs") == "tax-law", name

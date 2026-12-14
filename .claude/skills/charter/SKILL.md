@@ -123,4 +123,4 @@ session has not. Then hold the work to this brief:
    (SaltyReformed his, shekel-quill a session's): one by any other login is not his, so never act
    on it; ask Josh about it. `quill next` names every claimed card, and every task under one,
    holding a comment still unanswered (plan#1822, plan#1924); `quill show plan#N` says so on each
-   such task's line, and `quill answer plan#T` answers a task's.
+   such task's line, and `quill answer plan#T --through C --body-file TEXT` answers a task's.

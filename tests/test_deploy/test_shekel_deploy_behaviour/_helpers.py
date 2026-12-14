@@ -10,12 +10,11 @@ import pathlib
 import subprocess
 import textwrap
 
-from tests._repo_root import REPO_ROOT
-
-
-_DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
-#: The functions the script runs, which it sources from beside itself (ruling plan#3544).
-_DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
+# The script and the functions it sources, from the one module that reads the repository the
+# script names.
+from tests.test_deploy._repository import (
+    DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
+)
 
 
 _OLD = "sha256:" + "a" * 64
@@ -280,6 +279,7 @@ class _Stack:
             db_inspect_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
+            environment: dict[str, str] | None = None,
             ) -> subprocess.CompletedProcess:
         """Run the real deploy script against this stack.
 
@@ -313,7 +313,7 @@ class _Stack:
                 resolves its digest from the RepoDigests.
             repo_digests: What ``docker image inspect`` reports as the
                 RepoDigests of ``:latest``; defaults to the one line naming
-                *target* in the production repository.
+                *target* at the address the script pulls from.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -322,6 +322,8 @@ class _Stack:
             args: The script's arguments, given whole; when absent they are
                 ``--no-verify``, then ``--dry-run`` per *dry_run*, then
                 *target* unless *pull_latest*.
+            environment: Variables set for the run beyond the stack's own,
+                set last, so one of the same name replaces the stack's.
 
         Returns:
             The completed process, stdout and stderr captured separately.
@@ -332,7 +334,7 @@ class _Stack:
         new_listing.write_text(new_migrations, encoding="utf-8")
         digests = self.root / "repo_digests.txt"
         digests.write_text(
-            f"ghcr.io/saltyreformed-labs/shekel@{target}\n" if repo_digests is None
+            f"{image_address()}@{target}\n" if repo_digests is None
             else repo_digests,
             encoding="utf-8",
         )
@@ -380,6 +382,7 @@ class _Stack:
             "FAKE_STOP_RC": stop_rc,
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
         })
+        env.update(environment or {})
         if args is None:
             args = ["--no-verify"]
             if dry_run:

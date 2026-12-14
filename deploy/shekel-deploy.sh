@@ -91,8 +91,8 @@
 # image instead (`save_failed_container_log`).
 #
 # Shekel's prod image is pinned in /opt/docker/shekel/.env via
-# SHEKEL_IMAGE_DIGEST (the compose override consumes it as
-# `ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}`).
+# SHEKEL_IMAGE_DIGEST (the compose override's app image line consumes it,
+# `deploy/docker-compose.prod.yml`).
 # bump-digest.sh can't touch this because it rejects env-var-templated
 # images on purpose -- this script is the canonical path for shekel.
 
@@ -131,6 +131,15 @@ source "$_deploy_lib" \
     || _cannot_load "$_deploy_lib" "the functions its run calls" \
         "_shekel_deploy_lib.sh beside it, in deploy/"
 
+# ── The repository, named once ─────────────────────────────────────
+# Shekel's home, and the one place this script names it (ruling D12, plan#4384
+# point 2): the address a new target is pulled from and the identity its
+# signature must carry are both built from it below, so a move of the code is
+# this one line.  tests/test_deploy/test_image_supply_chain/test_image_signing.py
+# fails CI while it is not the repository the checkout's `origin` names.  Read
+# from no variable, since the identity built from it is overridable by nothing.
+REPOSITORY="shekel-budget/Shekel"
+
 # ── Configuration ──────────────────────────────────────────────────
 # Every value is overridable from the environment, defaulting to production.
 # That is not configurability for its own sake: R-F8's negative control has to
@@ -142,7 +151,8 @@ SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
 CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-shekel-prod-app}"
-IMAGE_REPO="${SHEKEL_IMAGE_REPO:-ghcr.io/saltyreformed-labs/shekel}"
+# GHCR names a package in lowercase only.
+IMAGE_REPO="${SHEKEL_IMAGE_REPO:-ghcr.io/${REPOSITORY,,}}"
 MOVING_TAG="${SHEKEL_MOVING_TAG:-latest}"
 
 # Pre-deploy dump target.  The directory and naming match the predeploy dumps
@@ -161,14 +171,18 @@ BACKUP_DIR="${SHEKEL_BACKUP_DIR:-${HOME}/shekel-backups}"
 IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
 
 # cosign keyless verification -- must match the workflow that signed the image.
-# ONE identity: the image-build workflow of saltyreformed-labs/Shekel, on main.
-# Anchored at both ends and case exact, because cosign matches the regexp
-# anywhere in the certificate's SAN: the unanchored form this replaced accepted
-# a build of ANY ref.  No alternation, so a build signed before the move to
-# saltyreformed-labs (ruling R-BAL173) is refused too, as is an explicit
-# `shekel-deploy sha256:<pre-move digest>`.  The automatic rollback re-pins
-# without verifying, so this check never refuses it.
-COSIGN_IDENTITY_REGEXP='^https://github\.com/saltyreformed-labs/Shekel/\.github/workflows/docker-publish\.yml@refs/heads/main$'
+# ONE identity: the image-build workflow of REPOSITORY, on main, which cosign
+# compares with the whole of the certificate's SAN (`--certificate-identity`,
+# an exact string, ruling D12).  The regexp it replaced had to be escaped by
+# hand and anchored at both ends, since cosign searches a regexp anywhere in
+# the SAN: an unanchored one once accepted a build of ANY ref.  So a build of
+# another ref, another workflow or another repository is refused, the
+# repository's earlier homes among them, as is an explicit
+# `shekel-deploy sha256:<digest signed before the move>`.  Built from
+# REPOSITORY and read from no variable, so nothing overrides it: `--no-verify`
+# skips the check, never widens it.  The automatic rollback re-pins without
+# verifying, so this check never refuses it.
+COSIGN_IDENTITY="https://github.com/${REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
@@ -354,12 +368,19 @@ if $verify; then
 EOF
         exit 1
     fi
-    log "cosign verify ${IMAGE_REPO}@${new_digest} ..."
-    if ! cosign verify \
-        --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+    log "cosign verify ${IMAGE_REPO}@${new_digest},"
+    log "  signed by ${COSIGN_IDENTITY} ..."
+    # Its stdout, the verified payload, is dropped and its stderr kept: on a
+    # refusal it names the identity the signature does carry.  After a move
+    # the release's dry run is that identity's first read (plan#4384 point 6),
+    # and a bare "FAILED" would leave the operator to run cosign again by hand.
+    if ! cosign_said=$(cosign verify \
+        --certificate-identity "$COSIGN_IDENTITY" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
-        "${IMAGE_REPO}@${new_digest}" >/dev/null 2>&1; then
-        die "cosign verify FAILED for ${IMAGE_REPO}@${new_digest}. Aborting."
+        "${IMAGE_REPO}@${new_digest}" 2>&1 >/dev/null); then
+        die "cosign verify FAILED for ${IMAGE_REPO}@${new_digest}. Aborting.
+   cosign said:
+${cosign_said}"
     fi
     log "cosign verify OK."
 else

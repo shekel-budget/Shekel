@@ -1,6 +1,7 @@
-"""Image supply-chain tests: CI signs the published image with keyless Cosign, .gitignore keeps a
-signing key out of the tree, and deploy/README.md documents the digest rotation (audit finding
-F-155).
+"""Image supply-chain tests: CI signs the published image with keyless Cosign, the deploy names
+the repository whose signature it accepts once, and that is the repository the code lives in,
+.gitignore keeps a signing key out of the tree, and deploy/README.md documents the digest
+rotation (audit finding F-155).
 """
 
 from __future__ import annotations
@@ -9,6 +10,11 @@ import re
 
 import pytest
 import yaml
+
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._repository import DEPLOY_LIB, DEPLOY_SCRIPT, named
+from tools.release._model import ReleaseError
+from tools.release._updates import repository
 
 from ._helpers import GITIGNORE, DEPLOY_README, DOCKER_PUBLISH_WORKFLOW
 
@@ -127,6 +133,54 @@ class TestDockerPublishWorkflowSignsImage:
             ".github/workflows/docker-publish.yml does not name "
             "SHEKEL_IMAGE_DIGEST in the digest emit step; the "
             "operator has to know which env var to set."
+        )
+
+
+class TestTheDeployNamesTheRepositoryOnce:
+    """``deploy/shekel-deploy.sh`` names the repository on one line, and the address it pulls
+    from and the one identity it accepts are built from it (ruling D12, plan#4384 point 2).
+
+    The image-build workflow derives where it publishes from the repository it runs in, so
+    it follows a move of the code by itself; the deploy, which names the repository, does
+    not.  The move to saltyreformed-labs was followed by hand (``16a2a6cf8``, 2026-10-20),
+    and the move to shekel-budget left the deploy pulling from the old address and accepting
+    only the old repository's signature.  So the name is held to the repository this
+    checkout's ``origin`` names, and the next move fails CI until the deploy moves with it.
+    """
+
+    def test_the_name_is_the_repository_origin_names(self) -> None:
+        """The one name is the repository the checkout fetches as ``origin``: in CI, the
+        repository CI runs in."""
+        try:
+            origin = repository(REPO_ROOT)
+        except ReleaseError as error:
+            pytest.fail(
+                f"{DEPLOY_SCRIPT} accepts only an image signed in the GitHub repository "
+                f"{named()!r}, and this checkout's origin names none: {error}.  If the code "
+                f"has moved off GitHub, the deploy's address and signer move with it first."
+            )
+        assert named() == origin, (
+            f"{DEPLOY_SCRIPT} names {named()!r} on its REPOSITORY line, but this checkout's "
+            f"origin is {origin!r}: the code has moved and the deploy has not.  That line "
+            f"moves where a release's image is pulled from and the one signer the deploy "
+            f"accepts, so before a release deploys, the image must exist at the new address, "
+            f"pull with no credential and carry the identity built from the new name "
+            f"(plan#4384 point 6)."
+        )
+
+    def test_no_other_line_of_the_deploy_names_it(self) -> None:
+        """Neither the script nor the functions it sources spells the repository again, in
+        any case: a second spelling that agrees today is the line the next move misses."""
+        name = named().lower()
+        spellings = [
+            f"{path.name}:{number}: {line}"
+            for path in (DEPLOY_SCRIPT, DEPLOY_LIB)
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+            if name in line.lower()
+        ]
+        assert len(spellings) == 1, (
+            f"the deploy spells the repository {named()!r} on {len(spellings)} lines, where "
+            f"its REPOSITORY line is the one: {spellings}"
         )
 
 

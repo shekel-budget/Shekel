@@ -1,10 +1,13 @@
-"""The target the run deploys: :latest resolved to its digest, and the one signing identity cosign
-is handed.
+"""The target the run deploys: :latest resolved to its digest, at the address built from the
+repository the script names, and the one signing identity cosign is handed.
 """
 
 from __future__ import annotations
 
-import re
+import pathlib
+import shlex
+
+from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import _OLD, _NEW, _said, _NO_MIGRATIONS
 
@@ -22,12 +25,13 @@ class TestTheLatestTagResolvesToItsFirstDigest:
     """
 
     def test_the_latest_tag_deploys_its_digest(self, stack):
-        """Pulled, resolved to its digest, and pinned."""
+        """Pulled from the named repository's package, in GHCR's lowercase, resolved to its
+        digest, and pinned."""
         result = stack.run(pull_latest=True, health="healthy", **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert "pull -q ghcr.io/saltyreformed-labs/shekel:latest" in calls, (
+        assert f"pull -q {image_address()}:latest" in calls, (
             _said(result, calls)
         )
 
@@ -44,7 +48,7 @@ class TestTheLatestTagResolvesToItsFirstDigest:
         )
         result = stack.run(
             pull_latest=True, health="healthy",
-            repo_digests=f"ghcr.io/saltyreformed-labs/shekel@{_NEW}\n" + mirrors,
+            repo_digests=f"{image_address()}@{_NEW}\n" + mirrors,
             **_NO_MIGRATIONS,
         )
         calls = stack.invocations
@@ -59,7 +63,7 @@ class TestTheLatestTagResolvesToItsFirstDigest:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
-            "docker image inspect ghcr.io/saltyreformed-labs/shekel:latest failed"
+            f"docker image inspect {image_address()}:latest failed"
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -73,72 +77,146 @@ class TestTheLatestTagResolvesToItsFirstDigest:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
-            "could not resolve digest for ghcr.io/saltyreformed-labs/shekel:latest"
+            f"could not resolve digest for {image_address()}:latest"
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
 
 
-#: The image-build workflow of the repository's home since the move to
-#: saltyreformed-labs (ruling R-BAL173); a SAN is this, ``@``, and the ref built.
-_BUILT_BY = (
-    "https://github.com/saltyreformed-labs/Shekel/.github/workflows/"
-    "docker-publish.yml"
-)
+#: What the stub ``cosign`` prints on stdout for a signature it accepts, as cosign prints the
+#: verified payload: the script drops it.
+_PAYLOAD = '[{"critical": {"type": "cosign container image signature"}}]'
+
+#: The issuer of every GitHub Actions token, which keyless signing records beside the SAN.
+_ISSUER = "https://token.actions.githubusercontent.com"
 
 
-class TestOnlyMainsBuildInTheNewHomeVerifies:
-    """The one signing identity ``cosign verify`` is handed (card L5).
+def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
+    """Put a stub ``cosign`` first on the stack's ``PATH``, logging each call's arguments.
 
-    Every other test here passes ``--no-verify`` or stops before the verify,
-    so no test drove the verify call, and the identity regexp it hands cosign
-    was a literal nothing read.  cosign matches that regexp ANYWHERE in the
-    certificate's SAN, so the unanchored form it replaced accepted a build of
-    any ref.  A stub ``cosign`` records what it was handed, and the regexp is
-    graded with ``re.search``, the search cosign makes; Go's engine and
-    Python's agree on every SAN below (none ends in a newline, the one place
-    their ``$`` differ).
+    Args:
+        stack: The stack whose ``PATH`` it joins.
+        refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
+            None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
+
+    Returns:
+        The log it writes: a line a call, its arguments separated by tabs.
+    """
+    log = stack.root / "cosign.log"
+    answer = (
+        f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n" if refusal is None
+        else f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
+    )
+    cosign = stack.bin_dir / "cosign"
+    cosign.write_text(
+        "#!/usr/bin/env bash\n"
+        f"(IFS=$'\\t'; printf '%s\\n' \"$*\") >>'{log}'\n" + answer,
+        encoding="utf-8",
+    )
+    cosign.chmod(0o755)
+    return log
+
+
+def _verifies(log: pathlib.Path) -> list[list[str]]:
+    """Each call the stub ``cosign`` logged, as its list of arguments.
+
+    Args:
+        log: The log :func:`_install_cosign` returned.
+
+    Returns:
+        One list a call, empty when the stub was never called.
+    """
+    if not log.exists():
+        return []
+    return [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
+    """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, plan#4384
+    point 1).
+
+    Every other test here passes ``--no-verify`` or stops before the verify, so these alone
+    drive the verify call.  cosign compares ``--certificate-identity`` with the WHOLE of the
+    certificate's SAN, so the identity handed is the whole claim, and these assert the call's
+    every argument: no ``--certificate-identity-regexp``, which cosign searches for anywhere in
+    the SAN and whose unanchored form once accepted a build of any ref, can ride beside it.
+    That real cosign refuses a signature by another repository or another ref is measured on
+    the throwaway stack (plan#4393); here a stub cosign records what it is handed.
     """
 
-    def test_the_regexp_admits_main_s_build_and_refuses_every_other(
-        self, stack,
-    ):
-        """One verify, of the target, accepting only the new home's main."""
-        cosign_log = stack.root / "cosign.log"
-        cosign = stack.bin_dir / "cosign"
-        cosign.write_text(
-            "#!/usr/bin/env bash\n"
-            f"(IFS=$'\\t'; printf '%s\\n' \"$*\") >>'{cosign_log}'\n",
-            encoding="utf-8",
-        )
-        cosign.chmod(0o755)
+    def test_cosign_is_handed_main_s_build_of_the_named_repository_exactly(self, stack):
+        """One verify, of the target at the address, accepting the one identity built from the
+        repository the script names; the payload cosign prints is not repeated."""
+        log = _install_cosign(stack)
         result = stack.run(args=["--dry-run", _NEW], **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        verifies = [
-            line.split("\t")
-            for line in cosign_log.read_text(encoding="utf-8").splitlines()
-        ]
-        assert len(verifies) == 1, (verifies, _said(result, calls))
-        verify = verifies[0]
-        assert verify[0] == "verify" and verify[-1] == (
-            f"ghcr.io/saltyreformed-labs/shekel@{_NEW}"
-        ), verify
-        regexp = verify[verify.index("--certificate-identity-regexp") + 1]
-        cases = {
-            f"{_BUILT_BY}@refs/heads/main": True,
-            # Signed before the move: no second identity is accepted.
-            "https://github.com/SaltyReformed/Shekel/.github/workflows/"
-            "docker-publish.yml@refs/heads/main": False,
-            f"{_BUILT_BY}@refs/heads/dev": False,
-            f"{_BUILT_BY}@refs/tags/v1": False,
-            # Case exact.
-            f"{_BUILT_BY}@refs/heads/main".replace("/Shekel/", "/shekel/"): False,
-            # Anchored at the start, then at the end.
-            f"https://example.com/?{_BUILT_BY}@refs/heads/main": False,
-            f"{_BUILT_BY}@refs/heads/main-x": False,
-        }
-        assert {
-            san: re.search(regexp, san) is not None for san in cases
-        } == cases, regexp
+        assert _verifies(log) == [[
+            "verify",
+            "--certificate-identity", signing_identity(),
+            "--certificate-oidc-issuer", _ISSUER,
+            f"{image_address()}@{_NEW}",
+        ]], _said(result, calls)
+        assert "cosign verify OK." in result.stdout, _said(result, calls)
+        assert _PAYLOAD not in result.stdout + result.stderr, _said(result, calls)
+
+    def test_no_variable_moves_the_identity(self, stack):
+        """``SHEKEL_IMAGE_REPO`` moves where the target is pulled from, as the throwaway-stack
+        rehearsal needs, and no variable moves whose signature is accepted: neither the
+        script's own names for the repository and the identity nor the ``SHEKEL_`` names its
+        overrides take."""
+        log = _install_cosign(stack)
+        elsewhere = "registry.example:5000/rehearsal/shekel"
+        someone_else = "someone-else/Shekel"
+        result = stack.run(
+            args=["--dry-run", _NEW],
+            environment={
+                "SHEKEL_IMAGE_REPO": elsewhere,
+                "REPOSITORY": someone_else,
+                "SHEKEL_REPOSITORY": someone_else,
+                "COSIGN_IDENTITY": (
+                    f"https://github.com/{someone_else}/.github/workflows/"
+                    "docker-publish.yml@refs/heads/main"
+                ),
+                "SHEKEL_COSIGN_IDENTITY": (
+                    f"https://github.com/{someone_else}/.github/workflows/"
+                    "docker-publish.yml@refs/heads/main"
+                ),
+            },
+            **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert f"pull -q {elsewhere}@{_NEW}" in calls, _said(result, calls)
+        assert _verifies(log) == [[
+            "verify",
+            "--certificate-identity", signing_identity(),
+            "--certificate-oidc-issuer", _ISSUER,
+            f"{elsewhere}@{_NEW}",
+        ]], _said(result, calls)
+
+    def test_a_refused_signature_ends_the_run_saying_why(self, stack):
+        """cosign's refusal ends the run before the pre-flight, the dump, the pin and any
+        container, and the refusal repeats what cosign said, which names the identity the
+        signature does carry: after a move, the release's dry run is that identity's first
+        read (plan#4384 point 6).  The reason's wording here is the test's own."""
+        reason = (
+            "Error: no matching signatures: none of the expected identities matched "
+            "what was in the certificate, got subjects [https://github.com/someone-else/"
+            "Shekel/.github/workflows/docker-publish.yml@refs/heads/main]"
+        )
+        log = _install_cosign(stack, refusal=reason)
+        result = stack.run(args=[_NEW], **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert len(_verifies(log)) == 1, _said(result, calls)
+        assert (
+            f"cosign verify FAILED for {image_address()}@{_NEW}" in result.stderr
+        ), _said(result, calls)
+        assert reason in result.stderr, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not [
+            call for call in calls if call.startswith(("run ", "exec ", "compose"))
+        ], _said(result, calls)

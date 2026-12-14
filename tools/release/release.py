@@ -4,7 +4,8 @@ Not ``quill release``, which deletes a card's claim: this is a release of code t
 production (card ``plan#9``).  Everything with a person or a judgment in it -- the
 developer's two questions, the CI reads, the rehearsal, the deploy and its checks -- is
 the skill's prose (``.claude/skills/release/SKILL.md``, X-cx's piece L9a-2); this
-command reads git, the tracker's cards through quill's App, the update workflow's runs
+command reads git, the plan's cards through the installed quill's ``release-cards`` read
+(:func:`tools.release._cards.ask`), the update workflow's runs
 with no credential, this host's journal of the image scan's runs and the dev database
 server's listing, and writes nothing.
 
@@ -42,7 +43,7 @@ one line per thing the kit made, written before it made it.
 
 Exit status, ``plan``: 0 clean; 1 refused, each reason printed, with the cut to offer when
 the cut is refused; 3 the approval question must name what is printed; 2 nothing was judged
-(the command line, git, the tracker, the update workflow's runs, the journal, or an
+(the command line, git, the plan's read, the update workflow's runs, the journal, or an
 unrehearsed name that names nothing).  ``production``: 0
 listed; 2 nothing was judged (the command line, git, an ignore file holding a pattern
 Docker refuses, or a file pinning versions this listing cannot read).  ``census``: 0
@@ -65,15 +66,8 @@ import yaml
 
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
-from tools.quill.door import (
-    CredentialsError,
-    GitHubError,
-    IgnoreFileError,
-    NotVersions,
-    TrackerError,
-    described,
-)
-from tools.quill.quill import CONNECT
+from tools.quill.door import GitHubError, IgnoreFileError, NotVersions, described
+from tools.release._cards import ask
 from tools.release._census import (
     RELEASE_PREFIX,
     UNPROVEN,
@@ -286,11 +280,11 @@ def main(argv: list[str] | None = None, root: Path = REPO,
         return 0 if found.proven else UNPROVEN
     except (ReleaseError, GitError, IgnoreFileError, NotVersions, OSError,
             UnicodeDecodeError, yaml.YAMLError, subprocess.CalledProcessError, GitHubError,
-            TrackerError, CredentialsError, requests.RequestException) as error:
+            requests.RequestException) as error:
         print(f"release {args.command}: nothing was judged: {described(error)}",
               file=sys.stderr)
         return CANNOT
 
 
 if __name__ == "__main__":
-    sys.exit(main(readers=Readers(CONNECT, partial(anonymous, REPO), journal)))
+    sys.exit(main(readers=Readers(ask, partial(anonymous, REPO), journal)))

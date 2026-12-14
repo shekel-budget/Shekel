@@ -227,8 +227,7 @@ from tools.quill.setup_tracker import (
 )
 from tools.update.scan import ScanFailed
 
-#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.  The
-#: release tool's command line reaches it the same way (``tools/release/release.py``).
+#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.
 CONNECT = partial(Tracker.connect, PLAN)
 
 

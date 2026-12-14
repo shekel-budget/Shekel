@@ -35,7 +35,7 @@ branch's own commits, and an offered cut can hold a leaf's code without its clai
 
 **Every candidate is judged with what the release's cut knows**
 (:class:`~tools.release._cards.Cards`): the cards the window of any cut on the cut's
-first-parent line names (every candidate's), read from the tracker once, so a card the
+first-parent line names (every candidate's), read from the plan once, so a card the
 cut reads as a money mover is one at every candidate.  A name the skill gave as
 unrehearsed refuses every candidate carrying it.  A candidate adding a migration the cut
 does not add is refused: ``dev`` has since deleted that migration or re-made it under a new
@@ -43,14 +43,13 @@ revision, so production would be stamped at a revision the next cut cannot resol
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
 from tools.ci.gitcmd import git
-from tools.quill.door import Tracker
 from tools.release import _cards, _scans, _updates
 from tools.release._migrations import ADDED, Migration, migrations
 from tools.release._model import Carried, Group, ReleaseError, first_parent_line
@@ -117,18 +116,20 @@ class Plan:
 
 @dataclass(frozen=True)
 class Readers:
-    """What a judgment reads beyond git: the tracker (``connect``), which every judgment
-    reads; the update workflow's runs (``actions``), which a judgment reads once production's
+    """What a judgment reads beyond git: the plan (``cards``, which asks its ``release-cards``
+    read with the read's inputs and answers its text), which every judgment reads; the update
+    workflow's runs (``actions``), which a judgment reads once production's
     tree holds the workflow (:func:`tools.release._updates.read`); and this host's journal of
     the image scan's runs (``journal``), which every judgment reads
     (:func:`tools.release._scans.read`).  Nothing is read unless a way is given, and a
     judgment that must read and was given no way judges nothing: only the command line, run
-    as ``python -m``, gives the live ones, quill's App (:data:`tools.quill.quill.CONNECT`),
-    the anonymous read of the runs (:func:`tools.release._updates.anonymous`) and journalctl
+    as ``python -m``, gives the live ones, the installed quill's read
+    (:func:`tools.release._cards.ask`), the anonymous read of the runs
+    (:func:`tools.release._updates.anonymous`) and journalctl
     (:func:`tools.release._scans.journal`), so no other caller, a test above all, reaches the
-    live tracker, GitHub or this host's journal unless it says so."""
+    live plan, GitHub or this host's journal unless it says so."""
 
-    connect: Callable[[], Tracker] | None = None
+    cards: Callable[[Mapping[str, object]], str] | None = None
     actions: Callable[[], _updates.Actions] | None = None
     journal: Callable[[], str] | None = None
 
@@ -218,16 +219,16 @@ class Judge:
     cut carries nothing the cut was refused for that it reads differently."""
 
     def __init__(self, root: Path, base: str, cut: str, inputs: Inputs) -> None:
-        """Resolve ``base`` and ``cut`` and read what ``cut`` knows: the tracker's cards
-        its window names (:func:`tools.release._cards.read`)."""
+        """Resolve ``base`` and ``cut`` and read what ``cut`` knows: what the plan says of
+        the cards its window names (:func:`tools.release._cards.read`)."""
         self.root = root
         self.base = git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
         self.cut = git(root, "rev-parse", "--verify", f"{cut}^{{commit}}").strip()
         self.unrehearsed = frozenset(inputs.unrehearsed)
-        if inputs.readers.connect is None:
-            raise ReleaseError(f"{self.cut[:12]}'s work is the tracker's cards, and no way to "
-                               "reach the tracker was given")
-        self._known = _cards.read(root, self.base, self.cut, inputs.readers.connect())
+        if inputs.readers.cards is None:
+            raise ReleaseError(f"{self.cut[:12]}'s work is the plan's cards, and no way to "
+                               "read the plan was given")
+        self._known = _cards.read(root, self.base, self.cut, inputs.readers.cards)
         self._cut_adds = frozenset(m.revision for m in _added(migrations(root, self.base,
                                                                          self.cut)))
 
@@ -259,15 +260,15 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
 
     Raises:
         ReleaseError: when the range holds no commit; when an unrehearsed name is not a
-            money mover the cut carries; when ``inputs`` gives
-            no way to reach the tracker; when the cards cannot be read
+            money mover the cut carries; when ``inputs`` gives no way to read the plan; when
+            the plan's read refuses, fails, or answers what is not the read's
             (:func:`tools.release._cards.read`); when the update workflow's runs must
             be read and cannot be reached (:func:`tools.release._updates.read`); or when
             no way to read the image scan's journal was given, or a record of it is refused
             (:func:`tools.release._scans.read`).
-        tools.quill.door.TrackerError, tools.quill.door.GitHubError,
-            requests.RequestException, OSError: when the tracker or the update workflow's
-            runs cannot be read, or journalctl cannot be run.
+        tools.quill.door.GitHubError, requests.RequestException, OSError: when the update
+            workflow's runs cannot be read, or the plan's read or journalctl cannot be run.
+        UnicodeDecodeError: when the plan's read writes what is no UTF-8.
         subprocess.CalledProcessError: when journalctl fails.
         tools.ci.gitcmd.GitError: when git cannot read the range.
     """

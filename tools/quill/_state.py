@@ -188,9 +188,7 @@ def no_work(card: BareCard, cards: Mapping[int, BareCard], shipped: Iterable[int
     container`` (:func:`is_container`), ``a card with no type``, or its type, ``a ruling``,
     ``a question``, ``a task`` or any other -- or None when it is work: how ``sync``'s
     history names such a card (CI's landing check reads none of quill's since plan#4279: the
-    plan tracker's door names one by its own rules).  (``tools/release/_cards._what``
-    still names a card with no type its own way, ``a card of no type``: a tracker card at
-    the cutover.)"""
+    plan tracker's door names one by its own rules)."""
     if is_work(card, cards, shipped):
         return None
     if is_container(card, cards, shipped):

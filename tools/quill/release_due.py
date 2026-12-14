@@ -7,8 +7,9 @@ A), so the hook is its home.
 
 **The fetch is capped** because a session waits on its start, and a status hook must never wait
 on the network for long (``scripts/hooks/session-start.sh``): one fetch of the two branches
-(:func:`_git.fetch`, the refs a claim's push writes and no other), stopped past the cap as
-:func:`tools.ci.gitcmd.run` stops a capped git.  It took 0.5 s here on 2026-12-13.  Should it
+into their two tracking refs and no other (:func:`_git.fetch`), stopped past the cap as
+:func:`tools.ci.gitcmd.run` stops a capped git, which takes up to ``gitcmd._STOPPING``
+seconds more.  It took 0.5 s here on 2026-12-13.  Should it
 fail or be stopped, the line is still read, from the copies of ``dev`` and ``main`` last
 fetched, and says so (:func:`lines`): a line read from stale copies can say a release is due
 after one has gone out, or miss one, so it never passes for a fresh one.

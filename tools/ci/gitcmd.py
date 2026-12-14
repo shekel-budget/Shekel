@@ -20,7 +20,9 @@ process group of its own, so what it starts (``ssh``, a remote helper) is stoppe
 and with no controlling terminal, so neither git nor ``ssh`` can stop to ask one for a
 password.  Past the cap the group is sent ``SIGTERM`` first, on which git removes the lock
 files it holds (a ref's ``.lock``, left behind, refuses every later update of that ref),
-and ``SIGKILL`` only once :data:`_STOPPING` seconds more have passed.
+and ``SIGKILL`` once git has ended or :data:`_STOPPING` seconds more have passed, whichever
+is first (:func:`_stop`), so nothing of the group outlives the call.  A capped call so
+returns within its cap and :data:`_STOPPING` more.
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import contextlib
 import functools
 import os
 import re
+import select
 import signal
 import subprocess
 from collections.abc import Mapping
@@ -127,19 +130,26 @@ def _capped(command: list[str], env: Mapping[str, str], stdin: str | None,
 
 
 def _stop(process: subprocess.Popen[str]) -> None:
-    """Stop ``process``, a group's leader, and every process of its group: ``SIGTERM``, then
-    ``SIGKILL`` should the leader not end within :data:`_STOPPING` seconds.  ``process`` has
-    not been waited for, so its id, which is its group's, names no other process; a group
-    whose every process has ended already is left as it is.
+    """Stop ``process``, a group's leader, and every process of its group: ``SIGTERM`` to the
+    group, then ``SIGKILL`` to whatever of it is left once the leader has ended or
+    :data:`_STOPPING` seconds have passed, whichever is first.  A process of the group that
+    ignores ``SIGTERM`` is so killed even once git, which ends on it, has gone: git passes no
+    signal on to a fetch's ``ssh``.  The leader is reaped only after both signals (its
+    process file descriptor, not a wait, says it has ended), so its id, which is its group's,
+    names no other process while either is sent.
     """
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
+    leader = os.pidfd_open(process.pid)
     try:
-        process.wait(timeout=_STOPPING)
-    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        ended = select.poll()
+        ended.register(leader, select.POLLIN)
+        ended.poll(_STOPPING * 1000)
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+    finally:
+        os.close(leader)
+    process.wait()
 
 
 def git(root: Path, *args: str, stdin: str | None = None,

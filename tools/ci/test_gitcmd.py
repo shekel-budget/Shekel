@@ -102,15 +102,34 @@ _GONE_WITHIN = 5.0
 _LOOK_EVERY = 0.05
 
 
-def _hang(tmp_path: Path, script: str) -> tuple[str, Path]:
-    """The ``-c`` setting of a git alias ``hang`` that runs the shell ``script``, after writing
-    its process id into a file, and that file's path.  Git runs an alias from ``!`` as a child
-    of its own (``sh -c``), so the alias stands in for what a fetch starts (``ssh``, a remote
-    helper), which only the process group reaches."""
+def _script(tmp_path: Path, script: str) -> tuple[Path, Path]:
+    """A shell script that runs ``script`` after writing its process id into a file: the
+    script's path, and that file's."""
     pid = tmp_path / "pid"
     path = tmp_path / "hang.sh"
     path.write_text(f'echo $$ > "{pid}"\n{script}\n', encoding="utf-8")
+    return path, pid
+
+
+def _hang(tmp_path: Path, script: str) -> tuple[str, Path]:
+    """The ``-c`` setting of a git alias ``hang`` that runs the shell ``script`` (:func:`_script`),
+    and the file its process id is written into.  Git runs an alias from ``!`` as a child it
+    waits on (``sh -c``), and passes a ``SIGTERM`` it is sent on to that child itself, so the
+    alias stands for a process git waits on; :func:`_fake_ssh` stands for one it does not."""
+    path, pid = _script(tmp_path, script)
     return f"alias.hang=!sh {path}", pid
+
+
+def _fake_ssh(repo: Path, tmp_path: Path, monkeypatch, script: str) -> Path:
+    """``repo``'s ``origin`` at an ``ssh`` address whose ``ssh`` is the shell ``script``
+    (:func:`_script`), and the file its process id is written into.  Git passes no ``SIGTERM``
+    it is sent on to a fetch's ``ssh``, so only a signal sent to the process group reaches it."""
+    for variable in ("GIT_SSH_COMMAND", "GIT_SSH"):
+        monkeypatch.delenv(variable, raising=False)
+    path, pid = _script(tmp_path, script)
+    _run(repo, "config", "core.sshCommand", f"sh {path}")
+    _run(repo, "remote", "add", "origin", "ssh://example.invalid/code.git")
+    return pid
 
 
 def _gone(pid: int) -> bool:
@@ -157,9 +176,39 @@ def test_past_the_cap_its_group_is_sent_sigterm_and_the_call_raises(repo, tmp_pa
     assert _gone(int(pid.read_text(encoding="utf-8")))
 
 
+def test_what_a_fetch_starts_is_sent_sigterm_though_git_passes_none_on(repo, tmp_path,
+                                                                       monkeypatch):
+    """A fetch's ``ssh`` that never answers is sent ``SIGTERM`` (its trap runs) and is gone
+    once the call raises: the signal reached the group, not git alone, which would pass none
+    of it on."""
+    monkeypatch.setattr(gitcmd, "_STOPPING", 2.0)
+    termed = tmp_path / "termed"
+    pid = _fake_ssh(repo, tmp_path, monkeypatch,
+                    f"trap 'echo > \"{termed}\"; exit 0' TERM\nsleep 30 &\nwait")
+    with pytest.raises(GitError, match="no answer within 0.5 s"):
+        run(repo, "fetch", "origin", timeout=0.5)
+    assert termed.exists(), "the ssh saw SIGTERM"
+    assert _gone(int(pid.read_text(encoding="utf-8")))
+
+
+def test_what_outlives_git_ignoring_sigterm_is_killed_once_git_has_ended(repo, tmp_path,
+                                                                         monkeypatch):
+    """A fetch's ``ssh`` that ignores ``SIGTERM``, which git ends on at once, is killed then,
+    not left running once git has gone, and not only once :data:`gitcmd._STOPPING` seconds
+    more have passed."""
+    monkeypatch.setattr(gitcmd, "_STOPPING", 30.0)
+    pid = _fake_ssh(repo, tmp_path, monkeypatch, "trap '' TERM\nsleep 30")
+    started = time.monotonic()
+    with pytest.raises(GitError, match="no answer within 0.5 s"):
+        run(repo, "fetch", "origin", timeout=0.5)
+    assert time.monotonic() - started < 0.5 + 5, "killed once git ended, not 30 s later"
+    assert _gone(int(pid.read_text(encoding="utf-8")))
+
+
 def test_a_group_that_ignores_sigterm_is_killed(repo, tmp_path, monkeypatch):
-    """A child that ignores ``SIGTERM`` (and so its ``sleep``, which inherits that) is killed
-    once :data:`gitcmd._STOPPING` seconds more have passed, and the call still raises."""
+    """A child git waits on that ignores ``SIGTERM`` (and so its ``sleep``, which inherits
+    that), so that git outlives it too, is killed once :data:`gitcmd._STOPPING` seconds more
+    have passed, and the call still raises."""
     monkeypatch.setattr(gitcmd, "_STOPPING", 0.3)
     setting, pid = _hang(tmp_path, "trap '' TERM\nsleep 30")
     started = time.monotonic()

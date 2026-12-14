@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from ._helpers import (
-    _DEPLOY_SCRIPT,
+    _DEPLOY_LIB,
     _OLD,
     _NEW,
     _flat,
@@ -219,7 +219,7 @@ class TestInitDatabaseStillRaises:
 
 
 def _the_script_s_stamp_read() -> str:
-    """Return the SQL ``db_stamped_revisions`` sends, read from the script itself.
+    """Return the SQL ``db_stamped_revisions`` sends, read from the file that holds it.
 
     Returns:
         The one ``SELECT ... public.alembic_version ...`` statement the script
@@ -227,7 +227,7 @@ def _the_script_s_stamp_read() -> str:
     """
     found = re.findall(
         r'"(SELECT version_num FROM public\.alembic_version[^"]*)"',
-        _DEPLOY_SCRIPT.read_text(encoding="utf-8"),
+        _DEPLOY_LIB.read_text(encoding="utf-8"),
     )
     assert len(found) == 1, found
     return found[0]

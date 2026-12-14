@@ -8,7 +8,7 @@ import shutil
 
 from tests._repo_root import REPO_ROOT
 
-from ._helpers import _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS
+from ._helpers import _DEPLOY_LIB, _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS
 
 
 class TestTheHarnessInheritsNoTarget:
@@ -114,11 +114,40 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
         )
         assert stack.pin == _OLD, _said(result, calls)
 
+    def test_a_copy_without_its_functions_stops_before_touching_anything(
+        self, stack, tmp_path,
+    ):
+        """The running-check beside it but not its functions: it refuses the same way.
+
+        Ruling plan#3544 moved every function the run calls into
+        ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
+        itself as it loads the running-check, and refuses without.
+        """
+        copy = tmp_path / "half-copy" / "deploy" / "shekel-deploy.sh"
+        copy.parent.mkdir(parents=True)
+        shutil.copy2(_DEPLOY_SCRIPT, copy)
+        helper = copy.parents[1] / "scripts" / "_container_lib.sh"
+        helper.parent.mkdir()
+        shutil.copy2(REPO_ROOT / "scripts" / "_container_lib.sh", helper)
+        result = stack.run(script=copy, health="healthy", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert result.stdout == "", _said(result, calls)
+        assert (
+            f"ERROR: {copy} cannot load "
+            f"{copy.parent}/_shekel_deploy_lib.sh" in result.stderr
+        ), _said(result, calls)
+        assert calls == [], (
+            f"the script ran docker before stopping.  {_said(result, calls)}"
+        )
+        assert stack.pin == _OLD, _said(result, calls)
+
     def test_a_copy_that_carries_the_helper_deploys(self, stack, tmp_path):
-        """The control: the same copy, with the helper laid out beside it."""
+        """The control: the same copy, with both files it loads laid out beside it."""
         copy = tmp_path / "carried" / "deploy" / "shekel-deploy.sh"
         copy.parent.mkdir(parents=True)
         shutil.copy2(_DEPLOY_SCRIPT, copy)
+        shutil.copy2(_DEPLOY_LIB, copy.parent / "_shekel_deploy_lib.sh")
         helper = copy.parents[1] / "scripts" / "_container_lib.sh"
         helper.parent.mkdir()
         shutil.copy2(REPO_ROOT / "scripts" / "_container_lib.sh", helper)

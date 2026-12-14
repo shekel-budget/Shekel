@@ -14,6 +14,8 @@ from tests._repo_root import REPO_ROOT
 
 
 _DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
+#: The functions the script runs, which it sources from beside itself (ruling plan#3544).
+_DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
 
 
 _OLD = "sha256:" + "a" * 64

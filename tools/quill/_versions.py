@@ -99,13 +99,14 @@ repository's own) pins none this module reads.
 pins, compared over the files that differ.  The release tool's listing of a release's versions
 reads production's and, apart, the rest of each tree (``tools/release/_changes.py``), and
 :func:`versions_waiting`, the question the daily job's mention of a release
-(``tools/update/due.py``) and ``quill next`` both ask of ``dev`` against ``main`` (rulings
-plan#2829, plan#2876), reads the whole tree: ``main`` runs its own copy of every workflow, so a
-version only they pin still waits for a release.  A pinning
-file one side holds no copy of pins every version against none there, so while ``main`` holds
-no lock (until the first release of plan#1183) every locked package reads as waiting: true, as
-a release would bring them all, and never a list anyone is shown, since the job reaches
-``main`` in that same release and :func:`due_line` prints only how many.
+(``tools/update/due.py``) and the session-start hook's line (:func:`due_line`) both ask of
+``dev`` against ``main`` (rulings plan#2829, plan#2876, plan#4305), reads the whole tree:
+``main`` runs its own copy of every workflow, so a version only they pin still waits for a
+release.  A pinning file one side holds no copy of pins every version against none there,
+so while ``main`` holds no lock (until the first release of plan#1183) every locked package
+reads as waiting: true, as a release would bring them all, and never a list anyone is shown,
+since the job reaches ``main`` in that same release and :func:`due_line` prints only how
+many.
 
 **What a lock change does to versions alone** (:func:`lock_moves`) is :func:`lock_change`'s
 reading with no judgment: the Monday refresh's reading of each lock it makes from an edited
@@ -124,7 +125,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from tools.ci.gitcmd import DEV, MAIN, git, tracking
+from tools.ci.gitcmd import DEV, MAIN, GitError, git, tracking
 from tools.quill._exits import described
 from tools.quill._production import DOCKERFILE, differences, tree
 
@@ -931,18 +932,18 @@ def versions_waiting(root: Path) -> tuple[Moved, ...]:
 
 
 def due_line(root: Path) -> str | None:
-    """The line ``quill next`` prints while a release is due for a version (ruling plan#2829,
-    option D), by :func:`versions_waiting` over the references its read of git just fetched;
-    None while none is.  It says how many and lists none of them, and what it says is for a
-    session to pass on to the developer, never a step to take: a release starts only on his
-    word.  A pin that cannot be read is said so too, and stops none of ``next``'s other lines.
-
-    Raises:
-        tools.ci.gitcmd.GitError: when git cannot read either branch.
+    """The line a session is told while a release is due for a version (ruling plan#2829,
+    option D), by :func:`versions_waiting` over the references as last fetched; None while
+    none is.  The session-start hook prints it, after its fetch
+    (:mod:`tools.quill.release_due`, ruling plan#4305), and the old ``quill next`` after its
+    read of git.  It says how many and lists none of them, and what it says is for a session
+    to pass on to the developer, never a step to take: a release starts only on his word.  A
+    pin, or a branch, that cannot be read is said so too, never raised, so it stops none of
+    the lines printed beside it.
     """
     try:
         versions = versions_waiting(root)
-    except NotVersions as error:
+    except (NotVersions, GitError) as error:
         return f"RELEASE DUE UNKNOWN: a pin on dev or main cannot be read: {described(error)}"
     if not versions:
         return None

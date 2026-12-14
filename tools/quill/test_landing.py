@@ -1,31 +1,31 @@
 """CI's landing check (X-cx M2): the one write rule over the ship markers a pull request's merge
-writes, and the tracker's word on each card a change records; nothing calls GitHub.
+writes, and the facts of it sent to the plan tracker's door, which judges rule 7 over each card
+a change records; nothing calls GitHub or the door.
 
 Every history is a throwaway repository's, built and judged by the builders this module shares
 with rule 8's (:mod:`tools.quill._histories`): its markers written as files and its merges
 REAL ones, judged as CI judges one: the merge of the pull request's head into its base's tip
-(:func:`_check`).  The
-tracker is read through the REAL card-only reader (:class:`_tracker.CardReader`, review O3 of
-a1b), so each card it judges is a :class:`_tracker.BareCard` built by ``card_from`` from a node
-in the shape GitHub answers a read without the board, and a decision that reached for a board
-item would raise.  The nodes are built by :func:`_card`, whose shape is held key for key to
-the recorded lookup's (:func:`test_the_nodes_are_shaped_as_github_answers_the_reader`).  The
-pull request is read through a stand-in for GitHub's answer (:func:`_pull`), and its own read
-from GitHub's answer is graded apart (:func:`landing.pull_request`).
+(:func:`_check`).  The door is a stand-in (:class:`_histories.Door`): each test here grades
+the facts a history sends it (:func:`_histories.sent`) and how its answer ends, and the
+tracker's own tests grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).
+The pull request is read through a stand-in for GitHub's answer (:func:`_pull`), and its own
+read from GitHub's answer is graded apart (:func:`landing.pull_request`).
 """
 from __future__ import annotations
 
 import copy
+import inspect
 
 import pytest
 import requests
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
-from tools.quill import landing
+from tools.quill import _ci_door, landing
+from tools.quill._ci_door import ACCESS_ID, ACCESS_SECRET, KEY, URL, DoorError
+from tools.quill._environment import NotSet
 from tools.quill._git import marker
 from tools.quill._github import GitHubError
-from tools.quill._histories import MON, PERSON, TUE, judging
-from tools.quill._histories import Lookup as _Lookup
+from tools.quill._histories import MON, PERSON, TUE, Door, judging, sent
 from tools.quill._histories import card_node as _card
 from tools.quill._histories import claim as _claim
 from tools.quill._histories import closed as _closed
@@ -34,16 +34,13 @@ from tools.quill._histories import landed as _landed
 from tools.quill._histories import merge as _merge
 from tools.quill._histories import never as _never
 from tools.quill._histories import pull as _pull
-from tools.quill._histories import reader as _reader
 from tools.quill._histories import start as _start
 from tools.quill._histories import tracker as _tracker
 from tools.quill._histories import undone as _undone
 from tools.quill._histories import verdict as _verdict
 from tools.quill._recorded import recording
-from tools.quill._tracker import CardReader, Tracker
-from tools.quill.landing import (TOKEN_VARIABLE, CannotJudge, PullRequest, main, named,
-                                 pull_from_environment, pull_request, reader_from_environment)
-from tools.quill.setup_tracker import APP_LOGIN, DEPLOY_TOGETHER_LABEL, FILING, PLAN
+from tools.quill.landing import CannotJudge, PullRequest, main, named, pull_from_environment
+from tools.quill.landing import pull_request
 
 
 @pytest.fixture(name="code")
@@ -57,14 +54,13 @@ def _code(tmp_path):
 def _check(capsys, code):
     """The check run over the merge-queue group of pull request #600 in ``code``'s repository
     (:func:`_histories.judging`): called with ``onto``, the tip of ``base``, and branch
-    ``head`` at ``head_sha``, it judges GitHub's merge of the two, reading the tracker through
-    ``github`` (no read allowed when None), and answers its exit status, its output and its
-    error."""
+    ``head`` at ``head_sha``, it judges GitHub's merge of the two, asking ``door`` for rule 7
+    (none may be asked when None), and answers its exit status, its output and its error."""
     judged = judging(capsys, code[0])
 
-    def _run(onto, head_sha, head, *, base="dev", github=None):
+    def _run(onto, head_sha, head, *, base="dev", door=None):
         """Judge pull request #600 of ``head`` into ``base`` (the fixture)."""
-        return judged(onto, head_sha, head, base, _reader(github) if github else _never)
+        return judged(onto, head_sha, head, base, door or _never)
 
     return _run
 
@@ -74,7 +70,8 @@ def test_the_nodes_are_shaped_as_github_answers_the_reader():
     sub-issue and a close, hold exactly the key paths the recorded lookup's nodes hold
     between them, less their board items: the fields the card-only reader asks for
     (``_queries.BARE_CARD_FIELDS``).  No recorded node has a blocker, and :func:`_card`
-    builds none (no decision here reads one), so a blocker's own shape is not held here."""
+    builds none here, so a blocker's own shape is held in ``test_landing_findings.py``, whose
+    revert's cards quill's ``sync`` reads."""
     recorded = next(exchange["answer"]["data"]["repository"]
                     for exchange in recording("tracker")["exchanges"]
                     if "c99999: issue(number: 99999)" in ((exchange["body"] or {}).get("query")
@@ -112,10 +109,10 @@ def test_a_revert_of_the_revert_never_re_ships_a_card_from_any_branch(check, cod
         _verdict(head, 1, 1)]
 
 
-def test_a_resync_brings_mains_hotfix_without_reading_the_tracker(check, code):
+def test_a_resync_brings_mains_hotfix_without_asking_the_door(check, code):
     """Case 2: hotfix 700 lands on main; main, brought back into dev, carries the merge
-    through which main took its marker in, judged where it landed: it passes, and the tracker
-    is not read again (R-BAL184)."""
+    through which main took its marker in, judged where it landed: it passes, and the door is
+    not asked again (R-BAL184)."""
     root, base = code
     hotfix = _landed(root, base, 700)
     point_main(root, hotfix)
@@ -136,7 +133,7 @@ def test_a_release_carries_the_claim_dev_held_at_its_cut_or_at_its_tip(check, co
     """Cases 4 and 5: card 300 lands on dev (its first claim's line), is reverted, and lands
     again from a fresh claim (a new line).  A release cut before the revert carries the first
     line, and one of dev's tip the second: each holds the merge through which dev took its
-    line in, so each passes into main, its tracker never read."""
+    line in, so each passes into main, the door never asked."""
     root, base = code
     cut = _landed(root, base, 300)
     tip = _landed(root, _undone(root, cut, 300), 300, TUE)
@@ -241,17 +238,18 @@ def test_a_queue_groups_later_entry_is_judged_on_the_merge_the_earlier_one_makes
                                                                                    code):
     """M2's review: a group of several pull requests into dev, whose tip has not moved yet.
     A later entry's merge stands on the earlier one's, and is judged on it: card/8 after
-    card/7's entry records card 8 alone; and after entries landing card 9 and reverting it,
-    card/9 writing its old line again is refused as dev's own line's (rule 3, read at M's
-    first parent, never at dev's tip), the tracker never read."""
+    card/7's entry records card 8 alone, card 7's marker in what ships beside it; and after
+    entries landing card 9 and reverting it, card/9 writing its old line again is refused as
+    dev's own line's (rule 3, read at M's first parent, never at dev's tip), the door never
+    asked."""
     root, base = code
-    github = _Lookup(_tracker(_card(8)))
+    door = Door()
     first = _merge(root, base, _claim(root, base, 7)[1], "Merge pull request #601")
     tip = _claim(root, base, 8)[1]
     later = _merge(root, first, tip, "Merge pull request #602")
     queue = f"refs/heads/gh-readonly-queue/dev/pr-602-{first}"
-    assert main(["merge_group", later, queue], _reader(github), _pull("card/8", tip), root) == 0
-    assert github.asked == [[8]]
+    assert main(["merge_group", later, queue], door, _pull("card/8", tip), root) == 0
+    assert door.asked == [sent("card/8", {8}, shipped={7, 8})]
     capsys.readouterr()
     undone = _undone(root, _landed(root, base, 9), 9)
     again = commit_files(root, undone, "claim 9 by hand", {marker(9): f"claimed {MON}\n"})
@@ -265,31 +263,33 @@ def test_a_queue_groups_later_entry_is_judged_on_the_merge_the_earlier_one_makes
 # ----------------------------------------------------------------- arms 1, 2 and 5: the claim
 
 
-def test_a_card_branch_records_its_card_read_as_work(check, code):
-    """card/7 adds its marker beside its work: card 7 is a step, so it lands."""
+def test_a_card_branch_asks_the_door_about_its_card(check, code):
+    """card/7 adds its marker beside its work: the door is asked about card 7 alone, once, and
+    answers no refusal, so it lands."""
     root, base = code
-    github = _Lookup(_tracker(_card(7)))
-    status, out, _ = check(base, _claim(root, base, 7)[1], "card/7", github=github)
+    door = Door()
+    status, out, _ = check(base, _claim(root, base, 7)[1], "card/7", door=door)
     assert (status, out) == (0, _verdict("card/7", 1, 0) + "\n")
-    assert github.asked == [[7]]
+    assert door.asked == [sent("card/7", {7})]
 
 
-def test_a_card_branch_may_undo_another_card_but_record_only_its_own(check, code):
-    """card/7 also deletes card 5's marker (an undo passes from any branch) and adds card 8's
-    fresh one, which only card/8 may: card 8 is refused.  Card 8 is read with card 7, in the
-    one read, to learn whether it is a finding card 7 owns, whose marker card/7 may write
-    (ruling plan#1777): it is a step, so it is not."""
+def test_a_card_branch_may_undo_another_card_and_the_door_judges_the_other_it_records(check,
+                                                                                      code):
+    """card/7 also deletes card 5's marker (an undo passes from any branch, unasked) and adds
+    card 8's fresh one, which only the plan can say card/7 may write, as a finding card 7 owns
+    (ruling plan#1777): the door is asked about both cards in the one request, and its refusal
+    is printed as the check's own, exit 1."""
     root, base = code
     point_dev(root, dev := _landed(root, base, 5))
     tip = commit_files(root, _claim(root, dev, 7)[1], "more",
                        {marker(5): None, marker(8): f"claimed {TUE}\n"})
-    github = _Lookup(_tracker(_card(7), _card(8)))
-    status, out, _ = check(dev, tip, "card/7", github=github)
+    refused = ("plan/ships/8: card/7 writes it, but only card 8's own claim, card/8, may record "
+               "it")
+    door = Door(refused)
+    status, out, _ = check(dev, tip, "card/7", door=door)
     assert status == 1
-    assert out.splitlines() == [
-        "REFUSED -- plan/ships/8: card/7 adds it, but only card 8's own claim, card/8, may "
-        "record it", _verdict("card/7", 3, 1)]
-    assert github.asked == [[7, 8]]
+    assert out.splitlines() == [f"REFUSED -- {refused}", _verdict("card/7", 3, 1)]
+    assert door.asked == [sent("card/7", {7, 8})]
 
 
 def test_a_delete_passes_from_any_branch_and_reads_nothing(check, code):
@@ -302,7 +302,7 @@ def test_a_delete_passes_from_any_branch_and_reads_nothing(check, code):
 def test_a_card_branch_pushed_again_after_its_merge_records_nothing(check, code):
     """The report's 5c: card/7 landed, then more work was pushed to it and opened again.  Its
     change holds no marker (dev holds card 7's already), so it records nothing a change from
-    card/7 must: refused, the tracker never read."""
+    card/7 must: refused, the door never asked."""
     root, base = code
     tip = _claim(root, base, 7)[1]
     landed = _merge(root, base, tip, "Merge card/7")
@@ -327,11 +327,12 @@ def test_a_branch_of_another_repository_is_no_claim(check, code):
 
 
 @pytest.mark.parametrize("path", ["plan/ships/notes", "plan/ships/07", "plan/ships/7/inner",
-                                  "plan/ships"])
+                                  "plan/ships", "plan/ships/9223372036854775808"])
 def test_an_entry_that_is_no_cards_marker_is_refused_and_its_delete_lands(check, code, path):
-    """A name that is no card number, a leading zero, a directory below, and the directory
-    itself a file are no card's marker: no change may add one, card/7 included (which then
-    records nothing either); a change deleting one lands."""
+    """A name that is no card number, a leading zero, a directory below, the directory itself
+    a file, and a number past the plan's largest (ruling plan#4288) are no card's marker: no
+    change may add one, card/7 included (which then records nothing either); a change deleting
+    one lands."""
     root, base = code
     status, out, _ = check(base,
                            commit_files(root, base, "stray", {path: "x\n"}), "card/7")
@@ -349,14 +350,15 @@ def test_an_entry_that_is_no_cards_marker_is_refused_and_its_delete_lands(check,
 
 def test_the_records_door_adds_markers_into_main_for_cards_never_marked(check, code):
     """R-BAL363: a change into main that only adds markers, from any branch, records cards
-    whose work landed before records existed, each read as work."""
+    whose work landed before records existed, each sent to the door as one it passes, which
+    the door judges as it judges any card a change records."""
     root, base = code
     records = commit_files(root, base, "records", {marker(2): "landed before records\n",
                                                    marker(4): "landed before records\n"})
-    github = _Lookup(_tracker(_card(2), _card(4, "finding")))
-    status, out, _ = check(base, records, "records", base="main", github=github)
+    door = Door()
+    status, out, _ = check(base, records, "records", base="main", door=door)
     assert (status, out) == (0, _verdict("records", 2, 0, "main") + "\n")
-    assert github.asked == [[2, 4]]
+    assert door.asked == [sent("records", {2, 4}, door={2, 4})]
 
 
 @pytest.mark.parametrize("ref", ["refs/remotes/origin/card/900",
@@ -393,124 +395,19 @@ def test_the_records_door_opens_only_into_main_for_a_change_of_markers_alone(che
                                           "card 2's own claim, card/2, may record it")
 
 
-def test_the_records_door_reads_each_card_against_the_tracker(check, code):
-    """A card the door records is held to what a claim's is: a question is no work."""
-    root, base = code
-    records = commit_files(root, base, "records", {marker(2): "landed\n"})
-    status, out, _ = check(base, records, "records", base="main",
-                           github=_Lookup(_tracker(_card(2, "question"))))
-    assert status == 1 and "plan/ships/2: plan#2 is a question, which no change ships" in out
+# ---------------------------------------------- arm 7: what the door is sent, and when it is not
 
 
-# ---------------------------------------------------------- arm 7: the tracker's word on a card
-
-
-def test_a_card_the_tracker_lacks_is_refused_and_one_past_graphqls_int_is_never_asked(check,
-                                                                                    code):
-    """card/999 records a number the tracker never filed; card/2147483648 one past GraphQL's
-    32-bit Int, which is never asked (asked, it would cost the whole read): each refused as a
-    card the tracker lacks."""
-    root, base = code
-    for number, asked in ((999, [[999]]), (2147483648, [])):
-        github = _Lookup(_tracker())
-        status, out, _ = check(base, _claim(root, base, number)[1],
-                               f"card/{number}", github=github)
-        assert status == 1 and github.asked == asked
-        assert out.splitlines()[0] == (
-            f"REFUSED -- plan/ships/{number}: the tracker holds no plan#{number} (a mistyped "
-            "number?): a marker records a card the tracker holds")
-
-
-@pytest.mark.parametrize(("cards", "what"), [
-    ((_card(5), _card(6, parent=5)), "a container"),
-    ((_closed(_card(5, "ruling"), "COMPLETED", APP_LOGIN),), "a ruling"),
-    ((_card(5, "question"),), "a question"),
-    ((_card(5, None),), "a card with no type"),
-])
-def test_a_card_that_is_no_work_is_refused_saying_what_it_is(check, code, cards, what):
-    """A split step's work is its smaller steps (R-BAL177); a ruling is a record, a question
-    the developer's, and a card with no type no work: each named as such."""
-    root, base = code
-    status, out, _ = check(base, _claim(root, base, 5)[1], "card/5",
-                           github=_Lookup(_tracker(*cards)))
-    assert status == 1
-    assert out.splitlines()[0] == (
-        f"REFUSED -- plan/ships/5: plan#5 is {what}, which no change ships: a marker records a "
-        "step or a finding (a step split into smaller steps ships as them)")
-
-
-def test_a_card_still_being_filed_is_refused(check, code):
-    """R-BAL202: a card still carrying the filing mark, open, is still being filed."""
-    root, base = code
-    status, out, _ = check(base, _claim(root, base, 6)[1], "card/6",
-                           github=_Lookup(_tracker(_card(6, labels=("balance", FILING)))))
-    assert status == 1
-    assert out.splitlines()[0] == ("REFUSED -- plan/ships/6: plan#6 is still being filed: "
-                                   "finish it with quill file, then land")
-
-
-@pytest.mark.parametrize("closed", [False, True], ids=["still being filed", "dropped while filed"])
-def test_no_work_is_named_before_the_filing_mark(check, code, closed):
-    """A question carrying the filing mark, open or closed, is refused as a question:
-    finishing or reviving its filing would not make it work."""
-    root, base = code
-    question = _card(6, "question", labels=("balance", FILING))
-    card = _closed(question, "NOT_PLANNED", PERSON) if closed else question
-    status, out, _ = check(base, _claim(root, base, 6)[1], "card/6",
-                           github=_Lookup(_tracker(card)))
-    assert status == 1
-    assert "plan#6 is a question" in out and "being filed" not in out
-
-
-@pytest.mark.parametrize("parent", [50, None], ids=["still linked", "unlinked by sync"])
-def test_a_step_dropped_while_still_being_filed_is_refused(check, code, parent):
-    """The release tool's card reader rests on this refusal (``tools/release/_cards.py``):
-    ``sync`` unlinks a step closed while still being filed from the group it was filed
-    under, so one that then shipped would be in production under no group, and a release
-    carrying it without its siblings would pass.  Group #50 splits into live #51 and #52,
-    which a person closed while still marked: card/52's marker is refused, linked or not
-    (the coordinator's re-ruling (B), 2026-10-17)."""
-    root, base = code
-    group = _card(50, labels=("balance", DEPLOY_TOGETHER_LABEL))
-    dropped_leaf = _closed(_card(52, parent=parent, labels=("balance", FILING)), "NOT_PLANNED",
-                           PERSON)
-    status, out, _ = check(base, _claim(root, base, 52)[1], "card/52",
-                           github=_Lookup(_tracker(group, _card(51, parent=50), dropped_leaf)))
-    assert status == 1
-    assert out.splitlines()[0] == (
-        "REFUSED -- plan/ships/52: plan#52 was dropped while still being filed: if it is this "
-        "change's work, reopen it and finish it with quill file, then land")
-
-
-def test_a_step_shipped_and_closed_carrying_no_mark_lands_again_from_a_fresh_claim(check,
-                                                                                    code):
-    """Card 7 landed, was undone, and is re-shipped from a fresh claim before sync reopens
-    it: closed by the tool as completed and carrying no mark, it is not dropped while still
-    being filed, and its new line lands."""
-    root, base = code
-    undone = _undone(root, _landed(root, base, 7), 7)
-    status, _, _ = check(undone, _claim(root, undone, 7, TUE)[1], "card/7",
-                         github=_Lookup(_tracker(_closed(_card(7), "COMPLETED", APP_LOGIN))))
-    assert status == 0
-
-
-def _dropped_leaf():
-    """Step #5 with one step linked under it, #6, closed by a person while still being
-    filed: #6 is a leaf of #5 only once git says it shipped (``_state.leaves``)."""
-    return _tracker(_card(5), _closed(_card(6, parent=5, labels=("balance", FILING)),
-                                      "NOT_PLANNED", PERSON))
-
-
-@pytest.mark.parametrize(("where", "split"), [
+@pytest.mark.parametrize(("where", "shipped"), [
     ("nowhere", False), ("on main", True), ("on dev", True), ("on an unlanded branch", False),
     ("on dev, undone by the change", False)])
-def test_a_step_is_split_by_the_leaves_shipped_once_the_change_and_the_other_branch_meet(
-        check, code, where, split):
-    """Whether #5 is split reads which leaves git says shipped once the merge and the other
-    branch meet, as sync reads it once they have: #6 shipped on main (a hotfix dev lacks
-    yet) or on dev splits #5, and card/5's marker is refused as a container's; #6 nowhere,
-    only on a branch nothing says lands, or on dev but undone by card/5's own change, splits
-    nothing, and #5 lands."""
+def test_what_shipped_is_sent_as_the_change_and_the_other_branch_meet(check, code, where,
+                                                                     shipped):
+    """What the door reads as shipped, which decides whether a finding is owed, is every
+    marker git says shipped once the merge and the other branch meet,
+    as sync reads it once they have: card 6 shipped on main (a hotfix dev lacks yet) or on dev
+    is sent with card/5's own card; card 6 nowhere, only on a branch nothing says lands, or on
+    dev but undone by card/5's own change, is not."""
     root, base = code
     onto = base
     if where == "on main":
@@ -522,152 +419,119 @@ def test_a_step_is_split_by_the_leaves_shipped_once_the_change_and_the_other_bra
     tip = _claim(root, onto, 5)[1]
     if where.endswith("undone by the change"):
         tip = commit_files(root, tip, "undo 6", {marker(6): None})
-    status, out, _ = check(onto, tip, "card/5", github=_Lookup(_dropped_leaf()))
-    assert status == (1 if split else 0)
-    assert ("plan#5 is a container" in out) is split
+    door = Door()
+    assert check(onto, tip, "card/5", door=door)[0] == 0
+    assert door.asked == [sent("card/5", {5}, shipped={5, 6} if shipped else {5})]
 
 
-def test_a_marker_carried_from_the_other_branch_is_never_read_again(check, code):
+def test_a_marker_carried_from_the_other_branch_is_never_asked_about_again(check, code):
     """R-BAL184: card 5 landed on dev as a plain step, and has since been split into smaller
-    steps, a container now.  The release carrying it to main is not judged against the
-    tracker again, so permanent history cannot refuse a release for good."""
+    steps, a container now.  The release carrying it to main never asks the door about it
+    again, so permanent history cannot refuse a release for good."""
     root, base = code
     point_dev(root, dev := _landed(root, base, 5))
     assert check(base, dev, "dev", base="main")[0] == 0
 
 
-def test_refusals_come_by_card(check, code):
-    """Two records the tracker lacks, judged by card number, the smaller first."""
+def test_the_doors_refusals_follow_gits_each_in_the_doors_order(check, code):
+    """card/7 records its card beside an entry that is no card's marker: rule 1's refusal comes
+    first, then each of the door's, in the order the door answers them, unsorted, each a
+    refusal of the check's own."""
     root, base = code
-    records = commit_files(root, base, "records", {marker(10): "x\n", marker(9): "y\n"})
-    status, out, _ = check(base, records, "records", base="main",
-                           github=_Lookup(_tracker()))
+    tip = commit_files(root, _claim(root, base, 7)[1], "stray", {"plan/ships/notes": "x\n"})
+    door = Door("plan/tasks/12: the door's first", "plan/ships/7: the door's second")
+    status, out, _ = check(base, tip, "card/7", door=door)
     assert status == 1
-    assert [line[:28] for line in out.splitlines()[:2]] == ["REFUSED -- plan/ships/9: the",
-                                                            "REFUSED -- plan/ships/10: th"]
+    assert out.splitlines() == [
+        "REFUSED -- plan/ships/notes: no card's marker is named so (a marker is the file "
+        "plan/ships/<card number>), so no change may add or change it",
+        "REFUSED -- plan/tasks/12: the door's first", "REFUSED -- plan/ships/7: the door's second",
+        _verdict("card/7", 2, 3)]
+    assert door.asked == [sent("card/7", {7})]
 
 
 # ------------------------------------------------------------- what cannot be read refuses
 
 
-def test_a_change_writing_no_marker_lands_without_reading_the_tracker(check, code):
-    """No marker, no read, and no token needed."""
+def test_a_change_writing_no_marker_lands_without_asking_the_door(check, code):
+    """No marker, no question, and no secret needed."""
     root, base = code
     head = commit_files(root, base, "plain", {"app.py": "x\n"})
     assert check(base, head, "feat/x")[:2] == (0, _verdict("feat/x", 0, 0) + "\n")
 
 
+#: nginx's own page for a 502 as the client quotes it, over several lines.
+_NGINX_502 = ("<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n"
+              "<center><h1>502 Bad Gateway</h1></center>\r\n</body>\r\n</html>\r\n")
+
+
 @pytest.mark.parametrize("fails", [
-    GitHubError(200, "graphql: [{\"type\": \"FORBIDDEN\"}]"),
-    requests.ConnectionError("the tracker cannot be reached"),
-    requests.ReadTimeout("the tracker did not answer in time"),
-])
-def test_a_tracker_that_cannot_be_read_refuses_to_judge(check, code, fails):
-    """An error GitHub answers, no answer at all, or none in time: exit 2, nothing checked."""
+    DoorError(f"POST {URL} -> 401: {{\"error\": \"the ci door answers CI alone\"}}"),
+    DoorError(f"POST {URL} -> 503 after asking 5 times, waiting 60 s in all: {{\"error\": "
+              "\"the plan cannot be judged over now\"}"),
+    DoorError(f"POST {URL} -> no answer: the door cannot be reached"),
+    NotSet(f"{KEY} is not set, so the plan tracker's ci door cannot be asked"),
+], ids=["a wrong key", "down for now", "unreachable", "a secret not set"])
+def test_a_door_that_judged_nothing_refuses_to_judge(check, code, fails):
+    """The door's own error, an answer still down for now after asking again, none at all, or
+    a secret the request lacks: rules 1-6, 8 and 9 aside, the change is not judged (exit 2),
+    printed on standard error (the client's own words are graded in ``test__ci_door.py``)."""
     root, base = code
-    status, out, err = check(base, _claim(root, base, 7)[1], "card/7",
-                             github=_Lookup({}, fails))
+    door = Door(fails=fails)
+    status, out, err = check(base, _claim(root, base, 7)[1], "card/7", door=door)
     assert (status, out) == (2, "")
-    assert err.startswith("landing check: the tracker could not be read, so nothing was "
-                          f"checked: {fails}")
+    assert err == ("landing check: the plan tracker's ci door judged nothing, so nothing was "
+                   f"checked: {fails}\n")
+    assert door.asked == [sent("card/7", {7})]
 
 
-def test_a_tracker_read_cut_off_is_one_line_naming_the_batch(check, code):
-    """plan#1809: GitHub's page spread over lines is held on one line, and the read of the
-    cards by number it cut short is named after it (``_exits.described``)."""
+def test_a_door_answer_over_several_lines_is_one_line(check, code):
+    """plan#1809: nginx's page, which the client quotes, is held on one line."""
     root, base = code
-    fails = GitHubError(504, "POST https://api.github.com/graphql -> 504 after 3 re-sends: "
-                             "<html>\n  <title>Unicorn!</title>\n</html>")
-    status, out, err = check(base, _claim(root, base, 7)[1], "card/7",
-                             github=_Lookup({}, fails))
+    fails = DoorError(f"POST {URL} -> 502 after asking 5 times, waiting 60 s in all: "
+                      f"{_NGINX_502}")
+    status, out, err = check(base, _claim(root, base, 7)[1], "card/7", door=Door(fails=fails))
     assert (status, out) == (2, "")
-    assert err == ("landing check: the tracker could not be read, so nothing was checked: POST "
-                   "https://api.github.com/graphql -> 504 after 3 re-sends: <html> <title>"
-                   "Unicorn!</title> </html>; while reading the cards by number, batch 1 of 1, "
-                   "plan#7-plan#7\n")
+    assert err == (
+        "landing check: the plan tracker's ci door judged nothing, so nothing was checked: POST "
+        f"{URL} -> 502 after asking 5 times, waiting 60 s in all: <html> <head><title>502 Bad "
+        "Gateway</title></head> <body> <center><h1>502 Bad Gateway</h1></center> </body> "
+        "</html>\n")
 
 
-def test_a_card_linked_to_one_the_tracker_lacks_refuses_to_judge(check, code):
-    """#5 lists #6 under it and the tracker has no #6: whether #5 is split cannot be read."""
+@pytest.mark.parametrize("missing", [ACCESS_ID, ACCESS_SECRET, KEY])
+def test_without_the_doors_secrets_a_change_recording_a_card_is_not_judged(capsys, code,
+                                                                           monkeypatch, missing):
+    """CI's default door is the client's (:func:`_ci_door.refusals`), which reads each secret
+    as it is about to send, so nothing is sent: with any one unset or empty, a change
+    recording a card exits 2 saying which, and one recording none is judged without them."""
     root, base = code
-    nodes = _tracker(_card(5), _card(6, parent=5))
-    del nodes[6]
-    status, _, err = check(base, _claim(root, base, 5)[1], "card/5",
-                           github=_Lookup(nodes))
-    assert status == 2 and "cards [6] are named by others but do not exist" in err
-
-
-@pytest.mark.parametrize(("null", "what", "message"), [
-    (lambda node: node.update(labels=None), "labels", "as null, so the read holds none of them"),
-    (lambda node: node["subIssues"].update(nodes=None), "sub-issues",
-     "as null, so the read holds none of them"),
-    (lambda node: node["blockedBy"].update(nodes=None), "blockers",
-     "as null, so the read holds none of them"),
-    (lambda node: node["timelineItems"].update(nodes=None), "close events",
-     "as null, so the read holds none of them"),
-    (lambda node: node["labels"].update(nodes=[{"name": "balance"}, None], totalCount=2),
-     "labels", "as null, so the read cannot say what it is"),
-    (lambda node: node["subIssues"].update(nodes=[None], totalCount=1), "sub-issues",
-     "as null, so the read cannot say what it is"),
-    (lambda node: node["blockedBy"].update(nodes=[None], totalCount=1), "blockers",
-     "as null, so the read cannot say what it is"),
-    (lambda node: node["timelineItems"].update(nodes=[None]), "close events",
-     "as null, so the read cannot say what it is"),
-], ids=["labels", "sub-issue nodes", "blocker nodes", "close-event nodes", "a label",
-        "a sub-issue", "a blocker", "a close event"])
-def test_a_list_or_a_node_github_answers_as_null_refuses_to_judge(check, code, null, what,
-                                                                  message):
-    """A card's list, or one node of it, answered as null (GitHub's schema allows both) exits
-    2 naming the card and the list, never a traceback and never read as none (a null list of
-    close events read as none would say no one ever closed the card)."""
-    root, base = code
-    nodes = _tracker(_card(5))
-    null(nodes[5])
-    status, out, err = check(base, _claim(root, base, 5)[1], "card/5",
-                             github=_Lookup(nodes))
-    assert (status, out) == (2, "")
-    one = "" if message.endswith("none of them") else "one of "
-    assert err == ("landing check: what the tracker answered cannot be judged, so nothing was "
-                   f"checked: GitHub answered {one}plan#5's {what} {message}\n")
-
-
-def test_without_a_token_a_change_recording_a_card_is_not_judged(capsys, code, monkeypatch):
-    """CI's default connection reads the token from its variable: unset or empty, a change
-    recording a card exits 2 saying so, and one recording none is judged without it."""
-    root, base = code
+    for name in (ACCESS_ID, ACCESS_SECRET, KEY):
+        monkeypatch.setenv(name, f"the-{name}")
     tip = _claim(root, base, 7)[1]
     merge = _merge(root, base, tip)
     for value in (None, ""):
         if value is None:
-            monkeypatch.delenv(TOKEN_VARIABLE, raising=False)
+            monkeypatch.delenv(missing)
         else:
-            monkeypatch.setenv(TOKEN_VARIABLE, value)
+            monkeypatch.setenv(missing, value)
         assert main(["pull_request", merge, "600"], pulls=_pull("card/7", tip), root=root) == 2
-        assert f"{TOKEN_VARIABLE} is not set, so the tracker cannot be read" in (
-            capsys.readouterr().err)
+        assert capsys.readouterr().err == (
+            "landing check: the plan tracker's ci door judged nothing, so nothing was checked: "
+            f"{missing} is not set, so the plan tracker's ci door cannot be asked\n")
     plain = commit_files(root, base, "plain", {"app.py": "x\n"})
     assert main(["pull_request", _merge(root, base, plain), "600"], pulls=_pull("feat", plain),
                 root=root) == 0
-
-
-def test_the_token_reaches_a_reader_of_cards_without_the_board(monkeypatch):
-    """The token in the variable makes a card-only reader of the plan's tracker, reading
-    closes as the declared App's: never quill's App and never the board (R-BAL289)."""
-    monkeypatch.setenv(TOKEN_VARIABLE, "a-read-only-token")
-    monkeypatch.setattr(landing, "GitHub", lambda token: ("github", token))
-    reader = reader_from_environment()
-    assert isinstance(reader, CardReader) and not isinstance(reader, Tracker)
-    assert (reader.github, reader.place, reader.app_login) == (
-        ("github", "a-read-only-token"), PLAN, APP_LOGIN)
+    assert inspect.signature(main).parameters["ask"].default is _ci_door.refusals
 
 
 def test_a_marker_conflicting_with_the_other_branch_refuses_to_judge(check, code):
     """card/7 records a line for card 7 while main holds another: whether it shipped, and
-    so whether a step is split, cannot be read until the two are settled."""
+    so what the door would read as shipped, cannot be read until the two are settled, so the
+    door is never asked."""
     root, base = code
     point_main(root, commit_files(root, base, "main's", {marker(7): f"claimed {TUE}\n"}))
-    status, out, err = check(base, _claim(root, base, 7)[1], "card/7",
-                             github=_Lookup(_tracker(_card(7))))
+    status, out, err = check(base, _claim(root, base, 7)[1], "card/7")
     assert (status, out) == (2, "")
     assert "merge with a conflict on plan/ships/7" in err
 

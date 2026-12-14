@@ -61,33 +61,18 @@ working tree of the ``plan/doing`` file it writes, and :func:`release`'s two pus
 """
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, is_ancestor, run, tracking
+from tools.quill._names import (CARD_BRANCH, MARKERS, RELEASED, TASK_TRAILER, TASKS, card_branch,
+                                card_of, claimed_card, doing_file, marker, numbered, released_card,
+                                task_file, task_named, task_trailer)
 
-#: The directory holding every card's ship marker, one file per card (R-BAL359).
-MARKERS = "plan/ships"
-#: The directory holding every task's done file, one file per task (R-BAL386).
-TASKS = "plan/tasks"
-#: The directory holding the file naming each card's task in progress, one file per card
-#: (ruling plan#2009).
-DOING = "plan/doing"
-#: A claim's branch is this and the card's number (:func:`card_branch`).
-CARD_BRANCH = "card/"
-#: Where a released claim's work is kept (:func:`release`).
-RELEASED = "released/"
-#: A card's number, as a marker's file and a claim's branch spell it.
-_NUMBER = re.compile(r"[1-9][0-9]*")
 #: What a marker's line says, and what :func:`claims` reads back from it.
 _CLAIMED = "claimed "
-#: The trailer by which a commit names the task it builds, ``Task: plan#T`` (ruling plan#1872).
-TASK_TRAILER = "Task"
-#: A task as :data:`TASK_TRAILER`'s value names it.
-_TASK_NAMED = re.compile(r"plan#([1-9][0-9]*)")
 
 
 @dataclass(frozen=True)
@@ -200,82 +185,11 @@ class MarkerConflict(GitError):
         self.paths = paths
 
 
-def card_branch(number: int) -> str:
-    """``card/<number>``: the one branch a claim of card ``number`` is."""
-    return f"{CARD_BRANCH}{number}"
-
-
-def marker(number: int) -> str:
-    """``plan/ships/<number>``: the one file recording card ``number`` shipped."""
-    return f"{MARKERS}/{number}"
-
-
-def task_file(number: int) -> str:
-    """``plan/tasks/<number>``: the one file recording task ``number`` done."""
-    return f"{TASKS}/{number}"
-
-
-def doing_file(number: int) -> str:
-    """``plan/doing/<number>``: the one file naming card ``number``'s task in progress, on its
-    branch (ruling plan#2009; :func:`in_progress`)."""
-    return f"{DOING}/{number}"
-
-
-def _numbered(path: str, directory: str) -> int | None:
-    """The number the path ``path`` names as a file directly under ``directory``
-    (``<directory>/<number>``); None for any other path, under ``directory`` or not: a name
-    that is no number, a file in a directory below it, or ``directory`` itself."""
-    name = path.removeprefix(f"{directory}/")
-    return int(name) if path.startswith(f"{directory}/") and _NUMBER.fullmatch(name) else None
-
-
-def card_of(path: str) -> int | None:
-    """The card whose marker the path ``path`` names (``plan/ships/<number>``, :func:`marker`);
-    None for any other path (:func:`_numbered`)."""
-    return _numbered(path, MARKERS)
-
-
-def task_of(path: str) -> int | None:
-    """The task whose done file the path ``path`` names (``plan/tasks/<number>``,
-    :func:`task_file`); None for any other path (:func:`_numbered`)."""
-    return _numbered(path, TASKS)
-
-
-def task_named(value: str) -> int | None:
-    """The task a :data:`TASK_TRAILER` trailer's value names, ``plan#<number>`` (the space
-    around it aside); None for a value naming none.  The ONE reading of that value:
-    :func:`stamps` reads a claim's commits by it, and the commit hook a message
-    (``tools/quill/commit_hook.py``)."""
-    found = _TASK_NAMED.fullmatch(value.strip())
-    return int(found.group(1)) if found else None
-
-
 def doing_named(root: Path, blob: str) -> int | None:
     """The task a ``plan/doing`` file holding ``blob`` names (:func:`task_named`): the ONE
     reading of its line, :func:`in_progress`'s and CI's (``tools/quill/_doing.py``)."""
     return task_named(git(root, "cat-file", "blob", blob))
 
-
-def task_trailer(task: int) -> str:
-    """The trailer by which a commit names task ``task``, ``Task: plan#<task>`` (ruling
-    plan#1872): :func:`start`'s commit carries it, and the commit hook stamps it on each
-    commit of the piece (``tools/quill/commit_hook.py``)."""
-    return f"{TASK_TRAILER}: plan#{task}"
-
-
-def claimed_card(branch: str) -> int | None:
-    """The card whose claim the branch ``branch`` is (``card/<number>``, :func:`card_branch`);
-    None for any other branch name."""
-    name = branch.removeprefix(CARD_BRANCH)
-    return int(name) if branch.startswith(CARD_BRANCH) and _NUMBER.fullmatch(name) else None
-
-
-def released_card(branch: str) -> int | None:
-    """The card whose released claim the branch ``branch`` keeps (``released/<number>/<when>``,
-    :func:`release`); None for any other branch name."""
-    number, slash, when = branch.removeprefix(RELEASED).partition("/")
-    return (int(number) if branch.startswith(RELEASED) and slash and when
-            and _NUMBER.fullmatch(number) else None)
 
 
 def ever_claimed(root: Path) -> frozenset[int]:
@@ -454,7 +368,7 @@ def lines_in(root: Path, tree: str,
     for entry in filter(None, out.split("\0")):
         meta, _, path = entry.partition("\t")
         _, kind, blob = meta.split(" ")
-        if kind == "blob" and (number := _numbered(path, directory)) is not None:
+        if kind == "blob" and (number := numbered(path, directory)) is not None:
             lines[number] = blob
         else:
             strays.append(path)
@@ -565,8 +479,8 @@ def stamps(root: Path, tip: str) -> list[Stamp]:
     them, newest first (git's ``--topo-order``: a commit before each it grew from).  Git
     matches each key in any case, and a value naming no card (``plan#<number>``) names
     nothing (:func:`task_named`).  The ONE reading of what a claim's commits name, which CI's
-    landing check reads for each of a card's commits naming no task under it
-    (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
+    landing check sends the plan tracker's door, which refuses each naming no task under its
+    card (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
     (:func:`in_progress`).
 
     Raises:

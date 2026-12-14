@@ -405,3 +405,35 @@ class TestWudWatchesTheProductionContainers:
             override = yaml.safe_load(fh)["services"]
         for name in self.WATCHED:
             assert "labels" not in override.get(name, {}), name
+
+
+class TestTheHostScanSkipsTheAppImage:
+    """Shekel's own daily image scan scans the image production's app container runs (rulings
+    plan#3817, plan#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
+    outside this repository) skips a running container carrying :attr:`LABEL` and scans every
+    other (ruling plan#4275).  Production's app is the one service of any compose file to carry
+    it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
+    and those of the containers the dev and scan compose files start, stay the host scan's."""
+
+    #: The label's name, and its value on the app, as the host scan reads them from a running
+    #: container.
+    LABEL, VALUE = "shekel.own-image-scan", "true"
+
+    def test_production_s_app_alone_carries_it(self) -> None:
+        """Of every service of every committed compose file, ``docker-compose.yml``'s app alone
+        carries the label, set ``true``; the census read the base file, so it cannot pass by
+        reading nothing."""
+        listed = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
+            capture_output=True, text=True, check=True, timeout=DOCKER_SUBPROCESS_TIMEOUT_S)
+        files = listed.stdout.split()
+        assert BASE_COMPOSE.name in files, files
+        carrying = {}
+        for name in files:
+            with (REPO_ROOT / name).open(encoding="utf-8") as fh:
+                services = yaml.safe_load(fh).get("services", {})
+            for service_name, defined in services.items():
+                carrying.update({(name, service_name): label.partition("=")[2]
+                                 for label in defined.get("labels", [])
+                                 if label.partition("=")[0] == self.LABEL})
+        assert carrying == {(BASE_COMPOSE.name, "app"): self.VALUE}

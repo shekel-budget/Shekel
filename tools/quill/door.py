@@ -11,27 +11,6 @@ imported directly, never through here.
 
 Each name, and who reads it:
 
-- ``Tracker``: the type of the tracker ``tools/release`` reads (``_plan``'s and
-  ``release``'s connection to it, ``_cards``' reads of it); the connection itself is
-  ``quill.CONNECT``.  ``Card``: the type of a card it reads (``_cards``' walk up,
-  ``_line_up``).
-- ``with_closure``: ``tools/release._cards``, for the cards a release's markers name and
-  every card a decision over them reads, by quill's one closure read.
-- ``leaves_below`` and ``dropped``: ``tools/release._cards``, for a deploy-together
-  group's leaves by quill's own leaf rule, less each one dropped.
-- ``above`` and ``dropped_above``: ``tools/release._cards``, for the deploy-together
-  groups a card a release names is under, by quill's one walk up the steps a card splits,
-  and for a leaf no step above which was dropped (R-BAL185: a person's close of a split
-  step is a drop its leaves inherit, never copied onto them).
-- ``owner`` and ``OWNED``: ``tools/release._cards``, for the groups a finding a release
-  names is under, its owner's: the one step it is blocked by, never a parent (ruling
-  ``balance:R-BAL395``), by quill's one spelling of a finding's, a ruling's or a question's
-  owner.
-- ``SHIPPABLE``: ``tools/release._cards``, which refuses a marker naming a card of a
-  kind no commit ships (a ruling, a question, a card of no type), by quill's one list
-  of the kinds a commit ships.
-- ``moves_money``: ``tools/release._cards``, for whether each card a release carries moves
-  money, by quill's one reading of its label (R-BAL287), which ``quill claim`` reads too.
 - ``MARKERS``, ``card_of``, ``markers_in``, ``merged_tree``, ``MarkerConflict``,
   ``changes`` and ``marker_changes``: ``tools/release._cards``, for what a release changes
   in the ship markers (ruling ``balance:R-BAL359``; step X-cx's M3): the tree a release of
@@ -79,23 +58,16 @@ Each name, and who reads it:
   its naming of the read a failure cut short.  ``GitHub`` and ``reading``:
   ``tools/release._updates`` too, for its read of the update workflow's runs with no
   credential (ruling plan#2351).
-- ``GitHubError``, ``TrackerError`` and ``CredentialsError``: ``tools/release.release``,
-  which reports a failed read of the tracker, or App credentials it cannot use, as a
-  release judged on nothing; ``described``, by which it prints that failure, as every
-  printer of one does: one line, naming the read it cut short (plan#1809).  ``GitHubError``
-  and ``described``: ``tools/update.queue`` too, for a read or a write GitHub refused;
-  ``described``: ``tools/update.due`` too, for a read it failed.
-- ``FakeTracker`` and ``OutsideLink``: ``tools/release``'s tests, which drive the card
-  reader against quill's own in-memory tracker, a card's link to an issue outside the
-  tracker built as quill's read builds one.  The fake's cost, accepted so quill keeps ONE
-  door: every importer of this module also loads quill's fake (``_fake``, which imports
-  ``quill`` and ``tools.ci.scratch``); nothing calls it outside the tests.
+- ``GitHubError``: ``tools/release.release``, which reports a failed read of the update
+  workflow's runs (``_updates``) as a release judged on nothing; ``described``, by which it
+  prints any failure that judges nothing, as every printer of one does: one line, naming the
+  read it cut short (plan#1809).  ``GitHubError`` and ``described``: ``tools/update.queue``
+  too, for a read or a write GitHub refused; ``described``: ``tools/update.due`` too, for a
+  read it failed.
 """
 from __future__ import annotations
 
-from tools.quill._command import with_closure
 from tools.quill._exits import described
-from tools.quill._fake import FakeTracker
 from tools.quill._git import (
     MARKERS,
     MarkerConflict,
@@ -106,19 +78,8 @@ from tools.quill._git import (
     markers_in,
     merged_tree,
 )
-from tools.quill._github import CredentialsError, GitHub, GitHubError, paged, reading
+from tools.quill._github import GitHub, GitHubError, paged, reading
 from tools.quill._production import IgnoreFileError, changed, changed_outside
-from tools.quill._state import (
-    OWNED,
-    SHIPPABLE,
-    above,
-    dropped,
-    dropped_above,
-    leaves_below,
-    moves_money,
-    owner,
-)
-from tools.quill._tracker import Card, OutsideLink, Tracker, TrackerError
 from tools.quill._versions import (
     LOCK,
     LockChange,
@@ -140,10 +101,6 @@ from tools.quill._versions import (
 __all__ = [
     "LOCK",
     "MARKERS",
-    "SHIPPABLE",
-    "Card",
-    "CredentialsError",
-    "FakeTracker",
     "GitHub",
     "GitHubError",
     "IgnoreFileError",
@@ -152,12 +109,7 @@ __all__ = [
     "Move",
     "Moved",
     "NotVersions",
-    "OWNED",
-    "OutsideLink",
     "Reason",
-    "Tracker",
-    "TrackerError",
-    "above",
     "canonical",
     "card_of",
     "ceiling",
@@ -165,10 +117,7 @@ __all__ = [
     "changed_outside",
     "changes",
     "described",
-    "dropped",
-    "dropped_above",
     "fetch",
-    "leaves_below",
     "lock_change",
     "lock_moves",
     "lock_pins",
@@ -176,12 +125,9 @@ __all__ = [
     "marker_changes",
     "markers_in",
     "merged_tree",
-    "moves_money",
-    "owner",
     "paged",
     "reading",
     "unversioned_between",
     "versions_moved",
     "versions_waiting",
-    "with_closure",
 ]

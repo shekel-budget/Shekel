@@ -12,8 +12,9 @@ request's.
 
 **Which pull requests**: each open one of this repository (none from a fork) opened by
 Dependabot or by the App, as GraphQL names a bot: by its slug, ``dependabot``, where REST says
-``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is
-:data:`tools.update.app.APP`.
+``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is the one the mint of its token
+names (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394), so the App whose key the run
+holds is the App whose pull requests it judges.
 
 - **Into ``main``**: a Dependabot security update, which ignores the config's
   ``target-branch``, is retargeted to ``dev`` (:func:`_retarget`) and judged on a later run,
@@ -84,7 +85,7 @@ judged once the rounds end, after the others.
 Usage, at the root of a checkout whose ``origin`` is this repository, which serves each trial
 merge with no credential, being public::
 
-    UPDATE_TOKEN=<token> GITHUB_REPOSITORY=<owner>/<name> \
+    UPDATE_TOKEN=<token> UPDATE_APP_SLUG=<the App's slug> GITHUB_REPOSITORY=<owner>/<name> \
         PLAN_CI_ACCESS_ID=<id> PLAN_CI_ACCESS_SECRET=<secret> PLAN_ALERT_KEY=<key> \
         python -m tools.update.queue
 
@@ -118,7 +119,15 @@ from tools.quill.door import (
     reading,
     unversioned_between,
 )
-from tools.update.app import APP, INTO, REPOSITORY_VARIABLE, TOKEN_VARIABLE, bot_of, mark, unset
+from tools.update.app import (
+    INTO,
+    REPOSITORY_VARIABLE,
+    SLUG_VARIABLE,
+    TOKEN_VARIABLE,
+    bot_of,
+    mark,
+    unset,
+)
 from tools.update.teller import UPDATE, Untaken, block, capped, told
 
 #: Dependabot, as GraphQL names its bot (measured on #626, 2026-10-31).
@@ -540,16 +549,16 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO,
          sleep: Callable[[float], None] = time.sleep,
          send: Callable[[Route, object], Answer] = posted) -> int:
     """Run the queue over the repository and with the token the environment names, as the App
-    :data:`tools.update.app.APP`, telling the plan tracker by ``send``."""
+    whose slug it names beside the token, telling the plan tracker by ``send``."""
     argparse.ArgumentParser(prog="python -m tools.update.queue",
                             description="The daily update queue (ruling plan#2449).",
                             ).parse_args(argv)
-    if missing := unset(TOKEN_VARIABLE, REPOSITORY_VARIABLE):
+    if missing := unset(TOKEN_VARIABLE, SLUG_VARIABLE, REPOSITORY_VARIABLE):
         print(f"update queue: {', '.join(missing)} unset, so nothing was read",
               file=sys.stderr)
         return 1
-    return run(Queue(GitHub(os.environ[TOKEN_VARIABLE]), os.environ[REPOSITORY_VARIABLE], APP,
-                     root, sleep, send))
+    return run(Queue(GitHub(os.environ[TOKEN_VARIABLE]), os.environ[REPOSITORY_VARIABLE],
+                     os.environ[SLUG_VARIABLE], root, sleep, send))
 
 
 if __name__ == "__main__":

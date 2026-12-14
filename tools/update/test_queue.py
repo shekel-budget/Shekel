@@ -28,11 +28,11 @@ from tools.ci.plan_door import ALERT, Answer, DoorError, posted
 from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, repository, run
 from tools.ci.scratch import with_origin
 from tools.quill.door import LOCK, GitHub
-from tools.update import app, queue
+from tools.update import queue
 from tools.update.queue import DEPENDABOT, REREAD_SECONDS, REREADS
 
-#: The update App's slug, as GraphQL names its bot: :data:`tools.update.app.APP`, spelled here
-#: apart so a test pins it (``test_the_queue_runs_as_the_app``).
+#: A slug the tests' update App goes by, as GraphQL names its bot and as the queue is handed it
+#: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394).
 _APP = "shekel-updates"
 #: The repository the queue reads.
 _REPOSITORY = "owner/shekel"
@@ -523,31 +523,45 @@ def test_a_listing_github_refuses_fails_the_run_reading_nothing(world, capsys):
     assert "while reading the open pull requests of owner/shekel, page 1" in err
 
 
-def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, world):
-    """An unset or empty variable stops the run before any read, naming each one.  The App's
-    slug is no variable: it is :data:`tools.update.app.APP`, its one home (ruling plan#3619's
-    card, plan#3626)."""
-    monkeypatch.setenv(queue.TOKEN_VARIABLE, "")
-    monkeypatch.delenv(queue.REPOSITORY_VARIABLE, raising=False)
+@pytest.mark.parametrize(("variables", "named"), [
+    ({queue.TOKEN_VARIABLE: "", queue.SLUG_VARIABLE: None, queue.REPOSITORY_VARIABLE: None},
+     "UPDATE_TOKEN, UPDATE_APP_SLUG, GITHUB_REPOSITORY"),
+    ({queue.SLUG_VARIABLE: ""}, "UPDATE_APP_SLUG"),
+], ids=["each", "the App's slug alone"])
+def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, world, variables,
+                                                          named):
+    """An unset or empty variable (None here unsets it) stops the run before any read, naming
+    each one: the App's slug among them, which the workflow hands the queue from the mint of its
+    token, so a step handed none, or a mint that named none, fails the run before it reads
+    anything, which the workflow's alert reports, rather than judging none of the App's pull
+    requests in silence (ruling plan#4394)."""
+    for name, value in {queue.TOKEN_VARIABLE: "token", queue.SLUG_VARIABLE: _APP,
+                        queue.REPOSITORY_VARIABLE: _REPOSITORY, **variables}.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    seen = []
+    monkeypatch.setattr(queue, "run", lambda ran: seen.append(ran) or 0)
     assert queue.main([], root=world.work) == 1
-    assert capsys.readouterr().err == (
-        "update queue: UPDATE_TOKEN, GITHUB_REPOSITORY unset, so nothing was read\n")
+    assert not seen
+    assert capsys.readouterr().err == f"update queue: {named} unset, so nothing was read\n"
 
 
 def test_the_queue_runs_as_the_app(monkeypatch, world):
-    """With its variables set, the queue runs over the repository they name as the App
-    :data:`tools.update.app.APP`, whose pull requests it judges beside Dependabot's, telling
-    the plan through the door's client."""
+    """With its variables set, the queue runs over the repository they name as the App whose
+    slug the mint of its token named, whatever the App is called (ruling plan#4394), judging
+    its pull requests beside Dependabot's and telling the plan through the door's client."""
     monkeypatch.setenv(queue.TOKEN_VARIABLE, "token")
+    monkeypatch.setenv(queue.SLUG_VARIABLE, "budget-updates")
     monkeypatch.setenv(queue.REPOSITORY_VARIABLE, _REPOSITORY)
     seen = []
     monkeypatch.setattr(queue, "run", lambda ran: seen.append(ran) or 0)
     assert queue.main([], root=world.work) == 0
     assert len(seen) == 1
     ran = seen[0]
-    assert (ran.repository, ran.app, ran.root, ran.send) == (_REPOSITORY, app.APP, world.work,
-                                                              posted)
-    assert app.APP == _APP
+    assert (ran.repository, ran.app, ran.root, ran.send) == (_REPOSITORY, "budget-updates",
+                                                              world.work, posted)
 
 
 # -- what is told on each pull request (rulings plan#2450, plan#2467, plan#2468, plan#3622) --

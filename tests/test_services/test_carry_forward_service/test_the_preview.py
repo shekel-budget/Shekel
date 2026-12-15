@@ -20,6 +20,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
+    _create_template,
     _create_transaction,
     _create_envelope_template,
     _fires_in_no_seed_paycheck,
@@ -292,6 +293,45 @@ class TestPreviewCarryForwardEnvelopePlans:
                 ).count()
             )
             assert target_count_after == 0
+
+
+class TestPreviewCarryForwardDiscretePlans:
+    """A discrete plan names the figure its row's amount resolves to."""
+
+    def test_each_discrete_plan_names_its_own_rows_resolved_figure(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two discrete rows, two figures, each on its own plan.
+
+        The modal's discrete sentence prints ``plan.budget``.  One row is a
+        recurring definition's, which stores no figure (its amount derives
+        from the definition's price, so its column reads ``None``); the
+        other is a one-off.  Each plan carries its OWN row's resolved
+        amount, $123.45 and $67.89: never the column, and never the other
+        row's figure.
+        """
+        with app.app_context():
+            derived = generate_row_of(
+                _create_template(seed_user, amount="123.45"), seed_periods[0],
+            )
+            one_off = _create_transaction(
+                seed_user, seed_periods, name="One-off", amount="67.89",
+            )
+            db.session.commit()
+            assert derived.estimated_amount is None, "fixture: a derived row"
+
+            preview = carry_forward_service.preview_carry_forward(
+                seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+
+            assert {plan.kind for plan in preview.plans} == {
+                carry_forward_service.PLAN_KIND_DISCRETE,
+            }
+            assert {plan.item.id: plan.budget for plan in preview.plans} == {
+                derived.id: Decimal("123.45"),
+                one_off.id: Decimal("67.89"),
+            }
 
 
 class TestPreviewCarryForwardEnvelopeTargetResolution:

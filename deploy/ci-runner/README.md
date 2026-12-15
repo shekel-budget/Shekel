@@ -345,7 +345,8 @@ sudo deploy/ci-runner/slot.sh apply
 
 `apply` installs the script as `/usr/local/sbin/shekel-ci-slot` and `machine.json` in
 `/usr/local/share/shekel-ci/`, makes the slots' accounts, and writes the slice and the slot unit. It
-enables no slot. A running slot takes a changed script at its next machine.
+enables no slot. A running slot takes a changed script at its next machine, and the slice takes a
+changed limit when `apply` reloads systemd (measured 2026-12-15).
 
 ### The proof
 

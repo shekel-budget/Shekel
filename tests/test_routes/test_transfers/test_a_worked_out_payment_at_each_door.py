@@ -53,7 +53,7 @@ from app.services.stated_figure import StatedFigure
 from app.services.statement_match import RowKind
 from tests._test_helpers import on_both_sides, outstanding_set_of
 from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_routes.test_statement_reconcile import _open, _post, _row_tokens
+from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
 from tests.test_services.test_card_payment_price import (
     _card,
     _row,

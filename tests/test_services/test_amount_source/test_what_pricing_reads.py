@@ -13,17 +13,16 @@ from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
-    resolve_transaction_amount,
 )
 from tests._test_helpers import (
     write_past_the_amount_seam,
     add_txn,
     capture_sql_statements,
     create_savings_account,
+    priced_alone,
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._inputs import _load_inputs
-from app.services.transfer_legs import parent_of
 from app.utils.amount_relationships import PRICING
 
 from ._helpers import (
@@ -70,14 +69,19 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         a derived one.  Reaching past the mapping is the only way left to hold
         a derived row beside a rival figure, and that it is the only way left
         is what X-au-k bought.
+
+        Both asks are of the amounts door, the row a set of one (plan#4093,
+        ruling plan#4123).  The first loads the row's inputs before the nudge
+        is planted, so the second re-selects nothing and the planted state
+        reaches the rule, as in :meth:`test_a_legs_answer_ignores_its_parents_column`.
         """
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         basis = _basis_for(seed_user)
-        before = resolve_transaction_amount(txn, basis)
+        before = priced_alone(amounts_by_key, txn, basis)
         with db.session.no_autoflush:
             write_past_the_amount_seam(txn, nudge)
-            assert resolve_transaction_amount(txn, basis) == before
+            assert priced_alone(amounts_by_key, txn, basis) == before
             write_past_the_amount_seam(txn, None)
 
     def test_a_declared_row_cannot_carry_a_rival_figure_at_all(
@@ -157,7 +161,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         basis = _basis_for(seed_user)
         with db.session.no_autoflush:
             state_own_amount(txn, Decimal("36.00"))
-            assert resolve_transaction_amount(txn, basis) == Decimal("36.00")
+            assert priced_alone(amounts_by_key, txn, basis) == Decimal("36.00")
             state_own_amount(txn, Decimal("35.00"))
 
 
@@ -395,7 +399,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         The control is unchanged in kind and stronger in reach -- it now spans
         two packages rather than two callers of one method: what the screen
         publishes (``amounts_by_key``) and what a tick would book
-        (``transaction_service.settle_amount`` of the leg's transfer, the one
+        (``transaction_service``'s settle composition, the one
         composition since ruling plan#1983's settle fold deleted
         ``transfer_service.leg_settle_amount``) must be the same figure.
         Both are asked of the checking-side LEG since plan step
@@ -403,7 +407,11 @@ class TestTheBasisIsOneDerivationPerReadPass:
         side's record and deleted ``settle_amount(shadow)``; they were asked
         of the checking-side twin row until then (``amounts_by_key``,
         ``settle_amount``), and the figure is unchanged (ruling R-BAL167
-        class 1, plan step balance:X-bi-6-4d-2).
+        class 1, plan step balance:X-bi-6-4d-2).  The tick's figure is asked
+        of the settle's set door, ``transaction_service.settle_amounts_by_key``,
+        with the leg a set of one since plan step plan#4093 (ruling plan#4123:
+        callers price a set), where ``settle_amount`` was asked of the leg's
+        transfer; that door values a leg as its transfer too.
         """
         # The payment is the transfer, and the leg is its checking side, where
         # it was the checking-side shadow's transfer and account until plan
@@ -414,7 +422,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         leg = transfer_legs.leg_of(xfer, xfer.from_account_id)
 
         displayed = amounts_by_key([leg], basis)[leg.cell_key]
-        booked = transaction_service.settle_amount(parent_of(leg), basis)
+        booked = transaction_service.settle_amounts_by_key([leg], basis)[leg.cell_key]
 
         assert booked == displayed == Decimal("1499.10")
 

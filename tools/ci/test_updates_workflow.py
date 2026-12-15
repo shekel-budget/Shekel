@@ -1,6 +1,7 @@
 """Controls for ``updates.yml``, the weekly dependency update (rulings plan#2448-plan#2450):
-which job holds the update App's key, whose code each runs, when each runs, and how long each
-job and step may run (rulings plan#2761, plan#2762, plan#2765).
+which job holds the update App's key and which the plan tracker's door's secrets, whose code
+each runs, when each runs, and how long each job and step may run (rulings plan#2761,
+plan#2762, plan#2765).
 """
 from __future__ import annotations
 
@@ -9,7 +10,9 @@ import re
 import yaml
 
 from tools.ci import arcs
+from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, ALERT
 from tools.ci.test_ci_workflow import _is_a_limit, _workflows
+from tools.update.app import SLUG_VARIABLE
 
 
 #: The update workflow (rulings plan#2448-plan#2450), its jobs that hold the App's key, and the
@@ -27,6 +30,19 @@ NO_STEP_LIMITS = "alert"
 #: How a ``uses:`` names an action of this repository's own, which GitHub loads from the
 #: workflow's commit (``$/``) or the checkout (``./``).
 LOCAL_ACTION = ("$/", "./")
+#: The plan tracker's door's three secrets as a step that tells it is handed them, each by
+#: the name its client reads (:mod:`tools.ci.plan_door`): the service token's two and the
+#: alerts' key (``updates.yml``, THE PLAN TRACKER).
+DOOR_SECRETS = {name: f"${{{{ secrets.{name} }}}}" for name in (ACCESS_ID, ACCESS_SECRET,
+                                                                ALERT.key)}
+
+
+def secrets_named(thing: object) -> set[str]:
+    """Each secret ``thing`` (a job or a step, as read) names by attribute, and ``secrets``
+    itself for each other mention of them, by index (``secrets['UPDATE_APP_KEY']``) or whole
+    (``toJSON(secrets)``): so a set of names never matches a mention that is none."""
+    return {match[1] or match[0]
+            for match in re.finditer(r"\bsecrets\b(?:\.(\w+))?", yaml.safe_dump(thing))}
 
 
 def _runs_no_outside_action(uses: str) -> bool:
@@ -52,37 +68,43 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
 
     def test_the_refresh_reads_dev_and_sees_no_secret(self):
         """The refresh checks out ``dev`` and names no secret, variable or mint; no job but the
-        alert and the due job widens the workflow's read-only token, and each only to issues
-        (rulings plan#2466, plan#2829)."""
+        due job widens the workflow's read-only token, and only to issues (ruling plan#2829):
+        the alert opens none (ruling plan#4318)."""
         workflow = self._workflow()
         refresh = workflow["jobs"]["refresh"]
         text = yaml.safe_dump(refresh)
-        assert "secrets." not in text and "vars." not in text and MINT not in text
+        assert not secrets_named(refresh) and "vars." not in text and MINT not in text
         assert refresh["steps"][0]["with"] == {"ref": "dev", "persist-credentials": False}
         assert workflow["permissions"] == {"contents": "read"}
         assert {name: job["permissions"] for name, job in workflow["jobs"].items()
-                if "permissions" in job} == dict.fromkeys(("alert", "due"), {
-                    "contents": "read", "issues": "write"})
+                if "permissions" in job} == {"due": {"contents": "read", "issues": "write"}}
 
-    def test_a_failed_job_opens_an_issue_with_the_workflow_s_own_token(self):
-        """The alert runs when the refresh, the publish, the queue or the due job failed,
-        holding no secret, variable or mint: main's own code, given the workflow's token and
-        each job's result (ruling plan#2466), in two steps, the checkout and the alert, so it
-        installs nothing and runs on the standard library alone (``-S``; plan#2481)."""
+    def test_a_failed_job_tells_the_plan_tracker_with_the_door_s_secrets_alone(self):
+        """The alert runs when the refresh, the publish, the queue or the due job failed:
+        main's own code as the teller ``update``, given each job's result (ruling plan#2466)
+        and the door's three secrets (:data:`DOOR_SECRETS`), the alerts' key the ``update``
+        environment's, which it names; no other secret, no variable or mint, and the
+        workflow's read-only token (rulings plan#4318, plan#4324); in two steps, the checkout
+        and the alert, so it installs nothing and runs on the standard library alone (``-S``;
+        plan#2481)."""
         alert = self._workflow()["jobs"]["alert"]
+        assert set(alert) == {"needs", "if", "runs-on", "timeout-minutes", "environment",
+                              "steps"}
         assert alert["needs"] == ["refresh", "publish", "queue", "due"]
         assert alert["if"] == "failure()"
+        assert alert["environment"] == "update"
         text = yaml.safe_dump(alert)
-        assert "secrets." not in text and "vars." not in text and MINT not in text
+        assert "vars." not in text and MINT not in text
+        assert secrets_named(alert) == set(DOOR_SECRETS)
         checkout, step = alert["steps"]
         assert checkout["uses"].startswith("actions/checkout@")
         assert checkout["with"] == {"persist-credentials": False}
         assert step["env"] == {
-            "GH_TOKEN": "${{ github.token }}",
+            **DOOR_SECRETS,
             "RUN": "${{ github.server_url }}/${{ github.repository }}/actions/runs/"
                    "${{ github.run_id }}",
             **{job.upper(): f"${{{{ needs.{job}.result }}}}" for job in alert["needs"]}}
-        assert step["run"] == ('python3 -S -m tools.update.alert "${RUN}" ' + " ".join(
+        assert step["run"] == ('python3 -S -m tools.update.alert update "${RUN}" ' + " ".join(
             f'"{job}=${{{job.upper()}}}"' for job in alert["needs"]))
 
     def test_the_due_job_holds_only_the_workflow_s_token(self):
@@ -93,7 +115,7 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
         due = self._workflow()["jobs"]["due"]
         assert set(due) == {"if", "runs-on", "timeout-minutes", "permissions", "steps"}
         text = yaml.safe_dump(due)
-        assert "secrets." not in text and "vars." not in text and MINT not in text
+        assert not secrets_named(due) and "vars." not in text and MINT not in text
         checkout, install, step = due["steps"]
         assert checkout["uses"].startswith("actions/checkout@")
         assert checkout["with"] == {"persist-credentials": False}
@@ -102,17 +124,21 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
         assert step["run"] == "python -m tools.update.due"
 
     def test_each_keyed_job_runs_mains_code_and_hands_its_token_to_one_step(self):
-        """Each keyed job, and no other, names the environment ``update``, whose secret the
-        key is and which GitHub refuses a job on any ref but main (ruling plan#2472); each holds
+        """Each keyed job, and the alert for the alerts' key alone, and no other, names the
+        environment ``update``, whose secrets the App's key and the alerts' key are and which
+        GitHub refuses a job on any ref but main (ruling plan#2472); each keyed job holds
         exactly its keys, so no job-level ``env`` or ``defaults`` reaches its steps; it checks
         out the workflow's own commit; the key goes to the mint alone, narrowed to the two
         permissions each job was measured to need, Workflows never among them (``updates.yml``,
-        THE KEY; rulings plan#2477, plan#2807), no other step naming a secret by attribute or by
-        index (``secrets['UPDATE_APP_KEY']``), and the token to the one step after it, which runs
-        the job's module."""
+        THE KEY; rulings plan#2477, plan#2807), and the token to the one step after it, which
+        runs the job's module; the queue's step alone is handed the App's slug as the mint
+        outputs it, by which it knows the App's pull requests (ruling plan#4394); the door's
+        three secrets go to the queue's step alone, which tells the plan tracker (THE PLAN
+        TRACKER); no other step names a secret, by attribute, by index
+        (``secrets['UPDATE_APP_KEY']``) or whole."""
         jobs = self._workflow()["jobs"]
         assert {name: job["environment"] for name, job in jobs.items()
-                if "environment" in job} == dict.fromkeys(KEYED, "update")
+                if "environment" in job} == dict.fromkeys((*KEYED, "alert"), "update")
         assert {name: set(jobs[name]) for name in KEYED} == {
             "publish": {"needs", "runs-on", "timeout-minutes", "environment", "steps"},
             "queue": {"if", "runs-on", "timeout-minutes", "environment", "steps"}}
@@ -127,11 +153,16 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
                 "private-key": "${{ secrets.UPDATE_APP_KEY }}",
                 "permission-contents": "write", "permission-pull-requests": "write"}, name
             assert use["env"]["UPDATE_TOKEN"] == "${{ steps.token.outputs.token }}", name
+            assert use["env"].get(SLUG_VARIABLE) == (
+                "${{ steps.token.outputs.app-slug }}" if name == "queue" else None), name
             assert use["run"].startswith(f"python -m {module}"), name
-            for step in steps:
-                if step is not mint:
-                    assert not re.search(r"\bsecrets\b", yaml.safe_dump(step)), (name, step)
+            assert secrets_named(mint) == {"UPDATE_APP_KEY"}, name
+            tells = DOOR_SECRETS if name == "queue" else {}
+            assert {key: value for key, value in use["env"].items()
+                    if key in DOOR_SECRETS} == tells, name
+            assert secrets_named(use) == set(tells), name
             for step in steps[:-2]:
+                assert not secrets_named(step), (name, step)
                 assert "steps.token" not in yaml.safe_dump(step), (name, step)
 
     def test_each_job_runs_only_from_main_on_the_schedule_its_condition_names(self):

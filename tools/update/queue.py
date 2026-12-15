@@ -1,17 +1,20 @@
 """The daily update queue (ruling plan#2449): each open pull request of Dependabot or the update
 App put in ``dev``'s merge queue when it moves pinned versions alone, none across a major, at the
-head it was judged at; and a comment of the App's, mentioning no one, written once on each
-that cannot be for each thing it tells (rulings plan#2450, plan#2467, plan#2468, plan#3622).
+head it was judged at; and each that cannot be told to the plan tracker, which files a card for
+it once for each thing told (rulings plan#2450, plan#2467, plan#2468, plan#3619, plan#3722).
 
 **It runs main's own code** (``.github/workflows/updates.yml``'s ``queue`` job), holding the
-update App's token (ruling plan#2448) and only the ``landing`` group's packages; GitHub hands
-the key only to a job of a run on ``main`` (the environment ``update``, ruling plan#2472), so
-it is used by code already released and never by a pull request's.
+update App's token (ruling plan#2448), the secrets the tracker's door takes
+(:mod:`tools.ci.plan_door`), and only the ``landing`` group's packages; GitHub hands the App's
+key and the tracker's alerts' key only to a job of a run on ``main`` (the environment
+``update``, ruling plan#2472), so they are used by code already released and never by a pull
+request's.
 
 **Which pull requests**: each open one of this repository (none from a fork) opened by
 Dependabot or by the App, as GraphQL names a bot: by its slug, ``dependabot``, where REST says
-``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is
-:data:`tools.update.app.APP`.
+``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is the one the mint of its token
+names (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394), so the App whose key the run
+holds is the App whose pull requests it judges.
 
 - **Into ``main``**: a Dependabot security update, which ignores the config's
   ``target-branch``, is retargeted to ``dev`` (:func:`_retarget`) and judged on a later run,
@@ -26,11 +29,14 @@ Dependabot or by the App, as GraphQL names a bot: by its slug, ``dependabot``, w
   whose checks have not all passed are left, each said with its reason, and read again on the
   next day's run.
 
-**What is told** is a comment from the App on the pull request, written once for each thing
-it tells (:func:`_told`), which mentions no one (ruling plan#3622): what reaches the developer
-is the card ``quill sync`` files for the pull request, or puts it on while one is open for it
-(rulings plan#3619, plan#3722, below).  The comments written before plan#3627 open mentioning
-him; their markers are read as any other's.
+**What is told** goes to the plan tracker, one ``told`` alert for each pull request that
+waits (:func:`_told`, through :func:`tools.update.teller.told`; plan#4324), as the teller
+:data:`tools.update.teller.UPDATE`: the tracker files a card for the pull request, first in
+the High group, or puts what is new on the card open for it, and takes nothing it took before
+(the tracker's ``server/alerts.py``, rulings plan#3619, plan#3620, plan#3722).  So the queue
+reads nothing back and tells each thing on every run it still holds: the tracker's record of
+what each card holds, which no edit can drop, says once.  A pull request the plan refused, or
+that could not be told, is one that failed (below).
 
 - **removed from the merge queue at its head**: GitHub took it out of the queue (a check
   failed on top of ``dev``, say) after testing the head it has now, which the removal says:
@@ -38,29 +44,30 @@ him; their markers are read as any other's.
   (measured 2026-11-01 on #589 and #592).  A removal that tested another head, as one a push
   causes does (the publish moving a queued ``update/lock``), or that names no merge, is none
   at the new head, which is judged afresh.  It is left until its head changes, a Dependabot
-  rebase or the next Monday's publish (ruling plan#2468), never put back daily, and told once
-  for that head.
+  rebase or the next Monday's publish (ruling plan#2468), never put back daily, and told for
+  that head, which the plan takes once.
 - **waiting for a card**: the walk gives a reason, so a session must take it onto a card.
-  It is told once for each thing it waits on (:class:`~tools.quill.door.Reason`), so a new
-  major is told once however often its branch is made again on a later ``dev``, and again
-  when a later major arrives on the same pull request (ruling plan#2450), a major beside a
-  package the lock adds included.  **One case is told once per pull request**: a change the
+  It is told for each thing it waits on (:class:`~tools.quill.door.Reason`), each of which
+  the plan takes once, so a new major is taken once however often its branch is made again on
+  a later ``dev``, and again when a later major arrives on the same pull request (ruling
+  plan#2450), a major beside a package the lock adds included.  **One case is taken once per
+  pull request**: a change the
   Monday refresh prepares alone whose moved requirement uv cannot lock carries
   ``pyproject.toml`` alone, which pins no version, so the walk reads no major in it and it
   waits on that one refusal, whichever major its requirement later moves to.  Such a pull
   request's own checks fail by design (the landing check refuses it with no card), so they
   tell nothing more.
 - **red**: it moves pinned versions alone, but a check at its head failed or errored.  It
-  is told once for that head and put in the queue on a later run once every check there
-  passes (a re-run), or judged afresh at its next head.
+  is told for that head, which the plan takes once, and put in the queue on a later run once
+  every check there passes (a re-run), or judged afresh at its next head.
 
-Each comment holds a marker for each thing it tells, a digest of it, so nothing a pull
-request carries is spelled inside an HTML comment (:func:`tools.update.app.marker`, its one
-form).  The App's own comments are the one record of what was told, read here only when there
-is something to tell (:func:`_markers`), and read by ``quill sync`` too, which files a card for
-each thing told that no card for its pull request holds, or puts it on the card open for that
-pull request (rulings plan#3619, plan#3722); a marker in anyone else's comment counts for
-nothing.
+Each alert's place is the pull request, named with its repository
+(``shekel-budget/Shekel PR 12``, ruling plan#4320), since a pull request's number restarts with
+its repository and a thing told on one is held for good.  Its marks are the digest of each
+thing it tells (:func:`tools.update.app.mark`), since a wait can be a whole refusal sentence,
+past the 100 characters a mark holds.  Its title is the pull request's, cut to the plan's cap
+(:func:`tools.update.teller.capped`); its text names the pull request and links it, its title
+in a code block (:func:`tools.update.teller.block`), then the queue's words (:func:`_body`).
 
 **Why the queue and not auto-merge** (measured 2026-10-31): GitHub's ``AutoMergeRequest`` holds
 no head commit, and its documentation turns auto-merge off on a push only when the pusher has
@@ -78,11 +85,14 @@ judged once the rounds end, after the others.
 Usage, at the root of a checkout whose ``origin`` is this repository, which serves each trial
 merge with no credential, being public::
 
-    UPDATE_TOKEN=<token> GITHUB_REPOSITORY=<owner>/<name> python -m tools.update.queue
+    UPDATE_TOKEN=<token> UPDATE_APP_SLUG=<the App's slug> GITHUB_REPOSITORY=<owner>/<name> \
+        PLAN_CI_ACCESS_ID=<id> PLAN_CI_ACCESS_SECRET=<secret> PLAN_ALERT_KEY=<key> \
+        python -m tools.update.queue
 
-It prints a line for each pull request it reads, what it did and why.  Exit status: 0 each one
-read and done; 1 a read or a write failed, each other pull request still tried, or a variable
-is unset, saying which.
+It prints a line for each pull request it reads, what it did and why, and the plan's answer for
+each it told.  Exit status: 0 each one read and done; 1 a read or a write failed, or the plan
+took nothing it was told of one (a door secret unset among the reasons), each other pull request
+still tried, or a variable it starts with is unset, saying which.
 """
 from __future__ import annotations
 
@@ -99,6 +109,7 @@ import requests
 
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import MAIN, GitError, git
+from tools.ci.plan_door import Answer, Route, posted
 from tools.quill.door import (
     GitHub,
     GitHubError,
@@ -109,15 +120,15 @@ from tools.quill.door import (
     unversioned_between,
 )
 from tools.update.app import (
-    APP,
     INTO,
     REPOSITORY_VARIABLE,
+    SLUG_VARIABLE,
     TOKEN_VARIABLE,
     bot_of,
-    marker,
-    markers,
+    mark,
     unset,
 )
+from tools.update.teller import UPDATE, Untaken, block, capped, told
 
 #: Dependabot, as GraphQL names its bot (measured on #626, 2026-10-31).
 DEPENDABOT = "dependabot"
@@ -141,7 +152,7 @@ _FAILED = frozenset({"FAILURE", "ERROR"})
 _REMOVED = "RemovedFromMergeQueueEvent"
 
 #: What the run reads of each pull request.
-_FIELDS = """number id headRefName isDraft isCrossRepository isInMergeQueue baseRefName
+_FIELDS = """number id url title headRefName isDraft isCrossRepository isInMergeQueue baseRefName
 headRefOid mergeable author { __typename login } potentialMergeCommit { oid }
 commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
 timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { __typename
@@ -160,17 +171,6 @@ _OPEN = """query($owner: String!, $name: String!, $after: String) {
 _ONE = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { %s } }
 }""" % _FIELDS
-#: A page of one pull request's comments, each with its author.
-_COMMENTS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      comments(first: 100, after: $after) {
-        nodes { author { __typename login } body }
-        pageInfo { hasNextPage endCursor }
-      }
-    }
-  }
-}"""
 #: A pull request put in its base branch's merge queue only at the head named.
 _ENQUEUE = """mutation($id: ID!, $head: GitObjectID!) {
   enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
@@ -182,19 +182,22 @@ _ENQUEUE = """mutation($id: ID!, $head: GitObjectID!) {
 @dataclass(frozen=True)
 class Pull:  # pylint: disable=too-many-instance-attributes
     """An open pull request as the run reads it: its ``number`` and GraphQL ``node`` id; its
-    head ``branch``; ``bot``, the slug of the bot that opened it, None when no bot did;
-    whether it is from a ``fork``, a ``draft``, or ``queued`` already; its ``base`` branch and
-    ``head`` commit; GitHub's ``mergeable`` and its trial ``merge`` (None until made);
-    ``checks``, the state of every check at ``head``, None where none is reported there; and
-    ``removed``, why GitHub removed it from the merge queue as GitHub says it, where its last
-    removal tested ``head`` (:data:`_REMOVED`), None where none did.
+    page's ``url`` and its ``title``, which what is told of it names; its head ``branch``;
+    ``bot``, the slug of the bot that opened it, None when no bot did; whether it is from a
+    ``fork``, a ``draft``, or ``queued`` already; its ``base`` branch and ``head`` commit;
+    GitHub's ``mergeable`` and its trial ``merge`` (None until made); ``checks``, the state of
+    every check at ``head``, None where none is reported there; and ``removed``, why GitHub
+    removed it from the merge queue as GitHub says it, where its last removal tested ``head``
+    (:data:`_REMOVED`), None where none did.
 
-    Pylint: too-many-instance-attributes (13/7) -- **thirteen because the run reads thirteen
+    Pylint: too-many-instance-attributes (15/7) -- **fifteen because the run reads fifteen
     fields of GitHub's pull request**, one each, all read together and re-read together.
     """
 
     number: int
     node: str
+    url: str
+    title: str
     branch: str
     bot: str | None
     fork: bool
@@ -225,7 +228,8 @@ def _pull(node: dict) -> Pull:
     latest = node["timelineItems"]["nodes"]
     removal = latest[0] if latest and latest[0]["__typename"] == _REMOVED else None
     return Pull(
-        number=node["number"], node=node["id"], branch=node["headRefName"],
+        number=node["number"], node=node["id"], url=node["url"], title=node["title"],
+        branch=node["headRefName"],
         bot=bot_of(node),
         fork=node["isCrossRepository"], draft=node["isDraft"], queued=node["isInMergeQueue"],
         base=node["baseRefName"], head=node["headRefOid"], mergeable=node["mergeable"],
@@ -256,15 +260,17 @@ def _read(github: GitHub, repository: str, number: int) -> Pull:
 @dataclass(frozen=True)
 class Queue:
     """One run of the queue: ``github``, under the App's token; the ``repository`` it reads;
-    ``app``, the App's slug, as GraphQL names the bot that opens its pull requests and writes
-    its comments; ``root``, the checkout it judges each trial merge in; and ``sleep``, its wait
-    between reads of a trial merge GitHub has not made."""
+    ``app``, the App's slug, as GraphQL names the bot that opens its pull requests; ``root``,
+    the checkout it judges each trial merge in; ``sleep``, its wait between reads of a trial
+    merge GitHub has not made; and ``send``, how it posts what it tells to the plan tracker's
+    door (:func:`tools.ci.plan_door.posted`)."""
 
     github: GitHub
     repository: str
     app: str
     root: Path
     sleep: Callable[[float], None]
+    send: Callable[[Route, object], Answer]
 
 
 def _making(pull: Pull) -> bool:
@@ -319,34 +325,40 @@ def _onto(root: Path, pull: Pull) -> str | None:
     return parents[0] if len(parents) == 2 and parents[1] == pull.head else None
 
 
-def _markers(queue: Queue, pull: Pull) -> frozenset[str]:
-    """Each marker (:func:`tools.update.app.marker`) in a comment the App wrote on ``pull``
-    (:func:`tools.update.app.bot_of`), read page by page."""
-    owner, name = queue.repository.split("/", 1)
-    nodes, _ = paged(partial(queue.github.graphql, _COMMENTS, owner=owner, name=name,
-                             number=pull.number),
-                     lambda answer: answer["repository"]["pullRequest"]["comments"],
-                     f"the comments of pull request #{pull.number} of {queue.repository}")
-    return frozenset(found for node in nodes
-                     if bot_of(node) == queue.app
-                     for found in markers(node["body"]))
+def _body(queue: Queue, pull: Pull, words: str) -> str:
+    """The text of what is told of ``pull``: which pull request of the queue's repository it is,
+    its link, its title in a code block (:func:`tools.update.teller.block`), which may hold
+    anything, then ``words``, the queue's own sentences, joined onto one line, which each
+    caller opens with a word of its own: so no line of them opens a construct of Markdown that
+    spans lines (a code fence, an HTML block), and the plan's own lines after them are read as
+    its own (the contract, plan#4280's comment 1572)."""
+    return "\n".join([
+        f"The daily update queue tells this of pull request {pull.number} of "
+        f"{queue.repository}, <{pull.url}>, titled:", "", block(pull.title), "",
+        " ".join(words.splitlines())])
 
 
-def _told(queue: Queue, pull: Pull, told: Sequence[str], text: str) -> str:
-    """Comment on ``pull`` saying ``text``, which mentions no one (ruling plan#3622), marked
-    with each of ``told`` (:func:`tools.update.app.marker`), unless the App's comments hold
-    every one of those marks already: what was done, for the pull request's line."""
-    marks = [marker(thing) for thing in told]
-    if set(marks) <= _markers(queue, pull):
-        return "told in a comment already"
-    queue.github.rest("POST", f"/repos/{queue.repository}/issues/{pull.number}/comments",
-                      {"body": "\n".join([text, "", *marks]) + "\n"})
-    return "told in a comment"
+def _told(queue: Queue, pull: Pull, things: Sequence[str], words: str) -> str:
+    """Tell the plan tracker each of ``things`` of ``pull``, saying ``words``: one ``told``
+    alert, its place the pull request and its marks the digest of each
+    (:func:`tools.update.app.mark`): the plan's answer, for the pull request's line.
+
+    Raises:
+        tools.update.teller.Untaken: when the plan took nothing of it, saying why.
+    """
+    said = told(UPDATE, {
+        "kind": "told",
+        "place": f"{queue.repository} PR {pull.number}",
+        "marks": [mark(thing) for thing in things],
+        "title": capped(f"Shekel PR {pull.number}: ", pull.title),
+        "body": _body(queue, pull, words),
+    }, queue.send)
+    return f"told the plan: {said}"
 
 
 def _removed(queue: Queue, pull: Pull) -> str:
-    """Tell once for its head that GitHub removed ``pull`` from the merge queue there, where
-    it waits for a new head (ruling plan#2468): its line's text."""
+    """Tell for its head that GitHub removed ``pull`` from the merge queue there, where it
+    waits for a new head (ruling plan#2468), which the plan takes once: its line's text."""
     said = _told(queue, pull, [f"removed {pull.head}"],
                  f"GitHub removed this pull request from the merge queue at "
                  f"{pull.head[:12]} ({pull.removed}). The daily update queue leaves it until "
@@ -357,8 +369,8 @@ def _removed(queue: Queue, pull: Pull) -> str:
 
 
 def _waiting(queue: Queue, pull: Pull, reasons: Sequence[Reason]) -> str:
-    """Tell once for each thing it waits on that ``pull`` waits for a card for ``reasons``
-    (ruling plan#2450): its line's text."""
+    """Tell for each thing it waits on that ``pull`` waits for a card for ``reasons`` (ruling
+    plan#2450), which the plan takes once for each: its line's text."""
     clauses = "; ".join(reason.clause for reason in reasons)
     said = _told(queue, pull, sorted({f"card {reason.waits_on}" for reason in reasons}),
                  f"This pull request waits for a card: {clauses}. A session reads the "
@@ -368,8 +380,8 @@ def _waiting(queue: Queue, pull: Pull, reasons: Sequence[Reason]) -> str:
 
 
 def _red(queue: Queue, pull: Pull) -> str:
-    """Tell once for its head that ``pull`` moves pinned versions alone but a check failed
-    there: its line's text."""
+    """Tell for its head that ``pull`` moves pinned versions alone but a check failed there,
+    which the plan takes once: its line's text."""
     said = _told(queue, pull, [f"red {pull.head}"],
                  f"This pull request moves pinned versions alone, but its checks at "
                  f"{pull.head[:12]} are {pull.checks}. The daily update queue puts it in the "
@@ -432,6 +444,7 @@ def _judged(queue: Queue, pull: Pull) -> str:
         GitHubError, requests.RequestException: when GitHub refuses a read or a write, or
             cannot be reached.
         tools.ci.gitcmd.GitError: as :func:`_onto` and the walk raise it.
+        tools.update.teller.Untaken: when the plan took nothing told of it (:func:`_told`).
     """
     if why := _unmade(pull):
         return f"left: {why}"
@@ -452,6 +465,7 @@ def queued(queue: Queue, pull: Pull) -> str | None:
         GitHubError, requests.RequestException: when GitHub refuses a read or a write, or
             cannot be reached.
         tools.ci.gitcmd.GitError: as :func:`_onto` and the walk raise it.
+        tools.update.teller.Untaken: when the plan took nothing told of it (:func:`_told`).
     """
     if pull.base == OFF:
         _retarget(queue.github, queue.repository, pull)
@@ -479,12 +493,15 @@ def _failed(pull: Pull, why: str) -> int:
 
 def _tried(pull: Pull, act: Callable[[], str | None]) -> int | None:
     """Do ``act``, what the run does with ``pull``, printing its line: 0 done; 1 where a read or
-    a write failed (:func:`_failed`), each other pull request still tried; None where ``act``
-    says the run waits for its trial merge (:func:`queued`), printing nothing."""
+    a write failed, or the plan took nothing told of it (:func:`_failed`), each other pull
+    request still tried; None where ``act`` says the run waits for its trial merge
+    (:func:`queued`), printing nothing."""
     try:
         line = act()
     except (GitHubError, requests.RequestException, GitError) as error:
         return _failed(pull, described(error))
+    except Untaken as error:
+        return _failed(pull, str(error))
     if line is None:
         return None
     _line(pull, line)
@@ -510,37 +527,38 @@ def _each(queue: Queue, pulls: Sequence[Pull]) -> int:
     return failed
 
 
-def run(github: GitHub, repository: str, app: str, root: Path,
-        sleep: Callable[[float], None] = time.sleep) -> int:
-    """Put each pull request of ``repository`` by Dependabot or the App ``app`` that moves
-    pinned versions alone in the merge queue, or tell on it why not (:func:`queued`),
-    judged in the checkout at ``root``, printing a line for each; exit as the module says."""
+def run(queue: Queue) -> int:
+    """Put each pull request of ``queue``'s repository by Dependabot or its App that moves
+    pinned versions alone in the merge queue, or tell the plan tracker why not
+    (:func:`queued`), judged in its checkout, printing a line for each; exit as the module
+    says."""
     try:
-        pulls = _open(github, repository)
+        pulls = _open(queue.github, queue.repository)
     except (GitHubError, requests.RequestException) as error:
         print(f"update queue: nothing was read: {described(error)}", file=sys.stderr)
         return 1
-    bots = {DEPENDABOT, app}
+    bots = {DEPENDABOT, queue.app}
     ours = [pull for pull in pulls if pull.bot in bots and not pull.fork]
-    failed = _each(Queue(github, repository, app, root, sleep), ours)
+    failed = _each(queue, ours)
     print(f"update queue: {len(ours)} of {len(pulls)} open pull requests are by "
           f"{' or '.join(sorted(bots))}; {failed} failed")
     return 1 if failed else 0
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO,
-         sleep: Callable[[float], None] = time.sleep) -> int:
+         sleep: Callable[[float], None] = time.sleep,
+         send: Callable[[Route, object], Answer] = posted) -> int:
     """Run the queue over the repository and with the token the environment names, as the App
-    :data:`tools.update.app.APP`."""
+    whose slug it names beside the token, telling the plan tracker by ``send``."""
     argparse.ArgumentParser(prog="python -m tools.update.queue",
                             description="The daily update queue (ruling plan#2449).",
                             ).parse_args(argv)
-    if missing := unset(TOKEN_VARIABLE, REPOSITORY_VARIABLE):
+    if missing := unset(TOKEN_VARIABLE, SLUG_VARIABLE, REPOSITORY_VARIABLE):
         print(f"update queue: {', '.join(missing)} unset, so nothing was read",
               file=sys.stderr)
         return 1
-    return run(GitHub(os.environ[TOKEN_VARIABLE]), os.environ[REPOSITORY_VARIABLE], APP, root,
-               sleep)
+    return run(Queue(GitHub(os.environ[TOKEN_VARIABLE]), os.environ[REPOSITORY_VARIABLE],
+                     os.environ[SLUG_VARIABLE], root, sleep, send))
 
 
 if __name__ == "__main__":

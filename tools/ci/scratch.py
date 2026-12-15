@@ -17,7 +17,9 @@ sentinel's controls joined it for BAL-609, each once spelled in both suites; the
 ``main`` read beside ``dev`` (:func:`point_main`) joined it at X-cx L9d's review fix, and
 the bare ``origin`` quill's claims are pushed to (:func:`with_origin`) at X-cx's M1, and the
 second clone of it that moves ``dev`` and claims as GitHub and other sessions do
-(:func:`elsewhere`) at M1's review.
+(:func:`elsewhere`) at M1's review, and the commit pushed from that clone (:func:`land`) with
+the session-start hook's release line (plan#4311), and the ``uv.lock`` those commits hold
+(:func:`lock`) at its review, once spelled alike in the tests of both.
 """
 from __future__ import annotations
 
@@ -65,6 +67,15 @@ def commit_files(root: Path, base: str, message: str, files: dict[str, str | Non
     return run(root, "rev-parse", "HEAD")
 
 
+def lock(*packages: tuple[str, str]) -> str:
+    """The text of a ``uv.lock`` holding each of ``packages``, a name and a version, from PyPI:
+    what the tests of the versions a branch pins (``tools/quill/_versions.py``) commit, as
+    :func:`land` or :func:`commit_files` writes it."""
+    return "version = 1\nrevision = 5\n" + "".join(
+        f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+        'source = { registry = "https://pypi.org/simple" }\n' for name, version in packages)
+
+
 def repository(parent: Path, name: str = "code") -> Path:
     """An empty repository ``parent / name`` whose first branch is ``dev``, never a real
     checkout; its path."""
@@ -109,6 +120,17 @@ def elsewhere(work: Path) -> Path:
     run(other, "fetch", "--quiet", "origin", f"+refs/heads/dev:{tracking(DEV)}",
         f"+refs/heads/main:{tracking(MAIN)}")
     return other
+
+
+def land(work: Path, branch: str, files: dict[str, str | None]) -> str:
+    """A commit of ``files`` (written or deleted, as :func:`commit_files` does) on the tip of
+    ``origin``'s ``branch`` (``dev`` or ``main``), pushed from the second clone
+    (:func:`elsewhere`), so ``work`` sees it only through a fetch of its own; its sha."""
+    other = elsewhere(work)
+    tip = run(other, "rev-parse", tracking(f"origin/{branch}"))
+    sha = commit_files(other, tip, branch, files)
+    run(other, "push", "--quiet", "origin", f"{sha}:refs/heads/{branch}")
+    return sha
 
 
 def point_dev(root: Path, sha: str) -> None:

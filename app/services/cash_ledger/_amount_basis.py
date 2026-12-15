@@ -44,7 +44,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # sites below defer to avoid (finding N-267).  The LOAN half needed the
     # same deferral until plan step X-au-g-2a; its producer is a module of this
     # package now, so it is imported outright above.
-    from app.services.income_service import PaycheckPricing, SalaryPricing
+    from app.services.income_service import PaycheckPricing
+    from app.services.salary_row_pricing import SalaryPricing
 
 @dataclass(frozen=True)
 class AmountBasis:
@@ -102,7 +103,7 @@ class AmountBasis:
             cannot name a different owner than the paychecks do.
         scenario_id: The scenario they resolve under.
         salary: The scenario-and-pricer salary derivation
-            (:class:`app.services.income_service.SalaryPricing`): what each
+            (:class:`app.services.salary_row_pricing.SalaryPricing`): what each
             active profile pays, per template and period, read from the
             pass's own pricer.
         loans: The pass's loan derivation
@@ -174,7 +175,8 @@ def amount_basis(
     ``loan_pricing(scenario_id, date.today())`` and resolved every loan-payment
     shadow's P&I against that one date -- finding **N-40**, and the last
     ``date.today()`` call anywhere in this package (a control asserts the
-    absence: ``test_amount_source.TestTheAmountModelReadsNoClock``).  Ruling
+    absence: ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``).  Ruling
     **R-IJ** closed it STRUCTURALLY rather than by threading a different date: a
     loan's contractual terms resolve on the installment they govern, so
     :class:`._loan_pricing.LoanPricing` has no date to take.  Plan step
@@ -201,18 +203,18 @@ def amount_basis(
     Returns:
         The unresolved :class:`AmountBasis` for that owner and scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- ``income_service`` is imported
+    # Pylint: ``import-outside-toplevel`` -- ``salary_row_pricing`` is imported
     # locally to keep the paycheck / tax stack off this module's load path and
     # out of any import cycle, exactly as ``_amounts`` has always done; it is
     # only needed at call time.  The LOAN derivation needed the same deferral
     # until plan step X-au-g-2a moved it into this package, and now does not:
     # :func:`._loan_pricing.loan_pricing` is imported at the top.
     # pylint: disable=import-outside-toplevel
-    from app.services import income_service
+    from app.services import salary_row_pricing
     return AmountBasis(
         user_id=paychecks.user_id,
         scenario_id=scenario_id,
-        salary=income_service.salary_pricing(scenario_id, paychecks),
+        salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
         loans=loan_pricing(loan_calendars),
     )
 
@@ -244,7 +246,8 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
         The unresolved :class:`AmountBasis` for that owner and scenario.
     """
     # Pylint: ``import-outside-toplevel`` -- deferred for the reason
-    # :func:`amount_basis` defers the same import (finding N-267).
+    # :func:`amount_basis` defers ``salary_row_pricing``, which loads
+    # ``income_service`` in turn (finding N-267).
     # pylint: disable=import-outside-toplevel
     from app.services import income_service
     return amount_basis(

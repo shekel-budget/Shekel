@@ -188,9 +188,10 @@ from app.utils.dates import add_months
 from app.utils.money import round_money
 
 from ._context import BalanceContext
+from ._landing import landing_day
 from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
-from ._plan_records import _ONE_DAY, LoanForwardPlan, PlannedPayment
+from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import (
     contractual_schedule_from_origination,
     resolved_loan,
@@ -239,8 +240,9 @@ class _ForwardInputs:
             (:func:`app.services.loan_resolver.resolve_periods`), its escrow
             lines with their full version history, and its contractual due day
             (the due-date fallback) -- as the plan carries them.
-        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d`` and the
-            past/future boundary is ``as_of`` itself.
+        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d``
+            (:func:`~._landing.landing_day`) and the past/future boundary is
+            ``as_of`` itself.
     """
 
     calendar: LoanCalendar
@@ -376,7 +378,6 @@ def _planned_from_legs(
         One :class:`PlannedPayment` per projected leg (``is_estimated=False``).
     """
     planned: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     for leg in legs:
         due = loan_payment_due_date(leg, fwd.calendar.payment_day)
         # ONE producer, no fallback.  The ``is None`` dance this replaced
@@ -387,7 +388,7 @@ def _planned_from_legs(
         # is the leg's only answer.
         planned.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
+            effective_date=landing_day(due, fwd.as_of),
             cash=resolve_amount(parent_of(leg), basis),
             is_estimated=False,
         ))
@@ -471,7 +472,6 @@ def _estimated_from_contract(
         (``is_estimated=True``), plus the post-contractual extension installments.
     """
     estimated: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     calendar = fwd.calendar
     extension = _extension_dates(contractual, calendar)
 
@@ -497,7 +497,7 @@ def _estimated_from_contract(
         )
         estimated.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
+            effective_date=landing_day(due, fwd.as_of),
             cash=round_money(contractual_pi + escrow),
             is_estimated=True,
         ))

@@ -40,14 +40,14 @@ download, and an error naming `REV` means the pull failed and that line download
 the output for an error before going on:
 
 ```bash
-docker pull ghcr.io/saltyreformed-labs/shekel:latest
-REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/saltyreformed-labs/shekel:latest)
+docker pull ghcr.io/shekel-budget/shekel:latest
+REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/shekel-budget/shekel:latest)
 mkdir -p deploy/nginx-bundled deploy/valkey
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/docker-compose.yml"
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/.env.example"
-curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
-curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/users.acl"
-curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/start.sh"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/docker-compose.yml"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/.env.example"
+curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
+curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/users.acl"
+curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/start.sh"
 ```
 
 ### 3. Configure Environment
@@ -133,7 +133,7 @@ together, so an update takes both. From your `shekel` directory:
 
 If a `docker-compose.override.yml` of yours pins the app image by digest, put the new release's
 digest there first (`deploy/README.md`, "Updating the digest") and name that pinned image in step
-1's block in place of `ghcr.io/saltyreformed-labs/shekel:latest`. `--remove-orphans` removes each
+1's block in place of `ghcr.io/shekel-budget/shekel:latest`. `--remove-orphans` removes each
 container whose service the new `docker-compose.yml` no longer names, as it removes
 `shekel-prod-redis` once Valkey replaces it. Database migrations run automatically on startup.
 
@@ -389,7 +389,7 @@ uv --version
 
 ```bash
 cd ~/projects  # or wherever you keep code
-git clone https://github.com/saltyreformed-labs/Shekel.git
+git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus

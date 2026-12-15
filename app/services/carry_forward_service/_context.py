@@ -563,7 +563,7 @@ def _generated_row_price(template, fields) -> Decimal:
     A salary-linked definition is the one state where the two rules could
     part, and both refuse there: ``stated_price`` refuses a definition that
     does not own its amount (``AmountUnresolvable``), and rule 2 refuses an
-    EXPENSE row (``income_service.salary_net_for``), which an envelope's row
+    EXPENSE row (``salary_row_pricing.salary_net_for``), which an envelope's row
     is because every door refuses an envelope to an income definition.
 
     Args:

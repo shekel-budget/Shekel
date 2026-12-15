@@ -1,0 +1,11 @@
+# The findings already in Shekel's history that the secret check lets through (ruling plan#4437).
+#
+# pre-receive.sh hands this file to gitleaks (--gitleaks-ignore-path). The first push of Shekel
+# into Gitea carries its whole history, in which gitleaks finds what this list holds; every
+# finding not on it is refused, in that push and every later one.
+#
+# One finding a line, as gitleaks names it: COMMIT:FILE:RULE:LINE. Each names its commit: an
+# entry without one (FILE:RULE:LINE) would let the same line through in every commit ever pushed,
+# so tests/test_forge/test_secret_check.py refuses one. A line starting with # is a comment.
+#
+# An entry is added by a pull request into dev, reviewed as one, never by hand on the host.

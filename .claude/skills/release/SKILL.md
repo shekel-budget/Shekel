@@ -351,10 +351,11 @@ Exit 0 ends with its `verdict:` line. Exit 2 listed nothing (the file says why),
 no `verdict:` line is a crash: either is a STOP.
 
 **Steps before the merge.** A subsection of `docs/runbook/2_deployment.md` 2.6 for a card the
-release carries may mark steps as the developer's and as coming before the merge into `main`. Ask
-Josh to do them, in plain words with its links, then run its read-back, the block opening with the
-source line, its output into `$R/before_merge_<card>.txt`. A read-back that does not hold is a
-STOP: the question below is not asked, and nothing merges.
+release carries may mark steps as coming before the merge into `main`. Run them in 2.6's order as
+step 11 runs host steps, but ask Josh to do each it marks as the developer's, in plain words with its
+links; run each read-back, the block opening with the source line, its output into
+`$R/before_merge_<card>.txt`. A read-back that does not hold is a STOP: the question below is not
+asked, and nothing merges.
 
 Header "Release ok". The question lists, in plain words with each id after its words:
 
@@ -601,6 +602,10 @@ wait holds the deploy: go on to step 9, and read both before step 13.
 
 ## 9. The dry run
 
+**Steps before the dry run.** A step 2.6 marks as coming before the dry run, for a card the release
+carries, runs here first, as step 5 runs one before the merge, its output into
+`$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
+
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${DIGEST:?}"
@@ -696,7 +701,7 @@ each queue run, the build, each host step, the dry run, the deploy, verify, main
 a run that ended early says where and why, and names what it left open. Beside it:
 `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
 `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
-`host_<card>_<step>.txt`,
+`before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
 and `build_failed_<run>_attempt<n>.txt` (a build re-run), `dryrun.txt`, `deploy_since.txt`,

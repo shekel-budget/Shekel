@@ -228,7 +228,8 @@ class TestTheDeployNamesTheRepositoryOnce:
 #: is sent: what governs nothing (``historical/``), a dated record of a measurement
 #: (``docs/audits/``), and the tools' recorded answers and test inputs (``tools/``).  The
 #: image-build workflow and ``docs/runbook.md`` are not in it: they derive the address or name
-#: none.
+#: none.  ``docs/runbook/2_deployment.md`` joined with plan#4352's host steps (plan#4392), which
+#: take the old address from the running container rather than spell it.
 SPELLING_FILES = (
     "README.md",
     "docker-compose.yml",
@@ -236,6 +237,7 @@ SPELLING_FILES = (
     "entrypoint.sh",
     "observability.md",
     "deploy/README.md",
+    "docs/runbook/2_deployment.md",
     "docs/runbook/4_security_operations.md",
 )
 

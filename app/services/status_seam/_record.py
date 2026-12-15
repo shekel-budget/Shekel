@@ -548,10 +548,9 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     ``balance:X-bi-4b-1``), so for a row it reads the covering movement -- it
     read the row's two columns through ``X-bi-4a`` "so a whole grid costs no
     ``entries`` load", and the grid loads them
-    (``routes/grid/_items.load_grid_items`` through
-    ``valuation_load_options``; ``companion_service`` likewise), as every
-    batch reader of :func:`~app.services.row_valuation.settled_figure` does
-    since the same step -- and for a transfer its own stored figure.  A
+    (``routes/grid/_items.load_grid_items``; ``companion_service`` likewise),
+    as every batch reader of :func:`~app.services.row_valuation.settled_figure`
+    does since the same step -- and for a transfer its own stored figure.  A
     whole grid asks it per unsettled parent (``retained_amounts_by_key``).
 
     Args:

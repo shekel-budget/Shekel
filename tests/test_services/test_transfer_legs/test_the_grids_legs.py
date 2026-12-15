@@ -773,13 +773,13 @@ class TestTheSetsTransferHalf:
                 )
 
             window = (seed_periods[2].id,)
-            every = load_plan_items(scope(window, StatusBand.EVERY), ())
+            every = load_plan_items(scope(window, StatusBand.EVERY), (), ())
             assert [cell_key(item) for item in every] == [
                 (transfer_id, checking.id)
                 for transfer_id in sorted([in_window.id, cancelled.id])
             ]
-            projected = load_plan_items(scope(window, StatusBand.PROJECTED), ())
+            projected = load_plan_items(scope(window, StatusBand.PROJECTED), (), ())
             assert [cell_key(item) for item in projected] == [
                 (in_window.id, checking.id),
             ]
-            assert load_plan_items(scope((), StatusBand.EVERY), ()) == []
+            assert load_plan_items(scope((), StatusBand.EVERY), (), ()) == []

@@ -211,7 +211,10 @@ def query_settled_expenses(
     ``amount_relationships.pricing_load_options`` -- which would re-add the
     ``pay_period`` load C2-f3d removed -- is finding **N-296**'s, whose census
     of unguarded batch pricing callers this reader joined.  A transfer
-    carries its pricing chain, its period among it, as every screen's does.
+    takes no load (task plan#4569): a leg reads its transfer's columns, its
+    ``lazy="joined"`` category and its record, which ``side_records``
+    pre-loads, and what its price reads, the period among it, the amount
+    model's door loads.
     *Since plan step plan#4093 the surprises list prices the items this
     loads as one set through the amount model's door, which loads what
     pricing reads (ruling plan#4121), so neither query needs a pricing load
@@ -262,6 +265,7 @@ def query_settled_expenses(
             # used to read a column; production carries 29 such rows.
             selectinload(Transaction.entries),
         ),
+        (),
         side_records=True,
     )
 

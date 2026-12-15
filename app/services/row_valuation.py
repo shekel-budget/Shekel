@@ -225,16 +225,13 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             :func:`~app.services.transfer_legs.parent_of`).  ``status_id`` is
             read first, so a parent that has not settled costs one frozenset
             membership test; a row's ``entries`` relationship is read for
-            every SETTLED row.  Callers that value
-            many rows eager-load it through
-            :func:`app.utils.amount_relationships.settlement_load_options`
-            (alone for a settled-only reader -- the loan ledger's walk and
-            confirmed history, the asset and investment contribution passes
-            -- or inside ``valuation_load_options`` for a pass that prices
-            too: the grid's, the companion's); the
-            reconcile panel, the matcher, ``spending_analysis`` and
-            ``savings_dashboard_service._metrics`` spell the same
-            ``selectinload(Transaction.entries)``.
+            every SETTLED row.  Callers that value many rows eager-load it
+            with ``selectinload(Transaction.entries)`` -- the grid, the
+            dashboard's bills, the companion, the reconcile panel, the
+            matcher, ``spending_analysis`` and
+            ``savings_dashboard_service._metrics`` -- and the amount model's
+            set doors load it for a settled row they value
+            (``amount_relationships.VALUATION``).
 
     Returns:
         The recorded figure (:func:`_recorded_figure`) -- for a row the sum of

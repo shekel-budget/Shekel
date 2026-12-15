@@ -17,12 +17,14 @@ host shows in `git status`.
 | `/opt/docker/gitea/data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
 | `/opt/docker/gitea/secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
 | `/opt/docker/gitea/gitleaks/` | The secret check's `gitleaks`, a pinned static build | `josh` |
+| `/opt/docker/backups/gitea/` | The nightly copies (Backups, below) | `root`, 0700 |
 | Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
 | Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
 
 Gitea runs as uid 1100, which no account on the host or in the image holds, so its files are not the
 sessions' user's. `data/` carries a `.nobackup` marker, which both restic jobs honour
-(`--exclude-if-present`): a copy of a running Gitea is not a backup.
+(`--exclude-if-present`): a copy of a running Gitea is not a backup, and the nightly copy is
+(Backups, below).
 
 `SECRET_KEY` encrypts each account's second factor: lose it and every second factor is lost. The
 secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
@@ -227,6 +229,51 @@ passes.
 **gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
 publishes, and CI installs the same build. A new one is a pull request moving both; then run the
 installer as in step 1 of the setup. Nothing watches for gitleaks's releases.
+
+## Backups
+
+Gitea must be stopped to be copied whole (ruling plan#4436), so two timers run the scripts in
+`backup/`, each failure alerting through `notify-failure@`:
+
+- **Nightly at 01:40** (`gitea-backup.timer`): `backup.sh` stops Gitea, dumps its database, makes a
+  reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is retried
+  (measured 2026-12-14: Gitea stopped cleanly in 0.2 s and answered 3 s after starting). Then it
+  lists every repository's refs in the copy. Each copy is `/opt/docker/backups/gitea/STAMP/`
+  (`gitea.dump`, `data/`, `refs`), the newest three kept, and restic takes them at 02:00 and 02:45,
+  with `secrets/` beside them.
+- **Weekly on Sundays at 05:30** (`gitea-restore-check.timer`): `restore-check.sh` restores the
+  newest copy and the secrets from the off-site repository, and requires the copy to be under 48
+  hours old and the secrets to equal the live ones. Then `check-copy.sh` stands a throwaway Gitea
+  and PostgreSQL up on it with no network, and requires `git fsck` to pass in every repository, the
+  refs to equal the copy's list, the dump to load, Gitea to answer its health check and pass four
+  named `gitea doctor check` checks, and, in every repository, a clean commit to push and a made-up
+  key to be refused by the secret check.
+
+What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
+(`git fsck`), refs that moved, a truncated dump, a secret Gitea cannot read (no health check), and a
+secret check that does not run because its shim or Gitea's own `hooks/pre-receive` lost its
+executable bit. git skips either hook without a word, and `gitea doctor check`'s hook check passed
+both: only the made-up key's push found them.
+
+**Install them**, Josh, with `sudo`, once and again after any change to a unit:
+
+```bash
+sudo install -m 0644 -t /etc/systemd/system \
+    /opt/docker/gitea/shekel/forge/gitea/backup/gitea-{backup,restore-check}.{service,timer}
+sudo systemctl daemon-reload
+sudo systemctl enable --now gitea-backup.timer gitea-restore-check.timer
+systemctl list-timers 'gitea-*'
+```
+
+The units run as root, and run the scripts from this clone, so a script's change needs no install.
+The clone is `josh`'s, as is `/opt/docker/scripts/`, whose scripts the host's other backup units run
+as root: who may change what root runs is plan#4360's to decide.
+
+**By hand:** `sudo systemctl start gitea-backup.service` makes a copy now, as before an upgrade;
+`sudo systemctl start gitea-restore-check.service` runs the test;
+`journalctl -u gitea-restore-check.service -n 30` shows how a run went. `check-copy.sh COPY SECRETS`
+runs the test's checks on a copy restored somewhere else. It refuses one under
+`/opt/docker/backups/`, since the throwaway Gitea writes into the copy it checks.
 
 ## Take a change that landed in `dev`
 

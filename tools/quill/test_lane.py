@@ -324,7 +324,7 @@ def test_a_step_named_is_the_one_the_session_claims_first(card, checkout, launch
 
     [(worktree, (program, prompt))] = launched
     assert (worktree, program) == (main.parent / "shekel-xbi6-4d-c", "claude")
-    assert "Claim plan#1823: `python -m tools.quill.quill claim plan#1823`." in prompt
+    assert "Claim plan#1823: `quill claim plan#1823`." in prompt
     assert "quill next" not in prompt
     assert prompt.endswith("Then run /charter for that step.")
 
@@ -337,8 +337,7 @@ def test_with_no_step_named_the_session_claims_the_one_next_hands_out(checkout, 
     assert _start(main, launched, "retire") == 0
 
     [(_, (_, prompt))] = launched
-    assert ("Run `python -m tools.quill.quill next` and claim the step it names: "
-            "`python -m tools.quill.quill claim plan#N`.") in prompt
+    assert "Run `quill next` and claim the step it names: `quill claim plan#N`." in prompt
     assert prompt.endswith("Then run /charter for that step.")
 
 

@@ -12,8 +12,8 @@ among the Medium cards, through quill or on the web (plan#4160), a card it just 
 order read does not list yet planned at the bottom, a leaf in its split step's place (R-BAL179),
 though a read lags its link, and a filing run again after a cut places its card again; the
 weekly update's card is left out of the moves and placed first in the High group after them,
-and placed again when a move goes above it (ruling plan#4014), which
-``test__waits.py`` drives through ``sync``.  Over the in-memory tracker
+and placed again when a move goes above it (ruling plan#4014), the pass driven here directly
+since no command files such a card (plan#4326).  Over the in-memory tracker
 (:class:`_fake.FakeTracker`) and the ``code`` fixture's real git; the board's own back-to-back
 move and its read back of several placements over scripted GitHub answers, and the fake
 board's read back by the same check, so a test sees a read back asking for the wrong place.  The
@@ -576,7 +576,7 @@ def test_the_updates_card_is_left_out_of_the_moves_and_placed_first_in_high_afte
     tracker = FakeTracker()
     for number, priority in ((1, "Urgent"), (2, "Low"), (3, "Medium"), (4, "High")):
         tracker.add(number, priority=priority)
-    filing_pass(tracker, tracker.cards_by_number[4], "PVTI_4", True, False)
+    filing_pass(tracker, tracker.cards_by_number[4], "PVTI_4", "High", False)
     assert tracker.board.items == [1, 4, 3, 2]
     assert _regroup_lines(capsys.readouterr().out) == [
         "  " + _moved(3, "after plan#1"), "  " + _moved(4, "after plan#1", ruling="plan#4014")]
@@ -590,10 +590,24 @@ def test_the_updates_card_first_in_high_is_placed_again_when_a_move_goes_above_i
     tracker = FakeTracker()
     for number, priority in ((1, "Urgent"), (9, "High"), (2, "Medium"), (3, "High")):
         tracker.add(number, priority=priority)
-    filing_pass(tracker, tracker.cards_by_number[9], "PVTI_9", True, False)
+    filing_pass(tracker, tracker.cards_by_number[9], "PVTI_9", "High", False)
     assert tracker.board.items == [1, 9, 3, 2]
     assert _regroup_lines(capsys.readouterr().out) == [
         "  " + _moved(3, "after plan#1"), "  " + _moved(9, "after plan#1", ruling="plan#4014")]
+
+
+def test_a_card_filed_holding_another_priority_goes_first_in_that_prioritys_group(capsys):
+    """Ruling plan#4249: the Priority the filing gives the card names its group, none written
+    in: plan#5, filed holding Medium, at the bottom under Medium plan#3 and Low plan#4, goes
+    first among the Medium cards, under High plan#2, and not first in High."""
+    tracker = FakeTracker()
+    for number, priority in ((1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Low"),
+                             (5, "Medium")):
+        tracker.add(number, priority=priority)
+    filing_pass(tracker, tracker.cards_by_number[5], "PVTI_5", "Medium", False)
+    assert tracker.board.items == [1, 2, 5, 3, 4]
+    assert _regroup_lines(capsys.readouterr().out) == [
+        "  " + _moved(5, "after plan#2", ruling="plan#4014")]
 
 
 def test_a_card_a_person_gave_a_priority_while_filed_is_the_regroups(code, tmp_path):

@@ -18,7 +18,7 @@ plan#4448).
 | `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; every download's pin. |
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
-| `init` | The machine's first process: disks, Docker, then the console's shell. |
+| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the console's shell. |
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
 | `hosts` | The machine's `/etc/hosts`. |
 | `machine.json` | The machine's Firecracker config: kernel, disks, CPUs and memory. |
@@ -135,7 +135,7 @@ this one is built on kernel.org's, and booting it is the test. In a machine, `/p
 the config it was built from.
 
 **The root disk** is Ubuntu 26.04 with Docker's own packages, git, Node 24 and Gitea's runner, and
-`init` as its first process. `init` formats the blank scratch disk and puts on it Docker's data,
+`init.sh` as its first process. It formats the blank scratch disk and puts on it Docker's data,
 `/tmp`, `/var/tmp` and `/root`: everything a job writes. Docker keeps images in containerd's store,
 its default since Docker 29, under `/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
 

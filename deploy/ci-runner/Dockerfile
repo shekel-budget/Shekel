@@ -10,7 +10,7 @@
 #                Firecracker 1.18 supports as a guest, built from Firecracker's
 #                microVM config for it plus kernel.config.
 #   rootfs       rootfs.ext4: Ubuntu with Docker, git, Node and Gitea's runner,
-#                and init as its first process.  No image is pre-pulled
+#                and init.sh as its first process.  No image is pre-pulled
 #                (ruling plan#2471).
 #
 # Every download is pinned here, by its sha256 (ADD --checksum) or its digest
@@ -94,7 +94,7 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # The machine's filesystem.  Beside Docker's packages it takes the ones Docker
 # recommends but AppArmor, which the kernel does not build, and rootless
 # Docker's extras, which nothing here runs; and e2fsprogs and iproute2, which
-# init uses.  The base image has no /etc/hosts, so hosts gives localhost its
+# init.sh uses.  The base image has no /etc/hosts, so hosts gives localhost its
 # addresses.
 FROM ubuntu AS guest-root
 RUN --mount=type=bind,from=guest-downloads,target=/downloads \
@@ -111,7 +111,7 @@ ADD --checksum=sha256:716b7496e02ab2ae394eeb2e5fe303bea2c69beaa50d00f8472941eea6
     /usr/local/bin/gitea-runner
 COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts
-COPY --chmod=0755 init /usr/sbin/shekel-init
+COPY --chmod=0755 init.sh /usr/sbin/shekel-init
 
 # guest-root as an ext4 image, made without root: mkfs.ext4 copies the tree in,
 # owners as the build sees them.  The disk is attached read-only, so it has no

@@ -11,8 +11,8 @@ from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import cover_bare_settled_row, make_every_period_rule
-from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
+from tests._test_helpers import cover_bare_settled_row, make_every_period_rule, priced_alone
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.transfer_template import TransferTemplate
 
@@ -122,6 +122,10 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         the refusal simply stopped firing and the case read DID NOT RAISE.  A
         template with no version is the state the refusal is ABOUT, so the case
         now constructs one instead of borrowing a fixture that no longer has it.
+
+        The refusal is ``resolve_transfer_amount``'s, reached through the set
+        door, ``amounts_by_key``, with the transfer a set of one since plan
+        step plan#4093 (ruling plan#4123: callers price a set).
         """
         with app.app_context():
             template = TransferTemplate(
@@ -142,8 +146,8 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             with pytest.raises(
                 AmountUnresolvable, match="price series is EMPTY",
             ):
-                _ = resolve_transfer_amount(
-                    xfer,
+                _ = priced_alone(
+                    amounts_by_key, xfer,
                     derived_amount_basis(
                         seed_full_user_data["user"].id,
                         seed_full_user_data["scenario"].id,

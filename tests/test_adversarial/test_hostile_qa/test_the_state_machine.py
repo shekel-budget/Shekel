@@ -11,9 +11,9 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.services import status_seam
-from app.services.cash_ledger import contribution_of
+from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
-from tests._test_helpers import amount_basis_for
+from tests._test_helpers import amount_basis_for, priced_alone
 
 from ._helpers import _make_transaction
 
@@ -30,8 +30,11 @@ def _worth(txn):
     deleted its fall-through onto the plan column -- so it answers only for a
     row that has SETTLED now (finding **BAL-465**) and cannot grade a walk that
     passes through Projected.  Every figure these cases assert is unchanged.
+
+    It is asked of the set door, ``contributions_by_key``, with the row a set
+    of one since plan step plan#4093 (ruling plan#4123: callers price a set).
     """
-    return contribution_of(txn, amount_basis_for(txn))
+    return priced_alone(contributions_by_key, txn, amount_basis_for(txn))
 
 
 # ══════════════════════════════════════════════════════════════════════

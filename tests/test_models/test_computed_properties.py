@@ -37,9 +37,9 @@ from app.services.pay_rhythm import FixedDays
 from app.services import account_service
 from app.utils.dates import add_months
 from app.services.cash_ledger import (
+    amounts_by_key,
+    contributions_by_key,
     derived_amount_basis,
-    contribution_of,
-    resolve_transfer_amount,
 )
 from app.services.row_valuation import settled_contribution
 from tests._test_helpers import (
@@ -49,6 +49,7 @@ from tests._test_helpers import (
     default_settle_day,
     one_off_row_of,
     payback_row_of,
+    priced_alone,
     settle_day_columns,
 )
 from app.models.amount_ownership import AmountOwnership
@@ -132,11 +133,15 @@ class TestTransactionEffectiveAmount:
         through the fall-through that step deleted (finding **BAL-465**).  The
         producer for what a row that has NOT settled contributes is
         :func:`~app.services.cash_ledger.contribution_of`, and it always was;
-        the figure asserted is unchanged, and so is the rule under test.
+        the figure asserted is unchanged, and so is the rule under test.  It is
+        asked of the set door, ``contributions_by_key``, with the row a set of
+        one since plan step plan#4093 (ruling plan#4123: callers price a set).
         """
         with app.app_context():
             txn = self._make_txn(seed_user, seed_periods, "Projected", Decimal("150.00"))
-            assert contribution_of(txn, amount_basis_for(txn)) == Decimal("150.00")
+            assert priced_alone(
+                contributions_by_key, txn, amount_basis_for(txn),
+            ) == Decimal("150.00")
 
     # ── The case that arrived at plan step X-c2c2c ───────────────────
     #
@@ -371,6 +376,8 @@ class TestTransferAmountResolves:
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already
     has between ``resolve_transaction_amount`` and ``contributed_amount``.
+    Each case asks it through the set door, ``amounts_by_key``, with the
+    transfer a set of one since plan step plan#4093 (ruling plan#4123).
 
     **The zeroing arm went with the property because it had no consumer.**  An
     AST census at X-au-c2 found ZERO reads of ``Transfer.effective_amount``
@@ -421,8 +428,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Projected", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -436,8 +443,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Paid", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -460,8 +467,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Cancelled", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),

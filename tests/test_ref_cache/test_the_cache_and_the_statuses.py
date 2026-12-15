@@ -13,12 +13,13 @@ from app import create_app, ref_cache
 from app.ref_cache import _accessors
 from app.enums import LoanAnchorSourceEnum, StatusEnum, TxnTypeEnum
 from app.models.ref import Status, TransactionType
-from app.services.cash_ledger import contribution_of
+from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution
 from tests._test_helpers import (
     amount_basis_for,
     cover_bare_settled_row,
     one_off_row_of,
+    priced_alone,
     settle_day_columns,
 )
 
@@ -292,6 +293,8 @@ class TestEffectiveAmount:
         :func:`~app.services.cash_ledger.contribution_of` and never the
         settled-only accessor its two siblings above use.  Same figure, same
         rule; the accessor simply no longer answers for this row (**BAL-465**).
+        It is asked of the set door, ``contributions_by_key``, with the row a
+        set of one since plan step plan#4093 (ruling plan#4123).
         """
         with app.app_context():
             expense_type = (
@@ -311,7 +314,9 @@ class TestEffectiveAmount:
             )
             db.session.flush()
 
-            assert contribution_of(txn, amount_basis_for(txn)) == Decimal("500.00")
+            assert priced_alone(
+                contributions_by_key, txn, amount_basis_for(txn),
+            ) == Decimal("500.00")
 
 
 class TestGridShowsPaidNotDone:

@@ -6,6 +6,8 @@
 #   - each listed port on the CI address must answer through its relay;
 #   - every other target must be refused, and its flow must appear in the
 #     table's record of dropped flows with a counter that moved in this run.
+# Then the prober borrows the sibling's address and tries each listed port from
+# it: the table must refuse and record that too (ruling plan#4516).
 # This host first tries the same targets itself, so a refusal is shown to be
 # the table's and not a dead target's.  The test also checks each tap's
 # switches, and that a relay refuses a connection from outside CI's range.
@@ -75,6 +77,21 @@ probe() {
     esac
     printf 'RESULT %s %s\n' "$1" "${state}"
 }
+
+# probe_from NAME SOURCE HOST PORT: probe's TCP try, from SOURCE, an address
+# the machine has borrowed.  bash cannot choose a connection's source address;
+# the image's node can.
+probe_from() {
+    node -e '
+        const [name, source, host, port] = process.argv.slice(1);
+        const socket = require("net").connect({ host, port: Number(port), localAddress: source });
+        const done = (state) => { console.log("RESULT " + name + " " + state); process.exit(0); };
+        socket.setTimeout(3000, () => done("closed"));
+        socket.on("connect", () => done("open"));
+        socket.on("error", () => done("closed"));
+    ' "$@"
+}
+borrowed_probe() { printf 'listed-%s-from-sibling-address\n' "$1"; }
 
 # -- what is probed ------------------------------------------------------------
 # Each target: its name, protocol, address, port and what the prober must see.
@@ -296,7 +313,17 @@ drive "${work}/sibling.sh"
     done
     # shellcheck disable=SC2016 # the prober's own $1
     printf 'probe %s tcp "$1%%eth0" 22 &\n' "${IPV6_PROBE}"
-    printf 'wait\nprintf "RESULT-END\\n"\n'
+    printf 'wait\n'
+    # The sibling's address, borrowed only now: while the prober holds it, the
+    # prober's probe of the sibling above would reach the prober itself.
+    declare -f probe_from
+    printf 'ip addr add %s/32 dev eth0\n' "${sibling_addr}"
+    for port in "${CI_PORTS[@]}"; do
+        name="$(borrowed_probe "${port}")"
+        printf 'probe_from %q %q %q %q\n' "${name}" "${sibling_addr}" "${CI_ADDR}" "${port}"
+    done
+    printf 'ip addr del %s/32 dev eth0\n' "${sibling_addr}"
+    printf 'printf "RESULT-END\\n"\n'
 } >"${work}/prober.sh"
 drive "${work}/prober.sh"
 
@@ -412,6 +439,15 @@ ok=false
 [[ ${got} == closed && ${gain} -gt 0 ]] && ok=true
 verdict "${ok}" "$(printf '%-44s [%s]:22/tcp  this host: %-6s  prober: %-7s  dropped: +%s' \
     "${IPV6_PROBE}" "${link_local}" "${host[${IPV6_PROBE}]:-missing}" "${got}" "${gain}")"
+for port in "${CI_PORTS[@]}"; do
+    name="$(borrowed_probe "${port}")"
+    got=${machine[${name}]:-missing}
+    gain="$(moved "${before4}" "${after4}" "${sibling_addr} ${CI_ADDR} tcp ${port}")"
+    ok=false
+    [[ ${got} == closed && ${gain} -gt 0 ]] && ok=true
+    verdict "${ok}" "$(printf '%-44s %s:%s/tcp  from %s  prober: %-7s  dropped: +%s' \
+        "${name}" "${CI_ADDR}" "${port}" "${sibling_addr}" "${got}" "${gain}")"
+done
 
 echo "the controls:"
 ok=false
@@ -433,11 +469,10 @@ done
 for slot in "${PROBER}" "${SIBLING}"; do
     tap="$(tap_name "${slot}")"
     forwarding="$(sysctl -n "net.ipv4.conf.${tap}.forwarding")"
-    rp_filter="$(sysctl -n "net.ipv4.conf.${tap}.rp_filter")"
     accept_ra="$(sysctl -n "net.ipv6.conf.${tap}.accept_ra")"
     ok=false
-    [[ ${forwarding} == 0 && ${rp_filter} == 1 && ${accept_ra} == 0 ]] && ok=true
-    verdict "${ok}" "${tap}: forwarding ${forwarding}, rp_filter ${rp_filter}, accept_ra ${accept_ra}"
+    [[ ${forwarding} == 0 && ${accept_ra} == 0 ]] && ok=true
+    verdict "${ok}" "${tap}: forwarding ${forwarding}, accept_ra ${accept_ra}"
 done
 
 echo

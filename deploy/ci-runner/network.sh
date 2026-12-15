@@ -1,6 +1,6 @@
 #!/bin/bash
 # CI's sealed network (deploy/ci-runner/README.md, "The sealed network";
-# rulings plan#4457, plan#4479, plan#4480, plan#4481).
+# rulings plan#4457, plan#4479, plan#4480, plan#4481, plan#4516).
 #
 # A job machine reaches one address on this host, CI_ADDR, and on it only the
 # ports in CI_PORTS.  Each listed port is a relay: a systemd socket on CI_ADDR
@@ -10,12 +10,14 @@
 # machine's tap is locked four ways:
 #
 #   - our table, `inet shekel_ci`, drops everything from a tap but the listed
-#     ports on CI_ADDR, and all IPv6.  It runs at prerouting `raw - 50`, ahead
-#     of every other chain on the hook: Docker's raw-table drops at `raw`, and
-#     its port publishing at `dstnat`, which would otherwise carry a machine's
-#     packet to nginx.  It records each dropped TCP and UDP flow, by machine,
-#     destination and port, with a counter of its own (`sudo nft list set inet
-#     shekel_ci dropped4`), for a day.
+#     ports on CI_ADDR, and all IPv6.  It admits a listed port's packet only
+#     from an address whose route leads back out the tap it came in by, so a
+#     machine cannot send as another (ruling plan#4516).  It runs at
+#     prerouting `raw - 50`, ahead of every other chain on the hook: Docker's
+#     raw-table drops at `raw`, and its port publishing at `dstnat`, which
+#     would otherwise carry a machine's packet to nginx.  It records each
+#     dropped TCP and UDP flow, by sender, destination and port, with a counter
+#     of its own (`sudo nft list set inet shekel_ci dropped4`), for a day.
 #   - the tap's IPv4 forwarding is off, so the kernel routes nothing a machine
 #     sends anywhere but to this host.  For a port Docker publishes on every
 #     host address (nginx's 80 and 443, UniFi's 8080), firewalld's `ct status
@@ -25,8 +27,7 @@
 #     every tap; network-test.sh checks it.
 #   - firewalld's `shekel-ci` zone, target DROP, admits only the listed ports.
 #   - the tap takes no IPv6 router advertisement, so a machine cannot give this
-#     host a route, and its reverse-path filter is strict, so a machine cannot
-#     send as another.
+#     host a route.
 #
 # NetworkManager leaves every shekel-ci device alone.  Slot N's tap is
 # shekel-ci-N, holding 10.250.0.(4N+1)/30, and its machine is 10.250.0.(4N+2),
@@ -130,8 +131,8 @@ table inet ${TABLE} {
 		counter
 	}
 
-	counter admitted { comment "machine -> a listed port on the CI address" }
-	counter dropped { comment "machine -> anything else" }
+	counter admitted { comment "machine, from its own address -> a listed port on the CI address" }
+	counter dropped { comment "machine -> anything else, or from another's address" }
 
 	chain prerouting {
 		type filter hook prerouting priority raw - 50; policy accept;
@@ -139,7 +140,7 @@ table inet ${TABLE} {
 	}
 
 	chain from_machine {
-		ip daddr ${CI_ADDR} tcp dport @ci_ports counter name admitted accept
+		ip daddr ${CI_ADDR} tcp dport @ci_ports fib saddr . iif oif exists counter name admitted accept
 		meta l4proto { tcp, udp } update @dropped4 { ip saddr . ip daddr . meta l4proto . th dport }
 		meta l4proto { tcp, udp } update @dropped6 { ip6 saddr . ip6 daddr . meta l4proto . th dport }
 		counter name dropped drop
@@ -401,8 +402,10 @@ cmd_tap_up() {
         die "${tap} exists: slot ${slot} is in use, or its last machine was not cleaned up"
     fi
     ip tuntap add dev "${tap}" mode tap user "${user}"
-    sysctl -q -w "net.ipv4.conf.${tap}.forwarding=0" "net.ipv4.conf.${tap}.rp_filter=1" \
-        "net.ipv6.conf.${tap}.accept_ra=0"
+    # No reverse-path filter here: the table checks a machine's sender address.
+    # systemd sets every device's to loose (50-default.conf), as udev adds the
+    # device and again after an update (ruling plan#4516).
+    sysctl -q -w "net.ipv4.conf.${tap}.forwarding=0" "net.ipv6.conf.${tap}.accept_ra=0"
     ip addr add "${host}/30" dev "${tap}"
     ip link set "${tap}" up
 }

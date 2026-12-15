@@ -196,15 +196,18 @@ What refuses a machine's packet, by where it is sent:
 | A container's address | Our table; the forwarding switch; for most containers, Docker's own raw-table drop. |
 | A sibling machine, the LAN or the internet | Our table; the forwarding switch; firewalld's zone; Docker's `FORWARD` policy. |
 | Anything over IPv6 | Our table; firewalld's zone; this host forwards no IPv6, and takes no route advertisement from a tap. |
+| A listed port, from an address not the machine's own | Our table: it admits a listed port only from an address whose route leads back out the tap the packet came in by. |
 
 - **Our table**, `inet shekel_ci`, runs at prerouting priority `raw - 50` (ruling plan#4480), ahead
   of every other chain on that hook: Docker's raw-table drops at `raw` and its port publishing at
-  `dstnat`. It records each dropped TCP and UDP flow for a day, with a counter of its own:
-  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which machine tried what.
-- **The tap's switches**, set by `tap-up`: IPv4 forwarding off, a strict reverse-path filter (a
-  machine cannot send as another), and no IPv6 route advertisements. A write that turns this host's
-  IPv4 forwarding off and on again turns it back on for every tap that exists then; the test checks
-  each tap's switches.
+  `dstnat`. It checks a machine's sender address itself, so a machine cannot send as another (ruling
+  plan#4516): the kernel's own reverse-path filter is not used, since systemd sets every device's to
+  loose (`/usr/lib/sysctl.d/50-default.conf`) as udev adds it, and again after an update. It records
+  each dropped TCP and UDP flow for a day, with a counter of its own:
+  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which sender tried what.
+- **The tap's switches**, set by `tap-up`: IPv4 forwarding off, and no IPv6 route advertisements. A
+  write that turns this host's IPv4 forwarding off and on again turns it back on for every tap that
+  exists then; the test checks each tap's switches.
 - **firewalld's `shekel-ci` zone** takes every tap (`shekel-ci-+`), target `DROP`, and admits only
   the listed ports. Without it a tap would fall into the default `drop` zone, which admits http and
   https and forwards to the LAN.
@@ -240,6 +243,9 @@ its own address. From the prober, every target is tried at once:
 
 - each listed port on the CI address must answer, through its relay;
 - every other target must be refused, and its flow must gain packets in the table's record.
+
+Then the prober borrows the sibling's address and tries each listed port from it, which must be
+refused and recorded under the sibling's address.
 
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy`, the sibling, two internet addresses, unlisted ports on

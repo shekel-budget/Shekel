@@ -88,6 +88,73 @@ secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
    curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"   # refused: exit 7
    ```
 
+6. The two accounts (below).
+
+## The two accounts
+
+**Josh's administrator.** Josh makes it himself, in a terminal of his own: never through a session,
+and never with a session's `!`, which puts the output in its transcript. The command prints a
+temporary password.
+
+```bash
+docker exec -it gitea gitea admin user create --admin --username josh --email EMAIL \
+    --random-password --random-password-length 32 --must-change-password
+```
+
+He signs in at <http://127.0.0.1:3000>, sets a new password, keeps it in his password manager and
+adds a second factor (Settings, Security). The account mints no access token, and git and the API
+refuse a password (`ENABLE_BASIC_AUTHENTICATION = false`), so his login works in the web page alone.
+Under Site Administration, Configuration, Settings, "Disable Gravatar" keeps avatar pictures from
+asking gravatar.com about addresses.
+
+**The sessions' account, `shekel-session`.** A Bot account: it has no password and cannot sign in to
+the web page, and it is restricted, so it sees only the repositories it is added to. It is no
+administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, so
+no repository appears without the secret check. Gitea's command line makes it, which needs Docker
+access, not a Gitea login, and writes its token straight into a file only `josh` reads, never to a
+terminal:
+
+```bash
+docker exec gitea gitea admin user create --username shekel-session \
+    --email shekel-session@forge.invalid --fullname "Shekel sessions" --user-type Bot --restricted
+umask 077; mkdir -p ~/.config/shekel-forge
+tok=$(docker exec gitea gitea admin user generate-access-token --username shekel-session \
+    --token-name sessions --scopes write:repository --raw)
+(set -o noclobber; printf 'username=shekel-session\npassword=%s\n' "$tok" \
+    > ~/.config/shekel-forge/credential); unset tok
+git config --global 'credential.http://127.0.0.1:3000.helper' \
+    '!f() { test "$1" = get && cat "$HOME/.config/shekel-forge/credential"; }; f'
+```
+
+The helper answers for Gitea's address alone and only reads: git's `store` helper would also erase
+the file after a refused sign-in. Josh adds `shekel-session` to each repository it works as a
+collaborator with **Write**, never Admin.
+
+**What its token may do** (measured 2026-12-14 on a scratch repository): `write:repository` alone
+pushes, opens a pull request and merges one. A comment on a pull request needs `write:issue`, which
+it does not hold. Refused, each with 403: adding or reading branch protection, changing the
+repository's settings, adding a collaborator, deleting the repository, the admin API, creating a
+repository or an organization. With an `all`-scope token in place of its own, the account itself was
+still refused creating a repository (the creation limit), the admin API (no administrator) and an
+organization, and it cannot mint itself a token (that needs a password, and it has none).
+
+**To replace the token**, mint a new one as above under a new `--token-name` and write it over the
+file (`rm` it first: `noclobber` refuses an existing one). Gitea's command line deletes no token, so
+delete the old one in the database, then restart Gitea, which forgets the tokens it has cached as
+good (measured: the deleted token was refused after the restart):
+
+```bash
+docker exec gitea-db psql -U gitea -d gitea -c \
+    "delete from access_token where name = 'OLD_NAME' returning name"
+docker restart gitea
+```
+
+**What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
+Docker access is root on this host: a session can run Gitea's command line, as the commands above
+do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
+mistake; plan#4360 takes sessions out of the `docker` group, and Gitea's files are already another
+user's (uid 1100) for that day.
+
 ## Take a change that landed in `dev`
 
 ```bash

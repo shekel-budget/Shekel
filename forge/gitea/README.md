@@ -102,7 +102,8 @@ secrets, and a new `SECRET_KEY` loses every second factor.
 
 6. The two accounts (below).
 
-7. Each repository: the secret check goes in before its first push (below).
+7. Each repository: the secret check, the sessions' account and the tag rule go in before its first
+   push (below).
 
 ## The two accounts
 
@@ -141,8 +142,9 @@ git config --global 'credential.http://127.0.0.1:3000.helper' \
 ```
 
 The helper answers for Gitea's address alone and only reads: git's `store` helper would also erase
-the file after a refused sign-in. Josh adds `shekel-session` to each repository it works as a
-collaborator with **Write**, never Admin.
+the file after a refused sign-in. Josh adds `shekel-session` to every repository as a collaborator
+with **Write**, never Admin: the weekly restore test pushes as it in each one, and fails on a
+repository it cannot write (ruling plan#4605).
 
 **What its token may do** (measured 2026-12-14 on a scratch repository): `write:repository` alone
 pushes, opens a pull request and merges one. A comment on a pull request needs `write:issue`, which
@@ -198,9 +200,11 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
   notes and files Gitea keeps outside git (`config/app.ini`, ruling plan#4462): the sessions' token
   is refused listing, reading and making a release (403), and tags still push and list (measured
   2026-12-14).
-- **Not read:** a file git counts as binary, and a tag made through Gitea's tag API, which Gitea
-  writes into the repository with no push, so with no check (measured 2026-12-14: a key in its
-  message passed; question plan#4468). The sessions' token can write both.
+- **Not read:** a file git counts as binary, which the sessions' token can push; and a tag made
+  through Gitea's tag API, which Gitea writes into the repository with no push, so with no check
+  (measured 2026-12-14: a key in its message passed). The tag rule (below) leaves that door to
+  Josh's administrator alone (ruling plan#4468): a tag he makes in the web page is his own act,
+  unread.
 
 **Put it in a repository** as soon as Josh makes one, before its first push:
 
@@ -215,6 +219,19 @@ would pass every push unchecked: the script reads its shim back, and the weekly 
 a planted secret and requires the refusal (ruling plan#4436). `gitea admin regenerate hooks`
 rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone (measured
 2026-12-14).
+
+**The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
+under Collaborators, `shekel-session` with Write; under Tags, a protected tag `*` with `josh` alone
+allowed (ruling plan#4468). The rule refuses the sessions' account a tag at every door: the tag API,
+a push, deleting a tag and a release that makes one (measured 2026-12-14 on a throwaway Gitea
+28.4.0: each 422, or the push refused with `Tag NAME is protected`). A site administrator the rule
+does not name is refused too (measured 2026-12-15). Gitea refuses the rule with no one allowed. The
+weekly restore test and the checks after an upgrade require, in each repository, the tag API and a
+tag push both refused by the rule (`backup/check-gitea.sh`).
+
+Shekel's own repository takes the rule only after the move's first push, which brings its seven
+existing tags: once the rule is on, only Josh's administrator makes a tag, and it pushes nothing.
+The secret check reads them, and they pass as they are (measured 2026-12-15 for plan#4460).
 
 **Check it by hand** on a scratch repository, as the sessions' account: a commit holding a made-up
 key (`AKIA` and sixteen letters from A-Z and 2-7) is refused with `secret check:` and its rule,
@@ -288,14 +305,17 @@ Gitea must be stopped to be copied whole (ruling plan#4436), so two timers run t
   hours old and the secrets to equal the live ones. Then `check-copy.sh` stands a throwaway Gitea
   and PostgreSQL up on it with no network, and requires `git fsck` to pass in every repository, the
   refs to equal the copy's list, the dump to load, Gitea to answer its health check and pass four
-  named `gitea doctor check` checks, and, in every repository, a clean commit to push and a made-up
-  key to be refused by the secret check.
+  named `gitea doctor check` checks, and, in every repository, as `shekel-session` with a token made
+  in the throwaway (ruling plan#4605), a clean commit to push, a tag on it to be refused by the tag
+  rule and a made-up key to be refused by the secret check.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
 (`git fsck`), refs that moved, a truncated dump, a secret Gitea cannot read (no health check), and a
 secret check that does not run because its shim or Gitea's own `hooks/pre-receive` lost its
 executable bit. git skips either hook without a word, and `gitea doctor check`'s hook check passed
-both: only the made-up key's push found them.
+both: only the made-up key's push found them. Measured 2026-12-15 on copies of the live Gitea: a
+repository without the tag rule (the tag API made the sessions' account a tag), and one the
+sessions' account cannot write (its clean commit refused, the repository named).
 
 Installed 2026-12-14: the first copy stopped Gitea for 2.4 s, and restored from the off-site
 repository it passed every check of the weekly test, in 15 s.
@@ -410,7 +430,8 @@ Docker alone. Gitea is down from step 2 to step 4, a minute or two.
 
 4. The checks, on the live Gitea, as the sessions' account, in the scratch repository: its health
    check, the four named `gitea doctor check` checks (a bare `gitea doctor check` runs none), and a
-   commit pushing while a made-up key is refused by the secret check.
+   commit pushing while a tag on it is refused by the tag rule and a made-up key by the secret
+   check.
 
    ```bash
    GITEA_TOKEN=$(sed -n 's/^password=//p' ~/.config/shekel-forge/credential) \

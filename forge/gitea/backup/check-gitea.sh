@@ -4,18 +4,19 @@
 #   GITEA_TOKEN=TOKEN check-gitea.sh CONTAINER USER REPOSITORY...
 #
 # CONTAINER is a running Gitea with Shekel's settings and secret check: the live one after an
-# upgrade or after a copy is put back (`gitea`, as shekel-session, in the scratch repository), or
-# the weekly restore test's throwaway (check-copy.sh, as an administrator made in it, in every
-# repository). USER pushes with GITEA_TOKEN; each REPOSITORY is OWNER/NAME.git. It requires, in
-# order:
+# upgrade or after a copy is put back (`gitea`, in the scratch repository), or the weekly restore
+# test's throwaway (check-copy.sh, in every repository). USER is shekel-session in both (ruling
+# plan#4605), pushing with GITEA_TOKEN; each REPOSITORY is OWNER/NAME.git. It requires, in order:
 #   - Gitea answers its health check;
 #   - `gitea doctor check` runs its four read-only checks and each passes; Gitea 28.4 marks no
 #     check default, so a bare `gitea doctor check` runs none and passes (measured 2026-12-14);
-#   - in each REPOSITORY, a commit pushes, and a commit holding a made-up key is refused by the
-#     secret check, so the repository's check is in place and runs. git skips a hook that lost its
-#     executable bit without a word, and the doctor's hook check passed one (measured 2026-12-14):
-#     only the refused push finds it. A push runs Gitea's own hook too, which calls Gitea with its
-#     INTERNAL_TOKEN. The clean commit's branch is deleted again, so the repository's refs are left
+#   - in each REPOSITORY, a commit pushes; a tag on it is refused by the repository's tag rule
+#     (ruling plan#4468), through Gitea's tag API and through a push, each by the rule's own words;
+#     and a commit holding a made-up key is refused by the secret check, so the repository's check
+#     is in place and runs. git skips a hook that lost its executable bit without a word, and the
+#     doctor's hook check passed one (measured 2026-12-14): only the refused push finds it. A push
+#     runs Gitea's own hook too, which calls Gitea with its INTERNAL_TOKEN, and which refuses the
+#     protected tag. The clean commit's branch is deleted again, so the repository's refs are left
 #     as they were.
 # Everything runs in CONTAINER, over Gitea's own 127.0.0.1:3000, so a Gitea with no network is
 # checked the same way as the live one.
@@ -72,6 +73,26 @@ if ! out=$(git push "$url" HEAD:refs/heads/check-gitea-clean 2>&1); then
     echo "check-gitea: $1: a clean commit was refused" >&2
     exit 1
 fi
+# The tag rule, while the clean commit's branch stands for the tag API to name.
+answer=$(curl -sS -m 10 -w '\n%{http_code}' -X POST -H "Authorization: token $PROBE_TOKEN" \
+    -H 'Content-Type: application/json' \
+    --data '{"tag_name":"check-gitea-tag","target":"check-gitea-clean"}' \
+    "http://127.0.0.1:3000/api/v1/repos/${1%.git}/tags")
+code=${answer##*$'\n'}
+if [[ $code != 422 ]] || ! grep -q 'user not allowed to create protected tag' <<<"$answer"; then
+    printf '%s\n' "${answer%$'\n'*}" >&2
+    echo "check-gitea: $1: the tag API answered $code, not the tag rule's refusal" >&2
+    exit 1
+fi
+if out=$(git push "$url" HEAD:refs/tags/check-gitea-tag 2>&1); then
+    echo "check-gitea: $1: a tag's push was NOT refused" >&2
+    exit 1
+fi
+if ! grep -q 'Tag check-gitea-tag is protected' <<<"$out"; then
+    printf '%s\n' "$out" >&2
+    echo "check-gitea: $1: the tag's push was refused, but not by the tag rule" >&2
+    exit 1
+fi
 if ! out=$(git push "$url" --delete refs/heads/check-gitea-clean 2>&1); then
     printf '%s\n' "$out" >&2
     echo "check-gitea: $1: the clean commit's branch could not be deleted" >&2
@@ -89,7 +110,7 @@ if ! grep -q 'secret check:' <<<"$out"; then
     echo "check-gitea: $1: the key's push was refused, but not by the secret check" >&2
     exit 1
 fi
-echo "check-gitea: $1: a clean commit pushed, and a made-up key was refused"
+echo "check-gitea: $1: a clean commit pushed, its tag was refused, and a made-up key was refused"
 PROBE
 done
 echo "check-gitea: passed"

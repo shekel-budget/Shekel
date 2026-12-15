@@ -13,10 +13,12 @@
 #   - a throwaway PostgreSQL from the running database's pinned image loads gitea.dump;
 #   - a throwaway Gitea from the running Gitea's pinned image, with this clone's settings and
 #     secret check, starts on the copy and answers its health check;
-#   - it passes check-gitea.sh, as an administrator made in it, in every repository: its health
-#     check, four named `gitea doctor check` checks, and in each repository a commit pushing and a
-#     made-up key refused by the secret check. A push runs Gitea's own hook too, which calls Gitea
-#     with the restored INTERNAL_TOKEN.
+#   - it passes check-gitea.sh, as shekel-session with a token made in it, in every repository
+#     (ruling plan#4605): its health check, four named `gitea doctor check` checks, and in each
+#     repository a commit pushing, a tag on it refused by the tag rule and a made-up key refused by
+#     the secret check. So every repository gives shekel-session Write and protects every tag name
+#     from it, as the live one is checked after an upgrade; a repository that does not fails the
+#     test. A push runs Gitea's own hook too, which calls Gitea with the restored INTERNAL_TOKEN.
 # The throwaway containers and volumes are named gitea-restore-check*, have no network, and are
 # removed when it ends, however it ends.
 set -euo pipefail
@@ -126,11 +128,9 @@ if ! $healthy; then
 fi
 echo "check-copy: Gitea started and answers its health check"
 
-# 4. check-gitea.sh, in every repository. The administrator and its token exist only in the
-# throwaway, which is removed with them.
-docker exec "$name" gitea admin user create --admin --username restore-check \
-    --email restore-check@forge.invalid --random-password --must-change-password=false >/dev/null
-token=$(docker exec "$name" gitea admin user generate-access-token --username restore-check \
-    --token-name probe --scopes write:repository --raw)
-GITEA_TOKEN=$token "$here/check-gitea.sh" "$name" restore-check "${repositories[@]}"
+# 4. check-gitea.sh, as the sessions' account, in every repository. Its token, with the scope its
+# live one holds, exists only in the throwaway, which is removed with it.
+token=$(docker exec "$name" gitea admin user generate-access-token --username shekel-session \
+    --token-name restore-check --scopes write:repository --raw)
+GITEA_TOKEN=$token "$here/check-gitea.sh" "$name" shekel-session "${repositories[@]}"
 echo "check-copy: passed"

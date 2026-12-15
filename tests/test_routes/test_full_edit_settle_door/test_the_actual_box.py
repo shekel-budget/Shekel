@@ -9,9 +9,9 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
-from app.services.cash_ledger import resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
-from tests._test_helpers import amount_basis_for, create_envelope_txn, typed
+from tests._test_helpers import amount_basis_for, create_envelope_txn, priced_alone, typed
 
 from ._helpers import _gas_envelope, _full_edit_save
 
@@ -159,7 +159,8 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
 
         **The estimate is NOT touched by this**, which is the half the developer
         named: the two boxes are two facts, and editing one may not move the
-        other.
+        other.  The plan is asked of ``amounts_by_key`` with the row a set of
+        one since plan step plan#4093 (ruling plan#4123: callers price a set).
         """
         with app.app_context():
             txn = create_envelope_txn(
@@ -197,8 +198,8 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             assert reloaded.settled_on is not None
             # And the PLAN is untouched -- two boxes, two facts.  Resolved,
             # because the row is generated and stores no figure of its own.
-            assert resolve_transaction_amount(
-                reloaded, amount_basis_for(reloaded),
+            assert priced_alone(
+                amounts_by_key, reloaded, amount_basis_for(reloaded),
             ) == Decimal("500.00")
             # WHO WROTE it: the popover is a person's door, and the route
             # states ``typed`` with the figure (plan step X-bi-3e-1, ruling
@@ -308,12 +309,20 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         Asserting the two are equal is the claim ``settle_amount``'s docstring
         makes -- *"there is no shape in which the displayed figure and the
         booked one can drift"* -- which was false for a reverted row.
+
+        The offer is asked of the settle's set door,
+        ``settle_amounts_by_key``, with the row a set of one since plan step
+        plan#4093 (ruling plan#4123: callers price a set); it asked
+        ``settle_amount`` until then.
         """
         with app.app_context():
             txn = self._reverted_bill(seed_user, seed_periods_today[3])
             txn_id = txn.id
 
-            offered = transaction_service.settle_amount(txn, amount_basis_for(txn))
+            offered = priced_alone(
+                transaction_service.settle_amounts_by_key, txn,
+                amount_basis_for(txn),
+            )
             transaction_service.settle_transaction(txn, submitted=typed(offered))
             db.session.commit()
 

@@ -76,7 +76,7 @@ from app.services import (
 from app.services.cash_ledger import derived_amount_basis
 from app.services.balance_at import BalanceContext
 from app.services.investment_dashboard_service import compute_dashboard_data
-from app.services.transfer_legs import leg_of, parent_of
+from app.services.transfer_legs import leg_of
 from app.utils.balance_predicates import is_projected_clause
 from tests._test_helpers import all_periods
 
@@ -401,6 +401,13 @@ def _transfer_settle(scenario_id):
     same three rules spelled over a leg; on a base before that fold the base's
     copy of this harness asks the deleted function, so the arm again compares
     the two.
+
+    **It asks the settle's set door, ``transaction_service
+    .settle_amounts_by_key([leg], basis)``, since plan step plan#4093**
+    (ruling plan#4123: callers price a set), the leg a set of one, so one
+    leg's refusal is still that leg's record; the door values a leg as its
+    parent.  On a base before that step the base's copy of this harness asks
+    ``settle_amount(parent_of(leg), basis)``, so the arm compares the two.
     """
     transfers = (
         db.session.query(Transfer)
@@ -426,9 +433,9 @@ def _transfer_settle(scenario_id):
 def _leg_settle_amount(transfer, account_id):
     """What settling *transfer* would book on its leg on *account_id*."""
     leg = leg_of(transfer, account_id)
-    return _money(transaction_service.settle_amount(
-        parent_of(leg), derived_amount_basis(leg.user_id, leg.scenario_id),
-    ))
+    return _money(transaction_service.settle_amounts_by_key(
+        [leg], derived_amount_basis(leg.user_id, leg.scenario_id),
+    )[leg.cell_key])
 
 
 def _dump_user(user_id):

@@ -301,9 +301,9 @@ from app.models.transaction import Transaction
 from app.services import template_amount_service
 from app.services.cash_ledger import (
     AmountRule,
+    amounts_by_key,
     derived_amount_basis,
     amount_rule,
-    resolve_transaction_amount,
 )
 from tests.manual._amount_resolver_perturbations import (
     _OWN_COLUMN,
@@ -321,6 +321,11 @@ def _money(value):
 def _resolved_or_refusal(txn, basis):
     """Return ``(amount, refusal)`` for one row -- exactly one of them is None.
 
+    The row is asked of the set door, ``cash_ledger.amounts_by_key``, alone,
+    since plan step plan#4093 (ruling plan#4123: callers price a set), so a
+    refusal is still one row's and never its group's; it asked
+    ``resolve_transaction_amount`` until then, which the door answers with.
+
     Args:
         txn: The Transaction to price.
         basis: Its account's AmountBasis.
@@ -329,7 +334,7 @@ def _resolved_or_refusal(txn, basis):
         The resolved Decimal and ``None``, or ``None`` and the refusal message.
     """
     try:
-        return resolve_transaction_amount(txn, basis), None
+        return amounts_by_key([txn], basis)[txn.id], None
     except AmountUnresolvable as exc:
         return None, str(exc)
 

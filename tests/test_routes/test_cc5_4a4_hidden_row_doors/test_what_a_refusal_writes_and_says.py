@@ -17,7 +17,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
-from app.services.transaction_service import settle_amount, settle_from_entries, settle_transaction
+from app.services.transaction_service import (
+    settle_amounts_by_key, settle_from_entries, settle_transaction,
+)
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
 from tests._test_helpers import amount_basis_for, typed
@@ -27,12 +29,18 @@ from ._helpers import _occurrence, _settle
 
 
 def _settle_by(verb, row, basis):
-    """Call the settle verb named *verb* on *row*, the way a service caller does."""
+    """Call the settle verb named *verb* on *row*, the way a service caller does.
+
+    The offer's figure is asked of the settle's set door,
+    ``settle_amounts_by_key``, with the row a set of one since plan step
+    plan#4093 (ruling plan#4123: callers price a set); it asked
+    ``settle_amount`` of the row until then.
+    """
     if verb == "settle_transaction":
         return settle_transaction(row)
     if verb == "settle_from_entries":
         return settle_from_entries(row)
-    return settle_amount(row, basis)
+    return settle_amounts_by_key([row], basis)
 
 
 class _FlushRecorder:
@@ -65,13 +73,20 @@ class TestTheHiddenRowsWordsFlushNothing:
     that read's autoflush (checkpoint 11); review 8 measured the same for a
     row the caller's commit had EXPIRED, whose columns refresh by a statement
     of their own (checkpoint 12).
+
+    The third verb is the settle's set door, ``settle_amounts_by_key``, since
+    plan step plan#4093 (ruling plan#4123), where it was ``settle_amount``.
+    The door loads what it prices, so it refreshes an expired row's own
+    columns under ``no_autoflush`` and asks the same refusal before it loads
+    anything (``cash_ledger.load_settlement_inputs``); the expired case grades
+    that order.
     """
 
     @staticmethod
     def _a_deleted_hotel_and_a_staged_note(auth_client, seed_user, period):
         """The made-up $120.00 Hotel loaded deleted; a note staged on the $80.00 Phone.
 
-        Returns ``(hotel, phone, basis)``: ``settle_amount``'s basis is built
+        Returns ``(hotel, phone, basis)``: the settle door's basis is built
         before anything is staged, because building it reads the database
         and that read may flush.
         """
@@ -95,7 +110,8 @@ class TestTheHiddenRowsWordsFlushNothing:
 
     @pytest.mark.parametrize("expired", (False, True))
     @pytest.mark.parametrize(
-        "verb", ("settle_transaction", "settle_from_entries", "settle_amount"),
+        "verb",
+        ("settle_transaction", "settle_from_entries", "settle_amounts_by_key"),
     )
     def test_the_refusal_flushes_no_staged_change(
         self, app, db, auth_client, seed_user, seed_periods_today, verb,

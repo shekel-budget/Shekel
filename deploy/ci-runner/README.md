@@ -17,6 +17,7 @@ plan#4448).
 | `sysusers.conf` | The `shekel-ci` system account, installed as `/etc/sysusers.d/shekel-ci.conf`. |
 | `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; every download's pin. |
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
+| `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
 | `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the console's shell. |
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
@@ -24,6 +25,8 @@ plan#4448).
 | `machine.json` | The machine's Firecracker config: kernel, disks, CPUs and memory. |
 | `network.sh` | The sealed network: its table, the CI address, firewalld's zone, the relays, and each slot's tap. |
 | `network-test.sh` | The sealed network's proof, from inside two machines. |
+| `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
+| `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
 
 ## Prerequisites
 
@@ -140,8 +143,9 @@ the config it was built from.
 
 **The root disk** is Ubuntu 26.04 with Docker's own packages, git, Node 24 and Gitea's runner, and
 `init.sh` as its first process. It formats the blank scratch disk and puts on it Docker's data,
-`/tmp`, `/var/tmp` and `/root`: everything a job writes. Docker keeps images in containerd's store,
-its default since Docker 29, under `/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
+`/tmp`, `/var/tmp`, `/root` and the runner's home: everything a job writes. The runner's account is
+GitHub's: `runner`, uid 1001, in `docker`. Docker keeps images in containerd's store, its default
+since Docker 29, under `/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
 
 ## Booting a machine by hand
 
@@ -287,6 +291,106 @@ sudo shekel-ci-network remove
 It is refused while any slot's tap exists. It takes away the relays, the units, the table, the CI
 address, the zone (reloading firewalld) and the NetworkManager setting.
 
+## The slots
+
+A slot runs one job machine after another. Slot N is the unit `shekel-ci-slot@N`, in CI's slice, and
+each of its machines lives from one start of the unit to the next:
+
+1. `prepare` deletes whatever a machine left when the host went down, then makes the slot's tap and
+   its jail: hard links to the installed kernel and root disk, `machine.json`, and a new sparse
+   scratch disk.
+2. `register` registers one ephemeral runner with Gitea, as `shekel-ci`, and hands the machine only
+   that runner's `.runner` file, on a read-only drive, which the kernel command line names
+   (`shekel.runner=/dev/vdc`).
+3. `boot` starts the jailer. The machine runs the runner, which takes one job and exits, and the
+   machine powers off.
+4. `clean` deletes the jail, scratch disk and all, and the tap. systemd starts the unit again 5
+   seconds later.
+
+A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
+Its console's output is the unit's journal: `journalctl -u shekel-ci-slot@N`.
+
+**Accounts.** Each slot's Firecracker runs as an account of its own, `shekel-ci-slot-N`, so a
+machine that broke out of its jail would reach no other slot's files (Firecracker's
+`docs/prod-host-setup.md`). `apply` makes one for each of the network's 64 slots. The registration
+token is read only by `shekel-ci`, never by a slot's account.
+
+**The slice.** `shekel_ci.slice` holds every slot. It is a top-level slice, beside `system.slice`,
+where production's containers run, because a slice's CPU weight counts only against its siblings. A
+dash would make it a child of `shekel.slice`, where it would have none. It sets:
+
+- `AllowedCPUs=6-11,18-23`: one CCD, whose CPUs share an L3 (measured 2026-12-14);
+- `CPUWeight=10`, against the default 100 of `system.slice` and `user.slice`;
+- `MemoryMax=16G` and `MemorySwapMax=0`, so no machine's memory is swapped;
+- `TasksMax=256`;
+- read and write bandwidth limits on the disk under `/var/lib/shekel-ci/jail`, as a backstop.
+
+These are starting values, not measured ones. The sizing task (plan#4453) sets them, and
+Firecracker's own drive and network rate limiters, from measurement.
+
+### Applying them
+
+The network comes first (`network.sh apply`), and the images must be installed. Then:
+
+```bash
+sudo deploy/ci-runner/slot.sh apply
+```
+
+`apply` installs the script as `/usr/local/sbin/shekel-ci-slot` and `machine.json` in
+`/usr/local/share/shekel-ci/`, makes the slots' accounts, and writes the slice and the slot unit. It
+enables no slot. A running slot takes a changed script at its next machine.
+
+### The proof
+
+```bash
+sudo deploy/ci-runner/slot-test.sh
+```
+
+The test runs the real slot unit on slot 63, with a drop-in of its own in `/run`. The drop-in leaves
+out the register step and connects the console to the test. Three machines boot in turn. Each must
+find no marker file (in the runner's home, `/root`, `/tmp`, `/var/tmp` and the scratch disk's root),
+no image and no build cache, where the machine before it left all three. Each then writes all three
+and must find them. While the second machine runs every vCPU flat out, the test samples which CPUs
+its vCPU threads run on: only the slice's. It also checks:
+
+- the slice's limits, as the kernel holds them;
+- that each machine had a Firecracker and a scratch disk of its own;
+- that the jail and the tap are gone once the unit stops.
+
+It refuses a slot whose unit is enabled or running, and deletes its drop-in when it ends.
+
+### The runner on the host and the registration token
+
+`register` runs Gitea's runner on the host. `build.sh` exports the binary the Dockerfile pins:
+
+```bash
+out="$(mktemp -d)"
+deploy/ci-runner/build.sh gitea-runner "${out}"
+sudo install -m 0755 "${out}"/gitea-runner-* /usr/local/bin/gitea-runner
+rm -r "${out}"
+```
+
+The repository's registration token is a systemd encrypted credential, which only the slot unit
+imports:
+
+```bash
+sudo install -d -m 0700 /etc/credstore.encrypted
+sudo systemd-creds encrypt --name=shekel-ci.registration-token - \
+    /etc/credstore.encrypted/shekel-ci.registration-token
+```
+
+`systemd-creds` reads the token from its input. A slot then starts with
+`sudo systemctl enable --now shekel-ci-slot@N.service`, once Gitea answers on its port (plan#4454).
+
+### Removing them
+
+```bash
+sudo shekel-ci-slot remove
+```
+
+It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
+accounts, `machine.json` and the script.
+
 ## Updating a pin
 
 Every download is pinned in the `Dockerfile` alone. A new value is checked against its publisher
@@ -300,7 +404,7 @@ before it goes in:
 | The kernel | kernel.org's `sha256sums.asc`, signed by its checksum autosigner, `B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1`. |
 | Docker's packages | The repository's `InRelease`, signed by Docker's key, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`, names `Packages.gz`'s sha256, which names each package's. |
 | Node | `SHASUMS256.txt.asc`, signed by a releaser Node's `README.md` lists. |
-| Gitea's runner | The binary's `.sha256` on `dl.gitea.com`; its `.xz` on `gitea.com` unpacks to the same. |
+| Gitea's runner | The binary's `.sha256` on `dl.gitea.com`; its `.xz` on `gitea.com` unpacks to the same. The host's copy is installed again from `build.sh gitea-runner`. |
 
 The kernel's config follows its series: a new series takes Firecracker's config for that series, and
 only a series Firecracker's `kernel-policy.md` supports. After a change, build and install the

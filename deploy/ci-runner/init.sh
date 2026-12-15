@@ -3,11 +3,14 @@
 #
 # The kernel mounts the read-only root disk and /dev, then starts this with no
 # PATH.  It mounts the rest, formats the blank scratch disk and puts every path
-# a job writes on it, starts Docker, and gives the serial console a shell
-# (plan#4452 puts the runner, its account and its workspace in the shell's
-# place).  When the shell ends, or any step fails, it powers the machine off,
-# and the host deletes the scratch disk, so nothing a job writes outlives its
-# machine (ruling plan#4430).
+# a job writes on it, and starts Docker.  Then a slot's machine runs Gitea's
+# runner for one job: the slot hands it the runner's registration on a
+# read-only drive and names that drive on the kernel command line,
+# shekel.runner=/dev/vdX (slot.sh).  A machine booted without one, by hand or
+# by a test, gives the serial console a shell instead.  When the runner or the
+# shell ends, or any step fails, it powers the machine off, and the host
+# deletes the scratch disk, so nothing a job writes outlives its machine
+# (ruling plan#4430).
 #
 # Bash as the first process reaps the orphans the kernel hands it, both while
 # it waits on a child and while one runs in the foreground (measured
@@ -56,15 +59,46 @@ mount -o noatime "${scratch_disk}" /scratch
 mkdir -m 0710 /scratch/docker
 mkdir -m 1777 /scratch/tmp /scratch/var-tmp
 mkdir -m 0700 /scratch/root
+install -d -o runner -g runner -m 0700 /scratch/runner
 mount --bind /scratch/docker /var/lib/docker
 mount --bind /scratch/tmp /tmp
 mount --bind /scratch/var-tmp /var/tmp
 mount --bind /scratch/root /root
+mount --bind /scratch/runner /home/runner
 
 # dockerd runs its own containerd, under /var/lib/docker, and logs warnings
 # and errors to the console (daemon.json).
 dockerd &
 timeout 60 bash -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'
+
+runner_drive=''
+read -r -a boot_args </proc/cmdline
+for arg in "${boot_args[@]}"; do
+    case ${arg} in
+        shekel.runner=*) runner_drive=${arg#*=} ;;
+        *) ;;
+    esac
+done
+
+# The runner account is in docker, as GitHub's is, and its home, which holds
+# its registration and every job's workspace, is on the scratch disk.  The
+# runner takes one job (its registration is ephemeral, and --once), reports it
+# to Gitea and exits.
+if [[ -n ${runner_drive} ]]; then
+    [[ -b ${runner_drive} ]] || fail "shekel.runner names ${runner_drive}, not a disk"
+    tar -x -f "${runner_drive}" -C /home/runner --no-same-owner --no-same-permissions .runner
+    chown runner:runner /home/runner/.runner
+    chmod 0600 /home/runner/.runner
+    echo 'shekel-init: Docker is up; the runner takes one job'
+    cd /home/runner
+    setpriv --reuid=runner --regid=runner --init-groups -- \
+        env -i HOME=/home/runner USER=runner LOGNAME=runner SHELL=/bin/bash PATH="${PATH}" \
+        gitea-runner daemon --once --config /etc/gitea-runner/config.yaml \
+        || fail "the runner exited with status $?"
+    echo 'shekel-init: the runner has exited'
+    power_off
+    exit 0
+fi
 
 echo 'shekel-init: Docker is up; exiting this shell powers the machine off'
 setsid --ctty --wait bash --login <>/dev/ttyS0 >&0 2>&0 || true

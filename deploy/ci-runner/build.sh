@@ -3,6 +3,7 @@
 # and write each file it exports to OUT_DIR, named by its sha256:
 #
 #   build.sh firecracker OUT_DIR   firecracker-<sha256>, jailer-<sha256>
+#   build.sh gitea-runner OUT_DIR  gitea-runner-<sha256>
 #   build.sh kernel OUT_DIR        vmlinux-<sha256>
 #   build.sh rootfs OUT_DIR        rootfs-<sha256>.ext4
 #
@@ -12,7 +13,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 firecracker|kernel|rootfs OUT_DIR" >&2
+    echo "usage: $0 firecracker|gitea-runner|kernel|rootfs OUT_DIR" >&2
     exit 2
 }
 
@@ -20,7 +21,7 @@ usage() {
 target=$1
 out=$2
 case "${target}" in
-    firecracker | kernel | rootfs) ;;
+    firecracker | gitea-runner | kernel | rootfs) ;;
     *) usage ;;
 esac
 

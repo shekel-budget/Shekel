@@ -16,7 +16,7 @@
 # (ruling plan#4448), never in this tree.
 #
 # Usage: sudo deploy/ci-runner/network-test.sh [VMLINUX ROOTFS]
-#   With no arguments, it boots the one kernel and the one root disk in IMAGES.
+#   With no arguments, it boots the installed kernel and root disk (slot.sh).
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -24,8 +24,7 @@ shopt -s inherit_errexit
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly here
 readonly NETWORK=/usr/local/sbin/shekel-ci-network
-readonly IMAGES=/var/lib/shekel-ci/images
-readonly JAIL_BASE=/var/lib/shekel-ci/jail
+readonly SLOT_SCRIPT=/usr/local/sbin/shekel-ci-slot
 readonly MACHINE_USER=shekel-ci
 # The last two slots, apart from the ones a slot unit counts from 0.
 readonly PROBER=62 SIBLING=63
@@ -39,13 +38,17 @@ if [[ ${EUID} -ne 0 ]]; then
     echo "network-test: run as root" >&2
     exit 1
 fi
-if [[ ! -x ${NETWORK} ]] || ! cmp -s "${NETWORK}" "${here}/network.sh"; then
-    echo "network-test: ${NETWORK} is not this checkout's network.sh; run network.sh apply first" >&2
-    exit 1
-fi
-# The installed copy, for the slots' addressing and taps: what the host runs.
-# shellcheck source=network.sh
-source "${NETWORK}"
+for installed in "${NETWORK}:network.sh" "${SLOT_SCRIPT}:slot.sh"; do
+    if [[ ! -x ${installed%%:*} ]] || ! cmp -s "${installed%%:*}" "${here}/${installed#*:}"; then
+        echo "network-test: ${installed%%:*} is not this checkout's ${installed#*:};" \
+            "run ${installed#*:} apply first" >&2
+        exit 1
+    fi
+done
+# The installed copies, for the slots' addressing, taps, images and scratch
+# disks: what the host runs.  The slot script sources the network's.
+# shellcheck source=slot.sh
+source "${SLOT_SCRIPT}"
 
 die() {
     printf 'network-test: %s\n' "$*" >&2
@@ -103,12 +106,8 @@ target() {
 if [[ $# -eq 2 ]]; then
     vmlinux=$1 rootfs=$2
 elif [[ $# -eq 0 ]]; then
-    shopt -s nullglob
-    kernels=("${IMAGES}"/vmlinux-*) disks=("${IMAGES}"/rootfs-*.ext4)
-    shopt -u nullglob
-    [[ ${#kernels[@]} -eq 1 && ${#disks[@]} -eq 1 ]] \
-        || die "name the kernel and root disk: ${IMAGES} holds ${#kernels[@]} and ${#disks[@]}"
-    vmlinux=${kernels[0]} rootfs=${disks[0]}
+    images="$(installed_images)"
+    vmlinux=${images%%$'\n'*} rootfs=${images#*$'\n'}
 else
     die "usage: $0 [VMLINUX ROOTFS]"
 fi
@@ -247,7 +246,7 @@ boot() {
     ln "${vmlinux}" "${jail}/vmlinux"
     ln "${rootfs}" "${jail}/rootfs.ext4"
     install -m 0444 "$2" "${jail}/probe.img"
-    truncate -s 20G "${jail}/scratch.img"
+    truncate -s "${SCRATCH_SIZE}" "${jail}/scratch.img"
     chown "${MACHINE_USER}:${MACHINE_USER}" "${jail}/scratch.img"
     cmd_machine_config "${slot}" <"${here}/machine.json" \
         | jq '.drives += [{"drive_id": "probe", "path_on_host": "probe.img",
@@ -258,7 +257,7 @@ boot() {
     console[${slot}]=${fd}
     uid="$(id -u "${MACHINE_USER}")"
     gid="$(id -g "${MACHINE_USER}")"
-    jailer --id "${id}" --exec-file /usr/local/bin/firecracker --uid "${uid}" --gid "${gid}" \
+    "${JAILER}" --id "${id}" --exec-file "${FIRECRACKER}" --uid "${uid}" --gid "${gid}" \
         --chroot-base-dir "${JAIL_BASE}" --cgroup-version 2 \
         -- --no-api --config-file machine.json \
         <"${work}/${slot}.in" >"${work}/${slot}.log" 2>&1 &

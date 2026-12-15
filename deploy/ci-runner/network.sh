@@ -53,11 +53,13 @@ shopt -s inherit_errexit
 # that machines reach.
 readonly CI_RANGE=10.250.0.0/16
 readonly CI_ADDR=10.250.255.1
+# Gitea's port (forge/gitea/): the slots register each machine's runner there
+# (slot.sh).
+readonly GITEA_PORT=3000
 # The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
 # Each is the port its service publishes on 127.0.0.1.  A card that adds a
 # service adds its port here, then runs apply and network-test.sh again.
-#   3000  Gitea (forge/gitea/)
-readonly CI_PORTS=(3000)
+readonly CI_PORTS=("${GITEA_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
 readonly SLOT_COUNT=64
@@ -458,7 +460,7 @@ main() {
     esac
 }
 
-# network-test.sh sources this file for the slots' addressing.
+# slot.sh sources this file for the slots' taps and addressing.
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     main "$@"
 fi

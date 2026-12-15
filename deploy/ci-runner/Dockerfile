@@ -9,6 +9,8 @@
 #   kernel       vmlinux: a kernel.org 6.18 long-term release, a series
 #                Firecracker 1.18 supports as a guest, built from Firecracker's
 #                microVM config for it plus kernel.config.
+#   gitea-runner Gitea's runner.  The host registers each machine's runner with
+#                it (slot.sh), and each machine runs it.
 #   rootfs       rootfs.ext4: Ubuntu with Docker, git, Node and Gitea's runner,
 #                and init.sh as its first process.  No image is pre-pulled
 #                (ruling plan#2471).
@@ -65,12 +67,18 @@ RUN tar -xJf /src/linux.tar.xz --no-same-owner --strip-components=1 \
 FROM scratch AS kernel
 COPY --from=kernel-build /src/linux/vmlinux /
 
+# -- gitea-runner -------------------------------------------------------------
+FROM scratch AS gitea-runner
+ADD --checksum=sha256:716b7496e02ab2ae394eeb2e5fe303bea2c69beaa50d00f8472941eea6b1103e --chmod=0755 \
+    https://dl.gitea.com/gitea-runner/6.2.0/gitea-runner-6.2.0-linux-amd64 \
+    /gitea-runner
+
 # -- rootfs -------------------------------------------------------------------
 # Docker's packages from Docker's repository for this Ubuntu release (Ubuntu's
 # own docker.io is 27.5), and Node 24, the runtime CI's JavaScript actions
 # declare.  Gitea's runner otherwise downloads a Node of its own for each job,
-# which a machine without the internet cannot: the runner's config is to set
-# runner.node_download to false, so that it runs this one (plan#4452).
+# which a machine without the internet cannot, so runner.yaml sets
+# runner.node_download to false, and it runs this one.
 FROM scratch AS guest-downloads
 ADD --checksum=sha256:55be999058a5fa8b5864d46bdc3c8be91fc38aaa76daac97733b2cc85cb0bb4b --chmod=0644 \
     https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/containerd.io_2.4.3-1~ubuntu.26.04~resolute_amd64.deb \
@@ -95,7 +103,8 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # recommends but AppArmor, which the kernel does not build, and rootless
 # Docker's extras, which nothing here runs; and e2fsprogs and iproute2, which
 # init.sh uses.  The base image has no /etc/hosts, so hosts gives localhost its
-# addresses.
+# addresses.  The runner's account is GitHub's: runner, uid 1001, in docker;
+# init.sh mounts its home from the scratch disk.
 FROM ubuntu AS guest-root
 RUN --mount=type=bind,from=guest-downloads,target=/downloads \
     apt-get update \
@@ -105,10 +114,14 @@ RUN --mount=type=bind,from=guest-downloads,target=/downloads \
     && rm -rf /var/lib/apt/lists/* \
     && tar -xJf /downloads/node.tar.xz --no-same-owner -C /usr/local/bin --strip-components=2 \
         --wildcards '*/bin/node' \
-    && mkdir -p /scratch /var/lib/docker
-ADD --checksum=sha256:716b7496e02ab2ae394eeb2e5fe303bea2c69beaa50d00f8472941eea6b1103e --chmod=0755 \
-    https://dl.gitea.com/gitea-runner/6.2.0/gitea-runner-6.2.0-linux-amd64 \
-    /usr/local/bin/gitea-runner
+    && useradd --uid 1001 --user-group --groups docker --home-dir /home/runner --no-create-home \
+        --shell /bin/bash runner \
+    && mkdir -p /scratch /var/lib/docker /home/runner /etc/gitea-runner
+COPY --from=gitea-runner /gitea-runner /usr/local/bin/gitea-runner
+# COPY --chmod gives a directory it makes the file's mode, so the RUN above
+# makes /etc/gitea-runner (measured 2026-12-15: 0644, which the runner could
+# not enter).
+COPY --chmod=0644 runner.yaml /etc/gitea-runner/config.yaml
 COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0755 init.sh /usr/sbin/shekel-init

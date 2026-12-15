@@ -34,7 +34,7 @@ from ._helpers import _PERIOD, _loan
 def _halves(loan, scenario_id):
     """Return ``(settled, projected)``: the transfer ids in each half of *loan*'s payments."""
     legs = loan_loaders.income_legs(
-        loan.id, scenario_id, options=(), leg_options=(),
+        loan.id, scenario_id,
     )
     return (
         [leg.transfer.id for leg in legs.settled],

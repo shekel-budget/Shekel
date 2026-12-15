@@ -335,10 +335,10 @@ def load_loan_stream(
     # The stream reads each settled payment's LEG: its parent's due date and
     # pay period (the producer loads the period as its sort key) and its
     # RECORD, the covering movement the producer's one join attaches (plan
-    # step balance:X-bi-6-4b).  So it states no load: it traverses no pricing
-    # relationship (plan step balance:X-bl-2a), and the shadow's ENTRIES it
-    # loaded while the shadow was the payment are not read.  The name
-    # ``shadows`` is the shadow era's.
+    # step balance:X-bi-6-4b).  So it needs no load past the producer's: it
+    # traverses no pricing relationship (plan step balance:X-bl-2a), and the
+    # shadow's ENTRIES it loaded while the shadow was the payment are not
+    # read.  The name ``shadows`` is the shadow era's.
     shadows = confirmed_shadows_through(
         loan_account_id, scenario_id, visible_by,
         calendar.origination_date, calendar.payment_day,

@@ -628,9 +628,7 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     # (finding **N-268**'s shape).  Plan step X-au-c2b made the derivation a
     # read-pass value, so both readers ask the same one.
     planned = _planned_from_legs(
-        loan_loaders.projected_income_legs(
-            account.id, ctx.scenario_id, options=(),
-        ),
+        loan_loaders.projected_income_legs(account.id, ctx.scenario_id),
         ctx.amounts(),
         fwd,
     )

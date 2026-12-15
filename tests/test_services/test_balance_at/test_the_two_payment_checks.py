@@ -246,7 +246,7 @@ class TestHasOwnPlan:
             figures, recorded, definitions, planned = _read(seed_user, loan)
 
             assert len(projected_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )) == 1
             assert (recorded, definitions, planned) == (0, 0, [])
             assert figures.has_own_plan is False

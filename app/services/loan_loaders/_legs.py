@@ -20,8 +20,8 @@ they became one each.**  Settled-ness had two derivations -- this module's
 status-id filter and ``loan_payment_service.get_payment_history``'s read of the
 ``is_settled`` column -- agreeing under a pinned parity; and the amount model's
 eager-load set was baked into the query, so a ROW loader decided what its
-callers would traverse.  The partition is single now, and the load is the
-caller's statement.
+callers would traverse.  The partition is single now, and takes no load
+from its caller (:func:`income_legs` says why).
 
 **The two halves are ONE relation, each other's complement, since X-bi-6-4b**
 (ruling **R-BAL140**).  A payment is PLANNED while its transfer is Projected
@@ -106,9 +106,7 @@ class IncomeLegs:
     projected: list[TransferLeg]
 
 
-def income_legs(
-    account_id: int, scenario_id: int, *, options: tuple, leg_options: tuple,
-) -> IncomeLegs:
+def income_legs(account_id: int, scenario_id: int) -> IncomeLegs:
     """Return an account's income payments split into SETTLED and PROJECTED.
 
     **The single derivation of "which payments are settled, and in what
@@ -135,9 +133,16 @@ def income_legs(
     dated-record terms.  In a fresh session that is five statements -- the settled
     transfers, their periods, their movements through the one join, the
     projected transfers, their periods (the period load is a ``selectinload``
-    each producer adds) -- fewer when the periods are already loaded and more
-    with whatever the caller's options add; a consumer wanting one half pays
-    for that half alone.
+    each producer adds) -- fewer when the periods are already loaded; a
+    consumer wanting one half pays for that half alone.
+
+    **It takes no load from its caller** (finding plan#4542).  A caller
+    stated the loads its own reads of the parents cost from plan step
+    balance:X-bl-2a until plan step plan#4093, after which every caller
+    stated none: a settled leg is worth a column of its parent and dated by
+    the record the one join attaches, and a projected leg's price is the
+    amount model's door's to load (ruling plan#4121).  A parameter no caller
+    uses would be a second home for that load.
 
     **The classification is TOTAL and refuses what it cannot place.**  A
     transfer here is settled, or it is ``Projected``; the balance-excluded
@@ -151,18 +156,6 @@ def income_legs(
     Args:
         account_id: The account receiving the transfers.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the SETTLED legs' parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
-            today: a settled leg is worth the figure its transfer stores, a
-            column of the parent this loads, and is dated by its record,
-            which the one join attaches.  ``Transfer.pay_period`` is added
-            regardless, because the producer reads it -- it is the sort key.
-        leg_options: The same statement for the PROJECTED legs' parents --
-            ``()`` for every caller since plan step plan#4093, a caller that
-            prices them included: the amount model's door loads what pricing
-            reads (ruling plan#4121).  ``Transfer.pay_period`` is added
-            regardless, for the same reason.
 
     Returns:
         The :class:`IncomeLegs` for the account; both halves ``[]`` when it has
@@ -175,17 +168,13 @@ def income_legs(
             wrong.
     """
     return IncomeLegs(
-        settled=settled_income_legs(
-            account_id, scenario_id, options=options,
-        ),
-        projected=projected_income_legs(
-            account_id, scenario_id, options=leg_options,
-        ),
+        settled=settled_income_legs(account_id, scenario_id),
+        projected=projected_income_legs(account_id, scenario_id),
     )
 
 
 def settled_income_legs(
-    account_id: int, scenario_id: int, *, options: tuple,
+    account_id: int, scenario_id: int,
 ) -> list[TransferLeg]:
     """Return a loan's SETTLED payments as legs of their transfers, in payment order.
 
@@ -279,17 +268,14 @@ def settled_income_legs(
     Args:
         account_id: The loan account whose settled payments to load.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
-            today: a settled leg is worth the figure its transfer stores
-            (:func:`~app.services.row_valuation.settled_contribution` of
-            its parent), a column of the parent this loads, and dated from its record,
-            which this pre-loads, or from the parent's own columns.
 
     Returns:
         Every settled payment's leg, ascending by ``(pay_period.start_date,
-        transfer id)``; ``[]`` when the loan has no settled payment.
+        transfer id)``; ``[]`` when the loan has no settled payment.  A leg
+        is worth the figure its transfer stores
+        (:func:`~app.services.row_valuation.settled_contribution` of its
+        parent), a column of the parent this loads, and dated from its
+        record, which this pre-loads, or from the parent's own columns.
 
     A door over :func:`_settled_legs_by_account`, the one query, which the
     owner's load (:func:`._records.load_loan_records`) runs over every loan
@@ -302,13 +288,13 @@ def settled_income_legs(
             reach it through, so a broken status seed surfaces on every loan
             surface at once rather than on one.
     """
-    return _settled_legs_by_account(
-        [account_id], scenario_id, options=options,
-    ).get(account_id, [])
+    return _settled_legs_by_account([account_id], scenario_id).get(
+        account_id, [],
+    )
 
 
 def _settled_legs_by_account(
-    account_ids: Collection[int], scenario_id: int, *, options: tuple,
+    account_ids: Collection[int], scenario_id: int,
 ) -> dict[int, list[TransferLeg]]:
     """Return each account's SETTLED payments as legs, keyed by its id.
 
@@ -325,7 +311,6 @@ def _settled_legs_by_account(
     Args:
         account_ids: The accounts whose settled payments to load.
         scenario_id: The budget scenario to scope to.
-        options: As :func:`settled_income_legs`.
 
     Returns:
         ``{account id: its settled legs, ascending by (pay_period.start_date,
@@ -336,7 +321,7 @@ def _settled_legs_by_account(
     """
     transfers = (
         db.session.query(Transfer)
-        .options(transfer_period_load_option(), *options)
+        .options(transfer_period_load_option())
         .filter(
             Transfer.to_account_id.in_(account_ids),
             Transfer.scenario_id == scenario_id,
@@ -377,7 +362,7 @@ def _settled_legs_by_account(
 
 
 def projected_income_legs(
-    account_id: int, scenario_id: int, *, options: tuple,
+    account_id: int, scenario_id: int,
 ) -> list[TransferLeg]:
     """Return a loan's PROJECTED payments as legs of their parents, in payment order.
 
@@ -412,18 +397,15 @@ def projected_income_legs(
     (:func:`app.services.cash_ledger.amounts_by_key`, one set) and dates each
     (:func:`loan_payment_due_date`, which takes a leg) as the plan is
     assembled.  It reads no escrow per payment: the loan's calendar charges
-    escrow by installment (plan step R16-a).
+    escrow by installment (plan step R16-a).  Beside the transfers it loads
+    ``Transfer.pay_period`` alone, because THIS function reads it -- it is
+    the sort key; a caller that prices the legs leaves their pricing inputs
+    to the amount model's door, which loads what pricing reads (ruling
+    plan#4121).
 
     Args:
         account_id: The loan account whose projected payments to load.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
-            since plan step plan#4093, a caller that prices them included:
-            the amount model's door loads what pricing reads (ruling
-            plan#4121).  ``Transfer.pay_period`` is added here regardless,
-            because THIS function reads it -- it is the sort key.
 
     Returns:
         Every projected leg into the account, ascending by
@@ -432,8 +414,7 @@ def projected_income_legs(
     """
     legs = [
         leg for leg in planned_transfer_legs(
-            account_id, scenario_id,
-            options=(transfer_period_load_option(), *options),
+            account_id, scenario_id, options=(transfer_period_load_option(),),
         )
         if leg.is_income
     ]

@@ -1,4 +1,4 @@
-"""The partition holds every status once, loads only what its caller states, and refuses the rest.
+"""The partition holds every status once, reads no pricing table, and refuses the rest.
 
 :func:`app.services.loan_loaders.income_legs` splits the transfers into a loan
 into its SETTLED and PROJECTED halves, and these three controls grade what
@@ -8,8 +8,8 @@ that split claims of itself:
   non-excluded transfer into the loan, once.  That is a claim about
   ``ref.statuses``, not about this code, so it is asserted over a loan
   carrying one transfer in EVERY status rather than assumed.
-* :class:`TestTheCallerStatesItsOwnEagerLoad` -- a caller that states no load
-  is charged none: the amount model's tables are not read.
+* :class:`TestThePartitionReadsNoPricingTable` -- the partition loads no
+  pricing input: the amount model's tables are not read.
 * :class:`TestThePartitionIsTotal` -- a transfer the partition cannot place
   RAISES rather than vanishing.
 
@@ -288,7 +288,7 @@ class TestEveryStatusLandsOnce:
                 )
             )
             halves = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             produced = sorted(
                 leg.transfer.id for leg in [*halves.settled, *halves.projected]
@@ -320,8 +320,8 @@ class TestEveryStatusLandsOnce:
 #: ``Transaction.transfer`` walked to price a projected SHADOW -- the one true
 #: N+1 in ``pricing_load_options``.  That step made ``budget.transfers`` the
 #: PLAN relation itself: the projected half of the partition is loaded FROM
-#: it, once, whatever a caller states, so a count against it grades the
-#: loader's own statement and not the caller's.  The pricing chain now starts
+#: it, once, so a count against it grades the loader's own statement and
+#: not a pricing walk.  The pricing chain now starts
 #: one table past it, at the parent's DEFINITION (``Transfer.template``),
 #: which is reached only for a template-generated parent -- the fixture builds
 #: two, on two definitions, for the reason :data:`_SEAM_PROJECTED` states.  The
@@ -339,15 +339,16 @@ _PRICING_TABLE = "budget.transfer_templates"
 _PLAN_TABLE = "budget.transfers"
 
 
-class TestTheCallerStatesItsOwnEagerLoad:
-    """A load that costs a round trip is the CONSUMER's declaration, not the loader's.
+class TestThePartitionReadsNoPricingTable:
+    """The partition loads no pricing input: pricing is the amount model's to load.
 
     Plan step **balance:X-bl-2a**.  ``query_shadow_income`` baked
     ``pricing_load_options()`` into itself, so a ROW loader decided what its
     callers would traverse -- and a producer cannot know that.  Three of its six
     consumers never touched the chain they paid five statements for; finding
     **N-296** is the same defect inverted, seven batch callers reaching a loader
-    without it and paying a query per definition.
+    without it and paying a query per definition.  That step made the load
+    the CALLER's statement, until plan step plan#4093 (below).
 
     **It was a DISJOINT pair until plan task plan#3388**: this case asserted
     the date feed reads no pricing table, and its sibling that the priced feed
@@ -357,19 +358,21 @@ class TestTheCallerStatesItsOwnEagerLoad:
     it asks the partition directly.  The contribution reader
     (:func:`app.services.recorded_contributions.load_transfer_contributions_for_accounts`)
     was the one caller stating a pricing load until plan step plan#4093,
-    whose amount-model door loads what pricing reads (ruling plan#4121); no
-    caller states one since.
+    whose amount-model door loads what pricing reads (ruling plan#4121); the
+    loaders' load parameters were deleted with their last use (finding
+    plan#4542).
     """
 
-    def test_a_caller_stating_no_load_reads_no_pricing_table(
+    def test_the_partition_reads_no_pricing_table(
         self, app, db, seed_user, seed_periods,
     ):
-        """``income_legs(options=(), leg_options=())`` prices nothing.
+        """``income_legs`` prices nothing.
 
         The whole point of the seam: a caller that reads no figure must not
-        pay for -- or be able to fail on -- the tier that prices one.  The
-        plan relation itself is read TWICE -- each half's own load (see
-        ``_PLAN_TABLE``), not a pricing walk.
+        pay for -- or be able to fail on -- the tier that prices one, and a
+        caller that prices the legs has the amount model's door load what
+        pricing reads.  The plan relation itself is read TWICE -- each half's
+        own load (see ``_PLAN_TABLE``), not a pricing walk.
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -380,7 +383,6 @@ class TestTheCallerStatesItsOwnEagerLoad:
             with _statements_issued() as statements:
                 halves = loan_loaders.income_legs(
                     loan.id, seed_user["scenario"].id,
-                    options=(), leg_options=(),
                 )
 
             assert len(halves.settled) + len(halves.projected) == _SEAM_SHADOWS, (
@@ -402,8 +404,7 @@ class TestTheCallerStatesItsOwnEagerLoad:
             )
             assert _reads_of(_PLAN_TABLE, statements) == 2, (
                 "the plan relation was read other than once per half: each "
-                "half is loaded from it in ONE statement, whatever the caller "
-                "states"
+                "half is loaded from it in ONE statement"
             )
 
 
@@ -436,12 +437,12 @@ class TestThePartitionIsTotal:
             # It places the row before the predicate is narrowed, so the refusal
             # below is the narrowing and not the fixture.
             assert _legs.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             ).settled
 
             monkeypatch.setattr(_legs, "settled_status_ids", frozenset)
 
             with pytest.raises(ValueError, match="neither settled nor Projected"):
                 _legs.income_legs(
-                    loan.id, scenario_id, options=(), leg_options=(),
+                    loan.id, scenario_id,
                 )

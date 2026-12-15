@@ -471,11 +471,10 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     :func:`app.services.loan_posting_service.scenarios_with_loan_payments`, the
     same enumeration the all-scenario re-sync walks: a tracking start is a fact
     of the loan ACCOUNT and re-bases the walk in each of them, so a payment in
-    any one of them contradicts it.  Read for the days alone: the caller adds
-    no load (``options=()``; the producer still loads each transfer's pay
-    period, its sort key, and each leg's covering movement), and no loan term
-    is read, so the answer does not depend on the params the setup door is
-    still writing.
+    any one of them contradicts it.  Read for the days alone: the producer
+    loads each transfer's pay period, its sort key, and each leg's covering
+    movement, and no loan term is read, so the answer does not depend on the
+    params the setup door is still writing.
 
     Args:
         account: The loan account, configured or being configured.
@@ -490,9 +489,7 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
             for scenario_id in loan_posting_service.scenarios_with_loan_payments(
                 account.id,
             )
-            for leg in loan_loaders.settled_income_legs(
-                account.id, scenario_id, options=(),
-            )
+            for leg in loan_loaders.settled_income_legs(account.id, scenario_id)
             if leg.settled_on is not None
         ),
         default=None,

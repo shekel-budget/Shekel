@@ -114,13 +114,13 @@ def confirmed_shadows_through(
     """
     return [
         leg
-        # No load stated: a leg's record rides the producer's one join, and
-        # this reads ``payment_visible_on`` -- the record's ``settled_on``, or
-        # the parent's due date and period -- while its callers read the same
+        # A leg's record rides the producer's one join, and this reads
+        # ``payment_visible_on`` -- the record's ``settled_on``, or the
+        # parent's due date and period -- while its callers read the same
         # legs.  The shadow's ENTRIES were loaded here while the shadow was the
         # payment (plan step balance:X-bl-2a to X-bi-6-4b).
         for leg in loan_loaders.settled_income_legs(
-            loan_account_id, scenario_id, options=(),
+            loan_account_id, scenario_id,
         )
         if payment_visible_on(leg, origination_date, payment_day) <= as_of
     ]

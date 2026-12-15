@@ -212,9 +212,10 @@ def _recorded_contributions(
     starts in.  It is windowed by account and scenario, which is the whole
     domain.
 
-    **Neither half states a load.**  A settled leg is worth the figure its
-    transfer stores, a column of the parent the producer loads, and is dated
-    by its record, the covering movement the producer's one join attaches, so
+    **Neither half adds a load to its producer's.**  A settled leg is worth
+    the figure its transfer stores, a column of the parent the producer
+    loads, and is dated by its record, the covering movement the producer's
+    one join attaches, so
     that path loads nothing it does not already carry (it took
     ``amount_relationships.settlement_load_options`` for the shadow's ENTRIES
     until plan step balance:X-bi-6-4b).  A projected leg's
@@ -240,18 +241,14 @@ def _recorded_contributions(
         a projected one.  ``{}`` for an account with none.
     """
     totals: dict[date, Decimal] = {}
-    for leg in settled_income_legs(
-        account_id, basis.scenario_id, options=(),
-    ):
+    for leg in settled_income_legs(account_id, basis.scenario_id):
         payday = leg.pay_period.start_date
         totals[payday] = (
             totals.get(payday, _ZERO) + settled_contribution(parent_of(leg))
         )
     # The projected legs priced as ONE set (plan step plan#4093, ruling
     # plan#4123: pricing one parent is private to the amount model).
-    projected = projected_income_legs(
-        account_id, basis.scenario_id, options=(),
-    )
+    projected = projected_income_legs(account_id, basis.scenario_id)
     planned = amounts_by_key(projected, basis)
     for leg in projected:
         payday = leg.pay_period.start_date

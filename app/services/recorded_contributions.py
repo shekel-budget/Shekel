@@ -155,12 +155,12 @@ def load_transfer_contributions_for_accounts(
     # One account at a time through the ONE partition: the same producer the
     # balance seam's contribution events read, so the two cannot place a
     # payment in different halves.  ``dict.fromkeys`` keeps the caller's order
-    # and reads a repeated id once, as the ``IN`` it replaced did.  Neither
-    # half states a load: a settled leg is worth a column of its parent, and
-    # the projected half's producer loads the period it sorts on and files a
-    # leg under, which is all this reads of a leg beside its price.
+    # and reads a repeated id once, as the ``IN`` it replaced did.  A settled
+    # leg is worth a column of its parent, and the projected half's producer
+    # loads the period it sorts on and files a leg under, which is all this
+    # reads of a leg beside its price.
     halves = [
-        income_legs(account_id, basis.scenario_id, options=(), leg_options=())
+        income_legs(account_id, basis.scenario_id)
         for account_id in dict.fromkeys(account_ids)
     ]
     # Every account's projected legs in the window priced as ONE set (plan

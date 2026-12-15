@@ -210,7 +210,7 @@ class TestEachWalkIsItsLoansOwn:
                 )
                 assert records[loan_id].settled == (
                     loan_loaders.settled_income_legs(
-                        loan_id, scenario_id, options=(),
+                        loan_id, scenario_id,
                     )
                 )
             assert [

@@ -106,10 +106,12 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # image, as that image does (ruling plan#4610): libpq5, which psycopg loads;
 # gcc, libc6-dev and libpq-dev, with which every job's `uv sync --locked`
 # builds psycopg-c, uv.lock's source-only C driver; curl and openssl, which the
-# nginx tests run on the job's machine (without openssl they skip); and tzdata,
-# the time zones Python's zoneinfo reads, without which the app cannot start
-# (app/utils/dates.py).  tzdata's install asks for a zone unless apt is told
-# no one answers.  The base image has no /etc/hosts, so hosts gives localhost
+# nginx tests run on the job's machine (without openssl they skip); python3,
+# /usr/bin/python3, which the stub docker of tests/test_scripts/
+# test_private_cluster.py runs by its shebang with PATH cut to /usr/bin:/bin;
+# and tzdata, the time zones Python's zoneinfo reads, without which the app
+# cannot start (app/utils/dates.py).  tzdata's install asks for a zone unless
+# apt is told no one answers.  The base image has no /etc/hosts, so hosts gives localhost
 # its addresses.  The runner's account is GitHub's: runner, uid 1001, in docker;
 # init.sh mounts its home from the scratch disk.
 FROM ubuntu AS guest-root
@@ -117,7 +119,7 @@ RUN --mount=type=bind,from=guest-downloads,target=/downloads \
     apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl e2fsprogs gcc git iproute2 libc6-dev libpq-dev libpq5 openssl pigz \
-        procps tzdata xz-utils \
+        procps python3 tzdata xz-utils \
         /downloads/debs/*.deb \
     && rm -rf /var/lib/apt/lists/* \
     && tar -xJf /downloads/node.tar.xz --no-same-owner -C /usr/local/bin --strip-components=2 \

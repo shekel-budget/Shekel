@@ -69,7 +69,7 @@ cleanup() {
     local -a refs=()
     set +e
     if [[ -n ${guest_tag} ]]; then
-        docker image rm --force "${guest_tag}" >/dev/null
+        rootless_docker image rm --force "${guest_tag}" >/dev/null
     fi
     if [[ ${pulled} == true ]]; then
         listed="$(ctr_images ls --quiet)"
@@ -95,7 +95,7 @@ repo="$(git -C "${here}" rev-parse --show-toplevel)"
 commit="$(git -C "${repo}" rev-parse --verify --end-of-options "$1^{commit}")" \
     || die "$1 names no commit of ${repo}"
 out=$2
-use_rootless_daemon
+check_rootless_daemon
 containerd=${XDG_RUNTIME_DIR:?}/docker/containerd/containerd.sock
 [[ -S ${containerd} ]] || die "no containerd socket at ${containerd}: is the rootless daemon running?"
 readonly repo commit out containerd
@@ -117,16 +117,16 @@ job=${disk}/shekel/deploy/ci-runner/suite-job.sh
 source "${job}"
 
 echo "the Dockerfile's uv ..."
-docker buildx build --quiet --target uv --output "type=local,dest=${work}/uv-stage" "${disk}/shekel" >/dev/null
+rootless_docker buildx build --quiet --target uv --output "type=local,dest=${work}/uv-stage" "${disk}/shekel" >/dev/null
 mv "${work}/uv-stage/uv" "${disk}/uv/uv"
 
 echo "the commit's root disk, as a container, syncs the lock ..."
 guest_tag=shekel-ci-guest-root:${commit}
-docker buildx build --quiet --target guest-root --load --tag "${guest_tag}" \
+rootless_docker buildx build --quiet --target guest-root --load --tag "${guest_tag}" \
     "${disk}/shekel/deploy/ci-runner" >/dev/null
 # The sync's output goes to stderr; stdout carries the commit's own images: the
 # test database's base, and the services of docker-compose.yml the tests run.
-images="$(docker run --rm --user 0 --workdir "${WORK_DIR}" \
+images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \
     --mount "type=bind,src=${disk}/shekel,dst=${WORK_DIR}" \
     --mount "type=bind,src=${disk}/uv,dst=${UV_DIR},readonly" \
     --mount "type=bind,src=${disk}/python,dst=${UV_PYTHON}" \

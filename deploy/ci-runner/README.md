@@ -153,6 +153,7 @@ as that image does (ruling plan#4610). Each was missing from the root disk on 20
   `uv.lock` holds only as source;
 - `curl` and `openssl`, which the nginx tests run on the job's machine; without `openssl`, they
   skip;
+- `python3`, run as `/usr/bin/python3` by the stub `docker` the private cluster's tests write;
 - `tzdata`, the system's time zones: the app cannot start without `America/New_York`.
 
 `init.sh` formats the blank scratch disk and puts on it Docker's data, `/tmp`, `/var/tmp`, `/root`

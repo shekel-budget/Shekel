@@ -9,17 +9,29 @@
 #
 # It refuses any other daemon: the system daemon runs production.  Installing
 # what it writes takes root, and is the runbook's (README.md).  suite-inputs.sh
-# sources this file for use_rootless_daemon and name_by_sha256.
+# sources this file for rootless_docker, check_rootless_daemon and
+# name_by_sha256.
 
 set -euo pipefail
 
-# use_rootless_daemon: point DOCKER_HOST at the rootless daemon, or refuse.
-use_rootless_daemon() {
+# The rootless daemon, which every docker call here names.  Nothing exports
+# DOCKER_HOST: an exported value would reach whatever else the caller runs, and
+# scripts/test.sh reads it (tests/test_scripts/test_script_env_namespace.py).
+rootless_host="unix://${XDG_RUNTIME_DIR:?}/docker.sock"
+readonly rootless_host
+
+# rootless_docker ARG...: docker on the rootless daemon, its plugins included.
+rootless_docker() {
+    docker --host "${rootless_host}" "$@"
+}
+
+# check_rootless_daemon: refuse unless the rootless daemon is running.
+check_rootless_daemon() {
     local security
-    export DOCKER_HOST="unix://${XDG_RUNTIME_DIR:?}/docker.sock"
-    security="$(docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}')" || security=''
+    security="$(docker --host "${rootless_host}" info \
+        --format '{{range .SecurityOptions}}{{println .}}{{end}}')" || security=''
     if ! grep -qx 'name=rootless' <<<"${security}"; then
-        echo "$0: ${DOCKER_HOST} is not a running rootless daemon;" \
+        echo "$0: ${rootless_host} is not a running rootless daemon;" \
             'start yours with: systemctl --user start docker.service' >&2
         exit 2
     fi
@@ -57,11 +69,11 @@ build_main() {
     esac
 
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    use_rootless_daemon
+    check_rootless_daemon
     mkdir -p "${out}"
     staging="$(mktemp -d "${out}/.${target}.XXXXXX")"
     trap 'rm -rf "${staging}"' EXIT
-    docker buildx build --target "${target}" --output "type=local,dest=${staging}" "${here}"
+    rootless_docker buildx build --target "${target}" --output "type=local,dest=${staging}" "${here}"
 
     for file in "${staging}"/*; do
         name_by_sha256 "${file}" "${out}"

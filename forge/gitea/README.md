@@ -16,6 +16,7 @@ host shows in `git status`.
 | `/opt/docker/gitea/shekel/` | The clone, detached at `origin/dev` | `josh` |
 | `/opt/docker/gitea/data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
 | `/opt/docker/gitea/secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
+| `/opt/docker/gitea/gitleaks/` | The secret check's `gitleaks`, a pinned static build | `josh` |
 | Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
 | Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
 
@@ -48,6 +49,12 @@ secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
        /opt/docker/gitea/shekel
    git -C /opt/docker/gitea/shekel sparse-checkout set forge
    git -C /opt/docker/gitea/shekel switch --detach origin/dev
+   ```
+
+   The secret check's `gitleaks`, which the compose file mounts read-only into Gitea:
+
+   ```bash
+   /opt/docker/gitea/shekel/forge/gitea/secret-check/install-gitleaks.sh /opt/docker/gitea/gitleaks
    ```
 
 2. Josh, with `sudo`: the folders Gitea owns, and the marker that keeps the live folder out of the
@@ -90,6 +97,8 @@ secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
 
 6. The two accounts (below).
 
+7. Each repository: the secret check goes in before its first push (below).
+
 ## The two accounts
 
 **Josh's administrator.** Josh makes it himself, in a terminal of his own: never through a session,
@@ -110,9 +119,9 @@ asking gravatar.com about addresses.
 **The sessions' account, `shekel-session`.** A Bot account: it has no password and cannot sign in to
 the web page, and it is restricted, so it sees only the repositories it is added to. It is no
 administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, so
-no repository appears without the secret check. Gitea's command line makes it, which needs Docker
-access, not a Gitea login, and writes its token straight into a file only `josh` reads, never to a
-terminal:
+only an administrator makes one, and puts the secret check in it before its first push (below).
+Gitea's command line makes it, which needs Docker access, not a Gitea login, and writes its token
+straight into a file only `josh` reads, never to a terminal:
 
 ```bash
 docker exec gitea gitea admin user create --username shekel-session \
@@ -155,13 +164,66 @@ do, or read Gitea's files. The accounts bind what goes through Gitea, which is w
 mistake; plan#4360 takes sessions out of the `docker` group, and Gitea's files are already another
 user's (uid 1100) for that day.
 
+## The secret check
+
+A push whose new commits hold a secret is refused (ruling plan#4437). `secret-check/pre-receive.sh`
+says how in its header; in short:
+
+- **What it reads:** each commit the push brings that no branch or tag already reaches, its own
+  changes, a merge's included (a conflict resolved by hand). Commits Gitea already holds are never
+  read again.
+- **By what:** gitleaks 8.30.1 with Shekel's `.gitleaks.toml` and the list of findings already in
+  Shekel's history (`secret-check/known-findings`), both read from this clone, never from the push,
+  so a push cannot loosen its own check: rules, an ignore file, git attributes or a `gitleaks:allow`
+  comment that a push carries count for nothing.
+- **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
+  whose git failed, so the check also reads git's own trace.
+- **Every door:** a push over HTTP, a push for review (`refs/for/BRANCH`) and a file written through
+  Gitea's API, which Gitea pushes into the repository itself, were each refused holding a key; a
+  pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14).
+  Wikis, which are git repositories of their own with no check in them, are off (`config/app.ini`).
+- **Not read:** a file git counts as binary, commit and tag messages, and a release's notes and
+  files, which the sessions' token can write.
+
+**Put it in a repository** as soon as Josh makes one, before its first push:
+
+```bash
+docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \
+    /var/lib/gitea/git/repositories/OWNER/NAME.git
+```
+
+That writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone. Gitea runs
+every executable file in that folder and **skips one that is not executable without a word**, which
+would pass every push unchecked: the script reads its shim back, and the weekly restore test pushes
+a planted secret and requires the refusal (ruling plan#4436). `gitea admin regenerate hooks`
+rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone (measured
+2026-12-14).
+
+**Check it by hand** on a scratch repository, as the sessions' account: a commit holding a made-up
+key (`AKIA` and sixteen letters from A-Z and 2-7) is refused with `secret check:` and its rule,
+redacted; a commit without one passes.
+
+**A refused push:** take the secret out of every commit that holds it (an amend, or an interactive
+rebase for an older commit), then push again. One that is no secret goes by a pull request into
+`dev` that changes Shekel's `.gitleaks.toml` or adds the finding to `secret-check/known-findings`
+(as `COMMIT:FILE:RULE:LINE`, which `gitleaks` prints as its fingerprint), pushed without the refused
+commit; once this clone takes it (below), the push passes.
+
+**gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
+publishes, and CI installs the same build. A new one is a pull request moving both; then run the
+installer as in step 1 of the setup. Nothing watches for gitleaks's releases.
+
 ## Take a change that landed in `dev`
 
 ```bash
 git -C /opt/docker/gitea/shekel fetch origin dev
 git -C /opt/docker/gitea/shekel switch --detach origin/dev
-cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d
+cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d --force-recreate gitea
 ```
+
+`--force-recreate`: Gitea reads `config/app.ini` only when it starts, and a plain `up -d` starts
+nothing when the compose file is unchanged (measured 2026-12-14). The secret check's files and rules
+take effect with the switch alone, since Gitea reads them from this clone at each push.
 
 `git -C /opt/docker/gitea/shekel status` names any file edited on the host by hand: put it back
 (`git restore`) or land it by a pull request.

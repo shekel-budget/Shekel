@@ -254,8 +254,10 @@ def plan_statement_payment(
         The flushed :class:`~app.models.transfer.Transfer`.
 
     Raises:
-        ValidationError: From ``transfer_service`` when the row cannot be made,
-            as for an archived account the payment comes out of.
+        ValidationError: From ``transfer_service`` when the row cannot be made
+            (:func:`~app.services.one_time_transfer.place_one_time_transfer`).
+            An archived account the payment comes out of is not refused;
+            ruling plan#4561 has every door refuse one, by step plan#4559.
         RuntimeError: *due_on* falls in no saved paycheck, which no listed
             statement's due date can.
     """

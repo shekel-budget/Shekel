@@ -55,10 +55,14 @@ def place_one_time_transfer(
         The flushed :class:`~app.models.transfer.Transfer`.
 
     Raises:
-        ValidationError: From ``transfer_service`` when the row cannot be made
-            (a source the service refuses, an archived account).
-        NotFoundError: From ``transfer_service`` when an account or the
-            paycheck it names is not the owner's.
+        ValidationError: From ``transfer_service`` when the row cannot be
+            made: the same account on both sides, a loan or a card as its
+            source, or a payment into a loan due by the loan's origination.
+            An archived account is not among them; ruling plan#4561 has every
+            door refuse one, by step plan#4559.
+        NotFoundError: From ``transfer_service`` when an account, the
+            paycheck, the scenario, the category or the definition it names
+            is not the owner's.
     """
     return transfer_service.create_transfer(
         transfer_service.TransferSpec(

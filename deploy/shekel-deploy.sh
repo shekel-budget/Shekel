@@ -50,10 +50,10 @@
 # claiming "these are the same file" is exactly the claim that goes stale.
 # Since plan step balance:X-dm a working copy also needs
 # scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and since
-# plan#4352 deploy/_shekel_deploy_lib.sh beside it, holding every function the
-# run calls (ruling plan#3544), which the symlink has by construction: a bare
-# hand-copy refuses to start, naming itself and the file it lacks, before this
-# measurement could run.
+# plan#4352 deploy/_shekel_deploy_lib.sh beside it, holding the run's helpers
+# but three (where it is loaded says which; ruling plan#3544), which the
+# symlink has by construction: a bare hand-copy refuses to start, naming
+# itself and the file it lacks, before this measurement could run.
 #
 # Accepted cost of the symlink, ruled: the CHECKED-OUT WORKING TREE becomes
 # the live deploy path.  A half-finished edit or a feature branch is live the
@@ -143,12 +143,15 @@ source "$_container_lib" \
     || _cannot_load "$_container_lib" "the running-check it reads from its own checkout" \
         "scripts/_container_lib.sh at ../scripts/"
 
-# Every function the run below calls, beside this file in deploy/: moved out
-# whole so neither file passes the 1,000-line rule (ruling plan#3544).
+# The helpers the run below calls, beside this file in deploy/: moved out
+# whole so neither file passes the 1,000-line rule (ruling plan#3544).  Three
+# stay here, each beside what it serves: `_cannot_load` above, needed before
+# this load; `usage`, with the arguments; and `sweep_part_file`, with the
+# `trap ... EXIT` that runs it.
 _deploy_lib="${_self%/*}/_shekel_deploy_lib.sh"
 # shellcheck source=_shekel_deploy_lib.sh
 source "$_deploy_lib" \
-    || _cannot_load "$_deploy_lib" "the functions its run calls" \
+    || _cannot_load "$_deploy_lib" "the helpers its run calls" \
         "_shekel_deploy_lib.sh beside it, in deploy/"
 
 # ── The repository, named once ─────────────────────────────────────

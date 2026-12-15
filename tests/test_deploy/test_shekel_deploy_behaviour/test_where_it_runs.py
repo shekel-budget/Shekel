@@ -119,8 +119,8 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
     ):
         """The running-check beside it but not its functions: it refuses the same way.
 
-        Ruling plan#3544 moved every function the run calls into
-        ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
+        Ruling plan#3544 moved the run's helpers (all but three the script
+        keeps) into ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
         itself as it loads the running-check, and refuses without.
         """
         copy = tmp_path / "half-copy" / "deploy" / "shekel-deploy.sh"

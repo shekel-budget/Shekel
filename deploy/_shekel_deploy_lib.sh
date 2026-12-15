@@ -4,10 +4,12 @@
 #
 # deploy/shekel-deploy.sh loads it from beside itself, through `readlink -f` of
 # itself, as it loads scripts/_container_lib.sh (ruling R-BAL254), and refuses
-# to start without it.  It holds every helper the script's run calls, moved
+# to start without it.  It holds the helpers the script's run calls, moved
 # whole from the script so neither file passes the 1,000-line rule (ruling
 # plan#3544); the script keeps its header, its configuration, its arguments
-# and the run's order.  The functions read the configuration and the run's
+# with `usage`, the run's order, and two functions beside what each serves:
+# `_cannot_load`, the refusal it needs before this file is loaded, and
+# `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read the configuration and the run's
 # state from the script's globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 

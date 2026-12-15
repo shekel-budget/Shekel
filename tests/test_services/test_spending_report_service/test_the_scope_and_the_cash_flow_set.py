@@ -13,7 +13,7 @@ from app.exceptions import AmountUnresolvable
 from app.enums import StatusEnum
 from app.services import spending_analysis, transfer_service
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks
-from app.services.cash_ledger import derived_amount_basis, resolve_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import cell_key, leg_of, parent_of
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
@@ -25,6 +25,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     last_covered_day,
+    priced_alone,
     set_default_grid_account,
 )
 
@@ -438,7 +439,9 @@ class TestATransferIsALegOfItsParent:
             planned_leg = leg_of(planned, checking.id)
 
             assert settled_contribution(parent_of(settled_leg)) == Decimal("240.00")
-            assert resolve_amount(parent_of(settled_leg), basis) == Decimal("250.00")
+            assert priced_alone(
+                amounts_by_key, parent_of(settled_leg), basis,
+            ) == Decimal("250.00")
             assert spending_analysis.resolved_actual_amount(parent_of(settled_leg), basis) == Decimal("240.00")
             # An unsettled leg reads back its plan, so its variance is zero
             # by construction -- and it recorded nothing to spend.

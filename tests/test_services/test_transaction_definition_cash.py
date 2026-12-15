@@ -35,13 +35,14 @@ from app.services.balance_at._definition_walk import (
 )
 from app.services.cash_ledger import (
     TransactionDefinitionRow,
-    resolve_transaction_amount,
+    amounts_by_key,
     transaction_definition_cash_by_row,
 )
 from tests._test_helpers import (
     NO_TAX_LAW,
     generate_row_of,
     make_expense_template,
+    priced_alone,
     state_template_price,
 )
 from tests.test_services.test_income_service._helpers import (
@@ -89,7 +90,8 @@ def _estimate_and_row(template, saved_period):
     The row is the engine's own (:func:`generate_row_of`), so its due date
     and its declaration are what generation writes; the estimate is priced on
     that due date and on the saved paycheck the row lives in, as the read
-    pass's calendar derives it.
+    pass's calendar derives it.  The row is asked of the amounts door as a set
+    of one (ruling plan#4123), against the same pass's basis.
     """
     row = generate_row_of(template, saved_period)
     db.session.commit()
@@ -102,7 +104,7 @@ def _estimate_and_row(template, saved_period):
     estimate = transaction_definition_cash_by_row(
         {occurrence: "the saved occurrence"}, ctx.amounts,
     )[occurrence]
-    return estimate, resolve_transaction_amount(row, ctx.amounts())
+    return estimate, priced_alone(amounts_by_key, row, ctx.amounts())
 
 
 class TestAStatedDefinitionIsPricedOnItsDueDate:
@@ -225,8 +227,9 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         db.session.commit()
 
         with pytest.raises(AmountUnresolvable):
-            resolve_transaction_amount(
-                row, BalanceContext.build(template.user_id, _AS_OF).amounts(),
+            priced_alone(
+                amounts_by_key, row,
+                BalanceContext.build(template.user_id, _AS_OF).amounts(),
             )
         with pytest.raises(AmountUnresolvable, match="not an income definition"):
             _priced_projected_occurrences(template)

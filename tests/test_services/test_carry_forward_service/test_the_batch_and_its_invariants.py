@@ -15,10 +15,9 @@ from app.services import carry_forward_service, recurrence_engine
 from app.services import balance_at, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.cash_ledger import contribution_of
+from app.services.cash_ledger import contributions_by_key, derived_amount_basis
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
-    amount_basis_for,
     generate_row_of,
     make_income_template,
     moved_by_the_owner,
@@ -289,16 +288,21 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             # ``row_valuation.settled_contribution`` refuses a row that has not
             # settled rather than reading its plan column (finding BAL-465).
             # ``contribution_of`` is the producer for a row that may not have
-            # settled, and it always was.
+            # settled, and it always was.  The rows are asked of its set door,
+            # ``contributions_by_key``, as one set against one basis since plan
+            # step plan#4093 (ruling plan#4123: callers price a set), where
+            # each was valued alone against a basis of its own.
             period_1_txns = [
                 t for t in txns
                 if t.pay_period_id == seed_periods[1].id
             ]
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
+            projected = [t for t in period_1_txns if t.status_id == projected_id]
+            basis = derived_amount_basis(
+                seed_user["user"].id, seed_user["scenario"].id,
+            )
             subtotal = sum(
-                (contribution_of(t, amount_basis_for(t)) for t in period_1_txns
-                 if t.status_id == projected_id),
-                Decimal("0"),
+                contributions_by_key(projected, basis).values(), Decimal("0"),
             )
             assert subtotal == Decimal("135.00")
 

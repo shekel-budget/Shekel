@@ -17,6 +17,7 @@ from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     amount_basis_for,
     generate_row_of,
+    priced_alone,
     repriced_by_the_owner,
     start_test_pay_list,
     typed,
@@ -82,6 +83,11 @@ class TestSettleTransactionTheVerb:
         book -- the argument ``reject_unsettleable``'s transfer-shadow half
         made while transfers had twin rows, applied to the rule that was
         missing beside it.
+
+        Asked of the settle's set door, ``settle_amounts_by_key``, with the row
+        a set of one since plan step plan#4093 (ruling plan#4123: callers
+        price a set); that door refuses through the same
+        ``reject_unsettleable`` before it loads anything.
         """
         with app.app_context():
             template = _make_template(seed_user, is_envelope=False)
@@ -90,7 +96,10 @@ class TestSettleTransactionTheVerb:
             db.session.flush()
 
             with pytest.raises(ValidationError) as exc:
-                transaction_service.settle_amount(txn, amount_basis_for(txn))
+                priced_alone(
+                    transaction_service.settle_amounts_by_key, txn,
+                    amount_basis_for(txn),
+                )
 
             # The seam's own sentence, naming the row (ruling R-CC98).
             assert "was deleted: a payment cannot be recorded under it" in (

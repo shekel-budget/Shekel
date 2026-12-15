@@ -5,8 +5,9 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import AmountUnresolvable
-from app.services.cash_ledger import _amounts
-from app.services.cash_ledger._amounts import _entry_aware_amount, contribution_of
+from app.services.cash_ledger import _amounts, contributions_by_key
+from app.services.cash_ledger._amounts import _entry_aware_amount
+from tests._test_helpers import priced_alone
 
 from ._helpers import _basis, _unsaved_row
 
@@ -34,6 +35,12 @@ class TestTheProjectedValuation:
     ``TestIncomeOverridesSeam`` test did NOT move: it pins that the override is
     honoured in the POST-ANCHOR period specifically, which is a ``_calculator``
     branch rather than a valuation rule.
+
+    The valuation is asked of its set door, ``contributions_by_key``, with the
+    row a set of one (:func:`~tests._test_helpers.priced_alone`) since plan step
+    plan#4093 (ruling plan#4123: callers price a set); it asked
+    :func:`contribution_of` until then.  An unsaved row has no identity, so the
+    door's loader leaves it alone and the valuation reads what the case set.
     """
 
     def test_a_declared_paycheck_contributes_its_PROFILES_net(self, app):
@@ -52,7 +59,7 @@ class TestTheProjectedValuation:
             basis = _basis(row, overrides={(101, 7): Decimal("2473.38")})
 
             assert row.estimated_amount is None
-            assert contribution_of(row, basis) == Decimal("2473.38")
+            assert priced_alone(contributions_by_key, row, basis) == Decimal("2473.38")
 
     def test_a_row_that_OWNS_its_figure_contributes_that_figure(self):
         """Rule 1, and the non-vacuity partner for the case above.
@@ -63,7 +70,7 @@ class TestTheProjectedValuation:
         row = _unsaved_row(txn_id=101, effective_amount="2000.00")
         basis = _basis(row)
 
-        assert contribution_of(row, basis) == Decimal("2000.00")
+        assert priced_alone(contributions_by_key, row, basis) == Decimal("2000.00")
 
     def test_a_paycheck_the_projection_does_not_cover_is_REFUSED(self, app):
         """There is no fallback left, and that is plan step X-au-d's point.
@@ -84,7 +91,7 @@ class TestTheProjectedValuation:
             with pytest.raises(
                 AmountUnresolvable, match="live recompute answered nothing",
             ):
-                contribution_of(row, basis)
+                priced_alone(contributions_by_key, row, basis)
 
     # ``test_an_override_wins_over_the_entry_formula`` lived here until plan
     # step X-au-g-2c-2, and the RULE it graded is deleted rather than the test

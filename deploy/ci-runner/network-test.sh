@@ -117,7 +117,9 @@ done
 
 lan="$(ip -4 route get 1.1.1.1 | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
 router="$(ip -4 route show default | awk '{ print $3; exit }')"
-gateways="$(ip -4 -o addr show type bridge | awk '{ sub(/\/.*/, "", $4); print $4 }')"
+# By each device's kind: "ip addr show type bridge" lists every device's
+# addresses (iproute2 7.3.0).
+gateways="$(ip -d -j -4 addr show | jq -r '.[] | select(.linkinfo.info_kind == "bridge") | .addr_info[].local')"
 [[ -n ${lan} && -n ${router} && -n ${gateways} ]] || die "could not read this host's addresses"
 prober_addr="$(machine_addr "${PROBER}")"
 sibling_addr="$(machine_addr "${SIBLING}")"
@@ -246,13 +248,20 @@ boot() {
     pid[${slot}]=$!
 }
 
+# console_text SLOT: what the machine's console printed, as text: without the
+# terminal's carriage returns and control sequences.  An interactive bash
+# prints one before it runs a typed line, at the start of that line's output.
+console_text() {
+    tr -d '\r' <"${work}/$1.log" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g'
+}
+
 # wait_for SLOT TEXT SECONDS: until the machine's console prints TEXT.
 wait_for() {
     local deadline=$((SECONDS + $3))
     until grep -q -F -- "$2" "${work}/$1.log"; do
         if ! kill -0 "${pid[$1]}" 2>/dev/null || ((SECONDS >= deadline)); then
             echo "machine $1's console, its last lines:" >&2
-            tr -d '\r' <"${work}/$1.log" | tail -n 30 >&2
+            console_text "$1" | tail -n 30 >&2
             die "machine $1 never printed: $2"
         fi
         sleep 0.5
@@ -303,6 +312,10 @@ prober_tap="$(tap_name "${PROBER}")"
 link_local="$(ip -6 -o addr show dev "${prober_tap}" scope link | awk '{ sub(/\/.*/, "", $4); print $4; exit }')"
 tap_mac="$(ip -o link show dev "${prober_tap}" | awk '{ for (i = 1; i < NF; i++) if ($i == "link/ether") { print $(i + 1); exit } }')"
 [[ -n ${link_local} && -n ${tap_mac} ]] || die "${prober_tap} has no IPv6 link-local address or no MAC"
+# Its state (tentative, or failed duplicate detection) decides whether this
+# host's own try of it can answer.
+link_local_state="$(ip -6 -o addr show dev "${prober_tap}" scope link | tr -s ' ')"
+echo "${prober_tap}'s link-local address: ${link_local_state}"
 
 # -- this host first -----------------------------------------------------------
 echo "this host tries every target ..."
@@ -342,11 +355,11 @@ results="$(awk '$1 == "RESULT"' "${work}/host.out")"
 while read -r _ name state; do
     host[${name}]=${state}
 done <<<"${results}"
-results="$(tr -d '\r' <"${work}/${PROBER}.log" | awk '$1 == "RESULT"')"
+results="$(console_text "${PROBER}" | awk '$1 == "RESULT"')"
 while read -r _ name state; do
     machine[${name}]=${state}
 done <<<"${results}"
-sibling_self="$(tr -d '\r' <"${work}/${SIBLING}.log" | awk '$1 == "RESULT" && $2 == "sibling-self" { print $3 }')"
+sibling_self="$(console_text "${SIBLING}" | awk '$1 == "RESULT" && $2 == "sibling-self" { print $3 }')"
 
 # moved BEFORE AFTER KEY: the packets KEY's flows gained between the snapshots,
 # KEY being "source destination protocol port", its source - for any.

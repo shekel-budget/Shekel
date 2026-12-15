@@ -244,10 +244,11 @@ its own address. From the prober, every target is tried at once:
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy`, the sibling, two internet addresses, unlisted ports on
 the CI address and this host over IPv6. The test reads each address when it runs. This host tries
-each target first, so a refusal is shown to be the table's and not a dead target's. Where nothing
-listens on a listed port, a stand-in does. The test also checks each tap's switches, and that a
-relay refuses a connection from outside CI's range. It deletes its machines, taps and stand-ins when
-it ends.
+each target first, so a refusal is shown to be the table's and not a dead target's. The sibling is
+refused this host too, since the table drops its replies; its own probe of itself shows it answers.
+Where nothing listens on a listed port, a stand-in does. The test also checks each tap's switches,
+and that a relay refuses a connection from outside CI's range. It deletes its machines, taps and
+stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
 

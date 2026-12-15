@@ -22,6 +22,8 @@ plan#4448).
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
 | `hosts` | The machine's `/etc/hosts`. |
 | `machine.json` | The machine's Firecracker config: kernel, disks, CPUs and memory. |
+| `network.sh` | The sealed network: its table, the CI address, firewalld's zone, the relays, and each slot's tap. |
+| `network-test.sh` | The sealed network's proof, from inside two machines. |
 
 ## Prerequisites
 
@@ -102,6 +104,8 @@ CI takes `10.250.0.0/16`:
 - each machine's tap gets a `/30` from `10.250.0.0/24`;
 - the one host address the machines may reach is `10.250.255.1`.
 
+`network.sh` holds both, and only it.
+
 Before building on a host, check that the range is still clear:
 
 - none of the router's networks, including VPN tunnels, may overlap it;
@@ -159,7 +163,8 @@ sudo jailer --id "${id}" --exec-file /usr/local/bin/firecracker \
     -- --no-api --config-file machine.json
 ```
 
-`truncate` makes the scratch disk a sparse file of zeros, so it takes no space until written. The
+`truncate` makes the scratch disk a sparse file of zeros, so it takes no space until written. A
+machine booted this way has no network device; `network-test.sh` boots machines that have one. The
 machine's shell opens once Docker is up. There, `docker info` names the containerd store
 (`driver-type: io.containerd.snapshotter.v1`), and `touch /x` is refused (`Read-only file system`).
 `exit` powers the machine off and Firecracker exits. Then delete the jail, scratch disk and all:
@@ -167,6 +172,110 @@ machine's shell opens once Docker is up. There, `docker info` names the containe
 ```bash
 sudo rm -r "/var/lib/shekel-ci/jail/firecracker/${id}"
 ```
+
+## The sealed network
+
+A machine reaches one address on this host, `10.250.255.1` (the CI address), and on it only the
+ports in `network.sh`'s `CI_PORTS`: nothing else, on any address, over IPv4 or IPv6 (ruling
+plan#4457). Each listed port is a relay, `shekel-ci-relay@PORT.socket`. It listens on the CI
+address, accepts only CI's range, and hands each connection to the same port on `127.0.0.1`, where
+the service itself is published (ruling plan#4479). So no service is published for the machines
+through Docker, and nothing a machine sends is forwarded anywhere.
+
+Each machine has a tap of its own, `shekel-ci-N` for slot N, so machines cannot reach each other.
+Its address and its default route, through the tap's host end, come from the kernel command line
+(`network.sh machine-config`). It has no name server: a local name a machine needs goes in `hosts`,
+mapped to the CI address.
+
+What refuses a machine's packet, by where it is sent:
+
+| Sent to | Refused by |
+| --- | --- |
+| Any port of this host but a listed one on the CI address | Our table; firewalld's `shekel-ci` zone. |
+| A port Docker publishes on every address (nginx's 80 and 443, UniFi's 8080) | Our table; the tap's forwarding switch. firewalld (`ct status dnat accept`) and Docker's own rules pass a packet Docker has rewritten. |
+| A container's address | Our table; the forwarding switch; for most containers, Docker's own raw-table drop. |
+| A sibling machine, the LAN or the internet | Our table; the forwarding switch; firewalld's zone; Docker's `FORWARD` policy. |
+| Anything over IPv6 | Our table; firewalld's zone; this host forwards no IPv6, and takes no route advertisement from a tap. |
+
+- **Our table**, `inet shekel_ci`, runs at prerouting priority `raw - 50` (ruling plan#4480), ahead
+  of every other chain on that hook: Docker's raw-table drops at `raw` and its port publishing at
+  `dstnat`. It records each dropped TCP and UDP flow for a day, with a counter of its own:
+  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which machine tried what.
+- **The tap's switches**, set by `tap-up`: IPv4 forwarding off, a strict reverse-path filter (a
+  machine cannot send as another), and no IPv6 route advertisements. A write that turns this host's
+  IPv4 forwarding off and on again turns it back on for every tap that exists then; the test checks
+  each tap's switches.
+- **firewalld's `shekel-ci` zone** takes every tap (`shekel-ci-+`), target `DROP`, and admits only
+  the listed ports. Without it a tap would fall into the default `drop` zone, which admits http and
+  https and forwards to the LAN.
+- **NetworkManager** leaves every `shekel-ci` device alone.
+
+### Applying it
+
+```bash
+sudo deploy/ci-runner/network.sh apply
+```
+
+`apply` installs the script as `/usr/local/sbin/shekel-ci-network`, writes firewalld's zone, the
+NetworkManager setting and three units, and starts them:
+
+- `shekel-ci-network.service` loads the table, then makes the CI address, at every boot after
+  firewalld and Docker;
+- `shekel-ci-relay@.socket` and `shekel-ci-relay@.service` are the relays, one instance per listed
+  port.
+
+Running it again changes nothing that is current. When the zone changes (the first time, and when
+`CI_PORTS` changes), it reloads firewalld: firewalld rebuilds its own table, and Docker re-adds its
+bridges to the `docker` zone when told of the reload. When the script changes, it reloads the table,
+which empties its counters and records.
+
+### The proof
+
+```bash
+sudo deploy/ci-runner/network-test.sh
+```
+
+The test boots two machines from the installed images, on slots 62 and 63. The sibling listens on
+its own address. From the prober, every target is tried at once:
+
+- each listed port on the CI address must answer, through its relay;
+- every other target must be refused, and its flow must gain packets in the table's record.
+
+The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
+gateway, `shekel-prod-db`, `socket-proxy`, the sibling, two internet addresses, unlisted ports on
+the CI address and this host over IPv6. The test reads each address when it runs. This host tries
+each target first, so a refusal is shown to be the table's and not a dead target's. Where nothing
+listens on a listed port, a stand-in does. The test also checks each tap's switches, and that a
+relay refuses a connection from outside CI's range. It deletes its machines, taps and stand-ins when
+it ends.
+
+Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
+
+### Adding a port
+
+A service the machines need is published on `127.0.0.1` alone. Its port goes in `CI_PORTS`, with a
+comment naming the service; then run `apply` and the test again (ruling plan#4481).
+
+### The slots' taps
+
+A slot's unit makes its tap before its machine boots and deletes it after:
+
+```bash
+shekel-ci-network tap-up SLOT USER        # USER's Firecracker opens the tap
+shekel-ci-network machine-config SLOT < machine.json > jail/machine.json
+shekel-ci-network tap-down SLOT
+```
+
+`machine-config` adds the tap and the machine's address to `machine.json`; it needs no root.
+
+### Removing it
+
+```bash
+sudo shekel-ci-network remove
+```
+
+It is refused while any slot's tap exists. It takes away the relays, the units, the table, the CI
+address, the zone (reloading firewalld) and the NetworkManager setting.
 
 ## Updating a pin
 

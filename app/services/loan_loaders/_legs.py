@@ -158,10 +158,11 @@ def income_legs(
             column of the parent this loads, and is dated by its record,
             which the one join attaches.  ``Transfer.pay_period`` is added
             regardless, because the producer reads it -- it is the sort key.
-        leg_options: The same statement for the PROJECTED legs' parents
-            (:func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-            for a caller that prices them, ``()`` for one that reads dates);
-            ``Transfer.pay_period`` is added regardless, for the same reason.
+        leg_options: The same statement for the PROJECTED legs' parents --
+            ``()`` for every caller since plan step plan#4093, a caller that
+            prices them included: the amount model's door loads what pricing
+            reads (ruling plan#4121).  ``Transfer.pay_period`` is added
+            regardless, for the same reason.
 
     Returns:
         The :class:`IncomeLegs` for the account; both halves ``[]`` when it has
@@ -407,21 +408,22 @@ def projected_income_legs(
     deleted the shadows.  A transfer OUT of a loan account is
     not a payment and is not returned.
 
-    Carries no period bound and NO cash: the plan builder resolves each leg's
-    cash (:func:`app.services.cash_ledger.resolve_amount` over the
-    parent), its due date (:func:`loan_payment_due_date`, which takes a leg)
-    and its escrow as the plan is assembled.
+    Carries no period bound and NO cash: the plan builder prices the legs
+    (:func:`app.services.cash_ledger.amounts_by_key`, one set) and dates each
+    (:func:`loan_payment_due_date`, which takes a leg) as the plan is
+    assembled.  It reads no escrow per payment: the loan's calendar charges
+    escrow by installment (plan step R16-a).
 
     Args:
         account_id: The loan account whose projected payments to load.
         scenario_id: The budget scenario to scope to.
         options: The loader options for every relationship the CALLER will
             traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer`
-            (:func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-            for a caller that prices them, ``()`` for one that reads dates).
-            ``Transfer.pay_period`` is added here regardless, because THIS
-            function reads it -- it is the sort key.
+            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
+            since plan step plan#4093, a caller that prices them included:
+            the amount model's door loads what pricing reads (ruling
+            plan#4121).  ``Transfer.pay_period`` is added here regardless,
+            because THIS function reads it -- it is the sort key.
 
     Returns:
         Every projected leg into the account, ascending by

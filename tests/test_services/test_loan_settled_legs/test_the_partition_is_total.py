@@ -354,9 +354,11 @@ class TestTheCallerStatesItsOwnEagerLoad:
     (``loan_payment_service.get_payment_history``) read them all.  That task
     deleted the priced feed and its case with it (ruling R-R93), and plan task
     plan#3389 deleted the date feed this case read the partition through, so
-    it asks the partition directly.  The one caller that states a pricing load
-    is the contribution reader
-    (:func:`app.services.recorded_contributions.load_transfer_contributions_for_accounts`).
+    it asks the partition directly.  The contribution reader
+    (:func:`app.services.recorded_contributions.load_transfer_contributions_for_accounts`)
+    was the one caller stating a pricing load until plan step plan#4093,
+    whose amount-model door loads what pricing reads (ruling plan#4121); no
+    caller states one since.
     """
 
     def test_a_caller_stating_no_load_reads_no_pricing_table(

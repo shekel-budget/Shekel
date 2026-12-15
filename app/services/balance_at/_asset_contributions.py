@@ -40,8 +40,7 @@ from app.services import growth_engine
 from app.services.cash_ledger import (
     AmountBasis,
     ReconciledThrough,
-    resolve_amount,
-    transfer_pricing_load_options,
+    amounts_by_key,
 )
 from app.services.account_projection import (
     AccountProjectionKind,
@@ -57,7 +56,7 @@ from app.services.loan_loaders import (
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
+from app.services.transfer_legs import cell_key, parent_of
 
 from ._cash_fold import AssembledCashFold
 
@@ -190,8 +189,9 @@ def _recorded_contributions(
     parent, ruling **plan#1983**); one still
     PROJECTED is read by
     :func:`~app.services.loan_loaders.projected_income_legs` and worth what
-    the parent resolves to
-    (:func:`~app.services.cash_ledger.resolve_amount`).  The settled
+    the amount model prices the parent at
+    (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
+    projected legs asked as one set).  The settled
     half was the income-shadow row, read from ``budget.transactions``, from
     plan step balance:X-bi-6a until then.  Both file under their transfer's
     period, the one the fold lands them in, by its PAYDAY (the eager-loaded
@@ -212,15 +212,18 @@ def _recorded_contributions(
     starts in.  It is windowed by account and scenario, which is the whole
     domain.
 
-    **The settled half states no load and the projected half states the
-    transfer's own.**  A settled leg is worth the figure its transfer stores,
-    a column of the parent the producer loads, and is dated by its record,
-    the covering movement the producer's one join attaches, so that path
-    loads nothing it does not already carry (it took
+    **Neither half states a load.**  A settled leg is worth the figure its
+    transfer stores, a column of the parent the producer loads, and is dated
+    by its record, the covering movement the producer's one join attaches, so
+    that path loads nothing it does not already carry (it took
     :func:`~app.utils.amount_relationships.settlement_load_options` for the
-    shadow's ENTRIES until plan step balance:X-bi-6-4b); a projected leg's
-    parent is priced through its definition, so that path takes
-    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`.
+    shadow's ENTRIES until plan step balance:X-bi-6-4b).  A projected leg's
+    parent is priced through its definition, and the amount model's door
+    loads what that reads before it prices (plan step plan#4093, ruling
+    plan#4121), so the projected path took
+    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`
+    only until then; the payday each leg files under is its parent's period,
+    which the producer loads to sort on.
     *It passed ``pricing_load_options()`` over ONE mixed row set until plan
     step balance:X-bi-6a, because the projected shadows in it walked to their
     parents.*
@@ -244,14 +247,15 @@ def _recorded_contributions(
         totals[payday] = (
             totals.get(payday, _ZERO) + settled_contribution(parent_of(leg))
         )
-    for leg in projected_income_legs(
-        account_id, basis.scenario_id,
-        options=transfer_pricing_load_options(),
-    ):
+    # The projected legs priced as ONE set (plan step plan#4093, ruling
+    # plan#4123: pricing one parent is private to the amount model).
+    projected = projected_income_legs(
+        account_id, basis.scenario_id, options=(),
+    )
+    planned = amounts_by_key(projected, basis)
+    for leg in projected:
         payday = leg.pay_period.start_date
-        totals[payday] = (
-            totals.get(payday, _ZERO) + resolve_amount(parent_of(leg), basis)
-        )
+        totals[payday] = totals.get(payday, _ZERO) + planned[cell_key(leg)]
     return totals
 
 

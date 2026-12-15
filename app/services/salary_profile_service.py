@@ -69,7 +69,7 @@ import logging
 
 from app.exceptions import AmountUnresolvable
 from app.services.amount_ownership import state_own_amount
-from app.services.cash_ledger import derived_amount_basis, resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.utils.log_events import BUSINESS, EVT_SALARY_ROWS_FROZEN, log_event
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,14 @@ def archive_profile(profile) -> int:
     # findings **N-228** / **N-268** exactly.  A row states its own scenario in
     # a column and the resolver REFUSES a foreign basis, so the grouping is the
     # key rather than a convenience.
+    #
+    # Each row is asked as a SET OF ONE (plan step plan#4093, ruling plan#4123:
+    # pricing one row is private to the amount model), because a row's
+    # refusal is that row's answer here -- it is left declared, below -- and a
+    # set door refuses the whole set at its first refusal.  The door loads
+    # what pricing the row reads before it prices; the rows share the one
+    # definition, so its inputs are loaded once, by the first row asked
+    # that misses them.
     bases: dict[int, object] = {}
     frozen = 0
     for row in template.transactions:
@@ -138,7 +146,7 @@ def archive_profile(profile) -> int:
                 profile.user_id, row.scenario_id,
             )
         try:
-            resolved = resolve_transaction_amount(row, bases[row.scenario_id])
+            resolved = amounts_by_key([row], bases[row.scenario_id])[row.id]
         except AmountUnresolvable:
             continue
         state_own_amount(row, resolved)

@@ -32,15 +32,15 @@ defined once rather than re-implemented per surface (coding-standards rule
 * :func:`resolved_actual_amount` -- the settled-surprises kernel's
   plan-at-entry vs recorded-at-settle rule, a question about an item's
   PARENT (ruling **plan#1983**): a settled parent is worth what it RECORDED
-  as having moved; an unsettled one has recorded nothing, so it asks the
-  amount model for its plan and shows zero variance BY CONSTRUCTION.  Since
-  that ruling this module tells a row and a leg apart for no FIGURE: the
-  routers ``recorded_spend`` and ``planned_spend`` (leaf
+  as having moved; an unsettled one has recorded nothing, so it reads back
+  the plan the amount model priced it at and shows zero variance BY
+  CONSTRUCTION.  Since that ruling this module tells a row and a leg apart
+  for no FIGURE: the routers ``recorded_spend`` and ``planned_spend`` (leaf
   ``balance:X-bi-6-1b``), which sent each shape to its own pair of
   producers, are deleted, and their callers ask
-  :func:`~app.services.row_valuation.settled_contribution` and
-  :func:`~app.services.cash_ledger.resolve_amount` of the item's
-  :func:`~app.services.transfer_legs.parent_of`.
+  :func:`~app.services.row_valuation.settled_contribution` of the item's
+  :func:`~app.services.transfer_legs.parent_of` and
+  :func:`~app.services.cash_ledger.amounts_by_key` of the items.
 * :func:`signed_pct` -- the guarded "signed value as a percentage of a
   base" helper (``None`` when the base is zero), shared by the surprises
   figures and the Spending hero's vs-prior / vs-average chips.
@@ -71,7 +71,6 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.pay_calendar import DerivedPeriod
-from app.services.cash_ledger import AmountBasis, resolve_amount
 from app.services.row_valuation import settled_figure
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg
 from app.utils.dates import pay_period_range_label
@@ -213,6 +212,10 @@ def query_settled_expenses(
     ``pay_period`` load C2-f3d removed -- is finding **N-296**'s, whose census
     of unguarded batch pricing callers this reader joined.  A transfer
     carries its pricing chain, its period among it, as every screen's does.
+    *Since plan step plan#4093 the surprises list prices the items this
+    loads as one set through the amount model's door, which loads what
+    pricing reads (ruling plan#4121), so neither query needs a pricing load
+    for that list's sake.*
 
     **What the removal actually costs, said conditionally because the two
     windows differ in whether they run.**  The period set is reached only
@@ -263,7 +266,7 @@ def query_settled_expenses(
     )
 
 
-def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+def resolved_actual_amount(parent: PlanParent, plan: Decimal) -> Decimal:
     """Return the 'actual' amount for an estimate-vs-actual comparison.
 
     The Variance/surprises kernel's rule, a question about a PARENT (ruling
@@ -271,9 +274,8 @@ def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     :func:`~app.services.transfer_legs.parent_of`): a settled parent is
     worth what it RECORDED as having moved
     (:func:`~app.services.row_valuation.settled_figure`), and an unsettled
-    one has recorded nothing, so it reads back its own PLAN
-    (:func:`~app.services.cash_ledger.resolve_amount`) and its individual
-    variance is exactly zero.  A "surprise" is an item whose recorded figure
+    one has recorded nothing, so it reads back its own PLAN, *plan*, and its
+    individual variance is exactly zero.  A "surprise" is an item whose recorded figure
     differs from its plan.  It routed a row and a leg to their twin producers
     through ``planned_spend`` (leaf ``balance:X-bi-6-1b``) until that ruling.
 
@@ -289,11 +291,11 @@ def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     a separate fact with its own home: the covering movement's
     ``figure_source_id`` (the row's ``settled_basis_id`` through ``X-bi-4a``).
 
-    **THE FALL-THROUGH ASKS THE AMOUNT MODEL since plan step X-bu, and that is
-    what makes the zero variance STRUCTURAL rather than an agreement between two
-    producers.**  It read the row's own ``estimated_amount`` column -- through
-    an ``owned_amount`` accessor from plan step X-au-c2b, and directly before
-    that -- so an unsettled row whose plan a cutover had declared DERIVED
+    **THE FALL-THROUGH IS THE AMOUNT MODEL'S ANSWER since plan step X-bu, and
+    that is what makes the zero variance STRUCTURAL rather than an agreement
+    between two producers.**  It read the row's own ``estimated_amount``
+    column -- through an ``owned_amount`` accessor from plan step X-au-c2b,
+    and directly before that -- so an unsettled row whose plan a cutover had declared DERIVED
     carries no figure and this REFUSED, while the estimate half beside it in
     ``_build_surprises`` resolved. That is finding **BAL-462**'s failure mode
     exactly, on the unsettled population instead of the settled one: same
@@ -301,45 +303,43 @@ def resolved_actual_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     this kernel's one caller filters to settled rows in SQL -- a caller
     convention, which is what BAL-462 already paid for trusting.
 
-    Both halves are now the SAME CALL on the same row and the same basis, so an
-    unsettled row's delta is zero because there is nothing for it to be
-    different from. **BAL-462's remedy said this reader "is correct and
-    stays"**; two neutral adversarial reviews of X-bu measured the surviving
-    refusal, and the developer superseded that clause on 2026-09-05 rather than
-    close the finding with the obligation recorded in prose -- which is the very
-    thing BAL-462 exists to name.
+    Both halves are the SAME FIGURE since plan step plan#4093: the caller
+    prices its items once, through the amount model's set door
+    (:func:`~app.services.cash_ledger.amounts_by_key`; ruling plan#4123,
+    pricing one row is private to the model), and hands this the parent's
+    plan, the very figure it compares the actual against.  So an unsettled
+    row's delta is zero because there is nothing for it to be different
+    from.  It was the same CALL on the same row and the same basis from X-bu
+    until then, this function asking the one-row form itself. **BAL-462's
+    remedy said this reader "is correct and stays"**; two neutral adversarial
+    reviews of X-bu measured the surviving refusal, and the developer
+    superseded that clause on 2026-09-05 rather than close the finding with
+    the obligation recorded in prose -- which is the very thing BAL-462
+    exists to name.
 
-    **It takes the BASIS rather than building one**, the pattern every reader of
-    a possibly-derived row follows: the plan may be a live derivation, so a
-    basis is REQUIRED and not optional, and its one caller already holds the one
-    it built for the estimate half. Passing a second basis would resolve the
-    same row against a different pass.
+    **It takes the PLAN rather than pricing one**: the plan may be a live
+    derivation, and its one caller already priced it, against the read
+    pass's basis, for the estimate half.  Pricing it again here would ask the
+    amount model a second time for a figure the caller holds, one row at a
+    time.
 
     Args:
         parent: The plan row or transfer to resolve.  Its settlement record
             is read, and ``status`` is declared ``lazy="joined"`` on both
             models so nothing here needs an explicit load.
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`, built once by the
-            caller.  REQUIRED rather than optional for the same reason
-            ``_build_surprises`` states it: a row whose plan is derived cannot
-            be priced without one, and an optional basis would put the refusal
-            back one branch later.
+        plan: What the amount model prices *parent* at -- the caller's
+            :func:`~app.services.cash_ledger.amounts_by_key` answer at the
+            item's key.  It is the answer for an UNSETTLED parent, which has
+            recorded nothing.
 
     Returns:
-        The comparison actual as a ``Decimal``.
-
-    Raises:
-        AmountUnresolvable: When the amount model cannot price an UNSETTLED
-            row.  A settled row never raises since plan step
-            ``balance:X-bi-4b-1``: its record is the sum of its entries.  That
-            is not the derived-plan refusal this function used to carry, which
-            plan step X-bu removed from here.
+        The comparison actual as a ``Decimal``: the record for a settled
+        parent, *plan* otherwise.
     """
     recorded = settled_figure(parent)
     if recorded is not None:
         return recorded
-    return resolve_amount(parent, basis)
+    return plan
 
 
 def calendar_window_bounds(

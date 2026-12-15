@@ -9,7 +9,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services import spending_analysis, status_seam, template_amount_service
 from app.utils.dates import display_today
-from app.services.cash_ledger import derived_amount_basis
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.transfer_legs import leg_of
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
@@ -19,6 +19,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
+    priced_alone,
     settle_day_columns,
     state_template_price,
 )
@@ -114,6 +115,11 @@ class TestTheActualHalfAsksTheAmountModel:
     parent -- and
     :meth:`TestATransferIsALegOfItsParent.test_a_leg_reads_its_record_when_settled_else_its_plan`
     grades that arm (an unsettled leg's actual is its plan, ``$75.00``).
+
+    **Since plan step plan#4093 the kernel reads the plan its caller priced**
+    (ruling plan#4123: pricing one row is private to the amount model), so
+    each case hands it the set door's answer for the row, a set of one, as
+    ``_build_surprises`` hands it its one map's entry.
     """
 
     @staticmethod
@@ -193,7 +199,7 @@ class TestTheActualHalfAsksTheAmountModel:
             )
 
             assert spending_analysis.resolved_actual_amount(
-                row, basis,
+                row, priced_alone(amounts_by_key, row, basis),
             ) == Decimal("321.00"), (
                 "an unsettled row's actual is what the amount model says its "
                 "plan is -- its definition's price on its own due date"
@@ -202,13 +208,16 @@ class TestTheActualHalfAsksTheAmountModel:
     def test_an_unsettled_rows_variance_is_zero_BY_CONSTRUCTION(
         self, app, db, seed_user, seed_periods,
     ):
-        """Both halves are the same call, so there is nothing to disagree.
+        """Both halves are the same figure, so there is nothing to disagree.
 
         The property the re-point buys, and the reason it is worth more than a
         second producer that happens to agree: the surprises list's two terms
-        for an unsettled row are now ``resolved_actual_amount`` and
-        ``resolve_transaction_amount`` over the SAME row and the SAME basis, so
-        the delta cannot be non-zero.  Before X-bu the two were different
+        for an unsettled row are one entry of the map the amount model's set
+        door answers for the window's items (plan step plan#4093), read as the
+        estimate and handed to ``resolved_actual_amount`` as the plan, so the
+        delta cannot be non-zero.  From X-bu until then they were
+        ``resolved_actual_amount`` and ``resolve_transaction_amount`` over the
+        SAME row and the SAME basis.  Before X-bu the two were different
         producers over different sources -- the column and the amount model --
         and on a derived row they did not merely differ, one of them RAISED.
 

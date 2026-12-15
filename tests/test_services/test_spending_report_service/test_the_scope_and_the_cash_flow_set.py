@@ -442,10 +442,16 @@ class TestATransferIsALegOfItsParent:
             assert priced_alone(
                 amounts_by_key, parent_of(settled_leg), basis,
             ) == Decimal("250.00")
-            assert spending_analysis.resolved_actual_amount(parent_of(settled_leg), basis) == Decimal("240.00")
+            assert spending_analysis.resolved_actual_amount(
+                parent_of(settled_leg),
+                priced_alone(amounts_by_key, parent_of(settled_leg), basis),
+            ) == Decimal("240.00")
             # An unsettled leg reads back its plan, so its variance is zero
             # by construction -- and it recorded nothing to spend.
-            assert spending_analysis.resolved_actual_amount(parent_of(planned_leg), basis) == Decimal("75.00")
+            assert spending_analysis.resolved_actual_amount(
+                parent_of(planned_leg),
+                priced_alone(amounts_by_key, parent_of(planned_leg), basis),
+            ) == Decimal("75.00")
             with pytest.raises(AmountUnresolvable):
                 settled_contribution(parent_of(planned_leg))
 

@@ -1,4 +1,5 @@
-"""The forge's secret check refuses a push whose new commits hold a secret (plan#4444).
+"""The forge's secret check refuses a push whose new commits or tags hold a secret, in what a
+commit changes (plan#4444) or in a commit's or tag's own message (plan#4463).
 
 Each test pushes into a throwaway bare repository that holds the check as Gitea's repositories
 hold it: ``install-hook.sh``'s shim in ``hooks/pre-receive.d/``, run by a ``hooks/pre-receive``
@@ -52,8 +53,9 @@ for i in ${exitcodes}; do
 done
 """
 _RULE = "aws-access-token"
-#: The list's form: COMMIT:FILE:RULE:LINE, a commit id first (forge/gitea/secret-check/known-findings).
-_ENTRY = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?:[^:]+:[a-z0-9-]+:[0-9]+")
+#: The list's two forms, each naming its object first (forge/gitea/secret-check/known-findings):
+#: COMMIT:FILE:RULE:LINE for what a commit changes, ID.msg:RULE:LINE for a commit or tag itself.
+_ENTRY = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?(?::[^:]+|\.msg):[a-z0-9-]+:[0-9]+")
 
 
 def _key(seed: int) -> str:
@@ -135,9 +137,10 @@ class Forge:
     def run_check(self, lines: str, **extra: str) -> subprocess.CompletedProcess:
         """Run the check itself in the server repository on the push lines ``lines``, as the
         shim does, with ``extra`` beside the environment."""
-        return subprocess.run(("bash", str(self.clone / "forge/gitea/secret-check/pre-receive.sh")),
-                              input=lines, cwd=str(self.server), capture_output=True,
-                              text=True, check=False, env=_environment(**extra))
+        check = self.clone / "forge/gitea/secret-check/pre-receive.sh"
+        return subprocess.run(("bash", str(check)), input=lines, cwd=str(self.server),
+                              capture_output=True, text=True, check=False,
+                              env=_environment(**extra))
 
 
 @pytest.fixture(name="forge")
@@ -152,11 +155,13 @@ def _forge(tmp_path):
     return forge
 
 
-def _refused(done: subprocess.CompletedProcess, forge: Forge, before: str) -> None:
-    """The push was refused by the pre-receive hook, and the server's main did not move."""
+def _refused(done: subprocess.CompletedProcess, forge: Forge, before: str,
+             ref: str = "refs/heads/main") -> None:
+    """The push was refused by the pre-receive hook, and the server's ``ref`` did not move
+    from ``before`` ("" for a ref it does not hold)."""
     assert done.returncode != 0, done.stderr
     assert "pre-receive hook declined" in done.stderr, done.stderr
-    assert forge.tip() == before
+    assert forge.tip(ref) == before
 
 
 def test_the_shim_is_an_executable_file_that_runs_the_check(forge):
@@ -246,11 +251,133 @@ def test_a_push_cannot_loosen_its_own_check(forge, carried, after_the_key):
     _refused(forge.push("main"), forge, before)
 
 
-def test_commits_the_server_already_holds_are_not_read_again(tmp_path):
-    """A key the server took before the check was installed does not refuse a later push:
-    only the commits a push brings are read (``--not --all``)."""
+@pytest.mark.parametrize("after_the_key", [
+    pytest.param("", id="a-key"),
+    pytest.param("  # gitleaks:allow", id="a-key-and-an-inline-gitleaks-allow"),
+])
+def test_a_secret_in_a_commit_message_is_refused_and_not_echoed(forge, after_the_key):
+    """A key in the message of a commit whose changes hold none is refused, beside the inline
+    ``gitleaks:allow`` comment too, naming the commit's file and the rule; the push's output
+    never shows the key itself."""
+    before = forge.tip()
+    key = _key(9)
+    pushed = _commit(forge.work, {"notes.txt": "nothing secret here\n"},
+                     f"a note\n\naws_access_key_id = {key}{after_the_key}")
+    done = forge.push("main")
+    _refused(done, forge, before)
+    said = done.stdout + done.stderr
+    assert f"{pushed}.msg" in said
+    assert _RULE in said
+    assert ("secret check: the message of a commit or tag this push brings holds what gitleaks "
+            "reads as a secret") in done.stderr
+    assert key not in said
+
+
+def test_a_secret_in_an_annotated_tag_message_is_refused(forge):
+    """An annotated tag of a commit the server already holds, a key in its message, is
+    refused: the push brings no commit, only the tag, and the server takes no such tag."""
+    key = _key(10)
+    _git(forge.work, "tag", "-a", "-m", f"release\n\naws_access_key_id = {key}", "v1")
+    tag = _git(forge.work, "rev-parse", "refs/tags/v1")
+    done = forge.push("refs/tags/v1")
+    _refused(done, forge, "", "refs/tags/v1")
+    assert f"{tag}.msg" in done.stdout + done.stderr
+    assert key not in done.stdout + done.stderr
+
+
+def test_a_message_finding_on_the_list_passes_and_no_other_does(forge):
+    """A key in a commit's message that the list names, as ID.msg:RULE:LINE, passes; the same
+    message on a second commit, which the list does not name, refuses the push: an entry
+    passes one object's finding, not its line wherever it recurs."""
+    message = f"listed\n\naws_access_key_id = {_key(11)}"
+    listed = _commit(forge.work, {"a.txt": "a\n"}, message)
+    # `git cat-file -p` prints tree, parent, author, committer, a blank line, the subject and a
+    # blank line before it: the key is line 8.
+    lines = _git(forge.work, "cat-file", "-p", listed).splitlines()
+    assert lines[7].startswith("aws_access_key_id = "), lines
+    forge.known.write_text(f"{listed}.msg:{_RULE}:8\n", encoding="utf-8")
+    other = _commit(forge.work, {"b.txt": "b\n"}, message)
+    before = forge.tip()
+    _refused(forge.push(f"{other}:refs/heads/main"), forge, before)
+    done = forge.push(f"{listed}:refs/heads/main")
+    assert done.returncode == 0, done.stderr
+    assert forge.tip() == listed
+
+
+def test_an_objects_entry_passes_no_file_of_its_name(forge):
+    """The list's entry for a commit's message, ID.msg:RULE:LINE, passes no file named ID.msg:
+    gitleaks's git mode would read its three fields as FILE:RULE:LINE in every commit, so the
+    commits' scan never takes it."""
+    before = forge.tip()
+    name = f"{'a' * 40}.msg"
+    forge.known.write_text(f"{name}:{_RULE}:1\n", encoding="utf-8")
+    _commit(forge.work, {name: f"aws_access_key_id = {_key(12)}\n"}, "a file named as an object")
+    _refused(forge.push("main"), forge, before)
+
+
+def test_a_message_gitleaks_skips_unread_refuses(forge):
+    """gitleaks's dir mode skips a file whose bytes 257 to 261 read "ustar", a tar archive's
+    mark, unread, saying so only at debug level and exiting 0 (measured 2026-12-14). A commit
+    whose message puts the mark there, a key after it, is refused for the bytes gitleaks did
+    not read."""
+    before = forge.tip()
+    key = _key(13)
+    _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "a placeholder")
+    message_starts = len(_git(forge.work, "cat-file", "commit", "HEAD").split("\n\n")[0]) + 2
+    _git(forge.work, "commit", "--amend", "-qm",
+         f"{'x' * (257 - message_starts)}ustar\naws_access_key_id = {key}")
+    raw = _git(forge.work, "cat-file", "commit", "HEAD")
+    assert raw[257:262] == "ustar", raw
+    done = forge.push("main")
+    _refused(done, forge, before)
+    # The object is `raw` and the newline that ends its message, which `_git` strips.
+    assert (f"secret check: gitleaks read 0 bytes of the {len(raw) + 1} that the commits and "
+            "tags this push brings hold, so the push is refused.") in done.stderr
+    assert key not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(("after_the_scan", "said"), [
+    pytest.param('echo "10:31PM WRN skipping file: permission denied path=x.msg" >&2\n'
+                 'exit "$status"',
+                 ("secret check: the scan of the commits' and tags' messages did not run in "
+                  "full, so the push is refused:",
+                  "secret check: 10:31PM WRN skipping file: permission denied path=x.msg"),
+                 id="a-line-it-does-not-expect"),
+    pytest.param("exit 2", ("secret check: gitleaks exited 2, so the push is refused.",),
+                 id="an-exit-it-does-not-expect"),
+])
+def test_a_message_scan_that_says_or_exits_otherwise_refuses(forge, tmp_path, after_the_scan,
+                                                             said):
+    """The messages' scan passes only on gitleaks's own word that it read in full: a log line
+    but its count and its verdict, or an exit but 0 or 3, refuses a clean push, though the scan
+    ran and found nothing. A stand-in runs the real gitleaks, then for ``dir`` alone says or
+    exits otherwise."""
+    real = shutil.which("gitleaks")
+    stand_in = tmp_path / "bin"
+    stand_in.mkdir()
+    (stand_in / "gitleaks").write_text(
+        f'#!/bin/bash\n[ "$1" = dir ] || exec {real} "$@"\n{real} "$@"; status=$?\n'
+        f"{after_the_scan}\n", encoding="utf-8")
+    (stand_in / "gitleaks").chmod(0o755)
+    before = forge.tip()
+    _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "clean")
+    done = forge.push("main", PATH=f"{stand_in}{os.pathsep}{os.environ['PATH']}")
+    _refused(done, forge, before)
+    for line in said:
+        assert line in done.stderr, done.stderr
+
+
+@pytest.mark.parametrize(("files", "message"), [
+    pytest.param({"settings.txt": f"aws_access_key_id = {_key(7)}\n"}, "before", id="in-a-file"),
+    pytest.param({"notes.txt": "before\n"}, f"before\n\naws_access_key_id = {_key(7)}",
+                 id="in-its-message"),
+])
+def test_commits_the_server_already_holds_are_not_read_again(tmp_path, files, message):
+    """A key the server took before the check was installed, in a file or in a commit's
+    message, does not refuse a later push: only the commits a push brings are read
+    (``--not --all``), by both scans."""
     forge = Forge(tmp_path)
-    _commit(forge.work, {"settings.txt": f"aws_access_key_id = {_key(7)}\n"}, "before")
+    _commit(forge.work, files, message)
     assert forge.push("main").returncode == 0
     forge.install()
     pushed = _commit(forge.work, {"notes.txt": "later\n"}, "after")
@@ -308,9 +435,10 @@ def test_a_gitleaks_that_reads_nothing_refuses(forge, tmp_path, exit_code, said)
     assert said in done.stderr
 
 
-def test_every_entry_in_the_committed_list_names_its_commit():
-    """Each entry in the committed list is COMMIT:FILE:RULE:LINE. An entry without its commit
-    would let that line through in every commit ever pushed, not the one finding reviewed."""
+def test_every_entry_in_the_committed_list_names_its_object():
+    """Each entry in the committed list is COMMIT:FILE:RULE:LINE or ID.msg:RULE:LINE. An entry
+    without its object would let that line through in every commit ever pushed, not the one
+    finding reviewed."""
     lines = (CHECK / "known-findings").read_text(encoding="utf-8").splitlines()
     entries = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
     assert [entry for entry in entries if not _ENTRY.fullmatch(entry)] == []

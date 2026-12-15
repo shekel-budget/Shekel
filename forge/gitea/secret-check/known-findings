@@ -4,8 +4,13 @@
 # into Gitea carries its whole history, in which gitleaks finds what this list holds; every
 # finding not on it is refused, in that push and every later one.
 #
-# One finding a line, as gitleaks names it: COMMIT:FILE:RULE:LINE. Each names its commit: an
-# entry without one (FILE:RULE:LINE) would let the same line through in every commit ever pushed,
-# so tests/test_forge/test_secret_check.py refuses one. A line starting with # is a comment.
+# One finding a line, as gitleaks names it in its fingerprint, in one of two forms:
+#   COMMIT:FILE:RULE:LINE  a finding in what a commit changes;
+#   ID.msg:RULE:LINE       a finding in a commit or tag itself, its message or a header above
+#                          it, ID the object's id and LINE counted as `git cat-file -p ID`
+#                          prints it.
+# Each names its object: an entry without one (FILE:RULE:LINE) would let the same line through in
+# every commit ever pushed, so tests/test_forge/test_secret_check.py refuses one. A line starting
+# with # is a comment.
 #
 # An entry is added by a pull request into dev, reviewed as one, never by hand on the host.

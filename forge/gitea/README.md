@@ -166,24 +166,27 @@ user's (uid 1100) for that day.
 
 ## The secret check
 
-A push whose new commits hold a secret is refused (ruling plan#4437). `secret-check/pre-receive.sh`
-says how in its header; in short:
+A push whose new commits or tags hold a secret is refused (rulings plan#4437, plan#4461).
+`secret-check/pre-receive.sh` says how in its header; in short:
 
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
-  changes, a merge's included (a conflict resolved by hand). Commits Gitea already holds are never
-  read again.
+  changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
+  itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
+  tags Gitea already holds are never read again.
 - **By what:** gitleaks 8.30.1 with Shekel's `.gitleaks.toml` and the list of findings already in
   Shekel's history (`secret-check/known-findings`), both read from this clone, never from the push,
   so a push cannot loosen its own check: rules, an ignore file, git attributes or a `gitleaks:allow`
   comment that a push carries count for nothing.
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
-  whose git failed, so the check also reads git's own trace.
+  whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
+  archive or cannot read, so the check also requires its count of the bytes it read to be every byte
+  of every commit and tag.
 - **Every door:** a push over HTTP, a push for review (`refs/for/BRANCH`) and a file written through
   Gitea's API, which Gitea pushes into the repository itself, were each refused holding a key; a
   pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14).
   Wikis, which are git repositories of their own with no check in them, are off (`config/app.ini`).
-- **Not read:** a file git counts as binary, commit and tag messages, and a release's notes and
-  files, which the sessions' token can write.
+- **Not read:** a file git counts as binary, and a release's notes and files, which the sessions'
+  token can write.
 
 **Put it in a repository** as soon as Josh makes one, before its first push:
 
@@ -201,13 +204,16 @@ rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone
 
 **Check it by hand** on a scratch repository, as the sessions' account: a commit holding a made-up
 key (`AKIA` and sixteen letters from A-Z and 2-7) is refused with `secret check:` and its rule,
-redacted; a commit without one passes.
+redacted, and so are a commit and an annotated tag whose messages hold one; a commit without one
+passes.
 
 **A refused push:** take the secret out of every commit that holds it (an amend, or an interactive
-rebase for an older commit), then push again. One that is no secret goes by a pull request into
-`dev` that changes Shekel's `.gitleaks.toml` or adds the finding to `secret-check/known-findings`
-(as `COMMIT:FILE:RULE:LINE`, which `gitleaks` prints as its fingerprint), pushed without the refused
-commit; once this clone takes it (below), the push passes.
+rebase for an older commit), or reword the commit or tag whose message holds it, then push again.
+One that is no secret goes by a pull request into `dev` that changes Shekel's `.gitleaks.toml` or
+adds the finding to `secret-check/known-findings` as `gitleaks` prints its fingerprint:
+`COMMIT:FILE:RULE:LINE` for a commit's changes, `ID.msg:RULE:LINE` for a commit or tag itself. That
+pull request is pushed without the refused commit; once this clone takes it (below), the push
+passes.
 
 **gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
 publishes, and CI installs the same build. A new one is a pull request moving both; then run the

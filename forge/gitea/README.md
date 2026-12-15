@@ -183,10 +183,13 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
   of every commit and tag.
 - **Every door:** a push over HTTP, a push for review (`refs/for/BRANCH`) and a file written through
   Gitea's API, which Gitea pushes into the repository itself, were each refused holding a key; a
-  pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14).
-  Wikis, which are git repositories of their own with no check in them, are off (`config/app.ini`).
-- **Not read:** a file git counts as binary, and a release's notes and files, which the sessions'
-  token can write.
+  pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14). A
+  key in a commit's message, pushed or written through the file API, and in an annotated tag's
+  message, pushed, was refused too, and a clean commit and tag passed (measured 2026-12-14). Wikis,
+  which are git repositories of their own with no check in them, are off (`config/app.ini`).
+- **Not read:** a file git counts as binary; a release's notes and files; and a tag made through
+  Gitea's tag API, which Gitea writes into the repository with no push, so with no check (measured
+  2026-12-14: a key in its message passed; question plan#4468). The sessions' token can write each.
 
 **Put it in a repository** as soon as Josh makes one, before its first push:
 

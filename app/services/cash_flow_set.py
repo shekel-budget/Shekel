@@ -76,8 +76,9 @@ since leaf ``X-bi-6-1b``.  **The ROW spelling of the rule --
 fence with no reader is deleted, not kept.
 
 **A screen states its scope ONCE** (plan step **plan#2130**): it fills in a
-:class:`PlanScope` -- the set, the scenario, a :class:`Paychecks` or
-:class:`AttributionSpan` window, a :class:`StatusBand`, expenses only -- and
+:class:`PlanScope` -- the set, the scenario, a :class:`Paychecks`,
+:class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`StatusBand`,
+expenses only -- and
 :func:`load_plan_items` turns every part into a clause for both parent tables
 in one place and answers one list, the rows by id then the sides.
 
@@ -521,6 +522,53 @@ class AttributionSpan:
 
 
 @dataclass(frozen=True)
+class DrawnSpan:
+    """A calendar span: the items that can be DRAWN on a day inside it.
+
+    The analytics calendar's window (plan task plan#2959).  An item is drawn on
+    the day its account counts it from
+    (:func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
+    day, inside that paycheck, or, for an item a card counts from its own date
+    (ruling plan#2926), that date, which can fall outside it.  So the items that
+    can land in the span are those filed in a paycheck it touches and those dated
+    inside it; the calendar's placement drops the rest.  Selected by paycheck
+    alone (:class:`Paychecks`), $50.00 on the card dated Jan 31 with its row in
+    the Feb 13 paycheck was missing from January, the month the card counts it in.
+
+    Attributes:
+        period_ids: The ``budget.pay_periods.id`` values of the paychecks the
+            span touches.
+        first_day: The span's first calendar day (inclusive).
+        last_day: The span's last calendar day (inclusive).
+    """
+
+    period_ids: tuple[int, ...]
+    first_day: date
+    last_day: date
+
+    @property
+    def selects_nothing(self) -> bool:
+        """``False``: an item can be dated in a span no saved paycheck touches."""
+        return False
+
+    def narrow(self, query: Query[_Parent], model: type[_Parent]) -> Query[_Parent]:
+        """Return *query* over *model* narrowed to the items filed in or dated in the span.
+
+        Args:
+            query: A query rooted at *model*.
+            model: ``Transaction`` or ``Transfer``; both carry ``pay_period_id``
+                and ``due_date``.
+
+        Returns:
+            The narrowed query.
+        """
+        return query.filter(or_(
+            model.pay_period_id.in_(self.period_ids),
+            model.due_date.between(self.first_day, self.last_day),
+        ))
+
+
+@dataclass(frozen=True)
 class PlanScope:
     """WHICH plan items a screen draws: its scope, stated once for both tables.
 
@@ -538,7 +586,8 @@ class PlanScope:
             touches (:func:`touched_transfers_clause`), drawn from the side
             :func:`leg_accounts_shown` names.
         scenario_id: The budget scenario the items live in.
-        window: :class:`Paychecks` or :class:`AttributionSpan`.
+        window: :class:`Paychecks`, :class:`AttributionSpan` or
+            :class:`DrawnSpan`.
         band: The :class:`StatusBand` the items are drawn from.
         expenses_only: ``True`` keeps the expense rows and the sides money
             LEAVES by (:func:`~app.services.transfer_legs.expense_legs`): a
@@ -547,7 +596,7 @@ class PlanScope:
 
     cash_flow: CashFlowSet
     scenario_id: int
-    window: Paychecks | AttributionSpan
+    window: Paychecks | AttributionSpan | DrawnSpan
     band: StatusBand
     expenses_only: bool
 

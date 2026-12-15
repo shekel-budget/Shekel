@@ -1,10 +1,10 @@
 """Shekel Budget App -- what a calendar SPAN holds, loaded once per build.
 
 The analytics calendar builds a month card, or twelve of them for the year
-overview, from one span's items: the saved paychecks the span touches, the
-plan rows and transfer legs filed under them, what each is worth, and, past
-the owner's last saved paycheck, the occurrences the cash fold estimates
-there (plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
+overview, from one span's items: the plan rows and transfer legs that can be
+drawn inside it, what each is worth, the day each is drawn on, and, past the
+owner's last saved paycheck, the occurrences the cash fold estimates there
+(plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
 **N-394**).  :func:`span_items` loads them once and :class:`SpanItems`
 carries them, so every month summary reads one answer.
 
@@ -30,14 +30,14 @@ from app.services import balance_at, cash_ledger
 from app.services.balance_at import BalanceContext, EstimatedFlow
 from app.services.cash_flow_set import (
     CashFlowSet,
-    Paychecks,
+    DrawnSpan,
     PlanScope,
     StatusBand,
     leg_accounts_shown,
     load_plan_items,
 )
 from app.services.pay_calendar import PeriodWindow
-from app.services.transfer_legs import PlanItem
+from app.services.transfer_legs import PlanItem, cell_key
 
 
 @dataclass(frozen=True)
@@ -47,14 +47,16 @@ class SpanItems:
     The year overview builds twelve summaries from one span, and the month
     view one, so these are loaded once and read by every summary.
 
+    **It carried the paychecks the span touches until plan task plan#2959**,
+    the window the rows were selected by and placed through (plan step C2-f1,
+    which made it one resolution where the rows' load and the period strip had
+    each asked, ledger row **P36**'s shape).  The rows are selected by a window
+    built from them (:func:`query_transactions_for_range`) and each is placed on
+    :attr:`days`, read off the pass's own calendar, so nothing read the field
+    after that task and it went.
+
     Attributes:
-        periods: The SAVED pay periods the span touches -- ONE resolution of
-            "which paychecks does this span touch" (plan step C2-f1), the
-            window the rows are selected by and placed through.  The rows'
-            load and the period strip each issued the same
-            ``get_overlapping_periods`` call before that step, so one request
-            held two answers to one question, ledger row **P36**'s shape.
-        transactions: The plan ITEMS filed under those periods
+        transactions: The plan ITEMS that can be drawn inside the span
             (:func:`query_transactions_for_range`) -- rows and, since leaf
             ``balance:X-bi-6-1b``, transfer legs.
         contributions: What each item is WORTH, keyed by
@@ -66,15 +68,18 @@ class SpanItems:
             in one record with them because the rows and their prices are one
             fact, and two arguments are two things a caller can mismatch
             (:class:`~app.services.cash_ledger.AmountBasis`).
+        days: The day each item is drawn on, keyed as :attr:`contributions`
+            is and resolved ONCE for the build (:func:`_drawn_days`), so the
+            twelve months of the year overview read one answer.
         estimated: The ESTIMATED occurrences past the last saved paycheck,
             each drawn from the side the set shows (:func:`_estimated_flows`),
             the items no row exists for there; empty for a span inside the
             saved schedule.
     """
 
-    periods: PeriodWindow
     transactions: list[PlanItem]
     contributions: dict
+    days: dict
     estimated: list[EstimatedFlow]
 
 
@@ -91,7 +96,8 @@ def span_items(
             check (:func:`query_transactions_for_range`).
         balance_ctx: The read pass for that same owner: its calendar answers
             which paychecks the span touches, its scenario scopes the rows,
-            its amount basis prices them and its cash folds hold the estimate.
+            its amount basis prices them, its cash folds date them and hold
+            the estimate.
         first_day: Inclusive first day of the span.
         last_day: Inclusive last day of the span.
 
@@ -100,12 +106,12 @@ def span_items(
     """
     periods = balance_ctx.calendar().overlapping(first_day, last_day)
     transactions = query_transactions_for_range(
-        cash_flow, balance_ctx.scenario_id, periods,
+        cash_flow, balance_ctx.scenario_id, periods, first_day, last_day,
     )
     return SpanItems(
-        periods=periods,
         transactions=transactions,
         contributions=_contributions(transactions, balance_ctx),
+        days=_drawn_days(transactions, cash_flow, balance_ctx),
         estimated=_estimated_flows(cash_flow, balance_ctx, first_day, last_day),
     )
 
@@ -132,12 +138,62 @@ def _contributions(items: list[PlanItem], balance_ctx: BalanceContext) -> dict:
     return cash_ledger.contributions_by_key(items, balance_ctx.amounts())
 
 
+def _drawn_days(
+    items: list[PlanItem], cash_flow: CashFlowSet, balance_ctx: BalanceContext,
+) -> dict:
+    """Return ``{cell_key: the day the item is drawn on}`` over a build's items.
+
+    **The day its own account counts it from** (plan task plan#2959,
+    :func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
+    day, or, for an item a card counts from its own date (ruling plan#2926),
+    that date, marked or not (ruling plan#4575), on checking's calendar as on
+    the card's (ruling plan#4576).  Asked of the member the item is on
+    (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`, ``None`` for
+    the balance account), through the pass whose calendar answered which
+    paychecks the span touches, so an item is placed by the same derived spans
+    it was selected by (plan step C2-f1, finding **P12**).  It was the
+    paycheck's clamp for every item until that task, so $800.00 on the card
+    bought Jan 14 with its row in the Jan 16 paycheck was drawn on Jan 16 while
+    the card's balance line stepped on Jan 14.
+
+    **Where it stops, and it is an open fork rather than a settled rule**
+    (finding **N-58**, plan#1194, the developer's to rule).  The balance line
+    under the cells is the cash fold: it steps a SETTLED row on the day its
+    money was recorded (``settled_on``, the display-timezone civil day since
+    ruling R-DH (b)) and a still-projected one on its paycheck's day no earlier
+    than ``as_of + 1`` (ruling R-G).  Neither is always this day, so a chip and
+    its own balance step can sit days apart on every account -- median 2, p75 7,
+    max 25 over 126 settled Checking rows, re-measured 2026-08-28 (N-42).  A
+    card's item counted from its own date is the exception while it is planned:
+    ruling R-G never floors it, so its chip and its step are one day, but for
+    one dated by the day the card's books opened, which the opening already
+    holds and which steps nothing.
+
+    Args:
+        items: The build's plan items, :func:`query_transactions_for_range`'s
+            list, every one on a member of *cash_flow*.
+        cash_flow: The set they were loaded across.
+        balance_ctx: The read pass.
+
+    Returns:
+        The map, covering every item.
+    """
+    return {
+        cell_key(item): balance_at.plan_item_day(
+            item, cash_flow.other_member(item) or cash_flow.balance, balance_ctx,
+        )
+        for item in items
+    }
+
+
 def query_transactions_for_range(
     cash_flow: CashFlowSet,
     scenario_id: int,
     periods: PeriodWindow,
+    first_day: date,
+    last_day: date,
 ) -> list[PlanItem]:
-    """Load the plan items filed under every period of *periods*.
+    """Load the plan items that can be drawn on a day of ``[first_day, last_day]``.
 
     **The items are the PAYCHECK's across the owner's cash-flow set --
     checking and its cards -- not one account's** (developer ruling
@@ -163,20 +219,18 @@ def query_transactions_for_range(
     them equal: ledger row **P36**'s shape inside one module, answered as
     ruling R-Q and plan step C2-c answered it for the balance seam.
 
-    Fetches by PERIOD MEMBERSHIP -- all balance-contributing rows whose
-    ``pay_period_id`` is one of *periods* -- NOT by raw ``due_date``.  This is
-    the basis the clamped
-    :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day` display
-    rule and the daily balance producer both use: a transaction is attributed
-    to a day inside its own pay period, so the day cell that renders it and the
-    balance line that steps for it share one period-anchored day.  A ``due_date`` that
-    strays outside its period (the reason the prior query needed a second
-    due-date-in-range path) is pulled back to the period boundary by the
-    clamp; fetching by membership means such a row is still loaded for the
-    month its period lands in and is never dropped.  ``_get_display_day``
-    then filters each loaded row to the single month its clamped attribution
-    date falls in, so a period straddling two months splits its rows across
-    them without double-counting.
+    **Fetches what can LAND in the span** (:class:`~app.services.cash_flow_set
+    .DrawnSpan`, plan task plan#2959): every balance-contributing item filed in
+    one of *periods* or dated inside the span.  An item is drawn on the day its
+    account counts it from (:func:`_drawn_days`): its paycheck's clamped
+    attribution day, inside the paycheck, or, for an item a card counts from its
+    own date, that date, which can fall outside it.  Fetched by period
+    membership alone until that task, $50.00 on the card dated Jan 31 with its
+    row in the Feb 13 paycheck was missing from January, the month the card
+    counts it in, and drawn in February.  The day fold then keeps each loaded
+    item for the single month its day falls in, so a period straddling two
+    months splits its rows across them without double-counting, and an item
+    dated in the span whose day is its paycheck's elsewhere is drawn there.
 
     **The calendar's scope, stated once** (plan step **plan#2130**): the set,
     the scenario, these paychecks, balance-contributing, every type -- which
@@ -218,6 +272,8 @@ def query_transactions_for_range(
         scenario_id: The budget scenario the items live in.
         periods: The pay periods the span touches, resolved once by the caller
             off its own ``BalanceContext``, which is what scopes them.
+        first_day: Inclusive first day of the span.
+        last_day: Inclusive last day of the span.
 
     Returns:
         The plan items: the matching
@@ -229,7 +285,9 @@ def query_transactions_for_range(
         PlanScope(
             cash_flow=cash_flow,
             scenario_id=scenario_id,
-            window=Paychecks(tuple(p.period_id for p in periods)),
+            window=DrawnSpan(
+                tuple(p.period_id for p in periods), first_day, last_day,
+            ),
             band=StatusBand.BALANCE_CONTRIBUTING,
             expenses_only=False,
         ),

@@ -4,11 +4,12 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
+from app.enums import StatusEnum
+from app.services import calendar_service, transfer_service
+from app.services.balance_at import BalanceContext
+from app.services.calendar_items import query_transactions_for_range
 from app.services.cash_flow_set import CashFlowSet
 from app.services.transfer_legs import cell_key
-from app.enums import StatusEnum
-
-from app.services import calendar_service, transfer_service
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -17,8 +18,6 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
 )
-from app.services.balance_at import BalanceContext
-from app.services.calendar_items import query_transactions_for_range
 
 from ._helpers import _add_transaction
 
@@ -32,7 +31,6 @@ class TestEdgeCases:
     def test_feb_leap_year(self, app, seed_user, db):
         """Txn due_date Feb 29, 2028 (leap year) appears in day_entries[29]."""
         with app.app_context():
-            from app.services import pay_period_service
             # Create a period that overlaps Feb 2028.
             periods = record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
@@ -43,7 +41,7 @@ class TestEdgeCases:
             db.session.commit()
             db.session.commit()
 
-            _add_transaction(
+            leap_day = _add_transaction(
                 db.session, seed_user, periods[0], "Leap Day", "100.00",
                 due_date=date(2028, 2, 29),
             )
@@ -55,8 +53,7 @@ class TestEdgeCases:
                 month=2,
                 user_settings=None,
             )
-            assert 29 in result.day_entries
-            assert result.day_entries[29][0].name == "Leap Day"
+            assert [e.item_key for e in result.day_entries[29]] == [leap_day.id]
 
     def test_a_projected_transfer_is_a_day_cell_on_its_due_day(
         self, app, seed_user, seed_periods, db,
@@ -94,9 +91,9 @@ class TestEdgeCases:
                 user_settings=None,
             )
             [entry] = result.day_entries[5]
-            assert entry.item_key == (transfer.id, checking.id)
-            assert entry.name == "Transfer to Savings"
-            assert entry.amount == Decimal("500.00")
+            assert (entry.item_key, entry.name, entry.amount) == (
+                (transfer.id, checking.id), "Transfer to Savings", Decimal("500.00"),
+            )
             assert entry.is_income is False
             assert entry.is_paid is False
             assert result.total_expenses == Decimal("500.00")
@@ -153,15 +150,16 @@ class TestATransferIsALegOfItsParent:
 
             on_checking = query_transactions_for_range(
                 CashFlowSet.single(checking), ctx.scenario_id, periods,
+                date(2026, 1, 1), date(2026, 1, 31),
             )
             assert [cell_key(item) for item in on_checking] == [
                 rent.id, (transfer.id, checking.id),
             ]
-            assert on_checking[0].name == "Rent"
             assert on_checking[1].is_income is False
 
             on_savings = query_transactions_for_range(
                 CashFlowSet.single(savings), ctx.scenario_id, periods,
+                date(2026, 1, 1), date(2026, 1, 31),
             )
             assert [cell_key(item) for item in on_savings] == [
                 (transfer.id, savings.id),
@@ -189,9 +187,9 @@ class TestATransferIsALegOfItsParent:
                 user_settings=None,
             )
             [entry] = checking_view.day_entries[6]
-            assert entry.item_key == (settled.id, checking.id)
-            assert entry.name == "Transfer to Savings"
-            assert entry.amount == Decimal("240.00")
+            assert (entry.item_key, entry.name, entry.amount) == (
+                (settled.id, checking.id), "Transfer to Savings", Decimal("240.00"),
+            )
             assert entry.is_income is False
             assert entry.is_paid is True
             assert entry.is_infrequent is False
@@ -202,9 +200,9 @@ class TestATransferIsALegOfItsParent:
                 account_id=savings.id, user_settings=None,
             )
             [entry] = savings_view.day_entries[6]
-            assert entry.item_key == (settled.id, savings.id)
-            assert entry.name == "Transfer from Checking"
-            assert entry.amount == Decimal("240.00")
+            assert (entry.item_key, entry.name, entry.amount) == (
+                (settled.id, savings.id), "Transfer from Checking", Decimal("240.00"),
+            )
             assert entry.is_income is True
             assert savings_view.total_income == Decimal("240.00")
 

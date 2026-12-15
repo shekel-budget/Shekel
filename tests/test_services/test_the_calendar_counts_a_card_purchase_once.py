@@ -84,8 +84,10 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
 def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatch):
     """Bought Jan 14 with its row in the Jan 16 paycheck, read on Jan 16: $800, not $1,600.
 
-    The row is drawn on Jan 16, its date clamped into its paycheck, beside the
-    payment that pays it off the same day; the day folds to the payment's $800.
+    The row is drawn on Jan 14, the day bought, and that day folds to $0; the
+    payment that pays it off is drawn on Jan 16 and the day folds to its $800.
+    The row was drawn on Jan 16, its date clamped into its paycheck, until plan
+    task plan#2959 (ruling plan#4576).
     """
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
@@ -93,10 +95,9 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 16))
 
-    assert _drawn(january, 16) == [
-        ("Groceries", Decimal("800.00"), card),
-        ("Transfer to Visa", Decimal("800.00"), None),
-    ]
+    assert _drawn(january, 14) == [("Groceries", Decimal("800.00"), card)]
+    assert january.day_totals[14] == (_ZERO, _ZERO)
+    assert _drawn(january, 16) == [("Transfer to Visa", Decimal("800.00"), None)]
     assert january.day_totals[16] == (_ZERO, Decimal("800.00"))
     assert january.total_expenses == Decimal("800.00")
 

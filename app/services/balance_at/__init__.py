@@ -304,6 +304,7 @@ from ._cash_flow import (
     rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDay, tick_day_on_a_card
+from ._plan_item_day import plan_item_day
 from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._definition_books import (
@@ -481,6 +482,7 @@ __all__ = [
     "loan_principal_paid_in_year",
     "money_account_columns",
     "next_card_payment",
+    "plan_item_day",
     "positions",
     "records_balance_at",
     "rows_counted_from_their_date",

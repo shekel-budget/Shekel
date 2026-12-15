@@ -33,12 +33,11 @@ from app.services.calendar_infrequency import badge_cadence
 from app.services.calendar_items import SpanItems, span_items
 from app.services.cash_flow_set import CashFlowSet
 from app.services.pay_calendar import (
-    DerivedPeriod,
     PayCadence,
     projection_paydays_in_month_through,
 )
 from app.services.balance_at import BalanceContext
-from app.services.transfer_legs import PlanItem, cell_key
+from app.services.transfer_legs import cell_key
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +89,9 @@ class DailyView:  # pylint: disable=too-many-instance-attributes
     same contribution basis the day cells show), so they tie to the
     day cells beside them; they COINCIDE with the projected balances in
     ordinary data but deliberately diverge where the projection excludes a
-    settled row (already in the anchor), applies an envelope's entry-aware
-    reservation, or takes a live override -- the measured-vs-modeled
+    settled row (already in the anchor) or a card's row dated by the day its
+    books opened (already in the opening, ruling R-HG), applies an envelope's
+    entry-aware reservation, or takes a live override -- the measured-vs-modeled
     distinction the presentation labels, not a defect.  ``None`` on
     :class:`MonthSummary` for the year overview (which does not render daily
     balances; slice-1 scope).
@@ -195,9 +195,11 @@ def get_month_detail(  # pylint: disable=too-many-arguments
 ) -> MonthSummary:
     """Compute calendar data for a single month.
 
-    Queries transactions for pay periods that overlap the given month,
-    assigns each transaction to a calendar day via due_date (clamped into
-    its pay period), and computes income/expense totals, projected
+    Queries the items that can be drawn in the given month, assigns each to
+    the day its own account counts it from (its due date clamped into its pay
+    period, or a card's own date, plan task plan#2959; see
+    :func:`~app.services.calendar_items._drawn_days`), and computes
+    income/expense totals, projected
     month-end balance, large/infrequent flags, and -- when ``today`` is
     supplied -- the daily running-balance projection (:class:`DailyView`).
 
@@ -436,18 +438,14 @@ def _assign_transactions_to_days(
     seen: set = set()
     day_map: dict[int, list[DayEntry]] = defaultdict(list)
 
-    # The spans the rows were SELECTED by, keyed for PLACEMENT (plan step
-    # C2-f1): the fetch was by membership of this very window, so the indexing
-    # below is total by construction rather than by luck.
-    spans = {period.period_id: period for period in ctx.items.periods}
-
     for txn in ctx.items.transactions:
         key = cell_key(txn)
         if key in seen:
             continue
-        display_day = _get_display_day(
-            txn, spans[txn.pay_period_id], month, ctx.year,
-        )
+        # The day its account counts it from, resolved once for the build
+        # (``calendar_items._drawn_days``, plan task plan#2959); indexed with
+        # ``[]`` as its worth is, every item having one.
+        display_day = _day_in_month(ctx.items.days[key], month, ctx.year)
         if display_day is None:
             continue
 
@@ -459,8 +457,8 @@ def _assign_transactions_to_days(
         day_map[display_day].append(entry)
 
     # Past the last saved paycheck, each estimated occurrence sits where its
-    # row would: its attribution day, the rule ``_get_display_day`` reads for
-    # a row.  No row answers one, so nothing here can be counted twice.
+    # row would: its attribution day (a card's own date past it is plan#4574's).
+    # No row answers one, so nothing here can be counted twice.
     for flow in ctx.items.estimated:
         display_day = _day_in_month(flow.attributed_on, month, ctx.year)
         if display_day is not None:
@@ -537,9 +535,10 @@ class _MonthBuildContext:
 def _build_month_summary(month: int, ctx: _MonthBuildContext) -> MonthSummary:
     """Assemble a MonthSummary for one month from pre-queried context.
 
-    Assigns each transaction to a calendar day via _get_display_day,
-    deduplicating by transaction ID to prevent double-counting when
-    periods overlap month boundaries.
+    Assigns each item to the day its account counts it from
+    (:attr:`~app.services.calendar_items.SpanItems.days`), deduplicating by
+    item key to prevent double-counting when periods overlap month
+    boundaries.
 
     Args:
         month: Target calendar month (1-12).
@@ -718,81 +717,16 @@ def _fold_split(
     return income, expense
 
 
-def _get_display_day(
-    txn: PlanItem,
-    period: DerivedPeriod,
-    target_month: int,
-    target_year: int,
-) -> int | None:
-    """Determine the calendar day to display a transaction on.
-
-    Returns the day-of-month when the transaction's attribution date falls in
-    the target month, or None otherwise (preventing double-counting across
-    month boundaries).
-
-    The attribution date is the shared
-    :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day` rule --
-    ``due_date`` (fallback: the pay period ``start_date``) clamped into the
-    transaction's own pay period span, which prevents a due_date that strays
-    just outside its period from leaking a flow onto a neighboring period's
-    day.  **It is asked OF the period since plan step C4-a-2**, which deleted
-    the three-argument ``utils.dates.attribution_date`` this called: the span
-    and the rule now travel as one value.
-
-    **The span is the one the row was SELECTED by, passed in for exactly that
-    reason** (plan step C2-f1, caught by adversarial review before it shipped).
-    It read ``txn.pay_period`` -- the STORED ``end_date`` -- while
-    :func:`get_month_detail` moved its SELECTION onto the DERIVED calendar,
-    splitting one function across two clocks.  Where the two disagree (plan
-    finding **P12**: a no-op ``/pay-periods/generate`` post rewrites
-    ``cadence_days`` without writing a row, so the last period's derived end
-    moves and its stored end does not) a row could be CLAMPED into April by the
-    stored span while its period was excluded from April's selection by the
-    derived one -- absent from the day cells, from ``total_expenses`` and from
-    ``net``, silently.  One value answers both now, and the pairing cannot be
-    got wrong: the fetch was BY membership of that window.
-
-    **It no longer places a flow on the same day as the balance step for it,
-    and that is an open fork rather than a settled rule** (plan step X-c2b2,
-    finding N-58).  The balance line under these cells is the cash fold now:
-    a SETTLED row steps it on the day its money moved (``settled_on``, the
-    display-timezone civil day since ruling R-DH (b)) and a still-projected one
-    on ``max(attribution, as_of + 1)`` (ruling R-G).  Neither is the budget
-    attribution date this function returns, so a chip and its own balance step
-    can sit days apart -- median 2, p75 7, max 25 over 126 settled Checking
-    rows, re-measured 2026-08-28 (N-42).  The two agreed by construction
-    before the cutover because the retired ramp distributed the same
-    still-projected rows over these same attribution days.  The grid met the
-    identical split and answered it with ruling R-K's remainder rows row; the
-    calendar has no such row yet, and which way it should go -- move
-    the chip to the cash clock, add a reconciling figure, or label the
-    divergence -- is the developer's to rule.
-
-    Args:
-        txn: The row or transfer leg to place (a leg's ``due_date`` is its
-            parent's).
-        period: Its pay period, as the calendar derived it -- the SAME value
-            the row was selected by.
-        target_month: The month being rendered.
-        target_year: Its year.
-
-    Returns:
-        The day of *target_month* to render the row on, or ``None`` when its
-        attribution date falls in another month.
-    """
-    return _day_in_month(
-        period.attribution_day(txn.due_date), target_month, target_year,
-    )
-
-
 def _day_in_month(landing: date, month: int, year: int) -> int | None:
     """Return *landing*'s day of the month when it falls in *month* of *year*, else ``None``.
 
     The one month filter a row and an estimated occurrence are both placed
-    through, so neither is drawn in a month its attribution day is not in.
+    through, so neither is drawn in a month its day is not in.
 
     Args:
-        landing: The item's attribution day.
+        landing: The item's day: a row's or a leg's from
+            :attr:`~app.services.calendar_items.SpanItems.days`, an estimated
+            occurrence's attribution day.
         month: The month being rendered.
         year: Its year.
 
@@ -827,7 +761,7 @@ def _compute_month_end_balance(
     line is the basis :class:`DailyView` names (a settled row already in the
     anchor, an envelope's reservation, a live override) and the day a row
     is drawn on against the day its money moves
-    (:func:`_get_display_day`).  The balance account can be any cash-flow
+    (:func:`~app.services.calendar_items._drawn_days`).  The balance account can be any cash-flow
     kind via an explicit ``account_id``.  This is the HIGH-02 / W-277
     fix: pre-remediation the calendar walked a separate code path
     that (a) selected the last pay period whose ``end_date`` was on or

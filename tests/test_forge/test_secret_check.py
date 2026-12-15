@@ -367,6 +367,34 @@ def test_a_message_scan_that_says_or_exits_otherwise_refuses(forge, tmp_path, af
         assert line in done.stderr, done.stderr
 
 
+@pytest.mark.parametrize("named", ["a-blob-as-a-tag", "a-blob-under-another-namespace",
+                                   "an-annotated-tag-of-a-blob", "a-tree-as-a-tag"])
+def test_a_ref_naming_a_blob_or_a_tree_is_refused(forge, named):
+    """A key in a blob or a tree that a pushed ref or tag names directly, which neither scan
+    reads (`git log` reads nothing for one), refuses the push, naming the object; the server
+    takes no such ref. git refuses a branch naming one, so a tag and every other namespace are
+    the doors."""
+    key = _key(14)
+    (forge.work / "loose.txt").write_text(f"aws_access_key_id = {key}\n", encoding="utf-8")
+    blob = _git(forge.work, "hash-object", "-w", "loose.txt")
+    ref = "refs/probe/x" if named == "a-blob-under-another-namespace" else "refs/tags/x"
+    target = f"blob {blob}"
+    if named == "an-annotated-tag-of-a-blob":
+        _git(forge.work, "tag", "-a", "-m", "a tag of a blob", "x", blob)
+        refspec = ref
+    elif named == "a-tree-as-a-tag":
+        _git(forge.work, "add", "loose.txt")
+        tree = _git(forge.work, "write-tree")
+        target, refspec = f"tree {tree}", f"{tree}:{ref}"
+    else:
+        refspec = f"{blob}:{ref}"
+    done = forge.push(refspec)
+    _refused(done, forge, "", ref)
+    assert (f"secret check: the push names {target} directly, by a ref or a tag, which the "
+            "check cannot read, so the push is refused.") in done.stderr
+    assert key not in done.stdout + done.stderr
+
+
 @pytest.mark.parametrize(("files", "message"), [
     pytest.param({"settings.txt": f"aws_access_key_id = {_key(7)}\n"}, "before", id="in-a-file"),
     pytest.param({"notes.txt": "before\n"}, f"before\n\naws_access_key_id = {_key(7)}",

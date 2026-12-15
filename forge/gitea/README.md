@@ -172,7 +172,8 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
   changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
   itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
-  tags Gitea already holds are never read again.
+  tags Gitea already holds are never read again. A push naming a blob or a tree directly, by a tag
+  or a ref outside `refs/heads/`, is refused, since neither scan reads one.
 - **By what:** gitleaks 8.30.1 with Shekel's `.gitleaks.toml` and the list of findings already in
   Shekel's history (`secret-check/known-findings`), both read from this clone, never from the push,
   so a push cannot loosen its own check: rules, an ignore file, git attributes or a `gitleaks:allow`

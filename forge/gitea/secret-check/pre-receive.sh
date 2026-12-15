@@ -19,6 +19,10 @@
 #     passed). Each object is written to a file named ID.msg, ID its id, so a finding's
 #     fingerprint, ID.msg:RULE:LINE, names one object, LINE counted as `git cat-file -p ID`
 #     prints it.
+# A blob or a tree that a pushed ref or tag names directly, which neither scan reads (gitleaks's
+# `git log` reads nothing for one), refuses the push (plan#4467). git takes one for any ref but a
+# branch, and Gitea took one as a tag and under refs/notes/ and refs/probe/ (measured
+# 2026-12-14); nothing Shekel does needs one.
 #
 # What it reads them by: gitleaks's rules in Shekel's .gitleaks.toml and the reviewed list of the
 # findings already in Shekel's history (known-findings, beside this file), both as the server's
@@ -97,8 +101,9 @@ if [[ $exits != 1 ]] || ! grep -q '"event":"exit".*"code":0}' "$work/trace"; the
 fi
 
 # The commits and tags themselves, each written whole to its file. `--filter=tree:0` leaves out
-# the trees and blobs the commits reach, which the scan above reads; `%(objectsize)` is the
-# length of what `git cat-file` writes, which the objects' scan must read to the last byte.
+# the trees and blobs the commits reach, which the scan above reads, and still lists one a ref or
+# a tag names directly; `%(objectsize)` is the length of what `git cat-file` writes, which the
+# objects' scan must read to the last byte.
 git rev-list --objects --no-object-names --filter=tree:0 "${tips[@]}" --not --all \
     >"$work/objects" || refuse "git could not list the objects the push brings, so the push is refused."
 git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize)' <"$work/objects" \
@@ -108,7 +113,8 @@ written=0
 while read -r type id size; do
     case $type in
         commit | tag) ;;
-        *) continue ;;
+        *) refuse "the push names $type $id directly, by a ref or a tag, which the check cannot read, so the push is refused." \
+            "Push a commit holding it instead." ;;
     esac
     git cat-file "$type" "$id" >"$work/messages/$id.msg" \
         || refuse "git could not read $type $id, so the push is refused."

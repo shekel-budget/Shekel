@@ -537,8 +537,9 @@ def stated_price(template, on_date: date, *, subject: str) -> Decimal:
     plan#4548) is rule 3 there as it is here, and rule 3 needs no
     :class:`AmountBasis` -- which is why that reader asks this door rather
     than :func:`definition_cash`: building a basis refuses an owner with no
-    baseline scenario, and ruling **R-R30** allows that refusal only for a
-    definition that pays into a loan.
+    baseline scenario (ruling **R-R30**: a producer that needs one refuses),
+    and only a loan payment's price and a card's worked-out payment's need
+    one, so a definition rule 3 prices must not.
 
     Args:
         template: The transaction or transfer template that states the price.

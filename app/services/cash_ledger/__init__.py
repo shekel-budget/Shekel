@@ -33,12 +33,14 @@ the app must be told (ruling **R-FL**) rather than one it can compute.
 **The two AMOUNT rows are two questions, not one split in half** (plan
 step X-au-b, ruling **R-FI**).  :mod:`._amount_source` answers *where does this
 row's amount come from* -- the figure the amount COLUMN holds or would hold,
-by a total dispatch over the six sources a row's amount can have.
+by a total dispatch over the five rules a row's amount can follow (the
+members of :class:`._amount_rule.AmountRule`).
 :mod:`._amounts` answers *what is this row worth to checking*, which composes
 that amount with an entered actual, an excluded status and an envelope's
 purchases.  The arrow runs one way: the second consumes the first.  The loan
 side has no analog for :mod:`._amount_source` because a loan payment's amount
-has exactly one source; a cash row's has six, and five of them are derived.
+has exactly one source; a cash row's follows one of five rules, and four of
+them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
 R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of four columns a
@@ -96,8 +98,8 @@ transfer's two legs are not rows in ``budget.transactions``; they are the
 parent's projection onto its two accounts, and :func:`planned_cash_rows`
 derives them from the parent through
 :mod:`app.services.transfer_legs` and prices each by
-:func:`resolve_transfer_amount` -- the same figure amount rule 5 answered for
-the shadow row a leg replaces, with the shadow taken out of the walk.
+:func:`resolve_transfer_amount` -- the same figure the TRANSFER rule answered
+for the shadow row a leg replaced, with the shadow taken out of the walk.
 The split: the PLAN half of a transfer derives from ``budget.transfers``, and
 since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
 (ruling **R-BAL80**) -- which hung off the side's shadow row in

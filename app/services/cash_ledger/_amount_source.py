@@ -59,9 +59,10 @@ tracing -- because three of them are SUBSETS of another:
      answer is a fold's, so the read pass injects it
      (:attr:`AmountBasis.card_payments`).
 
-An earlier rule, **TRANSFER**, priced a transfer's two shadow rows by their
-parent (a row declaring ``parent_transfer``).  Plan step
-``balance:X-bi-6-4d-2`` deleted the shadows (ruling **R-BAL166**), and plan
+An earlier rule, **TRANSFER**, numbered 5 until the card's rule took the
+number, priced a transfer's two shadow rows by their parent (a row
+declaring ``parent_transfer``).  Plan step ``balance:X-bi-6-4d-2``
+deleted the shadows (ruling **R-BAL166**), and plan
 step ``balance:X-bi-6-5`` deleted the rule, its refusal of a row with no
 parent to read, and the relation (finding **BAL-642**).  A leg is priced as
 its parent (:func:`resolve_amount`).

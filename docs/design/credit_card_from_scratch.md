@@ -2,17 +2,40 @@
 
 **STATUS: DESIGN, RULED 2026-09-18 (`credit_card:R-CC14`..`R-CC19`, and the three amendments of the
 same day, `R-CC20`..`R-CC22`, recorded in 3.5 and 3.10) after two neutral adversarial reviews, which
-broke a good deal of the first draft; section 8 records what each refuted.** Nothing here has been
-built. The leaves of section 5 were minted as steps by the coordinator's re-mint of the arc, which
-retired the 2026-07-19 leaves `CC0a`..`CC5b`; its open leaves and its rulings are cards in the
-tracker, titled by their ids, and this document records how each came to be and quotes the option
-the developer picked. Its companions are `from_scratch_architecture.md` (the movement model and the
-level relation this design rides) and `pay_calendar_from_scratch.md`; the arc's own document is
-`docs/plans/implementation_plan_credit_card.md`, and when a leaf may start is the board's answer,
-never restated here. The session record, with the cold-start note each session left the next, is
-`~/projects/shekel-handoffs/HANDOFF-credit-card-from-scratch-2026-09-18.md` (outside the
-repository); the per-leaf trace that preceded it is `HANDOFF-credit-card-trace-2026-09-18.md` beside
-it.
+broke a good deal of the first draft; section 8 records what each refuted.** What of it is built is
+git's answer, never restated here. The leaves of section 5 were minted as steps by the coordinator's
+re-mint of the arc, which retired the 2026-07-19 leaves `CC0a`..`CC5b`; its open leaves and its
+rulings are cards in the tracker, titled by their ids, and this document records how each came to be
+and quotes the option the developer picked. Its companions are `from_scratch_architecture.md` (the
+movement model and the level relation this design rides) and `pay_calendar_from_scratch.md`; the
+arc's own document is `docs/plans/implementation_plan_credit_card.md`, and when a leaf may start is
+the board's answer, never restated here. The session record, with the cold-start note each session
+left the next, is `~/projects/shekel-handoffs/HANDOFF-credit-card-from-scratch-2026-09-18.md`
+(outside the repository); the per-leaf trace that preceded it is
+`HANDOFF-credit-card-trace-2026-09-18.md` beside it.
+
+**AMENDED SINCE: read these first.** Five rulings of 2026-11-04 and 2026-11-05, made while `CC-6`
+(plan#1033) was built, came from the developer's account of how he really uses the card, and they
+override this document where they differ: sections 3.2, 3.3, 3.5, 3.10 and 4, and `R-CC15`,
+`R-CC16`, `R-CC18` and `R-CC22` with them. Each is a card in the tracker; plan#1033's text holds the
+worked example they share, and the rulings made after them.
+
+- **plan#2887, Paid means paid.** A row marked Paid leaves checking in its paycheck, and a true-up
+  restates what the card owes.
+- **plan#2888, Credit stays** as the way he says a purchase went on the card. A Credit press puts
+  the row's payment on the card from the row's own date (a movement on the card, as 3.2 has it) and
+  writes no payback; a payoff row in the next paycheck pays what the card owes then. Credit is not
+  retired (section 4); what the cutover does instead is `CC-7`'s (plan#1034) re-plan, not 3.10.
+- **plan#2889, a scheduled payment** is opt-in and takes the payoff row's place; before it is marked
+  it is like any transfer, assumed on time for interest.
+- **plan#2910, the next payday after a purchase pays it off**, and its date decides its statement,
+  its due date and its interest.
+- **plan#2926, each bill names the account that pays it, checking by default** (3.3), and a bill on
+  the card counts on the card from its own date, marked or not; the grid's totals show what leaves
+  checking.
+
+How the card's payment is priced as built is stated once, in
+`app/services/balance_at/_card_payment.py`'s module docstring (3.5 says so too).
 
 **What the developer asked** (2026-09-18, refusing the CC0a fork's premise):
 

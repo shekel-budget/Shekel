@@ -288,8 +288,11 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             rather than adding a check that catches it.
         card_payments: What this account's worked-out card payments are priced
             at (:class:`~._card_payment.CardPayments`; plan step
-            ``credit_card:CC-6``).  Empty on every account but a card with such
-            a payment, and costing nothing there until asked.
+            ``credit_card:CC-6``).  Built for every account; it prices nothing
+            until asked, and a card whose plan holds a worked-out row asks it
+            during assembly, to step each row's price into the running total
+            (:func:`_assemble`).  A card whose plan holds none is asked only
+            by a row outside it, and an account that is not a card never is.
         estimate: The account's ESTIMATED tier
             (:class:`~._cash_estimate.EstimatedCashTier`), worked out through
             whatever day a reader asks :meth:`through` for.  Excluded from

@@ -843,9 +843,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         (ruling **R-SAL71**; a salary definition is refused one tier down
         since plan step X-bp, its stored copy being gone), where
         :meth:`amounts` would refuse the whole page for an owner missing a
-        baseline -- which ruling **R-R30** does only when a definition pays
-        into a configured loan.  :func:`._resolution.resolve_loan_bundle` was
-        the other from plan step X-au-g-2c, pricing a loan's payment list --
+        baseline -- which ruling **R-R30** does only for a definition whose
+        price needs the scenario: a loan payment, or a card's worked-out
+        payment (``obligations_aggregator.todays_price``).
+        :func:`._resolution.resolve_loan_bundle` was the other from plan step
+        X-au-g-2c, pricing a loan's payment list --
         its one scenario-scoped input, empty with no baseline while the
         CONTRACT terms still resolved (plan step C8e's rule) -- until plan task
         plan#3388 deleted the list (ruling **R-R93**).

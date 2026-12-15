@@ -303,6 +303,14 @@ def transfer_definition_rule(template) -> AmountRule:
     (``routes/loan/payment_transfer``), the card's write a card payment's
     onto a transfer into a revolving card (``card_payoff``), and
     ``ck_account_types_revolving_is_plain`` keeps those two kinds apart.
+    **The database does not refuse the pair**: its triggers hold a card
+    payment's settings to a transfer into a card
+    (:mod:`app.card_payment_infrastructure`), but nothing holds a loan
+    payment's to a transfer into a loan, so a loan payment's settings row
+    committed on a card's definition stands (plan step ``credit_card:CC-6``'s
+    review did it; finding plan#4587, owned by plan step plan#2311, which
+    keys the settings row to its loan), and such a definition prices by
+    the card's rule, asked first.
 
     **Kind-agnostic, for the reason both predicates give**: a transaction
     template carries neither settings row and reads rule 3, which is what

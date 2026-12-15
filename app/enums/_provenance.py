@@ -26,7 +26,7 @@ class AmountSourceEnum(enum.Enum):
                     ``budget.transfer_templates``.
 
     ``parent_transfer`` named a transfer SHADOW's parent, the shadow worth
-    what its transfer was (amount rule 5); plan step ``balance:X-bi-6-4d-2``
+    what its transfer was (the TRANSFER amount rule); plan step ``balance:X-bi-6-4d-2``
     deleted the shadows, and ``balance:X-bi-6-5`` the member, its reference
     row and the rule (migration ``c956c1d83108``).
 

@@ -194,7 +194,7 @@ def pricing_load_options() -> tuple:
     **That ``Transaction.transfer`` entry went at plan step
     balance:X-bi-6-4d-2, because it loaded nothing.**  Its three chains were a
     transfer's pricing graph composed under a shadow's link: the settings row
-    rule 4's refinement asks after, the definition's price series rule 5 and
+    rule 4's refinement asks after, the definition's price series the TRANSFER rule and
     rule 4's MANUAL arm priced through, and the period rule 4's DERIVE arm
     dated its installment from.  That step deleted the shadows, and no stored
     row named a transfer (``ck_transactions_names_no_transfer`` refused one

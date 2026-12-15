@@ -414,7 +414,7 @@ def planned_cash_rows(
     the transfer service wrote beside each parent were that parent's
     projection onto its two accounts, and until this step this loader was
     kind-blind on ``transfer_id``: it loaded the shadow on this account and
-    the valuation walked it to the parent (amount rule 5).  The row half of
+    the valuation walked it to the parent (the TRANSFER amount rule).  The row half of
     the plan then EXCLUDED shadows, until plan step ``balance:X-bi-6-4d-2``
     deleted them (ruling **R-BAL166**); no transaction row names a transfer
     since.  The leg half is

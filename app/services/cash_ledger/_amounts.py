@@ -83,7 +83,7 @@ yet gone -- is :func:`contribution_of` for an ordinary row or a transfer and
 envelope reservation rather than a second amount rule.  A still-projected
 TRANSFER is worth to each of its two accounts what :func:`contribution_of` of
 the transfer answers, its resolved amount (plan step **X-bi-6a**, ruling
-**R-BAL13**: the same figure rule 5 answered for the shadow row a leg
+**R-BAL13**: the same figure the TRANSFER rule answered for the shadow row a leg
 replaced, read from the parent without the shadow in between).
 
 What money that really MOVED is worth is the other, and it is deliberately

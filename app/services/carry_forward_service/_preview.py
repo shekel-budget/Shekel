@@ -618,7 +618,7 @@ def _build_transfer_plan(
     two things follow.  Its figure is ``resolve_transfer_amount`` over the
     parent, which is what ``resolve_transaction_amount`` answered for either
     shadow on every door-written state: a derived shadow delegated to exactly
-    that (``cash_ledger``'s amount rule 5), and an owner-priced one held an
+    that (``cash_ledger``'s TRANSFER rule, deleted since), and an owner-priced one held an
     OWN copy of the parent's figure that ``transfer_service._amount`` kept
     equal (Transfer Invariant 3) -- so the figure did not move (the
     2026-09-25 clone grade replayed 95 transfer plans: every figure equal).

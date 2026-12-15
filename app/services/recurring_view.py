@@ -683,11 +683,15 @@ def _build_section(
             disposition, for the same reason: a row the page cannot price is
             not rendered beside the others with a figure nobody stated.
         BaselineMissingError: When a definition pays into a configured loan
-            and *ctx* has no baseline scenario (ruling **R-R30**): the loan's
-            stop is a fold over its forward plan, and a producer that needs a
-            scenario REFUSES to the single application-level handler rather
-            than rendering a bound nothing derived.  Every definition with no
-            loan behind it still renders for such an owner.
+            or is a card's worked-out payment, and *ctx* has no baseline
+            scenario (ruling **R-R30**): the loan's stop is a fold over its
+            forward plan, a loan payment is priced through the pass's amount
+            basis and a card's off the card's fold, each built over that
+            scenario (:func:`~app.services.obligations_aggregator.
+            todays_price`), and a producer that needs a scenario REFUSES to
+            the single application-level handler rather than rendering a
+            figure nothing derived.  Every other definition still renders for
+            such an owner.
     """
     calendar = ctx.calendar()
     # ONE cadence for the section, off the schedule this surface already
@@ -836,8 +840,9 @@ def build_view(
             documents.
         AmountUnresolvable: When a definition has no price on the pass's day;
             see :func:`_build_section`.
-        BaselineMissingError: When a loan payment is read for an owner with no
-            baseline scenario; see :func:`_build_section`.
+        BaselineMissingError: When a loan payment or a card's worked-out
+            payment is read for an owner with no baseline scenario; see
+            :func:`_build_section`.
     """
     income_section = _build_section(income_templates, ctx)
     expense_section = _build_section(expense_templates, ctx)
@@ -906,8 +911,9 @@ def build_archived_rows(
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
             (:func:`~app.services.obligations_aggregator.todays_price`).
-        BaselineMissingError: When an archived loan payment is read for an
-            owner with no baseline scenario; see :func:`_build_section`.
+        BaselineMissingError: When an archived loan payment or card payment
+            is read for an owner with no baseline scenario; see
+            :func:`_build_section`.
     """
     rows = []
     for template in templates:

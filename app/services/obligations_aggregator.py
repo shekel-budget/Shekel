@@ -364,9 +364,9 @@ def _loan_payment_today(
     Priced by :func:`~app.services.cash_ledger.definition_cash` over the
     occurrence dated on the pass's day (``todays_price``'s docstring says
     why that date).  It reads the loan through the pass's amount basis, and
-    building that refuses an owner with no baseline scenario: ruling
-    **R-R30** allows the refusal only for a definition that pays into a loan,
-    so this arm and the card's are the only ones that need the scenario.
+    building that refuses an owner with no baseline scenario, as ruling
+    **R-R30** has every producer that needs one refuse.  This arm and the
+    card's are the only ones that need the scenario.
 
     Args:
         template: A loan-payment definition.

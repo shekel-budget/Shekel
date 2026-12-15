@@ -223,7 +223,7 @@ def query_settled_expenses(
     parent), so the chain the row query would have had to load was
     ``Transaction.transfer -> pay_period``; the count was unchanged and the
     relationship was not.  A row reached that arm only as a transfer's
-    shadow, through rule 5: plan step ``balance:X-bi-6-4d-2`` deleted the
+    shadow, through the TRANSFER rule: plan step ``balance:X-bi-6-4d-2`` deleted the
     shadows and plan step ``balance:X-bi-6-5`` the rule, so no row this
     loader loads reaches it (a transaction's dispatch holds no rule 4);
     whether the census is total again is not re-measured here.  The removal

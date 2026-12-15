@@ -291,8 +291,10 @@ cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d --force-recreate
 ```
 
 `--force-recreate`: Gitea reads `config/app.ini` only when it starts, and a plain `up -d` starts
-nothing when the compose file is unchanged (measured 2026-12-14). The secret check's files and rules
-take effect with the switch alone, since Gitea reads them from this clone at each push.
+nothing when the compose file is unchanged (measured 2026-12-14). The database is made again too
+when the change moves its settings, and left running when it does not (measured 2026-12-15). The
+secret check's files and rules take effect with the switch alone, since Gitea reads them from this
+clone at each push.
 
 `git -C /opt/docker/gitea/shekel status` names any file edited on the host by hand: put it back
 (`git restore`) or land it by a pull request.

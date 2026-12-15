@@ -16,6 +16,9 @@ a browser would submit, unticked checkboxes and all.
 A 404 from the URL MAP and a 404 from the ownership gate are indistinguishable
 in a response, so moving or renaming a route leaves its IDOR control passing
 and guarding nothing -- measured once on a door that DESTROYS budget rows.
+
+The statement-match builders are the one way a test stages a bank line, a
+scope and an accepted act as the app does.
 """
 
 import re
@@ -62,10 +65,6 @@ from tests.test_routes._statement_forms import (
 from tests._test_helpers import open_owner_calendar, payback_row_of
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
 from tests.test_services.test_statement_import.test_anchor import _seed_import
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does, the convention this module's siblings keep.
-# pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,

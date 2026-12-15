@@ -223,12 +223,12 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Twelve call sites reach here because no
+    is that census.**  Ten call sites reach here because no
     :class:`~app.services.balance_at.BalanceContext` is in reach -- the two
-    settle doors, the row re-render helpers (two), the two template-conflict
-    choosers, the credit workflow, the spending report, the profile archive,
-    and the companion, reconcile and statement-match scopes through
-    :func:`baseline_amount_basis` -- and the pricer it is built over derives
+    settle doors, the row re-render helpers (two), the credit workflow, the
+    spending report, the profile archive, and the companion, reconcile and
+    statement-match scopes through :func:`baseline_amount_basis` -- and the
+    pricer it is built over derives
     the owner's calendar on the first paycheck priced
     (:func:`~app.services.income_service.derived_paycheck_pricing`), which is
     exactly what :func:`amount_basis` itself did for every caller until plan
@@ -236,7 +236,10 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     refused: a non-salary row derives nothing.  Their ledger row is
     **BAL-491**, owned by plan step balance:X-i6; a caller holding a pass
     reads ``ctx.amounts()`` instead, each site moved deletes one call here,
-    and this constructor goes with the last.
+    and this constructor goes with the last.  The two template-conflict
+    choosers were twelfth and eleventh, building one basis per conflicted
+    row while the edit's pass stood beside them, until plan step plan#4093
+    priced their rows as one set against that pass.
 
     Args:
         user_id: The owner whose rows are being priced.

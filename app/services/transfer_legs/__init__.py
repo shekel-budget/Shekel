@@ -202,7 +202,8 @@ and moved without a byte changed in any definition.  :mod:`._leg` is the value,
 built from its parent -- :class:`TransferLeg`, its label
 (:func:`leg_label`), its identity (:func:`cell_key`, :func:`key_order`,
 :func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
-row prices it, ruling **plan#1983**), its construction
+row prices it, ruling **plan#1983**, and :func:`item_of`, the item a parent
+is priced as, ruling plan#4123), its construction
 (:func:`transfer_side_leg`, :func:`leg_of`, :func:`side_legs`) and, since
 ruling **plan#1984**,
 which of the transfer's lists holds a side's record
@@ -240,6 +241,7 @@ from app.services.transfer_legs._leg import (
     expense_legs,
     held_records,
     is_leg_key,
+    item_of,
     key_order,
     leg_label,
     leg_of,
@@ -277,6 +279,7 @@ __all__ = [
     "held_records",
     "held_transfer_entries",
     "is_leg_key",
+    "item_of",
     "key_order",
     "leg_label",
     "leg_of",

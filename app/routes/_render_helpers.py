@@ -28,7 +28,6 @@ from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
-    resolve_transfer_amount,
     settled_amounts_by_key,
 )
 from app.services.account_resolver import (
@@ -44,7 +43,13 @@ from app.services.transaction_service import (
     retained_amount,
     retained_amounts_by_key,
 )
-from app.services.transfer_legs import PlanItem, parent_of, side_legs
+from app.services.transfer_legs import (
+    PlanItem,
+    cell_key,
+    item_of,
+    parent_of,
+    side_legs,
+)
 from app.utils.digit_strings import integer_arg
 
 
@@ -235,9 +240,17 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     payment reaches the loan.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
     draws a transfer's LEGS off the parent -- prices them through
     :func:`~app.services.cash_ledger.amounts_by_key` with the page's
-    own basis (``routes/grid/_items.build_amount_maps``), the same resolver
-    this calls; every parent-transfer render site here is a one-row HTMX
+    own basis (``routes/grid/_items.build_amount_maps``), the same door
+    this asks; every parent-transfer render site here is a one-row HTMX
     swap.
+
+    **It asks that door with a set of one** (plan step plan#4093, ruling
+    plan#4123): pricing one transfer is private to the amount model, so the
+    transfer is handed in as its plan item
+    (:func:`~app.services.transfer_legs.item_of`, its from-side leg, which
+    the door values as the transfer) and read back at that item's key, and
+    the door loads what pricing it reads first.  The map this returns stays
+    keyed by the TRANSFER's id, which is what the fragments index.
 
     **The basis is BUILT here rather than threaded, exactly as the transaction
     twin builds one** (:func:`fragment_amounts`, whose comment carries the
@@ -269,11 +282,11 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
             answer.  A refusal is never a fallback (see
             :mod:`app.services.cash_ledger._amount_source`).
     """
-    return {
-        xfer.id: resolve_transfer_amount(
-            xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
-        ),
-    }
+    item = item_of(xfer)
+    budgets = amounts_by_key(
+        [item], derived_amount_basis(xfer.user_id, xfer.scenario_id),
+    )
+    return {xfer.id: budgets[cell_key(item)]}
 
 
 @dataclass(frozen=True)

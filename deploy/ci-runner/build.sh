@@ -25,15 +25,16 @@ use_rootless_daemon() {
     fi
 }
 
-# name_by_sha256 FILE OUT_DIR: move FILE into OUT_DIR as <stem>-<sha256><rest>,
-# where its stem ends at the first dot, and print the new path.
+# name_by_sha256 FILE DIR: move FILE into DIR as <stem>-<sha256><rest>, where
+# its stem ends at the first dot, and print the new path.  Its locals are named
+# apart from its callers' read-only globals, which a local cannot shadow.
 name_by_sha256() {
-    local file=$1 out=$2 name stem sum named
-    name="$(basename "${file}")"
+    local named_file=$1 named_dir=$2 name stem sum named
+    name="$(basename "${named_file}")"
     stem="${name%%.*}"
-    sum="$(sha256sum "${file}" | cut -d ' ' -f 1)"
-    named="${out}/${stem}-${sum}${name#"${stem}"}"
-    mv "${file}" "${named}"
+    sum="$(sha256sum "${named_file}" | cut -d ' ' -f 1)"
+    named="${named_dir}/${stem}-${sum}${name#"${stem}"}"
+    mv "${named_file}" "${named}"
     echo "${named}"
 }
 

@@ -1,5 +1,5 @@
-"""52 periods, every tier, against an independent running total: the long-horizon
-cumulative-accuracy oracle (plan step X-g4a, ruling R-AT).
+"""The 52-period drift oracle (plan step X-g4a, ruling R-AT): every tier across 52 periods, graded
+against an independent running total built from the same named parameters.
 """
 
 from datetime import date, timedelta

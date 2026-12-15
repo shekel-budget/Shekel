@@ -1,20 +1,26 @@
-"""The PLANNED tier: a still-Projected row lands no earlier than the day after the reader's now
-(ruling R-G), and the fold sees this account's rows in this scenario and nothing else.
+"""Ruling R-G: a still-projected row lands at max(its attribution date, as_of + 1 day), never
+absorbed; and a row filed in a period the pass's calendar never saw is refused rather than
+placed.
 """
 
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.services import pay_period_write
+from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
+    rhythm_of,
     add_entry,
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
-    create_savings_account,
     create_settled_cash_transaction,
     last_covered_day,
     mark_purchase_settled,
+    read_pass,
 )
 
 from ._helpers import _instant, _fold, _opened_at
@@ -358,60 +364,131 @@ class TestThePlannedTier:
         assert folded[date(2026, 6, 14)] == Decimal("750.00")
 
 
-class TestScope:
-    """The fold sees this account's rows in this scenario, and nothing else."""
+# **``TestThePlanClampsAgainstTheDerivedSpan`` was deleted at plan step
+# ``pay_calendar:C4-c``, and it is worth saying what it did rather than
+# leaving a gap.**  Three cases planted a ``budget.pay_periods.end_date``
+# that disagreed with the owner's paydays -- with a direct UPDATE, under
+# the writer, because no door could produce one -- and asserted that
+# ``_cash_fold._cash_plan`` clamped a projected row against the DERIVED
+# span rather than that column.  Both branches of the derivation were
+# driven: a middle period's ``lead(start) - 1`` and the last one's
+# ``start + cadence_days - 1`` projection.  That was plan step C4-a-1's
+# grade and finding **P38**'s last site.
+#
+# The column is dropped.  There is no second end for a reader to prefer
+# and no plant to make, so the class's premise is unconstructible rather
+# than merely unreached -- which is the whole of what C4-c buys, and is
+# why this is a deletion and not a rewrite.  The clamp itself is still
+# graded: ``TestThePlannedTier`` above drives ``attribution_day`` on
+# ordinary schedules, and ``DerivedPeriod.attribution_day``'s own cases
+# grade the rule on the value.
 
-    def test_another_scenarios_planned_rows_do_not_enter_the_fold(
+
+class TestARowFiledOutsideThePassesCalendarIsRefused:
+    """The one state the span lookup cannot answer, and it REFUSES.
+
+    ``budget.transactions.pay_period_id`` is NOT NULL and a
+    :class:`~app.services.pay_calendar.PayCalendar` is one owner's COMPLETE
+    saved payday set, so the lookup is total whenever the two were read from one
+    consistent picture of the database.  Balance finding **N-358** is the state
+    where they were not, and what makes this fold exposed to it is its ORDER:
+    it derives the calendar BEFORE it loads the rows, so a payday appended in
+    between leaves rows filed in a period the calendar never saw.
+    ``balance:X-i3-a`` binds a GET to ``REPEATABLE READ, READ ONLY`` and every
+    measured caller of this fold is a GET -- but ``/grid`` and ``/dashboard``
+    each split a GET into three transactions around their ``write_transaction``
+    block, so "a GET is one snapshot" is NOT the rule and
+    :meth:`~app.services.pay_calendar.PayCalendar.require_period` says so.
+    ``balance:X-i5`` owns closing it; until then the fold refuses rather than
+    placing a row against a span it cannot read.
+
+    **The mechanism is SIMULATED rather than re-measured**, which is the only
+    way to grade an inference: two statements of one pass, with the append
+    committed between them, is what the concurrent case does to this reader and
+    what it does can be reproduced in one session.
+    """
+
+    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """A what-if scenario's plan must not move the baseline.
+        """The pass holds ten paydays; the row it then loads names an eleventh.
 
-        Assertions are per-ACCOUNT and replay in every scenario; only the
-        transaction rows are scenario-scoped.  Hand-computed: a $400.00 planned
-        expense in a non-baseline scenario leaves the baseline fold at
-        $1,000.00 on 04-08, while the SAME assertions fold to $600.00 in the
-        scenario that owns the row.
+        The pass memoizes the calendar FIRST (which is what a render does --
+        every per-period entry asks for it), an eleventh payday is then recorded
+        through the one write door and repopulated with a still-projected row,
+        and the fold is assembled afterwards.  Its plan load sees the new row;
+        its calendar does not hold the new period.
+
+        What is asserted is the REFUSAL, and that it names both ids: the row and
+        the period are what identify the pair for whoever has to investigate.
         """
-        from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
-
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
-        other = Scenario(
-            user_id=seed_user["user"].id, name="What if", is_baseline=False,
+        ctx = read_pass(account, scenario, date(2026, 1, 5))
+        held = ctx.calendar()
+        assert len(held.periods) == 10
+
+        appended = pay_period_write.record_paydays(
+            user_id=seed_user["user"].id,
+            first_payday=date(2026, 1, 2),
+            num_periods=11,
+            rhythm=rhythm_of(14),
         )
-        db.session.add(other)
-        db.session.flush()
-        add_txn(
-            db.session, seed_user, seed_periods[6], "what-if bill", "400.00",
-            due_date=date(2026, 4, 8), scenario=other,
+        assert len(appended) == 1
+        repopulated = add_txn(
+            db.session, seed_user, appended[0], "repopulated bill", "250.00",
+            due_date=date(2026, 5, 25),
         )
         db.session.commit()
 
-        as_of = date(2026, 4, 2)
-        baseline = _fold(account, scenario, [date(2026, 4, 8)], as_of=as_of)
-        assert baseline[date(2026, 4, 8)] == Decimal("1000.00")
-        what_if = _fold(account, other, [date(2026, 4, 8)], as_of=as_of)
-        assert what_if[date(2026, 4, 8)] == Decimal("600.00")
+        with pytest.raises(RuntimeError) as raised:
+            assembled_fold(account, ctx)
 
-    def test_another_accounts_planned_rows_do_not_enter_the_fold(
+        # BOTH ids, each anchored: a bare ``id=11`` substring is satisfied by
+        # ``budget.transactions id=115``, so the pair would not actually be
+        # graded.  The TABLE is asserted with them since plan step C4-a-5 --
+        # three tables carry a ``pay_period_id`` and their id spaces overlap,
+        # so an unqualified ``id=115`` sends an investigator to whichever row
+        # of that number they open first.
+        message = str(raised.value)
+        assert f"budget.transactions id={repopulated.id} " in message
+        assert f"pay period id={appended[0].id}," in message
+        assert "does not hold" in message
+
+    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """A sibling account's plan is not this account's plan.
+        """The firing control: it is the STALE calendar that refuses, not the row.
 
-        Hand-computed: a $250.00 planned expense on a Savings account leaves
-        Checking's fold at $1,000.00 on 04-08.
+        Same append, same repopulated row, a pass built AFTER it -- which is
+        what ``app/`` does today (a write path that records a payday and then
+        re-renders builds a fresh context) and what every GET gets for free
+        under one snapshot.  It folds, and the row lands on its own due date:
+        2026-05-25 is inside the appended period's derived span, so nothing
+        clamps and ``$750.00`` is the close.
+
+        Without this the test above could pass for the wrong reason -- a
+        repopulated row the fold refuses on some other ground would look
+        identical.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
-        savings = create_savings_account(
-            seed_user, db.session, "Savings", Decimal("50.00"),
+        appended = pay_period_write.record_paydays(
+            user_id=seed_user["user"].id,
+            first_payday=date(2026, 1, 2),
+            num_periods=11,
+            rhythm=rhythm_of(14),
         )
         add_txn(
-            db.session, seed_user, seed_periods[6], "their bill", "250.00",
-            due_date=date(2026, 4, 8), account=savings,
+            db.session, seed_user, appended[0], "repopulated bill", "250.00",
+            due_date=date(2026, 5, 25),
         )
         db.session.commit()
 
-        folded = _fold(account, scenario, [date(2026, 4, 8)],
-                       as_of=date(2026, 4, 2))
-        assert folded[date(2026, 4, 8)] == Decimal("1000.00")
+        folded = _fold(
+            account, scenario,
+            [date(2026, 5, 24), date(2026, 5, 25)],
+            as_of=date(2026, 1, 5),
+        )
+
+        assert folded[date(2026, 5, 24)] == Decimal("1000.00")
+        assert folded[date(2026, 5, 25)] == Decimal("750.00")

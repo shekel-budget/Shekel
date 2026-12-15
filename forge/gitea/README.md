@@ -43,6 +43,9 @@ secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
 
 ## Set it up on a fresh host
 
+On a host rebuilt after a loss, follow "After losing the host" instead: step 3 below makes new
+secrets, and a new `SECRET_KEY` loses every second factor.
+
 1. The clone, as `josh`. Only the root's files and `forge/` are checked out:
 
    ```bash
@@ -272,7 +275,8 @@ The units run as root, and run the scripts from this clone, so a script's change
 The clone is `josh`'s, as is `/opt/docker/scripts/`, whose scripts the host's other backup units run
 as root: who may change what root runs is plan#4360's to decide.
 
-**By hand:** `sudo systemctl start gitea-backup.service` makes a copy now, as before an upgrade;
+**By hand:** `sudo systemctl start gitea-backup.service` makes a copy now (before an upgrade,
+`backup.sh --leave-stopped` makes it: Upgrades, below);
 `sudo systemctl start gitea-restore-check.service` runs the test;
 `journalctl -u gitea-restore-check.service -n 30` shows how a run went. `check-copy.sh COPY SECRETS`
 runs the test's checks on a copy restored somewhere else. It refuses one under
@@ -293,8 +297,166 @@ take effect with the switch alone, since Gitea reads them from this clone at eac
 `git -C /opt/docker/gitea/shekel status` names any file edited on the host by hand: put it back
 (`git restore`) or land it by a pull request.
 
-## Updates
+## Upgrades
 
-`update-stack.sh` never applies an update to Gitea or its database (its `EXTERNAL` list): an upgrade
-is a pull request moving a pin in `docker-compose.yml`. wud's labels there tell Josh when a new
-release is out.
+Gitea follows its security releases (28.4.0 alone fixed about 21 advisories), and its database
+follows PostgreSQL's minors and majors. wud tells Josh of each new release through ntfy (`alerts`),
+from its daily look at 09:00: the labels in `docker-compose.yml` have it watch Gitea's
+`X.Y.Z-rootless` tags, and the database's `N-alpine` tags and their digests (measured 2026-12-14:
+wud watched both, and offered the database `19-alpine`). `update-stack.sh` lists them and never
+applies one (its `EXTERNAL` list).
+
+**The pull request** moves one image's pin, its tag and its digest, and reads the release notes from
+the running version on: a setting a release renames or drops is changed in `config/app.ini` in the
+same pull request.
+
+**On the host**, once it has landed in `dev`, as `josh`. The `sudo` lines are Josh's; the rest needs
+Docker alone. Gitea is down from step 2 to step 4, a minute or two.
+
+1. The clone at the commit before the upgrade's merge, which is what runs. Set `merge` to the merge:
+
+   ```bash
+   merge=COMMIT
+   git -C /opt/docker/gitea/shekel fetch origin dev
+   git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
+   cd /opt/docker/gitea/shekel/forge/gitea
+   ```
+
+   If the switch moved the clone, take that change first (above), so that the copy is of what
+   `$merge^1` runs.
+
+2. The copy, with Gitea left stopped, so nothing is written between it and the upgrade; then the
+   weekly test's checks on it, since a failed upgrade is rolled back to it. Set `copy` to the folder
+   the backup's last line names:
+
+   ```bash
+   sudo /opt/docker/gitea/shekel/forge/gitea/backup/backup.sh --leave-stopped
+   copy=/opt/docker/backups/gitea/STAMP
+   check=$(sudo mktemp -d /var/tmp/gitea-copy-check.XXXXXX)
+   sudo cp -a --reflink=auto "$copy" "$check/copy"
+   sudo /opt/docker/gitea/shekel/forge/gitea/backup/check-copy.sh "$check/copy" \
+       /opt/docker/gitea/secrets
+   sudo rm -rf "$check"
+   ```
+
+   If the backup or the check fails, go no further: `docker start gitea` starts Gitea as it was (the
+   backup starts it itself when its copy fails).
+
+3. The upgrade:
+
+   ```bash
+   git -C /opt/docker/gitea/shekel switch --detach "$merge"
+   ```
+
+   - **Gitea:** `docker compose up --detach --wait gitea`. Gitea migrates its database as it starts.
+   - **PostgreSQL, the same major** (a minor, or the tag rebuilt):
+     `docker compose up --detach --wait db gitea`.
+   - **PostgreSQL, a new major:** put the copy back (below), which starts the new major on an empty
+     volume and loads the copy's dump into it. The new major's image refuses to start while the old
+     major's files are in the volume (measured 2026-12-14: `postgres:19-alpine` beside an 18 cluster
+     stopped with "there appears to be PostgreSQL data in /var/lib/postgresql/18/docker"), and
+     `pg_upgrade` needs both majors' programs in one image, so the dump carries the database across.
+
+4. The checks, on the live Gitea, as the sessions' account, in the scratch repository: its health
+   check, the four named `gitea doctor check` checks (a bare `gitea doctor check` runs none), and a
+   commit pushing while a made-up key is refused by the secret check.
+
+   ```bash
+   GITEA_TOKEN=$(sed -n 's/^password=//p' ~/.config/shekel-forge/credential) \
+       /opt/docker/gitea/shekel/forge/gitea/backup/check-gitea.sh gitea shekel-session josh/scratch.git
+   ```
+
+   The clone stays detached at `$merge` until the next change is taken from `dev`. A put-back's
+   `/opt/docker/gitea/data.replaced-STAMP` (below) is removed once the checks pass:
+   `sudo rm -rf /opt/docker/gitea/data.replaced-STAMP`.
+
+**A failed upgrade** is one whose Gitea or database never reports healthy (`--wait` fails;
+`docker logs gitea` says why) or whose checks fail. Its rollback is the copy and the old pin
+together. Gitea refuses to start on a database a newer Gitea has migrated, so the old pin alone is
+no rollback (measured 2026-12-15: 28.4.0 on a database 29.0 had migrated logged "Your database
+(migration version: 382) is for a newer Gitea, you can not use the newer database for this old Gitea
+release (358)", exited and was restarted over and over, and `--wait` failed on it).
+
+```bash
+cd /opt/docker/gitea/shekel/forge/gitea
+docker compose stop gitea
+git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
+```
+
+Then put the copy back (below), and run the checks (step 4). Then revert the upgrade in `dev` by a
+pull request (`git revert -m 1 "$merge"`); the clone stays at `$merge^1` until `dev` holds the
+revert. Everything written to Gitea since the copy is lost: each session pushes its branches again,
+and `data.replaced-STAMP` holds the git objects pushed since. A rollback found to be needed days
+later loses those days too; the copy is kept three nights in `/opt/docker/backups/gitea/` and then
+in restic (seven daily, four weekly and six monthly snapshots), from which `restore-check.sh` shows
+how to take it.
+
+## Put a copy back
+
+This puts one of backup.sh's copies back as the live Gitea's data folder and database, on the images
+the clone pins: the rollback of a failed upgrade, a PostgreSQL major's upgrade, and the rebuild
+after losing the host. Set `copy` to the copy's folder and run the block from the forge's folder, as
+`josh`, Josh for its `sudo` lines. It stops at its first failure, and changes nothing unless the
+copy is whole.
+
+- Gitea is stopped first, so nothing writes while the copy goes in.
+- The database's volume is removed and made again, empty: PostgreSQL starts on it as on a first
+  start, and its health check waits for the real server, not the one the image's first start runs
+  for a moment (`docker-compose.yml`). The dump is loaded in one transaction, so a load that fails
+  leaves an empty database, never half of one: run the block again.
+- The live data folder is set aside as `data.replaced-STAMP`, not deleted, and the copy's goes in
+  its place, with the `.nobackup` the copy does not carry.
+
+```bash
+copy=/opt/docker/backups/gitea/STAMP
+cd /opt/docker/gitea/shekel/forge/gitea
+(set -eo pipefail
+ sudo test -s "$copy/gitea.dump"
+ sudo test -s "$copy/refs"
+ sudo test -d "$copy/data/git/repositories"
+ docker compose stop gitea
+ docker compose rm --stop --force db
+ docker volume rm --force gitea-pgdata
+ docker volume create gitea-pgdata
+ docker compose up --detach --wait db
+ sudo cat "$copy/gitea.dump" |
+     docker compose exec -T db pg_restore -U gitea -d gitea --exit-on-error --single-transaction
+ if sudo test -e /opt/docker/gitea/data; then
+     sudo mv /opt/docker/gitea/data "/opt/docker/gitea/data.replaced-$(date -u +%Y%m%dT%H%M%SZ)"
+ fi
+ sudo cp -a --reflink=always "$copy/data" /opt/docker/gitea/data
+ sudo install -o 1100 -g 1100 -m 0444 /dev/null /opt/docker/gitea/data/.nobackup
+ docker compose up --detach --wait gitea)
+```
+
+Then run the checks (Upgrades, step 4).
+
+**Rehearsed 2026-12-15** on a scratch stack beside the live one, made from a copy of it holding the
+scratch repository. Each block was taken from this file and run in zsh, with only the live paths and
+names changed and a root container standing in for `sudo`:
+
+- the copy put back on a stack with no container, volume or data folder, as after losing the host:
+  42 s;
+- Gitea upgraded to a 29.0 development build, which migrated the database, then rolled back to
+  28.4.0 by the steps above: 37 s for the rollback;
+- PostgreSQL 18 upgraded to 19 (70 s with the copy and its check), then rolled back to 18: 42 s.
+
+After each, the checks passed and the scratch repository's refs equalled the copy's list. The block
+stopped before changing anything when `copy` named a folder that was no copy, and
+`backup.sh --leave-stopped` started Gitea again when its copy failed part-way.
+
+## After losing the host
+
+`/opt/docker/RESTORE.md`'s rebuild (`bootstrap.sh`) restores `/opt/docker` from the off-site
+snapshot: this clone, gitleaks, `secrets/` and the nightly copies come back as they were, but not
+`data/`, which no snapshot holds (`.nobackup`), nor the database, and nothing starts Gitea. Never
+run step 3 of the setup here: the secrets are restored, and new ones would lose every second factor.
+
+1. Put the newest copy back (above), with `copy` set to it:
+
+   ```bash
+   copy=$(sudo find /opt/docker/backups/gitea -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -n 1)
+   ```
+
+2. The checks (Upgrades, step 4).
+3. The two timers (Backups, "Install them").

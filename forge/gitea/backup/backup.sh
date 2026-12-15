@@ -5,8 +5,8 @@
 # hold a pull request's record without its commits. So this stops Gitea, dumps its PostgreSQL,
 # makes a btrfs reflink copy of its data folder and starts Gitea again, a few seconds in all (a
 # stop took 0.2 s and a start 3 s, measured 2026-12-14); a push in them fails and is retried.
-# Then, with Gitea running, it lists every repository's refs in the copy (repositories.sh), the
-# list the weekly restore test requires a restored copy to equal (check-copy.sh).
+# Then it lists every repository's refs in the copy (repositories.sh), the list the weekly restore
+# test requires a restored copy to equal (check-copy.sh).
 #
 # Each night's copy is a folder /opt/docker/backups/gitea/STAMP, STAMP its time in UTC, holding
 # gitea.dump (pg_dump's custom format, uncompressed so restic dedups it from night to night, as
@@ -15,13 +15,27 @@
 # 02:45 (off-site). The live data folder carries .nobackup, which both restic jobs honour, so the
 # copy's is removed: a copy holding one would be skipped too.
 #
-# Run as root by gitea-backup.service (gitea-backup.timer, 01:40), or by hand with
-# `sudo systemctl start gitea-backup.service` before an upgrade: the data folder is uid 1100's,
-# 0700, and the host's cp makes the reflink. It fails, which alerts through the unit's
-# OnFailure=notify-failure@%n.service, unless Gitea and its database are running when it begins
-# (a Gitea someone stopped is left stopped), Gitea stops cleanly, and Gitea answers its health
-# check afterwards. Once it has stopped Gitea, it starts it again whatever fails.
+#   backup.sh                  the nightly copy: Gitea is started again once its files are copied
+#   backup.sh --leave-stopped  the copy before an upgrade: Gitea is left stopped once the copy is
+#                              whole, so nothing is written between the copy and the upgrade, and
+#                              the copy is what a rollback puts back (runbook: "Upgrades")
+#
+# Run as root: by gitea-backup.service (gitea-backup.timer, 01:40), or by hand with sudo before an
+# upgrade. The data folder is uid 1100's, 0700, and the host's cp makes the reflink. It fails, which
+# alerts through the unit's OnFailure=notify-failure@%n.service, unless Gitea and its database are
+# running when it begins (a Gitea someone stopped is left stopped), Gitea stops cleanly, and Gitea
+# answers its health check afterwards. Once it has stopped Gitea, any failure starts it again, with
+# --leave-stopped too until the copy is whole: an upgrade never starts from a copy that failed.
 set -euo pipefail
+
+if (($# == 1)) && [[ $1 == --leave-stopped ]]; then
+    leave_stopped=true
+elif (($# == 0)); then
+    leave_stopped=false
+else
+    echo "usage: backup.sh [--leave-stopped]" >&2
+    exit 2
+fi
 
 data=/opt/docker/gitea/data
 into=/opt/docker/backups/gitea
@@ -71,10 +85,12 @@ code=$(docker inspect --format '{{.State.ExitCode}}' gitea)
 [[ $code == 0 ]] || fail "Gitea did not stop cleanly (exit code $code), so its copy may be torn."
 docker exec gitea-db pg_dump -U gitea -Fc -Z0 gitea >"$partial/gitea.dump"
 cp -a --reflink=always "$data" "$partial/data"
-trap - EXIT
-start_gitea
-now=$(date +%s%N)
-echo "gitea-backup: Gitea was stopped for $(((now - stopped) / 1000000)) ms"
+if ! $leave_stopped; then
+    trap - EXIT
+    start_gitea
+    now=$(date +%s%N)
+    echo "gitea-backup: Gitea was stopped for $(((now - stopped) / 1000000)) ms"
+fi
 
 rm -f "$partial/data/.nobackup"
 left=$(find "$partial" -name .nobackup)
@@ -86,6 +102,10 @@ docker run --rm --pull never --network none --read-only --tmpfs /tmp \
     --entrypoint bash "$image" /srv/backup/repositories.sh refs /copy >"$partial/refs"
 
 mv "$partial" "$into/$stamp"
+if $leave_stopped; then
+    trap - EXIT
+    echo "gitea-backup: Gitea is left stopped, as asked; \`docker start gitea\` starts it as it was"
+fi
 old=$(find "$into" -mindepth 1 -maxdepth 1 -name '20*Z' | LC_ALL=C sort | head -n -"$keep")
 if [[ -n $old ]]; then
     mapfile -t old <<<"$old"

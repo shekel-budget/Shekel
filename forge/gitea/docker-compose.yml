@@ -31,8 +31,12 @@ services:
     volumes:
       - gitea-pgdata:/var/lib/postgresql
       - gitea-pgsocket:/var/run/postgresql
+    # Ready only once the real server runs as the container's first process. On a first start the
+    # image runs initdb and a temporary server of its own, which pg_isready also answers for
+    # (measured 2026-12-14), so pg_isready alone could call an empty database healthy just before
+    # the image stops it: the runbook's `up --wait db` loads a copy into it.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gitea -d gitea"]
+      test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -U gitea -d gitea"]
       interval: 10s
       timeout: 5s
       retries: 5

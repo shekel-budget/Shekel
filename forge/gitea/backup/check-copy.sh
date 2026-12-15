@@ -13,12 +13,10 @@
 #   - a throwaway PostgreSQL from the running database's pinned image loads gitea.dump;
 #   - a throwaway Gitea from the running Gitea's pinned image, with this clone's settings and
 #     secret check, starts on the copy and answers its health check;
-#   - `gitea doctor check` runs its four read-only checks and each passes; Gitea 28.4 marks no
-#     check default, so a bare `gitea doctor check` runs none and passes (measured 2026-12-14);
-#   - in every repository, as an administrator made in the throwaway, a commit pushes, and a
-#     commit holding a made-up key is refused by the secret check, so each repository's check is
-#     in place and runs. A push runs Gitea's own hook too, which calls Gitea with the restored
-#     INTERNAL_TOKEN.
+#   - it passes check-gitea.sh, as an administrator made in it, in every repository: its health
+#     check, four named `gitea doctor check` checks, and in each repository a commit pushing and a
+#     made-up key refused by the secret check. A push runs Gitea's own hook too, which calls Gitea
+#     with the restored INTERNAL_TOKEN.
 # The throwaway containers and volumes are named gitea-restore-check*, have no network, and are
 # removed when it ends, however it ends.
 set -euo pipefail
@@ -128,54 +126,11 @@ if ! $healthy; then
 fi
 echo "check-copy: Gitea started and answers its health check"
 
-# 4. Gitea's own checks, each named.
-doctor=$(docker exec "$name" gitea doctor check --run storages --run check-db-consistency \
-    --run hooks --run check-commit-graphs 2>&1) || {
-    printf '%s\n' "$doctor" >&2
-    fail "gitea doctor check failed."
-}
-grep -q 'All done (checks: 4)' <<<"$doctor" || {
-    printf '%s\n' "$doctor" >&2
-    fail "gitea doctor check did not run its four checks."
-}
-echo "check-copy: gitea doctor check passed its four checks"
-
-# 5. The secret check, in every repository. The administrator and its token exist only in the
+# 4. check-gitea.sh, in every repository. The administrator and its token exist only in the
 # throwaway, which is removed with them.
 docker exec "$name" gitea admin user create --admin --username restore-check \
     --email restore-check@forge.invalid --random-password --must-change-password=false >/dev/null
 token=$(docker exec "$name" gitea admin user generate-access-token --username restore-check \
     --token-name probe --scopes write:repository --raw)
-for repository in "${repositories[@]}"; do
-    docker exec --interactive --env PROBE_TOKEN="$token" "$name" bash -s "$repository" <<'PROBE'
-set -euo pipefail
-url="http://restore-check:$PROBE_TOKEN@127.0.0.1:3000/$1"
-export HOME=/tmp GIT_AUTHOR_NAME="restore check" GIT_AUTHOR_EMAIL=restore-check@forge.invalid
-export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-work=$(mktemp -d)
-cd "$work"
-git init -q
-printf 'a clean probe\n' >probe.txt
-git add probe.txt
-git commit -q -m "restore check: a clean probe"
-if ! out=$(git push "$url" HEAD:refs/heads/restore-check-clean 2>&1); then
-    printf '%s\n' "$out" >&2
-    echo "check-copy: $1: a clean commit was refused" >&2
-    exit 1
-fi
-# Written in two pieces, so this file holds nothing gitleaks reads as a key.
-printf 'aws_access_key_id = %s%s\n' AKIA QZ7XP2LM4RT6WN3K >probe.txt
-git commit -q -a -m "restore check: a made-up key"
-if out=$(git push "$url" HEAD:refs/heads/restore-check-key 2>&1); then
-    echo "check-copy: $1: a commit holding a made-up key was NOT refused" >&2
-    exit 1
-fi
-if ! grep -q 'secret check:' <<<"$out"; then
-    printf '%s\n' "$out" >&2
-    echo "check-copy: $1: the key's push was refused, but not by the secret check" >&2
-    exit 1
-fi
-echo "check-copy: $1: a clean commit pushed, and a made-up key was refused"
-PROBE
-done
+GITEA_TOKEN=$token "$here/check-gitea.sh" "$name" restore-check "${repositories[@]}"
 echo "check-copy: passed"

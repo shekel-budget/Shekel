@@ -367,18 +367,28 @@ Docker alone. Gitea is down from step 2 to step 4, a minute or two.
    `$merge^1` runs.
 
 2. The copy, with Gitea left stopped, so nothing is written between it and the upgrade; then the
-   weekly test's checks on it, since a failed upgrade is rolled back to it. Set `copy` to the folder
-   the backup's last line names:
+   weekly test's checks on it, since a failed upgrade is rolled back to it:
 
    ```bash
    sudo /opt/docker/gitea/shekel/forge/gitea/backup/backup.sh --leave-stopped
-   copy=/opt/docker/backups/gitea/STAMP
-   check=$(sudo mktemp -d /var/tmp/gitea-copy-check.XXXXXX)
-   sudo cp -a --reflink=auto "$copy" "$check/copy"
-   sudo /opt/docker/gitea/shekel/forge/gitea/backup/check-copy.sh "$check/copy" \
-       /opt/docker/gitea/secrets
-   sudo rm -rf "$check"
    ```
+
+   Set `copy` to the folder its last line names (`gitea-backup: FOLDER made; ...`), and run the rest
+   as it stands, its `XXXXXX` too, which `mktemp` fills in itself:
+
+   ```bash
+   copy=/opt/docker/backups/gitea/STAMP
+   (set -eo pipefail
+    check=$(sudo mktemp -d /var/tmp/gitea-copy-check.XXXXXX)
+    sudo cp -a --reflink=auto "$copy" "$check/copy"
+    sudo /opt/docker/gitea/shekel/forge/gitea/backup/check-copy.sh "$check/copy" \
+        /opt/docker/gitea/secrets
+    sudo rm -rf "$check")
+   ```
+
+   The check stops at its first failure, leaving its folder in `/var/tmp` to look at. Unwrapped, a
+   `mktemp` that failed left `$check` empty and went on to the copy, whose target was then `/copy`,
+   as root (measured 2026-12-15 in zsh, with the template's `X`s filled in by hand).
 
    If the backup or the check fails, go no further: `docker start gitea` starts Gitea as it was (the
    backup starts it itself when its copy fails).
@@ -485,6 +495,14 @@ names changed and a root container standing in for `sudo`:
 After each, the checks passed and the scratch repository's refs equalled the copy's list. The block
 stopped before changing anything when `copy` named a folder that was no copy, and
 `backup.sh --leave-stopped` started Gitea again when its copy failed part-way.
+
+**Run live 2026-12-15**, the one path of Upgrades the rehearsal did not run: the live database from
+PostgreSQL 18.6 to 18.7 by the same-major steps, each block taken from this file, step 2's run by
+Josh in zsh. The copy and its checks passed; `docker compose up --detach --wait db gitea` made the
+database's container again on 18.7's image over the same volume, and reported it and Gitea healthy
+17 s after the switch; the checks passed. Gitea was down about 5 minutes, most of them step 2's
+check, whose first try stopped at a `mktemp` template filled in by hand (step 2 says why its block
+is now wrapped).
 
 ## After losing the host
 

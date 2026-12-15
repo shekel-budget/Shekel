@@ -252,8 +252,11 @@ gateway, `shekel-prod-db`, `socket-proxy`, the sibling, two internet addresses, 
 the CI address and this host over IPv6. The test reads each address when it runs. This host tries
 each target first, so a refusal is shown to be the table's and not a dead target's. The sibling is
 refused this host too, since the table drops its replies; its own probe of itself shows it answers.
-Where nothing listens on a listed port, a stand-in does. The test also checks each tap's switches,
-and that a relay refuses a connection from outside CI's range. It deletes its machines, taps and
+This host's own IPv6 try fails as well: its link-local address on the tap was still tentative when
+the run of 2026-12-15 read it (the test prints its state), and an address is not assigned while it
+is tentative (RFC 4862), so for IPv6 the table's record of the prober's packets stands alone. Where
+nothing listens on a listed port, a stand-in does. The test also checks each tap's switches, and
+that a relay refuses a connection from outside CI's range. It deletes its machines, taps and
 stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).

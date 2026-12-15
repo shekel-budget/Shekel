@@ -114,17 +114,22 @@ def forward_balances(
       balance it HOLDS, minus what it owes (ruling R-CC47): every date is
       strictly future here (filtered below), so it is seeded from the loan's
       confirmed balance and reduced by the payments it is PROJECTED to make --
-      its projected transfer records at their live cash, then contractual
-      synthesis beyond the record horizon.  The same forward balance the debt
-      card and the ``2 years`` liability series read through the seam.
+      its projected transfer records at their live cash, then what every
+      recurring transfer paying it would write that no row answers yet, or
+      the contract's own installments for a loan no recurring transfer pays
+      (:func:`._plan.loan_plan`).  The same forward balance the debt card and
+      the ``2 years`` liability series read through the seam.
     * **Every other account** -- checking, interest savings, a Property, a
       revolving Credit Card, a loan with no ``LoanParams`` -- answers from its
       event replay: its opening plus every recorded movement plus the
-      still-projected plan (ruling R-G's clamp, the PLANNED tier), plus
-      whatever modelled tiers its own parameters put on it, sampled at each
-      future date.  A planned move between two accounts therefore moves both,
-      and one with no rows and no modelled tier reads its opening flat, because
-      that is what its fold says.
+      still-projected plan (ruling R-G's clamp, the PLANNED tier), then, past
+      the owner's last saved paycheck, the rows its recurring items would
+      write (the ESTIMATED tier, :mod:`._cash_estimate`, plan step
+      ``pay_calendar:C9``), plus whatever modelled tiers its own parameters
+      put on it, sampled at each future date.  A planned move between two
+      accounts is therefore read on both, and one with no rows, no recurring
+      item and no modelled tier reads its opening flat, because that is what
+      its fold says.
 
     **The feeds load ONCE for the set** (plan task plan#4146).
     :func:`._inputs._contribution_inputs_for_accounts` loads every account's

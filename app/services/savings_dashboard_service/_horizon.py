@@ -29,11 +29,17 @@ two producers, chosen by its category (:data:`_ENGINE_CATEGORIES`):
   :func:`app.services.balance_at.forward_balances`, one call for the set,
   answers what each account HOLDS at every sample by the seam's own
   kind-correct rule.  A configured loan follows its forward plan fold; every
-  other account its event replay, its planned rows included, plus whatever
-  modelled tier its parameters put on it (an interest account's interest, a
-  Property's appreciation).  So a planned move between two of these accounts
-  moves both legs, and a card payment funded from checking no longer reads as
-  a net-worth gain (finding BAL-520).  See :func:`_seam_held`.
+  other account its event replay: its planned rows, then, past the owner's
+  last saved paycheck, the rows its recurring items would write (plan#1097's
+  estimated tier), plus whatever modelled tier its parameters put on it (an
+  interest account's interest, a Property's appreciation).  So a planned move
+  between two of these accounts is read on both, and a card payment funded
+  from checking no longer reads as a net-worth gain (finding BAL-520).  The
+  two legs of a loan payment can still land on different days: checking pays
+  it in the pay period it is filed in, while the loan's principal drops on
+  the installment's due date, so a sample valued between the two reads the
+  payment as a loss (finding plan#4268, owned by plan#1081).  See
+  :func:`_seam_held`.
 
   **The Horizon held a growth model of its own until plan task plan#4147**:
   each asset's today balance compounded to the sample at its ``apy`` or
@@ -42,12 +48,16 @@ two producers, chosen by its category (:data:`_ENGINE_CATEGORIES`):
   was a second interest formula beside the seam's.
 
   **The loan asymmetry the Horizon always had (a loan amortizes, checking holds
-  flat) ends inside the saved calendar.**  Checking now pays each loan payment
-  the plan records, the two legs of one transfer.  Past the last payment the
-  owner's saved calendar records, the loan keeps amortizing by its contract
-  while checking's fold has no row there to pay it from, so checking holds
-  its last balance; plan#1097's estimated cash tier is what carries checking's
-  recurring items past that day.
+  flat) ends wherever a recurring transfer pays the loan.**  Inside the saved
+  calendar checking pays each loan payment the plan records, the two legs of
+  one transfer.  Past the owner's last saved paycheck checking's estimated
+  tier pays each payment the loan's own forward plan walks from that
+  transfer, read off that plan (:mod:`app.services.balance_at._cash_estimate`),
+  so the loan and the account paying it read one figure and the payments stop
+  at the payoff.  A loan no recurring transfer pays still amortizes by its
+  contract's own installments, with no account paying them.  Until plan#1097
+  merged, checking held its last balance past the saved calendar while the
+  loans it paid kept amortizing.
 
 Both ranges sum their bands and ``net`` through ONE reduction,
 :func:`.._net_worth._composition_series` (ruling plan#4135): a liability's band
@@ -144,8 +154,12 @@ _MILESTONE_CAP = 8
 # producers of that design would exhaust the composition (plan step X-t5).  The
 # producers route ACCOUNTS now and the one reduction both ranges share sums
 # every account into its own band, so no band list is left here to fall out of
-# step with the vocabulary, and a mistyped key cannot silently move a 401(k)
-# off the engine.
+# step with the vocabulary, and a mistyped member is an ``AttributeError`` at
+# import rather than a 401(k) moved silently off the engine.  A member LEFT
+# OUT still moves its accounts silently, to the seam's own model of their
+# growth; ``test_horizon.py`` grades each member against the engine, a
+# Retirement and an Investment account that grow, and each fails with its
+# member removed (plan#1112's adversarial review, finding M1).
 _ENGINE_CATEGORIES = frozenset({
     AcctCategoryEnum.RETIREMENT,
     AcctCategoryEnum.INVESTMENT,
@@ -229,9 +243,10 @@ def _build_frame(
     Two samples are valued on their own date instead, each marked ``None``:
 
     * **Index 0**, today itself: each account's own today balance, the figure
-      the net-worth hero sums.  For every account but a configured loan that
-      is already the current pay period's end
-      (:func:`.._tile.tile_balance_on`), and a loan's is today's balance.
+      the net-worth hero sums (:func:`.._tile.tile_balance_on`).  For every
+      account but a configured loan that is the current pay period's end when
+      a saved period holds today, and the seam's figure at today itself when
+      none does; a configured loan's is today's balance.
     * **A year end before the owner's first payday**, which no axis period
       holds: the axis opens on that payday
       (:meth:`~app.services.pay_calendar.PayCalendar.projection_axis`'s
@@ -245,8 +260,13 @@ def _build_frame(
       (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`), and
       every period opens on or after the first payday.
 
-    A year end inside the CURRENT period is valued at that period's end, so for
-    every account but a loan it equals index 0.
+    A year end inside the CURRENT period is valued at that period's end.  For
+    an account the seam values, other than a configured loan, that equals
+    index 0 when a saved period holds today; when none does, index 0 is the
+    seam's figure at today itself, and the two differ by whatever lands
+    between today and that period's end.  An engine account's year end reads
+    the engine's own row for that period (:func:`_sample_projection`), a
+    different producer from the one index 0 reads.
 
     Args:
         ctx: The render's one read pass: its ``as_of`` is the frame's today
@@ -423,9 +443,16 @@ def _engine_held(
     band EQUALLED the ret_probe oracle the P-AC1 ruling anchored on --
     $1,187,745.83 at 2049-12-31 -- and plan step salary:R14-b made that
     unreproducible through this path; see the paragraph on the employer base
-    below.*  Each account's per-period rows are sampled annually; the today
-    point is the account's model-from-anchor displayed balance, so the band
-    starts at the hero's retirement / investment subtotal.
+    below.*  Each account's per-period rows are sampled annually.
+
+    **The today point is the account's ``current_balance`` from
+    *account_data***, the figure the hero sums, threaded in as
+    :func:`_seam_held` threads its own, so the band starts at the hero's
+    retirement / investment subtotal by construction.  It was the engine's own
+    ``projection["current_balance"]`` until plan#1112's adversarial review
+    (finding L3): a second read of the same rule, the current pay period's
+    column or the seam at today where no saved period holds today, which agreed
+    with the hero's by reading alone.
 
     **It answers per ACCOUNT, not per band** (plan task plan#4147, ruling
     plan#4135).  It was ``_retirement_investment_bands`` and summed each
@@ -486,8 +513,9 @@ def _engine_held(
     ``resolve_projection_axis`` never ran.  But the second pass's ``as_of`` was
     the VALUATION date behind ``projection["current_balance"]`` whenever no
     period contains today (``_pick_current_period_balances``), and that figure
-    is this band's index-0 point while ``frame.today`` came from the other pass
-    -- against the module's own "index 0 equals the net-worth hero" invariant.
+    was this band's index-0 point (finding L3, above) while ``frame.today``
+    came from the other pass -- against the module's own "index 0 equals the
+    net-worth hero" invariant.
     And ruling R-G's forward clamp (``_cash_fold._assemble``) dates every still
     -projected row from ``as_of``, so the balance map is a function of it too.
     Both priced ``$0.00`` on the developer's data only because the three
@@ -500,7 +528,8 @@ def _engine_held(
             whose retirement / investment accounts the engine loads.
         account_data: The per-account projections; each carries its own
             resolved :attr:`~.._types.AccountProjection.category`, which this
-            reconciles the ENGINE's account set against (see below).
+            reconciles the ENGINE's account set against (see below), and the
+            ``current_balance`` its index 0 reads.
         frame: The horizon time frame (its ``horizon_end`` is the projection
             horizon, its ``axis`` the explicit period axis).
 
@@ -509,11 +538,14 @@ def _engine_held(
         account the engine projects whose category is one of
         :data:`_ENGINE_CATEGORIES`; empty when the owner has none.
     """
-    engine_account_ids = {
-        ad.account.id for ad in account_data
+    # Each engine account's today figure, the one the hero sums, keyed by id:
+    # its keys are the accounts the page routes here, and its values are what
+    # index 0 reads, threaded as :func:`_seam_held` threads its own.
+    today_held = {
+        ad.account.id: ad.current_balance for ad in account_data
         if ad.category in _ENGINE_CATEGORIES
     }
-    if not engine_account_ids:
+    if not today_held:
         return {}
 
     # The last arg is return_rate_override, None: no slider override.  The
@@ -530,7 +562,7 @@ def _engine_held(
     held: dict[int, list[Decimal]] = {}
     for projection in projections:
         account = projection["account"]
-        if account.id not in engine_account_ids:
+        if account.id not in today_held:
             # The engine selects its own accounts by a category filter in
             # ``account_service``, the same two categories as
             # :data:`_ENGINE_CATEGORIES` by reading, so this does not fire.  It
@@ -542,7 +574,7 @@ def _engine_held(
             for row in projection["projection_rows"]
         }
         held[account.id] = _sample_projection(
-            balance_by_index, projection["current_balance"], frame,
+            balance_by_index, today_held[account.id], frame,
         )
     return held
 
@@ -819,13 +851,13 @@ def build_horizon(
     """Build the long-horizon annual net-worth composition + milestones.
 
     The reusable core of the ``Horizon`` range producer: it takes the loaded
-    core data, the already-projected account dicts, and the id-based category
-    map (so a caller that has already run the dashboard build threads them in
-    rather than re-projecting), resolves the domain, and assembles every
-    band on one annual sample axis.  The bands reconcile to ``net`` by
-    construction (:func:`.._net_worth._composition_series`), and index 0 is
-    each account's real today balance (so the horizon starts at the net-worth
-    hero).
+    core data and the already-projected accounts, each carrying its own
+    resolved category (so a caller that has already run the dashboard build
+    threads them in rather than re-projecting), resolves the domain, and
+    assembles every band on one annual sample axis.  The bands reconcile to
+    ``net`` by construction (:func:`.._net_worth._composition_series`), and
+    index 0 is each account's real today balance (so the horizon starts at the
+    net-worth hero).
 
     **Every key here is one the presentation boundary reads** (plan step X-q2,
     finding N-100): :func:`app.routes.savings._serialize_horizon` consumes all
@@ -856,16 +888,17 @@ def build_horizon(
             reuse runs in (plan step C2-f2d-1).
         account_data: The per-account projections from
             ``_compute_account_projections``, each carrying its own resolved
-            :attr:`~.._types.AccountProjection.category` -- which is what every
-            band producer below buckets on.
+            :attr:`~.._types.AccountProjection.category` -- which decides the
+            producer that values the account (:data:`_ENGINE_CATEGORIES`) and,
+            in the reduction both ranges share, the band it is summed into.
 
     Returns:
         A dict with ``dates`` (the sample dates, whose last element is the
         domain end), ``current_index`` (always ``0`` -- the whole horizon is
         forward from today), ``composition`` (the ``{band: [Decimal, ...]}``
-        map over :data:`_COMPOSITION_BANDS`), ``net`` (the trajectory), and
-        ``milestones`` (the ``{date, label}`` flags).  ``None`` when the
-        user has no pay periods (no axis to project over).
+        map over :data:`.._net_worth._COMPOSITION_BANDS`), ``net`` (the
+        trajectory), and ``milestones`` (the ``{date, label}`` flags).
+        ``None`` when the user has no pay periods (no axis to project over).
     """
     if not core.balance_ctx.reported_periods():
         return None

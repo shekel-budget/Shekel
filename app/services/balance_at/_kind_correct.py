@@ -273,11 +273,14 @@ def balance_at_dates(
     the two cannot drift.  The scalar :func:`balance_at` is a one-date reading
     of this.
 
-    The load is free for every account no payroll funds.  The investment-params
-    loader issues no query for an account the canonical classifier does not
-    mark INVESTMENT, and the payroll-feed load none for an empty set
+    The load is free for every account the canonical classifier does not mark
+    INVESTMENT.  The investment-params loader issues no query for one, and the
+    payroll-feed load none for an empty set
     (:func:`app.services.projection_inputs.load_investment_params_for_accounts`,
-    :func:`~app.services.projection_inputs.load_payroll_feeds`).  Measured at
+    :func:`~app.services.projection_inputs.load_payroll_feeds`).  An
+    INVESTMENT account pays the params query whether or not payroll funds it,
+    and once it holds a params row the payroll-feed load runs for it too
+    (:func:`._inputs._contribution_inputs_for_accounts`).  Measured at
     plan task plan#4146: a configured loan's scalar read issued the same 12
     statements on a fresh pass, and 0 on a warm one, before and after the load
     moved ahead of the dispatch.  Measured before the PLAIN branch was routed

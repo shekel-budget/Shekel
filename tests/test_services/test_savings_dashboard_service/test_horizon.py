@@ -183,9 +183,10 @@ class TestNetWorthHorizon:
         Checking ($1,000) + Savings ($4,000) + a 401(k) as assets and a
         $240,000 mortgage: the horizon starts at the same net worth, total
         assets, and total liabilities the cockpit hero shows.  The 401(k)
-        pins that the /retirement-engine today balance the horizon reads for
-        the retirement band agrees with the account_data balance the hero
-        sums (both the model-from-anchor balance_at figure).
+        pins that the retirement band starts at the account_data balance the
+        hero sums, which the engine's sampler takes as its index 0 since
+        plan#1112's adversarial review (finding L3).  It read the engine's own
+        today balance until then, equal to the hero's by reading alone.
         """
         with app.app_context():
             # pylint: disable=import-outside-toplevel
@@ -464,6 +465,54 @@ class TestNetWorthHorizon:
             # 50k at 7% over a decade grows well past 50k.
             assert expected > Decimal("50000.00")
             assert horizon["composition"]["retirement"][-1] == expected
+
+    def test_investment_band_equals_retirement_engine_at_horizon(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """An Investment-category account is valued by the /retirement engine as well.
+
+        The twin of the retirement case above, for the other member of
+        ``_horizon._ENGINE_CATEGORIES`` (plan#1112's adversarial review,
+        finding M1): deleting ``AcctCategoryEnum.INVESTMENT`` from that set
+        survived the suite, because no case planted an Investment-category
+        account that GROWS.  A brokerage with a 7% assumed return does, so
+        the investment band at the domain end equals the engine's own
+        projection for it only while the engine is the producer that values
+        it.  The oracle re-runs the same engine the way the retirement case
+        does.
+        """
+        with app.app_context():
+            # Pylint: ``import-outside-toplevel`` -- deferred import is the
+            # file-wide test convention.
+            # pylint: disable=import-outside-toplevel
+            from tests._test_helpers import make_investment_account
+            from app.services import retirement_projection
+            make_investment_account(
+                seed_user, db.session, seed_periods_today[0],
+                Decimal("50000.00"), name="Brokerage", type_name="Brokerage",
+            )
+            uid = seed_user["user"].id
+
+            horizon = savings_dashboard_service.compute_dashboard_data(
+                BalanceContext.build(uid),
+            )["net_worth"].horizon
+
+            ctx = retirement_projection.build_projection_context(
+                BalanceContext.build(uid), horizon["dates"][-1], None,
+            )
+            projections = retirement_projection.project_accounts_with_batch(
+                ctx,
+                retirement_projection.load_projection_batch(ctx),
+                retirement_projection.resolve_projection_axis(ctx),
+            )
+            # The premise: the engine projects the brokerage, and it alone.
+            assert [p["account"].name for p in projections] == ["Brokerage"]
+            expected = projections[0]["projected_balance"]
+            # 50k at 7% over a decade grows well past 50k.
+            assert expected > Decimal("50000.00")
+            assert horizon["composition"]["investment"][-1] == expected
+            # The money is in the Investment band and nowhere else.
+            assert horizon["composition"]["retirement"][-1] == Decimal("0.00")
 
     def test_liability_amortizes_toward_zero_and_sets_domain(
         self, app, db, seed_user, seed_periods_today,

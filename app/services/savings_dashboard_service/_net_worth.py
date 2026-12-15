@@ -8,13 +8,17 @@ series.  No Flask imports; every function takes
 plain data (the projected account dicts, ORM rows, the loaded parameter
 maps) and returns plain ``Decimal`` / ``dict`` data the route serializes.
 
-Every per-account balance the NET-WORTH reduction reads arrives through the
-:mod:`app.services.balance_at` seam, so that path computes no balance of its
-own: the seam dispatches non-loan kinds to
-:mod:`app.services.balance_at._kernel` (including the investment / 401k growth
-sub-chain the forward trend projects forward) and answers an AMORTIZING loan
-from its own ``positions()`` fold (plan step C3b3).  What this module owns is
-the REDUCTION over those balances -- asset-plus / liability-minus -- not the
+Every per-account balance the today figures and the ``2 years`` range read
+arrives through the :mod:`app.services.balance_at` seam, so that path computes
+no balance of its own: the seam's period map runs every non-loan kind through
+:mod:`app.services.balance_at._kernel`'s one event replay (an investment's
+growth is its accrual tier) and answers an AMORTIZING loan from its own
+``positions()`` fold (plan step C3b3).  The Horizon hands the same reduction
+(:func:`_composition_series`, ruling plan#4135) its annual samples, and not
+every one is the seam's: an account the /retirement engine projects arrives as
+that engine's own forward projection (``_horizon._engine_held``), and every
+other through the seam's forward view.  What this module owns is the
+REDUCTION over those balances -- asset-plus / liability-minus -- not the
 balances themselves.  (:func:`compute_property_equity` is the exception that
 proves the boundary: it is an EQUITY figure, not a net-worth balance, and it
 delegates to :mod:`app.services.home_equity_service`.)

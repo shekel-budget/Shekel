@@ -9,7 +9,8 @@ one-time payment from the card payment's account into the card, dated the
 due date, which the card's next payoff row then subtracts.  Every request goes
 through the doors a browser posts, the form's payload scraped from the page
 the owner saw, the owner adding only the radio they pick and the amount they
-type.
+type.  Every warning's form posts to the one door, so a case names the one it
+presses by the warning around it (ruling **plan#4560**, :func:`_form`).
 
 **The calendar** is ``seed_periods``': paychecks from Fri Jan 2 2026, so Jan
 16's covers Jan 16-29 and Jan 30's Jan 30-Feb 12.  **The card** is
@@ -65,9 +66,6 @@ _JAN_28 = date(2026, 1, 28)
 _JAN_30 = date(2026, 1, 30)
 _ZERO = Decimal("0.00")
 
-#: The one door, as the form's ``action`` names it.
-_DOOR = "/card/statement-payment"
-
 #: The name of the first payment toward the Jan 5 statement.
 _NAME = "Pay Visa by Jan 27, 2026"
 
@@ -97,36 +95,57 @@ def _page(auth_client, card):
     return page.get_data(as_text=True)
 
 
-def _press(auth_client, card, page, choice, amount=None):
-    """Pick *choice* on the first warning's form *page* drew, type *amount*, press.
+def _door(card_id):
+    """The one door of the card *card_id*, as its forms' ``action`` names it."""
+    return f"/accounts/{card_id}/card/statement-payment"
 
-    Posts every control the form renders at its rendered value, as a browser
-    does, an unchecked radio sending nothing; the owner's radio and their
-    typed amount are the only fields added.
+
+def _box(due_on):
+    """The id of the warning for the statement listed under *due_on*."""
+    return f"card-statement-{due_on.isoformat()}"
+
+
+def _form(page, card_id, due_on=_JAN_27):
+    """What a browser posts from the form in *page*'s warning listed under *due_on*.
+
+    The form is named by the warning around it, never by the due date it
+    posts, so that it posts its own statement's ``due_on`` is a fact a case
+    can check (ruling plan#4560).
+
+    Returns:
+        Its ``(name, value)`` pairs, in document order.
+    """
+    return form_fields(page, _door(card_id), within=_box(due_on))
+
+
+def _press(auth_client, card, page, choice, amount=None):
+    """Pick *choice* on the form *page* drew for the Jan 5 statement, type *amount*, press.
+
+    The statement every case here warns of, due Jan 27; a case pressing
+    another warning's form posts it with :func:`_post`.
 
     Returns:
         The response, its redirect not followed.
     """
-    return _post(auth_client, card.id, page, choice, amount)
+    return _post(auth_client, card.id, _form(page, card.id), choice, amount)
 
 
-def _post(client, card_id, page, choice, amount=None):
-    """:func:`_press` by the card's id, for a request on a thread of its own."""
-    fields = MultiDict(form_fields(page, _DOOR))
+def _post(client, card_id, form, choice, amount=None):
+    """Post *form*, as :func:`_form` read it, with the owner's *choice* and *amount*.
+
+    Every control the form renders at its rendered value, as a browser posts
+    it, an unchecked radio sending nothing; the owner's radio and their typed
+    amount are the only fields added.  By the card's id, so a request on a
+    thread of its own can post too.
+
+    Returns:
+        The response, its redirect not followed.
+    """
+    fields = MultiDict(form)
     fields["choice"] = choice
     if amount is not None:
         fields["amount"] = amount
-    return client.post(f"/accounts/{card_id}{_DOOR}", data=fields)
-
-
-def _jan_27_only(page):
-    """*page* up to the warning after Jan 27's, so its form is the one posted.
-
-    A browser posts the one form pressed, and ``form_fields`` merges every form
-    sharing an action (plan#4191), so where later statements are short too a
-    press of Jan 27's form reads only that form.
-    """
-    return page.split('id="card-statement-2026-02-27"')[0]
+    return client.post(_door(card_id), data=fields)
 
 
 def _scheduled_minimum(seed_user, seed_periods):
@@ -223,10 +242,9 @@ class TestTheWarning:
             assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
             assert "Everything on the card, <span class=\"font-mono\">$800.00</span>" in page
             assert "Another amount" in page
-            assert "checked" not in page.split('id="card-statement-2026-01-27"')[1].split(
-                "</form>",
-            )[0]
-            fields = dict(form_fields(page, _DOOR))
+            fields = dict(_form(page, card.id))
+            # No radio is checked, so the form posts no choice until one is picked.
+            assert "choice" not in fields
             assert (
                 fields["due_on"], fields["shown_minimum"],
                 fields["shown_statement"], fields["shown_everything"],
@@ -268,7 +286,7 @@ class TestTheWarning:
             page = _page(auth_client, card)
 
             assert 'id="card-statement-' not in page
-            assert _DOOR not in page
+            assert _door(card.id) not in page
 
     def test_a_true_up_that_lowered_the_card_is_named(
         self, app, auth_client, seed_user, seed_periods,
@@ -288,7 +306,7 @@ class TestTheWarning:
             assert "needs at least" in page
             # A true-up dated before the due date leaves a payment dated Jan 27
             # after it, so the form is drawn (plan#4185's review, L1).
-            assert _DOOR in page
+            assert _door(card.id) in page
             assert 'id="card-statement-2026-01-27-stated"' not in page
             assert (
                 'The balance went down <span class="font-mono">$500.00</span> by Jan 8\n'
@@ -321,8 +339,8 @@ class TestTheWarning:
             assert "The statement closing Jan 5 needs at least" in body
             # The CSRF token is signed with the real clock's second, which the
             # freeze does not hold, so two draws can differ there alone.
-            assert _without_csrf(form_fields(body, _DOOR)) == _without_csrf(
-                form_fields(page, _DOOR),
+            assert _without_csrf(_form(body, card.id)) == _without_csrf(
+                _form(page, card.id),
             )
             assert plain.status_code == 302
             assert plain.headers["Location"].endswith(f"/accounts/{card.id}/details")
@@ -455,8 +473,8 @@ class TestASecondPressPlansNothing:
                 card, _template = _scheduled_minimum(seed_user, seed_periods)
             else:
                 card, _template = _payoff_shrunk(seed_user, seed_periods)
-            page = _jan_27_only(_page(auth_client, card))
-            assert dict(form_fields(page, _DOOR))["shown_statement"] == before
+            page = _page(auth_client, card)
+            assert dict(_form(page, card.id))["shown_statement"] == before
             _press(auth_client, card, page, "typed", typed)
 
             resp = _press(auth_client, card, page, "typed", typed)
@@ -468,7 +486,7 @@ class TestASecondPressPlansNothing:
                 "at the figures again and choose.",
             ]
             assert set(_planned(card)) == {_NAME}
-            redrawn = dict(form_fields(_jan_27_only(_page(auth_client, card)), _DOOR))
+            redrawn = dict(_form(_page(auth_client, card), card.id))
             assert redrawn["shown_statement"] == after
 
 
@@ -487,11 +505,11 @@ class TestEachChoicePaysItInFull:
         """
         with app.app_context():
             card, template = _scheduled_minimum(seed_user, seed_periods)
-            page = _jan_27_only(_page(auth_client, card))
+            page = _page(auth_client, card)
             assert "The statement balance, <span class=\"font-mono\">$800.00</span>" in page
             assert "Everything on the card, <span class=\"font-mono\">$800.00</span>" in page
             assert "The minimum," not in page
-            fields = dict(form_fields(page, _DOOR))
+            fields = dict(_form(page, card.id))
             assert (
                 fields["shown_minimum"], fields["shown_statement"],
                 fields["shown_everything"],
@@ -570,8 +588,8 @@ class TestTwoPressesAtOnce:
 
             first, second = race_two_requests(
                 app, owner_id,
-                lambda: _post(one, card_id, pages[0], "statement"),
-                lambda: _post(two, card_id, pages[1], "statement"),
+                lambda: _post(one, card_id, _form(pages[0], card_id), "statement"),
+                lambda: _post(two, card_id, _form(pages[1], card_id), "statement"),
             )
 
             assert second.waited
@@ -623,11 +641,11 @@ class TestTheRefusals:
         """Jan 26 is no due date of the card's: refused, nothing planned."""
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields = MultiDict(_form(_page(auth_client, card), card.id))
             fields["due_on"] = "2026-01-26"
             fields["choice"] = "minimum"
 
-            resp = auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+            resp = auth_client.post(_door(card.id), data=fields)
 
             assert resp.status_code == 302
             assert _flashes(auth_client) == [
@@ -675,7 +693,7 @@ class TestTheRefusals:
             ]
             assert not _planned(card)
             redrawn = _page(auth_client, card)
-            assert _DOOR not in redrawn
+            assert _door(card.id) not in redrawn
             assert "This card is archived. Restore it to plan a payment to it." in redrawn
 
 
@@ -688,10 +706,10 @@ class TestTheDoorIsTheOwnersCards:
         """The second owner posting the first's page is told nothing exists."""
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields = MultiDict(_form(_page(auth_client, card), card.id))
             fields["choice"] = "minimum"
 
-            resp = second_auth_client.post(f"/accounts/{card.id}{_DOOR}", data=fields)
+            resp = second_auth_client.post(_door(card.id), data=fields)
 
             assert resp.status_code == 404
             assert not _planned(card)
@@ -700,12 +718,10 @@ class TestTheDoorIsTheOwnersCards:
         """The door at Checking's id is 404."""
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            fields = MultiDict(form_fields(_page(auth_client, card), _DOOR))
+            fields = MultiDict(_form(_page(auth_client, card), card.id))
             fields["choice"] = "minimum"
 
-            resp = auth_client.post(
-                f"/accounts/{seed_user['account'].id}{_DOOR}", data=fields,
-            )
+            resp = auth_client.post(_door(seed_user["account"].id), data=fields)
 
             assert resp.status_code == 404
             assert not _planned(card)
@@ -717,9 +733,9 @@ class TestTheDoorIsTheOwnersCards:
             _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
             page = _page(auth_client, card)
             assert "needs at least" in page
-            assert _DOOR not in page
+            assert _door(card.id) not in page
 
-            resp = auth_client.post(f"/accounts/{card.id}{_DOOR}", data={
+            resp = auth_client.post(_door(card.id), data={
                 "due_on": "2026-01-27", "choice": "minimum",
                 "shown_minimum": "25.00", "shown_statement": "800.00",
                 "shown_everything": "800.00",

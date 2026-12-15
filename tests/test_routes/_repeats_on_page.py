@@ -12,7 +12,6 @@ carry the start and the preselected reading that the real one does, and a
 preselection the page got wrong would pass it.
 """
 import json
-import re
 from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
@@ -114,9 +113,8 @@ def form_as_posted(client, page_url, action, **changes):
     """Return the form posting to *action* on *page_url* as a browser posts it, with *changes*.
 
     Every enabled control at its rendered value (``form_fields``) of the one
-    form whose action IS *action* -- asserted to be exactly one, because
-    ``form_fields`` matches a substring and ``/templates/5`` is inside
-    ``/templates/5/archive`` -- then each changed control set to what the
+    form whose action IS *action*, which ``form_fields`` asserts is exactly
+    one (ruling plan#4560) -- then each changed control set to what the
     owner typed or chose.  A control the form does not post (a disabled one)
     cannot be changed here: a case crafting one adds it to the result itself,
     so the crafting is visible in the case.
@@ -131,10 +129,7 @@ def form_as_posted(client, page_url, action, **changes):
     Returns:
         A ``MultiDict`` of the submission, in document order.
     """
-    page = client.get(page_url).data.decode()
-    actions = re.findall(r'<form[^>]*\saction="([^"]*)"', page)
-    assert [found for found in actions if action in found] == [action], actions
-    fields = form_fields(page, action)
+    fields = form_fields(client.get(page_url).data.decode(), action)
     names = {name for name, _value in fields}
     assert set(changes) <= names, f"{set(changes) - names} are not posted"
     return MultiDict([

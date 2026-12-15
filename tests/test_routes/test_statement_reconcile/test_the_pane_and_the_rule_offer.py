@@ -221,7 +221,10 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         db.session.query(MerchantRule).delete()
         db.session.commit()
 
-        offered = form_fields(body, "/reconcile/merchants")
+        offered = form_fields(
+            body,
+            f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
+        )
         chosen = _choosing(
             offered, f"rule-{merchant_id}", f"t:{envelope.template_id}",
         )
@@ -253,7 +256,10 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         db.session.query(MerchantRule).delete()
         db.session.commit()
 
-        offered = form_fields(body, "/reconcile/merchants")
+        offered = form_fields(
+            body,
+            f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
+        )
         assert (f"rule-{merchant_id}", "unset") in offered, (
             "the offer arrived pre-selected, so Save would record an answer "
             "the owner never gave"

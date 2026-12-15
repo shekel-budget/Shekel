@@ -31,8 +31,11 @@ from tests._test_helpers import add_txn, freeze_today
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_statement_payment import (
-    _DOOR,
+    _door,
+    _form,
     _page,
+    _planned,
+    _post,
     _press,
     _scheduled_minimum,
     _unpaid,
@@ -52,6 +55,10 @@ _JAN_10 = date(2026, 1, 10)
 _JAN_16 = date(2026, 1, 16)
 _JAN_28 = date(2026, 1, 28)
 _FEB_3 = date(2026, 2, 3)
+_FEB_27 = date(2026, 2, 27)
+_MAR_6 = date(2026, 3, 6)
+_MAR_13 = date(2026, 3, 13)
+_MAR_19 = date(2026, 3, 19)
 _MAR_27 = date(2026, 3, 27)
 _APR_27 = date(2026, 4, 27)
 
@@ -90,6 +97,22 @@ def _cancel_after(template, day):
         Transfer.transfer_template_id == template.id, Transfer.due_date > day,
     ).all():
         _cancel(row)
+
+
+def _cut_cycle(seed_user):
+    """A Visa closing on the 20th and due the 19th; from Mar 1, closing the 5th and due the 6th.
+
+    ``test_card_statements_to_fall_due``'s cut cycle: Mar 19 pays the Mar 5
+    statement, which holds all of the Feb 20 statement's balance, so that
+    statement is listed under Mar 6 and Mar 19 both.
+
+    Returns:
+        The card, flushed.
+    """
+    card = _service_card(seed_user, close_day=20, due_day=19)
+    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+    db.session.commit()
+    return card
 
 
 class TestTheLatePayment:
@@ -355,7 +378,7 @@ class TestWhichNotesAreDrawn:
     ):
         """Each statement to the horizon is paid in part; Jan 27's note names the three after.
 
-        One form, so the one a press posts is Jan 27's.
+        One form is drawn, Jan 27's.
         """
         with app.app_context():
             card, _template = _scheduled_minimum(seed_user, seed_periods)
@@ -363,7 +386,7 @@ class TestWhichNotesAreDrawn:
             page = _page(auth_client, card)
 
             assert _drawn(page) == ["2026-01-27"]
-            assert page.count(f'{_DOOR}"') == 1
+            assert page.count(f'"{_door(card.id)}"') == 1
             assert (
                 "3 later statements, the last due Apr 27, 2026, are paid in part "
                 "too; each is noted here once those before it are paid in full."
@@ -470,9 +493,7 @@ class TestTheFoldIsByStatement:
         statements, not four listings.
         """
         with app.app_context():
-            card = _service_card(seed_user, close_day=20, due_day=19)
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
-            db.session.commit()
+            card = _cut_cycle(seed_user)
             _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
             _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
 
@@ -494,9 +515,7 @@ class TestTheFoldIsByStatement:
         no other statement.
         """
         with app.app_context():
-            card = _service_card(seed_user, close_day=20, due_day=19)
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
-            db.session.commit()
+            card = _cut_cycle(seed_user)
             _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
             _spend(seed_user, card, seed_periods[3], "800.00", date(2026, 2, 25))
 
@@ -506,3 +525,97 @@ class TestTheFoldIsByStatement:
             assert (
                 "2 later statements, the last due May 6, 2026, are paid in part too;"
             ) in _words(page, "2026-03-06")
+
+
+class TestEachWarningPostsItsOwnForm:
+    """Plan#4119's review (L2): every warning's form posts to one door, each its own statement.
+
+    A browser posts the one form pressed, so each case names it by the warning
+    around it (ruling plan#4560) and checks the ``due_on`` it posts, then
+    presses a later one: a payload holding an earlier form's fields would be
+    planned toward the earlier due date, as the door reads the first of each
+    repeated field.
+    """
+
+    def test_two_statements_below_the_minimum(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Every saved payoff cancelled: Feb 27's minimum pressed plans $25.00 due Feb 27.
+
+        Nothing pays the card by any due date, so each statement to the
+        horizon is below its ``max(25.00, 0.02 x 800.00 = 16.00) = 25.00``
+        minimum, the ``800.00`` owed since Jan 3 its balance.  Planned, the
+        $25.00 is the Jan 5 statement's late payment, and pays the Feb 5
+        statement's minimum: ``800.00 - 25.00 = 775.00`` of it left.
+        """
+        with app.app_context():
+            card, payoff = _unpaid(seed_user, seed_periods)
+            _cancel_after(payoff, _JAN_16)
+            page = _page(auth_client, card)
+            for due_on in _drawn(page):
+                assert dict(_form(page, card.id, date.fromisoformat(due_on)))[
+                    "due_on"
+                ] == due_on
+            fields = dict(_form(page, card.id, _FEB_27))
+            assert (
+                fields["shown_minimum"], fields["shown_statement"],
+                fields["shown_everything"],
+            ) == ("25.00", "800.00", "800.00")
+
+            _post(auth_client, card.id, _form(page, card.id, _FEB_27), "minimum")
+
+            assert _flashes(auth_client) == [
+                "Planned $25.00 from Checking to Visa, due Feb 27, 2026.",
+            ]
+            assert _planned(card) == {
+                "Pay Visa by Feb 27, 2026": (_FEB_27, _FEB_27, seed_user["account"].id),
+            }
+            redrawn = _page(auth_client, card)
+            words = _words(redrawn, "2026-01-27")
+            assert "Your payments by then come to $0.00." in words
+            assert "Your next payment to the card, $25.00 on Feb 27, is after Jan 27:" in words
+            assert "$25.00 of the $800.00 statement is paid by Feb 27," in _words(
+                redrawn, "2026-02-27",
+            )
+
+    def test_one_statement_listed_under_two_due_dates(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The cut cycle's Mar 5 statement under Mar 6 and Mar 19: Mar 19's press plans Mar 19.
+
+        With the minimum scheduled on each due date and $800 bought Jan 3,
+        Feb 19's row pays the Jan 20 statement's ``25.00``, so the Mar 5
+        statement holds ``800.00 - 25.00 = 775.00``, its minimum
+        ``max(25.00, 0.02 x 775.00 = 15.50) = 25.00``.  The Mar 6 and Mar 19
+        rows cancelled, it is below that minimum under both due dates, each
+        listing a form of its own offering the same figures.  Planned, the
+        $25.00 is late for Mar 6, as its warning then says.
+        """
+        with app.app_context():
+            card = _cut_cycle(seed_user)
+            template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            _cancel(_row_on(template, _MAR_6))
+            _cancel(_row_on(template, _MAR_19))
+            page = _page(auth_client, card)
+            assert ["2026-03-06", "2026-03-19"] == [
+                due_on for due_on in _drawn(page) if due_on.startswith("2026-03")
+            ]
+            for due_on in (_MAR_6, _MAR_19):
+                fields = dict(_form(page, card.id, due_on))
+                assert (
+                    fields["due_on"], fields["shown_minimum"],
+                    fields["shown_statement"], fields["shown_everything"],
+                ) == (due_on.isoformat(), "25.00", "775.00", "775.00")
+
+            _post(auth_client, card.id, _form(page, card.id, _MAR_19), "minimum")
+
+            assert _flashes(auth_client) == [
+                "Planned $25.00 from Checking to Visa, due Mar 19, 2026.",
+            ]
+            assert _planned(card) == {
+                "Pay Visa by Mar 19, 2026": (_MAR_19, _MAR_13, seed_user["account"].id),
+            }
+            assert (
+                "Your next payment to the card, $25.00 on Mar 19, is after Mar 6:"
+            ) in _words(_page(auth_client, card), "2026-03-06")

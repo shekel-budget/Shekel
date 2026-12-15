@@ -156,8 +156,8 @@ class CredentialsError(ValueError):
     """The App's credentials in :data:`APP_DIR` are there but cannot be used: ``app.json``
     holds no client ID, or ``app.pem`` no RSA private key quill can sign a token with.
     Raised where each file is read or parsed (:func:`app_credentials`, :func:`app_jwt`).
-    ``quill`` and ``release plan`` report it as a tracker they cannot reach (exit 2) and
-    ``setup_tracker`` as a difference (exit 1).  A file that is MISSING stays the
+    ``quill`` reports it as a tracker it cannot reach (exit 2) and ``setup_tracker`` as a
+    difference (exit 1).  A file that is MISSING stays the
     :class:`FileNotFoundError` reading it raises."""
 
 

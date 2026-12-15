@@ -51,7 +51,8 @@ it names (:func:`setup_tracker.is_tracker_issue`, the one test), and a card keep
 outside links apart (:attr:`Card.outside`) for the plan to report.
 
 **A card can be read without the board** (:class:`CardReader`), by a token that may read
-the tracker's issues and nothing else (built for CI's landing check, X-cx L9d).  Such a
+the tracker's issues and nothing else (built for CI's landing check, X-cx L9d, which since
+plan#4279 asks the plan tracker's door instead, so only tests read one alone).  Such a
 card is a :class:`BareCard`, which has no board item at all, so a decision about the board
 handed one raises instead of reading it as a card off the board; :class:`Tracker` is the
 reader that reads each card with its board item, a :class:`Card`.
@@ -477,8 +478,9 @@ class Board:
 
 class CardReader:
     """A tracker's cards, read by number and without the board: what a token that may read
-    the tracker's issues and nothing else reads (built for CI's landing check, X-cx L9d),
-    each a :class:`BareCard`.  :class:`Tracker` is one that reads each card's board item too.
+    the tracker's issues and nothing else reads (built for CI's landing check, X-cx L9d,
+    which since plan#4279 asks the plan tracker's door instead), each a :class:`BareCard`.
+    :class:`Tracker` is one that reads each card's board item too.
 
     ``github`` is any object with :class:`_github.GitHub`'s ``graphql_lookup`` and
     ``graphql``, and ``place`` the tracker's :class:`setup_tracker.Place`.  ``app_login``, by
@@ -563,7 +565,7 @@ class Tracker(CardReader):  # pylint: disable=too-many-public-methods
     and sets a missing Arc from its one arc label (ruling plan#1856), and plan#1861 reads many
     cards' comments in one request and places a task in its card's order; 22 at plan#1772,
     which moved the read of what a card blocks down to :class:`CardReader`, where CI's landing
-    check reads it) --
+    check read it until plan#4279) --
     ``connect``, then **one method per read or write quill makes of the tracker**
     (most one request; this module is the one place it speaks to GitHub), the
     board's own writes already apart in :class:`Board`: among them the filing

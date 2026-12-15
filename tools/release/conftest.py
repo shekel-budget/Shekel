@@ -1,15 +1,16 @@
 """The fixture the release tool's tests share: a throwaway repository whose commits carry
 files (migrations, ship markers, locks), built with :mod:`tools.ci.scratch`'s isolated git;
 the histories the card reader's tests build on it (a cut after the cutover, a pull request
-merged as ``dev`` takes one writing ship markers, a deploy-together group in quill's own
-fake); the update workflow's runs as GitHub lists them; and the journal of the image scan's
-runs as journalctl answers it (:func:`fresh`, a scan that refuses nothing, which every
-judgment reads)."""
+merged as ``dev`` takes one writing ship markers) and the plan the plan server's read answers
+for them (:class:`FakePlan`, a deploy-together group in it); the update workflow's runs as
+GitHub lists them; and the journal of the image scan's runs as journalctl answers it
+(:func:`fresh`, a scan that refuses nothing, which every judgment reads)."""
 from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
@@ -18,8 +19,7 @@ import pytest
 
 from tools.ci import scratch
 from tools.ci.scratch import run
-from tools.quill.door import MARKERS, FakeTracker
-from tools.quill.setup_tracker import DEPLOY_TOGETHER_LABEL, MOVES_MONEY_LABEL
+from tools.quill.door import MARKERS
 from tools.release._plan import Inputs, Readers, plan
 from tools.release._scans import DONE, UNIT
 from tools.release._updates import JOB, PAGE, REFRESH, Actions
@@ -96,7 +96,6 @@ def _repo(tmp_path):
 
 # -- the card reader's histories -----------------------------------------------------------
 
-MONEY = ("balance", MOVES_MONEY_LABEL)
 #: Numbers no two writes share: each claim's marker line, as a claim records its instant, and
 #: each pull request's change to ``app.py``.
 _WRITES = count(1)
@@ -141,44 +140,122 @@ def release_after(repo, shipped, carried):
     return base, pull_request(repo, base, *carried)
 
 
-def judge(repo, base, cut, tracker, unrehearsed=()):
-    """``plan`` over ``<base>..<cut>``, reaching ``tracker``, the image scan fresh
-    (:func:`fresh`)."""
+def judge(repo, base, cut, planned, unrehearsed=()):
+    """``plan`` over ``<base>..<cut>``, reading the plan ``planned`` answers
+    (:class:`FakePlan`), the image scan fresh (:func:`fresh`)."""
     return plan(repo.root, base, cut,
-                Inputs(unrehearsed, Readers(connect=lambda: tracker, journal=fresh)))
+                Inputs(unrehearsed, Readers(cards=planned, journal=fresh)))
 
 
-def deploy_group(tracker, container=50, leaves=(51, 52)):
-    """A container labelled deploy-together and its leaves, linked under it."""
-    tracker.add(container, labels=("balance", DEPLOY_TOGETHER_LABEL))
+#: The kinds of card a commit ships, as the plan names them (the tracker's
+#: ``server.state.SHIPPABLE``).
+_WORK = ("step", "finding")
+
+
+@dataclass(frozen=True)
+class Planned:
+    """One card of a :class:`FakePlan`: its kind; whether its own moves-money label marks it;
+    the card it is under, for a step the step it splits and for a finding, a ruling or a
+    question its owner, the step it belongs to (R-BAL395), None for none; and whether it is
+    labelled deploy-together."""
+
+    kind: str
+    money: bool
+    under: int | None
+    group: bool
+
+
+class FakePlan:
+    """The plan server's ``release-cards`` read (the tracker's ``server/release_cards.py``,
+    landed at ``cbf9192``) as it answers for a plan a test files, the release tool's way to the
+    plan (``Readers.cards``) in place of the installed client's (``_cards.ask``), so no test
+    reaches the live plan.  Each card is :class:`Planned` (:meth:`add`); each card the test says
+    will never ship is in :attr:`never`, since when a card is dropped is the plan's rule, read
+    with git's answer, and the test states the plan's answer: never derived from the
+    ``shipped`` it is sent, which only :attr:`asked` keeps.  The answer's ``never_ships`` holds
+    those of them the server judges, the named cards that are work and each step of a group on
+    their lines.  Its lines up, a group's steps and its leaves are the plain walks of the plan's
+    links the server's are (``line_up``, ``steps_below``, ``server.state.leaves_below``), whose
+    rules the tracker's own tests grade.  :attr:`asked` holds each read's inputs, in order."""
+
+    def __init__(self) -> None:
+        """A plan holding no card."""
+        self.cards: dict[int, Planned] = {}
+        self.never: set[int] = set()
+        self.asked: list[Mapping[str, object]] = []
+
+    def add(self, number: int, kind: str = "step", *, money: bool = False,
+            under: int | None = None, group: bool = False) -> None:
+        """File card ``number`` (:class:`Planned`).  A card is under a step or under nothing,
+        as the plan holds it (a step's parent is a step, the tracker's ``server/check.py``)."""
+        assert under is None or self.cards[under].kind == "step", f"#{under} is no step"
+        self.cards[number] = Planned(kind, money, under, group)
+
+    def line(self, number: int) -> tuple[int, ...]:
+        """Card ``number``, then each card it is under, nearest first."""
+        found = [number]
+        while (under := self.cards[found[-1]].under) is not None:
+            found.append(under)
+        return tuple(found)
+
+    def steps(self, group: int) -> tuple[int, ...]:
+        """Every step below ``group``, in card order."""
+        return tuple(sorted(number for number, card in self.cards.items()
+                            if card.kind == "step" and group in self.line(number)[1:]))
+
+    def leaves(self, group: int) -> list[int]:
+        """Each step below ``group`` that no step is under, in card order."""
+        return [step for step in self.steps(group)
+                if not any(card.kind == "step" and card.under == step
+                           for card in self.cards.values())]
+
+    def __call__(self, inputs: Mapping[str, object]) -> str:
+        """The read's answer to ``inputs``, as the client prints it, ``inputs`` kept."""
+        self.asked.append(inputs)
+        named = inputs["cards"]
+        lines = {number: self.line(number) for number in named
+                 if number in self.cards and self.cards[number].kind in _WORK}
+        groups = sorted({number for line in lines.values() for number in line
+                         if self.cards[number].group and self.steps(number)})
+        judged = set(lines) | {step for group in groups for step in self.steps(group)}
+        return json.dumps({
+            "cards": [{"card": number,
+                       "kind": self.cards[number].kind if number in self.cards else None,
+                       "money": self.cards[number].money if number in lines else None,
+                       "line": list(lines[number]) if number in lines else None}
+                      for number in named],
+            "groups": [{"card": group, "steps": list(self.steps(group)),
+                        "leaves": self.leaves(group)} for group in groups],
+            "never_ships": sorted(self.never & judged)})
+
+
+def deploy_group(planned, container=50, leaves=(51, 52)):
+    """A container labelled deploy-together and its leaves, each a step under it."""
+    planned.add(container, group=True)
     for leaf in leaves:
-        tracker.add(leaf)
-        tracker.add_child(container, tracker.cards_by_number[leaf])
+        planned.add(leaf, under=container)
 
 
-def replan(tracker, step, leaves):
-    """``step`` split into ``leaves``, each a new step linked under it."""
+def replan(planned, step, leaves):
+    """``step`` split into ``leaves``, each a new step under it."""
     for leaf in leaves:
-        tracker.add(leaf)
-        tracker.add_child(step, tracker.cards_by_number[leaf])
+        planned.add(leaf, under=step)
 
 
 def released_group(repo, leaves=(51, 52)):
-    """Group #50 released whole at a base after the cutover: ``(tracker, base)``."""
+    """Group #50 released whole at a base after the cutover: ``(planned, base)``."""
     _, cutover = after_cutover(repo)
     base = pull_request(repo, cutover, *(ship(leaf) for leaf in leaves))
-    tracker = FakeTracker()
-    deploy_group(tracker, leaves=leaves)
-    return tracker, base
+    planned = FakePlan()
+    deploy_group(planned, leaves=leaves)
+    return planned, base
 
 
-def replanned_and_dropped(tracker):
-    """#51 re-planned as #511 and #512, then dropped as ``quill drop 51`` drops a split
-    step: its drop written on each leaf still work, #51 left open (R-BAL190), so #51 is
-    dropped because every leaf was (R-BAL187)."""
-    replan(tracker, 51, (511, 512))
-    for leaf in (511, 512):
-        tracker.close(leaf, "not_planned")
+def replanned_and_dropped(planned):
+    """#51 re-planned as #511 and #512, then dropped: each leaf dropped, so #51 is too, every
+    leaf of it dropped (R-BAL187), and none of the three will ever ship."""
+    replan(planned, 51, (511, 512))
+    planned.never |= {51, 511, 512}
 
 
 # -- the update workflow's runs --------------------------------------------------------------
@@ -255,14 +332,14 @@ def scan_started(at: datetime, invocation: int) -> dict[str, str]:
     ``at``, as PID 1 writes it: no result."""
     return {"__REALTIME_TIMESTAMP": str((at - _EPOCH) // timedelta(microseconds=1)),
             "_PID": "1", "UNIT": UNIT, "JOB_TYPE": "start", "INVOCATION_ID": f"{invocation:032x}",
-            "MESSAGE": "Starting Shekel production image CVE scan, daily (quill scan)..."}
+            "MESSAGE": "Starting Shekel production image CVE scan, daily..."}
 
 
 def scan_ended(at: datetime, result: str = DONE, invocation: int = 1) -> dict[str, str]:
     """The journal's record of the end of run ``invocation``'s start job at ``at``, ending
     ``result``, as PID 1 writes it."""
     return {**scan_started(at, invocation), "JOB_RESULT": result,
-            "MESSAGE": "Finished Shekel production image CVE scan, daily (quill scan)."}
+            "MESSAGE": "Finished Shekel production image CVE scan, daily."}
 
 
 def answering(*records: dict[str, str]) -> Callable[[], str]:

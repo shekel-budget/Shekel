@@ -27,14 +27,14 @@ running finish (a suite, a review); start nothing new. A stop forced mid-piece c
 clean, and its note says what of the piece is not.
 
 The note goes on the card the lane claimed, `card/N`. A lane on any other branch claims its card
-first: `python -m tools.quill.quill claim plan#N --here` makes `card/N` at the work checked out.
+first: `quill claim plan#N --here` makes `card/N` at the work checked out.
 
 ## 2. Commit and push
 
 Commit what is clean. A task this session finished (a piece inside its card's one pull request,
-R-BAL386) has its file `plan/tasks/T` in the commit that finished it:
-`python -m tools.quill.quill task-file plan#T` writes it on `card/<its card>`, and the file goes in
-with the piece. Then read whether a pull request from the branch is open:
+R-BAL386) has its file `plan/tasks/T` in the commit that finished it: `quill task-file plan#T`
+writes it on `card/<its card>`, and the file goes in with the piece. Then read whether a pull
+request from the branch is open:
 
 ```bash
 b=$(git symbolic-ref --short HEAD) || exit 1
@@ -51,8 +51,9 @@ b=$(git symbolic-ref --short HEAD) && case "$b" in dev|main) echo "not a lane br
     && git push origin "$(git rev-parse HEAD):refs/heads/$b"; echo "exit=$?"
 ```
 
-The push comes before the note: `quill note` reads from `origin` which task the next session
-starts. A commit made later (a fix the check asks for) is pushed the same way before the re-check.
+The push comes before the note: `quill note` chooses the task the next session starts by git as
+the plan server reads the code host. A commit made later (a fix the check asks for) is pushed the
+same way before the re-check.
 
 ## 3. Write the note
 
@@ -98,19 +99,22 @@ its number and what differs.
 ## 5. Post the note
 
 ```bash
-python -m tools.quill.quill note plan#N --body-file NOTE; echo "exit=$?"
+quill note plan#N --body-file NOTE; echo "exit=$?"
 ```
 
-Exit 0 posts it as a comment of quill's on the task card N's next session starts (the one in
-progress, else the first open one in N's order that git does not say is done, else N) and prints
+Exit 0 posts it as a stop's note on the task card N's next session starts (the one in progress,
+unless dropped, else the first in N's order neither dropped nor done by git, else N) and prints
 `the next session's prompt: Resume plan#T`. It refuses, writing nothing, a note over 2,000
-characters and a card `origin` holds no claim of. A note is never edited: the next stop posts its
-own, and `quill show plan#T` prints only the newest in full.
+characters, a card no claim holds (no `card/N` whose tip neither `dev` nor `main` holds), and a
+card no session resumes (dropped, under a dropped step, not work a branch ships, or shipped). A
+note is never edited: the next stop posts its own, and `quill show plan#T` prints only the newest
+in full.
 
-Once the card's pull request has landed, `origin` holds no claim of it, so `quill note` refuses
-and no session resumes the card. Then nothing is posted: remove what the session and the note it
-resumed from left standing, say in the session's last output what could not be removed and the
-check's items, and the memory hook (step 6) and the alert (step 7) say the card landed.
+Once the card's pull request has landed, the card has shipped and `dev` holds its branch's tip, so
+`quill note` refuses and no session resumes the card. Then nothing is posted: remove what the
+session and the note it resumed from left standing, say in the session's last output what could
+not be removed and the check's items, and the memory hook (step 6) and the alert (step 7) say the
+card landed.
 
 A lane that kept a handoff file before plan#1861 moves it into the archive once its first note is
 posted, so no session follows its stale section 0:

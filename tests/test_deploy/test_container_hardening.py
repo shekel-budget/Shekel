@@ -31,6 +31,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.test_deploy._compose import production_compose_environment, render_production_compose
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
@@ -682,51 +684,7 @@ class TestMergedComposeHardeningSurvivesOverride:
             pytest.skip(
                 "docker not available; cannot run docker compose config"
             )
-        env = {
-            "PATH": (
-                "/usr/local/bin:/usr/local/sbin:/usr/bin:"
-                "/usr/sbin:/bin:/sbin"
-            ),
-            "POSTGRES_PASSWORD": "test-postgres-password",
-            "SECRET_KEY": (
-                # 32-char fake key satisfies app/config.py's
-                # _MIN_SECRET_KEY_LENGTH check.
-                "a" * 32
-            ),
-            "APP_ROLE_PASSWORD": "test-app-role-password",
-            # Synthetic image digest satisfies the Commit C-36 / F-060
-            # required-form interpolation in deploy/docker-compose.prod.yml
-            # (``image: ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}``).
-            # 64 hex chars is the canonical OCI digest shape; the
-            # value never reaches a real pull because ``compose config``
-            # only renders the merged YAML.
-            "SHEKEL_IMAGE_DIGEST": "sha256:" + "0" * 64,
-            # The Valkey password: the app's and the valkey service's
-            # VALKEY_PASSWORD interpolate
-            # ``${SHEKEL_VALKEY_PASSWORD:?...}`` from .env.  Synthetic
-            # value satisfies the required-form check; the test never
-            # actually starts the valkey container.
-            "SHEKEL_VALKEY_PASSWORD": "test-valkey-password",
-        }
-        result = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "--env-file",
-                "/dev/null",
-                "-f",
-                str(BASE_COMPOSE),
-                "-f",
-                str(PROD_COMPOSE_OVERRIDE),
-                "config",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-            cwd=str(REPO_ROOT),
-            env=env,
-        )
+        result = render_production_compose(production_compose_environment())
         assert result.returncode == 0, (
             f"docker compose config failed:\n"
             f"  stdout: {result.stdout}\n"

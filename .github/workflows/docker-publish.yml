@@ -35,17 +35,14 @@
 # watches its own build.
 #
 # Audit Commit C-36 (findings F-060, F-155):
-#   - Image is digest-pinned downstream by deploy/docker-compose.prod.yml
-#     (the workflow output below carries the digest the operator pastes
-#     into SHEKEL_IMAGE_DIGEST in /opt/docker/shekel/.env).
+#   - Image is pinned downstream by its full reference, address and
+#     digest, through deploy/docker-compose.prod.yml (the workflow
+#     summary below prints it as the SHEKEL_IMAGE line shekel-deploy
+#     writes in /opt/docker/shekel/.env).
 #   - Image is signed with Cosign keyless OIDC after every successful
-#     push.  The signature is uploaded to GHCR alongside the image and
-#     can be verified with:
-#         cosign verify \
-#             --certificate-identity-regexp \
-#             '^https://github\.com/saltyreformed-labs/Shekel/\.github/workflows/docker-publish\.yml@refs/heads/main$' \
-#             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#             ghcr.io/saltyreformed-labs/shekel@sha256:<digest>
+#     push.  The signature is uploaded to GHCR alongside the image, and
+#     the same summary prints the ``cosign verify`` that checks it as
+#     shekel-deploy does, built from the repository the run is in.
 
 name: Build & Publish Docker Image
 
@@ -279,32 +276,42 @@ jobs:
           done <<< "${TAGS}"
 
       - name: Emit image digest for downstream pinning
-        # Print the digest in a discoverable spot so the operator can
-        # paste it into /opt/docker/shekel/.env's SHEKEL_IMAGE_DIGEST
-        # variable.  Also write it to the workflow summary so the
-        # latest digest is one click away from the Actions UI.
+        # Print the image's full reference, the SHEKEL_IMAGE line
+        # shekel-deploy writes in /opt/docker/shekel/.env (ruling D11),
+        # and the cosign command that checks it as shekel-deploy does,
+        # built by the deploy script's rules from the repository this
+        # runs in: the address, the name in the lowercase GHCR names a
+        # package in, where the metadata step above pushed; and the one
+        # signer the deploy accepts, this file on main, matched whole
+        # (ruling D12).  So a signature this command refuses is one the
+        # deploy refuses.  The step summary keeps the latest build one
+        # click away from the Actions UI.  Every value comes from the
+        # environment (REGISTRY and IMAGE_NAME are the workflow's), so
+        # the script holds no expression and a test runs it as written
+        # (test_image_signing.py).
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          echo "Image digest: ${DIGEST}"
+          reference="${REGISTRY}/${IMAGE_NAME,,}@${DIGEST}"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
+          echo "Image: ${reference}"
           {
               echo "## Image digest"
               echo ""
-              echo "Pin this digest in \`/opt/docker/shekel/.env\`:"
+              echo "The image's full reference, as \`shekel-deploy\` pins it in \`/opt/docker/shekel/.env\`:"
               echo ""
               echo "\`\`\`"
-              echo "SHEKEL_IMAGE_DIGEST=${DIGEST}"
+              echo "SHEKEL_IMAGE=${reference}"
               echo "\`\`\`"
               echo ""
               echo "Verify with:"
               echo ""
               echo "\`\`\`"
               echo "cosign verify \\"
-              echo "    --certificate-identity-regexp \\"
-              echo "    '^https://github\.com/${{ github.repository }}/\.github/workflows/docker-publish\.yml@refs/heads/main\$' \\"
+              echo "    --certificate-identity '${identity}' \\"
               echo "    --certificate-oidc-issuer https://token.actions.githubusercontent.com \\"
-              echo "    ghcr.io/${{ github.repository }}@${DIGEST}"
+              echo "    ${reference}"
               echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 

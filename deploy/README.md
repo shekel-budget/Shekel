@@ -173,61 +173,60 @@ immutable `@sha256:<digest>` reference and verifying the signature before deploy
 
 ### Where the pin lives
 
-`deploy/docker-compose.prod.yml` overrides the base file's
-`image: ghcr.io/saltyreformed-labs/shekel:latest` with:
+The host's `.env` (`/opt/docker/shekel/.env` in the maintainer's homelab layout) holds the image's
+full reference, its address and its digest, the address in lowercase (ruling D11):
 
-```yaml
-image: ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}
+```bash
+SHEKEL_IMAGE=ghcr.io/shekel-budget/shekel@sha256:<digest>
 ```
 
-The `:?` syntax FAILS the compose parse loudly when `SHEKEL_IMAGE_DIGEST` is unset, so a deployment
-cannot accidentally fall back to `:latest`. The host's `.env` (under `/opt/docker/shekel/.env` in
-the maintainer's homelab layout) supplies the value.
+`deploy/docker-compose.prod.yml` overrides the base file's `:latest` image with it:
 
-### Updating the digest
+```yaml
+image: ${SHEKEL_IMAGE:?...}
+pull_policy: missing
+```
 
-1. Build and push a new image. CI (`.github/workflows/docker-publish.yml`) runs on every push to
-   `main`, and rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling
-   plan#3724), and prints the digest in the "Image digest" workflow step output.
+The `:?` syntax FAILS the compose parse loudly when `SHEKEL_IMAGE` is unset, so a deployment cannot
+accidentally fall back to `:latest`. The pin carries its own address, so the image production runs
+keeps the address it was pulled from when the image's address moves, and `pull_policy: missing`
+starts the copy the machine holds rather than asking a registry that may serve it no longer (the
+override's header says what was measured).
 
-2. Verify the signature on the new digest before pinning it. CI signs keyless, through sigstore's
-   OIDC flow, so there is no key to keep:
+### Updating the pin
 
-   ```bash
-   cosign verify \
-       --certificate-identity-regexp \
-       '^https://github\.com/saltyreformed-labs/Shekel/\.github/workflows/docker-publish\.yml@refs/heads/main$' \
-       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-       ghcr.io/saltyreformed-labs/shekel@sha256:<digest>
-   ```
+`shekel-deploy` moves the pin (`docs/runbook/2_deployment.md` 2.1): it pulls the new image, verifies
+its signature, refuses a target that cannot resolve the database's migration stamp, dumps the
+database, rewrites `SHEKEL_IMAGE` and recreates the app, then waits for it to be healthy and rolls
+back if it is not. CI (`.github/workflows/docker-publish.yml`) builds and signs on every push to
+`main`, and rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling
+plan#3724); its "Image digest" summary prints each build's `SHEKEL_IMAGE` line.
 
-3. Once the verify succeeds, edit the host `.env`:
+To check a signature by hand as `shekel-deploy` checks it: CI signs keyless, through sigstore's OIDC
+flow, so there is no key to keep, and the one signer accepted is the image-build workflow on `main`,
+matched whole (ruling D12):
 
-   ```bash
-   sudo nano /opt/docker/shekel/.env
-   # Set: SHEKEL_IMAGE_DIGEST=sha256:abc123...
-   ```
+```bash
+cosign verify \
+    --certificate-identity 'https://github.com/shekel-budget/Shekel/.github/workflows/docker-publish.yml@refs/heads/main' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    ghcr.io/shekel-budget/shekel@sha256:<digest>
+```
 
-4. Roll the app container to the new digest:
+Confirm the running image is the pin:
 
-   ```bash
-   cd /opt/docker/shekel
-   docker compose pull app
-   docker compose up -d app
-   ```
-
-5. Confirm the running image matches the pin:
-
-   ```bash
-   docker inspect shekel-prod-app --format '{{.Image}}'
-   # Output digest must equal the value pinned in .env.
-   ```
+```bash
+docker inspect shekel-prod-app --format '{{.Config.Image}}'
+# Output must equal SHEKEL_IMAGE in .env.
+```
 
 ### Rollback
 
-Restore the previous digest by editing `.env` and running steps 4-5 above. Because every successful
-deploy records the digest in the host's `.env`, the on-host file is itself the rollback log; commit
-your `.env` changes to a private operator-only repo if you need an audit trail.
+`shekel-deploy --rollback <previous full reference>` returns to the previous image, the copy the
+machine holds, with no download and no signature check (`docs/runbook/2_deployment.md` 2.3). The
+previous pin is the reference a refusal prints, or the one a deploy printed as its `current pin:`.
+The host's `.env` holds only the current pin; commit your `.env` changes to a private operator-only
+repo if you need an audit trail.
 
 ## See Also
 

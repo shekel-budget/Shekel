@@ -1,9 +1,10 @@
 """The amount model loads what it prices (plan#4093, rulings plan#4121, plan#4122, plan#4124).
 
 Each set door -- what an item's amount IS (``amounts_by_key``), what it is
-WORTH (``contributions_by_key``) and what a settle would BOOK
-(``transaction_service.settle_amounts_by_key``), and each one's per-item
-form (``..._or_none``, ruling plan#4557) -- re-selects the rows the
+WORTH (``contributions_by_key``), what a settle would BOOK
+(``transaction_service.settle_amounts_by_key``) and what a still-planned
+item MOVES its account by (``planned_deltas``, ruling plan#4568), and each
+one's per-item form (``..._or_none``, ruling plan#4557) -- re-selects the rows the
 declared graph says pricing would fetch for, before it prices.  These are the
 controls on what that claims of itself: one row costs the statements forty do,
 loaded bare and expired by a commit; a set already loaded costs none; after
@@ -30,6 +31,7 @@ from app.services.cash_ledger import (
     contributions_by_key,
     contributions_by_key_or_none,
     load_settlement_inputs,
+    planned_deltas,
     pricing_load_options,
     valuation_load_options,
 )
@@ -38,10 +40,12 @@ from app.services.transfer_legs import parent_of
 from app.utils.amount_relationships import (
     DEFINITION,
     PRICING,
+    PROJECTION,
     VALUATION,
     load_options,
 )
 from tests._test_helpers import (
+    add_entry,
     add_txn,
     capture_sql_statements,
     create_savings_account,
@@ -73,6 +77,11 @@ def _load_for_the_contributions(items):
     _load_inputs([parent_of(item) for item in items], VALUATION)
 
 
+def _load_for_the_plan(items):
+    """The plan door's own load, alone (:data:`PROJECTION`)."""
+    _load_inputs([parent_of(item) for item in items], PROJECTION)
+
+
 def _load_for_the_settle(items):
     """The settle door's own load, alone, with its refusal."""
     load_settlement_inputs(
@@ -83,7 +92,8 @@ def _load_for_the_settle(items):
 #: Each set door beside its load alone, so a case can load through a door's
 #: own loader and then grade the pricing that follows it by itself.  Each
 #: door's per-item form is one more entry (ruling plan#4557): the same body
-#: and the same load, so it is held to the same costs.
+#: and the same load, so it is held to the same costs.  The plan door
+#: (ruling plan#4568) has no per-item form: no caller asks it for one.
 _DOORS = {
     "amounts": (amounts_by_key, _load_for_the_amounts),
     "amounts_or_none": (amounts_by_key_or_none, _load_for_the_amounts),
@@ -98,6 +108,7 @@ _DOORS = {
         transaction_service.settle_amounts_by_key_or_none,
         _load_for_the_settle,
     ),
+    "plan": (planned_deltas, _load_for_the_plan),
 }
 
 
@@ -477,3 +488,81 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         assert statements == [], _tables(statements)
         assert len(valued) == 40
+
+
+class TestThePlanDoorReadsAnExpensesPurchases:
+    """The plan door loads what its reservation reads, and nothing more.
+
+    :data:`~app.utils.amount_relationships.PROJECTION` is the pricing graph
+    plus a still-projected EXPENSE's entries, the reservation's input
+    (``max(estimate - purchases, 0)``).  These two cases pin the
+    ``read_when`` on that one input from both sides: an expense's unloaded
+    entries are fetched in the door's batched re-select, and an income
+    row's are not fetched at all, since its figure is its contribution.
+    """
+
+    def test_a_projected_expenses_entries_are_loaded_by_the_re_select(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Forty expenses loaded with the pricing options are re-selected for their entries.
+
+        Their definitions and price series are loaded, so the one input
+        missing is each row's entries, and the door re-selects the rows.  The
+        re-select applies the graph's every option for the table
+        (``_inputs._reselect``), so it reads the pricing inputs again beside
+        the entries; that it costs the same for one row as for forty is
+        :class:`TestOneRowCostsWhatFortyDo`'s subject.
+        """
+        ids = _forty_rows(seed_user, seed_periods)
+        basis = _basis_for(seed_user)
+        db.session.expunge_all()
+        rows = (
+            db.session.query(Transaction)
+            .options(*pricing_load_options())
+            .filter(Transaction.id.in_(ids))
+            .all()
+        )
+
+        deltas, statements = capture_sql_statements(
+            lambda: planned_deltas(rows, basis),
+        )
+
+        read = _tables(statements)
+        assert read[0] == "budget.transactions", read
+        assert "budget.transaction_entries" in read, read
+        assert len(deltas) == 40
+
+    def test_a_projected_incomes_entries_are_no_input(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """An income row loaded with the pricing options moves the plan with no statement.
+
+        The row carries a purchase, so its entries are a relationship with
+        something to fetch: had the door asked for them, the re-select would
+        show here.  Its figure is its contribution, +2000.00.
+        """
+        paycheck = add_txn(
+            db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
+            is_income=True, category_key="Salary",
+        )
+        add_entry(
+            db.session, seed_user, paycheck, Decimal("500.00"),
+            seed_periods[1].start_date, is_credit=True,
+        )
+        db.session.commit()
+        basis = _basis_for(seed_user)
+        paycheck_id = paycheck.id
+        db.session.expunge_all()
+        [row] = (
+            db.session.query(Transaction)
+            .options(*pricing_load_options())
+            .filter(Transaction.id == paycheck_id)
+            .all()
+        )
+
+        deltas, statements = capture_sql_statements(
+            lambda: planned_deltas([row], basis),
+        )
+
+        assert statements == [], _tables(statements)
+        assert deltas == {row: Decimal("2000.00")}

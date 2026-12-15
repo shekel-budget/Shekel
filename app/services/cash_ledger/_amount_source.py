@@ -211,9 +211,10 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     now: the grid prices a transfer's legs since leaf ``X-bi-6-1``
     (:func:`amounts_by_key` over their parents), the cash fold and the loan
     payment feed read
-    projected transfers as legs of the PARENT and take
+    projected transfers as legs of the PARENT (the fold took
     :func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-    instead, and plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
+    for them until plan step plan#4541, when its plan door began loading
+    what it prices), and plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
     **R-BAL166**).  It lives one tier
     DOWN because ``loan_loaders`` needs it and this package imports
     ``loan_loaders``; that module states the argument.

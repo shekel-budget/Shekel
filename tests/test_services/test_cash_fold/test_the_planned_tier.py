@@ -186,8 +186,8 @@ class TestThePlannedTier:
     ):  # pylint: disable=unused-argument
         """A planned envelope is worth its reservation, not its raw estimate.
 
-        The fold reduces each day's group through the SHARED
-        ``cash_ledger.sum_projected``, so an envelope carries the
+        The fold prices its plan through the SHARED amount-model door
+        ``cash_ledger.planned_deltas``, so an envelope carries the
         three-bucket reservation the grid already shows rather than a second
         copy of the formula.
 

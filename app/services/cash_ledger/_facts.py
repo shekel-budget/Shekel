@@ -46,11 +46,6 @@ from app.services.transfer_legs import (
     TransferLeg,
     planned_transfer_legs,
 )
-from app.utils.amount_relationships import (
-    period_load_option,
-    transfer_pricing_load_options,
-    valuation_load_options,
-)
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -466,24 +461,29 @@ def planned_cash_rows(
     (``is_deleted = FALSE AND status_id NOT IN (Credit, Cancelled)``) composed
     with :func:`~app.utils.balance_predicates.is_projected_clause` -- the SQL form
     of the very ``is_projected`` predicate
-    :func:`~app.services.cash_ledger.sum_projected` re-applies when it values
-    these rows, so the loader and the reduction cannot disagree about which rows
-    are in the plan.  The status pair is redundant by construction (Projected is
-    neither Credit nor Cancelled) and composed anyway, so this loader and its
-    settled twin state "which rows exist at all" through one shared clause rather
-    than two hand-written filters.
+    :func:`~app.services.cash_ledger.planned_deltas` re-applies when it values
+    these rows, so the loader and the door cannot disagree about which rows
+    are in the plan.  The status pair is redundant by construction (Projected
+    is neither Credit nor Cancelled) and composed anyway, so this loader and
+    its settled twin state "which rows exist at all" through one shared clause
+    rather than two hand-written filters.
+
+    **It applies no loader option** (plan step plan#4541, ruling plan#4568):
+    the fold prices the whole plan through
+    :func:`~app.services.cash_ledger.planned_deltas`, which loads what it
+    reads itself, and no reader of the fold's plan reads a row's pay period
+    (the calendar files each row by its ``pay_period_id`` column).  So the
+    pricing options it applied to both halves, and the period option beside
+    them, were a second home of the door's load and a load nothing read.
 
     Args:
         account_id: The account whose plan to load.
         scenario_id: The budget scenario the rows live in.
 
     Returns:
-        Every still-Projected contributing row of the account's OWN, with
-        ``entries`` populated, followed by one
-        :class:`~app.services.transfer_legs.TransferLeg` per live
-        still-projected transfer the account is on, its parent's pricing
-        relationships populated,
-        followed by one
+        Every still-Projected contributing row of the account's OWN, followed
+        by one :class:`~app.services.transfer_legs.TransferLeg` per live
+        still-projected transfer the account is on, followed by one
         :class:`~app.services.cash_ledger._events.InFlightMovement` per
         un-dated purchase on the account.  Unordered: the fold groups them by
         day.
@@ -493,9 +493,7 @@ def planned_cash_rows(
             account_id, scenario_id, is_projected_clause(Transaction),
         )
     )
-    rows.extend(planned_transfer_legs(
-        account_id, scenario_id, options=transfer_pricing_load_options(),
-    ))
+    rows.extend(planned_transfer_legs(account_id, scenario_id, options=()))
     rows.extend(in_flight_movements(account_id, scenario_id))
     return rows
 
@@ -513,18 +511,21 @@ def _unwindowed_contributing_rows(
     row at all -- it is every dated MOVEMENT on the account, loaded with its
     parent in one statement (``_movement_scope._movements_of``, ruling
     **R-BAL80**)
-    -- so the four-relationship parent chain this loader's options carry no
-    longer costs a fold anything on the settled side (ledger row
-    **BAL-501**, closed here).  What partitions the contributing set now is
+    -- so the four-relationship parent chain this loader's options then
+    carried no longer cost a fold anything on the settled side (ledger row
+    **BAL-501**, closed there).  What partitions the contributing set now is
     the movement's DAY: dated movements are the actual, un-dated ones are in
     flight, and this load is the plan's still-Projected rows beside them.
 
     Kept where it is rather than folded into its one caller: the account /
-    scenario scope, the contributing gate, and ``selectinload(entries)`` are
-    individually load-bearing -- a missing ``selectinload(entries)`` is the
-    seam that shipped two different balances for one row in CRIT-01 / F-009
-    -- and stating them once beside the narrowing parameter keeps "which rows
+    scenario scope and the contributing gate are individually load-bearing,
+    and stating them once beside the narrowing parameter keeps "which rows
     exist at all" a single clause rather than a filter written per caller.
+    ``selectinload(entries)`` was a third, a missing one being the seam that
+    shipped two different balances for one row in CRIT-01 / F-009; the
+    reservation's input is the plan door's own load since plan step
+    plan#4541 (:data:`~app.utils.amount_relationships.PROJECTION`), so no
+    caller can forget it.
     PRIVATE, and out of the W9909 registry for the same reason as before:
     an implementation detail of the loader, not a leaf surface.
 
@@ -564,22 +565,11 @@ def _unwindowed_contributing_rows(
             the plan), never a status literal written at the call site.
 
     Returns:
-        ``list[Transaction]`` -- the matching rows, unordered, with ``entries``
-        populated.
+        ``list[Transaction]`` -- the matching rows, unordered, with no
+        relationship loaded.
     """
     return (
         db.session.query(Transaction)
-        # What a CONTRIBUTION pass reads, stated by the valuation rather than
-        # copied here (plan step X-au-g-2c-2): the pricing set a still-Projected
-        # row is resolved through, plus its entries for the unspent-budget
-        # reservation.  It is the valuation's own statement of what a
-        # contribution pass MAY read, and narrowing it per caller is the
-        # copied-clause shape this loader exists to avoid.  The rows' PERIOD
-        # beside it, as the set itself carried it until plan#4093 made the
-        # set the pricing graph, which no rule reads the period through:
-        # finding BAL-477 censuses whether a read of the fold still needs it
-        # (``period_load_option``).
-        .options(*valuation_load_options(), period_load_option())
         .filter(
             Transaction.account_id == account_id,
             Transaction.scenario_id == scenario_id,

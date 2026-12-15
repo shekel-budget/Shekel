@@ -105,7 +105,8 @@ class TestTheProjectedValuation:
     # no stored figure for an override to supersede.  Plan step **X-au-d** then
     # took the salary half and the seam with it, and ``_expense_amount`` -- a
     # one-line forward that existed only for symmetry with ``income_amount`` --
-    # went too.  ``sum_projected``'s expense leg calls
+    # went too.  The plan door's expense branch (``planned_deltas``, the
+    # successor of ``sum_projected``'s expense leg) calls
     # ``_entry_aware_amount`` directly now, which is exactly what
     # ``test_the_reservation.py``'s ``TestTheEntryAwareReservation`` grades, so
     # the successor case this

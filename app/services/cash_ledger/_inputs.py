@@ -93,7 +93,9 @@ def _load_inputs(
     .rows_missing_an_input`) re-selected with the graph's options for their
     table (:func:`_reselect`).  The definition doors
     (``_definition_cash.definition_cash_by_row`` and ``stated_prices``, ruling
-    plan#4162) hand it definitions rather than rows, under their own graph.
+    plan#4162) hand it definitions rather than rows, under their own graph,
+    and the plan door (``_flows.planned_deltas``, ruling plan#4568) the
+    parents of a plan's rows and legs.
 
     Args:
         parents: The rows and transfers about to be priced (each item's
@@ -102,7 +104,8 @@ def _load_inputs(
         graph: The door's graph:
             :data:`~app.utils.amount_relationships.PRICING`,
             :data:`~app.utils.amount_relationships.VALUATION`,
-            :data:`~app.utils.amount_relationships.SETTLEMENT` or
+            :data:`~app.utils.amount_relationships.SETTLEMENT`,
+            :data:`~app.utils.amount_relationships.PROJECTION` or
             :data:`~app.utils.amount_relationships.DEFINITION`.
     """
     _reselect(rows_missing_an_input(parents, graph), graph)

@@ -461,7 +461,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
     period; that is :class:`TestEveryAssertionIsReplayed`'s subject.  (3) The
     four zero-worth rows cannot be leaked by any SINGLE-point defect: the SQL
     clause pair (``balance_contributing_clause`` / ``is_projected_clause``), the
-    Python predicate ``sum_projected`` re-applies, and
+    Python predicate the plan door (``planned_deltas``) re-applies, and
     ``Transaction.effective_amount``'s own zero-guards each zero them
     independently.  Only the soft-deleted row fires, and only under a
     simultaneous two-point break.  They are retained as defence-in-depth

@@ -278,17 +278,20 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # doors.  A component of one movement's figure is even further from a
     # balance per account than the leg it inverts.
     "movement_figure_for",
-    # ``_flows`` -- what a SET of rows sums to: what MOVED, not what is HELD
-    # at a date.  A peer reduction over the same rows a balance folds, not a
-    # step toward one.  ``sum_projected`` is the shared engine BOTH cash
-    # bases reduce through -- the seam's fold and the retiring anchor-forward
-    # walk -- which is what keeps one entries-aware expense rule and one
-    # live-override basis across them.  Its per-period ``period_subtotal`` /
-    # ``period_subtotals`` siblings carried this same ruling until plan step
-    # X-c2b3 deleted them: ruling R-K changed what a subtotal COUNTS, so
-    # ``_cash_periods.period_view_of`` is their successor and two rulings
-    # went with the names (else the reverse-staleness meta-test flags them).
-    "sum_projected",
+    # ``_flows`` -- what each still-planned item MOVES its account by: a
+    # flow per item, not what is HELD at a date.  ``planned_deltas`` (plan
+    # step plan#4541, ruling plan#4568) is the amount model's door onto a
+    # whole plan: it loads what it prices and answers one signed figure per
+    # row, leg or movement in flight, keyed by the item -- none dated, none
+    # summed, no anchor read.  The seam's cash fold adds the figures up by
+    # landing day and by pay period, and that sum is the producer, inside
+    # ``balance_at``.  It replaced ``sum_projected``, the Projected-only
+    # ``(income, expense)`` reduction ruled here until then on the same
+    # ground, which the fold asked once per landing day and once per pay
+    # period; its per-period ``period_subtotal`` / ``period_subtotals``
+    # siblings carried that ruling until plan step X-c2b3 deleted them
+    # (ruling R-K made ``_cash_periods.period_view_of`` their successor).
+    "planned_deltas",
     # ``_events`` (plan step X-a) -- the cash EVENT STREAM, the exact
     # counterpart of the ``loan_ledger`` non-producer rulings below and
     # non-producers for the same reason: each answers "what happened, and

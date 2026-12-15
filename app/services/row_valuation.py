@@ -231,7 +231,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             (alone for a settled-only reader -- the loan ledger's walk and
             confirmed history, the asset and investment contribution passes
             -- or inside ``valuation_load_options`` for a pass that prices
-            too: the fold's loader, the grid's, the companion's); the
+            too: the grid's, the companion's); the
             reconcile panel, the matcher, ``spending_analysis`` and
             ``savings_dashboard_service._metrics`` spell the same
             ``selectinload(Transaction.entries)``.

@@ -21,7 +21,7 @@ what does an installment cost?  :mod:`._loan_installment` ``loan_resolver``
 what was it worth?              :mod:`._amounts`          ``loan_ledger._replay``
 did the bank show it?           :mod:`._clearing`         (no loan analog)
 in what order?                  :mod:`._walk`             ``loan_ledger._walk``
-what do they sum to?            :mod:`._flows`            (a peer reduction)
+what does the plan move?        :mod:`._flows`            (a peer reduction)
 ==============================  ========================  ======================
 
 **The clearing row has no loan analog because a loan has no bank statement to
@@ -294,7 +294,7 @@ from ._facts import (
     reconciled_through,
     resolve_anchor,
 )
-from ._flows import sum_projected
+from ._flows import planned_deltas
 from ._openings import (
     CashOpeningFact,
     account_opening_fact,
@@ -361,6 +361,7 @@ __all__ = [
     "owner_cash_records",
     "settled_contribution",
     "planned_cash_rows",
+    "planned_deltas",
     "posted_purchase_sum",
     "reconciled_through",
     "resolve_amount",
@@ -380,7 +381,6 @@ __all__ = [
     "settled_cash_facts",
     "stated_prices",
     "statement_coverage",
-    "sum_projected",
     "transaction_definition_cash_by_row",
     "walk_cash_ledger",
 ]

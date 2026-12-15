@@ -540,7 +540,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     """Compute the checking-balance impact of one still-planned expense parent.
 
     The parent is a row, or the transfer a cash-fold expense leg is priced as
-    (ruling **plan#1983**, ``sum_projected``).  The reservation below is a
+    (ruling **plan#1983**, ``_flows.planned_deltas``).  The reservation below is a
     row's: a transfer holds no purchase (``Transfer.purchases``), so it takes
     the empty-purchases arm and is worth :func:`contribution_of`, its resolved
     amount.
@@ -599,13 +599,14 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     production: the grid eager-loaded entries and computed the
     reduction; /savings did not and got back ``estimated_amount``
     unchanged.  E-25's correction put the eager load inside the
-    LOADER rather than leaving it to each consumer, and plan step X-g4b
-    left that property where the fold reads: every row this rule is
-    handed comes from
-    :func:`app.services.cash_ledger._facts._unwindowed_contributing_rows`,
-    which issues ``selectinload(Transaction.entries)`` for both halves
-    of the event stream, so this function never sees an unloaded
-    relationship from a routed caller.  A TRANSFER answers ``purchases``
+    LOADER rather than leaving it to each consumer, and plan step
+    plan#4541 put it inside the amount model: every row this rule is
+    handed comes through the plan door
+    (:func:`app.services.cash_ledger._flows.planned_deltas`), which loads
+    a still-Projected expense's entries over
+    :data:`~app.utils.amount_relationships.PROJECTION` before it prices,
+    so this function never sees an unloaded relationship from a routed
+    caller.  A TRANSFER answers ``purchases``
     itself, with ``()``, as a row answers it.  The remaining
     ``getattr(txn, "purchases", ())`` access below covers two safe cases:
 

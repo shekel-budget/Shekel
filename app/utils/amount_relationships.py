@@ -2,12 +2,13 @@
 Shekel Budget App -- WHICH RELATIONSHIPS pricing a row walks.
 
 **One declared graph, and both of its readings** (plan step plan#4093, rulings
-plan#4121, plan#4122 and plan#4162).  :data:`PRICING`, :data:`VALUATION` and
-:data:`SETTLEMENT` state, per table, the relationships each of the amount
-model's three questions about a row reads -- what a row's amount IS, what it
-is WORTH, and what a settle would BOOK -- and :data:`DEFINITION` what pricing
-a recurring definition with no row reads; every eager load and every test for
-a missing input is read off them:
+plan#4121, plan#4122, plan#4162 and plan#4568).  :data:`PRICING`,
+:data:`VALUATION`, :data:`SETTLEMENT` and :data:`PROJECTION` state, per
+table, the relationships each of the amount model's four questions about a
+row reads -- what a row's amount IS, what it is WORTH, what a settle would
+BOOK, and what a still-planned item moves its account by -- and
+:data:`DEFINITION` what pricing a recurring definition with no row reads;
+every eager load and every test for a missing input is read off them:
 
 * :func:`load_options` turns a graph into the ``selectinload`` options a
   loader applies, and the published option sets below
@@ -73,7 +74,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import is_projected, settled_status_ids
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,25 @@ def _has_settled(row) -> bool:
         ``True`` when the row has settled.
     """
     return row.status_id in settled_status_ids()
+
+
+def _reserves_its_purchases(row) -> bool:
+    """Return whether *row* is a still-Projected expense, which holds back its unspent budget.
+
+    The envelope reservation's own question
+    (``cash_ledger._amounts._entry_aware_amount``, which the plan door
+    ``cash_ledger.planned_deltas`` asks of a projected expense alone): such
+    a row is worth its plan less every purchase recorded against it, so its
+    entries are read; an income row is worth its plan and a row no longer
+    projected moves the plan by nothing, and neither reads them.
+
+    Args:
+        row: A :class:`~app.models.transaction.Transaction`.
+
+    Returns:
+        ``True`` when the row is Projected and an expense.
+    """
+    return is_projected(row) and row.is_expense
 
 
 # A definition's half of the graph, one spelling for each table of definition,
@@ -252,6 +272,23 @@ SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
     Transfer: PRICING[Transfer],
 }
 
+#: What the PLAN reads: what each still-planned item moves its account by
+#: (``cash_ledger.planned_deltas``, ruling plan#4568), the pricing graph plus
+#: a still-Projected expense's entries, the reservation's input.  It is not
+#: :data:`VALUATION`, whose entries are a SETTLED row's record: a parent no
+#: longer projected moves the plan by nothing, so its record is never read
+#: here, and a projected expense's purchases are never read there.  A
+#: transfer holds no purchase, so it reads the pricing graph alone.
+PROJECTION: Mapping[type, tuple[PricingInput, ...]] = {
+    Transaction: (
+        PricingInput(
+            Transaction, "entries", read_when=_reserves_its_purchases,
+        ),
+        *PRICING[Transaction],
+    ),
+    Transfer: PRICING[Transfer],
+}
+
 
 def load_options(inputs: Iterable[PricingInput]) -> tuple:
     """Return the ``selectinload`` chain a select applies to load *inputs*.
@@ -319,8 +356,8 @@ def rows_missing_an_input(
     Args:
         rows: The rows (or definitions) to judge, each of a table *graph*
             names.
-        graph: :data:`PRICING`, :data:`VALUATION`, :data:`SETTLEMENT` or
-            :data:`DEFINITION`.
+        graph: :data:`PRICING`, :data:`VALUATION`, :data:`SETTLEMENT`,
+            :data:`PROJECTION` or :data:`DEFINITION`.
 
     Returns:
         The rows the loader must re-select, in *rows*' order.
@@ -419,8 +456,12 @@ def period_load_option():
     OTHER reads of the relationship censused -- and once the graph became
     the amount model's test for a missing input as well as its load, a node
     no rule reads would have made the loader re-select every row lacking a
-    period.  So the two loaders apply it themselves beside the valuation's
+    period.  So the two loaders applied it themselves beside the valuation's
     set, the same statement as before, and BAL-477's census is theirs.
+    The fold's loader's half came back empty and its option went (plan
+    step plan#4541): no reader of the fold's plan reads the relationship,
+    its calendar files each row by ``pay_period_id``, so the grid's row
+    loader is the one that still applies it.
 
     The option is stated HERE rather than written as
     ``selectinload(Transaction.pay_period)`` at each asker, and the reason is
@@ -562,7 +603,9 @@ def transfer_pricing_load_options() -> tuple:
     (:data:`DEFINITION`) since plan#2733; the set named the same four paths
     before and after (``Transfer.template``, its two relationships and the
     period; walked, 2026-11-02).  The amount model applies it itself since
-    plan#4093, as :func:`pricing_load_options` says.
+    plan#4093, as :func:`pricing_load_options` says; the cash fold's
+    transfer loader stopped applying it at plan step plan#4541, its plan
+    door loading what it prices.
 
     ONE spelling of a transfer's pricing graph, and since plan step
     ``balance:X-bi-6-4d-2`` the one path to it.  :func:`pricing_load_options`
@@ -626,8 +669,12 @@ def valuation_load_options() -> tuple:
     ``cash_ledger._facts``'s fold loader both want entries beside the pricing
     relationships, and spelling that twice is what ``duplicate-code`` reported
     the moment the second one gained the pricing half.  The gate was right --
-    two loaders feeding one valuation is one decision, not two.  Both apply
-    :func:`period_load_option` beside it since plan#4093.
+    two loaders feeding one valuation is one decision, not two.  Both applied
+    :func:`period_load_option` beside it from plan#4093.  The fold's loader
+    applies neither since plan step plan#4541 (ruling plan#4568): the fold
+    prices its plan through ``cash_ledger.planned_deltas``, which loads
+    what it reads over :data:`PROJECTION`, so the grid's row loader is the
+    one left.
 
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``.

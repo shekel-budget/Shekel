@@ -70,8 +70,8 @@ from app.utils.balance_predicates import is_projected
 from ._amount_source import AmountBasis
 from ._events import InFlightMovement
 from ._amounts import (
+    _contribution_of,
     _entry_aware_amount,
-    contribution_of,
 )
 from ._inputs import _load_inputs
 
@@ -106,7 +106,7 @@ def planned_deltas(
       :class:`~app.services.transfer_legs.TransferLeg` of a still-projected
       transfer, is priced as its PARENT (ruling **plan#1983**): an income
       item moves the account UP by what the parent contributes
-      (:func:`~._amounts.contribution_of`), an expense DOWN by what it holds
+      (:func:`~._amounts._contribution_of`), an expense DOWN by what it holds
       back (:func:`~._amounts._entry_aware_amount`, the envelope
       reservation, which for a row with no purchase and for every transfer
       is the same contribution).  Only the DIRECTION is asked of the item,
@@ -190,5 +190,5 @@ def _planned_delta(
     if not is_projected(parent):
         return _NOTHING
     if item.is_income:
-        return contribution_of(parent, basis)
+        return _contribution_of(parent, basis)
     return -_entry_aware_amount(parent, basis)

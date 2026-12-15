@@ -92,8 +92,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ground, and it is the same question ``Transaction.effective_amount``
     # answered as a model property: ``contributed_amount`` composes a
     # resolved amount with the status, the soft delete and an entered
-    # actual; ``contribution_of`` and ``contributions_by_key`` are the
-    # one-parent and batch forms that resolve first.  Each answers what ONE
+    # actual; ``contributions_by_key`` is the batch form that resolves first.
+    # Its one-parent form ``contribution_of`` was ruled here until plan#4093
+    # made it private (ruling plan#4123: pricing one row is private, a
+    # caller prices a set).  Each answers what ONE
     # ROW or TRANSFER is worth -- none folds, dates, sums, or reads an
     # anchor, and the batch is a dict keyed by a row's id or a transfer
     # leg's ``(transfer id, account id)`` rather than anything per account.
@@ -107,24 +109,25 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``leg_contribution_of`` and ``leg_contributions_by_key`` (leaf
     # X-bi-6-1b) -- were ruled here until leaf ``balance:X-bi-6-5`` 4
     # deleted them (ruling plan#1983): a leg is valued as its parent
-    # transfer, through the two names above.
+    # transfer, through ``contributions_by_key``.
     "contributed_amount",
-    "contribution_of",
     "contributions_by_key",
     # ``_amount_source`` / ``_amount_rule`` -- WHERE one row's amount comes
-    # from (plan step X-au-b, ruling R-FI).  FIVE names, one ruling, because
-    # they are one question at two tiers: ``amount_basis`` resolves the live
-    # producers ONCE for a row set, the two ``*amount_rule`` entries say
-    # which of the four sources prices a row of each TABLE (the transfer
-    # classifier arrived with rule 4 at plan step X-au-f-2, ruling R-BAL10),
-    # and the two ``resolve_*_amount`` entries answer what one
-    # row's AMOUNT COLUMN holds or would hold.  Non-producers on exactly the
-    # ground their ``_amounts`` siblings above stand on, and one tier
-    # further from a balance than those: an amount per ROW is not a balance
-    # per ACCOUNT, and this tier does not even value the row against
-    # checking -- it answers a figure the valuation rules then compose with
-    # a status, an entered actual and an envelope's purchases.  Nothing here
-    # folds, dates, sums, or reads an anchor.
+    # from (plan step X-au-b, ruling R-FI).  THREE names, one ruling,
+    # because they are one question at two tiers: ``amount_basis`` resolves
+    # the live producers ONCE for a row set, and the two ``*amount_rule``
+    # entries say which of the four sources prices a row of each TABLE (the
+    # transfer classifier arrived with rule 4 at plan step X-au-f-2, ruling
+    # R-BAL10).  Non-producers on exactly the ground their ``_amounts``
+    # siblings above stand on, and one tier further from a balance than
+    # those: a source per ROW is not a balance per ACCOUNT, and this tier
+    # does not even price the row -- it answers which rule prices it, and
+    # the price is ``amounts_by_key``'s below.  Nothing here folds, dates,
+    # sums, or reads an anchor.  The two ``resolve_*_amount`` entries, what
+    # one row's AMOUNT COLUMN holds or would hold, and ``resolve_amount``,
+    # the one branch over them on a plan item's PARENT table (ruling
+    # plan#1983), were ruled here until plan#4093 made all three private
+    # (ruling plan#4123).
     "amount_basis",
     # Its BASELINE-pinned form (plan step X-au-j): the same constructor
     # with the Phase-1 scenario pin resolved, stated once for the three
@@ -139,22 +142,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "derived_amount_basis",
     "amount_rule",
     "transfer_amount_rule",
-    "resolve_transaction_amount",
-    "resolve_transfer_amount",
-    # The ONE branch on a plan item's PARENT table (ruling plan#1983): a
-    # row's amount or a transfer's, by the two resolvers above.  A
-    # non-producer on their ground: one parent's amount, nothing folded,
-    # dated, summed or anchored.
-    "resolve_amount",
     # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
     # a set since plan#4093, ruling plan#4162), and the classifier it
     # dispatches on: what each row a definition has NOT written yet would
     # resolve to, through the identical arms a written one takes, keyed by
-    # the occurrence.  PAYMENT amounts, non-producer on the same ground as
-    # the two resolvers above, after a load like ``load_settlement_inputs``
-    # below; the template-level settings-row test beside it reads one
-    # relationship and answers a bool.  Its one-occurrence form
-    # ``definition_cash`` was ruled here until that step made it private.
+    # the occurrence.  PAYMENT amounts, non-producer on the ground
+    # ``amounts_by_key`` below stands on, after a load like
+    # ``load_settlement_inputs``; the template-level settings-row test
+    # beside it reads one relationship and answers a bool.  Its
+    # one-occurrence form ``definition_cash`` was ruled here until that step
+    # made it private.
     "definition_cash_by_row",
     "is_loan_payment_definition",
     # Their TRANSACTION twins (plan step pay_calendar:C9, task plan#3940; a
@@ -178,7 +175,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # The BATCH form of the same answer (plan step X-au-c2b), on the same
     # ground as ``contributions_by_key`` above: a dict keyed by a row's id or
     # a transfer leg's ``(transfer id, account id)``, one entry per item the
-    # caller loaded, each ``resolve_amount`` over its parent, and nothing per
+    # caller loaded, each its parent's amount, and nothing per
     # account.  It differs from that sibling in the question rather than the
     # tier -- what an item's amount IS (ruling E-21's budget base) rather
     # than what it is worth -- so a reader that needs a budget stops reaching

@@ -305,7 +305,7 @@ def _apply_parent_figure(_records):
     ):
         # A transfer that owns its amount and carries none is
         # ``ck_transfers_amount_ownership`` broken: there is nothing here to
-        # move (``resolve_transfer_amount`` -> ``_own_figure`` refuses it).
+        # move (``_resolve_transfer_amount`` -> ``_own_figure`` refuses it).
         if xfer.amount is None:
             continue
         state_own_amount(xfer, xfer.amount + _NUDGE * xfer.id)

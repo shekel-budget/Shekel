@@ -140,8 +140,8 @@ def _priced_each(
         graph: What the door's figure reads
             (:data:`~app.utils.amount_relationships.PRICING` or
             :data:`~app.utils.amount_relationships.VALUATION`).
-        price: The door's one-parent rule: ``resolve_amount`` or
-            ``contribution_of``.
+        price: The door's one-parent rule: ``_resolve_amount`` or
+            ``_contribution_of``.
 
     Yields:
         ``(cell_key, Decimal)`` for an item priced, ``(cell_key,

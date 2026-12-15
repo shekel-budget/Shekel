@@ -73,8 +73,9 @@ class Transfer(
             name="ck_transfers_amount_ownership",
         ),
         # An AD-HOC transfer owns its amount, because no definition states a
-        # price for it -- ``cash_ledger.resolve_transfer_amount`` answers OWN for
-        # a transfer with no template, so a declaration on one names a relation
+        # price for it -- the amount model
+        # (``cash_ledger._amount_source._resolve_transfer_amount``) answers OWN
+        # for a transfer with no template, so a declaration on one names a relation
         # that cannot be reached.
         #
         # **It is a constraint rather than a comment because
@@ -315,8 +316,9 @@ class Transfer(
     name = db.Column(db.String(200))
     # The transfer's OWN amount, and NULLABLE since plan step X-au-c1: a transfer
     # whose amount is DERIVED does not store one (ruling **R-FI**).  NULL means
-    # "ask ``cash_ledger.resolve_transfer_amount``", which for a generated
-    # transfer is its definition's effective-dated price series as of the
+    # "ask the amount model" (``cash_ledger.amounts_by_key``, which prices a
+    # leg as its transfer), which for a generated transfer is its
+    # definition's effective-dated price series as of the
     # transfer's own due date, and for a loan payment (a definition carrying
     # loan-payment settings) amount rule 4: the contract's cash in derive mode
     # or the series in manual mode, each plus the standing extra principal.

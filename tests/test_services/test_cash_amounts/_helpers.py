@@ -165,7 +165,7 @@ def _unsaved_row(
     Every other row OWNS what it holds, is an expense, and carries no status.
 
     The scenario is ``0`` on both sides, matching ``planted_basis``'s default:
-    a mismatch is what ``resolve_transaction_amount`` refuses (plan step
+    a mismatch is what ``_resolve_transaction_amount`` refuses (plan step
     X-au-c2b).  ``status`` is ``None`` on every row: since plan step X-au-c3
     every valuation asks the status COLUMN whether a row is worth what it
     RECORDED or what it PLANS, and an absent status relationship is the

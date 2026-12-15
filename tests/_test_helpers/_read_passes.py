@@ -398,7 +398,7 @@ def planted_basis(*rows, overrides=None):
         rows: The rows this basis will price.  A basis was built OVER a row set
             until plan step X-au-c2b, and every call site named its rows; they
             are kept because the first row still decides one thing -- the
-            SCENARIO the basis declares.  ``resolve_transaction_amount`` refuses
+            SCENARIO the basis declares.  ``_resolve_transaction_amount`` refuses
             a row from another scenario, so a double that named the wrong one
             would grade that refusal instead of the rule under test.
         overrides: ``{(template_id, pay_period_id): Decimal}`` live figures to

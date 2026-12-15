@@ -5,7 +5,7 @@ The TOTAL dispatch behind ruling **R-FI** (plan step **X-au-b**): a row's amount
 is either its OWN -- a human authored the figure, or the money already moved --
 or it is DERIVED, and a derived amount is not stored at all.  Four rules, one
 per source, each delegating to the producer that already answers it.  Given a
-row, :func:`resolve_transaction_amount` answers what its amount column holds or
+row, :func:`_resolve_transaction_amount` answers what its amount column holds or
 would hold, and REFUSES rather than falling back for a row it cannot place.
 
 **This is the sibling of :mod:`._amounts`, not a second copy of it, and the two
@@ -57,7 +57,7 @@ parent (a row declaring ``parent_transfer``).  Plan step
 ``balance:X-bi-6-4d-2`` deleted the shadows (ruling **R-BAL166**), and plan
 step ``balance:X-bi-6-5`` deleted the rule, its refusal of a row with no
 parent to read, and the relation (finding **BAL-642**).  A leg is priced as
-its parent (:func:`resolve_amount`).
+its parent (:func:`_resolve_amount`).
 
 **WHICH rule owns a row is next door** (:mod:`._amount_rule`, split out at plan
 step X-au-f-2 when this module passed ``max-module-lines``).  That leaf holds
@@ -66,16 +66,16 @@ one holds what each rule ANSWERS.  The seam is *ownership is DECLARED and the
 refinement is READ* -- plan step X-au-c2's design, finding **N-262** -- and the
 argument for it is written once, there.  **FOUR RULES, TWO ROW TABLES, and
 neither table takes all four**: a TRANSACTION takes rules 1, 2 and 3
-(:func:`resolve_transaction_amount`), a TRANSFER takes rules 1, 3 and 4
-(:func:`resolve_transfer_amount`).  Each has its own total dispatch below, and
+(:func:`_resolve_transaction_amount`), a TRANSFER takes rules 1, 3 and 4
+(:func:`_resolve_transfer_amount`).  Each has its own total dispatch below, and
 the suite grades their UNION against the enum.
 
-**WHICH TABLE prices a plan item is asked ONCE, in :func:`resolve_amount`**
+**WHICH TABLE prices a plan item is asked ONCE, in :func:`_resolve_amount`**
 (ruling **plan#1983**, "price the parent, draw the side").  A plan item is a
 row or one side of a transfer, and its PARENT -- the row itself, or the
 transfer -- stores its money facts once
 (:func:`~app.services.transfer_legs.parent_of`).  Every reader of a plan
-asks :func:`resolve_amount` of a parent, and a page's map is
+asks :func:`_resolve_amount` of a parent, and a page's map is
 :func:`amounts_by_key`, keyed by the side and valued by its parent, so both
 sides of one transfer read one figure.  The leg twins this replaced
 (``leg_amounts_by_key`` here and ``planned_leg_contribution`` in
@@ -180,7 +180,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.services.salary_row_pricing import SalaryPricing
 
 
-def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
+def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     """Return what *txn*'s amount is, by the rule that owns it.
 
     The resolver plan step X-au-b exists to build.  It is TOTAL over rows -- one
@@ -216,6 +216,15 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     loan payment feed read projected transfers as legs of the PARENT.  The
     option sets went at task plan#4569 with the last loader that applied
     one.
+
+    **Private since plan#4093** (ruling plan#4123): it reads what it is
+    handed and loads nothing, so a caller prices a SET of rows through
+    :func:`amounts_by_key` or :func:`~._amounts.contributions_by_key`, which
+    load what this reads first, one row being a set of one.  It is reached
+    through :func:`_resolve_amount`, and from the envelope reservation
+    (``_amounts._entry_aware_amount``) under the plan door's own load.  A
+    public one-row form was what let a caller price row by row in a loop,
+    each row costing a statement per input it had not loaded.
 
     **It no longer asks whether *txn* was in the basis's row set** (plan step
     X-au-c2b).  A basis holds DERIVATIONS pinned to an owner and a scenario, not
@@ -289,20 +298,25 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     return _RULE_ANSWERS[amount_rule(txn)](txn, basis)
 
 
-def resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+def _resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Return what *parent*'s amount is, by its table's rule set.
 
     **The ONE place the plan amount branches on a parent's table** (ruling
-    **plan#1983**): a plan row is priced by :func:`resolve_transaction_amount`,
-    a transfer by :func:`resolve_transfer_amount` -- the two R-FI rule tables,
+    **plan#1983**): a plan row is priced by :func:`_resolve_transaction_amount`,
+    a transfer by :func:`_resolve_transfer_amount` -- the two R-FI rule tables,
     which differ in which rules a table takes (module docstring) and nothing
-    else.  Every reader of a plan item's plan asks this of the item's
+    else.  Every door that prices a plan item asks this of the item's
     :func:`~app.services.transfer_legs.parent_of`, so a transfer's two sides
     read the one stored figure and a rule changed once changes both shapes.
 
     It replaces ``planned_leg_contribution`` (``._amounts``) and this module's
     ``leg_amounts_by_key``, each the transfer arm of this branch spelled again
     for a side (leaves ``X-bi-6a`` and ``X-bi-6-1``).
+
+    **Private since plan#4093** (ruling plan#4123), with the two table arms
+    it branches to: a caller prices a SET through :func:`amounts_by_key`,
+    whose load runs first, so nothing outside the amount model can price one
+    parent at a time in a loop.
 
     Args:
         parent: The plan row or transfer to price.
@@ -315,13 +329,13 @@ def resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
         AmountUnresolvable: From the table's resolver, when the rule that owns
             *parent* cannot answer (or, for a row, when *basis* prices another
             scenario).
-        UnsupportedStateError: From :func:`resolve_transaction_amount`'s
+        UnsupportedStateError: From :func:`_resolve_transaction_amount`'s
             salary rule, for a row whose profile is in a state the tax law
             does not list (plan step salary:X-at-3).
     """
     if isinstance(parent, Transfer):
-        return resolve_transfer_amount(parent, basis)
-    return resolve_transaction_amount(parent, basis)
+        return _resolve_transfer_amount(parent, basis)
+    return _resolve_transaction_amount(parent, basis)
 
 
 def amounts_by_key(
@@ -333,7 +347,7 @@ def amounts_by_key(
     X-au-c2b), keyed by the side and valued by its parent (ruling
     **plan#1983**): a row by its id and its own plan, a transfer leg by its
     ``(transfer id, account id)`` and its transfer's plan
-    (:func:`resolve_amount`), so the one ``budgets`` map a page publishes
+    (:func:`_resolve_amount`), so the one ``budgets`` map a page publishes
     holds both shapes and both legs of one transfer read one figure -- the
     figure the transfer popover the same click opens shows
     (``routes._render_helpers.transfer_budgets``).  ``amounts_by_id`` and its
@@ -404,7 +418,7 @@ def amounts_by_key(
             salary:X-at-3).
     """
     return _first_refusal_raised(
-        _priced_each(items, basis, PRICING, resolve_amount),
+        _priced_each(items, basis, PRICING, _resolve_amount),
     )
 
 
@@ -436,11 +450,11 @@ def amounts_by_key_or_none(
             :func:`amounts_by_key` raises it: no caller answers it per item.
     """
     return _refusals_as_none(
-        _priced_each(items, basis, PRICING, resolve_amount),
+        _priced_each(items, basis, PRICING, _resolve_amount),
     )
 
 
-def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
+def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     """Return what a parent TRANSFER's amount is, by the rule that owns it.
 
     ``budget.transfers.amount`` is the second column ruling R-FI's CHECK covers,
@@ -465,7 +479,7 @@ def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     event, held as three rows until plan step ``balance:X-bi-6-4d-2`` deleted
     its two shadows (ruling **R-BAL166**) and as one since; the two legs are
     its PROJECTION, so the value's home is the parent and each leg is priced
-    as it, through :func:`resolve_amount` (ruling **plan#1983**).
+    as it, through :func:`_resolve_amount` (ruling **plan#1983**).
 
     **The OWN arm is asked FIRST, and on a loan payment that is the whole of
     R-JM.**  A transfer carrying a figure owns it whatever its template says, so
@@ -489,6 +503,10 @@ def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     guard that cannot fire is a fence rather than a control.  The day a
     scenario-scoped producer prices a transfer, the check arrives with it.
 
+    **Private since plan#4093** (ruling plan#4123): it is reached only
+    through :func:`_resolve_amount`, so a caller prices a transfer as a leg
+    of it in a SET (:func:`amounts_by_key`), whose load runs first.
+
     Args:
         xfer: The :class:`~app.models.transfer.Transfer` to price.
         basis: The read pass's :class:`AmountBasis` (:func:`amount_basis`).
@@ -511,7 +529,7 @@ def _own_figure(amount, kind: str, row_id: int) -> Decimal:
     """Return a row's OWN stored figure, refusing a row that carries none.
 
     The OWN arm shared by rule 1 (:func:`_own_answer`) and by
-    :func:`resolve_transfer_amount`, exactly as :func:`_stated_amount` below is
+    :func:`_resolve_transfer_amount`, exactly as :func:`_stated_amount` below is
     the shared SERIES arm -- one per column the two tables carry, so neither
     pair can come to disagree about what "the row's own figure" means.
 
@@ -578,7 +596,7 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
     X-bu and X-bx are jointly what made that true; :func:`_own_figure` carries
     the account of how, because it is the leaf both steps were about.  What
     belongs here is the consequence: this arm is the ONE place a transaction's
-    plan column is read, :func:`resolve_transfer_amount` above is the one place
+    plan column is read, :func:`_resolve_transfer_amount` above is the one place
     the transfer column is, and the two spell it identically so the tables read
     alike.  X-bu's entry here recorded the arm as one of TWO copies with nothing
     holding them in step; X-bx deleted the other rather than re-pointing it, so

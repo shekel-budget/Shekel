@@ -38,10 +38,10 @@ Two questions this file does NOT answer, and their homes:
 
 The rule under test: only rows the shared ``is_projected`` predicate admits
 move the plan; income counts UP at
-:func:`~app.services.cash_ledger.contribution_of` and expense DOWN at the
+:func:`~app.services.cash_ledger._amounts._contribution_of` and expense DOWN at the
 entries-aware reservation, and the direction follows the transaction TYPE.
 A transfer's planned LEG is gated on its PARENT's status, worth the
-transfer's resolved amount (:func:`~app.services.cash_ledger.resolve_amount`)
+transfer's resolved amount (:func:`~app.services.cash_ledger._amount_source._resolve_amount`)
 and directed by its SIDE; a movement in flight is an item of its own too
 (``TestEachItemIsPricedByItsOwnRule``).
 
@@ -419,7 +419,7 @@ class TestEachItemIsPricedByItsOwnRule:
         The side is the transfer's from-side LEG, loaded as the plan loads it
         (``planned_transfer_legs``).  The door prices a leg as its parent:
         gated on the parent transfer's status, worth the transfer's resolved
-        amount (``resolve_amount``), and directed by its side, here leaving.
+        amount (``_resolve_amount``), and directed by its side, here leaving.
         Groceries: est=500, uncleared_debit=300, credit=0 ->
         max(500 - 0 - 0, 300) = 500: the reservation max(500 - 300, 0) = 200
         (-200.00) plus the debit in flight (-300.00).  Leg: -200.00.

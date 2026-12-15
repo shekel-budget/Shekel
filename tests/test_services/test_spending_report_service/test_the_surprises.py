@@ -111,7 +111,7 @@ class TestTheActualHalfAsksTheAmountModel:
     of that population (an engine-generated row), assertions unchanged (the
     coordinator's ruling, 10-15; not an R-BAL167 class).  A transfer LEG
     takes the fall-through's other arm --
-    :func:`~app.services.cash_ledger.resolve_amount` prices it off its
+    :func:`~app.services.cash_ledger._amount_source._resolve_amount` prices it off its
     parent -- and
     :meth:`TestATransferIsALegOfItsParent.test_a_leg_reads_its_record_when_settled_else_its_plan`
     grades that arm (an unsettled leg's actual is its plan, ``$75.00``).
@@ -289,7 +289,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
         (``test_a_transfer_is_one_row/test_the_upgrade.py::TestTheUpgrade::
         test_the_database_refuses_a_twin``),
         and a leg has no figure field at all, its plan being the parent's
-        through :func:`~app.services.cash_ledger.resolve_amount`.
+        through :func:`~app.services.cash_ledger._amount_source._resolve_amount`.
         """
         with app.app_context():
             savings = create_savings_account(

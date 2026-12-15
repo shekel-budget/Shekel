@@ -262,7 +262,7 @@ class TestWhatEachRuleAnswers:
         **Renamed and re-expressed at plan step balance:X-bi-6-4d-2** (it was
         ``test_both_shadows_of_one_transfer_answer_the_same_figure``; ruling
         **R-BAL167** class 1).  The two legs are read off one transfer and
-        priced by ``amounts_by_key``, one ``resolve_transfer_amount`` on
+        priced by ``amounts_by_key``, one ``_resolve_transfer_amount`` on
         that transfer each, so they cannot answer two figures: what is
         asserted is that BOTH sides are priced, each at the parent's rule.
         """
@@ -307,7 +307,7 @@ class TestWhatEachRuleAnswers:
 
 
 class TestTheTransferRule:
-    """``resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
+    """``_resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
 
     def test_an_adhoc_transfer_owns_its_amount(
         self, app, db, seed_user, seed_periods,
@@ -396,7 +396,7 @@ class TestTheTransferRule:
         """Leaving Projected does not take a declared transfer's relation back.
 
         The transfer half of finding **N-262**, and the reason
-        ``resolve_transfer_amount`` stopped consulting
+        ``_resolve_transfer_amount`` stopped consulting
         ``balance_predicates.is_projected`` at plan step X-au-c2: a Cancelled
         transfer never enters the settled band, so no freeze writes it a figure,
         and a status-driven OWN arm would refuse the empty column that is left.

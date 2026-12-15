@@ -2,7 +2,7 @@
 
 Plan step **X-au-b**'s oracle, rebuilt at **X-bl-1** under ruling **R-JF**: for
 EVERY row in a database -- not a sample, not the contributing ones, not the
-projected ones -- :func:`app.services.cash_ledger.resolve_transaction_amount`
+projected ones -- :func:`app.services.cash_ledger._amount_source._resolve_transaction_amount`
 answers from exactly the SOURCE the row's declaration names, or the run fails
 naming the rows where it does not.
 
@@ -11,7 +11,7 @@ it by deleting the resolver.**  With the whole body replaced by
 ``return txn.estimated_amount`` the agreement pass reported *997 rows, 0
 mismatches, OK* (2026-08-12, pre-cutover).  It has to: the app's published
 answer IS this resolver (``cash_ledger.amounts_by_key`` is
-``{row.id: resolve_transaction_amount(row, basis)}``), so comparing the two
+``{row.id: _resolve_transaction_amount(row, basis)}``), so comparing the two
 compares a value with itself.  That is the harness question
 ``docs/plans/verification.md`` standard 3 asks -- *can it SEE the code under
 test?* -- answered no, and a free pass that reads as proof is what standard 4's
@@ -167,7 +167,7 @@ together.  Traced, the four misclassifications split three to one:
 * SALARY read as TEMPLATE refuses (``owns_its_amount`` is False on a salary
   template), TEMPLATE read as SALARY refuses (``salary_net_for`` answers
   nothing), and a DERIVE-mode loan payment read as a plain shadow refuses
-  (``resolve_transfer_amount`` will not price a derive-mode template) -- all
+  (``_resolve_transfer_amount`` will not price a derive-mode template) -- all
   three surface in pass 1's refusal arm, which is a different control than this
   one;
 * **a MANUAL loan payment read as a plain shadow is SILENT**: the resolver

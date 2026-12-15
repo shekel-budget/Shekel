@@ -89,11 +89,12 @@ came to be false at the top of its file for months.
 **THE PLAN HALF READS ``budget.transfers`` BY DESIGN SINCE PLAN STEP X-bi-6a**
 (ruling **R-BAL13**, developer ruling **R-BAL38**).  A still-projected
 transfer's two legs are not rows in ``budget.transactions``; they are the
-parent's projection onto its two accounts, and :func:`planned_cash_rows`
+parent's projection onto its two accounts, :func:`planned_cash_rows`
 derives them from the parent through
-:mod:`app.services.transfer_legs` and prices each by
-:func:`resolve_transfer_amount` -- the same figure amount rule 5 answered for
-the shadow row a leg replaces, with the shadow taken out of the walk.
+:mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
+that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
+figure amount rule 5 answered for the shadow row a leg replaces, with the
+shadow taken out of the walk.
 The split: the PLAN half of a transfer derives from ``budget.transfers``, and
 since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
 (ruling **R-BAL80**) -- which hung off the side's shadow row in
@@ -225,17 +226,18 @@ from ._definition_cash import (
     stated_prices,
     transaction_definition_cash_by_row,
 )
+# Pricing ONE row is private to the amount model (plan step plan#4093,
+# ruling plan#4123): a caller prices a set, one row being a set of one,
+# through the doors below, each loading what it prices first.  The one-row
+# forms (``_amount_source._resolve_amount`` and its two table arms,
+# ``_amounts._contribution_of``) were re-exported here until that step.
 from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
-    resolve_amount,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
 )
 from ._amounts import (
     ReconciledThrough,
     contributed_amount,
-    contribution_of,
     contributions_by_key,
     contributions_by_key_or_none,
     settled_contribution,
@@ -332,7 +334,6 @@ __all__ = [
     "cash_anchor_facts",
     "coverage_for",
     "contributed_amount",
-    "contribution_of",
     "contributions_by_key",
     "contributions_by_key_or_none",
     "credit_entry_sum",
@@ -353,10 +354,7 @@ __all__ = [
     "planned_deltas",
     "posted_purchase_sum",
     "reconciled_through",
-    "resolve_amount",
     "resolve_anchor",
-    "resolve_transaction_amount",
-    "resolve_transfer_amount",
     "reject_books_open_after_an_assertion",
     "reject_books_open_on_or_after_matched_lines",
     "reject_books_open_on_or_after_movements",

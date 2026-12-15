@@ -134,7 +134,7 @@ class TestEffectiveAmountDecimal:
     Over a Credit and a Cancelled row and a Cancelled and a Projected transfer.
     Named for the ``effective_amount`` properties, which are deleted: a row is
     valued by ``row_valuation.settled_contribution`` and a transfer's amount is
-    resolved by ``cash_ledger.resolve_transfer_amount``, asked through the set
+    resolved by ``cash_ledger._amount_source._resolve_transfer_amount``, asked through the set
     door, ``amounts_by_key``, with the transfer a set of one since plan step
     plan#4093 (ruling plan#4123: callers price a set).
     """
@@ -184,7 +184,7 @@ class TestEffectiveAmountDecimal:
 
         Retargeted at plan step X-au-c2: ``Transfer.effective_amount`` is
         deleted, and the rule that answers what a transfer's amount is now is
-        ``cash_ledger.resolve_transfer_amount``.  It does NOT zero a Cancelled
+        ``cash_ledger._amount_source._resolve_transfer_amount``.  It does NOT zero a Cancelled
         row -- the status gate is a question about contribution, asked by
         ``balance_predicates`` -- so what this case pins is the TYPE, which is
         what its name always claimed.

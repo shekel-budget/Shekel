@@ -116,7 +116,7 @@ class DefinitionRow:
 def _stated_amount(template, on_date: date, subject: str) -> Decimal:
     """Return what *template* states for ``on_date``, refusing when it states nothing.
 
-    The series arm shared by rule 3 and by :func:`resolve_transfer_amount`, so
+    The series arm shared by rule 3 and by :func:`_resolve_transfer_amount`, so
     the two cannot come to disagree about what "the definition's price" means.
     Resolution itself is ``template_amount_service.amount_as_of``: the newest
     version at or before the date, holding FLAT before the earliest one, which
@@ -552,7 +552,7 @@ def _transaction_occurrence_cash(
 
     **The scenario is the basis's.**  A written row is refused against
     another scenario's basis from its own ``scenario_id`` column
-    (``resolve_transaction_amount``); an occurrence has no such column, so
+    (``_resolve_transaction_amount``); an occurrence has no such column, so
     nothing here can check it, and the caller hands the basis of the read
     pass that walked the definition.
 

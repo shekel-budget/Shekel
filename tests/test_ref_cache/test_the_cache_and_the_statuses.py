@@ -290,7 +290,7 @@ class TestEffectiveAmount:
 
         Asked of the AMOUNT MODEL since plan step X-bx: a Projected row has not
         settled, so what it contributes is
-        :func:`~app.services.cash_ledger.contribution_of` and never the
+        :func:`~app.services.cash_ledger._amounts._contribution_of` and never the
         settled-only accessor its two siblings above use.  Same figure, same
         rule; the accessor simply no longer answers for this row (**BAL-465**).
         It is asked of the set door, ``contributions_by_key``, with the row a

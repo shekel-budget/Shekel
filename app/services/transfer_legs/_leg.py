@@ -156,7 +156,9 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         transfer: The parent :class:`~app.models.transfer.Transfer`.  Its
             ``status_id``, ``pay_period_id``, ``due_date``, ``scenario_id`` and
             ``is_deleted`` are the leg's; its amount is what
-            :func:`app.services.cash_ledger.resolve_transfer_amount` answers.
+            the amount model answers for it
+            (:func:`app.services.cash_ledger.amounts_by_key`, which prices a
+            leg as its transfer).
         account_id: The account this leg is on -- the parent's
             ``from_account_id`` or ``to_account_id``.
         is_income: ``True`` on the to-side (money arrives), ``False`` on the

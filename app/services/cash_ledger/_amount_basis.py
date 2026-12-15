@@ -52,7 +52,7 @@ class AmountBasis:
     """One read pass's live DERIVATIONS, pinned to an owner and a scenario.
 
     Built by :func:`amount_basis` and consumed by
-    :func:`resolve_transaction_amount`.  The two derivations stay APART rather
+    :func:`_resolve_transaction_amount`.  The two derivations stay APART rather
     than merged, and that is the whole reason this type exists: a merged map
     makes "which rule applies" a question about map membership, which is the
     link-derived discriminator ruling R-FI refuted, and it hides which producer
@@ -169,7 +169,7 @@ def amount_basis(
     second went at plan step X-au-g-2c-2 with the config map it scoped: a
     loan's terms are not scenario-scoped, so the argument only ever expressed a
     mistake.  Pricing a row against another scenario's basis is refused by
-    :func:`._amount_source.resolve_transaction_amount`, from the row's own
+    :func:`._amount_source._resolve_transaction_amount`, from the row's own
     column.  **Neither derivation reads a clock, and plan step X-au-g-2b is
     what made that true of the loan half.**  It was built as
     ``loan_pricing(scenario_id, date.today())`` and resolved every loan-payment
@@ -269,7 +269,7 @@ def baseline_amount_basis(user_id: int) -> AmountBasis:
     per site -- as it was until an adversarial review counted three -- that is
     three edits when what-if scenarios land, on a pin whose whole failure mode
     is two surfaces pricing under DIFFERENT scenarios, which is exactly what
-    :func:`resolve_transaction_amount` refuses a row for.
+    :func:`_resolve_transaction_amount` refuses a row for.
 
     Phase 1 is baseline-only: the only two scenario writers
     (``registration_service.register_user``, ``baseline_service``) both write a

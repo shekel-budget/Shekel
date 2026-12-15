@@ -287,7 +287,7 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             # sum is Projected by the filter one line down, and
             # ``row_valuation.settled_contribution`` refuses a row that has not
             # settled rather than reading its plan column (finding BAL-465).
-            # ``contribution_of`` is the producer for a row that may not have
+            # ``_contribution_of`` is the producer for a row that may not have
             # settled, and it always was.  The rows are asked of its set door,
             # ``contributions_by_key``, as one set against one basis since plan
             # step plan#4093 (ruling plan#4123: callers price a set), where

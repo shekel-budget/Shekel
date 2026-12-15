@@ -44,7 +44,8 @@ answer, and the plan half reads the status alone.
 figure, no period and no date of its own: :attr:`~TransferLeg.due_date`
 and :attr:`~TransferLeg.pay_period_id` read the parent's columns, and
 what the leg is WORTH is
-:func:`app.services.cash_ledger.resolve_transfer_amount` over the parent --
+the amount model's answer for the parent
+(:func:`app.services.cash_ledger._amount_source._resolve_transfer_amount`) --
 the ONE producer ruling **R-BAL10** put a transfer's amount on.  A leg that
 held a copy of any of those would be a shadow row in memory, the very shape
 this step exists to stop reading.

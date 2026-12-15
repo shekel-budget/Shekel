@@ -427,8 +427,8 @@ class TestPricingReadsNoSTATUS:
 
         **Asked of the TRANSFER and its checking-side LEG since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
-        transfer's, its price is ``resolve_transfer_amount``'s and the leg's
-        contribution is ``contribution_of``'s, where all three were the
+        transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
+        contribution is ``_contribution_of``'s, where all three were the
         checking-side shadow's.  No door moves a transfer to Credit -- the
         state machine's transfer workflow has no Credit edge -- so, as on the
         shadow, the status is written directly; the database holds it, since

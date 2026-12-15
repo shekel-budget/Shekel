@@ -348,7 +348,7 @@ class TestABudgetIsNotAContribution:
 
         **The plan half names the RESOLVER since plan step X-bu.**  It read
         ``owned_amount``, the accessor that answered the plan from the row's own
-        column -- a second spelling of the question ``resolve_transaction_amount``
+        column -- a second spelling of the question ``_resolve_transaction_amount``
         answers, and the pairing this docstring named until that step deleted it
         (finding **BAL-462**).  The contribution half is unchanged, and so are
         both figures: what the pair separates was never the accessor's doing.
@@ -384,7 +384,7 @@ class TestABudgetIsNotAContribution:
         subtract a ``None``.  The refusal was real and it FIRED -- on
         ``/analytics/spending``, for every window, on production-shaped data
         (finding **BAL-462**) -- because the accessor was a SECOND answer to a
-        question ``resolve_transaction_amount`` already answers, and the two
+        question ``_resolve_transaction_amount`` already answers, and the two
         part exactly here: on a row an amount-source cutover has declared
         DERIVED.  What the deletion removed is the ACCESSOR -- a public,
         one-token answer to the plan question a reader could take instead of

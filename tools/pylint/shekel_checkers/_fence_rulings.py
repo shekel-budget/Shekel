@@ -272,8 +272,9 @@ _FENCED_MODULE_RULINGS = {
         # transaction's own column, and the BUDGET twin of the accessor above
         # from plan step X-au-c2b: a public accessor answering "what is this
         # row's plan" from the column is a second spelling of what
-        # ``cash_ledger.resolve_transaction_amount`` answers, and the two
-        # parted on a row a cutover had declared DERIVED (finding **BAL-462**).
+        # ``cash_ledger._amount_source._resolve_transaction_amount`` answers,
+        # and the two parted on a row a cutover had declared DERIVED (finding
+        # **BAL-462**).
         # Plan step **X-bx** then took ``own_figure`` itself, which that
         # deletion had left with callers only inside
         # ``cash_ledger._amount_source``: it MOVED there as the private

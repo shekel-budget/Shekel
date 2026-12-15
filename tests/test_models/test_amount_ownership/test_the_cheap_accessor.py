@@ -33,7 +33,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
     cases graded ``Transaction.effective_amount`` and
     ``Transfer.effective_amount``, both now deleted; they grade
     ``row_valuation.settled_contribution`` and
-    ``cash_ledger.resolve_transfer_amount``, which is where the refusal lives.
+    ``cash_ledger._amount_source._resolve_transfer_amount``, which is where the refusal lives.
     Keeping them is the point: the refusal is what makes the per-kind cutovers
     (X-au-d..X-au-i) safe to ship one at a time, because a reader they have not
     routed fails LOUDLY rather than publishing a wrong number.
@@ -103,7 +103,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             assert txn.estimated_amount == Decimal("100.00")
 
             with pytest.raises(
-                AmountUnresolvable, match="cash_ledger.contribution_of",
+                AmountUnresolvable, match="cash_ledger.contributions_by_key",
             ):
                 _ = settled_contribution(txn)
 
@@ -123,7 +123,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         template with no version is the state the refusal is ABOUT, so the case
         now constructs one instead of borrowing a fixture that no longer has it.
 
-        The refusal is ``resolve_transfer_amount``'s, reached through the set
+        The refusal is ``_resolve_transfer_amount``'s, reached through the set
         door, ``amounts_by_key``, with the transfer a set of one since plan
         step plan#4093 (ruling plan#4123: callers price a set).
         """

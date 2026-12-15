@@ -3,10 +3,10 @@ Shekel Budget App -- Model Computed Property Tests
 
 Tests for computed properties on models:
   - Transaction: what it contributes (the retired ``effective_amount``
-    rules, now ``cash_ledger.contribution_of`` for a row that has not settled
+    rules, now ``cash_ledger.contributions_by_key`` for a row that has not settled
     and ``row_valuation.settled_contribution`` for one that has), is_income,
     is_expense
-  - Transfer: what its amount resolves to (``resolve_transfer_amount``)
+  - Transfer: what its amount resolves to (``_resolve_transfer_amount``)
   - Category: display_name
   - PaycheckBreakdown: total_pre_tax, total_post_tax, total_taxes
 """
@@ -132,7 +132,7 @@ class TestTransactionEffectiveAmount:
         readers are all settled-only, which reached a Projected row's plan only
         through the fall-through that step deleted (finding **BAL-465**).  The
         producer for what a row that has NOT settled contributes is
-        :func:`~app.services.cash_ledger.contribution_of`, and it always was;
+        :func:`~app.services.cash_ledger._amounts._contribution_of`, and it always was;
         the figure asserted is unchanged, and so is the rule under test.  It is
         asked of the set door, ``contributions_by_key``, with the row a set of
         one since plan step plan#4093 (ruling plan#4123: callers price a set).
@@ -375,7 +375,7 @@ class TestTransferAmountResolves:
     equivalent and the difference is the point: the property zeroed a Cancelled
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already
-    has between ``resolve_transaction_amount`` and ``contributed_amount``.
+    has between ``_resolve_transaction_amount`` and ``contributed_amount``.
     Each case asks it through the set door, ``amounts_by_key``, with the
     transfer a set of one since plan step plan#4093 (ruling plan#4123).
 

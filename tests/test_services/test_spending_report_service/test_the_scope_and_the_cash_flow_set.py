@@ -300,7 +300,7 @@ class TestATransferIsALegOfItsParent:
 
     Both window loads answer the set's OWN rows -- no shadow -- beside the
     EXPENSE leg of every settled transfer the set touches, and the package's
-    kernels (``settled_contribution`` and ``resolve_amount`` of a leg's
+    kernels (``settled_contribution`` and ``_resolve_amount`` of a leg's
     parent, and ``resolved_actual_amount`` over it, ruling plan#1983) price
     a leg as its transfer.  The money case above (R-CC23) already
     grades what a transfer is WORTH here; these grade what it IS, and every

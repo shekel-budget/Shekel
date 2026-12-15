@@ -22,11 +22,9 @@ from app.services.cash_ledger import (
     contributions_by_key,
     definition_cash_by_row,
     is_loan_payment_definition,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
 )
 from app.services.cash_ledger import transfer_amount_rule
-from tests._test_helpers import add_txn, create_savings_account
+from tests._test_helpers import add_txn, create_savings_account, priced_alone
 from app.routes.grid._items import build_amount_maps
 from app.services.row_valuation import settled_contribution
 
@@ -41,6 +39,7 @@ from ._helpers import (
     _legs_of,
     _generated_transfer,
     _loan_payment,
+    _derive_mode_payment_to_a_non_loan,
 )
 
 
@@ -94,7 +93,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
 
         estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == _OLD_PRICE
         assert not is_loan_payment_definition(xfer.template)
 
@@ -108,7 +107,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
 
         estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1499.10")
         assert is_loan_payment_definition(xfer.template)
 
@@ -124,7 +123,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
 
         estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1450.00")
 
     def test_an_empty_series_refuses_and_names_the_subject(
@@ -163,12 +162,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         self, app, db, seed_user, seed_periods,
     ):
         """The derive arm's refusal fires for an occurrence exactly as for a row."""
-        savings = create_savings_account(
-            seed_user, db.session, "Not A Loan", Decimal("5000.00"),
-        )
-        xfer = _loan_payment(
-            seed_user, derive=True, to_account=savings,
-        )
+        xfer = _derive_mode_payment_to_a_non_loan(seed_user)
         basis = _basis_for(seed_user)
 
         with pytest.raises(AmountUnresolvable, match="would not resolve"):
@@ -217,7 +211,7 @@ class TestTheBatchTier:
         assert salary_row_pricing.salary_net_for(
             paycheck, basis.salary,
         ) != Decimal(_NOT_AN_ANSWER)
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
     def test_a_basis_answers_for_a_row_it_was_not_built_over(
         self, app, db, seed_user, seed_periods,
@@ -245,11 +239,11 @@ class TestTheBatchTier:
         # it is named so the assertion cannot pass on a dropped term.  Asked
         # of the TRANSFER, whose rule the shadow answered, since plan step
         # balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
-        assert resolve_transfer_amount(xfer, stale) == Decimal("1450.00")
+        assert priced_alone(amounts_by_key, xfer, stale) == Decimal("1450.00")
         other = add_txn(
             db.session, seed_user, seed_periods[0], "Fuel", "60.00",
         )
-        assert resolve_transaction_amount(other, stale) == Decimal("60.00")
+        assert priced_alone(amounts_by_key, other, stale) == Decimal("60.00")
 
     def test_ONE_map_prices_a_paycheck_a_loan_payment_and_an_owner_together(
         self, app, db, seed_user, seed_periods,
@@ -358,6 +352,10 @@ class TestABudgetIsNotAContribution:
         answers, and the pairing this docstring named until that step deleted it
         (finding **BAL-462**).  The contribution half is unchanged, and so are
         both figures: what the pair separates was never the accessor's doing.
+        *The plan half is asked of the set door alone since plan step
+        plan#4093* (ruling plan#4123: pricing one row is the amount model's
+        own), and the resolver's separate assertion beside it went, being the
+        same ask of the same door.
 
         **The row is SETTLED since plan step X-au-c3.**  A figure records a
         settle, so the projected row this used to build -- ``$60.00`` budgeted,
@@ -371,7 +369,6 @@ class TestABudgetIsNotAContribution:
         db.session.flush()
         basis = _basis_for(seed_user)
 
-        assert resolve_transaction_amount(txn, basis) == Decimal("60.00")
         assert settled_contribution(txn) == Decimal("81.40")
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("60.00")}
 

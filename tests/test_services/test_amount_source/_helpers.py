@@ -12,10 +12,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_legs
 from app.services.amount_ownership import declare_derived
-from app.services.cash_ledger import derived_amount_basis, resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
+    create_savings_account,
     current_pay_period,
     generate_row_of,
     generate_transfer_of,
@@ -24,6 +25,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_loan_payment_template,
     make_salary_profile,
+    priced_alone,
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
 )
@@ -126,9 +128,9 @@ def _declare_transfer_derived(xfer):
     return xfer
 
 
-def _resolve(seed_user, txn):
-    """Resolve one row against a basis built over exactly that row."""
-    return resolve_transaction_amount(txn, _basis_for(seed_user))
+def _resolve(seed_user, parent):
+    """Price one row or transfer through the amounts door, a set of one, over the owner's basis."""
+    return priced_alone(amounts_by_key, parent, _basis_for(seed_user))
 
 
 def _priced_template(
@@ -357,6 +359,21 @@ def _loan_payment(
         transfer_repriced_by_the_owner(xfer, stored)
     db.session.flush()
     return xfer
+
+
+def _derive_mode_payment_to_a_non_loan(seed_user):
+    """A derive-mode loan payment whose destination is an ordinary savings account.
+
+    No loan stands behind it, so rule 4's derive arm has no P&I to answer and
+    refuses.  Both doors that price one are graded on it: the transfer's own
+    rule (``test_what_each_rule_answers``) and the definition's occurrence
+    (``test_definitions_and_the_batch``), which must refuse exactly where the
+    row would.
+    """
+    savings = create_savings_account(
+        seed_user, db.session, "Not A Loan", Decimal("5000.00"),
+    )
+    return _loan_payment(seed_user, derive=True, to_account=savings)
 
 
 def _declare_loan_payment_derived(xfer):

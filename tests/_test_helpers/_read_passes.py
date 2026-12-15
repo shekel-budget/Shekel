@@ -4,6 +4,7 @@ counters, a planted pricing basis, and what a test reads off the pay calendar.
 
 from contextlib import contextmanager
 
+from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
 
 
@@ -436,7 +437,10 @@ def transfer_amount(xfer):
     a case having to know which it holds.
 
     A FRESH basis per call: a case that edits a transfer and re-reads must see
-    the new figure, and a basis memoizes for the length of a read pass.
+    the new figure, and a basis memoizes for the length of a read pass.  It is
+    asked of ``cash_ledger.amounts_by_key`` with the transfer alone
+    (``priced_alone``), since pricing one row is the amount model's own
+    (ruling plan#4123).
 
     Args:
         xfer: The transfer to price.
@@ -451,10 +455,11 @@ def transfer_amount(xfer):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
+    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 
-    return resolve_transfer_amount(
-        xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
+    return priced_alone(
+        amounts_by_key, xfer,
+        derived_amount_basis(xfer.user_id, xfer.scenario_id),
     )
 
 

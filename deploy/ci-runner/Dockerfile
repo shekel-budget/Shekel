@@ -1,0 +1,132 @@
+# CI's job machines: the host's Firecracker, and each machine's kernel and
+# read-only root disk (deploy/ci-runner/README.md).  build.sh builds one target
+# on the rootless Docker daemon and names each file it exports by its sha256:
+#
+#   firecracker  Firecracker's own static build of firecracker and jailer.  The
+#                jailer copies firecracker into an empty chroot, where a
+#                dynamically linked build (Arch's) finds no C library, and
+#                Firecracker supports only its static builds under the jailer.
+#   kernel       vmlinux: a kernel.org 6.18 long-term release, a series
+#                Firecracker 1.18 supports as a guest, built from Firecracker's
+#                microVM config for it plus kernel.config.
+#   rootfs       rootfs.ext4: Ubuntu with Docker, git, Node and Gitea's runner,
+#                and init as its first process.  No image is pre-pulled
+#                (ruling plan#2471).
+#
+# Every download is pinned here, by its sha256 (ADD --checksum) or its digest
+# (FROM), and nowhere else.
+
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS ubuntu
+
+# -- firecracker --------------------------------------------------------------
+FROM scratch AS firecracker-release
+ADD --checksum=sha256:1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd \
+    https://github.com/firecracker-microvm/firecracker/releases/download/v1.18.0/firecracker-v1.18.0-x86_64.tgz \
+    /firecracker.tgz
+
+FROM ubuntu AS firecracker-unpack
+RUN --mount=type=bind,from=firecracker-release,target=/release \
+    mkdir /out \
+    && tar -xzf /release/firecracker.tgz --no-same-owner -C /out --strip-components=1 --wildcards \
+        '*/firecracker-v*-x86_64' '*/jailer-v*-x86_64' \
+    && mv /out/firecracker-v*-x86_64 /out/firecracker \
+    && mv /out/jailer-v*-x86_64 /out/jailer
+
+FROM scratch AS firecracker
+COPY --from=firecracker-unpack /out/ /
+
+# -- kernel -------------------------------------------------------------------
+FROM ubuntu AS kernel-build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bc bison flex gcc libc6-dev libelf-dev libssl-dev make xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b \
+    https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.68.tar.xz \
+    /src/linux.tar.xz
+# Firecracker 1.18.0's own config for 6.18 guests, read at its release commit.
+ADD --checksum=sha256:ba22401a0c7292a4c024ebcd10a562d4a1f1bfd2faed671406d3b159c0cf5215 \
+    https://raw.githubusercontent.com/firecracker-microvm/firecracker/eaf83bb718a559d324613d566eaf776b31a62340/resources/guest_configs/microvm-kernel-ci-x86_64-6.18.config \
+    /src/base.config
+COPY kernel.config /src/kernel.config
+WORKDIR /src/linux
+# A kernel.config line olddefconfig dropped (an unmet dependency, a renamed
+# symbol) fails the build, printed, rather than building without it.
+RUN tar -xJf /src/linux.tar.xz --no-same-owner --strip-components=1 \
+    && scripts/kconfig/merge_config.sh -m /src/base.config /src/kernel.config \
+    && make olddefconfig \
+    && if grep -E '^CONFIG_' /src/kernel.config | grep -v -x -F -f .config; then \
+        echo 'kernel.config: the lines above do not hold in the final config' >&2; \
+        exit 1; \
+    fi \
+    && make -j"$(nproc)" vmlinux
+
+FROM scratch AS kernel
+COPY --from=kernel-build /src/linux/vmlinux /
+
+# -- rootfs -------------------------------------------------------------------
+# Docker's packages from Docker's repository for this Ubuntu release (Ubuntu's
+# own docker.io is 27.5), and Node 24, the runtime CI's JavaScript actions
+# declare.  Gitea's runner otherwise downloads a Node of its own for each job,
+# which a machine without the internet cannot: the runner's config is to set
+# runner.node_download to false, so that it runs this one (plan#4452).
+FROM scratch AS guest-downloads
+ADD --checksum=sha256:55be999058a5fa8b5864d46bdc3c8be91fc38aaa76daac97733b2cc85cb0bb4b --chmod=0644 \
+    https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/containerd.io_2.4.3-1~ubuntu.26.04~resolute_amd64.deb \
+    /debs/
+ADD --checksum=sha256:82328d5c5afa300948b5618985289ff1e4eb75649b5450f96c24cb5c1918961b --chmod=0644 \
+    https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce_29.10.2-1~ubuntu.26.04~resolute_amd64.deb \
+    /debs/
+ADD --checksum=sha256:f36f02441bb0e0f32e96a8cc7fb342ad079911242c7cd2d59d1aa7e3990a6d05 --chmod=0644 \
+    https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce-cli_29.10.2-1~ubuntu.26.04~resolute_amd64.deb \
+    /debs/
+ADD --checksum=sha256:969bbbb85df032d7a3f79153e009fb42ad1e659fafcc2d15a8f73420bbde78a4 --chmod=0644 \
+    https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-buildx-plugin_0.39.1-1~ubuntu.26.04~resolute_amd64.deb \
+    /debs/
+ADD --checksum=sha256:c15670304afafe04c69459d8f1be629fbc398607d53fe8db4938af663ebf3210 --chmod=0644 \
+    https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-compose-plugin_5.8.1-1~ubuntu.26.04~resolute_amd64.deb \
+    /debs/
+ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 \
+    https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz \
+    /node.tar.xz
+
+# The machine's filesystem.  Beside Docker's packages it takes the ones Docker
+# recommends but AppArmor, which the kernel does not build, and rootless
+# Docker's extras, which nothing here runs; and e2fsprogs and iproute2, which
+# init uses.  The base image has no /etc/hosts, so hosts gives localhost its
+# addresses.
+FROM ubuntu AS guest-root
+RUN --mount=type=bind,from=guest-downloads,target=/downloads \
+    apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates e2fsprogs git iproute2 pigz procps xz-utils \
+        /downloads/debs/*.deb \
+    && rm -rf /var/lib/apt/lists/* \
+    && tar -xJf /downloads/node.tar.xz --no-same-owner -C /usr/local/bin --strip-components=2 \
+        --wildcards '*/bin/node' \
+    && mkdir -p /scratch /var/lib/docker
+ADD --checksum=sha256:716b7496e02ab2ae394eeb2e5fe303bea2c69beaa50d00f8472941eea6b1103e --chmod=0755 \
+    https://dl.gitea.com/gitea-runner/6.2.0/gitea-runner-6.2.0-linux-amd64 \
+    /usr/local/bin/gitea-runner
+COPY --chmod=0644 daemon.json /etc/docker/daemon.json
+COPY --chmod=0644 hosts /etc/hosts
+COPY --chmod=0755 init /usr/sbin/shekel-init
+
+# guest-root as an ext4 image, made without root: mkfs.ext4 copies the tree in,
+# owners as the build sees them.  The disk is attached read-only, so it has no
+# journal and no blocks reserved for root.
+FROM ubuntu AS rootfs-pack
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends e2fsprogs \
+    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,from=guest-root,target=/guest \
+    used_kib="$(du -sk /guest | cut -f1)" \
+    && entries="$(find /guest | wc -l)" \
+    && mkdir /out \
+    && mkfs.ext4 -q -d /guest -L shekel-ci-root -O ^has_journal -m 0 \
+        -N "$((entries + 4096))" /out/rootfs.ext4 "$((used_kib * 5 / 4 + 65536))k"
+
+FROM scratch AS rootfs
+COPY --from=rootfs-pack /out/rootfs.ext4 /

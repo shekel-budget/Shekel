@@ -1,0 +1,106 @@
+# Shekel's forge: Gitea on this host
+
+Gitea holds Shekel's code on this machine, so no outside company can hide it (ruling plan#4359).
+This folder is its whole setup: the compose file, Gitea's settings (`config/app.ini`) and this
+runbook. Gitea and its PostgreSQL (ruling plan#4434) are reachable from this host alone.
+
+The host runs this folder from a clone of Shekel's repository of its own, never from a session's
+worktree (ruling plan#4435). The files on the host are the repository's files, not a copy: a change
+lands here by a pull request, then reaches the host by a fetch and a restart, and a hand edit on the
+host shows in `git status`.
+
+## Where everything lives
+
+| Path | What | Owner |
+|------|------|-------|
+| `/opt/docker/gitea/shekel/` | The clone, detached at `origin/dev` | `josh` |
+| `/opt/docker/gitea/data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
+| `/opt/docker/gitea/secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
+| Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
+| Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
+
+Gitea runs as uid 1100, which no account on the host or in the image holds, so its files are not the
+sessions' user's. `data/` carries a `.nobackup` marker, which both restic jobs honour
+(`--exclude-if-present`): a copy of a running Gitea is not a backup.
+
+`SECRET_KEY` encrypts each account's second factor: lose it and every second factor is lost. The
+secrets folder rides in the nightly off-site snapshot of `/opt/docker`.
+
+## What can reach it
+
+- **Gitea** listens on `http://127.0.0.1:3000` and nowhere else: not on the LAN address, not from
+  another Docker network, and not through nginx or the Cloudflare tunnel. Its own SSH server never
+  starts; git pushes over HTTP with a token.
+- **The database** has no network. It listens on no TCP port, only on its socket in
+  `gitea-pgsocket`, which only Gitea's container mounts, so it needs no password.
+- **Reverse-proxy authentication stays off**, each of its switches written `false` in
+  `config/app.ini`. CVE-2026-20896 (CVSS 9.8, exploited in the wild) was that login in Gitea's
+  Docker image trusting any proxy. If remote access is ever wanted, it goes through Cloudflare
+  Access in front of Gitea's own login, as the tracker's board does, never through that setting.
+
+## Set it up on a fresh host
+
+1. The clone, as `josh`. Only the root's files and `forge/` are checked out:
+
+   ```bash
+   mkdir -p /opt/docker/gitea
+   git clone --filter=blob:none --sparse git@github.com:shekel-budget/Shekel.git \
+       /opt/docker/gitea/shekel
+   git -C /opt/docker/gitea/shekel sparse-checkout set forge
+   git -C /opt/docker/gitea/shekel switch --detach origin/dev
+   ```
+
+2. Josh, with `sudo`: the folders Gitea owns, and the marker that keeps the live folder out of the
+   snapshots.
+
+   ```bash
+   sudo install -d -o 1100 -g 1100 -m 0700 /opt/docker/gitea/data /opt/docker/gitea/secrets
+   sudo install -o 1100 -g 1100 -m 0444 /dev/null /opt/docker/gitea/data/.nobackup
+   ```
+
+3. The secrets, written by Gitea's own image as uid 1100, so no secret passes through a file or a
+   terminal the sessions' user can read. A secret that exists is never overwritten
+   (`set -o noclobber`): a new `SECRET_KEY` would lose every second factor.
+
+   ```bash
+   for name in SECRET_KEY INTERNAL_TOKEN JWT_SECRET; do
+       file=$(echo "$name" | tr 'A-Z' 'a-z')
+       docker run --rm --network none --user 1100:1100 \
+           -v /opt/docker/gitea/secrets:/secrets \
+           --entrypoint sh gitea/gitea:28.4.0-rootless \
+           -c "set -o noclobber; umask 0377; /app/gitea/gitea generate secret $name > /secrets/$file"
+   done
+   ```
+
+4. The database's volume, made outside the compose file so `docker compose down -v` cannot delete
+   it, then the stack:
+
+   ```bash
+   docker volume create gitea-pgdata
+   cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d
+   ```
+
+5. Check it: Gitea answers on `127.0.0.1` alone.
+
+   ```bash
+   curl -fsS http://127.0.0.1:3000/api/healthz      # "status": "pass"
+   lan=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+   curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"   # refused: exit 7
+   ```
+
+## Take a change that landed in `dev`
+
+```bash
+git -C /opt/docker/gitea/shekel fetch origin dev
+git -C /opt/docker/gitea/shekel switch --detach origin/dev
+cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d
+```
+
+`git -C /opt/docker/gitea/shekel status` names any file edited on the host by hand: put it back
+(`git restore`) or land it by a pull request.
+
+## Updates
+
+`update-stack.sh` never applies an update to Gitea or its database (its `EXTERNAL` list): an upgrade
+is a pull request moving a pin in `docker-compose.yml`. wud's labels there tell Josh when a new
+release is out.

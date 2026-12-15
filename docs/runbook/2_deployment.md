@@ -650,6 +650,9 @@ verbatim, under zsh and under bash, in a private mount namespace (`unshare -rm`)
   and `no_login=0`: this machine's docker has no `config.json`. It printed `no_login=1` for a
   `config.json` naming `ghcr.io` under `auths`, and 0 for one holding only a context.
 
-Not rehearsed: the steps on production itself; the dry run's pull and `cosign verify` at the new
-address, where no image was yet; and the deploy across the move, which plan#4393 rehearses on a
-throwaway stack.
+Not rehearsed: the steps on production itself, and the dry run's pull and `cosign verify` at the new
+address, where no image was yet. The deploy across the move was rehearsed on a throwaway stack on
+2026-12-14 (plan#4393, its record on plan#4352): from a pin at one address to a target at another
+whose health failed, `shekel-deploy` rolled back to the first image from this machine's copy while
+that address's registry was stopped, and `--rollback` did the same by hand. With the override's
+`pull_policy` set back to `always`, the same rollback failed at compose's pull.

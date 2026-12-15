@@ -124,8 +124,11 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
     certificate's SAN, so the identity handed is the whole claim, and these assert the call's
     every argument: no ``--certificate-identity-regexp``, which cosign searches for anywhere in
     the SAN and whose unanchored form once accepted a build of any ref, can ride beside it.
-    That real cosign refuses a signature by another repository or another ref is measured on
-    the throwaway stack (plan#4393); here a stub cosign records what it is handed.
+    Real cosign, through the script and through copies of it whose identity was changed on its
+    one line, refused the image production ran, signed by the repository's earlier home, for
+    another repository, for that home at another ref or at a ref its own begins with, and for
+    that home in another case, and accepted it for the identity it carries (plan#4393,
+    2026-12-14, its record on plan#4352); here a stub cosign records what it is handed.
     """
 
     def test_cosign_is_handed_main_s_build_of_the_named_repository_exactly(self, stack):

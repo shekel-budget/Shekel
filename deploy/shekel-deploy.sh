@@ -158,6 +158,10 @@ source "$_deploy_lib" \
 # this one line.  tests/test_deploy/test_image_supply_chain/test_image_signing.py
 # fails CI while it is not the repository the checkout's `origin` names.  Read
 # from no variable, since the identity built from it is overridable by nothing.
+# Spelled as GitHub's API spells the repository's full name, its case included:
+# the earlier home's signatures name `saltyreformed-labs/Shekel` as its API
+# does, and cosign compares the case, refusing them for
+# `SaltyReformed-labs/Shekel` (measured 2026-12-14, plan#4393).
 REPOSITORY="shekel-budget/Shekel"
 
 # ── Configuration ──────────────────────────────────────────────────

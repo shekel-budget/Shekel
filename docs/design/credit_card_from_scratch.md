@@ -488,6 +488,12 @@ them again makes the Oct 8 row `$0` for `$200` owed; a one-off placed beside a `
 > inside it. A purchase made on the payday itself rolls into the next row. Amends R-CC18's
 > every_paycheck, subtraction and partial-payment sentences."
 
+Later rulings amend this rule. Among them, made while CC-6 (plan#1033) was built: plan#2887 caps
+every row at what is left of the balance now, and plan#4258 (2026-11-14) counts payments alone in
+the minimum's subtraction, so a refund or a redemption lowers what is owed, and with it the
+statement balance and everything on the card, but is no payment toward a minimum. The rule as built
+is stated once, in `app/services/balance_at/_card_payment.py`'s module docstring.
+
 The typed figure is the override a generated transfer row already carries and keeps through
 regeneration (`transfer_service/_amount.py:48-66`; the maintain pass selects "projected, not
 overridden", `transfer_recurrence.py:295-299`; the loan payment does this today), and a placed

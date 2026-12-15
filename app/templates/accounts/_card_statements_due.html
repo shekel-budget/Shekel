@@ -5,7 +5,8 @@
 
    Below the minimum: a warning naming the payments by the due date apart from
    a refund or other money in, which lowers what is owed but is no payment
-   toward the minimum (ruling plan#4258), and the next payment after it, which is late,
+   toward the minimum (ruling plan#4258; its words, ruling plan#4272), and the
+   next payment after it, which is late,
    so the minimum is missed, a late fee, and interest; where less of the
    statement is owed now than is left of its minimum, the minimum choice's
    figure, which meets it (task plan#4189).  Paid in part: a softer note that the
@@ -56,8 +57,7 @@
         {% set credits = statement.paid_with.credits_named %}
         Your payments by then come to <span class="font-mono">{{ money(statement.paid_with.payments) }}</span>.
         {% if credits is not none %}
-        Refunds or other money into the card, <span class="font-mono">{{ money(credits) }}</span>, lower what is
-        owed but are no payment toward the minimum.
+        Refunds and other credits (<span class="font-mono">{{ money(credits) }}</span>) don't count toward the minimum.
         {% endif %}
         {% set late = statement.paid_with.next_payment %}
         {% if late is not none %}
@@ -72,8 +72,8 @@
       <p class="mb-1">
         <span class="font-mono">{{ money(statement.paid_with.payments) }}</span> of the
         <span class="font-mono">{{ money(statement.balance) }}</span> statement is paid by {{ due }}
-        {%- if credits is not none %}, and refunds or other money into the card lower it
-        <span class="font-mono">{{ money(credits) }}</span>{% endif %},
+        {%- if credits is not none %}, plus <span class="font-mono">{{ money(credits) }}</span> in refunds and
+        other credits{% endif %},
         so the card will charge interest on the rest.
       </p>
       {% set later = warning.later_in_part %}

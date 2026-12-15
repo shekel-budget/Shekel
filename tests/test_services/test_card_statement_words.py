@@ -5,8 +5,8 @@ Plan step **credit_card:CC-6**, its task plan#4189: the figures the card's page
 words a statement paid short with, each the seam's.  The payments by its due
 date apart from a refund (L4); the first payment after its due date, which pays
 it late (L3, plan#4119's spec: "the payment that pays it falls after the due
-date"); what meets its minimum where a true-up left the card owing less of it
-than is left of the minimum (M1); and how much a choice's figure is above what
+date"); what meets its minimum where a true-up or a refund left the card owing
+less of it than is left of the minimum (M1); and how much a choice's figure is above what
 is left, the card's own payment then paying less (plan#4185's review, L2).
 Each figure is computed by hand in the test that asserts it.
 
@@ -105,7 +105,6 @@ class TestTheMoneyInByTheDueDate:
 
         assert statement.paid_with.payments == _ZERO
         assert statement.paid_with.credits == Decimal("10.00")
-        assert statement.paid_by_due_date == Decimal("10.00")
         assert statement.still_to_pay[_MINIMUM] == Decimal("25.00")
         assert statement.still_to_pay[_STATEMENT] == Decimal("790.00")
 
@@ -298,7 +297,7 @@ class TestTheNextPaymentAfterTheDueDate:
 
 
 class TestWhatMeetsTheMinimum:
-    """M1: less of the statement owed now than is left of its minimum."""
+    """M1: less of the statement owed now than is left of its minimum, by a true-up or a refund."""
 
     def test_a_true_up_to_10(self, seed_user, seed_periods):
         """Trued up to $10 on Jan 8: the minimum stands at $25.00; $10.00 meets it.
@@ -315,7 +314,37 @@ class TestWhatMeetsTheMinimum:
         ctx, statement = _jan_27(card)
 
         assert statement.minimum == Decimal("25.00")
-        assert statement.paid_by_due_date == _ZERO
+        assert (statement.paid_with.payments, statement.paid_with.credits) == (
+            _ZERO, _ZERO,
+        )
+        assert statement.still_to_pay[_MINIMUM] == Decimal("10.00")
+        assert statement_choices(card, ctx, statement).enough_for_the_minimum == (
+            Decimal("10.00")
+        )
+
+    def test_a_refund_after_the_close(self, seed_user, seed_periods):
+        """A $790 refund Jan 10: the minimum stands at $25.00; $10.00 meets it.
+
+        Ruling plan#4258: the refund lowers what is owed but is no payment, so
+        ``25.00 - 0.00 = 25.00`` of the minimum is left by the payments, and
+        ``800.00 - 790.00 = 10.00`` of the statement is still owed, the lower;
+        no worked-out row counts a payment planned Jan 27, so ``10.00`` is
+        offered, below the ``25.00`` the payments leave.  Counted as a payment,
+        the refund would leave ``25.00 - 790.00 < 0`` of the minimum: nothing
+        to meet, and no offer.
+        """
+        card, _template = _unpaid(seed_user, seed_periods)
+        add_txn(
+            db.session, seed_user, seed_periods[0], "Visa refund",
+            Decimal("790.00"), is_income=True, due_date=_JAN_10, account=card,
+        )
+        db.session.commit()
+
+        ctx, statement = _jan_27(card)
+
+        assert statement.minimum == Decimal("25.00")
+        assert statement.paid_with.payments == _ZERO
+        assert statement.paid_with.credits == Decimal("790.00")
         assert statement.still_to_pay[_MINIMUM] == Decimal("10.00")
         assert statement_choices(card, ctx, statement).enough_for_the_minimum == (
             Decimal("10.00")

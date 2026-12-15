@@ -2,7 +2,8 @@
 
 Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and plan#2666.
 Each movement into the card, recorded or planned, as the two days the rule
-reads of it (:class:`_Credit`), the sums the rule takes over them
+reads of it (:class:`_Credit`), which of it is a payment
+(:func:`_payments_apart`, ruling plan#4258), the sums the rule takes over them
 (:func:`_money_coming`, :func:`_counted_after`), and the first payment after a
 statement's due date (:func:`_first_paid_after`, task plan#4189).  The rule
 itself, and why each day is the one it reads, is :mod:`._card_payment`'s module
@@ -142,6 +143,26 @@ def _counted_after(
     return _money_coming(money_in, valued_on, counts_to) - _money_coming(
         money_in, valued_on, valued_on,
     )
+
+
+def _payments_apart(
+    money_in: "list[_Credit]",
+) -> "tuple[list[_Credit], list[_Credit]]":
+    """Return *money_in* split into the payments and the rest, each in its order.
+
+    The one reading of :attr:`_Credit.is_payment` (ruling plan#4258): the
+    minimum's X counts the payments alone, and a statement's warning names
+    the rest, a refund or a redemption, apart from them.
+
+    Args:
+        money_in: The credits a payment may count.
+
+    Returns:
+        The payments, then the rest.
+    """
+    payments = [credit for credit in money_in if credit.is_payment]
+    rest = [credit for credit in money_in if not credit.is_payment]
+    return payments, rest
 
 
 def _first_day_of(

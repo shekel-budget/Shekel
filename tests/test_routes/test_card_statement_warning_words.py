@@ -154,10 +154,11 @@ class TestARefundIsNoPayment:
     def test_the_note_paid_in_part_counts_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """$300 typed over Jan 16's row and a $50 refund Jan 10: $300.00 paid, $50.00 lower.
+        """$300 typed over Jan 16's row and a $50 refund Jan 10: $300.00 paid, plus $50.00.
 
         The note keeps plan#4118's words and names the refund apart, which
-        lowers what is owed but is no payment (ruling plan#4258).
+        lowers what is owed but is no payment (ruling plan#4258), in the words
+        of ruling plan#4272.
         """
         with app.app_context():
             card = _card(seed_user)
@@ -172,16 +173,17 @@ class TestARefundIsNoPayment:
             words = _words(_page(auth_client, card), "2026-01-27")
 
             assert (
-                "$300.00 of the $800.00 statement is paid by Jan 27, and refunds or "
-                "other money into the card lower it $50.00, so the card will charge "
-                "interest on the rest."
+                "$300.00 of the $800.00 statement is paid by Jan 27, plus $50.00 in "
+                "refunds and other credits, so the card will charge interest on the "
+                "rest."
             ) in words
 
     def test_a_refund_on_the_card(self, app, auth_client, seed_user, seed_periods):
         """A $10 refund Jan 10: $0.00 of payments, and the refund no payment; $25.00 left.
 
         The refund lowers what is owed but is no payment toward the minimum
-        (ruling plan#4258), so all ``25.00`` of it is still to pay.
+        (ruling plan#4258), so all ``25.00`` of it is still to pay; the words
+        are ruling plan#4272's.
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
@@ -194,16 +196,15 @@ class TestARefundIsNoPayment:
             words = _words(_page(auth_client, card), "2026-01-27")
 
             assert (
-                "Your payments by then come to $0.00. Refunds or other money into "
-                "the card, $10.00, lower what is owed but are no payment toward "
-                "the minimum."
+                "Your payments by then come to $0.00. Refunds and other credits "
+                "($10.00) don't count toward the minimum."
             ) in words
             assert "The minimum, $25.00" in words
             assert "The statement balance, $790.00" in words
 
 
 class TestAMinimumTheCardNowOwesLessThan:
-    """M1: a true-up left less of the statement owed than is left of its minimum."""
+    """M1: a true-up or a refund left less of the statement owed than is left of its minimum."""
 
     def test_a_true_up_to_10(self, app, auth_client, seed_user, seed_periods):
         """Trued up to $10 today: the $25.00 minimum stands, and $10.00 meets it.
@@ -228,6 +229,44 @@ class TestAMinimumTheCardNowOwesLessThan:
                 "card, $10.00 on Jan 30, is after Jan 27:"
             ) in words
             assert "The balance went down $790.00 by Jan 8 with no payment recorded." in words
+            assert "The minimum, $10.00" in words
+
+            _press(auth_client, card, page, "minimum")
+
+            assert _flashes(auth_client) == [
+                "Planned $10.00 from Checking to Visa, due Jan 27, 2026.",
+            ]
+            assert "2026-01-27" not in _drawn(_page(auth_client, card))
+
+    def test_a_refund_after_the_close(self, app, auth_client, seed_user, seed_periods):
+        """A $790 refund Jan 10: the $25.00 minimum stands, and $10.00 meets it.
+
+        Ruling plan#4258: the refund lowers what is owed but is no payment, so
+        what is still to pay of the minimum is ``min(25.00 - 0.00, 800.00 -
+        790.00) = 10.00``, and Jan 30's row is the ``10.00`` owed.  Planned,
+        ``min(25.00 - 10.00, 10.00 - 10.00) = 0.00`` is left of the minimum
+        and of the statement, so it is drawn no more.  No true-up, so no drop
+        is named.
+        """
+        with app.app_context():
+            card, _payoff = _unpaid(seed_user, seed_periods)
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Visa refund",
+                Decimal("790.00"), is_income=True, due_date=_JAN_10, account=card,
+            )
+            db.session.commit()
+
+            page = _page(auth_client, card)
+            words = _words(page, "2026-01-27")
+
+            assert (
+                "The statement closing Jan 5 needs at least $25.00 by Jan 27. "
+                "Less of it is owed now, so $10.00 more by then meets the minimum. "
+                "Your payments by then come to $0.00. Refunds and other credits "
+                "($790.00) don't count toward the minimum. Your next payment to "
+                "the card, $10.00 on Jan 30, is after Jan 27:"
+            ) in words
+            assert "The balance went down" not in words
             assert "The minimum, $10.00" in words
 
             _press(auth_client, card, page, "minimum")

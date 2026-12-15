@@ -199,6 +199,7 @@ from ._card_credits import (
     _first_paid_after,
     _is_own,
     _money_coming,
+    _payments_apart,
     _planned_credits,
     _recorded_credits,
 )
@@ -622,14 +623,11 @@ class CardPayments:
         rule = _MODE_RULES[payment.mode]
         valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self._terms)
         others = self._others_than(payment.transfer_id, priced)
+        counted = _payments_apart(others)[0] if rule.payments_only else others
         asked = rule.figure(
             self._owed_by_date(payment.transfer_id, valued_on, others, priced),
             valued_on, self._terms,
-        ) - _counted_after(
-            [credit for credit in others if credit.is_payment]
-            if rule.payments_only else others,
-            valued_on, payment.counts_to,
-        )
+        ) - _counted_after(counted, valued_on, payment.counts_to)
 
         before_landing = payment.lands_on - _ONE_DAY
         restated_on = self._last_true_up(before_landing)
@@ -690,7 +688,7 @@ class CardPayments:
         lands_on = _landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced)
-        payments = [credit for credit in others if credit.is_payment]
+        payments, rest = _payments_apart(others)
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
@@ -700,10 +698,7 @@ class CardPayments:
             ),
             paid_with=PaidWith(
                 payments=_counted_after(payments, valued_on, due_on),
-                credits=_counted_after(
-                    [credit for credit in others if not credit.is_payment],
-                    valued_on, due_on,
-                ),
+                credits=_counted_after(rest, valued_on, due_on),
                 next_payment=_first_paid_after(payments, due_on),
             ),
             still_to_pay={

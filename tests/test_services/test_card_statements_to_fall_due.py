@@ -106,6 +106,15 @@ def _choices(card, statement, as_of=_JAN_8):
     return statement_choices(card, ctx, listed).offered
 
 
+def _paid(statement):
+    """What the plan pays *statement* with by its due date: ``(payments, credits)``.
+
+    The payments are the minimum's X; with the credits, a refund or other
+    money in, they are the statement balance's (ruling plan#4258).
+    """
+    return statement.paid_with.payments, statement.paid_with.credits
+
+
 def _left(statement):
     """*statement*'s still to pay as ``(minimum, statement balance, card)``."""
     return (
@@ -272,7 +281,7 @@ class TestTheWorkedExample:
 
         assert jan_27.balance == Decimal("800.00")
         assert jan_27.minimum == Decimal("25.00")
-        assert jan_27.paid_by_due_date == _ZERO
+        assert _paid(jan_27) == (_ZERO, _ZERO)
         assert _left(jan_27) == (
             Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
         )
@@ -296,7 +305,7 @@ class TestTheWorkedExample:
         jan_27 = _statements(card)[0]
 
         assert jan_27.minimum == Decimal("25.00")
-        assert jan_27.paid_by_due_date == Decimal("300.00")
+        assert _paid(jan_27) == (Decimal("300.00"), _ZERO)
         assert _left(jan_27) == (_ZERO, Decimal("500.00"), Decimal("500.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
         assert _choices(card, jan_27) == (
@@ -582,7 +591,7 @@ class TestATrueUpThatLoweredTheCard:
             Decimal("25.00"), Decimal("300.00"), Decimal("300.00"),
         )
         assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
-        assert jan_27.paid_by_due_date == _ZERO
+        assert _paid(jan_27) == (_ZERO, _ZERO)
         assert jan_27.lowered_by_true_ups == TrueUpDrop(
             on=_JAN_20, by=Decimal("500.00"),
         )
@@ -783,7 +792,7 @@ class TestATrueUpThatLoweredTheCard:
 
         assert _left(jan_27) == (_ZERO, Decimal("300.00"), Decimal("300.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
-        assert jan_27.paid_by_due_date == Decimal("500.00")
+        assert _paid(jan_27) == (Decimal("500.00"), _ZERO)
         assert jan_27.lowered_by_true_ups is None
 
     def test_a_payment_planned_by_the_true_up_lowers_nothing(

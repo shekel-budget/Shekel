@@ -123,9 +123,9 @@ class PaidWith:
     def credits_named(self) -> "Decimal | None":
         """The credits, for a reader that names them apart: ``None`` where none.
 
-        The warning says "plus $10.00 of refunds or other money into the card"
-        only where there is some, so the payments' sentence reads as ruled
-        otherwise (plan#4116's example).
+        The warning says "Refunds and other credits ($10.00) don't count toward
+        the minimum" only where there is some (ruling plan#4272), so the
+        payments' sentence reads as ruled otherwise (plan#4116's example).
         """
         return self.credits if self.credits > ZERO else None
 
@@ -146,9 +146,11 @@ class StatementToFallDue:
             a card in credit.
         minimum: Its minimum payment, worked out from :attr:`balance` by the
             terms in force at its close, as the minimum amount reads it.
-        paid_with: The payments and the credits by :attr:`due_on`, which
-            :attr:`paid_by_due_date` adds up, and the first payment after it
-            (:class:`PaidWith`).
+        paid_with: The payments and the credits by :attr:`due_on`, and the
+            first payment after it (:class:`PaidWith`).  The payments are the
+            minimum's X for a payment dated :attr:`due_on`; together with the
+            credits they are the statement balance's (the module docstring of
+            :mod:`._card_payment`, ruling plan#4258).
         still_to_pay: What is left to pay of it by :attr:`due_on` as the plan
             stands, by amount: the figure each mode prices a payment dated
             :attr:`due_on` at, never negative.  One key per member.  Not what
@@ -170,18 +172,6 @@ class StatementToFallDue:
     paid_with: PaidWith
     still_to_pay: "dict[CardPaymentModeEnum, Decimal]"
     lowered_by_true_ups: "TrueUpDrop | None"
-
-    @property
-    def paid_by_due_date(self) -> Decimal:
-        """What the plan pays toward it by :attr:`due_on`, payments and credits.
-
-        Every transfer or credit into the card dated after its balance was
-        taken and by :attr:`due_on`: the rule's X for a payment dated
-        :attr:`due_on` toward the statement balance (the module docstring of
-        :mod:`._card_payment`).  The minimum's X is the payments alone (ruling
-        plan#4258).
-        """
-        return self.paid_with.payments + self.paid_with.credits
 
     @property
     def shortfall(self) -> "StatementShortfall | None":

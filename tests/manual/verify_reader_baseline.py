@@ -397,8 +397,9 @@ def _transfer_settle(scenario_id):
     leaf it is the re-bodied one: the arm compares the two, it does not ask
     one producer twice.
 
-    **It asks ``transaction_service.settle_amount(parent_of(leg), basis)``
-    since ruling plan#1983's settle fold** deleted ``leg_settle_amount``, the
+    **It asked ``transaction_service.settle_amount(parent_of(leg), basis)``
+    from ruling plan#1983's settle fold** until plan step plan#4093; that fold
+    deleted ``leg_settle_amount``, the
     same three rules spelled over a leg; on a base before that fold the base's
     copy of this harness asks the deleted function, so the arm again compares
     the two.

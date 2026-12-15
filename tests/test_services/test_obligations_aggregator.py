@@ -296,6 +296,38 @@ class TestObligationsAggregator:
                 f"Active biweekly $100 -> $100 * 26/12 = {expected}; got {result}"
             )
 
+    def test_a_definition_handed_twice_counts_twice_in_both_forms(
+        self, app, seed_user,
+    ):
+        """A total sums what it is handed, a repeat included, in both forms.
+
+        Task plan#4592.  The set is priced once and keyed by the definition,
+        so the priced map holds ONE entry for a definition handed twice;
+        ``committed_monthly`` summed that map's values from task plan#4236,
+        so a repeat counted once there while ``committed_monthly_by_key``
+        summed each group as handed and counted it twice.  Before plan#4236
+        it summed every occurrence.  No caller repeats a definition today;
+        the two forms must still give one answer for one input.
+
+        Arithmetic: $100 biweekly is 100 * 26 / 12 = 216.6666... a month at
+        full precision; handed twice, 433.3333..., rounded once at the
+        boundary to $433.33.  Counted once it would be $216.67.
+        """
+        as_of = date(2026, 5, 20)
+        with app.app_context():
+            tmpl = _create_expense(
+                seed_user, EVERY_PERIOD, Decimal("100.00"), name="Repeated",
+            )
+            db.session.commit()
+            ctx = _pass(as_of, user_id=seed_user["user"].id)
+
+            assert obligations_aggregator.committed_monthly(
+                [tmpl, tmpl], ctx,
+            ) == Decimal("433.33")
+            assert obligations_aggregator.committed_monthly_by_key(
+                {"repeated": [tmpl, tmpl]}, ctx,
+            ) == {"repeated": Decimal("433.33")}
+
     def test_non_repeating_template_contributes_zero(self, app, seed_user):
         """C23-3: a template that does not repeat contributes zero.
 

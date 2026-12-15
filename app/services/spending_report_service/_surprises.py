@@ -69,8 +69,9 @@ def _build_surprises(
         # a derived row at this list would fail loudly rather than subtract a
         # ``None``.  That tripwire FIRED: the amount-source cutovers declared
         # 934 rows derived, 116 of them settled, and this list met one on real
-        # data.  Routing the reader to ``resolve_transaction_amount`` is what
-        # the tripwire was for.
+        # data.  Routing the reader to the amount model's producer
+        # (``resolve_transaction_amount`` then, a set door's entry since plan
+        # step plan#4093) is what the tripwire was for.
         #
         # **THE ACCESSOR ITSELF IS GONE as of plan step X-bu**, and that is why
         # this comment is the record of a fixed defect rather than a warning

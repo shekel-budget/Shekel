@@ -193,9 +193,9 @@ def query_settled_expenses(
 
     **THAT CENSUS STOPPED BEING TOTAL on 2026-09-05, and it is recorded here
     rather than re-run because what changed was reachability, not the row
-    query.**  The surprises list prices a row through
-    ``cash_ledger.resolve_transaction_amount`` as of 2026-09-05 (the
-    ``/analytics/spending`` fix), and rule 4's arm --
+    query.**  The surprises list priced a row through
+    ``cash_ledger.resolve_transaction_amount`` from 2026-09-05 (the
+    ``/analytics/spending`` fix) until plan step plan#4093, and rule 4's arm --
     ``LoanPricing.derive_cash`` -> ``loan_loaders.installment_for`` -- reads a
     ``pay_period`` on every call, because that producer takes the period start
     eagerly.  **From plan step balance:X-au-f-2 it was the PARENT TRANSFER's

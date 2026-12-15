@@ -370,8 +370,9 @@ class TestTransferAmountResolves:
     """What ``budget.transfers.amount`` resolves to, after the property went.
 
     ``Transfer.effective_amount`` was deleted at plan step X-au-c2 and these
-    cases were retargeted onto :func:`cash_ledger.resolve_transfer_amount`, the
-    rule that answers the same question under the amount model.  They are NOT
+    cases were retargeted onto ``cash_ledger.resolve_transfer_amount`` (private
+    since plan step plan#4093), the rule that answers the same question under
+    the amount model.  They are NOT
     equivalent and the difference is the point: the property zeroed a Cancelled
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already

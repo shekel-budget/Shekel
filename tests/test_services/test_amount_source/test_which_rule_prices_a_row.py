@@ -346,16 +346,24 @@ class TestThePinsAreTheContractNow:
         same ask, so they are this one case.  The batch has no status gate
         above the resolve, so it is the surface a cross-scenario row reaches
         first on a page that loads every status.
+
+        **The match names both ids** (task plan#4592): the row's scenario and
+        the basis's, each where the sentence puts it.  It matched
+        ``"prices scenario"`` until then, which held whichever ids the
+        refusal printed or dropped.
         """
         txn = add_txn(
             db.session, seed_user, seed_periods[0], "Haircut", "35.00",
         )
         db.session.flush()
-        foreign = derived_amount_basis(
-            seed_user["user"].id, seed_user["scenario"].id + 1,
-        )
+        own = seed_user["scenario"].id
+        other = own + 1
+        foreign = derived_amount_basis(seed_user["user"].id, other)
 
-        with pytest.raises(AmountUnresolvable, match="prices scenario"):
+        with pytest.raises(
+            AmountUnresolvable,
+            match=rf"is in scenario {own} and this AmountBasis prices scenario {other}\.",
+        ):
             priced_alone(amounts_by_key, txn, foreign)
 
 

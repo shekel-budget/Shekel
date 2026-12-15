@@ -643,6 +643,14 @@ def committed_monthly(
     ``round_money`` (ROUND_HALF_UP via ``app.utils.money``) -- intermediate
     sums stay at full Decimal precision so penny-level drift cannot accumulate.
 
+    **It sums over *templates* as handed, so a definition handed twice counts
+    twice**, as each group of :func:`committed_monthly_by_key` counts it and as
+    the Recurring surface's subtotal counts a row: the set is priced once, and
+    the total reads each occurrence's figure off it.  From task plan#4236
+    until task plan#4592 it summed the priced map's values, and that map
+    holds one entry per definition, so a repeat counted once here and twice
+    everywhere else.
+
     This is the single canonical aggregator behind both the Recurring
     surface's totals (the retired ``/obligations`` page's kernel) and the
     ``/savings`` emergency-fund baseline; the per-goal contribution floors
@@ -670,16 +678,19 @@ def committed_monthly(
         RecurrenceResolutionError: A template's rule names a cadence this
             application does not model, so the total cannot be completed.  The
             whole sum is refused rather than shrunk by one row -- see
-            :func:`monthly_or_none`, and note that this function's three
-            callers (the Recurring surface, the emergency-fund floor and the
-            per-goal contribution floors) each publish a figure a missing row
-            would silently understate.
+            :func:`monthly_or_none`, and note that each figure this total
+            stands for (the emergency-fund floor its caller publishes, the
+            per-goal contribution floors its grouped form publishes and the
+            Recurring surface's subtotals, which equal it by construction) is
+            one a missing row would silently understate.
         AmountUnresolvable: A template's rule has no price for the pass's
             day (:func:`todays_price`) -- refused whole for the same reason.
         RecurrenceGenerationError: See :func:`template_monthly_or_none`.
         BaselineMissingError: See :func:`template_monthly_or_none`.
     """
-    return _committed_total(template_monthly_or_none(templates, ctx).values())
+    templates = list(templates)
+    monthly = template_monthly_or_none(templates, ctx)
+    return _committed_total(monthly[template] for template in templates)
 
 
 def committed_monthly_by_key(

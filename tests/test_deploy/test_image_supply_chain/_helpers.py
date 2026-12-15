@@ -8,9 +8,8 @@ import re
 import shutil
 import subprocess
 
-import yaml
-
 from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import committed_services
 
 
 # ── Files under assertion ──────────────────────────────────────────
@@ -270,10 +269,10 @@ TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 #:   and the prod override pins it through ``SHEKEL_IMAGE``, the image's full reference
 #:   (:class:`TestProdComposeOverridePinsByDigest`).
 #: - The image scan's probe, production's own image, whichever it is running (ruling
-#:   plan#4234): ``tools/update/scan.py`` hands it, as ``SCAN_PROBE``, the id of the image
-#:   production's container runs, refuses one that is not ``sha256:`` and its 64 hex
-#:   digits, and runs no probe unless the load names that image
-#:   (``tools/update/test_scan.py``'s
+#:   plan#4234): ``tools/update/scan.py`` reads the id of the image production's container
+#:   runs, refuses one that is not ``sha256:`` and its 64 hex digits, runs no probe unless
+#:   the load names that image, and hands the probe, as ``SCAN_PROBE``, the name it gives that
+#:   image for the run alone (ruling plan#4274; ``tools/update/test_scan.py``'s
 #:   ``test_a_container_that_names_no_image_digest_saves_nothing`` and
 #:   ``test_a_load_that_names_another_image_runs_no_probe``); its line is that variable
 #:   alone, required (``tests/test_deploy/test_scan_compose.py``'s
@@ -286,18 +285,7 @@ PINNED_ELSEWHERE = frozenset({
 
 
 def _compose_images() -> tuple[list[str], dict[tuple[str, str], str]]:
-    """Every committed compose file (``git ls-files``, so a new one anywhere in the tree is
-    read too) and every ``image:`` its services name, by ``(compose file, service)``."""
-    listed = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
-        capture_output=True, text=True, check=True, timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-    )
-    files = listed.stdout.split()
-    images: dict[tuple[str, str], str] = {}
-    for name in files:
-        with (REPO_ROOT / name).open(encoding="utf-8") as fh:
-            services = yaml.safe_load(fh).get("services") or {}
-        for service, spec in services.items():
-            if "image" in spec:
-                images[(name, service)] = spec["image"]
-    return files, images
+    """Every committed compose file and every ``image:`` its services name, by ``(compose
+    file, service)``, read from the one walk of them (:func:`committed_services`)."""
+    files, services = committed_services()
+    return files, {where: spec["image"] for where, spec in services.items() if "image" in spec}

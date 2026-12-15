@@ -26,6 +26,7 @@ import yaml
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
     NGINX_TEST_IMAGE,
+    committed_services,
     production_compose_environment,
     render_production_compose,
     service,
@@ -350,3 +351,30 @@ class TestWudWatchesTheProductionContainers:
             override = yaml.safe_load(fh)["services"]
         for name in self.WATCHED:
             assert "labels" not in override.get(name, {}), name
+
+
+class TestTheHostScanSkipsTheAppImage:
+    """Shekel's own daily image scan scans the image production's app container runs (rulings
+    plan#3817, plan#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
+    outside this repository) skips a running container carrying :attr:`LABEL` and scans every
+    other (ruling plan#4275).  Production's app is the one service of any compose file to carry
+    it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
+    and those of the containers the dev compose file starts, stay the host scan's.  The scan
+    compose file's containers run on the developer's rootless daemon, which the host scan,
+    reading the system daemon, never sees."""
+
+    #: The label's name, and its value on the app, as the host scan reads them from a running
+    #: container.
+    LABEL, VALUE = "shekel.own-image-scan", "true"
+
+    def test_production_s_app_alone_carries_it(self) -> None:
+        """Of every service of every committed compose file, ``docker-compose.yml``'s app alone
+        carries the label, set ``true``; the census read the base file, so it cannot pass by
+        reading nothing."""
+        files, services = committed_services()
+        assert BASE_COMPOSE.name in files, files
+        carrying = {where: label.partition("=")[2]
+                    for where, defined in services.items()
+                    for label in defined.get("labels", [])
+                    if label.partition("=")[0] == self.LABEL}
+        assert carrying == {(BASE_COMPOSE.name, "app"): self.VALUE}

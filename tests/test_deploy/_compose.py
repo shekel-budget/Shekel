@@ -1,4 +1,5 @@
-"""The bundled services, read from the ONE file that declares them.
+"""The compose files as the deploy tests read them: the bundled services from the ONE file
+that declares them, and every committed compose file by one walk.
 
 ``docker-compose.yml``'s ``nginx`` service is the repo's only statement of
 which nginx it ships, so the deploy tests that run ``nginx -t`` (or stand a
@@ -8,6 +9,13 @@ said 1.27) then moves the tested parser in the same commit, with no second
 spelling to fall behind.  ``test_valkey_store.py`` starts the ``valkey``
 service, and makes its socket's volume, as that file declares them, for the
 same reason.
+
+:func:`committed_services` is the one walk of every committed compose file and its services
+(CLAUDE.md rule 14, plan#4401): the census of pinned images
+(``test_image_supply_chain/_helpers.py``'s ``_compose_images``) and the census of the host
+scan's label (``test_deploy_configs.py``'s ``TestTheHostScanSkipsTheAppImage``) both read it,
+so they cannot disagree on which files and services exist.  A test that grades one named
+file still reads that file itself.
 
 What this is NOT: the version fronting production.  The prod override parks
 the bundled service and the shared ``/opt/docker/nginx`` container proxies
@@ -66,6 +74,26 @@ def volume(name: str) -> dict[str, object]:
     """
     with BASE_COMPOSE.open(encoding="utf-8") as fh:
         return yaml.safe_load(fh)["volumes"][name]
+
+
+def committed_services() -> tuple[list[str], dict[tuple[str, str], dict[str, object]]]:
+    """Every committed compose file (``git ls-files``, so a new one anywhere in the tree is
+    read too) and each service's definition as parsed, by ``(compose file, service)``.
+
+    A file whose ``services:`` is empty or absent defines none.  The ``git`` call has no
+    timeout of its own: the per-test timeout (``pytest.ini``) bounds it.
+    """
+    listed = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
+        capture_output=True, text=True, check=True,
+    )
+    files = listed.stdout.split()
+    services: dict[tuple[str, str], dict[str, object]] = {}
+    for name in files:
+        with (REPO_ROOT / name).open(encoding="utf-8") as fh:
+            defined = yaml.safe_load(fh).get("services") or {}
+        services.update({(name, service): spec for service, spec in defined.items()})
+    return files, services
 
 
 def bundled_nginx_image() -> str:

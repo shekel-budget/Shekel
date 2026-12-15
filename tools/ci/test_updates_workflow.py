@@ -12,6 +12,7 @@ import yaml
 from tools.ci import arcs
 from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, ALERT
 from tools.ci.test_ci_workflow import _is_a_limit, _workflows
+from tools.update.app import SLUG_VARIABLE
 
 
 #: The update workflow (rulings plan#2448-plan#2450), its jobs that hold the App's key, and the
@@ -130,9 +131,11 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
         out the workflow's own commit; the key goes to the mint alone, narrowed to the two
         permissions each job was measured to need, Workflows never among them (``updates.yml``,
         THE KEY; rulings plan#2477, plan#2807), and the token to the one step after it, which
-        runs the job's module; the door's three secrets go to the queue's step alone, which
-        tells the plan tracker (THE PLAN TRACKER); no other step names a secret, by attribute,
-        by index (``secrets['UPDATE_APP_KEY']``) or whole."""
+        runs the job's module; the queue's step alone is handed the App's slug as the mint
+        outputs it, by which it knows the App's pull requests (ruling plan#4394); the door's
+        three secrets go to the queue's step alone, which tells the plan tracker (THE PLAN
+        TRACKER); no other step names a secret, by attribute, by index
+        (``secrets['UPDATE_APP_KEY']``) or whole."""
         jobs = self._workflow()["jobs"]
         assert {name: job["environment"] for name, job in jobs.items()
                 if "environment" in job} == dict.fromkeys((*KEYED, "alert"), "update")
@@ -150,6 +153,8 @@ class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
                 "private-key": "${{ secrets.UPDATE_APP_KEY }}",
                 "permission-contents": "write", "permission-pull-requests": "write"}, name
             assert use["env"]["UPDATE_TOKEN"] == "${{ steps.token.outputs.token }}", name
+            assert use["env"].get(SLUG_VARIABLE) == (
+                "${{ steps.token.outputs.app-slug }}" if name == "queue" else None), name
             assert use["run"].startswith(f"python -m {module}"), name
             assert secrets_named(mint) == {"UPDATE_APP_KEY"}, name
             tells = DOOR_SECRETS if name == "queue" else {}

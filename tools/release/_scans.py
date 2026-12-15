@@ -25,7 +25,7 @@ whatever the scan did: this reading rests on that type, as the unit's source say
 A run whose job ended any other way, whatever systemd names the result, is failed until a later
 run is done.  The newest run by when it ended is the one judged: a run still going has no end
 yet, so the run before it is judged.  None on record refuses the release too, saying how to
-start one: the timer not installed (plan#3971 installs it), or this user unable to read the
+start one: the timer not installed (plan#4365 installs it), or this user unable to read the
 system's journal, whose runs it then cannot see.  A record not as PID 1 writes it is refused whole
 (:class:`~tools.release._model.ReleaseError`), and journalctl failing judges nothing: the
 release's exit 2, never a pass.

@@ -78,7 +78,7 @@ if [[ $refs != "$listed" ]]; then
 fi
 names=$(grep -v ' ' <<<"$refs")
 mapfile -t repositories <<<"$names"
-echo "check-copy: git fsck passed and the refs equal the list, in ${#repositories[@]} repositories"
+echo "check-copy: git fsck passed and the refs equal the list; repositories: ${#repositories[@]}"
 
 # 2. The database. The image's first start runs initdb and a server of its own before the real
 # one, so the dump waits for the line the image prints between them.

@@ -35,11 +35,12 @@ fail() {
 }
 
 # Gitea answers its health check within a minute of starting. Also the EXIT trap while Gitea is
-# stopped, so a failure part-way still starts it.
+# stopped, so a failure part-way still starts it. curl is silent: its first tries meet a Gitea
+# still starting, and only the minute's end is a failure.
 start_gitea() {
     docker start gitea >/dev/null
     for _ in {1..60}; do
-        if curl -fsS -o /dev/null -m 5 http://127.0.0.1:3000/api/healthz; then
+        if curl -fs -o /dev/null -m 5 http://127.0.0.1:3000/api/healthz; then
             return 0
         fi
         sleep 1
@@ -91,4 +92,4 @@ if [[ -n $old ]]; then
     rm -rf -- "${old[@]}"
 fi
 count=$(grep -cv ' ' "$into/$stamp/refs")
-echo "gitea-backup: $into/$stamp made, holding $count repositories"
+echo "gitea-backup: $into/$stamp made; repositories in it: $count"

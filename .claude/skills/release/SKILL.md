@@ -522,13 +522,15 @@ Its verdict is the last line, read as step 0 says. Once it reads `completed succ
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
 gh run view <run> --log > "$R/build_log_<run>.txt" 2>&1; echo "exit=$?"
-echo "DIGEST=\"$(sed -n 's/.*Image digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$R/build_log_<run>.txt")\"" \
+echo "DIGEST=\"$(sed -n 's/.*Image: [^ ]*@\(sha256:[0-9a-f]\{64\}\)$/\1/p' "$R/build_log_<run>.txt")\"" \
     >> ~/projects/shekel-handoffs/releases/current.sh
 ```
 
-The digest is the build log's own `Image digest:` line, never the first `sha256:` in the log (on
-10-13 that was a Buildx image's pull). Read `current.sh`'s new `DIGEST` line back: an empty one is a
-STOP. A failed build is a STOP but for the one case below: production is untouched, but a build
+The digest is the one ending the build log's own `Image:` line, the full reference of the image the
+build pushed, which its step `Emit image digest for downstream pinning` prints (`test_image_signing.py`
+runs that step and this `sed` together); never the first `sha256:` in the log (on 10-13 that was a
+Buildx image's pull), nor a runner's `Image:` line, which names no digest. Read `current.sh`'s new
+`DIGEST` line back: an empty one is a STOP. A failed build is a STOP but for the one case below: production is untouched, but a build
 that failed at signing has already pushed an unsigned `:latest`, which only `shekel-deploy`'s
 cosign check keeps out of production; say so in the report.
 

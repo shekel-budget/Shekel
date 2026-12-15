@@ -24,7 +24,7 @@ from tests.test_deploy._repository import (
 )
 from tools.release import ReleaseError, repository
 
-from ._helpers import GITIGNORE, DEPLOY_README, DOCKER_PUBLISH_WORKFLOW
+from ._helpers import GITIGNORE, DEPLOY_README, DOCKER_PUBLISH_WORKFLOW, RELEASE_SKILL
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -127,51 +127,137 @@ class TestDockerPublishWorkflowSignsImage:
     def test_the_summary_prints_the_pin_and_the_deploy_s_check(
         self, parsed: dict, tmp_path: Path,
     ) -> None:
-        """The digest step, its script run as written under the environment GitHub gives it,
-        writes a summary holding the ``SHEKEL_IMAGE`` line ``shekel-deploy`` writes and a
-        ``cosign verify`` of the one signer the deploy accepts, each built from the repository
-        the deploy names (ruling D12): the address lowercased, as docker accepts a reference
-        only so (the summary once printed ``ghcr.io/shekel-budget/Shekel@...``), and the
-        identity matched whole, not the anchored regexp the deploy no longer checks.
-
-        The script reads only its environment: ``REGISTRY`` and ``IMAGE_NAME`` from the
-        workflow's ``env``, ``DIGEST`` from the build step, ``GITHUB_REPOSITORY`` from the
-        runner.  So it is run here with the values GitHub would give a run of the repository
-        the deploy names, under the shell GitHub runs a ``run:`` in.
+        """The digest step, its script run as written under the environment GitHub gives it
+        (:func:`_run_the_digest_step`), writes a summary holding the ``SHEKEL_IMAGE`` line
+        ``shekel-deploy`` writes and a ``cosign verify`` of the one signer the deploy accepts,
+        each built from the repository the deploy names (ruling D12): the address lowercased,
+        as docker accepts a reference only so (the summary once printed
+        ``ghcr.io/shekel-budget/Shekel@...``), and the identity matched whole, not the anchored
+        regexp the deploy no longer checks.
         """
-        step = next(
-            (s for s in parsed["jobs"]["build-and-push"]["steps"]
-             if s.get("name") == "Emit image digest for downstream pinning"),
-            None,
-        )
-        assert step is not None, "docker-publish.yml lost its digest summary step"
-        assert step["env"] == {"DIGEST": "${{ steps.build.outputs.digest }}"}, step["env"]
-        assert parsed["env"]["IMAGE_NAME"] == "${{ github.repository }}", parsed["env"]
-        assert "${{" not in step["run"], (
-            "the summary step's script holds an expression, which this test cannot give it "
-            "as GitHub would: pass the value through the step's env instead"
-        )
         digest = "sha256:" + "d" * 64
-        summary = tmp_path / "summary.md"
-        environment = {
-            "PATH": "/usr/bin:/bin",
-            "REGISTRY": parsed["env"]["REGISTRY"],
-            "IMAGE_NAME": named(),
-            "GITHUB_REPOSITORY": named(),
-            "DIGEST": digest,
-            "GITHUB_STEP_SUMMARY": str(summary),
-        }
-        ran = subprocess.run(
-            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
-            env=environment, capture_output=True, text=True, timeout=30, check=False,
-        )
-        assert ran.returncode == 0, ran.stderr
-        written = summary.read_text(encoding="utf-8")
+        _, _, written = _run_the_digest_step(parsed, tmp_path, digest)
         reference = f"{image_address()}@{digest}"
         assert f"\nSHEKEL_IMAGE={reference}\n" in written, written
         assert f"\n    --certificate-identity '{signing_identity()}' \\\n" in written, written
         assert f"\n    {reference}\n" in written, written
         assert "regexp" not in written, written
+
+
+#: The image build's step that prints the image it pushed, in the run's log and its summary.
+DIGEST_STEP = "Emit image digest for downstream pinning"
+
+
+def _run_the_digest_step(parsed: dict, tmp_path: Path, digest: str) -> tuple[dict, str, str]:
+    """Run the image build's digest step's script as written, ``DIGEST`` being ``digest``.
+
+    The script reads only its environment: ``REGISTRY`` and ``IMAGE_NAME`` from the
+    workflow's ``env``, ``DIGEST`` from the build step, ``GITHUB_REPOSITORY`` from the
+    runner.  So it is run here with the values GitHub would give a run of the repository
+    the deploy names, under the shell GitHub runs a ``run:`` in.
+
+    Args:
+        parsed: ``docker-publish.yml`` as parsed.
+        tmp_path: A directory the step's summary file is written in.
+        digest: The build step's digest, ``sha256:`` and 64 hex digits.
+
+    Returns:
+        The step as parsed, the script's standard output (what the run's log shows of it)
+        and the summary it wrote.
+    """
+    step = next(
+        (s for s in parsed["jobs"]["build-and-push"]["steps"] if s.get("name") == DIGEST_STEP),
+        None,
+    )
+    assert step is not None, "docker-publish.yml lost its digest summary step"
+    assert step["env"] == {"DIGEST": "${{ steps.build.outputs.digest }}"}, step["env"]
+    assert parsed["env"]["IMAGE_NAME"] == "${{ github.repository }}", parsed["env"]
+    assert "${{" not in step["run"], (
+        "the summary step's script holds an expression, which this test cannot give it "
+        "as GitHub would: pass the value through the step's env instead"
+    )
+    summary = tmp_path / "summary.md"
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "REGISTRY": parsed["env"]["REGISTRY"],
+        "IMAGE_NAME": named(),
+        "GITHUB_REPOSITORY": named(),
+        "DIGEST": digest,
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    ran = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        env=environment, capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return step, ran.stdout, summary.read_text(encoding="utf-8")
+
+
+def _as_the_run_log_shows(step: dict, printed: str) -> str:
+    """The digest step's part of a run's log as ``gh run view --log`` prints it, after a line
+    of another step's that a real log holds too.
+
+    The shape is a real release's log (``releases/2026-11-14/build_log_43659499436.txt``,
+    read 2026-12-14): each line is the job, a tab, the step, a tab, a timestamp and the line;
+    GitHub first echoes the step's script a line at a time in color, then prints its output;
+    and each job's ``Set up job`` prints the runner's image as ``Image: ubuntu-26.04``, with
+    no digest.
+
+    Args:
+        step: The digest step as parsed.
+        printed: The script's standard output.
+
+    Returns:
+        The log's text, each line ending in a newline.
+    """
+    def logged(name: str, text: str) -> str:
+        """One line of the job ``build-and-push``'s step ``name``, printing ``text``."""
+        return f"build-and-push\t{name}\t2026-12-15T00:44:25.7217368Z {text}\n"
+
+    return "".join(
+        [logged("Set up job", "Image: ubuntu-26.04")]
+        + [logged(DIGEST_STEP, f"\x1b[36;1m{line}\x1b[0m") for line in step["run"].splitlines()]
+        + [logged(DIGEST_STEP, line) for line in printed.splitlines()]
+    )
+
+
+class TestTheReleaseReadsTheBuiltImagesDigest:
+    """The release's step 7 (``.claude/skills/release/SKILL.md``) reads the digest of the image
+    the release built from the build's log, by a ``sed`` program, and hands it to the dry run
+    and the deploy.  The image build's digest step prints the line that program reads, so the
+    two are held together here: plan#4390 changed the line to the image's full reference and
+    left the program reading the old one, so the release carrying it would have read no digest
+    after its merge into ``main`` (the adversarial review, plan#4363).
+    """
+
+    #: Step 7's ``sed`` program, on the line that appends ``DIGEST`` to the run's values.
+    PROGRAM = re.compile(r"sed -n '([^']+)' \"\$R/build_log_<run>\.txt\"")
+
+    def test_step_7_reads_the_digest_the_build_prints(self, tmp_path: Path) -> None:
+        """Step 7's one ``sed`` program, run over a log holding the digest step's output as
+        that step prints it, prints exactly the digest: not the runner's ``Image:`` line, and
+        not GitHub's echo of the step's own script."""
+        programs = self.PROGRAM.findall(RELEASE_SKILL.read_text(encoding="utf-8"))
+        assert len(programs) == 1, (
+            f"{RELEASE_SKILL} holds {len(programs)} sed programs reading the build log, where "
+            f"step 7's is the one: {programs}"
+        )
+        with DOCKER_PUBLISH_WORKFLOW.open(encoding="utf-8") as fh:
+            parsed = yaml.safe_load(fh)
+        digest = "sha256:" + "d" * 64
+        step, printed, _ = _run_the_digest_step(parsed, tmp_path, digest)
+        log = tmp_path / "build_log.txt"
+        log.write_text(_as_the_run_log_shows(step, printed), encoding="utf-8")
+        read = subprocess.run(
+            ["sed", "-n", programs[0], str(log)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert read.returncode == 0, read.stderr
+        assert read.stdout == f"{digest}\n", (
+            f"step 7's sed program {programs[0]!r} read {read.stdout!r} from the build's log, "
+            f"where the digest step printed {printed!r}: the release would hand the dry run "
+            f"and the deploy no digest, or the wrong one."
+        )
 
 
 class TestTheDeployNamesTheRepositoryOnce:

@@ -37,6 +37,9 @@ DEPLOY_README = REPO_ROOT / "deploy" / "README.md"
 DOCKER_PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "docker-publish.yml"
 
 
+RELEASE_SKILL = REPO_ROOT / ".claude" / "skills" / "release" / "SKILL.md"
+
+
 # The Python base image's FROM lines.  We do not pin to a specific
 # digest here because the digest is expected to rotate over time; the
 # assertion is that the digest pin EXISTS, not that it points at one

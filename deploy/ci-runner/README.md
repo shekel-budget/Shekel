@@ -20,6 +20,7 @@ plan#4448).
 | `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
 | `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the console's shell. |
+| `as-runner.sh` | The machine's `/usr/local/sbin/shekel-as-runner`: a command run as the runner, in a job's environment. |
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
 | `hosts` | The machine's `/etc/hosts`. |
 | `machine.json` | The machine's Firecracker config: kernel, disks, CPUs and memory. |
@@ -27,6 +28,8 @@ plan#4448).
 | `network-test.sh` | The sealed network's proof, from inside two machines. |
 | `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
 | `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
+| `suite-inputs.sh` | Builds the suite's inputs disk: one commit's checkout, uv, Python, packages and images. |
+| `suite-job.sh` | CI's test job, run in a machine from the inputs disk. |
 
 ## Prerequisites
 
@@ -142,10 +145,23 @@ this one is built on kernel.org's, and booting it is the test. In a machine, `/p
 the config it was built from.
 
 **The root disk** is Ubuntu 26.04 with Docker's own packages, git, Node 24 and Gitea's runner, and
-`init.sh` as its first process. It formats the blank scratch disk and puts on it Docker's data,
-`/tmp`, `/var/tmp`, `/root` and the runner's home: everything a job writes. The runner's account is
-GitHub's: `runner`, uid 1001, in `docker`. Docker keeps images in containerd's store, its default
-since Docker 29, under `/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
+`init.sh` as its first process. It also carries what CI's test job takes from GitHub's runner image,
+as that image does (ruling plan#4610). Each was missing from the root disk on 2026-12-15:
+
+- `libpq5`, which psycopg loads;
+- `gcc`, `libc6-dev` and `libpq-dev`: every job's `uv sync --locked` builds `psycopg-c`, which
+  `uv.lock` holds only as source;
+- `curl` and `openssl`, which the nginx tests run on the job's machine; without `openssl`, they
+  skip;
+- `tzdata`, the system's time zones: the app cannot start without `America/New_York`.
+
+`init.sh` formats the blank scratch disk and puts on it Docker's data, `/tmp`, `/var/tmp`, `/root`
+and the runner's home: everything a job writes. It also makes `/dev/fd`, which the kernel's `/dev`
+lacks and a shell's process substitution opens. The runner's account is GitHub's: `runner`, uid
+1001, in `docker`. A job runs as it through `shekel-as-runner` (`as-runner.sh`), the one home of a
+job's environment, which makes the runner's runtime directory, where `scripts/test.sh`'s cluster
+puts its socket. Docker keeps images in containerd's store, its default since Docker 29, under
+`/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
 
 ## Booting a machine by hand
 
@@ -176,6 +192,39 @@ machine's shell opens once Docker is up. There, `docker info` names the containe
 ```bash
 sudo rm -r "/var/lib/shekel-ci/jail/firecracker/${id}"
 ```
+
+## The suite's inputs disk
+
+A machine reaches no internet, and until the local copies (plan#4458) nothing here serves CI's
+inputs. So for the suite to run in a machine, `suite-inputs.sh` builds a read-only disk of one
+commit's inputs, on the rootless daemon:
+
+- a depth-1 clone of the commit, as CI's checkout makes;
+- the Dockerfile's uv, and uv's Python and cache once `uv sync --locked` has run. The sync runs in a
+  container of the commit's own root disk, so `psycopg-c` is built with the root disk's compiler.
+- each image the suite runs, by the reference the commit gives it. They come through the rootless
+  daemon's containerd, which keeps each image's digest, so `docker load` names it as the commit
+  does.
+- `suite-job.sh`, CI's test job. It loads the images, copies the rest to the runner's home, syncs
+  the lock offline, and runs `scripts/test.sh` as `ci.yml`'s test job does, with `CI=true`.
+
+```bash
+deploy/ci-runner/suite-inputs.sh HEAD /var/tmp/shekel-ci-inputs
+```
+
+It prints what the disk holds and its path, `suite-inputs-<sha256>.ext4`. On this host it took 38
+seconds, and the disk is 1.2 GB (2026-12-15). `/var/tmp` is outside snapper's snapshots.
+
+A machine given the disk as its third drive, `/dev/vdc`, runs the job from its console:
+
+```bash
+mkdir /scratch/inputs && mount -o ro /dev/vdc /scratch/inputs
+bash /scratch/inputs/suite-job.sh /scratch/inputs        # the whole suite
+bash /scratch/inputs/suite-job.sh /scratch/inputs 0/6    # shard 0 of 6, as ci.yml's test (0)
+```
+
+Each step prints `SUITE-STEP NAME SECONDS STATUS`, and the last line is `SUITE-EXIT STATUS`. An
+image the suite runs and the disk lacks cannot be pulled in the machine: its tests fail or skip.
 
 ## The sealed network
 

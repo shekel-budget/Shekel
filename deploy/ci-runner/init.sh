@@ -45,6 +45,13 @@ mount -t cgroup2 -o nosuid,nodev,noexec cgroup2 /sys/fs/cgroup
 mount -t tmpfs -o nosuid,nodev,mode=0755 run /run
 mkdir /dev/pts /dev/shm
 mount -t devpts -o nosuid,noexec,gid=5,mode=0620,ptmxmode=0666 devpts /dev/pts
+# The kernel's devtmpfs has no /dev/fd, which udev makes on a full system, and
+# bash's process substitution opens /dev/fd/N: scripts/test.sh's start stops
+# without it (measured 2026-12-15).
+ln -s /proc/self/fd /dev/fd
+ln -s fd/0 /dev/stdin
+ln -s fd/1 /dev/stdout
+ln -s fd/2 /dev/stderr
 mount -t tmpfs -o nosuid,nodev,mode=1777 shm /dev/shm
 ip link set lo up
 

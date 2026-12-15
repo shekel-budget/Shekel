@@ -229,6 +229,45 @@ adds the finding to `secret-check/known-findings` as `gitleaks` prints its finge
 pull request is pushed without the refused commit; once this clone takes it (below), the push
 passes.
 
+**The list before the move's first push.** `secret-check/known-findings` holds every finding the
+check reads in Shekel's branches and tags on GitHub as they stood on 2026-12-15 (plan#4460), each
+group reviewed. A commit made since can hold one too. So once GitHub takes no more pushes, and
+before the first push of Shekel into Gitea, the move runs the check over every branch and tag GitHub
+holds, in a throwaway repository inside Gitea's own image, from any checkout of Shekel on this host:
+
+```bash
+clone=/opt/docker/gitea/shekel
+repo=$(git rev-parse --path-format=absolute --git-common-dir)
+git --git-dir="$repo" fetch --prune --tags origin
+out=$(mktemp)
+docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec \
+    --security-opt no-new-privileges:true --cap-drop ALL --user "$(id -u):$(id -g)" \
+    --volume "$repo:/repo:ro" --volume "$clone:/srv/shekel:ro" \
+    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro \
+    --entrypoint bash "$(docker inspect --format '{{.Config.Image}}' gitea)" -c '
+        mkdir -p "$TMPDIR"
+        git init -q --bare /tmp/server.git
+        printf "#!/bin/sh\nexec /bin/bash /srv/shekel/forge/gitea/secret-check/pre-receive.sh\n" \
+            >/tmp/server.git/hooks/pre-receive
+        chmod 0755 /tmp/server.git/hooks/pre-receive
+        git --git-dir=/repo push -q /tmp/server.git "^refs/heads/HEAD" \
+            "refs/remotes/origin/*:refs/heads/*" "refs/tags/*:refs/tags/*"' >"$out" 2>&1
+echo "exit $?"
+sed -n -e 's/[[:space:]]*$//' -e 's/^remote: Fingerprint: *//p' "$out" | sort -u
+```
+
+The image's `TMPDIR`, `/tmp/gitea`, is a folder Gitea makes as it starts, and without it the check
+refuses the push before reading anything (measured 2026-12-15). `^refs/heads/HEAD` keeps out
+`origin/HEAD`, which names `main`'s commit: git matches a push's `^` against the name pushed to, and
+`^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15, git 2.54 in Gitea's image and
+2.56 on this host).
+
+`exit 0` is a push the check passed: the list holds every finding. Otherwise each line printed is a
+finding the list lacks, and `$out` holds the check's whole answer. Each is reviewed as the list's
+groups were, and added with a note by a pull request into `dev`; once this clone takes it (below),
+the block is run again until it exits 0. It reads `origin`'s branches and tags alone: a branch that
+never reached GitHub is checked when it is pushed into Gitea, as every push is.
+
 **gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
 publishes, and CI installs the same build. A new one is a pull request moving both; then run the
 installer as in step 1 of the setup. Nothing watches for gitleaks's releases.

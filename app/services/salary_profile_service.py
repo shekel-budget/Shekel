@@ -67,9 +67,8 @@ deactivation in it.
 
 import logging
 
-from app.exceptions import AmountUnresolvable
 from app.services.amount_ownership import state_own_amount
-from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from app.services.cash_ledger import amounts_by_key_or_none, derived_amount_basis
 from app.utils.log_events import BUSINESS, EVT_SALARY_ROWS_FROZEN, log_event
 
 logger = logging.getLogger(__name__)
@@ -129,28 +128,24 @@ def archive_profile(profile) -> int:
     # a column and the resolver REFUSES a foreign basis, so the grouping is the
     # key rather than a convenience.
     #
-    # Each row is asked as a SET OF ONE (plan step plan#4093, ruling plan#4123:
-    # pricing one row is private to the amount model), because a row's
-    # refusal is that row's answer here -- it is left declared, below -- and a
-    # set door refuses the whole set at its first refusal.  The door loads
-    # what pricing the row reads before it prices; the rows share the one
-    # definition, so its inputs are loaded once, by the first row asked
-    # that misses them.
-    bases: dict[int, object] = {}
-    frozen = 0
+    # Each scenario's rows are asked as ONE set through the amounts door's
+    # per-item form (ruling plan#4557), because a row's refusal is that row's
+    # answer here -- ``None``, and the row is left declared, below -- never
+    # its neighbours'.  The door loads what pricing the set reads once.
+    by_scenario: dict[int, list] = {}
     for row in template.transactions:
-        if row.amount_source_id is None:
-            continue
-        if row.scenario_id not in bases:
-            bases[row.scenario_id] = derived_amount_basis(
-                profile.user_id, row.scenario_id,
-            )
-        try:
-            resolved = amounts_by_key([row], bases[row.scenario_id])[row.id]
-        except AmountUnresolvable:
-            continue
-        state_own_amount(row, resolved)
-        frozen += 1
+        if row.amount_source_id is not None:
+            by_scenario.setdefault(row.scenario_id, []).append(row)
+    frozen = 0
+    for scenario_id, rows in by_scenario.items():
+        resolved = amounts_by_key_or_none(
+            rows, derived_amount_basis(profile.user_id, scenario_id),
+        )
+        for row in rows:
+            if resolved[row.id] is None:
+                continue
+            state_own_amount(row, resolved[row.id])
+            frozen += 1
 
     log_event(
         logger, logging.INFO, EVT_SALARY_ROWS_FROZEN, BUSINESS,

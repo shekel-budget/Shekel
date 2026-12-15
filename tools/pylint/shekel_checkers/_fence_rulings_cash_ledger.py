@@ -185,6 +185,13 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # for a contribution.  Its leg twin ``leg_amounts_by_key`` (leaf
     # X-bi-6-1) was ruled here until ruling plan#1983 folded the two.
     "amounts_by_key",
+    # The PER-ITEM forms of the two batches (ruling plan#4557): the same
+    # body, one load for the set, and a refused item answers ``None`` alone
+    # where its batch refuses the set.  Non-producers on their batches'
+    # ground -- a dict keyed by a row's id or a leg's pair, each entry one
+    # parent's amount or worth, nothing folded, dated, summed or anchored.
+    "amounts_by_key_or_none",
+    "contributions_by_key_or_none",
     # The settle composition's door onto the amount model's LOADER (plan
     # step plan#4093, ruling plan#4121): it re-selects by primary key the
     # rows a settle's figure would fetch an input for, and returns nothing.

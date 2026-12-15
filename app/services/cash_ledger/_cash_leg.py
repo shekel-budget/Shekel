@@ -291,7 +291,7 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     (``+`` income, ``-`` expense) -- behind the same TOTAL contributing gate
     :func:`movement_cash_leg` applies to a movement: a non-contributing row is
     worth ``0.00`` whatever *gross* says.  Its one caller is the statement
-    matcher (``statement_match._settle_price.settle_price``, plan step
+    matcher (``statement_match._settle_price.settle_prices``, plan step
     ``bank_import:X-f6a-2``),
     which must compare a bank line against what the app would move if the
     Projected row it names settled -- and which asks this ONLY of a row that

@@ -33,7 +33,7 @@ Architecture:
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
 
 from app.exceptions import ValidationError
@@ -42,6 +42,7 @@ from app.services import posting_service
 from app.services.cash_ledger import (
     AmountBasis,
     contributions_by_key,
+    contributions_by_key_or_none,
     derived_amount_basis,
     load_settlement_inputs,
 )
@@ -227,11 +228,14 @@ def settle_amounts_by_key(
     **A set door, one parent being a set of one** (plan step plan#4093,
     ruling plan#4123: callers price a set).  ``settle_amount`` was its
     one-parent form until that step moved its last caller onto this; the
-    verbs ask a set of one, the reconcile panel its whole offer list, and the
-    statement matcher each item alone, since an item's refusal is that item's
-    answer there.  It is keyed by the side and valued by its parent like the
-    amount model's own set doors (``cash_ledger.amounts_by_key``), so both
-    legs of one transfer read one figure.
+    verbs ask a set of one and the reconcile panel its whole offer list, and
+    the statement matcher asks :func:`settle_amounts_by_key_or_none`, the
+    same composition answering ``None`` for an item the amount model cannot
+    price (ruling plan#4557).  It is keyed by the side and valued by its
+    parent like the amount model's own set doors
+    (``cash_ledger.amounts_by_key``), so both legs of one transfer read one
+    figure, and it loads what it prices before it prices, as they do
+    (ruling plan#4121; :func:`_settle_figures` says how).
 
     **A transfer is priced here too, by the same three rules** (ruling
     **plan#1983**, "price the parent, draw the side"): refuse a deleted one,
@@ -243,22 +247,6 @@ def settle_amounts_by_key(
     with a refusal of its own and a third spelling inside the transfer's
     settle; nothing a tick offers and nothing it books can part across the
     two tables now.
-
-    **It loads what it prices before it prices**, as the amount model's set
-    doors do (ruling plan#4121), through ``cash_ledger.load_settlement_inputs``:
-    every parent is refused first if no door may settle it
-    (:func:`reject_unsettleable`, asked by that loader once the parents' own
-    columns are loaded and before anything could flush), so a refused set
-    writes none of a caller's staged state; then the parents missing an input
-    the settle reads are re-selected (each row's entries, and what the
-    valuation reads), so the figures below run no query and a set already
-    loaded costs none.  Each parent is then answered by its own records where
-    they answer (:func:`fixed_settle_amount`), and the rest are valued as one
-    set through ``cash_ledger.contributions_by_key``, the amount model's door
-    for what a parent is WORTH: this composition lives above that package (it
-    reads the status seam, which imports it), so it asks the door rather than
-    being one.  Everything the door would load is loaded by then, so it
-    issues no statement.
 
     It is a PURE read: nothing here mutates, so the panel asks it of its
     offered rows and the verb asks it again at the settle.
@@ -316,12 +304,70 @@ def settle_amounts_by_key(
             cannot price it.  A refusal is never a fallback, and the set is
             refused whole at its first one.
     """
+    return _settle_figures(items, basis, contributions_by_key)
+
+
+def settle_amounts_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`settle_amounts_by_key`'s map, ``None`` for an item it cannot price.
+
+    **Its per-item form** (ruling plan#4557): the same composition over
+    ``cash_ledger.contributions_by_key_or_none``, so a parent the amount
+    model cannot price answers ``None`` alone, for the statement matcher,
+    which counts such an item unpriceable.  A parent no door may settle
+    still refuses the set: a defect to surface, never an item's answer.
+
+    Args:
+        items: As :func:`settle_amounts_by_key` takes them.
+        basis: As :func:`settle_amounts_by_key` takes it.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        ValidationError: As :func:`settle_amounts_by_key` raises it.
+    """
+    return _settle_figures(items, basis, contributions_by_key_or_none)
+
+
+def _settle_figures(
+    items: Iterable[PlanItem],
+    basis: AmountBasis,
+    worth_of: "Callable[[list[PlanItem], AmountBasis], Mapping]",
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return what settling each item's parent would book, its worth asked of *worth_of*.
+
+    The settle composition's ONE body (ruling plan#4557): its two forms
+    differ only in the amount model door asked for what a parent is WORTH.
+    ``cash_ledger.load_settlement_inputs`` refuses every parent no door may
+    settle (:func:`reject_unsettleable`) before anything could flush, so a
+    refused set writes none of a caller's staged state, then re-selects the
+    parents missing an input the settle reads, so nothing below runs a
+    query.  Each parent is answered by its own records where they answer
+    (:func:`fixed_settle_amount`), and the rest are valued as one set by
+    *worth_of*: this composition lives above the amount model (it reads the
+    status seam, which imports it), so it asks the door rather than being
+    one, and the door finds everything it reads already loaded.
+
+    Args:
+        items: The rows and transfer legs about to be offered or settled.
+        basis: The read pass's ``AmountBasis``.
+        worth_of: ``cash_ledger.contributions_by_key`` or its per-item form.
+
+    Returns:
+        ``{cell_key: figure}`` covering every item.
+
+    Raises:
+        ValidationError: When any parent is one no door may settle.
+        AmountUnresolvable: From *worth_of*, when it refuses the set.
+    """
     items = list(items)
     load_settlement_inputs(items, refuse=reject_unsettleable)
     fixed = {
         cell_key(item): fixed_settle_amount(parent_of(item)) for item in items
     }
-    worth = contributions_by_key(
+    worth = worth_of(
         [item for item in items if fixed[cell_key(item)] is None], basis,
     )
     return {

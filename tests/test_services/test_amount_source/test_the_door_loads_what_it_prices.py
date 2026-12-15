@@ -2,7 +2,8 @@
 
 Each set door -- what an item's amount IS (``amounts_by_key``), what it is
 WORTH (``contributions_by_key``) and what a settle would BOOK
-(``transaction_service.settle_amounts_by_key``) -- re-selects the rows the
+(``transaction_service.settle_amounts_by_key``), and each one's per-item
+form (``..._or_none``, ruling plan#4557) -- re-selects the rows the
 declared graph says pricing would fetch for, before it prices.  These are the
 controls on what that claims of itself: one row costs the statements forty do,
 loaded bare and expired by a commit; a set already loaded costs none; after
@@ -25,7 +26,9 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
+    amounts_by_key_or_none,
     contributions_by_key,
+    contributions_by_key_or_none,
     load_settlement_inputs,
     pricing_load_options,
     valuation_load_options,
@@ -78,12 +81,22 @@ def _load_for_the_settle(items):
 
 
 #: Each set door beside its load alone, so a case can load through a door's
-#: own loader and then grade the pricing that follows it by itself.
+#: own loader and then grade the pricing that follows it by itself.  Each
+#: door's per-item form is one more entry (ruling plan#4557): the same body
+#: and the same load, so it is held to the same costs.
 _DOORS = {
     "amounts": (amounts_by_key, _load_for_the_amounts),
+    "amounts_or_none": (amounts_by_key_or_none, _load_for_the_amounts),
     "contributions": (contributions_by_key, _load_for_the_contributions),
+    "contributions_or_none": (
+        contributions_by_key_or_none, _load_for_the_contributions,
+    ),
     "settle": (
         transaction_service.settle_amounts_by_key, _load_for_the_settle,
+    ),
+    "settle_or_none": (
+        transaction_service.settle_amounts_by_key_or_none,
+        _load_for_the_settle,
     ),
 }
 

@@ -181,7 +181,7 @@ from ._valuation import (
     recorded_leg_payment,
     repriced,
     settlement_candidate,
-    settlement_price,
+    settlement_prices,
 )
 
 _logger = logging.getLogger(__name__)
@@ -512,7 +512,7 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
             "that books a figure, and the offer set never names a row whose "
             "settle books nothing."
         )
-    amount = settlement_price(movement, scope.basis)
+    amount = settlement_prices([movement], scope.basis)[movement.id]
     recorded = (
         None if amount is None
         else settlement_candidate(

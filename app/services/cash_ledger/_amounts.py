@@ -141,19 +141,14 @@ from app.services.row_valuation import (  # pylint: disable=unused-import
 from app.utils.amount_relationships import VALUATION
 from app.utils.balance_predicates import is_projected
 
-from app.services.transfer_legs import (
-    PlanItem,
-    PlanParent,
-    cell_key,
-    parent_of,
-)
+from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._amount_source import (
     AmountBasis,
     resolve_amount,
     resolve_transaction_amount,
 )
-from ._inputs import _load_inputs
+from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 
 @dataclass(frozen=True)
@@ -355,7 +350,9 @@ def contributions_by_key(
     **It loads what it values before it values** (plan step plan#4093,
     ruling plan#4121), as :func:`~._amount_source.amounts_by_key` does, over
     :data:`~app.utils.amount_relationships.VALUATION`: the pricing graph
-    plus a settled row's entries, the record it is worth.
+    plus a settled row's entries, the record it is worth.  The load and the
+    walk are the set door's one body (:func:`._inputs._priced_each`), which
+    :func:`contributions_by_key_or_none` reads too.
 
     Args:
         items: The rows and transfer legs to value, loaded in whatever shape
@@ -370,19 +367,51 @@ def contributions_by_key(
         moves the account.
 
     Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.  A refusal is never a fallback (see
-            :mod:`app.services.cash_ledger._amount_source`).
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole and the
+            items after it are not valued.  A refusal is never a fallback
+            (see :mod:`app.services.cash_ledger._amount_source`).
         UnsupportedStateError: From the resolver, for a salary-linked row
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
-    items = list(items)
-    _load_inputs((parent_of(item) for item in items), VALUATION)
-    return {
-        cell_key(item): contribution_of(parent_of(item), basis)
-        for item in items
-    }
+    return _first_refusal_raised(
+        _priced_each(items, basis, VALUATION, contribution_of),
+    )
+
+
+def contributions_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`contributions_by_key`'s map, ``None`` for an item it cannot value.
+
+    **Its per-item form** (ruling plan#4557), as
+    :func:`~._amount_source.amounts_by_key_or_none` is the amounts door's:
+    the same body (:func:`._inputs._priced_each`), one load for the whole
+    set, and a refused item answers ``None`` alone where
+    :func:`contributions_by_key` refuses the set.  For the settle
+    composition's per-item form (``transaction_service
+    .settle_amounts_by_key_or_none``), which the statement matcher prices
+    its offer list through, counting an item it cannot price rather than
+    hiding it or refusing the screen (finding **N-302**'s shape).  ``None``
+    is never a figure: the caller says what an unvalued item means.
+
+    Args:
+        items: The rows and transfer legs to value, as
+            :func:`contributions_by_key` takes them.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        UnsupportedStateError: From the resolver, as
+            :func:`contributions_by_key` raises it: no caller answers it
+            per item.
+    """
+    return _refusals_as_none(
+        _priced_each(items, basis, VALUATION, contribution_of),
+    )
 
 
 def contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:

@@ -238,6 +238,7 @@ from ._definition_cash import (
 )
 from ._amount_source import (
     amounts_by_key,
+    amounts_by_key_or_none,
     resolve_amount,
     resolve_transaction_amount,
     resolve_transfer_amount,
@@ -247,6 +248,7 @@ from ._amounts import (
     contributed_amount,
     contribution_of,
     contributions_by_key,
+    contributions_by_key_or_none,
     settled_contribution,
 )
 from ._inputs import load_settlement_inputs
@@ -336,12 +338,14 @@ __all__ = [
     "is_loan_payment_definition",
     "transfer_amount_rule",
     "amounts_by_key",
+    "amounts_by_key_or_none",
     "account_opening_fact",
     "cash_anchor_facts",
     "coverage_for",
     "contributed_amount",
     "contribution_of",
     "contributions_by_key",
+    "contributions_by_key_or_none",
     "credit_entry_sum",
     "dated_deltas",
     "earliest_assertion_day",

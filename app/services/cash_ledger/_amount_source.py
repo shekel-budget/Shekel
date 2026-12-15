@@ -158,7 +158,7 @@ from typing import TYPE_CHECKING
 
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
-from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
+from app.services.transfer_legs import PlanItem, PlanParent
 from app.utils.amount_relationships import PRICING
 
 from ._amount_basis import AmountBasis
@@ -168,7 +168,7 @@ from ._definition_cash import (
     _loan_payment_cash_from,
     _stated_amount,
 )
-from ._inputs import _load_inputs
+from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     # Named for the annotation alone.  A runtime import would put the paycheck
@@ -272,8 +272,9 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             profile is in a state the tax law does not list.  It is a refusal
             like the one above and is answered app-wide by its own page
             (:mod:`app.error_handlers`); ``salary_profile_service
-            .archive_profile``, which catches :class:`AmountUnresolvable`
-            alone, lets it through, so such a profile cannot be archived
+            .archive_profile``, which answers :class:`AmountUnresolvable`
+            alone per row (:func:`amounts_by_key_or_none`), lets it
+            through, so such a profile cannot be archived
             while a row it prices still derives its figure from the profile
             (the usual case: a template whose rows fall in the saved
             calendar) until its state is one the law lists.
@@ -377,10 +378,12 @@ def amounts_by_key(
 
     **It loads what it prices before it prices** (plan step plan#4093,
     ruling plan#4121): the parents missing an input the rules read are
-    re-selected first (:func:`._inputs._load_inputs` over
-    :data:`~app.utils.amount_relationships.PRICING`), so the resolve below
+    re-selected first, over
+    :data:`~app.utils.amount_relationships.PRICING`, so the resolve below
     runs no query whatever its caller loaded, and a set already loaded
-    costs none at all.
+    costs none at all.  The load and the walk are the set door's one body
+    (:func:`._inputs._priced_each`), which :func:`amounts_by_key_or_none`
+    reads too.
 
     Args:
         items: The rows and transfer legs to price, loaded in whatever shape
@@ -393,18 +396,49 @@ def amounts_by_key(
         ``{cell_key: Decimal}`` covering every item; a row's key is its id.
 
     Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.  A refusal is never a fallback (see the module docstring).
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole and the
+            items after it are not priced.  A refusal is never a fallback
+            (see the module docstring).
         UnsupportedStateError: From the resolver, for a salary-linked row
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
-    items = list(items)
-    _load_inputs((parent_of(item) for item in items), PRICING)
-    return {
-        cell_key(item): resolve_amount(parent_of(item), basis)
-        for item in items
-    }
+    return _first_refusal_raised(
+        _priced_each(items, basis, PRICING, resolve_amount),
+    )
+
+
+def amounts_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`amounts_by_key`'s map, ``None`` for an item it cannot price.
+
+    **Its per-item form** (ruling plan#4557): the same body
+    (:func:`._inputs._priced_each`), one load for the whole set, and a
+    refused item answers ``None`` alone where :func:`amounts_by_key`
+    refuses the set.  For a caller whose rule is that an item the amount
+    model cannot price is left as it is while its neighbours are priced --
+    the salary archive, which leaves such a row declared -- so that caller
+    asks its whole list once rather than a set of one per item around a
+    ``try``.  ``None`` is never a figure: the caller says what an unpriced
+    item means, and no default stands in for one.
+
+    Args:
+        items: The rows and transfer legs to price, as
+            :func:`amounts_by_key` takes them.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        UnsupportedStateError: From the resolver, as
+            :func:`amounts_by_key` raises it: no caller answers it per item.
+    """
+    return _refusals_as_none(
+        _priced_each(items, basis, PRICING, resolve_amount),
+    )
 
 
 def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:

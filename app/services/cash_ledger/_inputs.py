@@ -29,21 +29,39 @@ row with the graph's options is SQLAlchemy's own mechanism for filling a
 present object's unloaded attributes, nested ones included, and it reads the
 same options a caller's loader applies, so the graph has one reading for both.
 
-Boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows in, nothing
-out; it fills the session's objects in place, writes nothing and commits
+**A set door's whole body is here too, the load and then the pricing**
+(ruling plan#4557): :func:`_priced_each` loads the set once and prices every
+item, keeping an ``AmountUnresolvable`` with the item it belongs to, and each
+door reads that one walk in one of two ways -- refusing the set at its first
+refusal (:func:`_first_refusal_raised`, the doors' own form) or answering
+``None`` for a refused item alone (:func:`_refusals_as_none`, their per-item
+form).  So "an item the app cannot price fails alone" is written once, here,
+where the two callers that needed it each wrote it as a ``try`` around a set
+of one, at a load per row.
+
+Boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows in, plain
+data out; it fills the session's objects in place, writes nothing and commits
 nothing.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import inspect, select
 
+from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services.transfer_legs import PlanItem, PlanParent, parent_of
+from app.services.transfer_legs import (
+    PlanItem,
+    PlanParent,
+    cell_key,
+    parent_of,
+)
 from app.utils.amount_relationships import (
     SETTLEMENT,
     PricingInput,
@@ -52,9 +70,16 @@ from app.utils.amount_relationships import (
     rows_missing_an_input,
 )
 
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from ._amount_basis import AmountBasis
+
 #: What the loader re-selects: a row or a transfer about to be priced, or a
 #: recurring definition priced with no row (ruling plan#4162).
 Priced = PlanParent | TransactionTemplate | TransferTemplate
+
+#: A set door's key for one item (``transfer_legs.cell_key``): a row's id,
+#: or a transfer leg's ``(transfer id, account id)``.
+CellKey = int | tuple[int, int]
 
 
 def _load_inputs(
@@ -81,6 +106,115 @@ def _load_inputs(
             :data:`~app.utils.amount_relationships.DEFINITION`.
     """
     _reselect(rows_missing_an_input(parents, graph), graph)
+
+
+def _priced_each(
+    items: Iterable[PlanItem],
+    basis: "AmountBasis",
+    graph: Mapping[type, tuple[PricingInput, ...]],
+    price: "Callable[[PlanParent, AmountBasis], Decimal]",
+) -> Iterator[tuple[CellKey, Decimal | AmountUnresolvable]]:
+    """Yield each item's key and what *price* answers for its parent, or its refusal.
+
+    The ONE body of a set door (ruling plan#4557): the whole set loaded once
+    (:func:`_load_inputs` over *graph*), then every item priced in order, an
+    ``AmountUnresolvable`` kept as the answer of the item it refused rather
+    than ending the set.  ``amounts_by_key`` and ``contributions_by_key``
+    each read it through :func:`_first_refusal_raised`, and their per-item
+    forms through :func:`_refusals_as_none`.
+
+    **It yields rather than returning a map, and that keeps the doors' own
+    form exactly as it was.**  :func:`_first_refusal_raised` stops at the
+    first refusal, so no item after it is priced, and an
+    ``UnsupportedStateError`` a later item would raise cannot overtake it.
+    That exception is never kept: it propagates from the item that raises
+    it, as before, since no caller answers it per item.
+
+    Args:
+        items: The rows and transfer legs to price, keyed by the side and
+            priced by the parent (ruling plan#1983).
+        basis: The read pass's ``AmountBasis``.
+        graph: What the door's figure reads
+            (:data:`~app.utils.amount_relationships.PRICING` or
+            :data:`~app.utils.amount_relationships.VALUATION`).
+        price: The door's one-parent rule: ``resolve_amount`` or
+            ``contribution_of``.
+
+    Yields:
+        ``(cell_key, Decimal)`` for an item priced, ``(cell_key,
+        AmountUnresolvable)`` for one refused, in item order.
+
+    Raises:
+        UnsupportedStateError: From *price*, for a salary-linked row whose
+            profile is in a state the tax law does not list.
+    """
+    items = list(items)
+    _load_inputs((parent_of(item) for item in items), graph)
+    for item in items:
+        try:
+            answer = price(parent_of(item), basis)
+        except AmountUnresolvable as refusal:
+            answer = refusal
+        yield cell_key(item), answer
+
+
+def _first_refusal_raised(
+    answers: Iterable[tuple[CellKey, Decimal | AmountUnresolvable]],
+) -> dict[CellKey, Decimal]:
+    """Return *answers* as a map, raising the first refusal among them.
+
+    A set door's own form: the set is refused whole at its first refusal in
+    item order, and the items after it are never priced (:func:`_priced_each`
+    yields one at a time).
+
+    Args:
+        answers: :func:`_priced_each`'s walk.
+
+    Returns:
+        ``{cell_key: Decimal}`` covering every item.
+
+    Raises:
+        AmountUnresolvable: The first item's refusal, as its rule raised it.
+    """
+    return {key: _raised_if_refused(answer) for key, answer in answers}
+
+
+def _raised_if_refused(answer: Decimal | AmountUnresolvable) -> Decimal:
+    """Return *answer*, raising it where it is an item's refusal.
+
+    Args:
+        answer: One item's answer from :func:`_priced_each`.
+
+    Returns:
+        The item's figure.
+
+    Raises:
+        AmountUnresolvable: *answer* itself, where it is one.
+    """
+    if isinstance(answer, AmountUnresolvable):
+        raise answer
+    return answer
+
+
+def _refusals_as_none(
+    answers: Iterable[tuple[CellKey, Decimal | AmountUnresolvable]],
+) -> dict[CellKey, Decimal | None]:
+    """Return *answers* as a map, ``None`` where an item was refused.
+
+    A set door's per-item form: a refused item's answer is ``None``, its
+    own and never its neighbours', so a caller that reports an item it
+    cannot price prices its whole list in one load.
+
+    Args:
+        answers: :func:`_priced_each`'s walk.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+    """
+    return {
+        key: None if isinstance(answer, AmountUnresolvable) else answer
+        for key, answer in answers
+    }
 
 
 def _reselect(

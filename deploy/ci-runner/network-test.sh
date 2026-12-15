@@ -306,13 +306,15 @@ tap_mac="$(ip -o link show dev "${prober_tap}" | awk '{ for (i = 1; i < NF; i++)
 
 # -- this host first -----------------------------------------------------------
 echo "this host tries every target ..."
-{
+# A subshell, so its wait is for these probes alone: the machines and the
+# stand-ins are this shell's children too, and never end of themselves.
+(
     for i in "${!t_name[@]}"; do
         probe "${t_name[i]}" "${t_proto[i]}" "${t_addr[i]}" "${t_port[i]}" &
     done
     probe "${IPV6_PROBE}" tcp "${link_local}%${prober_tap}" 22 &
     wait
-} >"${work}/host.out"
+) >"${work}/host.out"
 
 # flows SET: "source destination protocol port packets" for each of SET's flows.
 flows() {
@@ -328,7 +330,7 @@ before4="$(flows dropped4)"
 before6="$(flows dropped6)"
 admitted_before="$(admitted)"
 echo "the prober tries every target ..."
-type_line "${PROBER}" "bash /dev/vdc ${link_local} ${tap_mac}; exit"
+type_line "${PROBER}" "bash /dev/vdc ${link_local} ${tap_mac}"
 wait_for "${PROBER}" 'RESULT-END' "${PROBE_SECONDS}"
 after4="$(flows dropped4)"
 after6="$(flows dropped6)"

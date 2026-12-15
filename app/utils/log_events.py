@@ -41,7 +41,7 @@ import logging
 # to maintain a name-to-category lookup table at query time.
 
 #: Authentication and credential lifecycle (login/logout, password
-#: change, MFA enrol/verify/disable, lockouts, HIBP rejections).
+#: change, MFA enrol/verify/reset, lockouts, HIBP rejections).
 AUTH = "auth"
 
 #: Business-domain mutations (transfers, transactions, entries, pay
@@ -172,12 +172,13 @@ EVT_SESSIONS_INVALIDATED = _register(
 )
 EVT_OTHER_SESSIONS_INVALIDATED = _register(
     "other_sessions_invalidated", AUTH,
-    "Background helper invalidated every session except the current one.",
+    "A backup-code sign-in at /mfa/verify ended every earlier sign-in and "
+    "every trust of the user.",
 )
 EVT_REAUTH_FAILED = _register(
     "reauth_failed", AUTH,
-    "A signed-in password or code check refused the person (/reauth, "
-    "/change-password or /mfa/disable).",
+    "A signed-in password or code check refused the person (/reauth "
+    "or /change-password).",
 )
 EVT_REAUTH_SUCCESS = _register(
     "reauth_success", AUTH,
@@ -191,10 +192,6 @@ EVT_MFA_ENABLED = _register(
     "mfa_enabled", AUTH,
     "User enrolled an authenticator and confirmed the first TOTP.",
 )
-EVT_MFA_DISABLED = _register(
-    "mfa_disabled", AUTH,
-    "User removed their MFA enrolment via /mfa/disable.",
-)
 EVT_DEVICE_TRUSTED = _register(
     "device_trusted", AUTH,
     "User typed an authenticator code and trusted the browser.",
@@ -205,7 +202,15 @@ EVT_TRUSTED_DEVICE_SIGN_IN = _register(
 )
 EVT_TRUSTED_DEVICE_FORGOTTEN = _register(
     "trusted_device_forgotten", AUTH,
-    "User forgot one of their trusted devices in Settings > Security.",
+    "A trusted device was forgotten: by its user on their Security page, or a "
+    "companion's by the owner on Settings > Companions. user_id is who pressed "
+    "Forget, device_user_id whose device it was.",
+)
+EVT_MFA_RESET = _register(
+    "mfa_reset", AUTH,
+    "A user's two-factor was reset (mfa_service.reset_two_factor): by "
+    "scripts/reset_mfa.py, or a companion's by the owner on Settings > "
+    "Companions.",
 )
 EVT_BACKUP_CODES_REGENERATED = _register(
     "backup_codes_regenerated", AUTH,

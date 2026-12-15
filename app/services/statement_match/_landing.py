@@ -82,7 +82,7 @@ class DifferenceLanding:
     rule can justify the destination*, and *being the ONLY act is not what
     R-HS means by justified*.  The app is not without a CANDIDATE here:
     ``salary_profiles.template_id`` names the member whose figure is computed
-    (:func:`~app.services.income_service.salary_net_for` prices it, and every
+    (:func:`~app.services.salary_row_pricing.salary_net_for` prices it, and every
     other member states its own price) so *which member rounds* is a stored
     fact.  What it lacked
     when the default was ruled is a JUSTIFICATION: `salary:N-391` read *NOT yet

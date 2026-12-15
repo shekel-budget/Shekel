@@ -18,7 +18,6 @@ from app.models.account import Account
 from app.models.category import Category
 from app.models.transfer import Transfer
 from app.schemas.validation import (
-    RECURRENCE_FORM_KEYS,
     SAME_ACCOUNT_TRANSFER_MESSAGE,
     ShownLinesSchema,
     TransferTemplateCreateSchema,
@@ -36,8 +35,8 @@ from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.recurrence import (
-    EndBound,
     RecurrenceDescription,
+    RecurrenceSubmission,
     follows_card_due_dates,
     modelled_unit,
 )
@@ -214,28 +213,49 @@ def due_date_repeat_refusal(unit: RecurrenceUnitEnum | None, destination_id: int
     return A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account=destination.name)
 
 
-def _unit_the_edit_leaves(template, data) -> RecurrenceUnitEnum | None:
+def named_unit(submission: RecurrenceSubmission) -> RecurrenceUnitEnum | None:
+    """Return the unit *submission* names, or ``None`` when it names none.
+
+    ``None`` covers "Does not repeat" and a form that did not mention the
+    cadence alike (:attr:`~app.services.recurrence.RecurrenceSubmission.named_cadence`);
+    the create door reads it as the repeat the save leaves, and
+    :func:`_unit_the_edit_leaves` tells the two apart first.
+
+    Args:
+        submission: What the form stated about the recurrence.
+
+    Returns:
+        The named cadence's unit, or ``None``.
+    """
+    cadence = submission.named_cadence
+    return None if cadence is None else cadence.unit
+
+
+def _unit_the_edit_leaves(
+    template, submission: RecurrenceSubmission,
+) -> RecurrenceUnitEnum | None:
     """Return the unit *template* repeats by after this edit, or ``None``.
 
-    The submitted unit where the form stated one (``None`` is "Does not
-    repeat"), else the stored rule's: a partial update leaves it alone.  A
+    The submitted unit where the form mentioned the cadence (``None`` is "Does
+    not repeat"), else the stored rule's: a partial update leaves it alone.  A
     stored unit the application does not model answers ``None``, which is the
     edit form's own repair path and no due date.
 
     Args:
         template: The stored :class:`TransferTemplate`.
-        data: The loaded TransferTemplateUpdateSchema output (partial update).
+        submission: What the form stated about the recurrence
+            (:class:`~app.services.recurrence.RecurrenceSubmission`).
 
     Returns:
         The unit, or ``None`` when nothing repeats after the edit.
     """
-    if "recurrence_unit" in data:
-        return data["recurrence_unit"]
+    if submission.mentions_the_cadence:
+        return named_unit(submission)
     rule = template.recurrence_rule
     return None if rule is None else modelled_unit(rule.unit_id)
 
 
-def _first_template_fk_refusal(template, data):
+def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission):
     """Return the flash for the first unusable account reference in *data*, else None.
 
     The four rules the transfer-template update route asks of its account
@@ -267,6 +287,8 @@ def _first_template_fk_refusal(template, data):
         template: The stored :class:`TransferTemplate`, owner-checked by the
             route; read for the two account columns an absent key leaves alone.
         data: The loaded TransferTemplateUpdateSchema output (partial update).
+        submission: What the form stated about the recurrence, read for the
+            repeat the edit leaves.
 
     Returns:
         ``"Invalid <label>."`` for the first unowned reference,
@@ -291,44 +313,44 @@ def _first_template_fk_refusal(template, data):
     if source == destination:
         return SAME_ACCOUNT_TRANSFER_MESSAGE
     return due_date_repeat_refusal(
-        _unit_the_edit_leaves(template, data), destination,
+        _unit_the_edit_leaves(template, submission), destination,
     )
 
 
 def card_payment_repeat_refusal(
-    template, data, end_bound: EndBound | None,
+    template, submission: RecurrenceSubmission,
 ) -> str | None:
     """Return the flash when an edit states any part of a card payment's repeat.
 
     A card's worked-out payment repeats each payday or on each statement's due
     date, as its card's page sets it (task plan#2679), so its edit form shows
     the repeat and renders none of the recurrence controls (task plan#4046):
-    it posts no recurrence key.  One present is a crafted submission or a page
-    rendered before the controls went, and it is refused as the destination's
-    move is (:data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION`), rather than read:
-    a re-pointed repeat would leave the payment on dates the card's page did
-    not choose, and the card's page reads the payment's kind off the repeat
-    (``card_payoff.current_choice``).  Presence alone, as the loan's standing
-    payment's locked bounds are read (``LOAN_PAYMENT_BOUND_IS_DERIVED``): a
-    form that may not state the repeat states nothing about it, so a key
-    echoing the stored repeat is the same crafted submission.
+    its submission mentions neither the cadence nor a bound.  One that does is
+    a crafted submission or a page rendered before the controls went, and it is
+    refused as the destination's move is
+    (:data:`CARD_PAYMENT_CANNOT_CHANGE_DESTINATION`), rather than read: a
+    re-pointed repeat would leave the payment on dates the card's page did not
+    choose, and the card's page reads the payment's kind off the repeat
+    (``card_payoff.current_choice``).  Read off the submission, as the loan's
+    standing payment's locked bounds are
+    (``_recurrence_form_refusals``, ``states_a_bound``): a form that may not
+    state the repeat states nothing about it, so a submission echoing the
+    stored repeat is the same crafted one.
 
     Args:
         template: The stored :class:`TransferTemplate`, owner-checked by the
             route.
-        data: The loaded TransferTemplateUpdateSchema output (partial update),
-            its closing bound already lifted out.
-        end_bound: The closing bound the submission composed, or ``None`` when
-            it stated none.
+        submission: What the form stated about the recurrence
+            (:class:`~app.services.recurrence.RecurrenceSubmission`).
 
     Returns:
         :data:`CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD` for a card payment's
-        edit stating any recurrence key
-        (:data:`~app.schemas.validation.RECURRENCE_FORM_KEYS`), else ``None``.
+        edit whose submission mentions the cadence ("Does not repeat"
+        included) or states a bound, else ``None``.
     """
     if not is_card_payment_definition(template):
         return None
-    if end_bound is None and RECURRENCE_FORM_KEYS.isdisjoint(data):
+    if not (submission.mentions_the_cadence or submission.states_a_bound):
         return None
     return CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD.format(
         payment=template.name, card=template.to_account.name,

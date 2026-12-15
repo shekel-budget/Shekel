@@ -47,6 +47,10 @@ payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.
+A transaction template's occurrence is priced there too (plan step
+``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
+paycheck its row would live in, rule 3 on its due date, by the arms a written
+transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -63,9 +67,10 @@ this package
 names the loan TERM primitives (``loan_loaders``, ``loan_resolver``,
 ``escrow_calculator``, ``recurring_transfer_query``), none of which names it --
 and the loan READING tier may import this package, which plan step X-au-g-2c-1
-SPENT: ``loan_payment_service.get_payment_history`` prices its feed through
+SPENT: ``loan_payment_service.get_payment_history`` priced its feed through
 :func:`contributions_by_key` rather than through
-``row_valuation.settled_contribution``.  ``balance_at._plan._planned_from_shadows``
+``row_valuation.settled_contribution``, until plan task plan#3388 deleted that
+feed.  ``balance_at._plan._planned_from_shadows``
 -- the SECOND unrouted reader, which a census at that step found where the
 finding had named one -- went through in the same commit, so no reader of an
 unsettled loan-payment row is left outside the model.
@@ -226,7 +231,13 @@ from ._amount_rule import (
     is_loan_payment_definition,
     transfer_amount_rule,
 )
-from ._definition_cash import DefinitionRow, definition_cash, stated_price
+from ._definition_cash import (
+    DefinitionRow,
+    TransactionDefinitionRow,
+    definition_cash,
+    stated_price,
+    transaction_definition_cash,
+)
 from ._amount_source import (
     amounts_by_key,
     resolve_amount,
@@ -300,6 +311,7 @@ __all__ = [
     "AmountBasis",
     "AmountRule",
     "DefinitionRow",
+    "TransactionDefinitionRow",
     "AnchorPoint",
     "LoanPricing",
     "governing_account_opening",
@@ -367,5 +379,6 @@ __all__ = [
     "stated_price",
     "statement_coverage",
     "sum_projected",
+    "transaction_definition_cash",
     "walk_cash_ledger",
 ]

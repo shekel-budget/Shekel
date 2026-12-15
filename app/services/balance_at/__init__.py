@@ -98,7 +98,11 @@ kill.
   day on or before NOW the books hold a record (a settled row or a
   true-up), which is where the bank comparison's drawn days end when the
   records run past the last statement line (finding BAL-651, rulings
-  plan#2346, plan#2399 and plan#2400).
+  plan#2346, plan#2399 and plan#2400).  :func:`cash_estimated_flows` is no
+  balance either: the cash fold's ESTIMATED occurrences past the last saved
+  paycheck one at a time (:class:`EstimatedFlow`), which the analytics month
+  card lists where it lists a row (task plan#3945), read off the list the
+  fold itself folds.
 * The ASSERTION REPLAY (:func:`assertion_corrections`, its record
   :class:`CashAnchorCorrection`) is published for the LEDGER, which is not a
   screen: each assertion's balance just before it and the jump it booked, over
@@ -171,7 +175,7 @@ non-loan kind -- and plan step **X-g4b deleted the replaced producers whole**:
 carry-forward walk it delegated to), ``_investment`` (the growth / appreciation
 three-source merge) and ``_interest`` (the modelled accrual layered over a
 finished base map, whose one surviving predicate folded into
-``_asset_fold._modelled_return``).  Deleted alongside them at X-c2b3: the
+``_asset_return.modelled_return``).  Deleted alongside them at X-c2b3: the
 per-day producer ``_daily_series`` whole (the calendar's running-balance line is
 the fold sampled at every day of its range), the date-precise scalar
 ``balance_as_of_date`` with its prefix walk, and the ``BalanceResult``
@@ -218,32 +222,44 @@ that are not a balance at a date; it held the forward FOLD from plan step
 R16-a, when ``_plan`` passed the line ceiling, until R16-c-1 merged that fold
 into the timeline) -- and ``_plan -> {_plan_definitions,
 _plan_records}``, ``_plan_definitions -> {_plan_records, _resolution,
-_context}``, the second split of ``_plan`` at plan step R16-b-2 (the definition WALK that sums
-every recurring transfer into a loan, and the two RECORD types both halves
-share) -- a DAG with ``_fold`` at the producer floor, so no module imports a
+_definition_walk}``, the second split of ``_plan`` at plan step R16-b-2 (the
+pricing that sums every recurring transfer into a loan, and the two RECORD types both
+halves share), and ``_definition_walk``, the seam's ONE definition walk
+(plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
+placed and dated, for the loan and the cash tier alike), which imports no sibling,
+and ``{_cash_fold,
+_cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
+plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
+producer floor, so no module imports a
 sibling that imports it back.  Every loan producer also
 imports ``_resolution`` for the read
-pass's ONE whole-loan read; ``_resolution`` imports only ``_context`` among its
-siblings, plus ``_confirmed_view`` for the confirmed seed it threads into every
-resolution (plan step E1d-b); ``_confirmed_view`` imports ``_context`` and
-``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
+pass's ONE whole-loan read; ``_resolution`` imports only ``_memoize`` and
+``_confirmed_view`` among its siblings, the second for the confirmed seed it
+threads into every resolution (plan step E1d-b); ``_confirmed_view`` imports
+only ``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
-floor, with ``_assertions``, ``_asset_contributions``, ``_definition_books``,
-``_definition_due_dates``, ``_fold`` and ``_plan_records`` -- the seven
-modules that import no sibling at runtime (an AST census of 2026-11-03; the
-sentence read "three" and named ``_context`` among them until
-recurrence:R7d-f-2, wrong on both counts since ``_assertions`` and
-``_plan_records`` joined, and "five" from 2026-09-12 until credit_card:CC-6,
-missing ``_definition_books`` since pay_calendar:C18-a added it);
-``_context`` imports ``_memoize``, ``_definition_books`` and
-``_recurrence_memos`` (its mixin, ruling R-BAL146, which imports
-``_definition_books`` and ``_definition_due_dates``) and nothing else of the
-package.
-``_plan``'s ``LoanForwardPlan``, ``_resolution``'s
-``ResolvedLoan`` and ``_cash_fold``'s ``AssembledCashFold`` are all type-only
-edges typing the caches the seam FILLS, so the arrow from the fourteen modules
-above stays one-way and the cycle finding N-25 names stays open.
+floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
+``_definition_due_dates``, ``_definition_walk``, ``_fold``, ``_landing``,
+``_least_payment`` and ``_statements_due`` -- the ten modules that import no
+sibling at runtime (an AST census of 2026-12-15, on the merge of plan step
+credit_card:CC-6's branch with ``dev``, after plan task plan#4520 made every
+import of ``_context`` type-only, which brought ``_definition_walk`` down).
+The census of 2026-09-12 named five, and both sides
+then moved it without the other: pay_calendar:C9 made two of its names false
+(``_asset_contributions`` imports ``_cash_fold`` since task plan#3943 and
+``_plan_records`` imports ``_definition_walk`` since task plan#3939) while
+``_asset_return``, ``_definition_books`` and ``_landing`` joined, and
+credit_card:CC-6 added ``_definition_due_dates``, ``_least_payment`` and
+``_statements_due``.  (It read "three" and named ``_context`` among them until
+recurrence:R7d-f-2.)  ``_context`` sits at the TOP since plan task plan#4520
+(its class docstring says why): it imports ``_card_payment_doors`` (the card
+rule's door its amount basis binds), ``_cash_estimate``, ``_cash_fold``,
+``_plan`` and ``_resolution`` (the records its caches hold), ``_memoize``,
+``_definition_books`` and ``_recurrence_memos`` (its mixin, ruling R-BAL146,
+which imports ``_definition_books`` and ``_definition_due_dates``), and no
+module of the package imports it at runtime: each names ``BalanceContext`` as
+a type only, and only this package's face, above, imports it to export it.
 ``_memoize_once`` lives in ``_memoize`` (in ``_context`` until
 recurrence:R7d-f-2), and since plan step **X-i4** it is where a read
 pass BINDS the account it values: it takes the ``Account`` rather than a bare
@@ -270,7 +286,8 @@ All three classify asset-vs-liability through the one
 """
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
-from ._cash_fold import CashDayFacts, CashDaySeries
+from ._cash_day_facts import CashDayFacts, CashDaySeries
+from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
     CashAnchorHistory,
     CashAnchorRow,
@@ -281,6 +298,7 @@ from ._cash_flow import (
     cash_balance_without_movement,
     cash_daily_balance_series,
     cash_daily_facts_series,
+    cash_estimated_flows,
     cash_last_record_on,
     records_balance_at,
     rows_counted_from_their_date,
@@ -369,9 +387,9 @@ from ._secured_debt import (
 # The seam's public surface, re-exported so every consumer's existing
 # ``balance_at.<entry>`` attribute access keeps working unchanged after the
 # module -> package split.  The underscore-prefixed names are
-# internal-but-tested: ``tests/test_services/test_income_service.py`` reaches
-# ``balance_at._contribution_inputs_for_account`` to pin the raise-aware gross at the
-# seam's own loading point.  It is the ONLY private name here with an outside
+# internal-but-tested: ``tests/test_services/test_income_service/test_the_engines_gross.py``
+# reaches ``balance_at._contribution_inputs_for_account`` to pin the raise-aware gross at
+# the seam's own loading point.  It is the ONLY private name here with an outside
 # reader.
 # They are listed here so the re-export is explicit rather than an unused
 # import.
@@ -413,6 +431,7 @@ __all__ = [
     "CashOutstandingDifference",
     "CashDayFacts",
     "CashDaySeries",
+    "EstimatedFlow",
     "GridBalanceView",
     "GridColumn",
     "GridRowFlags",
@@ -436,6 +455,7 @@ __all__ = [
     "cash_balance_without_movement",
     "cash_daily_balance_series",
     "cash_daily_facts_series",
+    "cash_estimated_flows",
     "cash_last_record_on",
     "cash_outstanding_difference",
     "confirmed_view",

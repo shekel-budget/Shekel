@@ -21,8 +21,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
-from tests.test_deploy._compose import BASE_COMPOSE, NGINX_TEST_IMAGE
+from tests.test_deploy._compose import (
+    BASE_COMPOSE,
+    NGINX_TEST_IMAGE,
+    committed_services,
+    production_compose_environment,
+    render_production_compose,
+    service,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
@@ -126,7 +134,7 @@ class TestDeployFilesExist:
         wider ``homelab`` network; F-020/F-129 mandated moving Shekel
         onto its own bridge so co-tenants (jellyfin, immich, unifi)
         could no longer reach Gunicorn directly.  See
-        tests/test_deploy/test_proxy_trust_and_headers.py
+        tests/test_deploy/test_proxy_trust_and_headers/test_compose_topology.py
         TestProdComposeNetworkTopology for the topology assertions in
         full.
         """
@@ -246,51 +254,7 @@ class TestDeployComposeParses:
         if not _docker_available():
             pytest.skip("docker not available; cannot run docker compose config")
 
-        # The base docker-compose.yml uses ${VAR:?error message} for
-        # required secrets.  ``compose config`` performs interpolation
-        # before validation, so unset values fail the parse even though
-        # the test only checks structure.  Provide synthetic non-empty
-        # values for the required variables.  These never reach a
-        # running container -- ``config`` only renders the merged YAML.
-        # ``--env-file /dev/null`` ensures the developer's real .env
-        # at the repo root is NOT read into this subprocess (which
-        # would leak production-shaped values into pytest output if
-        # ``compose config`` ever started echoing them).
-        env = {
-            "PATH": "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin",
-            "POSTGRES_PASSWORD": "test-postgres-password",
-            "SECRET_KEY": "test-secret-key",
-            "APP_ROLE_PASSWORD": "test-app-role-password",
-            # Synthetic image digest satisfies the Commit C-36 / F-060
-            # required-form interpolation in deploy/docker-compose.prod.yml
-            # (``image: ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}``).
-            # 64 hex chars is the canonical OCI digest shape; the
-            # value never reaches a real pull because ``compose config``
-            # only renders the merged YAML.
-            "SHEKEL_IMAGE_DIGEST": "sha256:" + "0" * 64,
-            # The Valkey password the app and the valkey service
-            # interpolate (``${SHEKEL_VALKEY_PASSWORD:?...}``).
-            "SHEKEL_VALKEY_PASSWORD": "test-valkey-password",
-        }
-        result = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "--env-file",
-                "/dev/null",
-                "-f",
-                str(BASE_COMPOSE),
-                "-f",
-                str(PROD_COMPOSE_OVERRIDE),
-                "config",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-            cwd=str(REPO_ROOT),
-            env=env,
-        )
+        result = render_production_compose(production_compose_environment())
         assert result.returncode == 0, (
             "docker compose config failed for the merged base + "
             "shared-mode override:\n"
@@ -342,27 +306,10 @@ class TestDeployComposeParses:
         # nginx service definition is otherwise still attached to the
         # override (catches the regression where someone deletes the
         # nginx block entirely instead of disabling its profile).
-        result_with_profile = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "--env-file",
-                "/dev/null",
-                "--profile",
-                "disabled",
-                "-f",
-                str(BASE_COMPOSE),
-                "-f",
-                str(PROD_COMPOSE_OVERRIDE),
-                "config",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-            cwd=str(REPO_ROOT),
-            env=env,
-        )
+        # COMPOSE_PROFILES is compose's own spelling of ``--profile``.
+        with_disabled = production_compose_environment()
+        with_disabled["COMPOSE_PROFILES"] = "disabled"
+        result_with_profile = render_production_compose(with_disabled)
         assert result_with_profile.returncode == 0, (
             "docker compose config (with --profile disabled) failed:\n"
             f"  stdout: {result_with_profile.stdout}\n"
@@ -378,3 +325,56 @@ class TestDeployComposeParses:
             "nginx service does not declare the 'disabled' profile when "
             "rendered with --profile disabled; the override is malformed"
         )
+
+
+class TestWudWatchesTheProductionContainers:
+    """WUD, the homelab's update watcher, watches only a container labelled ``wud.watch=true``
+    (opt-in since 2026-07-04), so these labels are what make it report an update to the
+    database, Valkey or the app (ruling plan#3725): by tag and by digest, as Postgres's
+    ``18-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
+    with every build."""
+
+    #: The services ruling plan#3725 has WUD watch.
+    WATCHED = ("db", "valkey", "app")
+
+    def test_each_is_watched_by_tag_and_by_digest(self) -> None:
+        """Each service's ``wud.watch`` labels are exactly the two, each ``true``."""
+        for name in self.WATCHED:
+            watch = [label for label in service(name)["labels"]
+                     if label.startswith("wud.watch")]
+            assert watch == ["wud.watch=true", "wud.watch.digest=true"], name
+
+    def test_the_production_override_leaves_their_labels(self) -> None:
+        """The production override sets no labels on them, so none of the base's is replaced
+        when compose merges the two on the host."""
+        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
+            override = yaml.safe_load(fh)["services"]
+        for name in self.WATCHED:
+            assert "labels" not in override.get(name, {}), name
+
+
+class TestTheHostScanSkipsTheAppImage:
+    """Shekel's own daily image scan scans the image production's app container runs (rulings
+    plan#3817, plan#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
+    outside this repository) skips a running container carrying :attr:`LABEL` and scans every
+    other (ruling plan#4275).  Production's app is the one service of any compose file to carry
+    it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
+    and those of the containers the dev compose file starts, stay the host scan's.  The scan
+    compose file's containers run on the developer's rootless daemon, which the host scan,
+    reading the system daemon, never sees."""
+
+    #: The label's name, and its value on the app, as the host scan reads them from a running
+    #: container.
+    LABEL, VALUE = "shekel.own-image-scan", "true"
+
+    def test_production_s_app_alone_carries_it(self) -> None:
+        """Of every service of every committed compose file, ``docker-compose.yml``'s app alone
+        carries the label, set ``true``; the census read the base file, so it cannot pass by
+        reading nothing."""
+        files, services = committed_services()
+        assert BASE_COMPOSE.name in files, files
+        carrying = {where: label.partition("=")[2]
+                    for where, defined in services.items()
+                    for label in defined.get("labels", [])
+                    if label.partition("=")[0] == self.LABEL}
+        assert carrying == {(BASE_COMPOSE.name, "app"): self.VALUE}

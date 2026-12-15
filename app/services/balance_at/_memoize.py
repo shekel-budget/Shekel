@@ -21,11 +21,11 @@ methods cannot leave it without inheritance.  Nothing changed in the move: the t
 bodies and their docstrings are the ones the functions carried, with the
 cross-references re-pointed at the sibling they now describe from outside.
 
-Imports ``_context`` for TYPE CHECKING only, so the seam's internal DAG keeps
-the arrow one way: ``_context`` imports this module at runtime (its
-``loan_walk`` and ``scenario_id`` call the two primitives), and this module
-imports no sibling at runtime -- it joins ``_fold`` and
-``_asset_contributions`` at the floor.
+Imports ``_context`` for TYPE CHECKING only, as every seam module does since
+plan task plan#4520 (``_context``'s class docstring): ``_context`` imports this
+module at runtime (its ``loan_walk`` and ``scenario_id`` call the two
+primitives), and this module imports no sibling at runtime, so it sits at the
+floor with the others the package docstring's census names.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
@@ -126,7 +126,8 @@ def _memoize_once(
 
     See :class:`~._context.BalanceContext` for why four of these caches are PUBLIC
     pass-through state the seam fills, while the WALK memo beside them is a
-    private method (the dependency arrow, finding N-25).
+    private method (it derives from a module below the seam, which ``_context``
+    imports outright).
 
     Args:
         ctx: The read pass the derivation is being memoized on -- the owner

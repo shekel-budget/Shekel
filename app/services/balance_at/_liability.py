@@ -39,13 +39,18 @@ included, so what a liability owes is ``owed()`` of it at every date -- and the
 
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.liability_sign import owed
-from ._context import BalanceContext
 
 from ._inputs import ZERO
 from ._kind_correct import balance_at_dates
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 
 def _spliced_owed_series(

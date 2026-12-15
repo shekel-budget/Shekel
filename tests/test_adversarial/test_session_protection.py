@@ -14,7 +14,7 @@ end-to-end against the actual ``app/extensions.py:login_manager``
 configuration -- a regression that re-introduces ``"basic"`` (or
 disables session protection entirely with ``None``) must fail one of
 the behavior tests below, not just the static config inspection in
-``tests/test_config.py``.
+``tests/test_config/test_settings_every_config_shares.py``.
 
 Flask-Login derives the per-request identifier from
 ``sha512(remote_addr || "|" || user_agent)`` (see
@@ -38,6 +38,8 @@ every test in the file shares the same baseline:
 """
 
 from app.extensions import login_manager
+from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
+from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
 
 # A second IP address distinct from Werkzeug's test-client default
@@ -168,17 +170,11 @@ class TestStrongSessionProtection:
 
         # Log in with a deterministic X-Forwarded-For so the
         # session's stored "_id" is the sha512 of that header (not
-        # the REMOTE_ADDR fallback).
-        login_resp = client.post(
-            "/login",
-            data={
-                "email": "test@shekel.local",
-                "password": "testpass",
-            },
+        # the REMOTE_ADDR fallback).  The shared sign-in, on a browser
+        # the owner trusts, so the password finishes it.
+        sign_in_from_a_trusted_browser(
+            client, SEED_USER_EMAIL, SEED_USER_PASSWORD, OWNERS_PAGE,
             headers={"X-Forwarded-For": _OTHER_REMOTE_ADDR},
-        )
-        assert login_resp.status_code == 302, (
-            f"Login failed with status {login_resp.status_code}"
         )
 
         # Sanity: the same XFF still resolves to the dashboard.
@@ -293,10 +289,10 @@ class TestSessionProtectionAttributeIsConfigured:
     assignment is exercised here as well so a refactor that moves
     the assignment elsewhere (or accidentally drops it) is caught
     even if the static inspection in
-    ``tests/test_config.py::TestLoginManagerConfig`` is skipped or
-    deselected.
+    ``tests/test_config/test_settings_every_config_shares.py::TestLoginManagerConfig``
+    is skipped or deselected.
 
-    ``test_config.py`` covers the *intent* (the literal value);
+    That class covers the *intent* (the literal value);
     this class covers the *binding* (the attribute is actually set
     on the module-level ``login_manager`` instance the rest of the
     app imports).

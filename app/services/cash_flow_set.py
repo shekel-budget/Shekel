@@ -91,7 +91,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Query
@@ -105,6 +105,7 @@ from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -119,6 +120,12 @@ from app.utils.balance_predicates import (
     is_projected_clause,
     settled_status_ids,
 )
+
+if TYPE_CHECKING:
+    # Type-only: :meth:`CashFlowSet.other_member` names the seam's estimated
+    # occurrence in an annotation alone, and a runtime import would load the
+    # whole balance seam into this module for a name no line here calls.
+    from app.services.balance_at import EstimatedFlow
 
 
 @dataclass(frozen=True)
@@ -187,7 +194,7 @@ class CashFlowSet:
             return CashFlowSet(balance=balance, members=self.members)
         return CashFlowSet.single(balance)
 
-    def other_member(self, item: PlanItem) -> Account | None:
+    def other_member(self, item: "PlanItem | EstimatedFlow") -> Account | None:
         """Return the member *item* is on, or ``None`` when it is the balance account.
 
         The ONE test of whether a screen's totals count an item it draws
@@ -204,9 +211,16 @@ class CashFlowSet:
         drew (:func:`leg_accounts_shown`), so a checking -> card payment seen
         from checking's line is checking's.
 
+        An occurrence estimated past the last saved paycheck is asked the same
+        way (``calendar_items._estimated_flows`` draws each from the member
+        whose side it shows): it has no row, and it carries that member's id
+        as a row does (plan step ``pay_calendar:C9`` met ruling plan#3526 in
+        the merge of the two).
+
         Args:
             item: A row or a leg this set's loader selected
-                (:func:`load_plan_items`), and so on a member.
+                (:func:`load_plan_items`), or an estimated occurrence a member
+                shows, and so on a member.
 
         Returns:
             ``None`` for an item on :attr:`balance`; else the member it is on.
@@ -260,7 +274,9 @@ def own_rows_clause(cash_flow: CashFlowSet):
     return Transaction.account_id.in_(cash_flow.member_ids)
 
 
-def leg_accounts_shown(cash_flow: CashFlowSet, transfer: Transfer) -> tuple[int, ...]:
+def leg_accounts_shown(
+    cash_flow: CashFlowSet, transfer: Transfer | TransferTemplate,
+) -> tuple[int, ...]:
     """Return the accounts whose leg of *transfer* the set draws (ruling **R-CC23**).
 
     The ONE reader-facing spelling of the rule (the row spelling,
@@ -285,9 +301,16 @@ def leg_accounts_shown(cash_flow: CashFlowSet, transfer: Transfer) -> tuple[int,
     :func:`~app.services.transfer_legs.leg_of` refuses as a leg the transfer
     has no side on -- a 500 on the grid).
 
+    **A recurring transfer's DEFINITION is asked the same question** (plan
+    step ``pay_calendar:C9``, task plan#3945): past the last saved paycheck
+    the analytics calendar draws an estimated occurrence of a transfer
+    template where its written transfer's leg would be drawn, and the two
+    endpoint columns are the template's.
+
     Args:
         cash_flow: The set.
-        transfer: A transfer the caller loaded.
+        transfer: A transfer the caller loaded, or the recurring transfer
+            template an estimated occurrence is of.
 
     Returns:
         The account ids to draw a leg for: one (the usual case), or none.

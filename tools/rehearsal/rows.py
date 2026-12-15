@@ -39,7 +39,8 @@ writes nothing).  Any control that fails means the run measured nothing (exit 2)
 
 THE ROLLBACK runs exactly when production's would once cut's deploy has stored its copy: when
 base's tree carries a migration script for every revision that copy is stamped at
-(:func:`base_resolves`, which mirrors ``deploy/shekel-deploy.sh``'s ``image_resolves_revisions``).
+(:func:`base_resolves`, which mirrors ``image_resolves_revisions``, the function
+``deploy/shekel-deploy.sh`` runs from ``deploy/_shekel_deploy_lib.sh``).
 Then, in entrypoint order, base's deploy step runs again on a clone of cut's deployed copy and
 must exit 0 and move no row, and base's app must boot there (``side/boot.py``).  When base's
 tree does not know the revision, that script would refuse the rollback and name the dump to
@@ -146,9 +147,9 @@ CENT = Decimal("0.01")
 NOT_COMPARED = (
     "not compared: the audit log's id and db_user, the schema (tables, columns, "
     "constraints, indexes), privileges (the dump is "
-    "restored without them and no shekel_app role exists, so the deploy's grants do nothing "
-    "and the rollback's boot connects as the owner, where production's app connects as "
-    "shekel_app), "
+    "restored without them, so the shekel_app role the image holds has no grant on its "
+    "tables but what the deploy itself makes, and the rollback's boot connects as the owner, "
+    "where production's app connects as shekel_app), "
     "sequences, entrypoint step 2 (the role), and the rows after a first page load (K1c); "
     f"and a stamp later than the line reads as {DEPLOY!r} whatever wrote it, so two such "
     "values a deploy wrote by anything but its own clock (now() + interval) read alike")
@@ -508,7 +509,8 @@ def base_resolves(worktree: Path, revisions: list[str]) -> bool:
     """Whether the tree carries a migration script for every one of ``revisions``: a file of
     its :data:`_MIGRATIONS` named ``<revision>_*.py``.
 
-    It MIRRORS ``deploy/shekel-deploy.sh``'s ``image_resolves_revisions`` over
+    It MIRRORS ``image_resolves_revisions`` (``deploy/_shekel_deploy_lib.sh``, which
+    ``deploy/shekel-deploy.sh`` runs) over
     ``image_migration_revisions``' listing (the basenames of the image's
     ``migrations/versions/*.py``), the predicate that script's rollback is taken by (its
     ``repin_is_safe``): Alembic resolves a revision by finding the script whose id it is.  As

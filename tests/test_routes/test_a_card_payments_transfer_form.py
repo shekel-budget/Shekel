@@ -32,6 +32,7 @@ from decimal import Decimal
 from html.parser import HTMLParser
 
 import pytest
+from marshmallow import fields
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
@@ -42,7 +43,10 @@ from app.routes.transfers._helpers import (
     CARD_PAYMENT_CANNOT_CHANGE_DESTINATION,
     CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD,
 )
-from app.schemas.validation import RECURRENCE_FORM_KEYS
+from app.schemas.validation._recurrence import (
+    RecurrenceCadenceFieldsMixin,
+    RecurrenceFormFieldsMixin,
+)
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._form_controls import enabled_form_controls
@@ -61,6 +65,20 @@ _TODAY = date(2026, 1, 8)
 
 #: The extra-payment sentence's opening words, as the form renders them.
 _EXTRA_PAYMENT = "A transfer into a card is an extra payment"
+
+#: Every key a template form's recurrence controls post: the fields the two
+#: recurrence mixins declare, read off the declarations so a control added to
+#: either is in it the moment it exists.  The schema consumes each into the one
+#: submission the update door reads (``consume_recurrence_submission``, plan
+#: step R7e); a card payment's form renders none of them.  It stood in
+#: ``app.schemas.validation`` while the door read the keys themselves, until
+#: the merge that brought R7e moved the door onto the submission.
+RECURRENCE_FORM_KEYS: frozenset[str] = frozenset(
+    name
+    for mixin in (RecurrenceCadenceFieldsMixin, RecurrenceFormFieldsMixin)
+    for name, declared in vars(mixin).items()
+    if isinstance(declared, fields.Field)
+)
 
 
 @pytest.fixture(autouse=True)
@@ -331,7 +349,7 @@ class TestTheUpdateDoorRefusesARepeat:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestTheKeysTheDoorReads:
-    """The refusal reads every control a recurring transfer's form can post."""
+    """The census above is every recurrence control a recurring transfer's form can post."""
 
     def test_the_keys_are_the_forms_recurrence_controls(
         self, app, auth_client, seed_user,

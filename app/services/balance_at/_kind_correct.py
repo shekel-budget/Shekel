@@ -29,11 +29,11 @@ not express "this account's balance at a DATE", and it can.
 from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.liability_sign import owed
 from app.services.pay_calendar import DerivedPeriod
-from ._context import BalanceContext
 
 from . import _asset_fold
 from ._inputs import (
@@ -44,6 +44,11 @@ from ._inputs import (
 )
 from ._positions import positions
 from ._resolution import configured_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 
 def balance_map(

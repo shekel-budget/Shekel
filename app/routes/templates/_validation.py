@@ -176,7 +176,7 @@ def validate_template_form(data, on_invalid, template=None):
         return on_invalid.to_response()
     # **A SALARY-LINKED definition stays INCOME** (finding **N-253**, plan step
     # balance:X-au-d).  A salary profile states a NET PAY, so
-    # ``income_service.salary_net_for`` answers for an income row and nothing
+    # ``salary_row_pricing.salary_net_for`` answers for an income row and nothing
     # else -- while ``cash_ledger._amount_source._rule_within_definition``
     # classifies by the DEFINITION and would still place the row under amount
     # rule 2.  The classifier and its producer would then disagree, and after

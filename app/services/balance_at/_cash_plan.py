@@ -26,7 +26,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
@@ -47,13 +47,9 @@ from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.books_boundary import books_hold
 
-_PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
+from ._landing import landing_day
 
-# Ruling R-G's clamp floor: the earliest day a plan can still happen is the day
-# AFTER the reader's as-of.  Named (and spelled the same way) as the loan twin's
-# ``_plan._ONE_DAY``, because it is the same rule -- ruling D1 for loans, R-G for
-# cash -- and the two are meant to read as one.
-_ONE_DAY = timedelta(days=1)
+_PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
 
 @dataclass(frozen=True)
@@ -160,7 +156,9 @@ def _cash_plan(
     rule the calendar groups its day cells by, so a flow's cell and the balance
     line's step for it land on one day, but for a card's row whose own date falls
     outside its paycheck (:func:`_day_it_counts_from`).  That day is then clamped
-    UP to ``as_of + 1``: a plan cannot have already happened, so an overdue bill
+    UP to ``as_of + 1`` (:func:`~._landing.landing_day`, the one statement of
+    the rule every tier placing a plan calls): a plan cannot have already
+    happened, so an overdue bill
     moves forward rather than being absorbed by the next assertion's reset.
     Rejected at the ruling: landing it on its nominal date, which on real data
     (one re-anchor every 2.3 days on Checking) silently deletes nearly every
@@ -254,7 +252,7 @@ def _cash_plan(
     worked_out: "list[_WorkedOutRow]" = []
     for item in rows:
         dated_on = _planned_day(item, calendar)
-        lands_on = _landing_day(dated_on, as_of)
+        lands_on = landing_day(dated_on, as_of)
         if _is_worked_out(item):
             worked_out.append(_WorkedOutRow(item, dated_on, lands_on))
             continue
@@ -269,25 +267,6 @@ def _cash_plan(
         rows=rows, by_day=dict(by_day), basis=basis, worked_out=worked_out,
         on_their_dates=dict(on_their_dates),
     )
-
-
-def _landing_day(dated_on: date, as_of: date) -> date:
-    """Return the day a planned row dated *dated_on* lands, read at *as_of*.
-
-    Ruling R-G: a plan cannot have already happened, so its day is clamped up
-    to the day after the reader's as-of (:func:`_cash_plan`).  The one spelling
-    of that landing for the cash plan, which a card payment asked of a due date
-    reads too (:meth:`~._card_payment.CardPayments.statements_to_fall_due`), so
-    it lands where a scheduled row dated that day does.
-
-    Args:
-        dated_on: The row's dated day, before the clamp.
-        as_of: The reader's NOW.
-
-    Returns:
-        *dated_on*, or the day after *as_of* when that is later.
-    """
-    return max(dated_on, as_of + _ONE_DAY)
 
 
 def _stated_through(walk: CashLedgerWalk) -> date:

@@ -97,7 +97,7 @@ pass's day on, the three amounts a payment dated that day would ask, by the rule
 above and nothing else, so a warning and a scheduled payment read one figure.
 That payment is no row (:class:`_Payment`): it repeats on no payday, has no money
 of its own, and lands where ruling R-G lands a row dated that day
-(:func:`~._cash_plan._landing_day`), so on a due date that is the pass's own day it
+(:func:`~._landing.landing_day`), so on a due date that is the pass's own day it
 lands the next day and sees a true-up dated that day, as a scheduled row does.
 **The saved horizon bounds them**
 (:meth:`~app.services.pay_calendar.PayCalendar.horizon`): the plan holds no row
@@ -206,12 +206,12 @@ from ._card_credits import (
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
-    _landing_day,
     _planned_day,
     _stated_through,
     _WorkedOutRow,
 )
 from ._fold import sample_cumulative
+from ._landing import landing_day
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
@@ -389,7 +389,7 @@ def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
     Returns:
         One :class:`_Payment` per member.
     """
-    lands_on = _landing_day(due_on, on)
+    lands_on = landing_day(due_on, on)
     return {
         mode: _Payment(
             mode=mode, dated_on=due_on, lands_on=lands_on,
@@ -685,7 +685,7 @@ class CardPayments:
             The :class:`StatementToFallDue`.
         """
         valued_on = _end_of_the_statement(False, due_on, self._terms)
-        lands_on = _landing_day(due_on, on)
+        lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced)
         payments, rest = _payments_apart(others)
@@ -780,7 +780,7 @@ class CardPayments:
 
         The payment the card's page plans (``card_statement_payment``) as the
         fold would read it: a transfer into the card dated *asked*'s due date,
-        landing where *asked* does (ruling R-G, :func:`~._cash_plan._landing_day`),
+        landing where *asked* does (ruling R-G, :func:`~._landing.landing_day`),
         and dated after the card's last true-up, which the caller has asked
         (:func:`~._cash_plan._held_by_a_true_up`), so it is no part of that
         figure.  Every worked-out row dated by that day is priced again around

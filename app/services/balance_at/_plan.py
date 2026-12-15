@@ -171,6 +171,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services import escrow_calculator, loan_loaders
@@ -187,14 +188,19 @@ from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.dates import add_months
 from app.utils.money import round_money
 
-from ._context import BalanceContext
+from ._landing import landing_day
 from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
-from ._plan_records import _ONE_DAY, LoanForwardPlan, PlannedPayment
+from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import (
     contractual_schedule_from_origination,
     resolved_loan,
 )
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -239,8 +245,9 @@ class _ForwardInputs:
             (:func:`app.services.loan_resolver.resolve_periods`), its escrow
             lines with their full version history, and its contractual due day
             (the due-date fallback) -- as the plan carries them.
-        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d`` and the
-            past/future boundary is ``as_of`` itself.
+        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d``
+            (:func:`~._landing.landing_day`) and the past/future boundary is
+            ``as_of`` itself.
     """
 
     calendar: LoanCalendar
@@ -376,7 +383,6 @@ def _planned_from_legs(
         One :class:`PlannedPayment` per projected leg (``is_estimated=False``).
     """
     planned: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     for leg in legs:
         due = loan_payment_due_date(leg, fwd.calendar.payment_day)
         # ONE producer, no fallback.  The ``is None`` dance this replaced
@@ -387,7 +393,7 @@ def _planned_from_legs(
         # is the leg's only answer.
         planned.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
+            effective_date=landing_day(due, fwd.as_of),
             cash=resolve_amount(parent_of(leg), basis),
             is_estimated=False,
         ))
@@ -471,7 +477,6 @@ def _estimated_from_contract(
         (``is_estimated=True``), plus the post-contractual extension installments.
     """
     estimated: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     calendar = fwd.calendar
     extension = _extension_dates(contractual, calendar)
 
@@ -497,7 +502,7 @@ def _estimated_from_contract(
         )
         estimated.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
+            effective_date=landing_day(due, fwd.as_of),
             cash=round_money(contractual_pi + escrow),
             is_estimated=True,
         ))
@@ -688,13 +693,13 @@ def memoized_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     axis -- goes through here, so one ``/savings`` or property render builds a
     loan's plan exactly once.
 
-    **The context receives no builder (plan step D-ctx-b).**  ``loan_plan`` lives
-    in this seam module ABOVE the context, so the context cannot import it back to
-    build the plan itself without inverting the dependency arrow and closing a real
-    import cycle (finding N-25).  The earlier design INJECTED the builder into a
-    context method; this funnel now fills a PUBLIC pass-through cache instead -- the
-    seam owns the derivation, the context owns the storage -- so there is no builder
-    argument a caller could get wrong (the Section 8 lesson the injection conceded).
+    **The context receives no builder (plan step D-ctx-b).**  The earlier design
+    INJECTED the builder into a context method; this funnel fills a PUBLIC
+    pass-through cache instead -- the seam owns the derivation, the context owns the
+    storage -- so there is no builder argument a caller could get wrong (the Section
+    8 lesson the injection conceded).  *It also read that the context could not
+    import this module back without closing an import cycle (finding N-25), which
+    held until plan task plan#4520 reversed the seam's import arrow.*
 
     Args:
         account: The loan account to plan.  Must belong to ``ctx.user_id`` (the

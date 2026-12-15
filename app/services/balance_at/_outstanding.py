@@ -51,6 +51,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.account_projection import (
@@ -61,9 +62,13 @@ from app.utils.books_boundary import first_movement_day
 from app.utils.money import round_money
 
 from . import _cash_fold
-from ._context import BalanceContext
 from ._fold import sample_cumulative
 from ._inputs import _require_scenario
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 
 @dataclass(frozen=True)

@@ -61,17 +61,22 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 
 from app.services.loan_ledger import PaymentOutcome
 
-from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
 from ._fold import fold_from_walk
 from ._loan_stream import loan_timeline, what_if_timeline
 from ._plan_fold import is_retired, required_extra, timeline_payoff_date
 from ._resolution import resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 ZERO_MONEY = Decimal("0.00")
 
@@ -425,8 +430,10 @@ def memoized_payoff(account: Account, ctx: BalanceContext) -> date | None:
 
     **The context receives no deriver (plan step D-ctx-b).**  Like the plan funnel,
     this FILLS a public pass-through cache rather than injecting the derivation into
-    a context method: :func:`loan_payoff_date` lives ABOVE the context, which cannot
-    import it back without inverting the dependency arrow (finding N-25).
+    a context method: :func:`loan_payoff_date` is the derivation's one home, and
+    the context holds only its storage.  *It also could not be otherwise until plan
+    task plan#4520 reversed the seam's import arrow: the context could not import
+    this module back without closing an import cycle (finding N-25).*
 
     Args:
         account: The loan account to derive the payoff for.  Must belong to

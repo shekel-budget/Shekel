@@ -136,9 +136,9 @@ what `main` holds beyond production:
 - `production is not in main`: STOP and tell Josh.
 - `main holds more than added done files`: `main` holds a change production lacks. The cases
   below say which; none matching is a STOP.
-- `dev lacks main`: a records-only merge into `main` whose resync into `dev` (CLAUDE.md, Git
-  Workflow) has not landed, so step 6 would refuse the cut after the approval. STOP and tell
-  Josh: the resync lands first.
+- `dev lacks main`: a records-only merge into `main` whose resync into `dev` (CLAUDE.md,
+  Multi-session operation) has not landed, so step 6 would refuse the cut after the approval. STOP
+  and tell Josh: the resync lands first.
 - A release whose record ends at "Not now" at step 10: resume it at step 9 by copying its record's
   `current.sh` back.
 - The start block refused with `an unfinished run`: a run that never reached step 13 (a lost
@@ -166,12 +166,14 @@ crash, which also exits 1: STOP and report it; it is never a refusal and never c
 
 Then, line by line:
 
-- `plan` reads the cards through quill's App, so a failed tracker read exits 2. What it carries is
-  the change the release makes to the ship markers (`plan/ships/<N>`, R-BAL359), and whether a
-  card moves money is its moves-money label (R-BAL287). A card reading `UNDONE` is one whose
-  marker the release deletes, judged as a ship is (R-BAL288): a money mover's undo needs its kit
-  too. A group's way out is reverting the merge that landed each member it names, never deleting a
-  marker by hand (that leaves the code in production, unseen).
+- `plan` reads the cards through the installed `quill`, by the plan server's `release-cards` read
+  (ruling plan#4303), so a read that cannot run, is refused, fails, or answers what is not of the
+  read's shape exits 2. What it carries is the change the release makes to the ship markers
+  (`plan/ships/<N>`, R-BAL359), and whether a card moves money is its moves-money label
+  (R-BAL287). A card reading `UNDONE` is one whose marker the release deletes, judged as a ship is
+  (R-BAL288): a money mover's undo needs its kit too. A group's way out is reverting the merge that
+  landed each member it names, never deleting a marker by hand (that leaves the code in
+  production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
   kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling plan#1980); a kit
   written before that ruling is named by its lane's handoff file,
@@ -190,6 +192,12 @@ Then, line by line:
   before the run refuses the release whatever the cut (ruling plan#2351), so no earlier cut
   answers it. Before `main` holds the workflow there is no such line and no such refusal: GitHub
   runs it only from `main`.
+- `plan` reads this host's journal of the daily image scan's runs at every release (its unit
+  `shekel-image-scan.service`, ruling plan#4027) and prints `image scan: newest run ended <date>
+  UTC, done`. A newest run that failed, one that ended longer before the run than
+  `tools/release/_scans.py`'s `STALE_AFTER` allows, or none on record refuses the release whatever
+  the cut (rulings plan#3792, plan#4028), so no earlier cut answers it; a journal that cannot be
+  read judges nothing (exit 2).
 
 Re-run with every flag at once until nothing more changes; the last run is `plan.txt`.
 
@@ -202,6 +210,12 @@ The answer moves the cut, so this comes before any rehearsal.
   update has not finished a run in 8 days, with the page the line names. The release resumes at
   step 2 once a run has published: fixing what stopped it is a card's work, and then
   `gh workflow run updates.yml --ref main` starts a run.
+- **The image scan failed or stopped** (`REFUSED -- the newest image scan ...` or `REFUSED -- no
+  run of the image scan ...`): STOP before anything else, whatever else `plan` printed. Tell Josh in
+  plain words that the daily scan of production's image for CVEs failed, or has not run for as
+  long as the line says, with the command the line names to read why. The release resumes at step
+  2 once a run is done: fixing what failed is a card's work (a failed scan files one, ruling
+  plan#3788), and Josh starts a run with the command the line names to start one.
 - **Refused (exit 1):** name the rule and the cards in plain words, then offer the line
   `newest earlier cut that passes`: "Release up to <its subject> (<its cards>); <the rest> goes in
   the next release", or "Stop". When that line says `none`, say no earlier cut passes and the one
@@ -336,11 +350,12 @@ under a heading of their own:
 Exit 0 ends with its `verdict:` line. Exit 2 listed nothing (the file says why), and an exit with
 no `verdict:` line is a crash: either is a STOP.
 
-**Steps before the merge.** A subsection of `docs/runbook.md` 2.6 for a card the release carries may
-mark steps as the developer's and as coming before the merge into `main`. Ask Josh to do them, in
-plain words with its links, then run its read-back, the block opening with the source line, its
-output into `$R/before_merge_<card>.txt`. A read-back that does not hold is a STOP: the question
-below is not asked, and nothing merges.
+**Steps before the merge.** A subsection of `docs/runbook/2_deployment.md` 2.6 for a card the
+release carries may mark steps as coming before the merge into `main`. Run them in 2.6's order as
+step 11 runs host steps, but ask Josh to do each it marks as the developer's, in plain words with its
+links; run each read-back, the block opening with the source line, its output into
+`$R/before_merge_<card>.txt`. A read-back that does not hold is a STOP: the question below is not
+asked, and nothing merges.
 
 Header "Release ok". The question lists, in plain words with each id after its words:
 
@@ -379,10 +394,10 @@ Header "Release ok". The question lists, in plain words with each id after its w
   names `main`'s commit. Say too that the new image is not the old one byte for byte: each build
   installs Debian's newest system packages (the `Dockerfile`'s `apt-get` lines: OpenSSL, the
   database client and its library) and compiles the database driver against them;
-- each card the release carries that `docs/runbook.md` 2.6 holds host steps for, in plain words:
-  what they change on the host, and that `shekel-deploy`'s own rollback cannot undo them; and each
-  host copy in 2.5's table that `production.txt` lists and no such step copies, which the deploy
-  leaves as it is on the host (finding plan#2567);
+- each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds host steps for, in
+  plain words: what they change on the host, and that `shekel-deploy`'s own rollback cannot undo
+  them; and each host copy in 2.5's table that `production.txt` lists and no such step copies,
+  which the deploy leaves as it is on the host (finding plan#2567);
 - the row comparison's verdict, whatever the release carries: how many stored rows change, in
   which tables and columns, each with the change step 4 traced it to, or that no row changes;
   each `ADDED` migration that moved no row, in plain words, with what it changes that the
@@ -484,13 +499,15 @@ sha as `M`:
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${M:?}"
-gh run list --workflow docker-publish.yml --branch main --limit 3 --json databaseId,headSha \
-    --jq ".[] | select(.headSha == \"$M\") | .databaseId"; echo "exit=$?"
+gh run list --workflow docker-publish.yml --branch main --event push --limit 3 \
+    --json databaseId,headSha --jq ".[] | select(.headSha == \"$M\") | .databaseId"; echo "exit=$?"
 ```
 
-It prints the build's run id, the run whose `headSha` is `$M`. Nothing printed means the run is not
-listed yet (on 10-14 it was listed about 20 seconds after the merge): run the block again until it
-prints one, never taking another run. Then, `<run>` being that id:
+It prints the build's run id, the push's run whose `headSha` is `$M`. The Monday rebuild of `main`
+(ruling plan#3724) can build the same commit, on the `schedule` event, and is never the merge's
+build. Nothing printed means the run is not listed yet (on 10-14 it was listed about 20 seconds
+after the merge): run the block again until it prints one, never taking another run. Then, `<run>`
+being that id:
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
@@ -505,13 +522,15 @@ Its verdict is the last line, read as step 0 says. Once it reads `completed succ
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
 gh run view <run> --log > "$R/build_log_<run>.txt" 2>&1; echo "exit=$?"
-echo "DIGEST=\"$(sed -n 's/.*Image digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$R/build_log_<run>.txt")\"" \
+echo "DIGEST=\"$(sed -n 's/.*Image: [^ ]*@\(sha256:[0-9a-f]\{64\}\)$/\1/p' "$R/build_log_<run>.txt")\"" \
     >> ~/projects/shekel-handoffs/releases/current.sh
 ```
 
-The digest is the build log's own `Image digest:` line, never the first `sha256:` in the log (on
-10-13 that was a Buildx image's pull). Read `current.sh`'s new `DIGEST` line back: an empty one is a
-STOP. A failed build is a STOP but for the one case below: production is untouched, but a build
+The digest is the one ending the build log's own `Image:` line, the full reference of the image the
+build pushed, which its step `Emit image digest for downstream pinning` prints (`test_image_signing.py`
+runs that step and this `sed` together); never the first `sha256:` in the log (on 10-13 that was a
+Buildx image's pull), nor a runner's `Image:` line, which names no digest. Read `current.sh`'s new
+`DIGEST` line back: an empty one is a STOP. A failed build is a STOP but for the one case below: production is untouched, but a build
 that failed at signing has already pushed an unsigned `:latest`, which only `shekel-deploy`'s
 cosign check keeps out of production; say so in the report.
 
@@ -552,22 +571,22 @@ git -C ~/projects/Shekel fetch origin && git -C ~/projects/Shekel merge --ff-onl
 `scripts/_container_lib.sh`, which the deploy script sources from beside it (R-BAL254), is live from
 this moment: `shekel-deploy` runs that checkout's copy (trap u).
 
-Then that checkout's venv, at every release: the edit hooks in every worktree (ruling plan#1848) and
-the tracker's sync service run it, and each lane has its own for the rest (ruling plan#2828).
+Then that checkout's venv, at every release: the edit hooks in every worktree run it (ruling
+plan#1848), and each lane has its own for the rest (ruling plan#2828).
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 uv sync --locked --directory ~/projects/Shekel; echo "exit=$?"
 ```
 
-Where a card this release carries names another sync in `docs/runbook.md` 2.6, that one runs in its
-place. Production reads nothing in this venv, so a failure holds nothing of the deploy: name it in
-the record (step 13) with uv's own words.
+Where a card this release carries names another sync in `docs/runbook/2_deployment.md` 2.6, that
+one runs in its place. Production reads nothing in this venv, so a failure holds nothing of the
+deploy: name it in the record (step 13) with uv's own words.
 
 Then `dev`. No one can push to `dev` (ruleset `dev-queue`, whose bypass list is empty, R-BAL322),
-so `main` reaches it as a pull request from `main` through `dev`'s merge queue, as CLAUDE.md's Git
-Workflow resyncs `dev` (measured on a throwaway repository 10-18: it lands, and `main` is not
-deleted):
+so `main` reaches it as a pull request from `main` through `dev`'s merge queue, the resync
+CLAUDE.md's Multi-session operation names (measured on a throwaway repository 10-18: it lands, and
+`main` is not deleted):
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
@@ -581,21 +600,27 @@ with `gh pr merge "$RS" --merge` (no `--match-head-commit`: whatever `main` hold
 what `dev` should get), find its queue run on the branch `gh-readonly-queue/dev/pr-<RS>-<sha>` and watch it into
 `$R/queue_<run>.txt`. A failed run is read as step 6 reads one: nothing reached `dev`; queue it
 again or STOP. Once it is merged, append `RM="<its merge sha>"` as step 6 appends `M`. Neither
-wait holds the deploy: go on to step 9, and read both before step 13. A resync that conflicts over
-a file the tracker switch deleted is settled by CLAUDE.md's resync rule (Git Workflow): it takes
-`dev`'s delete.
+wait holds the deploy: go on to step 9, and read both before step 13.
 
 ## 9. The dry run
 
+**Steps before the dry run.** A step 2.6 marks as coming before the dry run, for a card the release
+carries, runs here first, as step 5 runs one before the merge, its output into
+`$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
+
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
-: "${R:?}"
-shekel-deploy --dry-run > "$R/dryrun.txt" 2>&1; echo "exit=$?"
+: "${R:?}" "${DIGEST:?}"
+shekel-deploy --dry-run "$DIGEST" > "$R/dryrun.txt" 2>&1; echo "exit=$?"
 ```
 
-Read it, not its exit alone:
+The dry run and the deploy are handed `$DIGEST`, the image step 7 built, never `:latest` (ruling
+plan#3740): the weekly rebuild moves `:latest` every Monday (ruling plan#3724), so the release
+deploys exactly the image it checked, and a rebuild newer than it waits for the next release or a
+`shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
 
-- `current pin` is production now; `target pin` must be `$DIGEST`, the image step 7 built.
+- `current pin` is production's image now, its full reference; `target pin` must end `@$DIGEST`, at
+  the address the deploy script builds from its `REPOSITORY` line.
 - The stamp line, `database is stamped at: <revision>`, is a real check. With `ADDED` migrations:
   `plan.txt` lists them in PATH order, not chain order, so take the one whose `down_revision`
   (`git show "$CUT":<its path>`) is not itself an `ADDED` revision; the stamp must be that
@@ -613,19 +638,19 @@ record says so, and the next `/release` stops at step 1 until this one resumes h
 ## 11. Deploy, verify, read main's CI
 
 **Host steps first.** `shekel-deploy` re-pins the image and nothing else, and its rollback restores
-the image alone. For each card the release carries that `docs/runbook.md` 2.6 holds host steps for,
-run them as 2.6 orders them around the block below, each block a call of its own opening with the
-source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot path a step prints
-for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails after them is never
-answered by running `shekel-deploy` again: run their rollback only where 2.6 says it applies, then
-STOP and tell Josh, as for any rolled-back release; where 2.6 says it does not apply, STOP and ask
-Josh, with the ways out 2.6 names, before anything else.
+the image alone. For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
+host steps for, run them as 2.6 orders them around the block below, each block a call of its own
+opening with the source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot
+path a step prints for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails
+after them is never answered by running `shekel-deploy` again: run their rollback only where 2.6
+says it applies, then STOP and tell Josh, as for any rolled-back release; where 2.6 says it does
+not apply, STOP and ask Josh, with the ways out 2.6 names, before anything else.
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
-: "${R:?}" "${C:?}"
+: "${R:?}" "${C:?}" "${DIGEST:?}"
 date -Iseconds > "$R/deploy_since.txt"
-shekel-deploy > "$R/deploy.txt" 2>&1; echo "exit=$?"
+shekel-deploy "$DIGEST" > "$R/deploy.txt" 2>&1; echo "exit=$?"
 ~/projects/Shekel/deploy/verify_prod_deploy.sh "$(cat "$R/deploy_since.txt")" > "$R/verify.txt" 2>&1; echo "exit=$?"
 docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.RestartCount}}'
 ```
@@ -678,7 +703,7 @@ each queue run, the build, each host step, the dry run, the deploy, verify, main
 a run that ended early says where and why, and names what it left open. Beside it:
 `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
 `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
-`host_<card>_<step>.txt`,
+`before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
 and `build_failed_<run>_attempt<n>.txt` (a build re-run), `dryrun.txt`, `deploy_since.txt`,

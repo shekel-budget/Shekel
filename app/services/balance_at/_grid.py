@@ -118,7 +118,7 @@ as income -- opposite sign, different magnitude -- so no accrual row reconciles
 them.  Ruling D4 refuses a loan at the RESOLVER (``resolve_grid_account`` and
 ``resolve_analytics_cash_flow_set`` both skip amortizing accounts), so this is a
 degenerate safety rather than a supported view; the replay reaches it anyway and
-returns the cash fold, because ``_modelled_return`` models nothing for the
+returns the cash fold, because ``_asset_return.modelled_return`` models nothing for the
 AMORTIZING kind.  An AMORTIZING account with no ``LoanParams`` lands in the same
 place and belongs there.
 """
@@ -127,13 +127,18 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 
-from ._context import BalanceContext
 from . import _asset_fold, _cash_fold, _cash_periods
 from ._inputs import _contribution_inputs_for_account, _require_scenario
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -485,7 +490,7 @@ def grid_balance_view(
     producer.
 
     **The account's REAL contribution feed is loaded here, and it is the whole
-    INVESTMENT half** (ruling R-AJ (a)).  :func:`._asset_fold._modelled_return`
+    INVESTMENT half** (ruling R-AJ (a)).  :func:`._asset_return.modelled_return`
     reads the CALLER's ``investment_params`` on the INVESTMENT arm, while the
     INTEREST and APPRECIATING arms read the account's own params row --
     so passing ``ContributionInputs.absent()`` here, as this entry did until the

@@ -1,78 +1,70 @@
-"""A failed run of the weekly update, told to the developer (ruling plan#2466): an issue in this
-repository titled for the day, which mentions him, links the run and names each job's result.
+"""A failed run of the weekly update or the weekly image build, told to the plan tracker (rulings
+plan#2466, plan#3724, plan#4318, plan#4319): one ``failed`` alert to its ``/ci/alert`` door
+(:func:`tools.update.teller.told`), which files a card holding Priority High at the top of the
+order, its text the run's link and each job's result, or files nothing while the card an
+earlier failure filed is open.  Each workflow has an ``alert`` job of its own:
+``.github/workflows/updates.yml``'s, run when the refresh, the publish, the queue or the
+release-due job failed, as the teller :data:`tools.update.teller.UPDATE`; and
+``.github/workflows/docker-publish.yml``'s, run when a scheduled rebuild's build failed, as
+:data:`tools.update.teller.IMAGE_BUILD` (ruling plan#3724).
 
-**It installs nothing** (plan#2481).  Its job (``.github/workflows/updates.yml``'s ``alert``,
-run when the refresh, the publish, the queue or the release-due job failed) runs this module on
-the runner's own Python with the standard library alone (``python3 -S``, which puts no installed
-package on the path), and the runner's own ``gh`` sends the issue.  The other jobs each install
-the lock, a pull of uv from ghcr.io and downloads of its Python and the packages, so a failure
-there would otherwise stop the one job that reports it.  The ubuntu-26.04 image holds Python
-3.14.4 and GitHub CLI 2.103.2 (runner-images ``ubuntu26/20261026.180``'s list, read
-2026-11-01).  It holds only the workflow's own token, widened to ``issues: write`` for its one
-job, and runs no package code.
+**The card is the failure's one record** (ruling plan#4318): no GitHub issue is opened beside
+it, so what reaches the developer is the card, first in the High group, as a pull request
+waiting for a card reaches him (ruling plan#3622).
 
-A mention is what reaches him (measured 2026-10-27, on the tracker), and an issue is a
-mention's home that a failed run always has; he closes it once what failed is fixed.  Each
-failed run opens one, and a re-run that fails again opens another.
+**One fixed mark for each teller** (ruling plan#4319, plan#3788's rule for every teller): each
+failure a teller tells is the one thing :data:`tools.update.teller.FAILED_MARK` at its place
+(:data:`FAILURES`), so a failure while the card an earlier one filed is open files nothing and
+puts nothing on it, and the next failure once that card is done with (shipped or dropped) files a
+card of its own.  So a card holds the run and results of the failure that filed it alone.
 
-Usage, where ``<result>`` is each job's as GitHub gives it (``success``, ``failure``,
-``cancelled`` or ``skipped``)::
+**It installs nothing** (plan#2481).  Each ``alert`` job runs this module on the runner's own
+Python with the standard library alone (``python3 -S``, which puts no installed package on the
+path), and the door's client is the standard library's (:mod:`tools.ci.plan_door`).  The other
+jobs each install the lock, a pull of uv from ghcr.io and downloads of its Python and the
+packages, or build the image, so a failure there would otherwise stop the one job that reports
+it.  The ubuntu-26.04 image holds Python 3.14.4 (runner-images ``ubuntu26/20261026.180``'s
+list, read 2026-11-01).  Each job holds the workflow's own token, reading the code alone, and
+the three secrets the door takes: Cloudflare Access's service token, and the tracker's alerts'
+key, a secret of the ``update`` environment the job names, which GitHub hands only to a job of
+a run on ``main`` (ruling plan#2472).  It runs no package code.
 
-    GH_TOKEN=<token> GITHUB_REPOSITORY=<owner>/<name> \\
-        python3 -S -m tools.update.alert <run-url> <job>=<result> ...
+Usage, where ``<teller>`` is one of :data:`FAILURES` and ``<result>`` each job's as GitHub
+gives it (``success``, ``failure``, ``cancelled`` or ``skipped``)::
 
-It prints the issue's link.  Exit status: 0 the issue opened; 1 GitHub refused it or could not
-be reached, or a variable is unset, saying which.
+    PLAN_CI_ACCESS_ID=<id> PLAN_CI_ACCESS_SECRET=<secret> PLAN_ALERT_KEY=<key> \\
+        python3 -S -m tools.update.alert <teller> <run-url> <job>=<result> ...
+
+It prints the plan's answer.  Exit status: 0 the plan took it (it filed a card, or the card
+open for the failure holds it already); 1 the plan refused it, the door answered nothing the
+alert reads or could not be asked, or a secret is unset, saying which.
 """
 from __future__ import annotations
 
 import argparse
-import json
-import os
-import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime
 
-from tools.update.app import DEVELOPER, REPOSITORY_VARIABLE, unset
+from tools.ci.plan_door import Answer, Route, posted
+from tools.update.teller import FAILED_MARK, IMAGE_BUILD, UPDATE, Untaken, told
 
-#: The variable holding the workflow's own token, which the alert's job and the due job each
-#: widen to ``issues: write``: the one ``gh`` reads first.
-ISSUE_TOKEN_VARIABLE = "GH_TOKEN"
-
-
-def issue(day: date, run: str, results: Sequence[tuple[str, str]]) -> dict[str, str]:
-    """The issue telling the developer that the run at ``run`` failed on ``day``: its title and
-    body, each of ``results`` a job's name and result."""
-    lines = "\n".join(f"- {job}: {result}" for job, result in results)
-    return {"title": f"The weekly update failed {day:%Y-%m-%d}",
-            "body": f"@{DEVELOPER} the weekly update's run failed: {run}\n\n{lines}\n\n"
-                    "Close this issue once what failed is fixed (ruling plan#2466)."}
+#: Each teller's place, as no other teller names one, and the title of the card a failure
+#: there files.
+FAILURES = {
+    UPDATE: ("the weekly update", "The weekly update failed"),
+    IMAGE_BUILD: ("the weekly image build", "The weekly image build failed"),
+}
 
 
-def sent(repository: str, body: dict[str, str],
-         number: int | None = None) -> subprocess.CompletedProcess:
-    """``body`` posted as a new issue of ``repository`` by the runner's ``gh``, or as a change
-    to its issue ``number``, with the token in the environment: one ``gh api`` POST or PATCH of
-    the JSON on its input, which prints the issue's link, or exits 1 saying why on its stderr,
-    ``gh: <message> (HTTP <status>)`` (the POST measured 2026-11-01 with gh 2.102.1)."""
-    issues = f"repos/{repository}/issues"
-    return subprocess.run(["gh", "api", *((issues, "--method", "POST") if number is None else
-                                          (f"{issues}/{number}", "--method", "PATCH")),
-                           "--input", "-", "--jq", ".html_url"],
-                          input=json.dumps(body), capture_output=True, text=True, check=False)
-
-
-def opened(send: Callable[[str, dict[str, str]], subprocess.CompletedProcess],
-           repository: str, day: date, run: str, results: Sequence[tuple[str, str]]) -> int:
-    """Open :func:`issue` in ``repository`` by ``send``, printing its link; exit as the module
-    says."""
-    done = send(repository, issue(day, run, results))
-    if done.returncode:
-        print(f"update alert: no issue was opened: {done.stderr.strip()}", file=sys.stderr)
-        return 1
-    print(f"update alert: opened {done.stdout.strip()}")
-    return 0
+def inputs(teller: str, run: str, results: Sequence[tuple[str, str]]) -> dict[str, object]:
+    """The ``failed`` alert telling that ``teller``'s run at ``run`` failed, each of
+    ``results`` a job's name and result: the ``alert`` command's inputs (plan#4280's comment
+    1572).  Its text is Markdown closing all it opens: the run's link, and a list of the jobs,
+    each name and result GitHub's own."""
+    place, title = FAILURES[teller]
+    jobs = "\n".join(f"- {job}: {result}" for job, result in results)
+    return {"kind": "failed", "place": place, "marks": [FAILED_MARK], "title": title,
+            "body": f"A run of {place} failed: <{run}>\n\nEach job's result:\n\n{jobs}"}
 
 
 def _result(text: str) -> tuple[str, str]:
@@ -84,21 +76,25 @@ def _result(text: str) -> tuple[str, str]:
 
 
 def main(argv: Sequence[str] | None = None,
-         today: Callable[[], date] = lambda: datetime.now(UTC).date()) -> int:
-    """Open the issue for the run the command line names, in the repository the environment
-    names, ``gh`` reading the token from it."""
+         send: Callable[[Route, object], Answer] = posted) -> int:
+    """Tell the plan the failure the command line names, posted to the door by ``send``,
+    printing its answer; exit as the module says."""
     parser = argparse.ArgumentParser(prog="python3 -S -m tools.update.alert",
-                                     description="A failed run of the weekly update, told to "
-                                                 "the developer (ruling plan#2466).")
+                                     description="A failed run of the weekly update or the "
+                                                 "weekly image build, told to the plan tracker "
+                                                 "(rulings plan#2466, plan#4318).")
+    parser.add_argument("teller", choices=FAILURES, help="the workflow whose run failed")
     parser.add_argument("run", help="the failed run's page")
     parser.add_argument("results", nargs="+", type=_result, metavar="<job>=<result>",
                         help="each job's result")
     args = parser.parse_args(argv)
-    if missing := unset(ISSUE_TOKEN_VARIABLE, REPOSITORY_VARIABLE):
-        print(f"update alert: {', '.join(missing)} unset, so no issue was opened",
-              file=sys.stderr)
+    try:
+        said = told(args.teller, inputs(args.teller, args.run, args.results), send)
+    except Untaken as error:
+        print(f"update alert: nothing was told: {error}", file=sys.stderr)
         return 1
-    return opened(sent, os.environ[REPOSITORY_VARIABLE], today(), args.run, args.results)
+    print(f"update alert: {said}")
+    return 0
 
 
 if __name__ == "__main__":

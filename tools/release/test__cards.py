@@ -1,21 +1,19 @@
-"""A release after the cutover, judged by the tracker's cards (rulings ``balance:R-BAL287``
-- ``R-BAL289``): over throwaway repositories under tmp_path and quill's own in-memory
-tracker.  No network, no docker, never a real checkout."""
+"""A release after the cutover, judged by what the plan says of its cards (rulings
+``balance:R-BAL287`` - ``R-BAL289``): over throwaway repositories under tmp_path and the plan
+server's read as a test's plan answers it (``conftest.FakePlan``).  No network, no docker,
+never a real checkout."""
 from __future__ import annotations
-
-from dataclasses import replace
 
 import pytest
 
 from tools.ci.scratch import run
-from tools.quill.door import FakeTracker, GitHubError
-from tools.quill.quill import CONNECT
 from tools.release import _cards, release
 from tools.release._model import ReleaseError
-from tools.release._plan import CLEAN, REFUSED, Inputs, plan
+from tools.release._plan import CLEAN, REFUSED, Inputs, Readers, plan
 from tools.release.conftest import (
-    MONEY,
+    FakePlan,
     after_cutover,
+    fresh,
     judge,
     pull_request,
     released_group,
@@ -25,69 +23,54 @@ from tools.release.conftest import (
 )
 
 
-class Reached:
-    """A tracker connection that counts each time it is made."""
-
-    def __init__(self, tracker: FakeTracker) -> None:
-        """Connect to ``tracker``."""
-        self.tracker = tracker
-        self.times = 0
-
-    def __call__(self) -> FakeTracker:
-        """The tracker, counted."""
-        self.times += 1
-        return self.tracker
-
-
 # -- the era and the money flag -------------------------------------------------------------
 
 def test_a_cut_after_the_cutover_is_judged_by_its_cards_labels(repo):
     """The placeholder this replaces refused such a cut as unbuilt (L9a-1b); it is now
-    judged: each card's flag is its moves-money label as the tracker holds it."""
+    judged: each card's flag is its moves-money label as the plan holds it."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40), ship(41))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    tracker.add(41)
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned = FakePlan()
+    planned.add(40, money=True)
+    planned.add(41)
+    verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
         ("plan#40", True, False), ("plan#41", False, False)]
     assert verdict.status == CLEAN
 
 
-def test_a_cut_after_the_cutover_with_no_tracker_given_judges_nothing(repo):
-    """Only the command line reaches the live tracker; a caller giving no connection is
+def test_a_cut_after_the_cutover_with_no_way_to_the_plan_judges_nothing(repo):
+    """Only the command line reaches the live plan; a caller giving no way to read it is
     stopped, never judged as carrying nothing."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40))
-    with pytest.raises(ReleaseError, match="no way to reach the tracker was given"):
+    with pytest.raises(ReleaseError, match="no way to read the plan was given"):
         plan(repo.root, base, cut)
 
 
 def test_two_money_cards_refuse_and_the_cut_with_one_is_offered(repo):
     """Two money movers on dev's line: refused, and the cut after the first offered.  The
-    tracker is reached ONCE: the offered cut is judged with the cut's read."""
+    plan is read ONCE: the offered cut is judged with the cut's read."""
     base, cutover = after_cutover(repo)
     first = pull_request(repo, cutover, ship(40))
     cut = pull_request(repo, first, ship(41))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    tracker.add(41, labels=MONEY)
-    reached = Reached(tracker)
-    judged = plan(repo.root, base, cut, Inputs(connect=reached))
+    planned = FakePlan()
+    planned.add(40, money=True)
+    planned.add(41, money=True)
+    judged = plan(repo.root, base, cut, Inputs(readers=Readers(cards=planned, journal=fresh)))
     assert judged.verdict.refusals == (
         "it carries 2 steps that move money (plan#40, plan#41); a release carries one at most",)
     assert judged.passing.cut == first
-    assert reached.times == 1
+    assert len(planned.asked) == 1
 
 
 def test_an_unrehearsed_money_card_is_refused(repo):
     """R-BAL281's interim names a card the same way it names a step."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    assert judge(repo, base, cut, tracker, ["plan#40"]).verdict.refusals == (
+    planned = FakePlan()
+    planned.add(40, money=True)
+    assert judge(repo, base, cut, planned, ["plan#40"]).verdict.refusals == (
         "plan#40 moves money and has no rehearsal kit",)
 
 
@@ -100,10 +83,10 @@ def test_an_undone_money_card_counts_as_a_money_change(repo):
     base = pull_request(repo, cutover, ship(40))
     revert = pull_request(repo, base, undo(40))
     cut = pull_request(repo, revert, ship(41))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    tracker.add(41, labels=MONEY)
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned = FakePlan()
+    planned.add(40, money=True)
+    planned.add(41, money=True)
+    verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.undone) for s in verdict.carried.steps] == [
         ("plan#40", True), ("plan#41", False)]
     assert verdict.status == REFUSED
@@ -118,9 +101,9 @@ def test_a_card_shipped_again_after_its_undo_is_carried_and_not_undone(repo):
     first = pull_request(repo, cutover, ship(40))
     revert = pull_request(repo, first, undo(40))
     cut = pull_request(repo, revert, ship(40))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    (step,) = judge(repo, base, cut, tracker).verdict.carried.steps
+    planned = FakePlan()
+    planned.add(40, money=True)
+    (step,) = judge(repo, base, cut, planned).verdict.carried.steps
     assert (step.money, step.undone) == (True, False)
     assert sorted(step.claims) == sorted(
         sha for merge in (first, revert, cut) for sha in (merge, run(repo.root, "rev-parse",
@@ -137,10 +120,10 @@ def test_a_hotfix_on_main_the_cut_lacks_is_no_undo(repo):
     dev = pull_request(repo, cutover, ship(41), files={"a.py": "1"})
     base = pull_request(repo, repo.merge(cutover, dev), undo(41), files={"hotfix.py": "1"})
     cut = pull_request(repo, dev, ship(42), files={"b.py": "1"})
-    tracker = FakeTracker()
-    tracker.add(41, labels=MONEY)
-    tracker.add(42, labels=MONEY)
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned = FakePlan()
+    planned.add(41, money=True)
+    planned.add(42, money=True)
+    verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.undone) for s in verdict.carried.steps] == [("plan#42", False)]
     assert verdict.status == CLEAN
 
@@ -155,10 +138,10 @@ def test_a_hotfix_a_resync_brought_to_dev_is_not_carried_again(repo):
     resync = repo.commit("Merge main into dev", {"hotfix.py": "1", **hotfix},
                          parents=(dev, base))
     cut = pull_request(repo, resync, ship(42), files={"b.py": "1"})
-    tracker = FakeTracker()
+    planned = FakePlan()
     for number in (41, 42, 70):
-        tracker.add(number)
-    verdict = judge(repo, base, cut, tracker).verdict
+        planned.add(number)
+    verdict = judge(repo, base, cut, planned).verdict
     assert [s.key for s in verdict.carried.steps] == ["plan#41", "plan#42"]
     assert verdict.status == CLEAN
 
@@ -170,9 +153,9 @@ def test_a_released_card_undone_and_claimed_again_is_carried_as_shipped_again(re
     _, cutover = after_cutover(repo)
     base = pull_request(repo, cutover, ship(40))
     cut = pull_request(repo, pull_request(repo, base, undo(40)), ship(40))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    verdict = judge(repo, base, cut, tracker, ["plan#40"]).verdict
+    planned = FakePlan()
+    planned.add(40, money=True)
+    verdict = judge(repo, base, cut, planned, ["plan#40"]).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
         ("plan#40", True, False)]
     assert verdict.refusals == ("plan#40 moves money and has no rehearsal kit",)
@@ -188,16 +171,15 @@ def test_an_offered_cut_carries_a_card_the_cut_shipped_and_undid(repo):
     first = pull_request(repo, cutover, ship(40))
     second = pull_request(repo, first, ship(41))
     cut = pull_request(repo, second, undo(40), ship(42))
-    tracker = FakeTracker()
+    planned = FakePlan()
     for number in (40, 41, 42):
-        tracker.add(number, labels=MONEY)
-    reached = Reached(tracker)
-    judged = plan(repo.root, base, cut, Inputs(connect=reached))
+        planned.add(number, money=True)
+    judged = plan(repo.root, base, cut, Inputs(readers=Readers(cards=planned, journal=fresh)))
     assert [s.key for s in judged.verdict.carried.steps] == ["plan#41", "plan#42"]
     assert judged.verdict.status == REFUSED
     assert judged.passing.cut == first
     assert [(s.key, s.undone) for s in judged.passing.carried.steps] == [("plan#40", False)]
-    assert reached.times == 1
+    assert planned.asked == [{"cards": [40, 41, 42], "shipped": [41, 42]}]
 
 
 def test_an_entry_under_the_markers_that_is_no_card_is_refused(repo):
@@ -206,7 +188,7 @@ def test_an_entry_under_the_markers_that_is_no_card_is_refused(repo):
     base, cutover = after_cutover(repo)
     cut = repo.commit("work", {"app.py": "1", "plan/ships/notes": "x\n",
                                "plan/ships/7/x": "y\n"}, parents=(cutover,))
-    assert judge(repo, base, cut, FakeTracker()).verdict.refusals == tuple(
+    assert judge(repo, base, cut, FakePlan()).verdict.refusals == tuple(
         f"{path} is no card's marker (a marker is the file plan/ships/<card number>), so "
         "what this release changes there cannot be read"
         for path in ("plan/ships/7/x", "plan/ships/notes"))
@@ -221,9 +203,9 @@ def test_an_entry_under_the_markers_that_is_no_file_is_refused(repo):
     run(repo.root, "update-index", "--add", "--cacheinfo", f"160000,{cutover},plan/ships/5")
     cut = run(repo.root, "commit-tree", run(repo.root, "write-tree"), "-p", cutover, "-m",
               "a gitlink")
-    tracker = FakeTracker()
-    tracker.add(5)
-    assert judge(repo, base, cut, tracker).verdict.refusals == (
+    planned = FakePlan()
+    planned.add(5)
+    assert judge(repo, base, cut, planned).verdict.refusals == (
         "plan/ships/5 is no card's marker (a marker is the file plan/ships/<card number>), so "
         "what this release changes there cannot be read",)
 
@@ -245,14 +227,15 @@ def test_an_earlier_cut_conflicting_on_a_marker_is_refused_and_the_release_judge
     resync = repo.commit("Merge main into dev", {"hotfix.py": "1", **hotfix},
                          parents=(undone, base))
     cut = pull_request(repo, resync, ship(43), files={"e.py": "1"})
-    tracker = FakeTracker()
+    planned = FakePlan()
     for number in (40, 41, 42, 43, 44):
-        tracker.add(number, labels=MONEY)
-    judged = plan(repo.root, base, cut, Inputs(connect=lambda: tracker))
+        planned.add(number, money=True)
+    judged = plan(repo.root, base, cut, Inputs(readers=Readers(cards=planned,
+                                                                 journal=fresh)))
     assert judged.verdict.status == REFUSED
     assert judged.passing.cut == first
     assert [s.key for s in judged.passing.carried.steps] == ["plan#42"]
-    known = _cards.read(repo.root, base, cut, tracker)
+    known = _cards.read(repo.root, base, cut, planned)
     for conflicting in (both, shipped):
         assert _cards.carried(repo.root, base, conflicting, known).unreadable == (
             f"{conflicting[:12]} and {base[:12]} merge with a conflict on plan/ships/40, so "
@@ -266,10 +249,10 @@ def test_a_marker_conflicting_in_the_merge_of_base_and_cut_judges_nothing(repo, 
     _, cutover = after_cutover(repo)
     base = pull_request(repo, cutover, ship(40), files={"hotfix.py": "1"})
     cut = pull_request(repo, cutover, ship(40), files={"a.py": "1"})
-    tracker = FakeTracker()
-    tracker.add(40)
+    planned = FakePlan()
+    planned.add(40)
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        connect=lambda: tracker) == 2
+                        readers=Readers(cards=planned)) == 2
     assert "merge with a conflict on plan/ships/40" in capsys.readouterr().err
 
 
@@ -282,7 +265,7 @@ def test_an_old_form_claim_merged_after_the_cutover_is_prose(repo):
     base, cutover = after_cutover(repo)
     late = repo.commit("late", {"app.py": "1"}, ships=("balance:A-1",), parents=(base,))
     cut = repo.commit("Merge pull request", {"app.py": "1"}, parents=(cutover, late))
-    verdict = judge(repo, base, cut, FakeTracker()).verdict
+    verdict = judge(repo, base, cut, FakePlan()).verdict
     assert (verdict.carried.steps, verdict.refusals, verdict.status) == ((), (), CLEAN)
 
 
@@ -293,25 +276,28 @@ def test_an_old_form_reopens_merged_after_the_cutover_is_prose(repo):
     base, cutover = after_cutover(repo)
     revert = repo.commit("revert", {"app.py": "1", **ship(41)},
                          trailers=("Reopens: balance:A-1",), parents=(cutover,))
-    tracker = FakeTracker()
-    tracker.add(41, labels=MONEY)
-    assert judge(repo, base, revert, tracker, ["plan#41"]).verdict.refusals == (
+    planned = FakePlan()
+    planned.add(41, money=True)
+    assert judge(repo, base, revert, planned, ["plan#41"]).verdict.refusals == (
         "plan#41 moves money and has no rehearsal kit",)
 
 
-@pytest.mark.parametrize(("kind", "what"), [("ruling", "a ruling"), ("question", "a question")])
-def test_a_marker_naming_a_card_that_is_no_work_is_refused(repo, kind, what):
-    """A ruling or a question is never shipped; read as work it would pass as moving no
-    money."""
+@pytest.mark.parametrize("kind", ["ruling", "question", "task"])
+def test_a_marker_naming_a_card_that_is_no_work_is_refused(repo, kind):
+    """A ruling, a question or a task is never shipped; read as work it would pass as moving
+    no money.  The landing check refuses such a marker and the plan retypes no step or
+    finding, so the refusal says it landed under the GitHub tracker."""
     base, cutover = after_cutover(repo)
     typo = repo.commit("work", {"app.py": "1", **ship(12)}, parents=(cutover,))
-    tracker = FakeTracker()
-    tracker.add(12, kind=kind)
-    verdict = judge(repo, base, typo, tracker).verdict
+    planned = FakePlan()
+    planned.add(12, kind)
+    verdict = judge(repo, base, typo, planned).verdict
     assert not verdict.carried.steps
     assert verdict.refusals == (
-        f"plan#12 (its marker changed at {typo[:12]}) is {what}, which no commit ships, so "
-        "it names no work whose flag can be read",)
+        f"plan#12 (its marker changed at {typo[:12]}) is a {kind}, which no commit ships, so "
+        "it names no work whose flag can be read; no command of the plan makes a step or a "
+        "finding another kind, and the landing check refuses such a marker, so it landed "
+        "under the GitHub tracker",)
 
 
 def test_a_step_reverted_and_split_since_is_judged_by_its_own_label(repo):
@@ -321,12 +307,10 @@ def test_a_step_reverted_and_split_since_is_judged_by_its_own_label(repo):
     _, cutover = after_cutover(repo)
     base = pull_request(repo, cutover, ship(60))
     cut = pull_request(repo, base, undo(60))
-    tracker = FakeTracker()
-    tracker.add(60, labels=MONEY)
-    for leaf in (61, 62):
-        tracker.add(leaf)
-        tracker.add_child(60, tracker.cards_by_number[leaf])
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned = FakePlan()
+    planned.add(60, money=True)
+    replan(planned, 60, (61, 62))
+    verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
         ("plan#60", True, True)]
     assert verdict.status == CLEAN
@@ -339,41 +323,15 @@ def test_a_step_undone_and_replanned_into_a_money_leaf_is_one_money_change(repo)
     (moves money) and #512, both shipped.  #51 is judged by its own label, so the release
     carries one money change, #511's; reading #511's label onto #51 too counted two and
     refused every release from then on."""
-    tracker, base = released_group(repo)
+    planned, base = released_group(repo)
     reverted = pull_request(repo, base, undo(51))
     cut = pull_request(repo, reverted, ship(511), ship(512))
-    replan(tracker, 51, (511, 512))
-    tracker.cards_by_number[511] = replace(tracker.cards_by_number[511], labels=MONEY)
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned.add(511, money=True, under=51)
+    planned.add(512, under=51)
+    verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
         ("plan#51", False, True), ("plan#511", True, False), ("plan#512", False, False)]
     assert verdict.status == CLEAN
-
-
-def test_a_container_of_no_type_is_refused(repo):
-    """A step split into leaves whose type a person cleared: its kind unread, it is
-    refused like any card of no type, never read as moving no money."""
-    base, cutover = after_cutover(repo)
-    cut = repo.commit("work", {"app.py": "1", **ship(12)}, parents=(cutover,))
-    tracker = FakeTracker()
-    tracker.add(12, kind=None)
-    replan(tracker, 12, (121, 122))
-    assert judge(repo, base, cut, tracker).verdict.refusals == (
-        f"plan#12 (its marker changed at {cut[:12]}) is a card of no type, which no commit "
-        "ships, so it names no work whose flag can be read",)
-
-
-def test_a_card_of_no_type_is_refused(repo):
-    """quill never clears a card's type (its one retype makes a question a ruling), so a
-    card of no type is a person's doing; its kind unread, it is refused, never read as
-    moving no money."""
-    base, cutover = after_cutover(repo)
-    cut = repo.commit("work", {"app.py": "1", **ship(12)}, parents=(cutover,))
-    tracker = FakeTracker()
-    tracker.add(12, kind=None)
-    assert judge(repo, base, cut, tracker).verdict.refusals == (
-        f"plan#12 (its marker changed at {cut[:12]}) is a card of no type, which no commit "
-        "ships, so it names no work whose flag can be read",)
 
 
 def test_a_trailer_after_the_cutover_is_prose(repo):
@@ -383,22 +341,26 @@ def test_a_trailer_after_the_cutover_is_prose(repo):
     base, cutover = after_cutover(repo)
     cut = repo.commit("work", {"app.py": "1"}, trailers=(
         "Ships: plan#4a", "Ships: plan#40", "Reopens: plan#41"), parents=(cutover,))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    tracker.add(41, labels=MONEY)
-    verdict = judge(repo, base, cut, tracker).verdict
+    planned = FakePlan()
+    planned.add(40, money=True)
+    planned.add(41, money=True)
+    verdict = judge(repo, base, cut, planned).verdict
     assert (verdict.carried.steps, verdict.refusals, verdict.status) == ((), (), CLEAN)
 
 
-def test_a_marker_naming_a_card_the_tracker_does_not_hold_is_refused(repo):
-    """R-BAL289: no declaration fills it after the cutover."""
+def test_a_marker_naming_a_card_the_plan_does_not_hold_is_refused(repo):
+    """R-BAL289: no declaration fills it after the cutover.  The landing check refuses such a
+    marker and the plan deletes no card, so the refusal says it landed under the GitHub
+    tracker."""
     base, cutover = after_cutover(repo)
     typo = repo.commit("work", {"app.py": "1", **ship(999)}, parents=(cutover,))
-    verdict = judge(repo, base, typo, FakeTracker()).verdict
+    verdict = judge(repo, base, typo, FakePlan()).verdict
     assert not verdict.carried.steps
     assert verdict.refusals == (
-        f"plan#999 (its marker changed at {typo[:12]}) is a card the tracker does not hold, "
-        "so whether it moves money cannot be read (R-BAL289)",)
+        f"plan#999 (its marker changed at {typo[:12]}) is a card the plan does not hold, so "
+        "whether it moves money cannot be read (R-BAL289); no command of the plan deletes a "
+        "card, and the landing check refuses such a marker, so it landed under the GitHub "
+        "tracker",)
 
 
 # -- the command line ------------------------------------------------------------------------
@@ -408,68 +370,19 @@ def test_plan_prints_an_undone_card(repo, capsys):
     _, cutover = after_cutover(repo)
     base = pull_request(repo, cutover, ship(40))
     cut = pull_request(repo, base, undo(40))
-    tracker = FakeTracker()
-    tracker.add(40)
+    planned = FakePlan()
+    planned.add(40)
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        connect=lambda: tracker) == CLEAN
+                        readers=Readers(cards=planned, journal=fresh)) == CLEAN
     out = capsys.readouterr().out.splitlines()
     assert out[3].startswith("  plan#40  moves money: no  UNDONE: its marker deleted  "
                              "(deleted at ")
 
 
-def test_plan_given_no_connection_exits_2_on_a_cut_after_the_cutover(repo, capsys):
-    """The command line's caller reaches the live tracker only by passing it (``python -m``
-    does); a caller passing none judges nothing."""
+def test_plan_given_no_way_to_the_plan_exits_2_on_a_cut_after_the_cutover(repo, capsys):
+    """The command line's caller reaches the live plan only by passing its read (``python
+    -m`` does); a caller passing none judges nothing."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40))
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root) == 2
-    assert "no way to reach the tracker was given" in capsys.readouterr().err
-
-
-def test_plan_exits_2_when_the_tracker_cannot_be_read(repo, capsys):
-    """A failed read of the tracker judges nothing; it never reads as no money."""
-    base, cutover = after_cutover(repo)
-    cut = pull_request(repo, cutover, ship(40))
-
-    def refused():
-        raise GitHubError(401, "GET /app -> 401")
-
-    assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        connect=refused) == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err.startswith("release plan: nothing was judged: ")
-
-
-def test_plan_prints_a_failed_read_as_one_line_naming_the_read(repo, capsys):
-    """plan#1809: the failure is printed as every quill printer prints one
-    (``_exits.described``): GitHub's page held on one line, then the read it cut short."""
-    base, cutover = after_cutover(repo)
-    cut = pull_request(repo, cutover, ship(40))
-
-    def cut_off():
-        error = GitHubError(504, "POST https://api.github.com/graphql -> 504 after 3 re-sends: "
-                                 "<html>\n</html>")
-        error.add_note("while reading the open cards, page 1")
-        raise error
-
-    assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        connect=cut_off) == 2
-    assert capsys.readouterr().err == (
-        "release plan: nothing was judged: POST https://api.github.com/graphql -> 504 after 3 "
-        "re-sends: <html> </html>; while reading the open cards, page 1\n")
-
-
-def test_plan_exits_2_when_the_apps_key_cannot_be_used(repo, capsys, monkeypatch):
-    """L9d: a corrupt app.pem, read by the command line's own connection, escaped ``main``
-    as a traceback with exit 1, which reads as refused; it judges nothing."""
-    base, cutover = after_cutover(repo)
-    cut = pull_request(repo, cutover, ship(40))
-    monkeypatch.setattr("tools.quill._tracker.app_credentials",
-                        lambda: ("Iv23client", b"not a pem"))
-    assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        connect=CONNECT) == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err.startswith("release plan: nothing was judged: the App's private key "
-                                   "cannot be loaded")
+    assert "no way to read the plan was given" in capsys.readouterr().err

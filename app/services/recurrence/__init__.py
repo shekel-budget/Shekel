@@ -148,6 +148,12 @@ What lives where
   ``_occurrence`` at plan step salary:R15-a as a pure move when the ceiling
   took that module past pylint's line ceiling; the model's argument stays in
   ``_occurrence``'s docstring.
+* ``_definition_recurs`` -- WHETHER a definition names any occurrence
+  (:func:`definition_recurs`: active, and carrying a rule).  Moved here from
+  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9`` (task
+  plan#4154) for the reason ``_row_date`` below was: the balance seam and
+  ``recurring_transfer_query`` cannot import the engine, and each had spelled
+  the predicate again in SQL.
 * ``_row_date`` -- the DATE a generated row carries, derived from its rule
   and the placed occurrence it answers (:func:`compute_due_date`, plan step
   R5-a; it read the period alone until then).  Moved here from
@@ -175,6 +181,11 @@ What lives where
   keyed on different things: the picker's labels are per closed-set pattern
   and die with the form at plan step R7b, while this one is a function of the
   two-axis meaning and is what survives.
+* ``_submission`` -- what one recurrence form submission STATES, each field
+  stated, cleared or not mentioned (:data:`UNSET`), and the one merge of it
+  onto a stored rule (plan step R7e, finding **D36**).  Its own module because
+  it is the form's half of the write door's vocabulary: the schema composes
+  it, every door reads it, and nothing here reads the wire.
 
 Plan step R3 built the forward occurrence engine here, step R4a pointed the
 old ``match_periods`` adapter at it (gated by
@@ -247,7 +258,9 @@ from app.services.recurrence._closing import (
     DerivedStop,
     Empty,
     Indefinite,
+    stop_on_closing_date,
 )
+from app.services.recurrence._definition_recurs import definition_recurs
 from app.services.recurrence._describe import (
     RecurrenceDescription,
     RecurrenceDescriptionError,
@@ -287,6 +300,12 @@ from app.services.recurrence._resolution import (
 )
 from app.services.recurrence._spec import RecurrenceSpec
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
+from app.services.recurrence._submission import (
+    UNSET,
+    RecurrenceSubmission,
+    SubmittedCadence,
+    Unset,
+)
 from app.services.recurrence._picker import (
     CadenceOption,
     EndBoundOption,
@@ -316,6 +335,7 @@ __all__ = [
     "INDEFINITE",
     "NEVER_ENDS",
     "UNREADABLE_CADENCE_MESSAGE",
+    "UNSET",
     "AuthorableCadence",
     "BooksWalk",
     "BoundReading",
@@ -349,9 +369,12 @@ __all__ = [
     "RecurrenceResolutionError",
     "EmptyAuthoredWindowError",
     "RecurrenceSpec",
+    "RecurrenceSubmission",
     "ResolvedRecurrence",
     "RuleReading",
     "SelectedCadence",
+    "SubmittedCadence",
+    "Unset",
     "WeekdayReading",
     "author_rule",
     "authorable_cadences",
@@ -363,6 +386,7 @@ __all__ = [
     "canonical_cadence",
     "compute_due_date",
     "period_of_occurrence",
+    "definition_recurs",
     "describe",
     "emits_period_starts",
     "end_bound_from_columns",
@@ -401,6 +425,7 @@ __all__ = [
     "rule_occurrences",
     "scheduling_day_of_month",
     "selected_cadence",
+    "stop_on_closing_date",
     "stored_cadence",
     "stored_month_reading",
     "weekday_reading_choices",

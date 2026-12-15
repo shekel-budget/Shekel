@@ -86,9 +86,9 @@ def test_judge_refuses_a_commit_while_no_task_is_in_progress():
             judge(BRANCH, None, values, has_text)
         assert str(refused.value) == (
             "no task of plan#1 is in progress on card/1, so this commit is no piece's: begin "
-            "the next with `python -m tools.quill.quill start plan#T` (`quill show plan#1` "
-            "lists its tasks in order), then commit.  To amend the commit that finished a "
-            "piece, whose file is at the tip: `git reset --soft HEAD~1`, then commit again")
+            "the next with `quill start plan#T` (`quill show plan#1` lists its tasks in "
+            "order), then commit.  To amend the commit that finished a piece, whose file is at "
+            "the tip: `git reset --soft HEAD~1`, then commit again")
 
 
 def test_judge_refuses_a_value_that_names_no_task():

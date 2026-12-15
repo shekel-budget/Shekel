@@ -55,12 +55,17 @@ import (plan step X-g2b; the slice used to live here as
 
 from collections import OrderedDict
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 
 from ._asset_contributions import ContributionInputs
-from ._context import BalanceContext
 from . import _asset_fold
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, plan task plan#4520).
+    from ._context import BalanceContext
 
 
 def _modelled_columns(
@@ -120,7 +125,7 @@ def interest_projection_for_account(
 
     **It takes no ``interest_params`` argument any more** (plan step X-g2b).
     The replay reads the account's own accrual rule through the ONE resolver
-    :func:`app.services.balance_at._asset_fold._modelled_return`, so the rate
+    :func:`app.services.balance_at._asset_return.modelled_return`, so the rate
     can no longer arrive from a caller that loaded a different row than the one
     the account carries -- the argument-a-caller-can-get-wrong shape the plan's
     Section 8 rules a defect rather than a contract.

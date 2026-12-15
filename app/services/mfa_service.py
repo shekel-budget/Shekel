@@ -9,6 +9,7 @@ import os
 import secrets
 import time
 from base64 import b64encode
+from datetime import datetime, timezone
 from enum import Enum
 from io import BytesIO
 
@@ -17,7 +18,9 @@ import pyotp
 import qrcode
 from cryptography.fernet import Fernet, MultiFernet
 
-from app.models.user import MfaConfig
+from app.extensions import db
+from app.models.user import MfaConfig, User
+from app.services import sign_in_service
 from app.utils.digit_strings import is_ascii_digits
 
 
@@ -455,15 +458,16 @@ _MFA_MATERIAL_FIELDS = (
 def clear_mfa_material(mfa_config: MfaConfig) -> None:
     """Disable MFA and clear every piece of stored MFA material.
 
-    The single clear rule shared by the app's ``/mfa/disable`` route
-    and the emergency ``scripts/reset_mfa.py`` CLI, so the two paths
-    cannot drift on which fields a disable must scrub.  Sets
+    The clear of the one reset act, :func:`reset_two_factor`, which
+    ``scripts/reset_mfa.py`` and the owner's Reset of a companion's
+    two-factor both run; :func:`has_mfa_material` reads the same field
+    set, so the clear and the residue check cannot drift.  Sets
     ``is_enabled`` to ``False`` and nulls every
     :data:`_MFA_MATERIAL_FIELDS` column:
 
     * ``totp_secret_encrypted`` / ``backup_codes`` -- the credentials
       themselves; no decryptable or verifiable secret may remain at
-      rest after a disable.
+      rest after a reset.
     * ``confirmed_at`` -- the enrolment timestamp of the now-cleared
       secret.
     * ``last_totp_timestep`` -- records the highest step consumed
@@ -478,8 +482,8 @@ def clear_mfa_material(mfa_config: MfaConfig) -> None:
 
     Mutates the row in place and does NOT commit -- the clear joins
     the caller's transaction so it lands atomically with the caller's
-    own bookkeeping (the route's security-event stamp, the script's
-    standalone commit).
+    own bookkeeping (the reset's sign-out of every session and trust,
+    which its caller commits).
 
     Args:
         mfa_config: The user's MfaConfig row to scrub.
@@ -511,3 +515,47 @@ def has_mfa_material(mfa_config: MfaConfig) -> bool:
         getattr(mfa_config, field) is not None
         for field in _MFA_MATERIAL_FIELDS
     )
+
+
+def reset_two_factor(user: User) -> bool:
+    """Reset *user*'s two-factor: the ONE act of every reset (ruling plan#3441).
+
+    What ``scripts/reset_mfa.py`` does for a lost authenticator and what the
+    owner's "Reset two-factor" on Settings > Companions does for a companion,
+    stated once so the two cannot drift.  It clears every piece of stored MFA
+    material and disables the row (:func:`clear_mfa_material`), and in the
+    same transaction signs the user out everywhere by the one act
+    (:func:`~app.services.sign_in_service.sign_out_everywhere`, ruling
+    plan#3927), keeping no browser: every session of theirs ends and every
+    trusted device of theirs is forgotten.  A reset is exactly when a trust
+    the old authenticator vouched for must die, or a browser trusted under it
+    would skip the code of the one enrolled after.  Every account must have
+    two-factor (plan#3452), so the login gate then holds the user at setup
+    from their next sign-in.
+
+    A row already disabled but still carrying material (an orphaned secret
+    from a manual database change, an interrupted disable, or an abandoned
+    setup's pending ciphertext) is cleared too: no decryptable secret may stay
+    at rest past the reset.
+
+    Mutates the rows and does NOT commit: the caller commits, and logs.
+
+    Args:
+        user: The persistent user whose two-factor to reset.
+
+    Returns:
+        True when the reset cleared the row.  False, writing nothing, when
+        there was nothing to clear: no row, or a disabled one with no
+        material left (:func:`has_mfa_material`); their sessions are left
+        alone then.
+    """
+    mfa_config = db.session.query(MfaConfig).filter_by(user_id=user.id).first()
+    if mfa_config is None or (
+        not mfa_config.is_enabled and not has_mfa_material(mfa_config)
+    ):
+        return False
+    clear_mfa_material(mfa_config)
+    sign_in_service.sign_out_everywhere(
+        user, keeping=None, now=datetime.now(timezone.utc),
+    )
+    return True

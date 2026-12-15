@@ -88,10 +88,10 @@ from app.services.card_statement import DueDateSchedule
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import (
     RecurrenceSpec,
+    definition_recurs,
     follows_card_due_dates,
     occurrences,
 )
-from app.services.recurrence_engine import definition_recurs
 from app.services.recurring_transfer_query import due_date_repeats_into
 from app.utils.dates import display_today
 

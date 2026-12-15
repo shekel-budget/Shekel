@@ -20,6 +20,11 @@
    Each offers what to pay by the due date, the owner choosing one and the app
    none ("The app shouldn't make decisions against the user", plan#4116): the
    minimum, the statement balance, everything on the card, or an amount typed.
+   Typing in the amount box picks "Another amount", the radio its
+   ``data-picks-choice`` names (``card_statement_warning.js``, task
+   plan#4562), and the browser never refills the box (``autocomplete="off"``):
+   a page reached by Back is drawn fresh, its figures moved by the payment
+   just planned, so an amount typed against the old ones is not carried onto it.
    Each figure is what a payment dated the due date must be for that amount to
    be paid in full by then, counting what the card's own payment then drops by
    (task plan#4185, ruling plan#4195), so a choice says how much its figure is
@@ -125,7 +130,9 @@
             <div class="input-group input-group-sm w-auto">
               <span class="input-group-text">$</span>
               <input type="number" class="form-control" name="amount" step="0.01"
-                     id="card-statement-{{ key }}-amount" aria-label="Another amount to pay by {{ due }}">
+                     id="card-statement-{{ key }}-amount" autocomplete="off"
+                     data-picks-choice="card-statement-{{ key }}-typed"
+                     aria-label="Another amount to pay by {{ due }}">
             </div>
           </div>
         </fieldset>

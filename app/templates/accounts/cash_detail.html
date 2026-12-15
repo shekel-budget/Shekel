@@ -208,4 +208,7 @@
 <script src="{{ url_for('static', filename='vendor/chart-js/chart.umd.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart_theme.js') }}"></script>
 <script src="{{ url_for('static', filename='js/account_detail.js') }}"></script>
+{% if is_card %}
+<script src="{{ url_for('static', filename='js/card_statement_warning.js') }}"></script>
+{% endif %}
 {% endblock scripts %}

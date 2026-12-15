@@ -619,3 +619,40 @@ class TestEachWarningPostsItsOwnForm:
             assert (
                 "Your next payment to the card, $25.00 on Mar 19, is after Mar 6:"
             ) in _words(_page(auth_client, card), "2026-03-06")
+
+
+class TestTypingAnAmountPicksAnotherAmount:
+    """Task plan#4562's drive: each amount box picks its own warning's "Another amount"."""
+
+    def test_each_box_names_the_radio_in_its_own_warning(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Four warnings: each box names its own ``typed`` radio, and the page loads the script.
+
+        ``card_statement_warning.js`` checks the radio a box names in
+        ``data-picks-choice`` as the owner types; a script reading a missing or
+        wrong id fails silently, and a box naming another warning's radio would
+        pick a choice in a form not pressed, so the hook is graded here.  Each
+        box also asks the browser not to refill it, so Back cannot carry an
+        amount typed against figures the payment just planned has moved.
+        """
+        with app.app_context():
+            card, payoff = _unpaid(seed_user, seed_periods)
+            _cancel_after(payoff, _JAN_16)
+
+            page = _page(auth_client, card)
+
+            drawn = _drawn(page)
+            assert drawn == ["2026-01-27", "2026-02-27", "2026-03-27", "2026-04-27"]
+            for due_key in drawn:
+                region = page.split(f'id="card-statement-{due_key}"', 1)[1]
+                region = region.split('<div class="alert', 1)[0]
+                (box,) = re.findall(r'<input[^>]*name="amount"[^>]*>', region)
+                assert f'data-picks-choice="card-statement-{due_key}-typed"' in box
+                assert 'autocomplete="off"' in box
+                assert re.search(
+                    rf'<input[^>]*type="radio"[^>]*id="card-statement-{due_key}-typed"'
+                    r'[^>]*value="typed"',
+                    region,
+                )
+            assert "js/card_statement_warning.js" in page

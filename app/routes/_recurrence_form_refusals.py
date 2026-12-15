@@ -329,12 +329,6 @@ def is_loan_payment(template: Any) -> bool:
     Public since plan step R7b-3, which gave it a second caller: the transfer
     edit route asks it to decide whether the "Ends" control renders locked.
 
-    **Not the only place the question is asked**, and an adversarial review
-    corrected an earlier claim here that said so:
-    ``cash_ledger._amount_source._is_loan_payment`` answers the same
-    ``settings is not None`` question about a TRANSFER row.  Pre-existing, and
-    a wider concern than this step -- what is fixed here is the claim.
-
     A :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row is
     present "only for recurring loan payments" (decision B), and it carries the
     standing ``extra_principal`` that amount rule 4 prices into every row the
@@ -344,12 +338,14 @@ def is_loan_payment(template: Any) -> bool:
     picked definition's extra into the resolver went at plan step R7d-g-3).
 
     **ONE reading of the settings-row test**: the amount model's
-    :func:`~app.services.cash_ledger.is_loan_payment_definition`, which is
-    how a written row is classified as a loan payment and how the balance
-    seam's estimate classifies a definition whose row does not exist yet.  A
-    third spelling here was what R16-b-2's adversarial review found; the
-    kind-agnostic ``getattr`` lives there now, so a transaction template still
-    answers ``False`` without a query.
+    :func:`~app.services.cash_ledger.is_loan_payment_definition`, which the
+    one reading of which rule prices a transfer definition composes
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
+    plan#4548), so a written row, the balance seam's estimate and this form
+    decide what a loan payment is the same way.  A third spelling here was
+    what R16-b-2's adversarial review found; the kind-agnostic ``getattr``
+    lives there now, so a transaction template still answers ``False``
+    without a query.
 
     Args:
         template: The ``TransactionTemplate`` or ``TransferTemplate`` -- or,

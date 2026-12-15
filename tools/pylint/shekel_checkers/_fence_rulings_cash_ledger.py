@@ -158,6 +158,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # settings row hangs off one definition.  A predicate over a row's link,
     # holding no figure at all.
     "is_card_payment_definition",
+    # The one composition of those two (ruling plan#4548): which of the
+    # card's rule, rule 4 or rule 3 prices one definition's rows, asked by
+    # the row classifier, ``definition_cash`` and the Recurring page's
+    # pricer.  It answers a rule, never a figure: nothing priced, folded,
+    # dated, summed or anchored.
+    "transfer_definition_rule",
     # Their TRANSACTION twins (plan step pay_calendar:C9, task plan#3940):
     # what an occurrence of a transaction template no row answers yet would
     # resolve to, rule 2 or rule 3 by the arms a written row takes, and the

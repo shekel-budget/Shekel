@@ -125,11 +125,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, next_card_payment
 from app.services.cash_ledger import (
+    AmountRule,
     DefinitionRow,
     definition_cash,
     is_card_payment_definition,
-    is_loan_payment_definition,
     stated_price,
+    transfer_definition_rule,
 )
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
@@ -263,6 +264,14 @@ def todays_price(
       monthly one (:func:`monthly_or_none`);
     * any other definition: rule 3, its price series as of the day.
 
+    **Which of the last three prices a definition is the one reading** the
+    row's classifier and the estimate's pricer ask too
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
+    plan#4548), dispatched through :data:`_TODAYS_PRICE_BY_RULE`, so the
+    figure here and the definition's rows cannot be priced by two rules.  A
+    transaction template carries neither settings row and reads rule 3: the
+    paycheck is asked first.
+
     **Not the newest stated price**, which is what the stored
     ``default_amount`` held and what every one of these figures but a salary
     definition's read until X-bp.  A $15.49 subscription with $17.99 entered
@@ -309,36 +318,58 @@ def todays_price(
             amount=paycheck.earnings.net_pay,
             paycheck_cadence=paycheck.period.cadence,
         )
-    if is_card_payment_definition(template):
-        payment = next_card_payment(template, ctx)
-        if payment is None:
-            return TodaysPrice(amount=_NO_PAYMENT, paycheck_cadence=None)
-        return TodaysPrice(
-            amount=payment.amount, paycheck_cadence=None,
-            next_row_on=payment.dated_on,
-        )
-    return TodaysPrice(
-        amount=_definition_price(template, ctx), paycheck_cadence=None,
+    return _TODAYS_PRICE_BY_RULE[transfer_definition_rule(template)](
+        template, ctx,
     )
 
 
-def _definition_price(
+def _card_payment_today(
     template: RecurringTemplate, ctx: BalanceContext,
-) -> Decimal:
-    """Rule 4 or rule 3, for a definition no paycheck prices and no card works out.
+) -> TodaysPrice:
+    """The card's rule: what the card payment's next row asks of checking.
 
-    The two arms :func:`~app.services.cash_ledger.definition_cash` decides
-    between for a row, decided by the same predicate
-    (:func:`~app.services.cash_ledger.is_loan_payment_definition`).  The
-    predicate is asked HERE only to hand a basis to the one arm that needs
-    it: rule 4 reads the loan through the pass's amount basis, building that
-    refuses an owner with no baseline scenario, and ruling **R-R30** allows
-    the refusal only for a definition that pays into a loan.  Rule 3 needs no
-    basis (:func:`~app.services.cash_ledger.stated_price`), so every other
-    definition is still priced for such an owner.
+    The first of its rows still planned on or after the pass's day, worked
+    out or typed over, and that row's day for the Recurring page's Next
+    column (:func:`~app.services.balance_at.next_card_payment`, plan tasks
+    plan#3700 and plan#3894).  The card's balance prices it, folded over the
+    pass's baseline scenario's rows, so this arm needs that scenario as rule
+    4's does.
 
     Args:
-        template: The definition, of either kind.
+        template: A card's worked-out payment.
+        ctx: The read pass.
+
+    Returns:
+        The next row's figure and day, or ``$0.00`` and no day when no row is
+        left.
+
+    Raises:
+        AmountUnresolvable: See :func:`todays_price`.
+        BaselineMissingError: See :func:`todays_price`.
+    """
+    payment = next_card_payment(template, ctx)
+    if payment is None:
+        return TodaysPrice(amount=_NO_PAYMENT, paycheck_cadence=None)
+    return TodaysPrice(
+        amount=payment.amount, paycheck_cadence=None,
+        next_row_on=payment.dated_on,
+    )
+
+
+def _loan_payment_today(
+    template: RecurringTemplate, ctx: BalanceContext,
+) -> TodaysPrice:
+    """Rule 4: the loan payment's cash on the installment the pass's day pays.
+
+    Priced by :func:`~app.services.cash_ledger.definition_cash` over the
+    occurrence dated on the pass's day (``todays_price``'s docstring says
+    why that date).  It reads the loan through the pass's amount basis, and
+    building that refuses an owner with no baseline scenario: ruling
+    **R-R30** allows the refusal only for a definition that pays into a loan,
+    so this arm and the card's are the only ones that need the scenario.
+
+    Args:
+        template: A loan-payment definition.
         ctx: The read pass.
 
     Returns:
@@ -348,12 +379,8 @@ def _definition_price(
         AmountUnresolvable: See :func:`todays_price`.
         BaselineMissingError: See :func:`todays_price`.
     """
-    subject = (
-        f"{type(template).__name__} {template.id}'s price on "
-        f"{ctx.as_of.isoformat()}"
-    )
-    if is_loan_payment_definition(template):
-        return definition_cash(
+    return TodaysPrice(
+        amount=definition_cash(
             DefinitionRow(
                 template=template,
                 due_date=ctx.as_of,
@@ -361,9 +388,60 @@ def _definition_price(
                 to_account_id=template.to_account_id,
             ),
             ctx.amounts(),
-            subject=subject,
-        )
-    return stated_price(template, ctx.as_of, subject=subject)
+            subject=_price_subject(template, ctx),
+        ),
+        paycheck_cadence=None,
+    )
+
+
+def _stated_today(
+    template: RecurringTemplate, ctx: BalanceContext,
+) -> TodaysPrice:
+    """Rule 3: the definition's price series as of the pass's day.
+
+    It needs no basis (:func:`~app.services.cash_ledger.stated_price`), so a
+    definition rule 3 prices is priced for an owner with no baseline
+    scenario too.
+
+    Args:
+        template: A definition of either kind that rule 3 prices.
+        ctx: The read pass.
+
+    Returns:
+        The price on ``ctx.as_of``.
+
+    Raises:
+        AmountUnresolvable: See :func:`todays_price`.
+    """
+    return TodaysPrice(
+        amount=stated_price(
+            template, ctx.as_of, subject=_price_subject(template, ctx),
+        ),
+        paycheck_cadence=None,
+    )
+
+
+def _price_subject(template: RecurringTemplate, ctx: BalanceContext) -> str:
+    """Name the definition and the day being priced, for a refusal message."""
+    return (
+        f"{type(template).__name__} {template.id}'s price on "
+        f"{ctx.as_of.isoformat()}"
+    )
+
+
+# ``todays_price``'s dispatch: one arm per rule a transfer DEFINITION can take,
+# keyed by the one reading's answer
+# (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
+# plan#4548), as ``cash_ledger.definition_cash`` dispatches on it.  A mapping
+# so a rule added without an arm here raises at the lookup rather than taking
+# rule 3's.
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
+# grades the key set against the rules a transfer definition can take.
+_TODAYS_PRICE_BY_RULE = {
+    AmountRule.CARD_PAYMENT: _card_payment_today,
+    AmountRule.LOAN_PAYMENT: _loan_payment_today,
+    AmountRule.TEMPLATE: _stated_today,
+}
 
 
 def _todays_paycheck(
@@ -401,7 +479,7 @@ def _todays_paycheck(
     window; this row shows that paycheck.
 
     ``None`` -- the definition is priced by its own rule instead
-    (:func:`_definition_price`) -- for every definition no active profile
+    (:data:`_TODAYS_PRICE_BY_RULE`) -- for every definition no active profile
     drives in the pass's scenario, which is every definition but a salary
     one, and for a transfer or a duck-typed test template (the module
     docstring's contract).  Two further branches answer ``None`` for a

@@ -238,7 +238,9 @@ def _price(
     template's through rule 2 or rule 3
     (:func:`~app.services.cash_ledger.transaction_definition_cash`), a
     transfer template's through rule 3 or rule 4
-    (:func:`~app.services.cash_ledger.definition_cash`).
+    (:func:`~app.services.cash_ledger.definition_cash`), which refuses a
+    card's worked-out payment by name: the card's balance prices it (ruling
+    plan#4547).
 
     Args:
         template: The definition.
@@ -249,7 +251,8 @@ def _price(
         The occurrence's cash.
 
     Raises:
-        AmountUnresolvable: When the definition states no price for it.
+        AmountUnresolvable: When the definition states no price for it, or
+            is a card's worked-out payment.
     """
     subject = (
         f"Template {template.id}'s occurrence "

@@ -46,7 +46,11 @@ generated transfer carries -- its definition, its due date, its paycheck's
 payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
-yet through the same two, so a row and its estimate cannot part.
+yet through the same two, so a row and its estimate cannot part.  Which arm
+prices a definition is the one reading the row's classifier asks too
+(:func:`._amount_rule.transfer_definition_rule`, ruling plan#4548); the card's
+rule is not a function of those columns (ruling plan#4547), so that leaf
+refuses a card's worked-out payment by name.
 A transaction template's occurrence is priced there too (plan step
 ``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
 paycheck its row would live in, rule 3 on its due date, by the arms a written
@@ -230,6 +234,7 @@ from ._amount_rule import (
     is_card_payment_definition,
     is_loan_payment_definition,
     transfer_amount_rule,
+    transfer_definition_rule,
 )
 from ._definition_cash import (
     DefinitionRow,
@@ -336,6 +341,7 @@ __all__ = [
     "is_card_payment_definition",
     "is_loan_payment_definition",
     "transfer_amount_rule",
+    "transfer_definition_rule",
     "amounts_by_key",
     "account_opening_fact",
     "cash_anchor_facts",

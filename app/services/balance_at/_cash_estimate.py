@@ -37,7 +37,14 @@ of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
 function :func:`~._cash_fold._cash_plan` lands the row by
 (:func:`~._landing.landing_day`).
 
-**A loan payment is the one definition this tier does not price.**  The loan's
+**A loan payment and a card's worked-out payment are the two definitions this
+tier does not price.**  A card's is priced off the card's own balance, each
+payment joining what the next one reads (ruling plan#4547), so the card's
+fold walks it on from its saved rows and adds it to the card's running total
+itself (:mod:`._card_estimate`, task plan#4526): on the card this tier leaves
+it out, and the account paying the card reads each occurrence's figure off
+the card's fold (:attr:`EstimatedCashTier.card_payments`), so the two read one
+figure from one walk.  The loan's
 forward plan already walks every recurring transfer paying it
 (:func:`~._plan_definitions.estimated_from_definitions`) and prices each
 occurrence through the same :func:`~app.services.cash_ledger.definition_cash`;
@@ -51,7 +58,8 @@ it stops at the payoff, where the loan's own plan carries later occurrences
 as excess.
 
 **One walk per definition per read pass** (:attr:`~._context.BalanceContext
-.estimates`): a transfer's two accounts each read the one priced walk, so
+.estimates`, but for the two above, whose walks are their own balances'):
+a transfer's two accounts each read the one priced walk, so
 their legs cannot disagree, and a later reader asking past the farthest day
 walked so far re-walks that definition once to the new day.  The modelled
 fold's contribution tier reads the same walk for the transfers into an
@@ -64,6 +72,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -74,11 +83,13 @@ from app.models.account import Account
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
+    AmountRule,
     DefinitionRow,
     TransactionDefinitionRow,
     definition_cash,
     template_pricing_load_options,
     transaction_definition_cash,
+    transfer_definition_rule,
 )
 from app.services.recurrence import definition_recurs, stop_on_closing_date
 from app.services.recurring_transfer_query import (
@@ -117,6 +128,13 @@ class PricedOccurrence(NamedTuple):
 
     unwritten: UnwrittenOccurrence
     cash: Decimal
+
+
+# What the tier asks for a card's worked-out payment (task plan#4526): the
+# definition and the last occurrence day, answered off the card's own fold,
+# which a function handed in where the fold is assembled reaches (``_cash_fold``
+# imports this module, so this one cannot import it).
+CardPaymentsReader = Callable[[TransferTemplate, date], list[PricedOccurrence]]
 
 
 class EstimatedFlow(NamedTuple):
@@ -195,7 +213,8 @@ def priced_occurrences(
 
     Args:
         template: A recurring transaction or transfer template, not a loan
-            payment (see :func:`_loan_payments`).
+            payment (see :func:`_loan_payments`) nor a card's worked-out
+            payment (:mod:`._card_estimate`).
         ctx: The read pass: its calendar places the occurrences, its scenario
             scopes the rows that answer them, its amount basis prices them.
         through: The last occurrence day to cover.
@@ -240,7 +259,8 @@ def _price(
     transfer template's through rule 3 or rule 4
     (:func:`~app.services.cash_ledger.definition_cash`), which refuses a
     card's worked-out payment by name: the card's balance prices it (ruling
-    plan#4547).
+    plan#4547), and :meth:`EstimatedCashTier._transfer_occurrences` reads it
+    there instead, so no occurrence of one is priced here.
 
     Args:
         template: The definition.
@@ -397,24 +417,40 @@ class EstimatedCashTier:
     paycheck and kept for the pass, so a read that stays inside the saved
     schedule issues no query for them.
 
+    **A card's own worked-out payments are left out** (task plan#4526, ruling
+    plan#4547): the card's fold prices them off its running total extended by
+    this tier, and adds them itself (:mod:`._card_estimate`), so this tier
+    offers them only by name (:meth:`card_payment_definitions`).  The account
+    paying a card reads each occurrence's figure off the card's fold
+    (:attr:`card_payments`), as it reads a loan payment's off the loan's
+    plan.
+
     Attributes:
         account: The account the tier is for.
         ctx: The read pass the fold was assembled in.
+        card_payments: Reads a card's worked-out payment's occurrences off the
+            card's fold, handed in where the fold is assembled.
     """
 
-    def __init__(self, account: Account, ctx: BalanceContext) -> None:
+    def __init__(
+        self,
+        account: Account,
+        ctx: BalanceContext,
+        card_payments: CardPaymentsReader,
+    ) -> None:
         """Bind the tier to its account and read pass.
 
         Args:
             account: The account, already bound to *ctx*'s owner by the
                 fold's own memo.
             ctx: The read pass.
+            card_payments: Reads a card's worked-out payment's occurrences
+                off the card's fold (:class:`~._card_estimate.CardEstimate`).
         """
         self.account = account
         self.ctx = ctx
-        self._definitions: (
-            "tuple[list[TransactionTemplate], list[TransferTemplate]] | None"
-        ) = None
+        self.card_payments = card_payments
+        self._definitions: "_Definitions | None" = None
 
     def flows_through(self, last_day: date) -> list[EstimatedFlow]:
         """Return every estimated occurrence attributed to a day on or before *last_day*.
@@ -562,12 +598,14 @@ class EstimatedCashTier:
     def _transfer_occurrences(
         self, template: TransferTemplate, through: date,
     ) -> list[PricedOccurrence]:
-        """Return a transfer template's priced occurrences, from the loan when it pays one.
+        """Return a transfer template's priced occurrences, off the balance that prices them.
 
-        A template paying a configured loan is one of that loan's definitions
-        (ruling **R-R35**: every recurring transfer into a loan pays it), and
-        its occurrences are read off the loan's plan; any other is walked and
-        priced here.
+        A card's worked-out payment is priced off the card's own balance
+        (ruling plan#4547), so its occurrences are read off the card's fold
+        (:attr:`card_payments`).  A template paying a configured loan is one
+        of that loan's definitions (ruling **R-R35**: every recurring transfer
+        into a loan pays it), and its occurrences are read off the loan's
+        plan; any other is walked and priced here.
 
         Args:
             template: The recurring transfer template.
@@ -576,33 +614,80 @@ class EstimatedCashTier:
         Returns:
             The priced occurrences, ascending by occurrence.
         """
+        if transfer_definition_rule(template) is AmountRule.CARD_PAYMENT:
+            return self.card_payments(template, through)
         destination = destination_account(template)
         if destination is not None and resolved_loan(destination, self.ctx) is not None:
             return _loan_payments(template, destination, self.ctx, through=through)
         return priced_occurrences(template, self.ctx, through=through)
 
+    def card_payment_definitions(self) -> list[TransferTemplate]:
+        """Return the worked-out card payments into this account, which the tier leaves out.
+
+        The definitions the card's fold walks itself
+        (:class:`~._card_estimate.CardEstimate`): at most one, since a card
+        has one worked-out payment, and none on any other account.
+
+        Returns:
+            The definitions, active, recurring and ascending by id.
+        """
+        return self._loaded().card_payments
+
     def _loaded_definitions(
         self,
     ) -> "tuple[list[TransactionTemplate], list[TransferTemplate]]":
-        """Return the account's recurring definitions, loading them on the first ask.
+        """Return the recurring definitions this tier estimates, loading them on the first ask.
 
         Returns:
             ``(transaction templates on the account, transfer templates from
-            or to it)``, each active, recurring and ascending by id.
+            or to it)``, each active, recurring and ascending by id; a
+            worked-out card payment into the account is not among them
+            (:meth:`card_payment_definitions`).
         """
+        loaded = self._loaded()
+        return loaded.transactions, loaded.transfers
+
+    def _loaded(self) -> "_Definitions":
+        """Return the account's recurring definitions, loaded once for the pass."""
         if self._definitions is None:
-            self._definitions = (
-                _recurring_transaction_templates(
+            transfers = active_recurring_transfer_templates_on(
+                self.account.id, self.ctx.user_id,
+            )
+            own = [
+                template for template in transfers
+                if template.to_account_id == self.account.id
+                and transfer_definition_rule(template) is AmountRule.CARD_PAYMENT
+            ]
+            self._definitions = _Definitions(
+                transactions=_recurring_transaction_templates(
                     self.account.id, self.ctx.user_id,
                 ),
-                active_recurring_transfer_templates_on(
-                    self.account.id, self.ctx.user_id,
-                ),
+                transfers=[
+                    template for template in transfers if template not in own
+                ],
+                card_payments=own,
             )
         return self._definitions
 
 
+class _Definitions(NamedTuple):
+    """One account's recurring definitions, as the estimated tier splits them.
+
+    Attributes:
+        transactions: The transaction templates on the account.
+        transfers: The transfer templates from or to it that the tier
+            estimates.
+        card_payments: The worked-out card payments into it, which the card's
+            fold walks itself (task plan#4526).
+    """
+
+    transactions: list[TransactionTemplate]
+    transfers: list[TransferTemplate]
+    card_payments: list[TransferTemplate]
+
+
 __all__ = [
+    "CardPaymentsReader",
     "EstimatedCashTier",
     "EstimatedFlow",
     "PricedOccurrence",

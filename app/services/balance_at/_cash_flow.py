@@ -340,7 +340,8 @@ def cash_estimated_flows(
     paycheck (plan step ``pay_calendar:C9``, task plan#3945): the analytics
     month card lists them where it lists a row, so its day entries and the
     balance line under them read the one list this pass's cash fold folds
-    (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`).  Each is placed
+    (:meth:`~._cash_fold.AssembledCashFold.estimated_flows_through`, a card's
+    own worked-out payments among them since task plan#4526).  Each is placed
     on the day a written row would be, its attribution day; its cash lands
     there too unless ruling R-G's ``as_of + 1`` floor lifts it, which past the
     last saved paycheck happens only on a pass dated past a projected payday.
@@ -354,7 +355,7 @@ def cash_estimated_flows(
 
     Returns:
         The :class:`~._cash_estimate.EstimatedFlow` records attributed within
-        the range, in the tier's order; empty for a range inside the saved
+        the range, in the fold's order; empty for a range inside the saved
         schedule, which assembles no fold and walks nothing.
 
     Raises:
@@ -370,9 +371,9 @@ def cash_estimated_flows(
     )
     if not past_the_last_saved_paycheck(ctx, last_day):
         return []
-    estimate = _cash_fold.assembled_fold(account, ctx).estimate
+    folded = _cash_fold.assembled_fold(account, ctx)
     return [
-        flow for flow in estimate.flows_through(last_day)
+        flow for flow in folded.estimated_flows_through(last_day)
         if flow.attributed_on >= first_day
     ]
 

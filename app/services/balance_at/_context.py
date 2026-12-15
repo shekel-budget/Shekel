@@ -257,7 +257,10 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             recurring definition owes on a projected paycheck through the
             farthest day any reader of the pass has asked, each priced as
             its row would be.  One walk per definition per pass, so the two
-            accounts a transfer moves money between read one figure.  Not
+            accounts a transfer moves money between read one figure.  A loan
+            payment's and a card's worked-out payment's are not here: the
+            loan's plan walks the one and the card's fold the other
+            (``_card_estimate``, task plan#4526).  Not
             filled through :func:`~._memoize._memoize_once`, which binds an
             ACCOUNT: the templates reaching it are loaded by a query scoped
             to this pass's ``user_id``, for an account that primitive has

@@ -34,7 +34,9 @@ from:
   there, priced as its row would be and landing where its row would (plan
   step ``pay_calendar:C9``, rulings plan#3930 and plan#3932).  Worked out as
   far as the reader samples (ruling plan#4036), so it is the one tier the
-  assembly does not hold whole: see :mod:`._cash_estimate`.
+  assembly does not hold whole: see :mod:`._cash_estimate`.  A card's own
+  worked-out payments there are priced off this running total, as its
+  saved rows are, and join it (:mod:`._card_estimate`, task plan#4526).
 
 **Three readers of that ONE row set** (plan steps X-c1 / X-c2b2, ruling R-K).
 :func:`balances_at` samples the running total at a list of dates -- the
@@ -122,9 +124,11 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
+from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
     AmountBasis,
     CashLedgerWalk,
@@ -134,8 +138,9 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import PayCalendar, PeriodWindow
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._card_estimate import CardEstimate
 from ._card_payment import CardPayments
-from ._cash_estimate import EstimatedCashTier
+from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
 from ._cash_plan import _CashPlan, _cash_plan, _planned_day_nets
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
@@ -303,6 +308,17 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     card_payments: CardPayments
     estimate: EstimatedCashTier = field(repr=False, compare=False)
 
+    @cached_property
+    def card_estimate(self) -> CardEstimate:
+        """The card's worked-out payments past the last saved paycheck (task plan#4526).
+
+        Priced off this fold's own running total, extended by its ESTIMATED
+        tier (:class:`~._card_estimate.CardEstimate`), and held on this fold,
+        so a what-if fold (:func:`fold_without_movement`) prices its own.
+        Empty on every account but a card with a worked-out payment.
+        """
+        return CardEstimate(self.card_payments, self.estimate)
+
     @property
     def recorded_steps(self) -> "list[tuple[date, Decimal]]":
         """What the account's books hold, ascending by date (:func:`_recorded_steps`)."""
@@ -315,7 +331,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
 
         The recorded and planned steps, plus the ESTIMATED tier's day nets
         through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
-        .day_nets_through`), merged ascending.  Every reader that samples
+        .day_nets_through`) and, on a card, its own worked-out payments
+        landing by then, which that tier leaves out (:attr:`card_estimate`,
+        task plan#4526), merged ascending.  Every reader that samples
         this fold asks here with the LAST day it samples, so the estimate
         runs as far as that reader asks and no further (ruling plan#4036).
         A step after *last_day* would move no sample at or before it, so
@@ -335,11 +353,38 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
                 row would refuse.
         """
         estimated = self.estimate.day_nets_through(last_day)
+        for day, net in self.card_estimate.day_nets_through(last_day).items():
+            estimated[day] = estimated.get(day, _ZERO_MONEY) + net
         if not estimated:
             return FoldThrough(steps=self._unestimated_steps, estimated={})
         steps = self._unestimated_steps + list(estimated.items())
         steps.sort(key=lambda step: step[0])
         return FoldThrough(steps=steps, estimated=estimated)
+
+    def estimated_flows_through(self, last_day: date) -> "list[EstimatedFlow]":
+        """Return every estimated occurrence attributed to a day on or before *last_day*.
+
+        What :meth:`through` folds past the last saved paycheck, one
+        occurrence at a time: the ESTIMATED tier's flows
+        (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`), then, on a
+        card, its own worked-out payments (:attr:`card_estimate`), which that
+        tier leaves out.  So a reader listing the occurrences and the balance
+        beside them read one list (:func:`~._cash_flow.cash_estimated_flows`).
+
+        Args:
+            last_day: The last day the reader asks about.
+
+        Returns:
+            The flows; ``[]`` when *last_day* is inside the saved schedule.
+
+        Raises:
+            AmountUnresolvable: When a definition states no price for an
+                occurrence -- exactly where its written row would refuse.
+        """
+        return [
+            *self.estimate.flows_through(last_day),
+            *self.card_estimate.flows_through(last_day),
+        ]
 
     def require_account(self, account: Account) -> None:
         """Refuse an *account* these steps were not assembled for.
@@ -467,8 +512,39 @@ def assembled_fold(
         ctx, cache, account,
         lambda: _assemble(
             account, ctx.amounts(), ctx.as_of, ctx.calendar(),
-            EstimatedCashTier(account, ctx),
+            EstimatedCashTier(
+                account, ctx, partial(_card_payments_past_the_plan, ctx=ctx),
+            ),
         ),
+    )
+
+
+def _card_payments_past_the_plan(
+    template: TransferTemplate, through: date, *, ctx: "BalanceContext",
+) -> "list[PricedOccurrence]":
+    """Return a card's worked-out payment's occurrences through *through*, off the card's fold.
+
+    The function :func:`assembled_fold` hands each account's ESTIMATED tier
+    (task plan#4526, ruling plan#4547), so the account paying a card debits
+    the figure the card's own running total takes in, read off the card's
+    real fold on this pass (:attr:`AssembledCashFold.card_estimate`), as a
+    loan payment's is read off the loan's plan.  Here because this module
+    owns the door to a fold and imports the tier's module, which therefore
+    cannot import it.
+
+    Args:
+        template: A worked-out payment's definition.
+        through: The last occurrence day to cover.
+        ctx: The read pass whose fold of the card answers.
+
+    Returns:
+        The priced occurrences, ascending by occurrence.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+    """
+    return assembled_fold(template.to_account, ctx).card_estimate.occurrences_of(
+        template.id, through,
     )
 
 
@@ -489,7 +565,10 @@ def fold_without_movement(
     ESTIMATED tier are the real fold's own (:attr:`AssembledCashFold.plan`,
     :attr:`AssembledCashFold.estimate`): a plan reads only the walk's
     true-ups and the day its books opened, and the estimate the account's
-    recurring definitions, so leaving a movement out changes neither.
+    recurring definitions, so leaving a movement out changes neither.  The
+    card's own payments past the last saved paycheck are this fold's
+    (:attr:`AssembledCashFold.card_estimate`), priced off its running total
+    without the movement, as its saved rows are (ruling plan#4547).
 
     **Never stored on the pass**: ``ctx._cash_folds`` holds the account's
     REAL fold, and every other reading of the account on this pass reads

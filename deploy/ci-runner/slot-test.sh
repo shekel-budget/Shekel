@@ -254,7 +254,6 @@ check() {
     verdict "${ok}" "$1: ${2:-nothing} (want $3)"
 }
 
-restarts_before="$(systemctl show -p NRestarts --value "${unit}")"
 declare -A machine_pid=() scratch=()
 echo "starting ${unit}: ${MACHINES} machines in turn ..."
 systemctl start "${unit}"
@@ -286,7 +285,9 @@ for ((k = 1; k <= MACHINES; k++)); do
         type_line exit
     fi
 done
-restarts_after="$(systemctl show -p NRestarts --value "${unit}")"
+# A start by hand sets the unit's restart count to 0, so it counts this run's
+# restarts alone (measured 2026-12-15 on systemd 262).
+restarts="$(systemctl show -p NRestarts --value "${unit}")"
 echo "stopping ${unit} ..."
 systemctl stop "${unit}"
 stopped="$(systemctl show -p ActiveState --value "${unit}")"
@@ -300,7 +301,7 @@ done <<<"${results}"
 
 echo
 echo "machine after machine, on slot ${SLOT}:"
-check "the unit's automatic restarts" "$((restarts_after - restarts_before))" "$((MACHINES - 1))"
+check "the unit's automatic restarts" "${restarts}" "$((MACHINES - 1))"
 distinct="$(printf '%s\n' "${machine_pid[@]}" | sort -u | wc -l)"
 check "Firecracker processes, one per machine" "${distinct}" "${MACHINES}"
 distinct="$(printf '%s\n' "${scratch[@]}" | sort -u | wc -l)"

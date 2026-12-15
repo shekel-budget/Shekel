@@ -114,8 +114,12 @@ planned only into a saved paycheck (``card_statement_payment``): a statement
 falling due later would offer nothing, and the list has no last day of its own
 to read to (ruling plan#4036).  *The reason read "the plan holds no row past
 it" until task plan#4526*, which the card's payments past the last saved
-paycheck made untrue (:mod:`._card_estimate`).  Close order is not date order
-under a change of terms, so each
+paycheck made untrue (:mod:`._card_estimate`).  Each names the first payment
+into the card after its due date, saved or estimated (rulings plan#4546 and
+plan#4556): the plan's to the last saved paycheck, then the card's walk past
+it, which the card's fold holds and hands in
+(:meth:`~._card_estimate.CardEstimate.payments_after`).  Close order is not
+date order under a change of terms, so each
 date's statement is the one a payment on it pays
 (:func:`app.services.card_statement.close_of_statement_paid_on`), the same as a
 scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
@@ -180,7 +184,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -547,7 +551,9 @@ class CardPayments:
         )
         return max(_ZERO_MONEY, min(asked, left_now))
 
-    def statements_to_fall_due(self, on: date) -> "list[StatementToFallDue]":
+    def statements_to_fall_due(
+        self, on: date, estimated_after: "Callable[[date], list[_Credit]]",
+    ) -> "list[StatementToFallDue]":
         """Return the card's statements falling due from *on* to the horizon.
 
         In due-date order, each its due date's (the module docstring): two
@@ -560,6 +566,12 @@ class CardPayments:
         Args:
             on: The first day a statement can fall due and be listed: the
                 pass's day.
+            estimated_after: The card's payments past the last saved paycheck
+                dated after a due date, as far as a statement's warning reads
+                them (:meth:`~._card_estimate.CardEstimate.payments_after`,
+                rulings plan#4546 and plan#4556).  Handed in, because the
+                walk that prices them is held by the card's fold and imports
+                this module.
 
         Returns:
             The :class:`StatementToFallDue` list; empty for a dormant card,
@@ -572,14 +584,18 @@ class CardPayments:
             return []
         priced = list(self._priced.values())
         return [
-            self._statement_due_on(due_on, on, priced)
+            self._statement_due_on(due_on, on, priced, estimated_after(due_on))
             for due_on in takewhile(
                 lambda due_on: due_on <= horizon, schedule.on_or_after(on),
             )
         ]
 
     def _statement_due_on(
-        self, due_on: date, on: date, priced: "list[_Credit]",
+        self,
+        due_on: date,
+        on: date,
+        priced: "list[_Credit]",
+        estimated: "list[_Credit]",
     ) -> StatementToFallDue:
         """Return the statement a payment dated *due_on* pays, against the plan.
 
@@ -588,6 +604,9 @@ class CardPayments:
             on: The pass's day, which the asked payment lands after (ruling
                 R-G).
             priced: Every worked-out row, priced.
+            estimated: The card's payments past the last saved paycheck dated
+                after *due_on*, as far as its warning reads them, which its
+                next payment reads after the plan's.
 
         Returns:
             The :class:`StatementToFallDue`.
@@ -607,7 +626,7 @@ class CardPayments:
             paid_with=PaidWith(
                 payments=_counted_after(payments, valued_on, due_on),
                 credits=_counted_after(rest, valued_on, due_on),
-                next_payment=_first_paid_after(payments, due_on),
+                next_payment=_first_paid_after([*payments, *estimated], due_on),
             ),
             still_to_pay={
                 mode: self._price(payment, priced)

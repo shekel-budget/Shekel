@@ -282,8 +282,17 @@ class TestTheNextPaymentAfterTheDueDate:
             dated_on=_JAN_30, amount=Decimal("800.00"),
         )
 
-    def test_none_with_no_payment_after_it(self, seed_user, seed_periods):
-        """Every payoff row cancelled: no payment after Jan 27 to the horizon."""
+    def test_every_saved_row_cancelled_names_the_estimate(
+        self, seed_user, seed_periods,
+    ):
+        """Every payoff row cancelled: the first projected payday, May 22, pays $800.00.
+
+        Nothing saved pays the card after Jan 27, to the last saved paycheck's
+        end, May 21, so the estimate is read (rulings plan#4546 and
+        plan#4556): May 22's payoff is the card at the end of May 21, the
+        $800.00 bought Jan 3 with nothing paid.  ``None`` until task plan#4551,
+        which read saved payments alone.
+        """
         card, template = _unpaid(seed_user, seed_periods)
         for row in db.session.query(Transfer).filter(
             Transfer.transfer_template_id == template.id,
@@ -293,7 +302,9 @@ class TestTheNextPaymentAfterTheDueDate:
 
         _ctx, statement = _jan_27(card)
 
-        assert statement.paid_with.next_payment is None
+        assert statement.paid_with.next_payment == NextCardPayment(
+            dated_on=date(2026, 5, 22), amount=Decimal("800.00"),
+        )
 
 
 class TestWhatMeetsTheMinimum:

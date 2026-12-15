@@ -109,8 +109,11 @@ def statements_to_fall_due(
     what is still to pay of it by its due date three ways, each the figure the
     card would work out for a payment dated that day, and each true-up since
     its balance was taken that lowered the card with no payment recorded
-    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).  What
-    planning a payment toward one takes is :func:`statement_choices`'.
+    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).  Each
+    names the first payment after its due date, saved or estimated (rulings
+    plan#4546 and plan#4556), the estimate read off the card's own fold
+    (:meth:`~._card_estimate.CardEstimate.payments_after`, ruling plan#4547).
+    What planning a payment toward one takes is :func:`statement_choices`'.
 
     **Only a revolving account has statements**, asked first, as every reader
     of a card's terms asks it: the terms rows outlive a re-type
@@ -129,12 +132,16 @@ def statements_to_fall_due(
         ForeignAccountError: The card belongs to another owner.
         BaselineMissingError: This pass has no baseline scenario: a card's
             balance is folded over one scenario's rows.
+        AmountUnresolvable: Past the last saved paycheck, a definition on
+            the card states no price for an occurrence its warning reads
+            (:meth:`~._card_estimate.CardEstimate.payments_after`).
     """
     if not is_revolving(card):
         return []
-    return assembled_fold(
-        card, ctx,
-    ).card_payments.statements_to_fall_due(ctx.as_of)
+    fold = assembled_fold(card, ctx)
+    return fold.card_payments.statements_to_fall_due(
+        ctx.as_of, fold.card_estimate.payments_after,
+    )
 
 
 def statement_choices(

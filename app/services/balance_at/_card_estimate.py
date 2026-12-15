@@ -42,6 +42,19 @@ assembly hands its estimated tier), so the payer and the card cannot read two
 figures, and a what-if fold of the card (Undo CC's credit line) holds a walk
 of its own, priced off its own balance.
 
+**A statement's warning reads the walk too** (rulings plan#4546 and
+plan#4556): it names the first payment into the card after the statement's
+due date, saved or estimated, at the figure the card's balance takes in
+(:meth:`CardEstimate.payments_after`).  Past the last saved paycheck it reads
+as far as the payment's first day there and the money that payment counts,
+and no further: that payment pays what the card owes less that money, so
+where neither pays anything the card owes nothing by then, and no later
+payment pays the statement.  A Jan 27 statement short, Jan 16's payoff
+cancelled, the last saved paycheck ending Jan 29: the estimated Jan 30 payday
+is named at the $800.00 it pays, and with $800 sent monthly from Feb 2 it
+pays $0.00 and Feb 2's $800.00 is named, as it would be were that paycheck
+saved.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
@@ -49,9 +62,13 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import dropwhile
 from typing import NamedTuple
 
 from app.models.transfer_template import TransferTemplate
+from app.services.pay_calendar import PayCalendar
+from app.services.recurrence import ResolvedRecurrence, occurrences
+from app.utils.dates import CALENDAR_DATE_MAX
 from app.utils.money import ZERO
 
 from ._card_credits import _Credit
@@ -82,11 +99,17 @@ class _EstimatedPayment(NamedTuple):
             the day its row would be due.
         credit: What it brings the card: its dated day, the day it lands
             and its price.
+        counts_to: The last day money can carry and still shrink it
+            (:attr:`~._card_payment_rule._Payment.counts_to`): its paycheck's
+            end for a payment each payday, its own day for one on the due
+            dates.  How far a statement's warning reads the walk past the
+            first of them (:meth:`CardEstimate.payments_after`).
     """
 
     template: TransferTemplate
     unwritten: UnwrittenOccurrence
     credit: _Credit
+    counts_to: date
 
 
 @dataclass(frozen=True)
@@ -96,10 +119,14 @@ class _Walked:
     Attributes:
         through: The last occurrence day the walk covered.
         payments: Every occurrence through it, in the order priced.
+        beside: The estimate's other money into the card through it, which
+            the payments read (:func:`_the_rest`): a payment where a transfer
+            brings it, a refund or a credit where a transaction does.
     """
 
     through: date
     payments: "tuple[_EstimatedPayment, ...]"
+    beside: "tuple[_Credit, ...]"
 
 
 class CardEstimate:
@@ -151,6 +178,80 @@ class CardEstimate:
             if payment.template.id == template_id
             and payment.unwritten.occurrence <= through
         ]
+
+    def payments_after(self, day: date) -> "list[_Credit]":
+        """Return the estimate's payments into the card after *day*, as far as a warning reads.
+
+        A statement's next payment, saved or estimated (rulings plan#4546 and
+        plan#4556, the module docstring): the card's own payments and the
+        estimate's other transfers into it, each at the figure the card's
+        running total takes in, a refund or a credit being no payment (ruling
+        plan#4258).  Read through the first payment past the last saved
+        paycheck and the money that payment counts
+        (:attr:`_EstimatedPayment.counts_to`), and no further, whatever
+        *day* is: the caller reads its saved payments to the last saved
+        paycheck, so these go on from them as one list.
+
+        Args:
+            day: A statement's due date.
+
+        Returns:
+            The payments dated after *day* and by that last day, in no set
+            order; ``[]`` for a card with no worked-out payment, or one whose
+            payment never falls past the last saved paycheck.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_walked`.
+        """
+        first = self._first_day_past_the_plan()
+        if first is None:
+            return []
+        walked = self._walked(self._through(first))
+        if not walked.payments:
+            return []
+        read_to = walked.payments[0].counts_to
+        return [
+            credit
+            for credit in (
+                *(payment.credit for payment in walked.payments), *walked.beside,
+            )
+            if credit.is_payment and day < credit.dated_on <= read_to
+        ]
+
+    def _first_day_past_the_plan(self) -> "date | None":
+        """Return the first day the card's payment falls on past the last saved paycheck.
+
+        Its repeat's first occurrence there (:func:`_first_occurrence_after`),
+        which is how far the walk pricing it must run.  A payment each payday
+        falls on a payday, whose paycheck is its own, and one on each
+        statement's due date is funded by the paycheck holding that date
+        (:func:`~app.services.recurrence.follows_card_due_dates`), so an
+        occurrence after the last saved paycheck's end is on a projected
+        paycheck and one by it on a saved one.
+
+        Returns:
+            The earliest such day among the card's worked-out payments;
+            ``None`` with none, or for an owner with no saved paycheck.
+        """
+        ctx = self.tier.ctx
+        calendar = ctx.calendar()
+        horizon = calendar.horizon()
+        if horizon is None:
+            return None
+        return min(
+            (
+                first
+                for first in (
+                    _first_occurrence_after(
+                        ctx.resolved_recurrence_of(template.recurrence_rule),
+                        calendar, horizon,
+                    )
+                    for template in self.tier.card_payment_definitions()
+                )
+                if first is not None
+            ),
+            default=None,
+        )
 
     def day_nets_through(self, last_day: date) -> "dict[date, Decimal]":
         """Return ``{day: net}`` of the card's own payments landing by *last_day*.
@@ -239,9 +340,9 @@ class CardEstimate:
         if self._held is not None and self._held.through >= reach:
             return self._held
         definitions = self.tier.card_payment_definitions()
-        self._held = _Walked(
-            through=reach,
-            payments=self._priced(definitions, reach) if definitions else (),
+        self._held = (
+            self._priced(definitions, reach) if definitions
+            else _Walked(through=reach, payments=(), beside=())
         )
         return self._held
 
@@ -268,7 +369,7 @@ class CardEstimate:
 
     def _priced(
         self, definitions: "list[TransferTemplate]", reach: date,
-    ) -> "tuple[_EstimatedPayment, ...]":
+    ) -> _Walked:
         """Return every occurrence of *definitions* through *reach*, priced in date order.
 
         Args:
@@ -276,10 +377,12 @@ class CardEstimate:
             reach: The last occurrence day to walk.
 
         Returns:
-            The priced occurrences, by dated day and then definition.
+            The :class:`_Walked`: the priced occurrences, by dated day and
+            then definition, and the estimate's other money into the card
+            they read.
         """
         ctx = self.tier.ctx
-        occurrences = sorted(
+        placed = sorted(
             (
                 (template, unwritten)
                 for template in definitions
@@ -291,22 +394,58 @@ class CardEstimate:
             key=lambda pair: (_dated_on(pair[1]), pair[0].id),
         )
         beside, debits = _the_rest(self.tier.flows_through(reach), ctx.as_of)
-        prices = self.payments.priced_after_the_plan(
-            [
-                _payment_of(
-                    template, unwritten.period,
-                    dated_on=_dated_on(unwritten),
-                    lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
-                    transfer_id=None,
+        payments = [
+            _payment_of(
+                template, unwritten.period,
+                dated_on=_dated_on(unwritten),
+                lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
+                transfer_id=None,
+            )
+            for template, unwritten in placed
+        ]
+        prices = self.payments.priced_after_the_plan(payments, beside, debits)
+        return _Walked(
+            through=reach,
+            payments=tuple(
+                _EstimatedPayment(template, unwritten, credit, payment.counts_to)
+                for (template, unwritten), payment, credit in zip(
+                    placed, payments, prices, strict=True,
                 )
-                for template, unwritten in occurrences
-            ],
-            beside, debits,
+            ),
+            beside=tuple(beside),
         )
-        return tuple(
-            _EstimatedPayment(template, unwritten, credit)
-            for (template, unwritten), credit in zip(occurrences, prices, strict=True)
-        )
+
+
+def _first_occurrence_after(
+    resolved: ResolvedRecurrence | None, calendar: PayCalendar, day: date,
+) -> "date | None":
+    """Return a repeat's first occurrence after *day*, from the repeat itself.
+
+    The occurrence engine's own walk
+    (:func:`~app.services.recurrence.occurrences`), taken one date at a time
+    to the first past *day*, so a repeat that has ended answers ``None``
+    rather than walking on.
+
+    Args:
+        resolved: The repeat, as the read pass resolves it
+            (:meth:`~._context.BalanceContext.resolved_recurrence_of`), its
+            card's due dates attached; ``None`` for an owner with no pay
+            periods.
+        calendar: The owner's pay calendar.
+        day: The day the occurrence must be after.
+
+    Returns:
+        The occurrence, or ``None`` with none.
+    """
+    if resolved is None:
+        return None
+    return next(
+        dropwhile(
+            lambda occurrence: occurrence <= day,
+            occurrences(resolved, calendar, through=CALENDAR_DATE_MAX),
+        ),
+        None,
+    )
 
 
 def _dated_on(unwritten: UnwrittenOccurrence) -> date:

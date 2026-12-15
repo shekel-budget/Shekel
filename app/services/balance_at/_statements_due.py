@@ -52,8 +52,8 @@ class NextCardPayment:
 
     Asked of one payment definition (the Recurring page's Next and Amount,
     :meth:`~._card_payment.CardPayments.next_payment`), or of every payment
-    into the card after a statement's due date (that statement's warning,
-    :attr:`PaidWith.next_payment`).
+    into the card after a statement's due date, saved or estimated (that
+    statement's warning, :attr:`PaidWith.next_payment`).
 
     Attributes:
         dated_on: The first day one of the payments asked of is dated on or
@@ -110,9 +110,14 @@ class PaidWith:
             balance's and the card's figures, but is no payment toward the
             minimum (ruling plan#4258).
         next_payment: The first payment into the card dated after its due
-            date, by the saved horizon: the day, and what the transfers into
-            the card dated that day pay together, a refund being no payment
-            and a $0.00 row none either (ruling plan#3854); ``None`` with none.
+            date, saved or estimated (rulings plan#4546 and plan#4556): the
+            day, and what the transfers into the card dated that day pay
+            together, each at the figure the card's balance takes in, a
+            refund being no payment and a $0.00 row none either (ruling
+            plan#3854).  Past the last saved paycheck it is read only as far
+            as the card payment's first day there and the money that payment
+            counts (:meth:`~._card_estimate.CardEstimate.payments_after`).
+            ``None`` with none.
     """
 
     payments: Decimal

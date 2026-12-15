@@ -125,11 +125,15 @@ class TestTheLatePayment:
 
             assert "Your next payment to the card, $800.00 on Jan 28, is after Jan 27:" in words
 
-    def test_nothing_planned_after_it(
+    def test_nothing_saved_after_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Every payoff row cancelled: no payment to name, and every statement drawn.
+        """Every saved payoff cancelled: the estimated May 22 is named, and every statement drawn.
 
+        Nothing saved pays the card after Jan 27, to the last saved paycheck's
+        end, May 21; the first projected payday, May 22, pays the $800.00 the
+        card owes at the end of May 21 (rulings plan#4546 and plan#4556).  This
+        case read "Anything paid after Jan 27 is late" until task plan#4551.
         Each statement holds the one before it unpaid, so each is below its
         $25.00 minimum, and none below its minimum is folded away.
         """
@@ -139,13 +143,43 @@ class TestTheLatePayment:
 
             page = _page(auth_client, card)
 
-            assert _NOTHING_AFTER in _words(page, "2026-01-27")
+            assert (
+                "Your next payment to the card, $800.00 on May 22, is after Jan 27:"
+            ) in _words(page, "2026-01-27")
             assert _drawn(page) == [
                 "2026-01-27", "2026-02-27", "2026-03-27", "2026-04-27",
             ]
             assert "The statement closing Feb 5 needs at least $25.00 by Feb 27." in (
                 _words(page, "2026-02-27")
             )
+
+    def test_nothing_to_name_once_a_refund_clears_the_card(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Every saved payoff cancelled and an $800 refund Feb 1: no payment to name.
+
+        The refund comes after Jan 27, so the Jan 5 statement is still $25.00
+        short by then; it is no payment (ruling plan#4258).  It leaves the card
+        owing nothing from Feb 1, so the first projected payday, May 22, pays
+        the card at the end of May 21, ``800.00 - 800.00 = 0.00``, which is no
+        payment (ruling plan#3854), and the warning reads no further (ruling
+        plan#4556): the general sentence.  The Feb 5 statement holds nothing,
+        so only Jan 27's is drawn.
+        """
+        with app.app_context():
+            card, payoff = _unpaid(seed_user, seed_periods)
+            _cancel_after(payoff, _JAN_16)
+            add_txn(
+                db.session, seed_user, seed_periods[2], "Visa refund",
+                Decimal("800.00"), is_income=True, due_date=date(2026, 2, 1),
+                account=card,
+            )
+            db.session.commit()
+
+            page = _page(auth_client, card)
+
+            assert _NOTHING_AFTER in _words(page, "2026-01-27")
+            assert _drawn(page) == ["2026-01-27"]
 
 
 class TestARefundIsNoPayment:

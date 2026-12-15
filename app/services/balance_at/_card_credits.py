@@ -194,21 +194,23 @@ def _first_paid_after(
 ) -> "NextCardPayment | None":
     """Return the first payment into the card dated after *day*.
 
-    Task plan#4189: the payment the plan pays a statement short by its due date
-    with, late.  Each day's payments are one payment that day, as the Recurring
-    page's Next reads two rows on one day (:func:`_first_day_of`); and a $0.00
-    row pays nothing, so it is none (ruling plan#3854), where the Recurring
-    page names a payoff row with nothing to pay as its next.
+    Task plan#4189: the payment that pays a statement short by its due date,
+    late, saved or estimated (rulings plan#4546 and plan#4556).  Each day's
+    payments are one payment that day, as the Recurring page's Next reads two
+    rows on one day (:func:`_first_day_of`); and a $0.00 row pays nothing, so
+    it is none (ruling plan#3854), where the Recurring page names a payoff row
+    with nothing to pay as its next.
 
     Args:
         payments: The payments into the card (:attr:`_Credit.is_payment`),
-            recorded and planned, each worked-out row at its price.
+            recorded, planned and estimated past the last saved paycheck
+            (:meth:`~._card_estimate.CardEstimate.payments_after`), each
+            worked-out one at its price.
         day: The due date.
 
     Returns:
-        The :class:`~._statements_due.NextCardPayment`, or ``None`` with no
-        payment in the plan dated after *day*, which holds rows only through
-        the saved horizon's paycheck.
+        The :class:`~._statements_due.NextCardPayment`, or ``None`` with none
+        of *payments* dated after *day* paying anything.
     """
     return _first_day_of(
         (credit.dated_on, credit.amount) for credit in payments

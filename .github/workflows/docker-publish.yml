@@ -40,13 +40,9 @@
 #     summary below prints it as the SHEKEL_IMAGE line shekel-deploy
 #     writes in /opt/docker/shekel/.env).
 #   - Image is signed with Cosign keyless OIDC after every successful
-#     push.  The signature is uploaded to GHCR alongside the image and
-#     can be verified with:
-#         cosign verify \
-#             --certificate-identity-regexp \
-#             '^https://github\.com/saltyreformed-labs/Shekel/\.github/workflows/docker-publish\.yml@refs/heads/main$' \
-#             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#             ghcr.io/saltyreformed-labs/shekel@sha256:<digest>
+#     push.  The signature is uploaded to GHCR alongside the image, and
+#     the same summary prints the ``cosign verify`` that checks it as
+#     shekel-deploy does, built from the repository the run is in.
 
 name: Build & Publish Docker Image
 

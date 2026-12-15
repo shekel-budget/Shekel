@@ -1,7 +1,8 @@
 """Image supply-chain tests: CI signs the published image with keyless Cosign, the deploy names
-the repository whose signature it accepts once, and that is the repository the code lives in,
-.gitignore keeps a signing key out of the tree, and deploy/README.md documents the digest
-rotation (audit finding F-155).
+the repository whose signature it accepts once, that is the repository the code lives in, and
+every file that tells a reader where the image or the code is spells that name; .gitignore keeps
+a signing key out of the tree, and deploy/README.md documents the digest rotation (audit finding
+F-155).
 """
 
 from __future__ import annotations
@@ -21,8 +22,7 @@ from tests.test_deploy._repository import (
     named,
     signing_identity,
 )
-from tools.release._model import ReleaseError
-from tools.release._updates import repository
+from tools.release import ReleaseError, repository
 
 from ._helpers import GITIGNORE, DEPLOY_README, DOCKER_PUBLISH_WORKFLOW
 
@@ -219,6 +219,66 @@ class TestTheDeployNamesTheRepositoryOnce:
         assert len(spellings) == 1, (
             f"the deploy spells the repository {named()!r} on {len(spellings)} lines, where "
             f"its REPOSITORY line is the one: {spellings}"
+        )
+
+
+#: The files outside the deploy that spell where Shekel's image or code is, each on a line a
+#: reader copies or follows (a pull, a download, a clone, a link).  The census is a grep of the
+#: tracked tree for :data:`SPELLING` on 2026-12-14 (plan#4391), less what spells no place anyone
+#: is sent: what governs nothing (``historical/``), a dated record of a measurement
+#: (``docs/audits/``), and the tools' recorded answers and test inputs (``tools/``).  The
+#: image-build workflow and ``docs/runbook.md`` are not in it: they derive the address or name
+#: none.
+SPELLING_FILES = (
+    "README.md",
+    "docker-compose.yml",
+    ".env.example",
+    "entrypoint.sh",
+    "observability.md",
+    "deploy/README.md",
+    "docs/runbook/4_security_operations.md",
+)
+
+#: A spelling of Shekel's package at GHCR or of its repository at GitHub, ``host/owner/shekel``
+#: in any case, the name whole (not ``shekel-plan``, not ``shekel-audits``).
+SPELLING = re.compile(
+    r"\b(?P<host>ghcr\.io|github\.com|raw\.githubusercontent\.com)/"
+    r"(?P<repository>[\w.-]+/shekel)(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+class TestEveryOtherSpellingIsTheDeploysName:
+    """Each file outside the deploy that tells a reader where Shekel's image or code is spells
+    the repository the deploy names (ruling D12, plan#4352 item 3): the package as the address
+    the deploy pulls from, lowercase as docker accepts it, and the repository as the name whole,
+    in its case, which a clone's directory takes.
+
+    The publisher derives its address from the repository it runs in, so it followed the move
+    to shekel-budget; these files did not, and sent a reader to an address that refuses this
+    host.  So each is held to the deploy's one line, and a move the deploy follows fails here
+    until each follows too.
+    """
+
+    @pytest.mark.parametrize("path", SPELLING_FILES)
+    def test_each_spelling_is_the_deploy_s_name(self, path: str) -> None:
+        """Every spelling in the file is the deploy's name, and the file holds at least one, so
+        a spelling the pattern stops reading fails here rather than passing unread."""
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        spellings = [f"{match['host'].lower()}/{match['repository']}"
+                     for match in SPELLING.finditer(text)]
+        assert spellings, (
+            f"{path} spells no address of Shekel's that SPELLING reads ({SPELLING.pattern}): "
+            f"if it names none now, take it out of SPELLING_FILES; if it spells one another "
+            f"way, the pattern must read that way too."
+        )
+        github = {f"{host}/{named()}" for host in ("github.com", "raw.githubusercontent.com")}
+        wrong = [spelled for spelled in spellings
+                 if spelled != image_address() and spelled not in github]
+        assert not wrong, (
+            f"{path} spells Shekel's address as {wrong}, where the deploy names {named()!r}: "
+            f"the package is {image_address()!r} and the repository "
+            f"'github.com/{named()}', each spelled so."
         )
 
 

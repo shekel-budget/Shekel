@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._repository import image_address
 
 from ._helpers import (
     DOCKER_COMPOSE,
@@ -130,17 +131,20 @@ class TestBaseComposeDocumentsOverride:
         # current layout).
         app_match = re.search(r"^  app:\s*$", text, re.MULTILINE)
         assert app_match is not None, "no ``app:`` service in base compose"
-        # Find the image line after the app service marker.
+        # Find the image line after the app service marker: the address
+        # the deploy pulls a new target from, built from the deploy
+        # script's one name of the repository (ruling D12).
         image_match = re.search(
-            r"^    image:\s*ghcr\.io/saltyreformed-labs/shekel:latest\b",
+            rf"^    image:\s*{re.escape(image_address())}:latest$",
             text[app_match.start():],
             re.MULTILINE,
         )
         assert image_match is not None, (
-            "base docker-compose.yml's app service lost the "
-            "``image: ghcr.io/saltyreformed-labs/shekel:latest`` line.  If "
-            "the image was moved entirely to the prod override, this "
-            "test must be updated to assert on the override instead."
+            f"base docker-compose.yml's app service lost the "
+            f"``image: {image_address()}:latest`` line, the address the "
+            f"deploy pulls from.  If the image was moved entirely to the "
+            f"prod override, this test must be updated to assert on the "
+            f"override instead."
         )
         # Slice the block from app: to the image: line and look for
         # the audit pointer.

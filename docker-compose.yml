@@ -299,7 +299,7 @@ services:
     # for the audit's production hardening but should still pin a
     # digest by adding a sibling ``docker-compose.override.yml``
     # (see deploy/README.md) before any non-trivial deployment.
-    image: ghcr.io/saltyreformed-labs/shekel:latest
+    image: ghcr.io/shekel-budget/shekel:latest
     # Always pull the latest image -- prevents stale cached :latest tags
     # from causing port mismatches or missing fixes.  Not for a pinned
     # digest: ``always`` asks the registry even for a digest the daemon

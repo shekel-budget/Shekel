@@ -317,9 +317,11 @@ services:
     # digest, so WUD pings whenever the published `:latest` is a build
     # production does not run: a release's, built but not yet deployed, or
     # the weekly rebuild's (docker-publish.yml, ruling plan#3724).  The
-    # production override names the image by digest alone, which WUD 9.8.0
-    # reads as tag `latest` at that digest (its Docker.ts, read 2026-11-13;
-    # ruling plan#3725).
+    # production override names the image by its address and digest, with
+    # no tag, which WUD reads as tag `latest` at that digest: 9.8.0's
+    # Docker.ts, read 2026-11-13 (ruling plan#3725), and 9.10.1, the
+    # version production runs, measured with these labels at the new
+    # address on 2026-12-14 (plan#4413).
     labels:
       - "wud.tag.include=^latest$$"
       - "wud.watch=true"

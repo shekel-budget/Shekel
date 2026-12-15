@@ -102,14 +102,20 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # The machine's filesystem.  Beside Docker's packages it takes the ones Docker
 # recommends but AppArmor, which the kernel does not build, and rootless
 # Docker's extras, which nothing here runs; and e2fsprogs and iproute2, which
-# init.sh uses.  The base image has no /etc/hosts, so hosts gives localhost its
-# addresses.  The runner's account is GitHub's: runner, uid 1001, in docker;
-# init.sh mounts its home from the scratch disk.
+# init.sh uses.  It also carries what CI's test job takes from GitHub's runner
+# image, as that image does (ruling plan#4610): libpq5, which psycopg loads;
+# gcc, libc6-dev and libpq-dev, with which every job's `uv sync --locked`
+# builds psycopg-c, uv.lock's source-only C driver; and curl and openssl, which
+# the nginx tests run on the job's machine (without openssl they skip).  The
+# base image has no /etc/hosts, so hosts gives localhost its addresses.  The
+# runner's account is GitHub's: runner, uid 1001, in docker; init.sh mounts its
+# home from the scratch disk.
 FROM ubuntu AS guest-root
 RUN --mount=type=bind,from=guest-downloads,target=/downloads \
     apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates e2fsprogs git iproute2 pigz procps xz-utils \
+        ca-certificates curl e2fsprogs gcc git iproute2 libc6-dev libpq-dev libpq5 openssl pigz \
+        procps xz-utils \
         /downloads/debs/*.deb \
     && rm -rf /var/lib/apt/lists/* \
     && tar -xJf /downloads/node.tar.xz --no-same-owner -C /usr/local/bin --strip-components=2 \
@@ -125,6 +131,7 @@ COPY --chmod=0644 runner.yaml /etc/gitea-runner/config.yaml
 COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0755 init.sh /usr/sbin/shekel-init
+COPY --chmod=0755 as-runner.sh /usr/local/sbin/shekel-as-runner
 
 # guest-root as an ext4 image, made without root: mkfs.ext4 copies the tree in,
 # owners as the build sees them.  The disk is attached read-only, so it has no

@@ -83,7 +83,8 @@ done
 # The runner account is in docker, as GitHub's is, and its home, which holds
 # its registration and every job's workspace, is on the scratch disk.  The
 # runner takes one job (its registration is ephemeral, and --once), reports it
-# to Gitea and exits.
+# to Gitea and exits.  It runs in the environment shekel-as-runner gives every
+# job (as-runner.sh).
 if [[ -n ${runner_drive} ]]; then
     [[ -b ${runner_drive} ]] || fail "shekel.runner names ${runner_drive}, not a disk"
     tar -x -f "${runner_drive}" -C /home/runner --no-same-owner --no-same-permissions .runner
@@ -91,9 +92,7 @@ if [[ -n ${runner_drive} ]]; then
     chmod 0600 /home/runner/.runner
     echo 'shekel-init: Docker is up; the runner takes one job'
     cd /home/runner
-    setpriv --reuid=runner --regid=runner --init-groups -- \
-        env -i HOME=/home/runner USER=runner LOGNAME=runner SHELL=/bin/bash PATH="${PATH}" \
-        gitea-runner daemon --once --config /etc/gitea-runner/config.yaml \
+    shekel-as-runner gitea-runner daemon --once --config /etc/gitea-runner/config.yaml \
         || fail "the runner exited with status $?"
     echo 'shekel-init: the runner has exited'
     power_off

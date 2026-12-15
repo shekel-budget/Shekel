@@ -198,17 +198,6 @@ in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 # money DID names the same module it asks what the row's amount IS -- the same
 # reason ``_amounts`` re-exports ``settled_contribution``.
 from app.services.row_valuation import settled_amounts_by_key
-# Re-exported so a caller ABOVE the amount model asks the MODEL for the
-# model's own eager load and never has to know the relationship graph (plan
-# step X-au-g-2c-2).  It is DEFINED a tier down, in ``app.utils``, because
-# ``loan_loaders`` -- which this package imports for its loan term primitives --
-# is the loader that most needs it and cannot import this package back.
-from app.utils.amount_relationships import (
-    pricing_load_options,
-    settlement_load_options,
-    transfer_pricing_load_options,
-    valuation_load_options,
-)
 # The loan-pricing leaf FIRST, because it is the bottom of this package's
 # pricing line: ``_loan_installment`` -> ``_loan_pricing`` -> ``_amount_basis``
 # -> ``_amount_source``, and the block below reads in tier order.
@@ -371,10 +360,6 @@ __all__ = [
     "reject_books_open_after_an_assertion",
     "reject_books_open_on_or_after_matched_lines",
     "reject_books_open_on_or_after_movements",
-    "pricing_load_options",
-    "settlement_load_options",
-    "transfer_pricing_load_options",
-    "valuation_load_options",
     "reject_line_before_books_open",
     "reject_movement_before_books_open",
     "settled_amounts_by_key",

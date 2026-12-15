@@ -228,8 +228,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     over a figure just corrected, because it was handed neither map).  *A
     first draft of this paragraph cited finding N-296 for that load's cost and an
     adversarial review opened the row: N-296 is a per-DEFINITION eager load in
-    BATCH callers, whose remedy is `pricing_load_options` and whose step is
-    `X-bm`.  It says nothing about this.  The argument above needs no
+    BATCH callers, whose remedy was then `pricing_load_options` and whose step
+    was `X-bm`.  It says nothing about this.  The argument above needs no
     citation.*
 
     **SINGLE-ROW reads only.**  Plan step X-au-f-2 gave a loan payment's PARENT

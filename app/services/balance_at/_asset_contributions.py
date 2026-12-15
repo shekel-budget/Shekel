@@ -216,14 +216,14 @@ def _recorded_contributions(
     transfer stores, a column of the parent the producer loads, and is dated
     by its record, the covering movement the producer's one join attaches, so
     that path loads nothing it does not already carry (it took
-    :func:`~app.utils.amount_relationships.settlement_load_options` for the
-    shadow's ENTRIES until plan step balance:X-bi-6-4b).  A projected leg's
+    ``amount_relationships.settlement_load_options`` for the shadow's ENTRIES
+    until plan step balance:X-bi-6-4b).  A projected leg's
     parent is priced through its definition, and the amount model's door
     loads what that reads before it prices (plan step plan#4093, ruling
     plan#4121), so the projected path took
-    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-    only until then; the payday each leg files under is its parent's period,
-    which the producer loads to sort on.
+    ``amount_relationships.transfer_pricing_load_options`` only until then;
+    the payday each leg files under is its parent's period, which the
+    producer loads to sort on.
     *It passed ``pricing_load_options()`` over ONE mixed row set until plan
     step balance:X-bi-6a, because the projected shadows in it walked to their
     parents.*

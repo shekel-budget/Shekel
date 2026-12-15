@@ -8,21 +8,26 @@ table, the relationships each of the amount model's four questions about a
 row reads -- what a row's amount IS, what it is WORTH, what a settle would
 BOOK, and what a still-planned item moves its account by -- and
 :data:`DEFINITION` what pricing a recurring definition with no row reads;
-every eager load and every test for a missing input is read off them:
+the amount model's load and its test for a missing input are both read off
+them:
 
-* :func:`load_options` turns a graph into the ``selectinload`` options a
-  loader applies, and the published option sets below
-  (:func:`pricing_load_options` and its siblings) are its answers for one
-  table each;
-* :func:`rows_missing_an_input` turns the same graph into the test the amount
-  model's own loader asks (``cash_ledger._inputs``): which of a set of rows
-  pricing would fetch something for.
+* :func:`load_options` turns a graph into the ``selectinload`` options the
+  amount model's loader re-selects with (``cash_ledger._inputs``);
+* :func:`rows_missing_an_input` turns the same graph into the test that
+  loader asks: which of a set of rows pricing would fetch something for.
 
 So the load and the test cannot name different relations, which is what made
-the two a design rather than a convention: until plan#4093 the option sets were
-advice the amount model never applied itself, two loaders took it and the rest
-handed pricing what they had, and a priced row cost a statement per input
-whenever its caller forgot (finding BAL-511, three per row loaded bare).
+the two a design rather than a convention: until plan#4093 the graph was
+published as option sets for loaders to apply, advice the amount model never
+applied itself; two loaders took it and the rest handed pricing what they had,
+and a priced row cost a statement per input whenever its caller forgot
+(finding BAL-511, three per row loaded bare).  **No loader applies pricing's
+load since task plan#4569**, when the last two that did (the grid's rows and
+the plan-item loader's transfers) came to load only what their own screens
+read (rulings plan#4121, plan#4123), and the published sets went with their
+last caller: ``pricing_load_options``, ``transfer_pricing_load_options``,
+``valuation_load_options``, ``settlement_load_options`` and the rows'
+``period_load_option``, which no amount rule read (finding BAL-477).
 
 A DEFINITION's half of the graph (:data:`DEFINITION`, what pricing one walks
 off the template) is the one the row-rooted graphs compose under the row's
@@ -34,8 +39,8 @@ one set since then, the definition doors load what they price, and the two
 sets had no caller left.
 :mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
-relationship adds it here in the same edit, and the amount model's loader and
-every routed loader get it.
+relationship adds it here in the same edit, and the amount model's loader gets
+it.
 
 **It is a ``utils`` leaf rather than a member of the cash-ledger package, and
 the reason is a tier rather than a preference.**  ``app.services.loan_loaders``
@@ -44,21 +49,20 @@ is one of the loan TERM primitives the cash ledger itself imports
 ``load_rate_changes`` / ``loan_payment_due_date``;
 ``cash_ledger._loan_pricing`` -> ``load_escrow_lines``), and plan step X-au-g-2a
 moved rule 4's producer DOWN precisely so that arrow runs ONE way.  Its two
-payment producers read ``budget.transfers`` and take their callers'
-transfer-rooted loads -- :func:`transfer_pricing_load_options` for a caller
-that prices the projected half -- plus :func:`transfer_period_load_option`
-for their own sort key, and they cannot ask the cash ledger for either, at
-module level or at call time, because ``cyclic-import`` (R0401) traces
-function-level imports too.  *The loader that first needed this was the
-shadow-income query, whose rows were all DERIVED transfer shadows; plan step
-balance:X-bi-6-4b deleted it when the settled half moved onto transfers.*  A leaf both tiers
-can reach is the same shape :mod:`app.services.row_valuation` already is, and
-this one is smaller: it names SQLAlchemy, four models and one predicate leaf,
-and no service at all.
+payment producers read ``budget.transfers`` and add
+:func:`transfer_period_load_option` for their own sort key, and they cannot
+ask the cash ledger for it, at module level or at call time, because
+``cyclic-import`` (R0401) traces function-level imports too.  *The loader
+that first needed this was the shadow-income query, whose rows were all
+DERIVED transfer shadows; plan step balance:X-bi-6-4b deleted it when the
+settled half moved onto transfers.*  A leaf both tiers can reach is the same
+shape :mod:`app.services.row_valuation` already is, and this one is smaller:
+it names SQLAlchemy, four models and one predicate leaf, and no service at
+all.
 
-:mod:`app.services.cash_ledger` re-exports the option sets, so a caller ABOVE
-the amount model asks the model for its own load and only the tiers beneath it
-name this module directly.
+:mod:`app.services.cash_ledger` re-exported the option sets until they went,
+so a caller above the amount model asked the model for its load; what a caller
+names here now is :func:`transfer_period_load_option`, for a read of its own.
 """
 
 from __future__ import annotations
@@ -294,11 +298,11 @@ def load_options(inputs: Iterable[PricingInput]) -> tuple:
     """Return the ``selectinload`` chain a select applies to load *inputs*.
 
     One chain per node, each node's ``beneath`` composed under it, and every
-    node whatever its ``read_when``: a loader selecting rows does not know
-    which rule will price each one -- that is the amount model's own dispatch
-    -- and an option for a relationship no row in the set uses costs one
-    empty ``SELECT ... IN ()``-shaped query at most, where a missing one
-    costs a query per row.
+    node whatever its ``read_when``: a select of rows does not know which
+    rule will price each one -- that is the amount model's own dispatch --
+    and an option for a relationship no row in the set uses costs one empty
+    ``SELECT ... IN ()``-shaped query at most, where a missing one costs a
+    query per row.
 
     ``selectinload`` throughout rather than ``joinedload``: two of the chains
     end in a COLLECTION, and a joined load over two collections multiplies the
@@ -443,240 +447,23 @@ def _held(node: PricingInput, value) -> tuple:
     return () if value is None else (value,)
 
 
-def period_load_option():
-    """Return the loader option for a row's PAY PERIOD -- one spelling.
-
-    **It is no node of the pricing graph since plan#4093**, because no amount
-    rule reads it: plan step X-au-f-2 moved rule 4's DERIVE arm onto the
-    PARENT transfer's period, and the salary rule reads ``pay_period_id`` as
-    a column.  :func:`pricing_load_options` applied it until then, kept for
-    the reason finding **BAL-477** states -- the two batch loaders that took
-    that set, through :func:`valuation_load_options`
-    (``routes/grid/_items.py`` and ``cash_ledger._facts``), had not had their
-    OTHER reads of the relationship censused -- and once the graph became
-    the amount model's test for a missing input as well as its load, a node
-    no rule reads would have made the loader re-select every row lacking a
-    period.  So the two loaders applied it themselves beside the valuation's
-    set, the same statement as before, and BAL-477's census is theirs.
-    The fold's loader's half came back empty and its option went (plan
-    step plan#4541): no reader of the fold's plan reads the relationship,
-    its calendar files each row by ``pay_period_id``, so the grid's row
-    loader is the one that still applies it.
-
-    The option is stated HERE rather than written as
-    ``selectinload(Transaction.pay_period)`` at each asker, and the reason is
-    a failure mode rather than tidiness: two options naming one relationship
-    path in one query merge when they are identical, and are a hard
-    SQLAlchemy error when their strategies differ -- the history of
-    ``loan_loaders.query_shadow_income`` (deleted at plan step
-    balance:X-bi-6-4b) records that exact failure being how a duplicate load
-    was found.  One producer makes the strategies unable to differ.
-
-    Returns:
-        The ``selectinload`` option for :attr:`Transaction.pay_period`.
-    """
-    return selectinload(Transaction.pay_period)
-
-
 def transfer_period_load_option():
     """Return the loader option for a TRANSFER's pay period -- one spelling.
 
-    The :class:`~app.models.transfer.Transfer`-rooted twin of
-    :func:`period_load_option`, for the same reason (plan step X-bi-6a):
-    :func:`app.services.loan_loaders.projected_income_legs` sorts on the
-    parent's period start and adds this regardless of what its caller asked
-    for, and :func:`transfer_pricing_load_options` names the same path for
-    rule 4's DERIVE arm.  Two options naming one path with different
-    strategies is a hard SQLAlchemy error; reading both off the graph's one
-    node makes them unable to differ.
+    Read off the pricing graph's own node (rule 4's DERIVE arm dates an
+    installment from the parent's period start), so a loader that loads the
+    period for a read of its own and the amount model's re-select load it
+    one way.  Two options naming one path with different strategies in one
+    query is a hard SQLAlchemy error, which is how a duplicate load was found
+    in ``loan_loaders.query_shadow_income`` (deleted at plan step
+    balance:X-bi-6-4b); one producer makes the strategies unable to differ.
+    Its takers read the period themselves:
+    :func:`app.services.loan_loaders.projected_income_legs` and its settled
+    twin sort on the parent's period start (plan step X-bi-6a), and the
+    dashboard's bills show each bill's (task plan#4569).
 
     Returns:
         The ``selectinload`` option for :attr:`Transfer.pay_period`.
     """
     (option,) = load_options((_TRANSFER_PERIOD,))
     return option
-
-
-def pricing_load_options() -> tuple:
-    """Return the loader options a caller resolving MANY rows should apply.
-
-    :data:`PRICING`'s transaction graph as options: ``Transaction.template``
-    and, beneath it, the definition's ``salary_profiles`` (rule 2's
-    refinement asks whether an ACTIVE profile names it) and
-    ``amount_versions`` (rule 3 resolves the series as of the row's own due
-    date).  Every relationship is ``lazy="select"``.
-
-    **The amount model applies it itself since plan#4093**: its set doors
-    re-select the rows a caller handed in missing an input
-    (:func:`rows_missing_an_input`), so a caller that forgets this costs a
-    handful of statements for the whole set rather than a query per
-    definition.  A loader still applies it where the rows serve other reads
-    too, which saves the re-select.
-
-    **One entry covering THREE relationships since plan#4093**, measured by
-    walking the composed options rather than counted from this list.  The
-    count's history follows, because a census is exactly the kind of claim
-    that reads as complete.  It was two entries covering four from plan#2733
-    (the template and its two collections, and ``Transaction.pay_period``),
-    and plan#4093 moved the period out to the two loaders that took it
-    (:func:`period_load_option` says why).  It was three entries covering the
-    same four from plan step balance:X-bi-6-4d-2.
-
-    At plan step X-au-f it was six chains, covering NINE relationships.  An
-    adversarial review counted seven at plan step X-au-b after a first draft
-    named two; the eighth was found by that step's own query-count control --
-    **and a first draft of THIS sentence said TEN**, having added one chain and
-    counted two relationships for it.  A census miscounted inside a paragraph
-    about censuses reading as complete; caught by an adversarial review of
-    plan step X-au-f, which listed the nine.
-    **The tenth arrived at plan step X-au-f-2**, when ruling **R-BAL10** moved
-    a loan payment's answer onto the PARENT: the derive arm dated its
-    installment from the TRANSFER's two columns, so the chain it walked from a
-    shadow was ``Transaction.transfer -> pay_period`` where it had been the
-    shadow's own period.  *From plan step X-bi-6a the tuple held FOUR entries:
-    the three ``Transaction.transfer -> ...`` chains were one entry composing
-    :func:`transfer_pricing_load_options`, and the loader elements the tuple
-    expanded to were NINE (five under ``Transaction.transfer``, three under
-    ``Transaction.template``, and the period).*
-
-    **That ``Transaction.transfer`` entry went at plan step
-    balance:X-bi-6-4d-2, because it loaded nothing.**  Its three chains were a
-    transfer's pricing graph composed under a shadow's link: the settings row
-    rule 4's refinement asks after, the definition's price series rule 5 and
-    rule 4's MANUAL arm priced through, and the period rule 4's DERIVE arm
-    dated its installment from.  That step deleted the shadows, and no stored
-    row named a transfer (``ck_transactions_names_no_transfer`` refused one
-    until plan step ``balance:X-bi-6-5`` dropped the column), so a
-    selectin load over the relationship met only NULL foreign keys and
-    issued no ``SELECT`` -- measured, not argued, by that step's review and
-    again by the lane: a scenario holding one transaction row and one
-    transfer, its rows loaded under this set, issues the same statements with
-    and without the entry, and none touches ``budget.transfers``.  Rule 5
-    (``_amount_source._transfer_answer``) read ``txn.transfer`` lazily, which
-    on a NULL foreign key issued no SQL either, until plan step
-    ``balance:X-bi-6-5`` deleted the rule with the relationship.  A
-    transfer's own pricing graph is
-    :func:`transfer_pricing_load_options`, taken by the loaders that select
-    ``budget.transfers``.
-
-    **The per-ROW chains were a true N+1 and the per-DEFINITION ones are not**:
-    a template's collections are identity-mapped, so 44 templates served 452
-    rows on the 2026-08-12 production clone, while ``Transaction.transfer`` was
-    one query per shadow.  That asymmetry is why this stopped being a paragraph
-    of advice at plan step X-au-g-2c-2.  Before that step a shadow OWNED its
-    figure, so ``amount_rule`` answered ``OWN`` off the column and never touched
-    the relationship; from it a shadow was DERIVED -- **350 of them on
-    production, measured 2026-09-01 at stamp ``a4c6f1d92b73``** -- so every
-    surface that loaded one walked to its parent, and a loader that forgot paid
-    per row, until plan step ``balance:X-bi-6-4d-2`` deleted the shadows and
-    then the entry.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
-    """
-    return load_options(PRICING[Transaction])
-
-
-def transfer_pricing_load_options() -> tuple:
-    """Return the loader options a caller resolving MANY transfers should apply.
-
-    :data:`PRICING`'s transfer graph as options (plan step **X-bi-6a**; its
-    half, composed under ``Transaction.transfer``, until plan step
-    ``balance:X-bi-6-4d-2``), split out because the parent is loaded in its
-    own right: a still-projected transfer's two legs are DERIVED from the
-    parent row rather than read off its shadow rows (ruling **R-BAL13**), so
-    the loaders that feed a cash fold, a loan's forward plan and the
-    investment contribution feeds select from ``budget.transfers`` and price
-    each row as a transfer.  What that pricing walks, per row:
-
-    * ``Transfer.template`` -> ``settings`` -- rule 4's refinement asks whether
-      a loan payment's settings row hangs off the definition;
-    * ``Transfer.template`` -> ``amount_versions`` -- rule 3 and rule 4's
-      MANUAL arm price the definition's series as of the transfer's due date;
-    * ``Transfer.pay_period`` -- rule 4's DERIVE arm dates the installment from
-      the parent's period start
-      (:func:`app.services.loan_loaders.installment_for` reads it eagerly, not
-      only on its no-``due_date`` fallback), and the loan partition sorts on
-      it.
-
-    The first two are one entry composing the definition's half of the graph
-    (:data:`DEFINITION`) since plan#2733; the set named the same four paths
-    before and after (``Transfer.template``, its two relationships and the
-    period; walked, 2026-11-02).  The amount model applies it itself since
-    plan#4093, as :func:`pricing_load_options` says; the cash fold's
-    transfer loader stopped applying it at plan step plan#4541, its plan
-    door loading what it prices.
-
-    ONE spelling of a transfer's pricing graph, and since plan step
-    ``balance:X-bi-6-4d-2`` the one path to it.  :func:`pricing_load_options`
-    composed exactly this tuple under ``Transaction.transfer``, the path a
-    shadow took to its parent, so the two paths could not name different
-    relationships; that step deleted the shadows, and then that entry, which
-    loaded nothing once no row named a transfer.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``
-        on a select rooted at :class:`~app.models.transfer.Transfer`.
-    """
-    return load_options(PRICING[Transfer])
-
-
-def settlement_load_options() -> tuple:
-    """Return the load a reader of a SETTLED row's RECORD needs: its entries.
-
-    **The record is the row's entries** (plan step ``balance:X-bi-4b-1``,
-    ruling **R-BAL80**): ``row_valuation.settled_figure`` sums them for every
-    settled row, and ``status_seam.recorded_settlement`` / ``honoured_correction``
-    read the covering movement among them.  A settled-only reader -- the loan
-    ledger's event stream and its confirmed history, the asset and investment
-    contribution passes -- prices nothing and so takes no pricing load, but it
-    values every row through the record, so it takes THIS; through ``X-bi-4a``
-    those readers stated ``options=()`` because the record was the row's own
-    two columns, and the first cut of 4b-1 left them so, at one
-    ``transaction_entries`` SELECT per settled payment on the loan walk (six
-    on the production Mortgage, measured by that leaf's adversarial review).
-    :func:`valuation_load_options` reads the same node, so the entries load
-    has ONE spelling.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``
-        or handed to a loader's ``options=``.
-    """
-    return load_options((_ENTRIES,))
-
-
-def valuation_load_options() -> tuple:
-    """Return the loads a CONTRIBUTION pass needs: pricing, plus the entries.
-
-    :data:`VALUATION`'s transaction graph as options.  :func:`pricing_load_options`
-    covers what the amount RULES read off a transaction row -- what a row's
-    amount IS.  A pass that asks what a row is WORTH reads one more
-    relationship on top: ``Transaction.entries``, for the envelope reservation
-    (``cash_ledger._amounts._entry_aware_amount``) and for every settled row's
-    record (``row_valuation.settled_figure``, which sums them since plan step
-    ``balance:X-bi-4b-1``; a ``purchases``-basis close's before it) --
-    :func:`settlement_load_options`, the one spelling of that load.
-
-    **It is a separate function rather than more of the one above, because the
-    two questions have two answers** -- the same split
-    :mod:`app.services.cash_ledger._amount_source` and
-    :mod:`app.services.cash_ledger._amounts` already are.  A caller that only
-    resolves amounts (the grid's quick-edit fragment, a single-row render)
-    should not pay for a purchase load it never reads.
-
-    **It exists because two loaders came to state the same set** (plan step
-    X-au-g-2c-2): ``routes/grid/page.py``'s window loader and
-    ``cash_ledger._facts``'s fold loader both want entries beside the pricing
-    relationships, and spelling that twice is what ``duplicate-code`` reported
-    the moment the second one gained the pricing half.  The gate was right --
-    two loaders feeding one valuation is one decision, not two.  Both applied
-    :func:`period_load_option` beside it from plan#4093.  The fold's loader
-    applies neither since plan step plan#4541 (ruling plan#4568): the fold
-    prices its plan through ``cash_ledger.planned_deltas``, which loads
-    what it reads over :data:`PROJECTION`, so the grid's row loader is the
-    one left.
-
-    Returns:
-        A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
-    """
-    return load_options(VALUATION[Transaction])

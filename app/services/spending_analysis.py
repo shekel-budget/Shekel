@@ -207,10 +207,12 @@ def query_settled_expenses(
     shadows and plan step ``balance:X-bi-6-5`` the rule, so no row this
     loader loads reaches it (a transaction's dispatch holds no rule 4);
     whether the census is total again is not re-measured here.  The removal
-    is not re-litigated here, and whether the row query should adopt
-    ``amount_relationships.pricing_load_options`` -- which would re-add the
-    ``pay_period`` load C2-f3d removed -- is finding **N-296**'s, whose census
-    of unguarded batch pricing callers this reader joined.  A transfer
+    is not re-litigated here.  Whether the row query should adopt
+    pricing's option set -- which would have re-added the ``pay_period`` load
+    C2-f3d removed -- was finding **N-296**'s, whose census of unguarded
+    batch pricing callers this reader joined; ruling plan#4543 answered it
+    with the amount model's door, which loads what it prices, and the option
+    set went at task plan#4569.  A transfer
     takes no load (task plan#4569): a leg reads its transfer's columns, its
     ``lazy="joined"`` category and its record, which ``side_records``
     pre-loads, and what its price reads, the period among it, the amount

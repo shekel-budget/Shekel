@@ -5,12 +5,13 @@ writer, and the eager load that keeps a priced leg set off an N+1.
 from decimal import Decimal
 
 from app.extensions import db as _db
+from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     amounts_by_key,
     derived_amount_basis,
-    transfer_pricing_load_options,
 )
 from app.services.transfer_legs import planned_transfer_legs
+from app.utils.amount_relationships import PRICING, load_options
 from tests._test_helpers import (
     capture_sql_statements,
     transfer_amount,
@@ -62,21 +63,22 @@ class TestATransferIsBornOwningItsFigure:
 
 
 class TestTheAmountModelsOwnEagerLoad:
-    """``transfer_pricing_load_options`` keeps a priced leg set off an N+1.
+    """A transfer's pricing graph, loaded, keeps a priced leg set off an N+1.
 
     **Re-expressed onto TRANSFER legs at plan step balance:X-bi-6-4d-2**
     (ruling **R-BAL167** class 1).  The pair loaded SHADOW rows with
     ``pricing_load_options`` and priced them with ``amounts_by_key``; no shadow
     is born since that step, and a leg is read off its transfer (**R-BAL13**),
     so the row set is the legs :func:`~app.services.transfer_legs.planned_transfer_legs`
-    loads -- the cash fold's plan-half loader -- with and without
-    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`,
-    priced by :func:`~app.services.cash_ledger.amounts_by_key`, the batch
-    the grid publishes.  ``pricing_load_options`` composed that same tuple
-    under ``Transaction.transfer`` until the same step deleted that entry,
-    which loaded nothing once no row named a transfer, so
-    ``transfer_pricing_load_options`` is the one statement of a transfer's
-    pricing graph and the one this class grades.
+    loads -- the cash fold's plan-half loader -- with and without the options
+    of the transfer's pricing graph (``PRICING[Transfer]``, published as
+    ``transfer_pricing_load_options`` until task plan#4569 deleted the
+    published sets with their last caller), priced by
+    :func:`~app.services.cash_ledger.amounts_by_key`, the batch the grid
+    publishes.  ``pricing_load_options`` composed that same tuple under
+    ``Transaction.transfer`` until the same step deleted that entry, which
+    loaded nothing once no row named a transfer, so the transfer's graph is
+    the one statement of what its price reads and the one this class grades.
 
     **The tuple's zero-statement claim was pinned before this step too**: the
     shadow-row pair priced rows loaded with ``pricing_load_options``, which
@@ -144,7 +146,7 @@ class TestTheAmountModelsOwnEagerLoad:
         """
         with app.app_context():
             legs, basis = self._legs_and_warm_basis(
-                seed_user, seed_periods, transfer_pricing_load_options(),
+                seed_user, seed_periods, load_options(PRICING[Transfer]),
             )
             assert len(legs) >= 2
 

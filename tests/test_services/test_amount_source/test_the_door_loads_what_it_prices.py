@@ -32,8 +32,6 @@ from app.services.cash_ledger import (
     contributions_by_key_or_none,
     load_settlement_inputs,
     planned_deltas,
-    pricing_load_options,
-    valuation_load_options,
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.transfer_legs import parent_of
@@ -233,7 +231,7 @@ class TestALoadedSetCostsNothing:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*valuation_load_options())
+            .options(*load_options(VALUATION[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -477,7 +475,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*pricing_load_options())
+            .options(*load_options(PRICING[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -518,7 +516,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*pricing_load_options())
+            .options(*load_options(PRICING[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -555,7 +553,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         db.session.expunge_all()
         [row] = (
             db.session.query(Transaction)
-            .options(*pricing_load_options())
+            .options(*load_options(PRICING[Transaction]))
             .filter(Transaction.id == paycheck_id)
             .all()
         )

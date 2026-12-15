@@ -200,24 +200,22 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     until plan step X-au-c2 routed the readers through it, and X-au-c3 made a
     settled row RECORD what moved.
 
-    **A caller resolving many rows should apply
-    :func:`~app.utils.amount_relationships.pricing_load_options`**, re-exported
-    from this package so a caller asks the amount model for its own load.  It
-    was a paragraph naming seven relationships that every routed loader had to
-    remember; plan step X-au-g-2c-2 made it a function, because
-    that step is what made the ``Transaction.transfer`` chain load-bearing --
-    a transfer shadow was DERIVED from then, so a surface that loaded
-    projected shadows walked to a parent per row without it.  None loads one
-    now: the grid prices a transfer's legs since leaf ``X-bi-6-1``
-    (:func:`amounts_by_key` over their parents), the cash fold and the loan
-    payment feed read
-    projected transfers as legs of the PARENT (the fold took
-    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-    for them until plan step plan#4541, when its plan door began loading
-    what it prices), and plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
-    **R-BAL166**).  It lives one tier
-    DOWN because ``loan_loaders`` needs it and this package imports
-    ``loan_loaders``; that module states the argument.
+    **What pricing reads, the amount model loads** (plan step plan#4093,
+    ruling plan#4121): each set door re-selects the rows it is handed that
+    miss an input, over the graph :mod:`app.utils.amount_relationships`
+    declares, so a caller loads only what its own screen reads.  That graph
+    was a paragraph naming seven relationships every routed loader had to
+    remember, then from plan step X-au-g-2c-2 an option set,
+    ``pricing_load_options``, re-exported from this package for loaders to
+    apply, because that step is what made the ``Transaction.transfer`` chain
+    load-bearing -- a transfer shadow was DERIVED from then, so a surface
+    that loaded projected shadows walked to a parent per row without it.
+    Plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
+    **R-BAL166**); the grid prices a transfer's legs since leaf ``X-bi-6-1``
+    (:func:`amounts_by_key` over their parents), and the cash fold and the
+    loan payment feed read projected transfers as legs of the PARENT.  The
+    option sets went at task plan#4569 with the last loader that applied
+    one.
 
     **It no longer asks whether *txn* was in the basis's row set** (plan step
     X-au-c2b).  A basis holds DERIVATIONS pinned to an owner and a scenario, not

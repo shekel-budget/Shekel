@@ -364,14 +364,11 @@ echo "the slice's limits, as the kernel holds them:"
 slice_dir="/sys/fs/cgroup/${SLICE}"
 check "cpuset.cpus" "$(<"${slice_dir}/cpuset.cpus")" "${CI_CPUS}"
 check "cpu.weight" "$(<"${slice_dir}/cpu.weight")" "${CPU_WEIGHT}"
-memory_max="$(numfmt --from=iec "${MEMORY_MAX}")"
-io_read_max="$(numfmt --from=iec "${IO_READ_MAX}")"
-io_write_max="$(numfmt --from=iec "${IO_WRITE_MAX}")"
-check "memory.max" "$(<"${slice_dir}/memory.max")" "${memory_max}"
+check "memory.max" "$(<"${slice_dir}/memory.max")" "${MEMORY_MAX}"
 check "memory.swap.max" "$(<"${slice_dir}/memory.swap.max")" 0
 check "pids.max" "$(<"${slice_dir}/pids.max")" "${TASKS_MAX}"
 io="$(<"${slice_dir}/io.max")"
-want_io="rbps=${io_read_max} wbps=${io_write_max}"
+want_io="rbps=${IO_READ_MAX} wbps=${IO_WRITE_MAX}"
 io_disks="$(wc -l <<<"${io}")"
 ok=false
 [[ ${io_disks} -eq 1 && ${io} == *" ${want_io} "* ]] && ok=true

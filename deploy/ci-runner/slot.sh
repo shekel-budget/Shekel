@@ -63,17 +63,21 @@ readonly SCRATCH_SIZE=20G
 # containers run: a slice's CPU weight counts only against its siblings, and
 # shekel-ci.slice would be a child of shekel.slice, where it has none.  The
 # limits below are where CI starts; the sizing task (plan#4453) sets them
-# from measurement.
+# from measurement.  Sizes are in bytes, as the kernel holds them: systemd
+# reads a G as 1024^3 bytes in MemoryMax and as 1000^3 in a bandwidth limit
+# (measured 2026-12-15: IOReadBandwidthMax's 1G became rbps=1000000000).
 readonly SLICE=shekel_ci.slice
 # One CCD: CPUs 6-11 and 18-23 share an L3 (measured 2026-12-14).
 readonly CI_CPUS=6-11,18-23
 readonly CPU_WEIGHT=10
-readonly MEMORY_MAX=16G
+# 16 GiB.
+readonly MEMORY_MAX=17179869184
 readonly TASKS_MAX=256
-# A backstop on the disk the scratch disks live on; Firecracker's own drive and
-# network rate limiters come with plan#4453.
-readonly IO_READ_MAX=1G
-readonly IO_WRITE_MAX=512M
+# A backstop on the disk the scratch disks live on, per second: 1 GiB read and
+# 512 MiB written.  Firecracker's own drive and network rate limiters come with
+# plan#4453.
+readonly IO_READ_MAX=1073741824
+readonly IO_WRITE_MAX=536870912
 
 die() {
     printf 'shekel-ci-slot: %s\n' "$*" >&2

@@ -321,12 +321,19 @@ dash would make it a child of `shekel.slice`, where it would have none. It sets:
 
 - `AllowedCPUs=6-11,18-23`: one CCD, whose CPUs share an L3 (measured 2026-12-14);
 - `CPUWeight=10`, against the default 100 of `system.slice` and `user.slice`;
-- `MemoryMax=16G` and `MemorySwapMax=0`, so no machine's memory is swapped;
+- `MemoryMax=17179869184` (16 GiB) and `MemorySwapMax=0`, so no machine's memory is swapped;
 - `TasksMax=256`;
-- read and write bandwidth limits on the disk under `/var/lib/shekel-ci/jail`, as a backstop.
+- 1 GiB a second read and 512 MiB written, as a backstop, on the disk under
+  `/var/lib/shekel-ci/jail`. systemd sets them on the whole disk, which production's data shares;
+  they hold back only the slice's own reads and writes.
 
-These are starting values, not measured ones. The sizing task (plan#4453) sets them, and
-Firecracker's own drive and network rate limiters, from measurement.
+Sizes are written in bytes: systemd reads `1G` as 1,073,741,824 bytes in `MemoryMax` but as
+1,000,000,000 in a bandwidth limit (measured 2026-12-15). These are starting values, not measured
+ones. The sizing task (plan#4453) sets them, and Firecracker's own drive and network rate limiters,
+from measurement.
+
+One thread of each machine runs outside the slice: `kvm-pit/PID`, the kernel's timer thread for
+Firecracker PID's machine, which the kernel makes in the root cgroup (measured 2026-12-15).
 
 ### Applying them
 

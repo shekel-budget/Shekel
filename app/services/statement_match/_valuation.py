@@ -36,10 +36,10 @@ UN-DATED covering movement, a reverted row's kept record that a match
 re-settles through the row's door -- is worth ``cash_ledger.cash_leg_of``
 over what its own settle verb says it would book, and a still-planned leg
 over what the TRANSFER's would: one price for both,
-:func:`~._settle_price.settle_price`, the item's PARENT's
-``transaction_service.settle_amount`` (ruling **plan#1983**).  A matcher that
-computed its own figure could offer a line against a number no door would
-book.
+:func:`~._settle_price.settle_price`, the item's PARENT's answer from
+``transaction_service.settle_amounts_by_key`` (ruling **plan#1983**).  A
+matcher that computed its own figure could offer a line against a number no
+door would book.
 
 **No site here reaches a transfer through its shadow row** (leaf
 ``balance:X-bi-6-4c-1``, ruling **R-BAL106**): a leg arrives as a

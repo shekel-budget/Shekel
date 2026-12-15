@@ -254,8 +254,9 @@ class TestTheSettleFreezeIsTheSERVICEs:
     ):
         """The panel's figure and the booked figure come from one expression.
 
-        ``transaction_service.settle_amount`` of the leg's transfer is what the
-        reconcile panel renders, and the dispatch books it: one function since
+        The settle composition's answer for the leg's transfer
+        (``transaction_service.settle_amounts_by_key``) is what the reconcile
+        panel renders, and the dispatch books it: one function since
         ruling plan#1983's settle fold, which deleted the leg's twin
         ``leg_settle_amount``.  A panel showing
         one number beside a verb that books another is this arc's own root cause

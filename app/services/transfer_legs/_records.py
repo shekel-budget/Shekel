@@ -129,9 +129,9 @@ def offerable_transfer_legs(
     side is.  Since plan
     step ``balance:X-bi-6-4d-2`` the leg is priced and ticked off the parent
     and the side's record alone (priced at its transfer's
-    ``transaction_service.settle_amount`` since ruling **plan#1983**, cleared
-    through ``transfer_service.record_leg_clearing``), so no shadow's status
-    or soft-delete reaches the offer.
+    ``transaction_service.settle_amounts_by_key`` answer since ruling
+    **plan#1983**, cleared through ``transfer_service.record_leg_clearing``),
+    so no shadow's status or soft-delete reaches the offer.
     ``tests/test_services/test_reconcile_transfer_legs.py`` pins the
     parent-side direction here.
 

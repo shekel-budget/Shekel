@@ -41,10 +41,10 @@ the split that made `pay_period_locks` (**N-156**), `anchor_service`
 (**N-201**) and `pay_period_write` (pay-calendar **P31**).  Every one of those
 rows says the same thing: three lines of headroom is not a design, and the
 structural answer is a package with one private leaf per verb.  Plan step
-X-f2-c3 is the change that had to buy the room -- it publishes
-:func:`settle_amount`, the figure a tick will book, so the panel and the verb
-cannot show and book two different numbers (**N-231**) -- so it
-makes the shape rather than shaving prose a fifth time.
+X-f2-c3 is the change that had to buy the room -- it publishes the figure a
+tick will book (:func:`settle_amounts_by_key` since plan step plan#4093), so
+the panel and the verb cannot show and book two different numbers
+(**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
 FIVE leaves, cut by what each DECIDES rather than by size:
 
@@ -90,7 +90,6 @@ from app.services.transaction_service._settle import (
     is_correction,
     retained_amount,
     retained_amounts_by_key,
-    settle_amount,
     settle_amounts_by_key,
     settle_from_entries,
     settle_transaction,
@@ -117,7 +116,6 @@ __all__ = [
     "reject_unsettleable",
     "retained_amount",
     "retained_amounts_by_key",
-    "settle_amount",
     "settle_amounts_by_key",
     "settle_from_entries",
     "settle_transaction",

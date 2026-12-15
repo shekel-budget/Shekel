@@ -305,10 +305,11 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         """The drift control: offer and booking must be the same number.
 
         The reconcile panel offers a PROJECTED row, prefills its box from
-        ``settle_amount``, and an untouched tick posts exactly that figure back.
-        Asserting the two are equal is the claim ``settle_amount``'s docstring
-        makes -- *"there is no shape in which the displayed figure and the
-        booked one can drift"* -- which was false for a reverted row.
+        ``settle_amounts_by_key``, and an untouched tick posts exactly that
+        figure back.  Asserting the two are equal is the claim the settle
+        composition's docstring makes -- *"there is no shape in which the
+        displayed figure and the booked one can drift"* -- which was false for
+        a reverted row.
 
         The offer is asked of the settle's set door,
         ``settle_amounts_by_key``, with the row a set of one since plan step

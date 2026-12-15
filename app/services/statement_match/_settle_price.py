@@ -2,10 +2,11 @@
 
 **One price for a row and a transfer leg** (ruling **plan#1983**, "price the
 parent, draw the side").  A Projected row and a still-planned leg are offered
-at what their settle verb would book, and both verbs book
-``transaction_service.settle_amount`` of the item's PARENT -- the row itself,
-or the leg's transfer -- so the figure is asked of the parent and signed for
-the item's account.  ``_valuation.transaction_price`` and
+at what their settle verb would book, and both verbs book the settle
+composition's answer for the item's PARENT -- the row itself, or the leg's
+transfer (``transaction_service.settle_amounts_by_key``, which values a leg
+as its transfer) -- so the figure is the parent's, signed for the item's
+account.  ``_valuation.transaction_price`` and
 ``_leg_valuation.leg_price`` were two prices until that ruling's settle fold,
 each routing to its own table's settle twin; the twins are one composition
 now, and so is the price.
@@ -24,7 +25,7 @@ from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
 from app.services import cash_ledger, transaction_service, transfer_legs
-from app.services.transfer_legs import PlanItem
+from app.services.transfer_legs import PlanItem, cell_key
 
 
 def settle_price(
@@ -41,7 +42,8 @@ def settle_price(
       of its purchases, each a candidate of its own (ruling **R-BAL78**).  A
       transfer holds no purchase, so a leg never takes this arm;
     * any other item is worth what settling its parent would book,
-      ``transaction_service.settle_amount``, signed for the item's account by
+      ``transaction_service.settle_amounts_by_key``, signed for the item's
+      account by
       :func:`~app.services.cash_ledger.cash_leg_of`, which asks a row or a leg
       its direction and contributing gate.  A retained STATED record (a
       reverted row's kept figure, ruling **R-BAL61**, or a transfer's) is
@@ -62,9 +64,10 @@ def settle_price(
     through the row's door, so ``settlement_candidate``'s un-dated arm asks
     this too.
 
-    **``settle_amount`` cannot refuse an item this module's scope admits**, and
-    that is why there is no guard against one here.  It refuses exactly a
-    soft-deleted parent; ``_candidates._transaction_candidates`` excludes a
+    **The settle composition cannot REFUSE an item this module's scope
+    admits** (``ValidationError``), and that is why there is no guard against
+    one here.  It refuses exactly a soft-deleted parent;
+    ``_candidates._transaction_candidates`` excludes a
     deleted row through ``balance_contributing_clause``, and the leg loaders
     offer live transfers only.  A ``try`` around it would be a guard nothing
     could ever observe, which this project has twice measured as worse than
@@ -79,9 +82,17 @@ def settle_price(
     is finding **N-302**'s shape.  :class:`~._subjects.Candidates` carries the
     count instead and the screen says so.
 
+    **So the item is asked ALONE, a set of one** (plan step plan#4093, ruling
+    plan#4123: pricing one parent is private to the amount model, and
+    callers price a set).  A set door refuses the whole set at its first
+    refusal, and here one item's refusal is that item's answer (``None``),
+    never its neighbours'.  The door loads what the settle reads for the item
+    before it prices; a definition another item already loaded is not
+    re-read.
+
     Args:
-        item: The Projected row (``entries`` loaded) or the still-planned leg
-            (its transfer loaded by ``_leg_valuation.offered_legs``) to price.
+        item: The Projected row or the still-planned leg
+            (``_leg_valuation.offered_legs``) to price.
         basis: The PASS's
             :class:`~app.services.cash_ledger.AmountBasis`, built once by
             :meth:`~._scope.ReviewScope.build` and threaded (plan step
@@ -101,8 +112,7 @@ def settle_price(
         # candidate of its own, so the row is worth nothing to the offer.
         return Decimal("0")
     try:
-        return cash_ledger.cash_leg_of(
-            item, transaction_service.settle_amount(parent, basis),
-        )
+        booked = transaction_service.settle_amounts_by_key([item], basis)
     except AmountUnresolvable:
         return None
+    return cash_ledger.cash_leg_of(item, booked[cell_key(item)])

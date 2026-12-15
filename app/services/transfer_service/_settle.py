@@ -72,14 +72,15 @@ from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services import status_seam, transaction_service
 from app.services.status_seam import Settlement, recorded_settlement
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import TransferLeg, cell_key, item_of
 from app.services.transfer_service._side_days import PairDays
 from app.services.transfer_service._status import apply_status_to_all_three
 
 
 # ``_reject_unsettleable`` and ``leg_settle_amount`` stood here until ruling
 # **plan#1983**'s settle fold.  They were the transfer twins of
-# ``transaction_service.reject_unsettleable`` and ``settle_amount``: the same
+# ``transaction_service.reject_unsettleable`` and the settle composition
+# (``settle_amounts_by_key``, one-parent ``settle_amount`` then): the same
 # three rules -- refuse a deleted parent, honour a retained correction, else
 # what the parent is worth -- spelled over a transfer and over a leg, with a
 # refusal sentence of their own that showed the owner a transfer's id (ruling
@@ -130,12 +131,13 @@ def settle(
     Two acts, in this order, and the order is the rule:
 
     1. **The figure, decided but not yet written.**  What settling the
-       TRANSFER books (``transaction_service.settle_amount``, the one
+       TRANSFER books (``transaction_service.settle_amounts_by_key``, the one
        composition both settle verbs and every offer ask of a parent, ruling
-       **plan#1983**) is asked ONCE, before anything moves -- after the
-       status flip it would answer from the settled figure this act is about
-       to write.  Inside it a RETAINED correction (the transfer's one settled
-       figure, read off the transfer) outranks the derivation, and a figure a
+       **plan#1983**; the transfer a set of one, its from-side leg) is asked
+       ONCE, before anything moves -- after the status flip it would answer
+       from the settled figure this act is about to write.  Inside it a
+       RETAINED correction (the transfer's one settled figure, read off the
+       transfer) outranks the derivation, and a figure a
        HUMAN supplied NOW outranks both: it is compared against what the
        transfer would book anyway (``transaction_service.is_correction``, the
        echo rule both verbs ask) and is a CORRECTION only if it differs.  A
@@ -251,8 +253,15 @@ def settle(
     # records off the books.  The ONE composition the reconcile panel and the
     # statement matcher offer each leg at, so the pair's offer and its booking
     # are one expression (plan step X-au-c3): a retained correction outranks
-    # the derivation inside it.
-    booked = transaction_service.settle_amount(transfer, basis)
+    # the derivation inside it.  Asked of the transfer as a set of one, its
+    # item (``transfer_legs.item_of``, the from-side leg the door values as
+    # the transfer), since pricing one parent is private to the amount model
+    # (plan step plan#4093, ruling plan#4123); the door loads what the settle
+    # reads before it prices.
+    item = item_of(transfer)
+    booked = transaction_service.settle_amounts_by_key([item], basis)[
+        cell_key(item)
+    ]
     correction = (
         submitted
         if transaction_service.is_correction(transfer, submitted, booked)

@@ -395,9 +395,9 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
     contract :class:`RenderAmounts` states: ``retained`` is what a re-settle
     would RE-BOOK, ``None`` where the plan on screen is what it books -- the
     two arms of the settle verb's figure, a retained correction outranking
-    the resolved plan (``transaction_service.settle_amount``).  For a row
-    that settles from its PURCHASES neither map is what it books; the popover
-    asks that arm first (``amount_correctable``).
+    the resolved plan (``transaction_service.settle_amounts_by_key``).  For a
+    row that settles from its PURCHASES neither map is what it books; the
+    popover asks that arm first (``amount_correctable``).
 
     **Why the popover asks it** (plan step ``credit_card:CC-5-4a-5``): a
     ``$0.00`` record moves nothing, so the status seam takes the kept

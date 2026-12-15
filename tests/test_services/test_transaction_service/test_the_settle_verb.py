@@ -595,9 +595,12 @@ class TestASettleBooksTheFreshestFigure:
 
         **The spy is installed on the LEAF that owns the name**, not on the
         package that re-exports the verb, and the difference is not cosmetic:
-        ``settle_transaction`` resolves ``settle_amount`` as a global of its
-        own module, so patching a package attribute would intercept nothing and
-        this control would pass while grading nothing.
+        ``settle_transaction`` resolves ``settle_amounts_by_key`` as a global
+        of its own module, so patching a package attribute would intercept
+        nothing and this control would pass while grading nothing.  It spied
+        on the one-row ``settle_amount`` until plan step plan#4093 moved the
+        verb onto the set door (ruling plan#4123), which it asks of the row as
+        a set of one, so each status the spy records is one resolution.
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
@@ -605,17 +608,18 @@ class TestASettleBooksTheFreshestFigure:
             db.session.commit()
 
             seen_status = []
-            real = _settle.settle_amount
+            real = _settle.settle_amounts_by_key
 
-            def _spy(row, basis):
-                seen_status.append(row.status_id)
-                return real(row, basis)
+            def _spy(items, basis):
+                items = list(items)
+                seen_status.extend(item.status_id for item in items)
+                return real(items, basis)
 
-            _settle.settle_amount = _spy
+            _settle.settle_amounts_by_key = _spy
             try:
                 transaction_service.settle_transaction(txn)
             finally:
-                _settle.settle_amount = real
+                _settle.settle_amounts_by_key = real
 
             assert seen_status == [
                 ref_cache.status_id(StatusEnum.PROJECTED),

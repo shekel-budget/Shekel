@@ -380,8 +380,9 @@ def _loans(scenario_id, accounts):
 def _transfer_settle(scenario_id):
     """What a settle would BOOK on both legs of every projected transfer.
 
-    ``transaction_service.settle_amount`` of the leg's transfer is a pure read
-    and the reconcile panel calls it per offered leg, so both legs of every
+    What settling the leg's transfer books
+    (``transaction_service.settle_amounts_by_key``) is a pure read and the
+    reconcile panel asks it of every offered leg, so both legs of every
     live projected transfer are asked, keyed ``<transfer id>:<account id>`` (the leg's
     ``cell_key``) -- which is also the widest possible exercise of the one-row
     basis plan step X-au-c2 gave it.

@@ -896,8 +896,8 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
         """The panel offers the three transfers and fetches none of their records.
 
         Its reader (the same loader with no narrowing) prices each leg off
-        its transfer (``transaction_service.settle_amount``) and reads no
-        side's record, so it fetches none.
+        its transfer (``transaction_service.settle_amounts_by_key``) and reads
+        no side's record, so it fetches none.
         """
         with app.app_context():
             ticked = self._three_planned(seed_user, seed_periods_today)

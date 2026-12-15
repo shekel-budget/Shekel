@@ -508,13 +508,13 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     """Return the figure a RETAINED correction still states, or ``None``.
 
     **The ONE statement of "a human's figure outlives the settle that recorded
-    it"**, asked by :func:`settle_amount` -- what the reconcile panel OFFERS --
-    and by :func:`settle_transaction` -- what a tick BOOKS -- so the two cannot
-    answer differently (plan step X-au-c3, developer 2026-08-17).  It is
-    asked of a PARENT (ruling **plan#1983**): a row, or a transfer, whose
-    :func:`settle_amount` both settle verbs book and the offers show a leg
-    at, and which ``transaction_service.retained_amounts_by_key`` draws on a
-    leg's cell.
+    it"**, asked by ``transaction_service.settle_amounts_by_key`` -- what the
+    reconcile panel OFFERS -- and by :func:`settle_transaction` -- what a tick
+    BOOKS -- so the two cannot answer differently (plan step X-au-c3,
+    developer 2026-08-17).  It is asked of a PARENT (ruling **plan#1983**): a
+    row, or a transfer, whose ``settle_amounts_by_key`` answer both settle
+    verbs book and the offers show a leg at, and which
+    ``transaction_service.retained_amounts_by_key`` draws on a leg's cell.
 
     A revert releases the ASSERTION and keeps what moved
     (``status_seam.apply_status_change``), so a row the user reverted in order
@@ -524,9 +524,10 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
 
     **Both halves are load-bearing, and the first draft had only the second.**
     ``Settlement.from_settle`` honoured a retained correction while
-    :func:`settle_amount` went on pricing the PLAN, so a reverted ``$500.00``
-    bill that had been corrected to ``$245.32`` was OFFERED at ``$500.00`` and
-    BOOKED at ``$245.32`` -- measured end to end through the panel.  Two
+    the settle composition (``settle_amount`` then) went on pricing the PLAN,
+    so a reverted ``$500.00`` bill that had been corrected to ``$245.32`` was
+    OFFERED at ``$500.00`` and BOOKED at ``$245.32`` -- measured end to end
+    through the panel.  Two
     consequences, and the second is worse than the drift: the figure a tick
     booked was one the screen never showed, and because a submitted figure
     counts as a correction only when it DIFFERS from the offer
@@ -540,7 +541,8 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     that has passed, and re-resolving it is strictly better -- the plan may
     legitimately have been re-priced meanwhile.  A ``purchases`` record
     stores no figure, and this is not reached for such a row:
-    :func:`settle_amount` takes the entries branch above it.
+    ``transaction_service.settle_amounts_by_key`` takes the entries branch
+    above it.
 
     **It is :func:`recorded_settlement`'s one-line projection** (plan step
     ``balance:X-bi-4b-1``), so for a row it reads the covering movement -- it

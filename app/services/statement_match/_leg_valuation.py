@@ -39,7 +39,6 @@ from typing import TYPE_CHECKING
 
 from app.services import cash_ledger, transfer_legs
 from app.services.transfer_legs import TransferLeg
-from app.utils.amount_relationships import transfer_pricing_load_options
 
 from ._settle_price import settle_price
 from ._subjects import CandidateRow, RowKind
@@ -60,15 +59,17 @@ def offered_legs(
     The LEG arm's ONE loader, for the offer set
     (``_candidates._leg_candidates``) and the re-price (:func:`repriced_leg`),
     so the two cannot load differently: ``transfer_legs.offerable_transfer_legs``
-    with what a candidate reads.  That is what
-    :func:`~._settle_price.settle_price` walks (the
-    amount model's chain,
-    ``amount_relationships.transfer_pricing_load_options``; the endpoints the
-    label composes from and the status ride the transfer row itself,
+    with what a candidate reads beside its price (the endpoints the label
+    composes from and the status ride the transfer row itself,
     ``lazy="joined"``), and each side's record, which :func:`leg_candidate`
     reads for the leg's day: every leg's loaded in ONE statement
     (``transfer_legs.preload_side_records``, ruling **plan#2136**), where the
-    re-price read its leg's by a query of its own until then.
+    re-price read its leg's by a query of its own until then.  What
+    :func:`~._settle_price.settle_price` reads is the settle composition's to
+    load (``transaction_service.settle_amounts_by_key``, plan step plan#4093,
+    ruling plan#4121), so no pricing option is applied here; this loader
+    applied ``amount_relationships.transfer_pricing_load_options`` until that
+    step.
 
     Args:
         account_id: The cash account the statement is for.
@@ -81,8 +82,7 @@ def offered_legs(
         One leg per offerable transfer, unordered, its sides' records loaded.
     """
     legs = transfer_legs.offerable_transfer_legs(
-        account_id, owner_id, period_ids,
-        options=transfer_pricing_load_options(), transfer_ids=transfer_ids,
+        account_id, owner_id, period_ids, options=(), transfer_ids=transfer_ids,
     )
     transfer_legs.preload_side_records(leg.transfer for leg in legs)
     return legs

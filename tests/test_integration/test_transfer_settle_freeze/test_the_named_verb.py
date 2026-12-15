@@ -296,8 +296,10 @@ class TestTheNamedVerbItself:
 class TestATransfersOfferIsWhatItsReSettleBOOKS:
     """The TRANSFER half of finding **C1**, which nothing graded.
 
-    ``transaction_service.settle_amount`` answers a retained ``corrected``
-    record before it prices anything, for a row and (since ruling plan#1983's
+    The settle composition (``transaction_service.settle_amounts_by_key``;
+    one-parent ``settle_amount`` until plan step plan#4093) answers a retained
+    ``corrected`` record before it prices anything, for a row and (since
+    ruling plan#1983's
     settle fold deleted ``transfer_service.leg_settle_amount``) a transfer, so
     the reconcile panel's PREFILL equals what a tick BOOKS on either kind of
     row.  The transaction half is pinned by
@@ -377,7 +379,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
     ):
         """A soft-deleted transfer's offer is refused by the one guard, naming no id.
 
-        ``settle_amount`` refuses a deleted parent whatever its table
+        The settle composition refuses a deleted parent whatever its table
         (``transaction_service.reject_unsettleable``, ruling plan#1983's
         settle fold).  The transfer twin it replaced refused with "Transfer
         <id> is soft-deleted; a settle cannot resurrect a deleted transfer.",

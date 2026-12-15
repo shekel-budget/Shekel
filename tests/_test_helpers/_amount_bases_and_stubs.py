@@ -50,9 +50,10 @@ def amount_basis_for(row):
     with a ``TypeError``.  Two different "bases" live in this suite and neither may
     answer to the bare word.
 
-    **The single-row form of what a read pass holds** (plan step X-au-j).  Both
-    ``settle_amount`` twins take their basis as a REQUIRED parameter, because
-    their two live callers are PASSES and an optional one would leave the
+    **The single-row form of what a read pass holds** (plan step X-au-j).  The
+    settle composition (``transaction_service.settle_amounts_by_key``) takes
+    its basis as a REQUIRED parameter, because its live callers are PASSES
+    and an optional one would leave the
     expensive shape as what a caller gets by saying nothing -- which is how
     findings **N-295** and **N-309** grew back one tier up after plan step
     X-au-c2b closed the same cost within a call.

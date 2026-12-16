@@ -215,19 +215,22 @@ unset _daemon
 # already built the job's venv, so there is nothing here for this to sync.
 if [ -f "${_REPO_ROOT}/uv.lock" ] \
     && ! "$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" on-ci; then
-    _dockerfile="$(sha256sum <"${_REPO_ROOT}/Dockerfile")"
+    _dockerfile="$(sha256sum <"${_REPO_ROOT}/Dockerfile")" || exit 2
     _uv_dir="${XDG_CACHE_HOME:-${HOME}/.cache}/shekel-uv/${_dockerfile%% *}"
     if [ ! -x "${_uv_dir}/uv" ]; then
-        mkdir -p -- "$_uv_dir"
-        _uv_new="$(mktemp -d "${_uv_dir}/new.XXXXXX")"
-        if ! "${_REPO_ROOT}/scripts/dockerfile_uv.sh" "$_uv_new" >&2; then
-            rm -rf -- "$_uv_new"
-            echo "[test.sh] could not export the Dockerfile's uv (docker's own words" \
-                "are above), so no test ran: put right what docker names, then run" \
-                "this again." >&2
+        _uv_new=""
+        if ! {
+            mkdir -p -- "$_uv_dir" \
+                && _uv_new="$(mktemp -d "${_uv_dir}/new.XXXXXX")" \
+                && "${_REPO_ROOT}/scripts/dockerfile_uv.sh" "$_uv_new" >&2 \
+                && mv -f -- "${_uv_new}/uv" "${_uv_dir}/uv"
+        }; then
+            [ -z "$_uv_new" ] || rm -rf -- "$_uv_new"
+            echo "[test.sh] could not export the Dockerfile's uv into ${_uv_dir} (the" \
+                "words of what failed are above), so no test ran: put right what they" \
+                "name, then run this again." >&2
             exit 2
         fi
-        mv -f -- "${_uv_new}/uv" "${_uv_dir}/uv"
         rm -rf -- "$_uv_new"
         unset _uv_new
     fi

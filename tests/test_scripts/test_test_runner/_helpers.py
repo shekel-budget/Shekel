@@ -8,8 +8,11 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tests._repo_root import REPO_ROOT
@@ -55,9 +58,10 @@ def _stub_tree(
     pytest does after a Ctrl-C.
 
     ``buildx`` exports the Dockerfile's uv as the file ``stage-uv`` in ``tmp_path``, linked
-    into the directory ``--output`` names; with no such file it fails, as docker does where
-    the Dockerfile holds no ``uv`` stage.  A ``uv`` beside the stubs stands for the host's, and
-    fails with status 97, so a case whose wrapper ran it fails.
+    into the directory ``--output`` names, and writes the directory it ran in and its
+    ``DOCKER_HOST`` as the two lines of ``buildx-from``; with no ``stage-uv`` it fails, as
+    docker does where the Dockerfile holds no ``uv`` stage.  A ``uv`` beside the stubs stands
+    for the host's, and fails with status 97, so a case whose wrapper ran it fails.
 
     Args:
         tmp_path: pytest-provided scratch directory.
@@ -136,6 +140,8 @@ def _docker_stub(
         f"elif cmd == 'buildx' and not os.path.exists({str(stage_uv)!r}):\n"
         "    sys.exit('ERROR: target stage \"uv\" could not be found')\n"
         "elif cmd == 'buildx':\n"
+        f"    open({str(tmp_path / 'buildx-from')!r}, 'w').write(\n"
+        "        os.getcwd() + chr(10) + os.environ.get('DOCKER_HOST', ''))\n"
         "    out = args[args.index('--output') + 1].removeprefix('type=local,dest=')\n"
         f"    os.symlink(os.path.realpath({str(stage_uv)!r}), os.path.join(out, 'uv'))\n"
         f"elif cmd == 'run' and os.path.exists({str(kills)!r}):\n"
@@ -316,6 +322,27 @@ def _wrapper_env(
         "DOCKER_HOST": "",
         **env_extra,
     }
+
+
+@contextmanager
+def _rootless_runtime() -> Iterator[Path]:
+    """An ``XDG_RUNTIME_DIR`` holding a rootless daemon's socket, ``docker.sock``, for the
+    wrapper to choose where no ``DOCKER_HOST`` is set; removed afterwards.
+
+    Short, because the per-run socket lives under this directory and the kernel caps a unix
+    socket path at 107 bytes.
+
+    Yields:
+        The directory.
+    """
+    runtime = Path(tempfile.mkdtemp(prefix="skrt", dir="/tmp"))
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        listener.bind(str(runtime / "docker.sock"))
+        yield runtime
+    finally:
+        listener.close()
+        shutil.rmtree(runtime, ignore_errors=True)
 
 
 def _run_wrapper(

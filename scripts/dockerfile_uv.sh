@@ -19,6 +19,11 @@
 # uv's image whole, so its ``uvx`` is beside ``uv``.  The daemon is the one
 # docker chooses, ``DOCKER_HOST``'s where the caller sets it.
 #
+# The Monday refresh (.github/workflows/updates.yml) loads that action from
+# main's commit over dev's checkout, so a change here to this file's name or
+# to what it takes breaks that job until a release, unless it still answers
+# the action main holds.
+#
 # Exit status: 0 done; 2 the command line was wrong; else docker's, or the
 # exported uv's when it does not run.
 

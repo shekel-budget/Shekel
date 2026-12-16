@@ -22,7 +22,8 @@ from pathlib import Path
 
 import pytest
 
-from ._helpers import _DOCKERFILE, _cache, _run_wrapper, _stub_tree, _wrapper_tree
+from ._helpers import (
+    _DOCKERFILE, _cache, _rootless_runtime, _run_wrapper, _stub_tree, _wrapper_tree)
 
 
 _PYPROJECT = (
@@ -370,6 +371,51 @@ class TestTheUvIsTheDockerfiles:
             assert _handed_to_pytest(tmp_path)["PATH"].split(":")[:3] == [
                 str(tree / ".venv" / "bin"), str(kept), str(binaries)]
         assert len(_uv_calls(tmp_path)) == 3
+
+    def test_it_comes_from_the_trees_own_dockerfile_by_the_daemon_chosen_and_is_moved_in_whole(
+        self, tmp_path: Path
+    ) -> None:
+        """Run from another checkout, whose Dockerfile is another, and with no ``DOCKER_HOST``:
+        the export builds the wrapper's own tree, or the cache would hold another Dockerfile's
+        uv under this one's name for every worktree to run; it goes to the rootless daemon the
+        wrapper chose, not docker's default, the system's; and it is written beside the place
+        uv is kept, never at it, so no other run finds half a binary there.
+
+        Args:
+            tmp_path: scratch directory.
+        """
+        binaries = _stub_tree(tmp_path)
+        tree = _stand_in_uv(binaries)
+
+        with _rootless_runtime() as runtime:
+            result = _run_wrapper(binaries, {"XDG_RUNTIME_DIR": str(runtime)})
+
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "buildx-from").read_text(encoding="utf-8").splitlines() == [
+            str(tree), f"unix://{runtime / 'docker.sock'}"]
+        call, = _docker_calls(tmp_path, "buildx")
+        written = Path(call.split("type=local,dest=")[1].removesuffix(" ."))
+        assert written.parent == _kept_in(binaries) and not written.exists()
+
+    def test_a_cache_that_cannot_be_written_stops_the_wrapper_as_a_failed_export_does(
+        self, tmp_path: Path
+    ) -> None:
+        """A file where the cache's directory should be: exit 2, not the 1 pytest gives for a
+        failed test, naming the directory, with docker never asked to export and no pytest.
+
+        Args:
+            tmp_path: scratch directory.
+        """
+        binaries = _stub_tree(tmp_path)
+        _stand_in_uv(binaries)
+        _cache(binaries).write_text("", encoding="utf-8")
+
+        result = _run_wrapper(binaries, {})
+
+        assert result.returncode == 2, result.stderr
+        assert f"could not export the Dockerfile's uv into {_kept_in(binaries)}" in result.stderr
+        assert _docker_calls(tmp_path, "buildx") == []
+        assert not (tmp_path / "pytest-env.json").exists()
 
     def test_an_export_that_fails_stops_the_wrapper_and_leaves_the_link(
         self, tmp_path: Path

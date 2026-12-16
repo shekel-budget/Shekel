@@ -39,7 +39,7 @@ be one a cluster may go to (:func:`daemon`); a caller that runs docker itself be
 a started cluster by, from the socket directory ``start`` handed over (:func:`url`).
 ``client`` runs a PostgreSQL client tool -- ``pg_restore``, ``pg_dump``, ``psql`` -- INSIDE
 a started cluster's container, given its id, at the cluster's socket as the image's user
-(:func:`_in_container`).  The process BECOMES that ``docker exec``, so what it reads reaches
+(:func:`in_container`).  The process BECOMES that ``docker exec``, so what it reads reaches
 the tool, and what the tool writes and its exit status are the caller's.  The tools are the
 image's, so a caller needs no PostgreSQL tools of its own, and theirs are always the
 cluster's major (``balance:R-BAL327``).
@@ -506,12 +506,12 @@ def url(directory: Path | str, database: str) -> str:
     return f"postgresql://{_USER}:{_PASSWORD}@/{database}?host={directory}"
 
 
-def _in_container(container: str, tool: str, *args: str, attach_stdin: bool = False
-                  ) -> list[str]:
+def in_container(container: str, tool: str, *args: str, attach_stdin: bool = False
+                 ) -> list[str]:
     """The docker arguments that run the PostgreSQL client ``tool``, given ``args``, inside
     ``container``, at the cluster's socket as the image's user: the ONE home of that spelling
-    from inside the container (``balance:R-BAL327``), which the readiness probe and
-    ``client`` both run.
+    from inside the container (``balance:R-BAL327``), which the readiness probe, ``client``
+    and the image builder's verification (``scripts/build_test_db_image.py``) all run.
 
     The socket and the user go in as libpq's ``PGHOST`` and ``PGUSER``, so the tool's own
     arguments say only what it is to do, and name a database by its name.  ``attach_stdin``
@@ -724,7 +724,7 @@ def _wait_ready(name: str, container: str, directory: Path, seconds: float,
     """
     deadline = time.monotonic() + seconds
     while True:
-        probed = _docker(*_in_container(container, "pg_isready", "-q"))
+        probed = _docker(*in_container(container, "pg_isready", "-q"))
         held.act()
         if not probed.returncode:
             break
@@ -930,7 +930,7 @@ def _client(args: argparse.Namespace) -> int:
     tool, handed the daemon :func:`endpoint` names, so a dump streams to the tool and its
     output back with no copy in between, and the tool's exit status is this process's.  It
     returns only when docker cannot be run at all, naming why: exit 2."""
-    argv = ["docker", *_in_container(args.container, args.tool, *args.arguments,
+    argv = ["docker", *in_container(args.container, args.tool, *args.arguments,
                                      attach_stdin=True)]
     try:
         os.execvpe("docker", argv, _docker_env())

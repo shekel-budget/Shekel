@@ -40,6 +40,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import private_cluster
 from scripts import prune_test_db_images as _PRUNE
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -458,7 +459,58 @@ class TestTheBuilderLeavesNothingBehind:
 
         assert not bare, f"these removals drop the anonymous volume: {bare}"
 
-    @pytest.mark.parametrize("function", ["_verify_image", "build"])
+    @pytest.mark.parametrize(
+        ("refused", "raised"),
+        [(True, "DockerError"), (False, "BuildError")],
+        ids=["a start the cluster module refuses", "a verdict reached inside it"],
+    )
+    def test_the_verification_starts_as_a_run_does_and_stops_by_its_token(
+        self, monkeypatch: pytest.MonkeyPatch, refused: bool, raised: str
+    ) -> None:
+        """The checked image starts through ``scripts/private_cluster.py`` (ruling
+        plan#4660), so it owns no ``docker run`` of its own to leak, and it is
+        stopped by the token it was started under on both arms: a start the
+        module refuses, reported as a fault, and a verdict reached inside it.
+
+        Args:
+            monkeypatch: Used to stand in for the cluster module and docker.
+            refused: Whether the start fails.
+            raised: The builder's error class the verification must raise.
+        """
+        started: list[str] = []
+        stopped: list[str] = []
+
+        def _start(name: str, token: str, image: str) -> private_cluster.Cluster:
+            """Record the token started under; refuse when the case says so."""
+            started.append(token)
+            if refused:
+                raise private_cluster.ClusterError(f"docker could not start {name} from {image}")
+            return private_cluster.Cluster("c0ffee", Path("/nowhere"))
+
+        def _stop(token: str) -> list[str]:
+            """Record the token stopped by; nothing survives."""
+            stopped.append(token)
+            return []
+
+        monkeypatch.setattr(private_cluster, "new_token", lambda: "ab" * 16)
+        monkeypatch.setattr(private_cluster, "start", _start)
+        monkeypatch.setattr(private_cluster, "stop", _stop)
+        monkeypatch.setattr(
+            _MODULE, "_run",
+            lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "no relation"),
+        )
+
+        with pytest.raises(getattr(_MODULE, raised)) as caught:
+            # Pylint: ``protected-access`` -- ``_verify_image`` is the unit under
+            # test, and ``main`` reaches it only past the image's existence check.
+            _MODULE._verify_image("shekel-test-db:deadbeef")  # pylint: disable=protected-access
+
+        # A fault is a DockerError, and a verdict a BuildError that is NOT one,
+        # since the fault class is a subclass of the verdict's.
+        assert isinstance(caught.value, _MODULE.DockerError) is refused, caught.value
+        assert started == stopped == ["ab" * 16]
+
+    @pytest.mark.parametrize("function", ["build"])
     def test_the_container_start_is_inside_the_cleanup_try(
         self, function: str
     ) -> None:
@@ -466,7 +518,9 @@ class TestTheBuilderLeavesNothingBehind:
 
         ``docker run`` sat outside the ``try`` in both helpers, so a refused
         start left the container behind in ``Created`` state -- four of them
-        accumulated during one session of probing the rootless daemon.
+        accumulated during one session of probing the rootless daemon.  The
+        verification has no ``docker run`` of its own since ruling plan#4660
+        (the case above).
         """
         tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
         target = next(

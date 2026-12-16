@@ -28,8 +28,8 @@ silently wrong image:
    not capture volume contents.  Committing a container built the default way
    yields an image with an EMPTY cluster and no error anywhere.  Measured: a
    marker database created before the commit was simply gone afterwards.  So
-   the build and the verification set ``PGDATA`` to :data:`_BAKED_PGDATA`,
-   and every run copies the cluster from there into memory
+   the build sets ``PGDATA`` to :data:`_BAKED_PGDATA`, and every start, the
+   verification's included, copies the cluster from there into memory
    (``scripts/private_cluster.py``, plan#4640).
 
 2. THE CLUSTER MUST BE SHUT DOWN CLEANLY BEFORE THE COMMIT.  Relying on
@@ -77,6 +77,7 @@ fails the build; a prune module that cannot import fails that one invocation, af
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -84,7 +85,13 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.private_cluster import Cluster
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 # ``scripts`` and ``app`` resolve only from the repo root, which is not on the
@@ -100,9 +107,9 @@ _BASE_IMAGE = (
     "6c538e7206ea40ff740ef27883529390a690b6ead6ba96b44c67a9f7c638e8fd"
 )
 
-# PGDATA for the build and the verification, and where every run copies the
-# cluster from (``scripts/private_cluster.py``'s ``_BAKED_PGDATA``).  Outside
-# the image's declared VOLUME; see point 1 in the module docstring.
+# PGDATA for the build, and where every start copies the cluster from
+# (``scripts/private_cluster.py``'s ``_BAKED_PGDATA``).  Outside the image's
+# declared VOLUME; see point 1 in the module docstring.
 _BAKED_PGDATA = "/pgdata-baked"
 
 _IMAGE_REPO = "shekel-test-db"
@@ -553,6 +560,53 @@ def _builder_failure(stdout: str, stderr: str) -> str:
     )
 
 
+def _private_cluster() -> ModuleType:
+    """The throwaway cluster's one home (``scripts/private_cluster.py``), imported when a
+    command first needs a daemon or a cluster.
+
+    Deferred so ``--print-tag``, which other worktrees' prunes run, imports nothing beyond the
+    standard library (``test_print_tag_imports_nothing_beyond_the_standard_library``).
+
+    Returns:
+        The module.
+    """
+    # Pylint: ``import-outside-toplevel`` -- deferred on purpose; see the docstring.
+    import scripts.private_cluster as cluster  # pylint: disable=import-outside-toplevel
+    return cluster
+
+
+@contextlib.contextmanager
+def _started(tag: str) -> Iterator[Cluster]:
+    """The image ``tag`` started AS A RUN STARTS IT (ruling plan#4660), for as long as the
+    ``with`` lasts: through ``scripts/private_cluster.py``'s start, in memory and non-durable,
+    owned by a token this makes and stopped by it whatever happens, so the baked image has one
+    way to start.  Anything the stop could not remove is named on stderr, never dropped.
+
+    Args:
+        tag: Image reference to start.
+
+    Yields:
+        The started cluster.
+
+    Raises:
+        DockerError: When the cluster did not start.  A FAULT, never a verdict: a container
+            that never accepted a question says nothing about what the image holds.
+    """
+    cluster_home = _private_cluster()
+    token = cluster_home.new_token()
+    try:
+        try:
+            cluster = cluster_home.start(
+                f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}", token, tag
+            )
+        except cluster_home.ClusterError as unstarted:
+            raise DockerError(f"{tag} could not be started: {unstarted}") from unstarted
+        yield cluster
+    finally:
+        for survivor in cluster_home.stop(token):
+            print(f"  {survivor}", file=sys.stderr)
+
+
 def _verify_image(tag: str) -> None:
     """Start the committed image and re-run the builder's own assertions.
 
@@ -561,12 +615,11 @@ def _verify_image(tag: str) -> None:
     shutdown requirement exists for: a commit taken over a crash-recovery
     cluster loses its most recent ``CREATE DATABASE``, so the template is
     simply absent and nothing else would notice until a suite run failed
-    confusingly.
+    confusingly.  The image is started as a run starts it (:func:`_started`).
 
     The template takes no connections, so every question about its contents
     is asked of a copy (:data:`_VERIFY_COPY_DATABASE`), made as each test's
-    database is made.  The copy goes with the container, which the
-    ``finally`` removes with its volume, so nothing drops it.
+    database is made.  The copy goes with the cluster, so nothing drops it.
 
     Args:
         tag: Image reference to verify.
@@ -574,30 +627,10 @@ def _verify_image(tag: str) -> None:
     Raises:
         BuildError: When the image does not contain a usable template -- a
             verdict, on which ``main`` rebuilds.
-        DockerError: When docker itself failed, so no verdict was reached.
+        DockerError: When docker itself failed, or the image did not start,
+            so no verdict was reached.
     """
-    container = f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}"
-    _run(["docker", "rm", "-fv", container], check=False)
-    # The `docker run` belongs INSIDE the try.  It sat outside, so a start
-    # that failed after the container was created left it behind in Created
-    # state -- four accumulated on this daemon during one session of probing.
-    try:
-        _run(
-            [
-                "docker", "run", "-d", "--name", container,
-                "-e", f"POSTGRES_USER={_BUILD_USER}",
-                "-e", f"POSTGRES_PASSWORD={_BUILD_PASSWORD}",
-                "-e", f"PGDATA={_BAKED_PGDATA}",
-                # NO PUBLISHED PORT.  Every question this function asks goes
-                # through `docker exec`; the mapped port was never read.  It
-                # ran on EVERY per-run invocation, so a dead argument was
-                # paying the rootless port-bind collision (5/12) once per run
-                # on the hot path.  `build()` still publishes one because
-                # build_test_template.py connects from the HOST.
-                tag,
-            ]
-        )
-        _wait_ready(container)
+    with _started(tag) as cluster:
 
         def ask(database: str, sql: str) -> str:
             """Return one scalar from the committed image, or run one statement.
@@ -622,10 +655,8 @@ def _verify_image(tag: str) -> None:
                     not have the shape this verification requires.
                 DockerError: When `docker exec` could not run at all.
             """
-            command = [
-                "docker", "exec", container, "psql", "-U", _BUILD_USER,
-                "-d", database, "-tAc", sql,
-            ]
+            command = ["docker", *_private_cluster().in_container(
+                cluster.container, "psql", "-d", database, "-tAc", sql)]
             probe = _run(command, check=False)
             if probe.returncode != 0:
                 detail = (probe.stderr or probe.stdout or "").strip()
@@ -706,15 +737,13 @@ def _verify_image(tag: str) -> None:
                 f"{tag} ships {log_rows} audit_log rows; the template must "
                 "start from a known zero or every clone inherits them."
             )
-        recovered = _run(["docker", "logs", container], check=False)
+        recovered = _run(["docker", "logs", cluster.container], check=False)
         if "was not properly shut down" in (recovered.stdout + recovered.stderr):
             raise BuildError(
                 f"{tag} boots into crash recovery, so it was committed over "
                 "an unclean shutdown. The template may be missing writes; "
                 "rebuild with --force."
             )
-    finally:
-        _run(["docker", "rm", "-fv", container], check=False)
 
 
 def build(tag: str) -> None:
@@ -899,6 +928,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.print_tag:
             print(tag)
             return 0
+        # ONE DAEMON FOR ALL OF IT: the one a run's cluster goes to, exported as
+        # ``scripts/test.sh`` exports it, so the bake, the prune and the
+        # verification's start (``scripts/private_cluster.py``) cannot reach two
+        # daemons when this runs by hand with ``DOCKER_HOST`` unset.
+        chosen = _private_cluster().endpoint()
+        if chosen:
+            os.environ["DOCKER_HOST"] = chosen
         present = image_exists(tag)
         if present and not args.force:
             # VERIFY A CACHED IMAGE TOO.  An earlier version verified only

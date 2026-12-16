@@ -448,7 +448,7 @@ def test_a_message_scan_that_says_or_exits_otherwise_refuses(forge, tmp_path, af
 @pytest.mark.parametrize("named", ["a-blob-as-a-tag", "a-blob-under-another-namespace",
                                    "an-annotated-tag-of-a-blob", "a-tree-as-a-tag"])
 def test_a_ref_naming_a_blob_or_a_tree_is_refused(forge, named):
-    """A key in a blob or a tree that a pushed ref or tag names directly, which neither scan
+    """A key in a blob or a tree that a pushed ref or tag names directly, which no scan
     reads (`git log` reads nothing for one), refuses the push, naming the object; the server
     takes no such ref. git refuses a branch naming one, so a tag and every other namespace are
     the doors."""

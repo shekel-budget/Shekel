@@ -28,7 +28,7 @@
 #     too, as option-N-decoded: gitleaks decodes base64 by itself, but passed a key beside one
 #     accented letter (measured 2026-12-16). The name of a ref the push deletes is not read, or a
 #     branch named for a secret could not be deleted.
-# A blob or a tree that a pushed ref or tag names directly, which neither scan reads (gitleaks's
+# A blob or a tree that a pushed ref or tag names directly, which no scan reads (gitleaks's
 # `git log` reads nothing for one), refuses the push (plan#4467). git takes one for any ref but a
 # branch, and Gitea took one as a tag and under refs/notes/ and refs/probe/ (measured
 # 2026-12-14); nothing Shekel does needs one.

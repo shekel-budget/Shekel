@@ -181,16 +181,19 @@ decide.
 
 ## The secret check
 
-A push whose new commits or tags hold a secret is refused (rulings plan#4437, plan#4461).
-`secret-check/pre-receive.sh` says how in its header; in short:
+A push whose new commits or tags hold a secret is refused, and so is one whose ref names or push
+options hold one (rulings plan#4437, plan#4461, plan#4621). `secret-check/pre-receive.sh` says how
+in its header; in short:
 
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
   changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
   itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
   tags Gitea already holds are never read again. A push naming a blob or a tree directly, by a tag
-  or a ref outside `refs/heads/`, is refused, since neither scan reads one (measured 2026-12-14: a
-  blob holding a key, as a tag, as an annotated tag's target, under `refs/notes/` and
-  `refs/probe/`).
+  or a ref outside `refs/heads/`, is refused, since no scan reads one (measured 2026-12-14: a blob
+  holding a key, as a tag, as an annotated tag's target, under `refs/notes/` and `refs/probe/`). And
+  the words the push itself carries: the name of each ref it makes or moves, and each push option
+  (`git push -o`), which a push for review (`refs/for/BRANCH`) makes a pull request's title and
+  description. Gitea decodes one that starts `{base64}`, and so does the check.
 - **By what:** gitleaks 8.30.1 with the check's own rules, `secret-check/gitleaks.toml`, and the
   list of findings already in Shekel's history, `secret-check/known-findings`, both read from this
   clone, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
@@ -204,21 +207,39 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
   whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
   archive or cannot read, so the check also requires its count of the bytes it read to be every byte
-  of every commit and tag.
+  of every commit and tag, and of every ref name and push option. An option that says it is base64
+  and cannot be decoded refuses the push.
 - **Every door:** a push over HTTP, a push for review (`refs/for/BRANCH`) and a file written through
   Gitea's API, which Gitea pushes into the repository itself, were each refused holding a key; a
   pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14). A
   key in a commit's message, pushed or written through the file API, and in an annotated tag's
-  message, pushed, was refused too, and a clean commit and tag passed (measured 2026-12-14). Wikis,
-  which are git repositories of their own with no check in them, are off, and so are releases, whose
-  notes and files Gitea keeps outside git (`config/app.ini`, ruling plan#4462): the sessions' token
-  is refused listing, reading and making a release (403), and tags still push and list (measured
-  2026-12-14).
+  message, pushed, was refused too, and a clean commit and tag passed (measured 2026-12-14). On the
+  live Gitea a key was refused in the name of a branch, of a tag and of a push for review, in
+  `-o title=` and in `-o description=`, plain and in base64, and a branch named for one, made
+  through Gitea's API, was not made; a clean push with options passed (measured 2026-12-16). A merge
+  through the API, whose message Gitea pushes, was refused with a key in it, a squash too (measured
+  2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis, which are git repositories of
+  their own with no check in them, are off, and so are releases, whose notes and files Gitea keeps
+  outside git (`config/app.ini`, ruling plan#4462): the sessions' token is refused listing, reading
+  and making a release (403), and tags still push and list (measured 2026-12-14).
 - **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
   is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
   with no push, so with no check (measured 2026-12-14: a key in its message passed). The tag rule
   (below) leaves that door to Josh's administrator alone (ruling plan#4468): a tag he makes in the
   web page is his own act, unread.
+- **Not read: text written through Gitea's API with no push**, so no hook runs (ruling plan#4621).
+  Gitea keeps it in its database, and so in the backups. Every write Gitea's API describes was tried
+  with the sessions' token (measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings).
+  Those that took a made-up key, the first four of which took text on the live Gitea too:
+  - a pull request's title and body, as it is opened or edited, whose old text Gitea keeps;
+  - a review, its comments on lines and a reply to one;
+  - a commit status: its context, description and address;
+  - a branch's new name, when a branch is renamed, the one of these that reaches the repository;
+  - the inputs of a workflow started by hand;
+  - the message of a merge told to wait for its checks, until Gitea makes the merge, whose push is
+    then refused.
+
+  So a secret goes in none of them, and one that did is replaced, as any leaked secret is.
 
 **Put it in a repository** as soon as Josh makes one, before its first push:
 
@@ -253,8 +274,10 @@ redacted, and so are a commit and an annotated tag whose messages hold one; a co
 passes.
 
 **A refused push:** take the secret out of every commit that holds it (an amend, or an interactive
-rebase for an older commit), or reword the commit or tag whose message holds it, then push again.
-One that is no secret goes by a pull request into `dev` that adds the finding to
+rebase for an older commit), or reword the commit or tag whose message holds it, then push again. A
+finding in `ref-N` is the push's Nth ref's name, and in `option-N` its Nth option: name the ref
+otherwise, or reword the option. No list lets one through, a secret or not. A finding in a commit or
+tag that is no secret goes by a pull request into `dev` that adds it to
 `secret-check/known-findings` as `gitleaks` prints its fingerprint: `COMMIT:FILE:RULE:LINE` for a
 commit's changes, `ID.msg:RULE:LINE` for a commit or tag itself. Never by an allowlist in the rules,
 nor by a change to Shekel's `.gitleaks.toml`, which the check does not read. That pull request is
@@ -294,11 +317,13 @@ refuses the push before reading anything (measured 2026-12-15). `^refs/heads/HEA
 `^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15, git 2.54 in Gitea's image and
 2.56 on this host).
 
-`exit 0` is a push the check passed: the list holds every finding. Otherwise each line printed is a
-finding the list lacks, and `$out` holds the check's whole answer. Each is reviewed as the list's
-groups were, and added with a note by a pull request into `dev`; once this clone takes it (below),
-the block is run again until it exits 0. It reads `origin`'s branches and tags alone: a branch that
-never reached GitHub is checked when it is pushed into Gitea, as every push is.
+`exit 0` is a push the check passed: the list holds every finding (so it did on 2026-12-16, once the
+check read ref names too). Otherwise each line printed is a finding the list lacks, and `$out` holds
+the check's whole answer. One that starts `ref-` is a branch's or tag's name, which no entry lets
+through: it is renamed on GitHub first. Each other is reviewed as the list's groups were, and added
+with a note by a pull request into `dev`; once this clone takes it (below), the block is run again
+until it exits 0. It reads `origin`'s branches and tags alone: a branch that never reached GitHub is
+checked when it is pushed into Gitea, as every push is.
 
 **gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
 publishes, and CI installs the same build. A new one is a pull request moving both. It also replaces

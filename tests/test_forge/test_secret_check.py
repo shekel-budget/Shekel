@@ -1,5 +1,6 @@
 """The forge's secret check refuses a push whose new commits or tags hold a secret, in what a
-commit changes (plan#4444) or in a commit's or tag's own message (plan#4463).
+commit changes (plan#4444) or in a commit's or tag's own message (plan#4463), and one whose ref
+names or push options hold one (plan#4628).
 
 Each test pushes into a throwaway bare repository that holds the check as Gitea's repositories
 hold it: ``install-hook.sh``'s shim in ``hooks/pre-receive.d/``, run by a ``hooks/pre-receive``
@@ -18,6 +19,7 @@ for the tree's own gitleaks scan to find.
 """
 from __future__ import annotations
 
+import base64
 import os
 import pathlib
 import random
@@ -116,6 +118,8 @@ class Forge:
         self.known = check / "known-findings"
         self.server = root / "server.git"
         _git(root, "init", "-q", "--bare", str(self.server))
+        # As Gitea's own git configuration sets it, so a push may carry options.
+        _git(self.server, "config", "receive.advertisePushOptions", "true")
         hooks = self.server / "hooks"
         (hooks / "pre-receive.d").mkdir()
         (hooks / "pre-receive").write_text(_GITEA_PRE_RECEIVE, encoding="utf-8")
@@ -133,7 +137,8 @@ class Forge:
                        env=_environment())
 
     def push(self, *refspecs: str, **extra: str) -> subprocess.CompletedProcess:
-        """Push ``refspecs`` from the working clone, with ``extra`` beside the environment."""
+        """Push ``refspecs``, any ``-o OPTION`` among them, from the working clone, with ``extra``
+        beside the environment."""
         return subprocess.run(("git", *_ISOLATED, "-C", str(self.work), "push", "origin",
                                *refspecs), capture_output=True, text=True, check=False,
                               env=_environment(**extra))
@@ -466,6 +471,102 @@ def test_a_ref_naming_a_blob_or_a_tree_is_refused(forge, named):
     assert (f"secret check: the push names {target} directly, by a ref or a tag, which the "
             "check cannot read, so the push is refused.") in done.stderr
     assert key not in done.stdout + done.stderr
+
+
+_WORDS_SAID = ("secret check: a ref's name or a push option this push brings holds what gitleaks "
+               "reads as a secret")
+
+
+@pytest.mark.parametrize("namespace", ["refs/heads/", "refs/tags/", "refs/for/main/"])
+def test_a_secret_in_a_ref_name_is_refused(forge, namespace):
+    """A key in the name of a branch, a tag or a push for review is refused, naming the push's
+    ref by its number, though the push brings no commit: the server already holds the one the
+    ref names."""
+    ref = f"{namespace}{_key(20)}"
+    done = forge.push("main:refs/heads/clean", f"main:{ref}")
+    _refused(done, forge, "", ref)
+    said = done.stdout + done.stderr
+    assert _RULE in said
+    assert re.search(r"File: +ref-2\b", said), said
+    assert _WORDS_SAID in done.stderr
+    assert forge.tip("refs/heads/clean") == ""
+
+
+def _in_base64(text: str) -> str:
+    """``text`` as Gitea takes a push option's value in base64."""
+    return "{base64}" + base64.b64encode(text.encode()).decode()
+
+
+@pytest.mark.parametrize(("value", "file"), [
+    pytest.param(_key(21), "option-2", id="plain"),
+    # gitleaks decodes base64 by itself, but not a text holding a character outside ASCII.
+    pytest.param(_in_base64(f"an accent: \u00e9\n\naws_access_key_id = {_key(21)}\n"),
+                 "option-2-decoded", id="base64-outside-ascii"),
+])
+def test_a_secret_in_a_push_option_is_refused_and_not_echoed(forge, value, file):
+    """A key in a push's second option is refused, in plain text or in the base64 Gitea decodes
+    into a pull request's description, naming the option by its number; the push's output never
+    shows the key."""
+    _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "clean")
+    done = forge.push("-o", "title=a clean title", "-o", f"description={value}",
+                      "main:refs/for/main")
+    _refused(done, forge, "", "refs/for/main")
+    said = done.stdout + done.stderr
+    assert _RULE in said
+    assert re.search(rf"File: +{file}\n", re.sub(r" +\n", "\n", said)), said
+    assert _WORDS_SAID in done.stderr
+    assert _key(21) not in said
+
+
+def test_a_secret_in_the_option_of_a_push_that_only_deletes_is_refused(forge):
+    """Every option a push carries is read, beside a deletion too."""
+    assert forge.push("main:refs/heads/doomed").returncode == 0
+    before = forge.tip("refs/heads/doomed")
+    done = forge.push("-o", f"title={_key(22)}", ":doomed")
+    _refused(done, forge, before, "refs/heads/doomed")
+    assert _WORDS_SAID in done.stderr
+
+
+def test_a_push_option_that_cannot_be_decoded_refuses(forge):
+    """An option that says it is base64 and is not is refused, not passed unread."""
+    done = forge.push("-o", "title={base64}a%b", "main:refs/for/main")
+    _refused(done, forge, "", "refs/for/main")
+    assert ("secret check: push option 1 says it is base64 and cannot be decoded, so the push is "
+            "refused.") in done.stderr
+
+
+def test_a_clean_push_with_options_passes(forge):
+    """Options holding no secret pass: plain text, base64 and one with no value."""
+    pushed = _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "clean")
+    done = forge.push("-o", "title=a clean title", "-o", "ci.skip",
+                      "-o", f"description={_in_base64('an accent: \u00e9')}", "main")
+    assert done.returncode == 0, done.stderr
+    assert forge.tip() == pushed
+
+
+def test_a_branch_named_for_a_secret_can_be_deleted(tmp_path):
+    """A branch whose name holds a key, taken before the check was installed, can be deleted
+    after: a deletion's name is not read, or the key could never be taken out."""
+    forge = Forge(tmp_path)
+    ref = f"refs/heads/{_key(23)}"
+    assert forge.push(f"main:{ref}").returncode == 0
+    forge.install()
+    done = forge.push(f":{ref}")
+    assert done.returncode == 0, done.stderr
+    assert forge.tip(ref) == ""
+
+
+def test_a_push_option_gitleaks_skips_unread_refuses(forge):
+    """An option whose bytes 257 to 261 read "ustar", which gitleaks takes for a tar archive and
+    skips, is refused for the bytes gitleaks did not read, as a message is."""
+    option = "title=".ljust(257, "x") + f"ustar {_key(24)}"
+    done = forge.push("-o", option, "main:refs/for/main")
+    _refused(done, forge, "", "refs/for/main")
+    name = len("refs/for/main\n")
+    assert (f"secret check: gitleaks read {name} bytes of the {name + len(option) + 1} that the "
+            "ref names and push options this push brings hold, so the push is refused."
+            ) in done.stderr
+    assert _key(24) not in done.stdout + done.stderr
 
 
 @pytest.mark.parametrize(("files", "message"), [

@@ -79,7 +79,7 @@ services:
       - gitea
     volumes:
       - ./config:/etc/gitea:ro
-      # The secret check (README.md) runs from this clone, with its rules (.gitleaks.toml) and its
+      # The secret check (README.md) runs from this clone, with its rules (gitleaks.toml) and its
       # list, and with the pinned gitleaks install-gitleaks.sh put on the host. Folders, never a
       # file: a checkout or an install replaces a file with a new one, which a file's mount
       # would not see until Gitea was made again.

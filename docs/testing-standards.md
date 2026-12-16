@@ -209,6 +209,14 @@ nothing on a cluster with `fsync=off` and 20x on any cluster with durability on,
 affordable: with docker's default durability the same suite took 753 s against 356 s, because one
 drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 
+**The private cluster's data lives in memory** (plan#4640, ruling plan#4660):
+`scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
+before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
+Measured 2026-12-15, with the data in the container's writable layer: one full local run's cluster
+dirtied 500 GB of pages, and the disk took 120 GB while it ran. Its data directory peaked at 500 MB,
+128 MB of it WAL, against the tmpfs's 2 GiB cap.
+`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself.
+
 ## Optional per-directory batching (historical)
 
 The 8-batch split below was required when the suite was ~28 min sequentially and the 10-min CI

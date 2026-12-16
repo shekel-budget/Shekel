@@ -8,9 +8,10 @@ starts and stops it here; the release rehearsal kit's bench
 2026-10-18, point 1), and one way a client tool reaches the cluster from inside its
 container (``balance:R-BAL327``).  It is a container on a rootless daemon this module
 chooses, and a start refuses any other (:func:`daemon`), reached over a UNIX SOCKET in a
-directory under ``XDG_RUNTIME_DIR``, with no network and no port.  ``client`` judges no
-daemon: it runs its tool in the container it is named, on the daemon :func:`endpoint` names,
-and the rehearsal kit names only the id its own start handed over (the K1a-3 review's B-2).
+directory under ``XDG_RUNTIME_DIR``, with no network and no port, its data in memory
+(:data:`_PGDATA`).  ``client`` judges no daemon: it runs its tool in the container it is
+named, on the daemon :func:`endpoint` names, and the rehearsal kit names only the id its own
+start handed over (the K1a-3 review's B-2).
 
 A cluster is OWNED BY A TOKEN its caller makes before starting it (the coordinator's ruling on
 K1a commit B, 2026-10-19).  The start labels the container with the token as ``docker run``
@@ -138,7 +139,28 @@ _SOCKET_DIR_PREFIX = "shekel-cluster-"
 
 # Where the image keeps its cluster: outside the base image's declared VOLUME, which
 # ``docker commit`` does not capture (``scripts/build_test_db_image.py``'s ``_BAKED_PGDATA``).
-_PGDATA = "/pgdata-baked"
+# A start never runs the cluster here: it copies it into :data:`_PGDATA` first.
+_BAKED_PGDATA = "/pgdata-baked"
+
+# THE CLUSTER RUNS IN MEMORY (plan#4640, ruling plan#4660): its data directory, WAL and all, is
+# a tmpfs of its container's own.  ``fsync=off`` stops PostgreSQL's syncs, not the kernel's
+# write-back: in the container's writable layer a full run (19,511 tests, each cloning a
+# database and dropping it) dirtied 500 GB of pages, and the disk under it took 120 GB while
+# it ran (2026-12-15).  The shared test cluster's was a tmpfs (c0cd0bba0) until e329151b9 moved
+# it for ``STRATEGY FILE_COPY``'s reflinks; every clone has been ``WAL_LOG`` since.  The SAME
+# ``docker run`` that mounts it copies the baked cluster in before the image's entrypoint runs
+# (ruling plan#4659): a mount exists only from a container's start, and an entrypoint that
+# finds PGDATA populated skips initdb.
+_PGDATA = "/pgdata"
+# A tmpfs holds only the pages written, so this is a ceiling, not a reservation.  A full run
+# at ``-n 12`` peaked at 500 MB, 128 MB of it WAL (2026-12-15): about four times that.  A
+# cluster that outgrows it dies at the write that finds no room (measured at 100 MB: postgres
+# PANICs, and ``--rm`` removes its container and log), so every later test fails to connect:
+# loudly, though no error names the cause.
+_PGDATA_CAP_BYTES = 2 * 1024 ** 3
+# ``docker-entrypoint.sh`` is the upstream image's ENTRYPOINT; ``"$@"`` is the ``-c`` settings.
+_SEED_THEN_START = (f'cp -a {_BAKED_PGDATA}/. {_PGDATA}/ '
+                    '&& exec docker-entrypoint.sh postgres "$@"')
 
 # Inside the container, the socket directory is mounted HERE and not over the default
 # ``/var/run/postgresql``: the entrypoint chowns that path to a subuid-mapped user and
@@ -202,7 +224,9 @@ _SOCKET_DIR_BYTES = _SUN_PATH_BYTES - len(f"/{_SOCKET_FILE}".encode())
 # test-db had ``fsync=off``, ``synchronous_commit=off`` and ``full_page_writes=off``.
 # Per-test drop-and-reclone is thousands of DDL cycles, and docs/testing-standards.md
 # prices one at 1618 ms with fsync on against 31 ms with it off.  The cluster lives for one
-# run, so a crash losing its last transactions costs a re-run and nothing else.
+# run, so a crash losing its last transactions costs a re-run and nothing else.  They decide
+# what PostgreSQL writes and when it syncs, never where the pages land: that is the data
+# directory's, in memory (:data:`_PGDATA`).
 #
 # THE LOCK TABLE IS SIZED FOR THE SUITE rather than left at PostgreSQL's default of 64
 # (finding BAL-570).  The table is shared by the whole cluster and a lock keeps its slot
@@ -654,6 +678,9 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     makes docker refuse the run ("Conflict"), and the start's stop then removes nothing of
     that container, which does not carry this token.
 
+    The data directory is a tmpfs of the container's own, which ``sh`` fills from the baked
+    cluster before it becomes the image's entrypoint (:data:`_PGDATA` says why).
+
     Raises:
         ClusterError: when docker refuses to start it.
     """
@@ -662,8 +689,11 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
         "--network=none",
         "-e", f"POSTGRES_USER={_USER}", "-e", f"POSTGRES_PASSWORD={_PASSWORD}",
         "-e", "POSTGRES_DB=postgres", "-e", f"PGDATA={_PGDATA}",
+        "--mount", f"type=tmpfs,destination={_PGDATA},tmpfs-size={_PGDATA_CAP_BYTES}",
+        "--entrypoint", "sh",
         "-v", f"{directory}:{_SOCKETS}",
         image,
+        "-c", _SEED_THEN_START, "sh",
         *(arg for setting in _SETTINGS for arg in ("-c", setting)),
     )
     if started.returncode:
@@ -680,8 +710,9 @@ def _wait_ready(name: str, container: str, directory: Path, seconds: float,
     messages.
 
     Asking over the socket is safe for an image that ships a populated PGDATA, as the
-    baked test image does: the entrypoint skips initdb, so the window in which its
-    temporary server answers on a socket before the real server exists never opens.
+    baked test image does: the start copies it into memory before the entrypoint runs, which
+    finds it populated and skips initdb, so the window in which its temporary server answers
+    on a socket before the real server exists never opens.
     ``scripts/build_test_db_image.py``, whose bake container DOES run initdb, is the one
     that cannot trust a socket.  Readiness and a usable socket are two facts: a container
     can answer ``pg_isready`` and still have left no socket here, and a URL naming a socket
@@ -710,8 +741,9 @@ def start(name: str, token: str, image: str, *,
     """Start a cluster owned by ``token``, its container named ``name``, from ``image``, and
     wait until it accepts connections.
 
-    ``image`` ships a populated PGDATA at :data:`_PGDATA`, as the baked test image does
-    (:func:`_wait_ready` says why readiness depends on it).  Nothing is made until the
+    ``image`` ships a populated PGDATA at :data:`_BAKED_PGDATA`, as the baked test image
+    does, and the cluster runs on a copy of it in memory (:data:`_PGDATA`;
+    :func:`_wait_ready` says why readiness depends on it).  Nothing is made until the
     readiness cap, the token and the socket path's bytes are known good and the daemon is one
     a cluster may go to (:func:`daemon`).  From just before
     the socket directory is made -- the first thing a start makes, the ``docker run`` the

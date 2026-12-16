@@ -10,8 +10,9 @@
 #
 # A cluster of this run's own
 #     The container comes from the image ``scripts/build_test_db_image.py``
-#     bakes -- the test template already inside it -- and is reached over a
-#     UNIX SOCKET in a per-run directory.  It is removed afterwards.  Its
+#     bakes -- the test template already inside it -- keeps its data in
+#     memory, and is reached over a UNIX SOCKET in a per-run directory.  It
+#     is removed afterwards.  Its
 #     whole life -- the socket directory, the ``docker run`` and its
 #     settings, the readiness wait and the teardown -- is
 #     ``scripts/private_cluster.py``'s, the one home the release rehearsal

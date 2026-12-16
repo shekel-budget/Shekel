@@ -317,16 +317,22 @@ def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
 def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtime):
     """The whole ``docker run``, as one literal: detached, removed when postgres exits, the
     name, the token's label given to the create itself, no network and no published port,
-    the baked image's user, password, database and PGDATA, the token's socket directory
-    mounted at ``/sockets`` (never the entrypoint's own ``/var/run/postgresql``), and every
-    ``-c`` setting the suite relies on, the non-durable three among them."""
+    the baked image's user, password and database, the token's socket directory mounted at
+    ``/sockets`` (never the entrypoint's own ``/var/run/postgresql``), PGDATA on a 2 GiB tmpfs
+    of the container's own that ``sh`` fills from the baked cluster before it becomes the
+    image's entrypoint (ruling plan#4659), and every ``-c`` setting the suite relies on, the
+    non-durable three among them.  Split on whitespace, so the ``sh -c`` script is checked by
+    its words."""
     stub = docker()
     private_cluster.start(_NAME, _TOKEN, _IMAGE)
     assert stub.calls()[1].split() == [
         "run", "-d", "--rm", "--name", _NAME, "--label", _LABEL, "--network=none",
         "-e", "POSTGRES_USER=shekel_user", "-e", "POSTGRES_PASSWORD=shekel_pass",
-        "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata-baked",
-        "-v", f"{runtime / _DIRECTORY}:/sockets", _IMAGE,
+        "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata",
+        "--mount", "type=tmpfs,destination=/pgdata,tmpfs-size=2147483648",
+        "--entrypoint", "sh", "-v", f"{runtime / _DIRECTORY}:/sockets", _IMAGE,
+        "-c", "cp", "-a", "/pgdata-baked/.", "/pgdata/", "&&", "exec", "docker-entrypoint.sh",
+        "postgres", '"$@"', "sh",
         "-c", "lock_timeout=10000", "-c", "statement_timeout=30000",
         "-c", "fsync=off", "-c", "synchronous_commit=off",
         "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=256",

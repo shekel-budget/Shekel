@@ -28,7 +28,9 @@ silently wrong image:
    not capture volume contents.  Committing a container built the default way
    yields an image with an EMPTY cluster and no error anywhere.  Measured: a
    marker database created before the commit was simply gone afterwards.  So
-   the build and every run set ``PGDATA`` to :data:`_BAKED_PGDATA`.
+   the build and the verification set ``PGDATA`` to :data:`_BAKED_PGDATA`,
+   and every run copies the cluster from there into memory
+   (``scripts/private_cluster.py``, plan#4640).
 
 2. THE CLUSTER MUST BE SHUT DOWN CLEANLY BEFORE THE COMMIT.  Relying on
    ``docker stop`` alone lost the template once and kept it once -- a race,
@@ -98,8 +100,9 @@ _BASE_IMAGE = (
     "6c538e7206ea40ff740ef27883529390a690b6ead6ba96b44c67a9f7c638e8fd"
 )
 
-# PGDATA for both the build and every run.  Outside the image's declared
-# VOLUME; see point 1 in the module docstring.
+# PGDATA for the build and the verification, and where every run copies the
+# cluster from (``scripts/private_cluster.py``'s ``_BAKED_PGDATA``).  Outside
+# the image's declared VOLUME; see point 1 in the module docstring.
 _BAKED_PGDATA = "/pgdata-baked"
 
 _IMAGE_REPO = "shekel-test-db"

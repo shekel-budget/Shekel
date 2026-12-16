@@ -199,7 +199,8 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
   header says what was cut, and why). Shekel's `.gitleaks.toml`, which exempts `.env` files and test
   files from the working-tree scan, is never read: while the check read it, a made-up key passed at
   10 of 12 paths tried, `deploy/.env`, `package-lock.json`, `docs/report.pdf` and `node_modules/`
-  among them (measured 2026-12-15).
+  among them. With its own rules the live Gitea refused a push of each, as the sessions' account,
+  and of the three secrets the cut allowlists of gitleaks's rules had passed (measured 2026-12-15).
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
   whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
   archive or cannot read, so the check also requires its count of the bytes it read to be every byte

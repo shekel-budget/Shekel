@@ -48,6 +48,7 @@ from typing import IO
 import pytest
 
 from tests.test_deploy._compose import REPO_ROOT, service
+from tools.ci.deploy_runs import NOT_THE_OWNERS
 
 pytestmark = pytest.mark.docker
 
@@ -80,23 +81,6 @@ _AWAIT_S = 30.0
 _POLL_S = 0.2
 #: Every login attribute the script pins off, as ``pg_roles`` names them.
 _ESCALATING = ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls")
-#: Objects outside the system catalogs not owned by the owner: schemas, relations (indexes,
-#: sequences and row types among them), routines and types.  The count the hand-over must
-#: bring to zero.
-_NOT_THE_OWNERS = f"""
-SELECT (SELECT count(*) FROM pg_namespace
-        WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public')
-          AND nspowner <> '{_OWNER}'::regrole)
-     + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-          AND c.relowner <> '{_OWNER}'::regrole)
-     + (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-          AND p.proowner <> '{_OWNER}'::regrole)
-     + (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-        WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-          AND t.typowner <> '{_OWNER}'::regrole)
-"""
 #: A schema of every kind of object the app's migrations make, made by the superuser as
 #: every database before this script was (the census of 2026-11-10 over a production-shaped
 #: database: schemas, tables with their indexes and column sequences, and functions, one of
@@ -258,8 +242,8 @@ def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
         args += ["--tmpfs", path]
     # A tmpfs where the service mounts its named volume, the image's declared VOLUME, so no
     # page and no sync of a test's cluster reaches the disk production shares (ruling
-    # plan#4660).  Any user may write a tmpfs docker mounts, so the service's user makes its
-    # data directory in it.
+    # plan#4660).  A tmpfs takes the mode of the image's directory it covers, here 1777, so the
+    # service's user makes its data directory in it.
     args += ["--mount", "type=tmpfs,dst=/var/lib/postgresql"]
     args += ["-v", f"{secrets_dir}:/run/secrets:ro", "-v", f"{_SCRIPT}:{_HOOK}:ro"]
     for key, value in {"POSTGRES_USER": _SUPERUSER, "POSTGRES_DB": _DATABASE,
@@ -488,12 +472,12 @@ class TestOperatorRun:
         owner, app = _password(), _password()
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
             cluster.superuser(_APP_SHAPED_SCHEMA)
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) > 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) > 0
 
             ran = cluster.provision()
 
             assert ran.returncode == 0, ran.stderr
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
             # Two schemas, four tables (alembic_version, accounts, entries, audit_log) and two
             # functions: 8.  The database was the owner's from the first boot.
             assert "8 object(s) handed to shekel_owner" in ran.stderr
@@ -525,7 +509,7 @@ class TestOperatorRun:
             assert again.returncode == 0, again.stderr
             assert "0 object(s) handed to shekel_owner" in again.stderr
             assert {role: _attributes(cluster, role) for role in (_OWNER, _APP)} == before
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
             assert cluster.login(_OWNER, owner).returncode == 0
             assert cluster.login(_APP, app).returncode == 0
 
@@ -570,7 +554,7 @@ class TestOperatorRun:
         owner, app = _password(), _password()
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
             cluster.superuser(_APP_SHAPED_SCHEMA)
-            left = cluster.superuser(_NOT_THE_OWNERS)
+            left = cluster.superuser(NOT_THE_OWNERS)
             secret = cluster.secrets_dir / "owner_role_password"
             secret.write_text("", encoding="utf-8")
             secret.chmod(0o644)
@@ -581,7 +565,7 @@ class TestOperatorRun:
             assert ("no password for OWNER_ROLE_PASSWORD: "
                     "/run/secrets/owner_role_password is empty or unset") in ran.stderr
             assert cluster.login(_OWNER, owner).returncode == 0
-            assert cluster.superuser(_NOT_THE_OWNERS) == left
+            assert cluster.superuser(NOT_THE_OWNERS) == left
 
     def test_an_object_of_a_kind_it_does_not_hand_over_is_refused_by_name(
         self, tmp_path: Path,
@@ -625,7 +609,7 @@ class TestTheRestoreOfAPreDeployDump:
 
             assert ran.returncode == 0, ran.stdout + ran.stderr
             assert cluster.superuser(_STATE) == _DUMPED_STATE
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
             written = cluster.login(_APP, app, "INSERT INTO budget.accounts (name) "
                                                "VALUES ('Brokerage')")
             assert written.returncode == 0, written.stderr
@@ -652,7 +636,7 @@ class TestTheRestoreOfAPreDeployDump:
             # system), six tables (alembic_version, accounts, entries, audit_log, users,
             # pay_periods) and two functions: 11.
             assert "11 object(s) handed to shekel_owner" in ran.stderr
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
             migrated = cluster.login(_OWNER, owner, "ALTER TABLE budget.accounts "
                                                     "ADD COLUMN memo text")
             assert migrated.returncode == 0, migrated.stderr
@@ -698,7 +682,7 @@ class TestTheRestoreOfAPreDeployDump:
             assert ran.returncode != 0, ran.stdout + ran.stderr
             assert "RESTORE FAILED, AND ITS TRANSACTION ROLLED BACK" in ran.stderr
             assert cluster.superuser(_STATE) == _FAILED_STATE
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
 
 
 @pytest.mark.timeout(120)
@@ -726,7 +710,7 @@ class TestTheDeploysSqlRunsAsTheOwner:
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
             self._deploy_sql(cluster, owner)
 
-            assert int(cluster.superuser(_NOT_THE_OWNERS)) == 0
+            assert int(cluster.superuser(NOT_THE_OWNERS)) == 0
             migration = cluster.login(_OWNER, owner, (
                 "CREATE TABLE budget.goals (id serial PRIMARY KEY, name text NOT NULL)"))
             assert migration.returncode == 0, migration.stderr

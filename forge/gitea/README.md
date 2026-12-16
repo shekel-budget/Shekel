@@ -70,18 +70,22 @@ secrets, and a new `SECRET_KEY` loses every second factor.
    sudo install -o 1100 -g 1100 -m 0444 /dev/null /opt/docker/gitea/data/.nobackup
    ```
 
-3. The secrets, written by Gitea's own image as uid 1100, so no secret passes through a file or a
-   terminal the sessions' user can read. A secret that exists is never overwritten
-   (`set -o noclobber`): a new `SECRET_KEY` would lose every second factor.
+3. The secrets, written by Gitea's own image, the one the compose file pins, as uid 1100, so no
+   secret passes through a file or a terminal the sessions' user can read. A secret that exists is
+   never overwritten (`set -o noclobber`): a new `SECRET_KEY` would lose every second factor. Each
+   is made before its file, so a `generate` that fails leaves no empty file to refuse a retry.
 
    ```bash
-   for name in SECRET_KEY INTERNAL_TOKEN JWT_SECRET; do
-       file=$(echo "$name" | tr 'A-Z' 'a-z')
-       docker run --rm --network none --user 1100:1100 \
-           -v /opt/docker/gitea/secrets:/secrets \
-           --entrypoint sh gitea/gitea:28.4.0-rootless \
-           -c "set -o noclobber; umask 0377; /app/gitea/gitea generate secret $name > /secrets/$file"
-   done
+   (set -eo pipefail
+    image=$(docker compose -f /opt/docker/gitea/shekel/forge/gitea/docker-compose.yml \
+        config --format json | jq -er .services.gitea.image)
+    for name in SECRET_KEY INTERNAL_TOKEN JWT_SECRET; do
+        file=$(echo "$name" | tr 'A-Z' 'a-z')
+        docker run --rm --network none --user 1100:1100 \
+            -v /opt/docker/gitea/secrets:/secrets --entrypoint sh "$image" -c \
+            "set -e; umask 0377; s=\$(/app/gitea/gitea generate secret $name); test -n \"\$s\"
+             set -o noclobber; printf '%s' \"\$s\" > /secrets/$file"
+    done)
    ```
 
 4. The database's volume, made outside the compose file so `docker compose down -v` cannot delete
@@ -168,8 +172,12 @@ docker restart gitea
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
-mistake; plan#4360 takes sessions out of the `docker` group, and Gitea's files are already another
-user's (uid 1100) for that day.
+mistake; plan#4360 takes sessions out of the `docker` group. Gitea's data and secrets are already
+another user's (uid 1100) for that day, but not the check it runs at every push: `/opt/docker/gitea`
+itself, the clone (`pre-receive.sh`, `.gitleaks.toml`, `known-findings`) and
+`/opt/docker/gitea/gitleaks/` are `josh`'s (measured 2026-12-15), so a session without Docker could
+still loosen the check, or change the code Gitea runs as uid 1100. Who owns them is plan#4360's to
+decide.
 
 ## The secret check
 
@@ -358,10 +366,23 @@ runs the test's checks on a copy restored somewhere else. It refuses one under
 ## Take a change that landed in `dev`
 
 ```bash
-git -C /opt/docker/gitea/shekel fetch origin dev
-git -C /opt/docker/gitea/shekel switch --detach origin/dev
-cd /opt/docker/gitea/shekel/forge/gitea && docker compose up -d --force-recreate gitea
+cd /opt/docker/gitea/shekel/forge/gitea
+(set -eo pipefail
+ git -C /opt/docker/gitea/shekel fetch origin dev
+ change=$(git -C /opt/docker/gitea/shekel diff HEAD origin/dev -- forge/gitea/docker-compose.yml)
+ if grep -q '^[-+] *image:' <<<"$change"; then
+     echo "dev moves an image's pin: take it by Upgrades, below" >&2
+     exit 1
+ fi
+ git -C /opt/docker/gitea/shekel switch --detach origin/dev
+ docker compose up -d --force-recreate gitea)
 ```
+
+A change that moves an image's pin is an upgrade, which needs its copy first: the block stops on one
+before moving anything, and Upgrades takes it, so an upgrade waiting in `dev` never rides in with
+another change. The diff is read into a variable first: `git diff | grep -q` under `pipefail` reads
+a match as a failure, since `grep` stops early and `git` dies of the closed pipe (measured
+2026-12-15 in zsh), and would have taken the upgrade.
 
 `--force-recreate`: Gitea reads `config/app.ini` only when it starts, and a plain `up -d` starts
 nothing when the compose file is unchanged (measured 2026-12-14). The database is made again too
@@ -388,17 +409,25 @@ same pull request.
 **On the host**, once it has landed in `dev`, as `josh`. The `sudo` lines are Josh's; the rest needs
 Docker alone. Gitea is down from step 2 to step 4, a minute or two.
 
-1. The clone at the commit before the upgrade's merge, which is what runs. Set `merge` to the merge:
+1. The clone at the commit before the upgrade's merge, and Gitea made again from it, so the copy is
+   of what `$merge^1` runs. Set `merge` to the merge:
 
    ```bash
    merge=COMMIT
-   git -C /opt/docker/gitea/shekel fetch origin dev
-   git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
    cd /opt/docker/gitea/shekel/forge/gitea
+   (set -eo pipefail
+    git -C /opt/docker/gitea/shekel fetch origin dev
+    change=$(git -C /opt/docker/gitea/shekel diff HEAD "$merge^1" -- forge/gitea/docker-compose.yml)
+    if grep -q '^[-+] *image:' <<<"$change"; then
+        echo "a pin moves before the merge: take that upgrade first, by these steps" >&2
+        exit 1
+    fi
+    git -C /opt/docker/gitea/shekel switch --detach "$merge^1"
+    docker compose up -d --wait --force-recreate gitea)
    ```
 
-   If the switch moved the clone, take that change first (above), so that the copy is of what
-   `$merge^1` runs.
+   Never "take a change" here: `origin/dev` holds the merge, so it would upgrade Gitea before its
+   copy. The block stops, changing nothing, when the move to `$merge^1` would itself move a pin.
 
 2. The copy, with Gitea left stopped, so nothing is written between it and the upgrade; then the
    weekly test's checks on it, since a failed upgrade is rolled back to it:
@@ -481,10 +510,21 @@ how to take it.
 
 This puts one of backup.sh's copies back as the live Gitea's data folder and database, on the images
 the clone pins: the rollback of a failed upgrade, a PostgreSQL major's upgrade, and the rebuild
-after losing the host. Set `copy` to the copy's folder and run the block from the forge's folder, as
-`josh`, Josh for its `sudo` lines. It stops at its first failure, and changes nothing unless the
-copy is whole.
+after losing the host. Set `copy` to the copy's folder first, as Upgrades step 2 and "After losing
+the host" step 1 do, then run the block as `josh`, Josh for its `sudo` lines. It stops at its first
+failure, and changes nothing unless the copy is whole.
 
+```bash
+copy=/opt/docker/backups/gitea/STAMP
+```
+
+- `copy` unset stops the block, which sets none of its own: one it set would undo the step that
+  chose the copy.
+- The whole dump is read before anything changes, by the `pg_restore` of the database's image the
+  clone pins, the one that loads it: a dump cut short or corrupt stops the block while the old
+  database still stands. The block once checked the dump's size alone, so a cut one reached the load
+  only after the old database's volume was removed: in a major's upgrade, the old major's only
+  database.
 - Gitea is stopped first, so nothing writes while the copy goes in.
 - The database's volume is removed and made again, empty: PostgreSQL starts on it as on a first
   start, and its health check waits for the real server, not the one the image's first start runs
@@ -494,12 +534,15 @@ copy is whole.
   its place, with the `.nobackup` the copy does not carry.
 
 ```bash
-copy=/opt/docker/backups/gitea/STAMP
 cd /opt/docker/gitea/shekel/forge/gitea
 (set -eo pipefail
+ : "${copy:?set copy to the copy's folder first}"
  sudo test -s "$copy/gitea.dump"
  sudo test -s "$copy/refs"
  sudo test -d "$copy/data/git/repositories"
+ db_image=$(docker compose config --format json | jq -er .services.db.image)
+ sudo cat "$copy/gitea.dump" | docker run --rm -i --network none --read-only --user postgres \
+     --entrypoint pg_restore "$db_image" --exit-on-error --file=/dev/null
  docker compose stop gitea
  docker compose rm --stop --force db
  docker volume rm --force gitea-pgdata
@@ -538,6 +581,21 @@ database's container again on 18.7's image over the same volume, and reported it
 17 s after the switch; the checks passed. Gitea was down about 5 minutes, most of them step 2's
 check, whose first try stopped at a `mktemp` template filled in by hand (step 2 says why its block
 is now wrapped).
+
+**Run again 2026-12-15** (plan#4619) on a scratch stack beside the live one, each changed block in
+zsh as it stands, a root container standing in for `sudo`, with the old block run beside it:
+
+- the secrets (setup, step 3): each written as `generate` printed it, with no newline added, 0400
+  and uid 1100's, as the old block wrote them, and a second run refused, each unchanged; a
+  `generate` that failed left no file, where the old block left an empty one that refused the retry;
+- "Take a change": took a change that moved no pin, and refused one that moved the database's,
+  changing nothing;
+- Upgrades step 1: moved the clone to `$merge^1` and made Gitea again on its pins, and refused,
+  changing nothing, when a pin moved before the merge. The old steps, followed as written, made the
+  database again on the merge's image before any copy;
+- the put-back: stopped with `copy` unset, and stopped at its read of a dump cut in half while the
+  old database still stood. The old block removed the database's volume and left it empty;
+- "After losing the host": put the newest copy back in 19 s, its refs equal to the copy's list.
 
 ## After losing the host
 

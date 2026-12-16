@@ -314,8 +314,9 @@ What the checks catch, each measured 2026-12-14 on a copy broken for it: a corru
 secret check that does not run because its shim or Gitea's own `hooks/pre-receive` lost its
 executable bit. git skips either hook without a word, and `gitea doctor check`'s hook check passed
 both: only the made-up key's push found them. Measured 2026-12-15 on copies of the live Gitea: a
-repository without the tag rule (the tag API made the sessions' account a tag), and one the
-sessions' account cannot write (its clean commit refused, the repository named).
+repository without the tag rule, and one whose rule allows the sessions' account too (in each, the
+tag API made it a tag), and one the sessions' account cannot write (its clean commit refused, the
+repository named).
 
 Installed 2026-12-14: the first copy stopped Gitea for 2.4 s, and restored from the off-site
 repository it passed every check of the weekly test, in 15 s.

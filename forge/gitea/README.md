@@ -128,10 +128,10 @@ asking gravatar.com about addresses.
 
 **The sessions' account, `shekel-session`.** A Bot account: it has no password and cannot sign in to
 the web page, and it is restricted, so it sees only the repositories it is added to. It is no
-administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, so
-only an administrator makes one, and puts the secret check in it before its first push (below).
-Gitea's command line makes it, which needs Docker access, not a Gitea login, and writes its token
-straight into a file only `josh` reads, never to a terminal:
+administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, a
+fork included, so only an administrator makes one, and puts the secret check in it before its first
+push (below). Gitea's command line makes it, which needs Docker access, not a Gitea login, and
+writes its token straight into a file only `josh` reads, never to a terminal:
 
 ```bash
 docker exec gitea gitea admin user create --username shekel-session \
@@ -157,6 +157,15 @@ repository's settings, adding a collaborator, deleting the repository, the admin
 repository or an organization. With an `all`-scope token in place of its own, the account itself was
 still refused creating a repository (the creation limit), the admin API (no administrator) and an
 organization, and it cannot mint itself a token (that needs a password, and it has none).
+
+A fork is a repository too, with no secret check in it. Until
+`ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` (`config/app.ini`) the limit did not count one, and on a
+throwaway Gitea with the other settings the token forked the scratch repository into the account's
+own name and pushed a made-up key there. With it, the live Gitea refused the token every way to make
+a repository: a fork into its own name (403), the API's create and import, and a push to one that
+does not exist; a repository made from a template was refused on the throwaway, by the same limit
+(measured 2026-12-16). An administrator can still fork: the fork takes the secret check, the
+sessions' account and the tag rule as any new repository does.
 
 **To replace the token**, mint a new one as above under a new `--token-name` and write it over the
 file (`rm` it first: `noclobber` refuses an existing one). Gitea's command line deletes no token, so

@@ -49,7 +49,7 @@ class TestTheCreationsTableIsAudited:
         assert ("budget", "statement_match_creations") in AUDITED_TABLES
 
     def test_it_carries_its_trigger(self, app, db):
-        """Under the name the entrypoint health check enumerates."""
+        """Under the name the deploy's trigger check enumerates."""
         found = db.session.execute(
             db.text(
                 "SELECT 1 FROM pg_trigger g "

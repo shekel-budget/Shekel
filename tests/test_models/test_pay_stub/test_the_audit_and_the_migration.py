@@ -31,7 +31,7 @@ class TestTheTablesAreAudited:
     """The four tables are in the audited set and each write lands in the log."""
 
     def test_the_four_tables_are_in_the_audited_set(self):
-        """``AUDITED_TABLES`` names each, so the entrypoint's trigger count includes them."""
+        """``AUDITED_TABLES`` names each, so the deploy's trigger count includes them."""
         for table in _STUB_TABLES:
             assert ("salary", table) in AUDITED_TABLES, table
 

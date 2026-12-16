@@ -54,7 +54,7 @@ depends_on = None
 
 #: The tables this migration creates that ``app.audit_infrastructure``
 #: also lists.  Stated once here and asserted against that module by
-#: ``tests/test_models/test_statement_match_schema.py``, so the two cannot
+#: ``tests/test_models/test_statement_match_schema/``, so the two cannot
 #: drift.
 _AUDITED_NEW_TABLES = ('statement_matches', 'statement_match_members')
 

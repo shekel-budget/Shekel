@@ -3,15 +3,16 @@ inside the database container (rulings plan#3412, plan#3413).
 
 Each test starts its own cluster from the image ``docker-compose.yml``'s ``db`` service pins,
 run as that service runs it (its user, a read-only root with tmpfs at the paths it writes, no
-capabilities, no new privileges), on the daemon's default bridge, and the script mounted as the
-image's first-boot hook.  The script's two callers are each graded: the first boot, which runs
-the hook once while the cluster is made, and an operator's ``docker exec`` of the same file in
-the running container.  A login is graded by logging in with its password at the container's
-BRIDGE address, as the app and deploy containers reach it over a network: the image's
-``pg_hba.conf`` trusts the socket and loopback with no password at all (initdb's default; a
-login at 127.0.0.1 with a wrong password measured accepted, 2026-11-10), and asks a password of
-every other address.  The superuser's work runs over the socket, which is how an operator's run
-reaches it with no password.
+capabilities, no new privileges), on the daemon's default bridge, with the script mounted as the
+image's first-boot hook and the cluster's data in memory, where every throwaway test database
+keeps its own (ruling plan#4660).  The script's two callers are each graded: the first boot,
+which runs the hook once while the cluster is made, and an operator's ``docker exec`` of the
+same file in the running container.  A login is graded by logging in with its password at the
+container's BRIDGE address, as the app and deploy containers reach it over a network: the
+image's ``pg_hba.conf`` trusts the socket and loopback with no password at all (initdb's
+default; a login at 127.0.0.1 with a wrong password measured accepted, 2026-11-10), and asks a
+password of every other address.  The superuser's work runs over the socket, which is how an
+operator's run reaches it with no password.
 
 ``scripts/restore.sh`` is the script's third caller: it hands a restored database over with the
 same file.  One class runs that script whole on a pre-deploy dump, as a failed release's rollback
@@ -247,17 +248,19 @@ class _Cluster:
 
 def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
     """``docker run``'s arguments for the db service named ``name``: its image, user,
-    read-only root with its tmpfs mounts, dropped capabilities and security options, a fresh
-    volume for its data, ``secrets_dir`` at ``/run/secrets`` and the script as its hook."""
+    read-only root with its tmpfs mounts, dropped capabilities and security options, its data
+    in memory, ``secrets_dir`` at ``/run/secrets`` and the script as its hook."""
     args = ["run", "-d", "--name", name, "--user", _DB["user"],
             "--read-only", "--cap-drop", "ALL"]
     for option in _DB["security_opt"]:
         args += ["--security-opt", option]
     for path in _DB["tmpfs"]:
         args += ["--tmpfs", path]
-    # The service's named volume, as a fresh anonymous one: docker copies the image's own
-    # /var/lib/postgresql into it, owned by the postgres user, as it does for the named one.
-    args += ["--mount", "type=volume,dst=/var/lib/postgresql"]
+    # A tmpfs where the service mounts its named volume, the image's declared VOLUME, so no
+    # page and no sync of a test's cluster reaches the disk production shares (ruling
+    # plan#4660).  Any user may write a tmpfs docker mounts, so the service's user makes its
+    # data directory in it.
+    args += ["--mount", "type=tmpfs,dst=/var/lib/postgresql"]
     args += ["-v", f"{secrets_dir}:/run/secrets:ro", "-v", f"{_SCRIPT}:{_HOOK}:ro"]
     for key, value in {"POSTGRES_USER": _SUPERUSER, "POSTGRES_DB": _DATABASE,
                        "POSTGRES_PASSWORD": _password(), **env}.items():
@@ -268,7 +271,7 @@ def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
 @contextlib.contextmanager
 def _started(tmp_path: Path, **env: str) -> Iterator[_Cluster]:
     """A cluster started with ``env`` added to the service's environment, once it accepts a
-    TCP connection; removed, with its volume, afterwards.
+    TCP connection; removed afterwards.
 
     Raises:
         AssertionError: when the container will not start, or stops or never accepts a
@@ -286,7 +289,7 @@ def _started(tmp_path: Path, **env: str) -> Iterator[_Cluster]:
         assert address, f"{name} has no bridge address"
         yield _Cluster(name, secrets_dir, address)
     finally:
-        _docker("rm", "-f", "-v", name)
+        _docker("rm", "-f", name)
 
 
 def _wait_ready(name: str) -> None:
@@ -358,7 +361,7 @@ def _first_boot_refused(tmp_path: Path, **env: str) -> str:
         log = _docker("logs", name)
         return log.stdout + log.stderr
     finally:
-        _docker("rm", "-f", "-v", name)
+        _docker("rm", "-f", name)
 
 
 def _attributes(cluster: _Cluster, role: str) -> dict[str, str]:

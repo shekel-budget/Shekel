@@ -135,6 +135,7 @@ rootless_docker buildx build --quiet --target guest-root --load --tag "${guest_t
     "${disk}/shekel/forge/ci-runner" >/dev/null
 # The sync's output goes to stderr; stdout carries the commit's own images: the
 # test database's base, and the services of docker-compose.yml the tests run.
+# shellcheck disable=SC2016 # expanded by the container's bash, from its arguments
 images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \
     --mount "type=bind,src=${disk}/shekel,dst=${WORK_DIR}" \
     --mount "type=bind,src=${disk}/bin,dst=${BIN_DIR},readonly" \

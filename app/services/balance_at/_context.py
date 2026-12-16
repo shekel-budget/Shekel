@@ -344,7 +344,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             ever fires), so membership rather than truthiness is the test.
         _books_opened_on: ``account_id -> the day its books start`` (plan
             step ``pay_calendar:C18-a``): the books floor :meth:`resolved_for`
-            attaches, one read per account per pass; ``None`` is a memoized
+            attaches, read at most once per account per pass, for one
+            definition as it is resolved or for many at once by
+            :meth:`read_books_of`; ``None`` is a memoized
             "they start nowhere".  Keyed by rows, so stale after a restatement
             inside the pass -- the convention :meth:`resolved_recurrence_of`
             states for its row-keyed siblings.

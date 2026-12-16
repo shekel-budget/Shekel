@@ -90,8 +90,8 @@ from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 # memoized walk rated 10.00/10 with the ruling deleted.  W9910 sees imports,
 # never attribute access on an object a consumer legitimately holds, so W9909
 # is the only gate on this module's surface; a producer belongs in a private
-# seam MODULE, never on the context.  Since ruling **R-BAL146** three of the
-# context's methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
+# seam MODULE, never on the context.  Since ruling **R-BAL146** the context's
+# recurrence methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
 # inherits: the same reach, from a SIBLING module that matches neither
 # ``_context``'s name nor its prefix, so it is scoped here beside it.
 _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
@@ -745,8 +745,8 @@ _FENCED_MODULE_RULINGS = {
     # The context's RECURRENCE memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`),
     # split out of ``_context`` as a mixin ``BalanceContext`` inherits (ruling
     # R-BAL146).  A public method here is a public method OF THE CONTEXT, so it
-    # is classified by the entry above's rule; these three rulings moved here
-    # verbatim with their methods.
+    # is classified by the entry above's rule; every ruling but
+    # ``read_books_of``'s moved here verbatim with its method.
     "app.services.balance_at._recurrence_memos": (frozenset(), frozenset({
         # The read pass's RECURRENCE memo (plan step R16-b-2, ruling R-R67's
         # one-walk consequence): what one rule MEANS against the owner's
@@ -765,6 +765,11 @@ _FENCED_MODULE_RULINGS = {
         # NON-producer on the same ground: a cadence, a first occurrence, a
         # bound, one more DATE and a flag, no money anywhere in the value.
         "resolved_for",
+        # ``resolved_for``'s books read, over many definitions before any is
+        # resolved (card plan#4524, ruling plan#4626).  It returns NOTHING:
+        # it fills the pass's memo of the DAY each account's books start, the
+        # one ``resolved_for`` reads, through ``cash_ledger.books_starts``.
+        "read_books_of",
         # The read pass's OCCURRENCE-WALK memo (plan step recurrence:R7d-f-2,
         # ledger row N-513's remedy): every occurrence a resolved recurrence
         # names on the owner's calendar, walked once per pass and split by its

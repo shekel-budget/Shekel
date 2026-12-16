@@ -24,11 +24,19 @@ answer or what day it will carry.
    COMPOSED closing, a loan payment's payoff included, where this walk takes
    the authored closing alone (see :func:`unwritten_occurrences`).
 2. **Drop** each occurrence a row of the definition already answers, in ANY
-   state (:func:`~app.services._occurrence_claims.occurrences_to_write`, the
-   generate decision both engines take, over the definition's own table,
+   state (:func:`~app.services._occurrence_claims.occurrences_to_write_each`,
+   the generate decision both engines take, over the definition's own table,
    :func:`~app.services._template_rows.row_selector_for`; ruling **R-R66**).
 3. **Date** what is left as its row would be dated
    (:func:`~app.services.recurrence.compute_due_date`, ruling **R-R69**).
+
+**It walks many definitions at once** (:func:`unwritten_occurrences_each`,
+card plan#4524, rulings plan#4624 and plan#4626), and
+:func:`unwritten_occurrences` is its batch of one.  The walk asks the
+database two things, where each definition's books start and which of its
+occurrences a row already answers, and asking either one definition at a time
+made a page's cost grow with the owner's budget.  Placing and dating ask it
+nothing, so each stays its definition's own.
 
 **It takes any recurring definition**, a transaction template or a transfer
 template, and **its caller states which paychecks it walks**
@@ -46,11 +54,12 @@ through one body rather than two copies (``CLAUDE.md`` rule 14).
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.  Seam-PRIVATE.
 """
 
+from collections.abc import Sequence
 from datetime import date
 from enum import Enum
 from typing import NamedTuple
 
-from app.services._occurrence_claims import occurrences_to_write
+from app.services._occurrence_claims import ClaimAsk, occurrences_to_write_each
 from app.services._template_rows import row_selector_for
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
@@ -127,17 +136,25 @@ class UnwrittenOccurrence(NamedTuple):
     due_date: date
 
 
-def unwritten_occurrences(
-    template,
+def unwritten_occurrences_each(
+    templates: Sequence[object],
     ctx: BalanceContext,
     *,
     through: date,
     paychecks: WalkedPaychecks,
-) -> list[UnwrittenOccurrence]:
-    """Return *template*'s occurrences through *through* that no row answers, dated.
+) -> list[list[UnwrittenOccurrence]]:
+    """Return each of *templates*' occurrences through *through* that no row answers, dated.
 
-    The three steps the module docstring names, for one definition.  The rule
-    is resolved through the pass's memo
+    The three steps the module docstring names, for every definition a caller
+    walks at once.  **The statements it runs do not grow with how many
+    definitions there are** (card plan#4524): where the books of every account
+    they move money in start is read once, before any is resolved
+    (:meth:`~._context.BalanceContext.read_books_of`), and which occurrences
+    their rows answer is asked once per table
+    (:func:`~app.services._occurrence_claims.occurrences_to_write_each`).
+    Each definition is answered as if it were walked alone.
+
+    Each rule is resolved through the pass's memo
     (:meth:`~._context.BalanceContext.resolved_recurrence_of`), which attaches
     the definition's books floor and carries the AUTHORED closing alone
     (``derived`` is ``None`` by construction).  Never the composed door
@@ -150,14 +167,9 @@ def unwritten_occurrences(
 
     The walk floors an occurrence whose row would land on or before the books
     of an account the definition moves money in (rulings **R-PC85**,
-    **R-PC86**), as it does for generation.  For a loan payment that floor
-    drops every occurrence whose row would land on or before a set-up loan's
-    origination, because the loan's books open on its origination (ruling
-    plan#3954), so neither a generate pass nor this walk reaches the write
-    door's refusal of it (ruling R-C).  The caller drops every payment at or
-    before the loan's latest assertion too (``_plan.loan_plan``, ruling
-    **R-R72**), the origination being the earliest of those, and a later
-    assertion (a true-up) is the bound only that drop holds.
+    **R-PC86**), as it does for generation.  For a loan payment, an occurrence
+    at or before the loan's latest assertion is left to the caller
+    (``_plan.loan_plan``, ruling **R-R72**).
 
     **Every state of a row answers its occurrence** -- immutable, overridden,
     cancelled, soft-deleted -- exactly as the generate path counts them: a row
@@ -167,52 +179,100 @@ def unwritten_occurrences(
     be.
 
     Args:
-        template: The recurring definition, a
+        templates: The recurring definitions, each a
             :class:`~app.models.transaction_template.TransactionTemplate` or a
-            :class:`~app.models.transfer_template.TransferTemplate`, carrying a
-            rule.
+            :class:`~app.models.transfer_template.TransferTemplate` carrying a
+            rule, and each at most once.
         ctx: The read pass: its calendar places the occurrences, its scenario
             scopes the rows.
         through: The last day the walk covers.
         paychecks: Which paychecks the caller walks (:class:`WalkedPaychecks`).
 
     Returns:
-        One :class:`UnwrittenOccurrence` per occurrence placed on an admitted
-        paycheck that no row of *template* answers, ascending by occurrence;
-        empty for an owner with no pay periods.
+        One list per definition, in the order given: one
+        :class:`UnwrittenOccurrence` per occurrence placed on an admitted
+        paycheck that no row of the definition answers, ascending by
+        occurrence.  Every list is empty for an owner with no pay periods.
 
     Raises:
-        TypeError: When *template* is neither kind of definition
+        TypeError: When one of *templates* is neither kind of definition
             (:func:`~app.services._template_rows.row_selector_for`).
+        ValueError: When *templates* names one definition twice
+            (:func:`~app.services._occurrence_claims.rows_claiming_each`).
     """
-    resolved = ctx.resolved_recurrence_of(template.recurrence_rule)
-    if resolved is None:
-        # An owner with no pay periods has nothing to place on; the seam
-        # cannot reach here with one (the calendar seeds the pass), and the
-        # resolver's ``None``, which the memo hands back unchanged, is
-        # honoured rather than second-guessed.
-        return []
-    placed = [
-        placement
-        for placement in projected_occurrence_placements(
-            resolved, ctx.calendar(), through=through,
-        )
-        if placement.period is not None and paychecks.admit(placement.period)
+    ctx.read_books_of(templates)
+    resolved = [
+        ctx.resolved_recurrence_of(template.recurrence_rule)
+        for template in templates
     ]
-    rule = template.recurrence_rule
-    return [
-        UnwrittenOccurrence(
-            template_id=template.id,
-            occurrence=placement.occurrence,
-            period=placement.period,
-            due_date=compute_due_date(
-                rule, placement.occurrence, placement.period,
+    if any(recurrence is None for recurrence in resolved):
+        # An owner with no pay periods has nothing to place on, for any
+        # definition; the seam cannot reach here with one (the calendar seeds
+        # the pass), and the resolver's ``None``, which the memo hands back
+        # unchanged, is honoured rather than second-guessed.
+        return [[] for _ in templates]
+    to_write = occurrences_to_write_each([
+        ClaimAsk(
+            row_selector_for(template, ctx.scenario_id),
+            tuple(
+                placement
+                for placement in projected_occurrence_placements(
+                    recurrence, ctx.calendar(), through=through,
+                )
+                if placement.period is not None
+                and paychecks.admit(placement.period)
             ),
         )
-        for placement in occurrences_to_write(
-            row_selector_for(template, ctx.scenario_id), placed,
-        )
+        for template, recurrence in zip(templates, resolved, strict=True)
+    ])
+    return [
+        [
+            UnwrittenOccurrence(
+                template_id=template.id,
+                occurrence=placement.occurrence,
+                period=placement.period,
+                due_date=compute_due_date(
+                    template.recurrence_rule,
+                    placement.occurrence, placement.period,
+                ),
+            )
+            for placement in placements
+        ]
+        for template, placements in zip(templates, to_write, strict=True)
     ]
 
 
-__all__ = ["UnwrittenOccurrence", "WalkedPaychecks", "unwritten_occurrences"]
+def unwritten_occurrences(
+    template,
+    ctx: BalanceContext,
+    *,
+    through: date,
+    paychecks: WalkedPaychecks,
+) -> list[UnwrittenOccurrence]:
+    """Return ONE definition's occurrences through *through* that no row answers, dated.
+
+    The batch of one (:func:`unwritten_occurrences_each`).
+
+    Args:
+        template: The recurring definition, as the batch takes each.
+        ctx: The read pass.
+        through: The last day the walk covers.
+        paychecks: Which paychecks the caller walks (:class:`WalkedPaychecks`).
+
+    Returns:
+        Its unanswered occurrences, ascending by occurrence.
+
+    Raises:
+        TypeError: When *template* is neither kind of definition.
+    """
+    return unwritten_occurrences_each(
+        [template], ctx, through=through, paychecks=paychecks,
+    )[0]
+
+
+__all__ = [
+    "UnwrittenOccurrence",
+    "WalkedPaychecks",
+    "unwritten_occurrences",
+    "unwritten_occurrences_each",
+]

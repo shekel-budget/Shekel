@@ -40,7 +40,7 @@ from app.models.account import Account
 from app.services.cash_ledger import DefinitionRow, definition_cash
 
 from ._context import BalanceContext
-from ._definition_walk import WalkedPaychecks, unwritten_occurrences
+from ._definition_walk import WalkedPaychecks, unwritten_occurrences_each
 from ._landing import landing_day
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
@@ -63,7 +63,8 @@ def estimated_from_definitions(
     against it):
 
     1. walk it through the seam's one definition walk
-       (:func:`~._definition_walk.unwritten_occurrences`) on every paycheck,
+       (:func:`~._definition_walk.unwritten_occurrences_each`, every one of
+       the loan's definitions in one batch, ruling plan#4624) on every paycheck,
        saved or projected (:attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`):
        its occurrences under its AUTHORED closing alone, each placed on the
        paycheck its row would live in, less any a row of the definition
@@ -116,11 +117,12 @@ def estimated_from_definitions(
     """
     basis = ctx.amounts()
     estimated: list[PlannedPayment] = []
-    for template in resolved.definitions:
-        for unwritten in unwritten_occurrences(
-            template, ctx,
-            through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
-        ):
+    walked = unwritten_occurrences_each(
+        resolved.definitions, ctx,
+        through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
+    )
+    for template, occurrences in zip(resolved.definitions, walked, strict=True):
+        for unwritten in occurrences:
             cash = definition_cash(
                 DefinitionRow(
                     template=template,

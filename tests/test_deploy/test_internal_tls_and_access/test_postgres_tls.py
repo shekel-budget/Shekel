@@ -12,17 +12,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import production_compose_environment, render_production_compose
 
 from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
-    BASE_COMPOSE,
     ENTRYPOINT,
     GENERATE_CERT_SCRIPT,
     POSTGRES_DIR,
     POSTGRES_README,
     GITIGNORE,
-    DOCKER_SUBPROCESS_TIMEOUT_S,
     _docker_available,
 )
 
@@ -597,38 +595,7 @@ class TestMergedComposeCarriesTLS:
             pytest.skip(
                 "docker not available; cannot run docker compose config"
             )
-        env = {
-            "PATH": (
-                "/usr/local/bin:/usr/local/sbin:/usr/bin:"
-                "/usr/sbin:/bin:/sbin"
-            ),
-            "POSTGRES_PASSWORD": "test-postgres-password",
-            "SECRET_KEY": "a" * 32,
-            "APP_ROLE_PASSWORD": "test-app-role-password",
-            "SHEKEL_IMAGE_DIGEST": "sha256:" + "0" * 64,
-            # The Valkey password the app and the valkey service
-            # interpolate (``${SHEKEL_VALKEY_PASSWORD:?...}``).
-            "SHEKEL_VALKEY_PASSWORD": "test-valkey-password",
-        }
-        result = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "--env-file",
-                "/dev/null",
-                "-f",
-                str(BASE_COMPOSE),
-                "-f",
-                str(PROD_COMPOSE_OVERRIDE),
-                "config",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-            cwd=str(REPO_ROOT),
-            env=env,
-        )
+        result = render_production_compose(production_compose_environment())
         assert result.returncode == 0, (
             f"docker compose config failed:\n"
             f"  stdout: {result.stdout}\n"

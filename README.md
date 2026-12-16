@@ -40,14 +40,14 @@ download, and an error naming `REV` means the pull failed and that line download
 the output for an error before going on:
 
 ```bash
-docker pull ghcr.io/saltyreformed-labs/shekel:latest
-REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/saltyreformed-labs/shekel:latest)
+docker pull ghcr.io/shekel-budget/shekel:latest
+REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/shekel-budget/shekel:latest)
 mkdir -p deploy/nginx-bundled deploy/valkey
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/docker-compose.yml"
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/.env.example"
-curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
-curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/users.acl"
-curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/start.sh"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/docker-compose.yml"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/.env.example"
+curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
+curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/users.acl"
+curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/start.sh"
 ```
 
 ### 3. Configure Environment
@@ -133,7 +133,7 @@ together, so an update takes both. From your `shekel` directory:
 
 If a `docker-compose.override.yml` of yours pins the app image by digest, put the new release's
 digest there first (`deploy/README.md`, "Updating the digest") and name that pinned image in step
-1's block in place of `ghcr.io/saltyreformed-labs/shekel:latest`. `--remove-orphans` removes each
+1's block in place of `ghcr.io/shekel-budget/shekel:latest`. `--remove-orphans` removes each
 container whose service the new `docker-compose.yml` no longer names, as it removes
 `shekel-prod-redis` once Valkey replaces it. Database migrations run automatically on startup.
 
@@ -184,7 +184,8 @@ bundled `shekel-prod-nginx` container. Nothing under `deploy/nginx-shared/` is r
 
 In shared mode the bundled `shekel-prod-nginx` is parked in the `disabled` profile by
 `deploy/docker-compose.prod.yml`, so only `db`, `valkey`, and `app` start. The shared Nginx (defined
-and managed outside this stack) reaches the app over an external `homelab` Docker network.
+and managed outside this stack) reaches the app over an external `shekel-frontend` Docker bridge,
+which the app shares with that Nginx alone.
 
 For full details and the file layout under `deploy/`, see [`deploy/README.md`](deploy/README.md).
 
@@ -212,9 +213,10 @@ cp deploy/docker-compose.prod.yml docker-compose.override.yml
 docker compose up -d
 ```
 
-The override joins the app container to an external `homelab` network and parks the bundled Nginx
-service in the `disabled` profile. Replace `homelab` in `deploy/docker-compose.prod.yml` if your
-shared network has a different name.
+The override joins the app container to an external `shekel-frontend` bridge and parks the bundled
+Nginx service in the `disabled` profile. Create that bridge and attach your central Nginx to it
+before the first `up`, as [`deploy/README.md`](deploy/README.md)'s shared mode says: compose will
+not create it, and Gunicorn believes forwarded headers only from the subnet the override names.
 
 **2. Add a server block to your central Nginx.** A reference vhost is in
 `deploy/nginx-shared/conf.d/shekel.conf`. The minimal version is:
@@ -228,7 +230,9 @@ server {
         proxy_pass         http://shekel-prod-app:8000;
         proxy_set_header   Host $host;
         proxy_set_header   X-Real-IP $remote_addr;
-        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        # The address Nginx saw, alone: an appended header keeps
+        # whatever the client sent in front of it.
+        proxy_set_header   X-Forwarded-For $remote_addr;
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 120;
     }
@@ -249,7 +253,7 @@ server {
 docker compose up -d
 
 # Confirm the app container joined the shared network:
-docker network inspect homelab --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect shekel-frontend --format '{{range .Containers}}{{.Name}} {{end}}'
 # Should include "shekel-prod-app"
 
 # Test the health endpoint from inside the container:
@@ -389,7 +393,7 @@ uv --version
 
 ```bash
 cd ~/projects  # or wherever you keep code
-git clone https://github.com/saltyreformed-labs/Shekel.git
+git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus

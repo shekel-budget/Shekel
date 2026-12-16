@@ -480,7 +480,7 @@ in-image directory ownership, so this is mostly defensive. Verify once:
 sudo docker run --rm \
     -v shekel-prod-app-state:/d \
     --entrypoint sh \
-    ghcr.io/saltyreformed-labs/shekel:latest \
+    ghcr.io/shekel-budget/shekel:latest \
     -c 'stat -c "%u:%g %n" /d'
 # Expected: <shekel uid>:<shekel gid> /d
 ```

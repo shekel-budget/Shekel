@@ -96,9 +96,10 @@ coordinates the others. Begin implementation work with `/charter`, present a des
 - **Data**: production data at `/opt/docker/shekel` may be read and copied, but production is never
   written outside the deploy pipeline. Dev and throwaway databases take full CRUD.
 - **A security audit**, anything recording a security finding or production's security setup, is
-  written in the private repository `saltyreformed-labs/shekel-audits` (`~/projects/shekel-audits`),
-  never in this tree, so an open finding is never public; cite one as `shekel-audits/<path>`.
-  `.gitignore` refuses the moved audits' names under `docs/audits/` as a backstop.
+  written in the private repository `/opt/docker/git/shekel-audits.git` on this machine
+  (`~/projects/shekel-audits`), never in this tree, so an open finding is never public; cite one as
+  `shekel-audits/<path>`. `.gitignore` refuses the moved audits' names under `docs/audits/` as a
+  backstop.
 - **Planning documents lag the code**: the code as committed and recent git history say what
   shipped. Anything under an `archive/` or `historical/` directory governs nothing. Each arc's
   reasoning is its own document (`docs/audits/balance_architecture/README.md`,

@@ -36,9 +36,9 @@ def definition_recurs(template) -> bool:
     step ``pay_calendar:C9`` by the two loaders of the definitions a generate
     pass writes from: the active recurring transfers
     (``recurring_transfer_query._recurring_transfers``) and the balance seam's
-    recurring transaction templates on an account
-    (``balance_at._cash_estimate._recurring_transaction_templates``).  Those
-    two load the owner's definitions on the account and keep the ones this
+    recurring transaction templates
+    (``balance_at._owner_definitions._recurring_transaction_templates``).
+    Those two load the owner's definitions and keep the ones this
     admits, rather than restating it in SQL (ruling **R-IZ**).
 
     Two arms.  A definition with NO rule does not recur, the one way it has

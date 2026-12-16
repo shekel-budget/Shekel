@@ -221,7 +221,9 @@ _context, _definition_walk}``, the second split of ``_plan`` at plan step R16-b-
 pricing that sums every recurring transfer into a loan, and the two RECORD types both
 halves share), and ``_definition_walk -> _context``, the seam's ONE definition walk
 (plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
-placed and dated, for the loan and the cash tier alike), and ``{_cash_fold,
+placed and dated, for the loan and the cash tier alike), and ``_cash_estimate ->
+_owner_definitions -> {_definition_walk, _context}``, the owner's recurring
+definitions loaded and walked once per read pass (card plan#4524), and ``{_cash_fold,
 _cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
 plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
 producer floor, so no module imports a

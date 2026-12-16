@@ -317,6 +317,30 @@ def test_permissions_policy(auth_client):
     assert "geolocation=()" in pp
 
 
+@pytest.mark.parametrize("name", (
+    "X-Content-Type-Options",
+    "X-Frame-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+))
+def test_each_one_home_header_is_sent_once(client, name):
+    """The login page carries each of the four headers exactly once.
+
+    Production's ``/login`` carried each twice (measured 2026-11-14): once
+    from the after-request hook and once from nginx, whose ``add_header``
+    sends its copy beside the app's rather than replacing it.  Ruling
+    plan#4210 made the hook their one home; this is the app's half, and
+    ``tests/test_deploy/test_proxy_trust_and_headers/`` holds nginx's, that
+    no nginx file sets any of them.  ``headers.get`` and ``in`` answer the
+    same for one copy as for two, so the copies are counted over the
+    response's raw header list.
+    """
+    resp = client.get("/login")
+    assert resp.status_code == 200
+    sent = resp.headers.getlist(name)
+    assert len(sent) == 1, f"/login must send {name} once; it sent {sent}"
+
+
 def test_security_headers_on_unauthenticated_route(client):
     """Even unauthenticated routes (login page) carry the full header
     set.  HSTS in particular must be set on every response so a user

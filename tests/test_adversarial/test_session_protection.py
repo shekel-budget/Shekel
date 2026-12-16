@@ -18,26 +18,41 @@ the behavior tests below, not just the static config inspection in
 
 Flask-Login derives the per-request identifier from
 ``sha512(remote_addr || "|" || user_agent)`` (see
-``flask_login/utils.py:_create_identifier``) and where
-``remote_addr`` prefers ``request.headers["X-Forwarded-For"]`` over
-``request.remote_addr`` (see
-``flask_login/utils.py:_get_remote_addr``).  Each test simulates a
-single attribute change and verifies the session is no longer
-authoritative on the next request.
+``flask_login/utils.py:_create_identifier``), where ``remote_addr``
+prefers the LEFTMOST ``X-Forwarded-For`` entry over
+``request.remote_addr`` (see ``flask_login/utils.py:_get_remote_addr``).
+The app removes that header once it has chosen the client's address
+(``app/utils/client_address.py``, ruling plan#4213), so the address the
+session check hashes is ``request.remote_addr``: the client nginx
+forwarded, for a request from nginx, and the socket's peer for any
+other caller.  Each drift test changes one input and verifies the
+session is no longer authoritative on the next request; the forged
+address tests verify that a header the app does not believe moves
+nothing.
 
 Test client defaults established once at the top of the module so
 every test in the file shares the same baseline:
 
 - ``REMOTE_ADDR`` defaults to ``127.0.0.1`` (Werkzeug
-  ``EnvironBuilder``) when no override is supplied.
+  ``EnvironBuilder``) when no override is supplied.  It is on no
+  ``FORWARDED_ALLOW_IPS``, so it is the address the session check
+  hashes whatever ``X-Forwarded-For`` the request sends.
 - ``User-Agent`` defaults to the ``Werkzeug/X.Y`` string emitted by
   the test client.
-- No ``X-Forwarded-For`` is sent by default, so
-  ``_get_remote_addr()`` falls back to ``REMOTE_ADDR`` unless a test
-  explicitly adds the header.
+- A request from nginx is spelled with
+  :func:`tests._limited_app.through_nginx`, from an address the test
+  config trusts.
 """
 
+import pytest
+
 from app.extensions import login_manager
+from tests._limited_app import (
+    NGINX_ADDRESS,
+    signed_in_browser,
+    stolen_session,
+    through_nginx,
+)
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
@@ -47,10 +62,10 @@ from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 # (RFC 5737) so it cannot resolve to a real host.
 _OTHER_REMOTE_ADDR = "192.0.2.42"
 
-# A second IP address from RFC 5737 TEST-NET-2 to differentiate the
-# X-Forwarded-For drift test from the REMOTE_ADDR drift test.  The
-# specific value is unimportant; what matters is that it is distinct
-# from the value used at login time.
+# A second client address, from RFC 5737 TEST-NET-2, for the tests
+# that send a client's address in X-Forwarded-For.  The specific value
+# is unimportant; what matters is that it is distinct from
+# _OTHER_REMOTE_ADDR, the address the session signs in from there.
 _OTHER_FORWARDED_ADDR = "198.51.100.7"
 
 # A second User-Agent string that sha512-hashes to a different
@@ -95,8 +110,8 @@ class TestStrongSessionProtection:
             f"identifier drift; got {pre.status_code}"
         )
 
-        # Request from a different IP.  The X-Forwarded-For header is
-        # absent, so _get_remote_addr() falls back to REMOTE_ADDR.
+        # Request from a different IP.  The app receives no
+        # X-Forwarded-For, so _get_remote_addr() reads REMOTE_ADDR.
         post = auth_client.get(
             "/dashboard",
             environ_overrides={"REMOTE_ADDR": _OTHER_REMOTE_ADDR},
@@ -144,64 +159,127 @@ class TestStrongSessionProtection:
             f"{post.headers['Location']!r}"
         )
 
-    def test_x_forwarded_for_change_invalidates_session(
-        self, client, app, db, seed_user
-    ):
-        """A subsequent request whose ``X-Forwarded-For`` header
-        differs from the value seen at login must be treated as
-        anonymous.
+    @pytest.mark.usefixtures("db", "seed_user")
+    def test_a_changed_address_through_nginx_invalidates_session(self, client):
+        """A request through nginx from another client address must
+        be treated as anonymous.
 
-        Identifier component changed: ``X-Forwarded-For`` (proxy-
-        aware path).  Production traffic arrives via Cloudflare
-        Tunnel + nginx, both of which set ``X-Forwarded-For`` to the
-        original client IP -- ``_get_remote_addr()`` reads that
-        header first and only falls back to ``request.remote_addr``
-        when it is absent.  Without this test the IP-drift coverage
-        would assert only the development-default code path
-        (``REMOTE_ADDR`` direct), not the production code path.
+        Identifier component changed: the client's address as nginx
+        forwards it, the production path.  A request from nginx's
+        address is from a caller on ``FORWARDED_ALLOW_IPS``, so the
+        app takes the client's address from its ``X-Forwarded-For``
+        and the session check hashes that address.  Without this test
+        the IP-drift coverage would assert only a direct caller's
+        ``REMOTE_ADDR``, never the address nginx forwards.
 
         Uses a fresh client (rather than ``auth_client``) so the
-        login can be issued with a deterministic
-        ``X-Forwarded-For`` value, avoiding the implicit fallback to
-        ``REMOTE_ADDR`` that ``auth_client`` triggers.
+        sign-in itself arrives through nginx.
         """
-        # pylint: disable=unused-argument  # seed_user, db are required
-        # by the auth flow; their fixtures arrange the user record.
 
-        # Log in with a deterministic X-Forwarded-For so the
-        # session's stored "_id" is the sha512 of that header (not
-        # the REMOTE_ADDR fallback).  The shared sign-in, on a browser
-        # the owner trusts, so the password finishes it.
+        # Sign in through nginx, so the session's stored "_id" is the
+        # sha512 of the forwarded address.  The shared sign-in, on a
+        # browser the owner trusts, so the password finishes it.
+        sign_in_from_a_trusted_browser(
+            client, SEED_USER_EMAIL, SEED_USER_PASSWORD, OWNERS_PAGE,
+            **through_nginx(_OTHER_REMOTE_ADDR),
+        )
+
+        # Sanity: the same forwarded address still reaches the dashboard.
+        same = client.get("/dashboard", **through_nginx(_OTHER_REMOTE_ADDR))
+        assert same.status_code == 200, (
+            "Setup failed: the same address through nginx should keep "
+            f"the session valid; got {same.status_code}"
+        )
+
+        # Another client address, through the same nginx.
+        drift = client.get(
+            "/dashboard",
+            follow_redirects=False,
+            **through_nginx(_OTHER_FORWARDED_ADDR),
+        )
+        assert drift.status_code == 302, (
+            "Strong session protection should redirect to /login when "
+            f"nginx forwards another address; got {drift.status_code}"
+        )
+        assert "/login" in drift.headers["Location"], (
+            "Redirect target must be the login view; got "
+            f"{drift.headers['Location']!r}"
+        )
+
+    @pytest.mark.usefixtures("db", "seed_user")
+    def test_a_stolen_session_naming_the_owners_address_is_signed_out(self, app):
+        """A copy of the owner's session, sent from another address
+        with the owner's address forged leftmost in
+        ``X-Forwarded-For``, must be treated as anonymous.
+
+        The attack ruling plan#4213 closes.  A proxy that appends
+        (``$proxy_add_x_forwarded_for``) leaves the client's own claim
+        leftmost, and Flask-Login reads the leftmost entry for itself,
+        so a thief who knew the owner's address and browser passed the
+        check.  The app removes the header once it has chosen the
+        address, so the check hashes the address the proxy wrote: the
+        thief's.
+
+        The copy first asks from the owner's own address and is let
+        in, so its later redirect is the forged address's doing and
+        nothing else about the copy.
+        """
+        owner = signed_in_browser(app, _OTHER_REMOTE_ADDR)
+        thief = stolen_session(app, owner)
+
+        at_the_owners_address = thief.get(
+            "/dashboard", **through_nginx(_OTHER_REMOTE_ADDR),
+        )
+        assert at_the_owners_address.status_code == 200, (
+            "Setup failed: the copy should answer at the owner's "
+            f"address; got {at_the_owners_address.status_code}"
+        )
+
+        forged = thief.get(
+            "/dashboard",
+            environ_base={"REMOTE_ADDR": NGINX_ADDRESS},
+            # As an appending proxy writes it: the thief's claim, then
+            # the address the proxy saw.
+            headers={
+                "X-Forwarded-For": (
+                    f"{_OTHER_REMOTE_ADDR}, {_OTHER_FORWARDED_ADDR}"
+                ),
+            },
+            follow_redirects=False,
+        )
+        assert forged.status_code == 302, (
+            "A forged leftmost X-Forwarded-For must not carry a stolen "
+            f"session; got {forged.status_code}"
+        )
+        assert "/login" in forged.headers["Location"], (
+            "Redirect target must be the login view; got "
+            f"{forged.headers['Location']!r}"
+        )
+
+    @pytest.mark.usefixtures("db", "seed_user")
+    def test_an_untrusted_callers_forwarded_address_moves_nothing(self, client):
+        """A caller the app does not trust cannot change the address
+        its session is bound to by sending ``X-Forwarded-For``.
+
+        The test client's ``127.0.0.1`` is on no
+        ``FORWARDED_ALLOW_IPS``, so the app ignores its header for the
+        address the limits count, and the session check reads that
+        same address: a changed header from it is not a changed
+        device, so the session stays signed in.
+        """
         sign_in_from_a_trusted_browser(
             client, SEED_USER_EMAIL, SEED_USER_PASSWORD, OWNERS_PAGE,
             headers={"X-Forwarded-For": _OTHER_REMOTE_ADDR},
         )
 
-        # Sanity: the same XFF still resolves to the dashboard.
-        same = client.get(
-            "/dashboard",
-            headers={"X-Forwarded-For": _OTHER_REMOTE_ADDR},
-        )
-        assert same.status_code == 200, (
-            "Setup failed: same X-Forwarded-For should keep the "
-            f"session valid; got {same.status_code}"
-        )
-
-        # Drift X-Forwarded-For to a distinct address.  REMOTE_ADDR
-        # is unchanged but does not feed the identifier when XFF is
-        # present (see flask_login.utils._get_remote_addr).
-        drift = client.get(
+        moved = client.get(
             "/dashboard",
             headers={"X-Forwarded-For": _OTHER_FORWARDED_ADDR},
             follow_redirects=False,
         )
-        assert drift.status_code == 302, (
-            "Strong session protection should redirect to /login on "
-            f"X-Forwarded-For drift; got {drift.status_code}"
-        )
-        assert "/login" in drift.headers["Location"], (
-            "Redirect target must be the login view; got "
-            f"{drift.headers['Location']!r}"
+        assert moved.status_code == 200, (
+            "An untrusted caller's X-Forwarded-For must not move its "
+            f"session; got {moved.status_code}"
         )
 
     def test_unchanged_fingerprint_preserves_session(self, auth_client):

@@ -575,6 +575,18 @@ def _register_security_headers(app):
     The headers and the CSP closed in this hook implement the audit
     Phase-1 hardening bundle (Commit C-02).  See findings F-017, F-018,
     F-019, F-036, F-037, F-096, F-097 for the per-control rationale.
+
+    This hook is the one home of X-Content-Type-Options,
+    X-Frame-Options, Referrer-Policy and Permissions-Policy (ruling
+    plan#4210): no nginx file sets any of them.  nginx's ``add_header``
+    sends its copy beside the app's rather than replacing it, so while
+    both set them, production's ``/login`` carried each twice (measured
+    2026-11-14).  What that gives up: a response nginx makes itself
+    never passes through here, so a 502 while the app restarts, a 413
+    for a body over ``client_max_body_size`` and, in the bundled stack,
+    each ``/static/`` file its nginx serves from the shared volume carry
+    none of the four.  Those responses hold no user data, and they
+    already lacked the CSP and HSTS.
     """
 
     @app.after_request

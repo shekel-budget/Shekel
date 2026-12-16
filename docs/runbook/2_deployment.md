@@ -656,3 +656,109 @@ address, where no image was yet. The deploy across the move was rehearsed on a t
 whose health failed, `shekel-deploy` rolled back to the first image from this machine's copy while
 that address's registry was stopped, and `--rollback` did the same by hand. With the override's
 `pull_policy` set back to `always`, the same rollback failed at compose's pull.
+
+#### The shared nginx passes on only the address it verified (plan#2169)
+
+plan#2169 changes two of 2.5's host copies. `conf.d/shekel.conf` sends `X-Forwarded-For` as the
+address nginx verified (`$remote_addr`, ruling plan#4213), sets none of the four security headers
+the app sends (ruling plan#4210), and puts `limit_req zone=public burst=100 nodelay` on its HTTPS
+server (ruling plan#4215). `nginx.conf` changes in its comments alone. Both are right with the image
+production runs before the deploy as with the release's: the app has set the four headers on every
+response it makes since Commit C-02 (each arrived twice through nginx, measured 2026-11-14), and it
+reads the rightmost `X-Forwarded-For` entry, the one nginx writes, from either nginx. So the steps
+run before `shekel-deploy`, and a deploy or verify that fails after them leaves them in place: their
+rollback answers a failure of their own, never the deploy's.
+
+Production's container mounts `nginx.conf` as a single file, so each step copies with a plain `cp`,
+which rewrites the file in place. A copy that replaces the file (`install`, a `cp` with
+`--remove-destination`, or a write to a temporary file renamed over it) leaves the running container
+reading the old one.
+
+**1. Host steps**, at `/release` step 11 before `shekel-deploy`, in one call:
+
+```bash
+N=/opt/docker/nginx; Q=~/projects/Shekel/deploy/nginx-shared
+S=$(mktemp -d "$N/.plan-2169-$(date +%Y%m%d-%H%M%S)-XXXX") \
+    && cp -p "$N/nginx.conf" "$N/conf.d/shekel.conf" "$S/" && echo "snapshot=$S" \
+    && cp "$Q/nginx.conf" "$N/nginx.conf" && cp "$Q/conf.d/shekel.conf" "$N/conf.d/shekel.conf" \
+    && docker exec nginx nginx -t && docker exec nginx nginx -s reload; echo "exit=$?"
+```
+
+It snapshots both host files into `$S` (0700, under the directory the homelab repository's
+allow-list leaves out) and prints `snapshot=$S`, copies both in from `main`, has nginx test the
+result, and reloads it, which keeps open connections. Exit 0 goes on to step 2. Any other exit is a
+STOP: with no `snapshot=` line nothing was written; with one, step 3 puts both files back first,
+since a failed test leaves files on disk that nginx would refuse at its next start.
+
+**2. Its read-back**, which reads only:
+
+```bash
+N=/opt/docker/nginx; Q=~/projects/Shekel/deploy/nginx-shared; H=shekel.saltyreformed.com
+cmp "$Q/nginx.conf" "$N/nginx.conf" && cmp "$Q/conf.d/shekel.conf" "$N/conf.d/shekel.conf" \
+    && docker exec nginx cat /etc/nginx/nginx.conf | cmp - "$Q/nginx.conf"; echo "same=$?"
+IP=$(dig +short @1.1.1.1 "$H" A | tail -n 1); n=0
+until [ "$n" -ge 10 ]; do
+    n=$((n + 1))
+    R=$(curl -sSI --max-time 10 --resolve "$H:443:$IP" "https://$H/login") || R=""
+    [ "$(printf '%s\n' "$R" | grep -ci '^x-frame-options:')" = 1 ] && break
+    sleep 1
+done; echo "tries=$n"
+printf '%s\n' "$R" | head -n 1
+for h in x-content-type-options x-frame-options referrer-policy permissions-policy; do
+    printf '%s=%s\n' "$h" "$(printf '%s\n' "$R" | grep -ci "^$h:")"
+done
+```
+
+It holds on `same=0`, a 200 status line and each of the four headers `=1`: the app's copy alone,
+where before step 1 each arrived twice. `same=0` also says the running container reads the new
+`nginx.conf`. The request goes through Cloudflare, as a client's does: `1.1.1.1` answers with
+Cloudflare's address, whatever this machine's own resolver says. It asks up to ten times, a second
+apart, because `nginx -s reload` returns once it has signalled nginx, and the old workers answer
+until the new ones start. A config nginx never loads still reads twice on the tenth try. Anything
+else is a STOP: step 3, then nothing more merges or deploys until the developer answers.
+
+**3. Rollback**, when step 1 failed after its `snapshot=` line or its read-back did not hold:
+
+```bash
+N=/opt/docker/nginx; S=<step 1's snapshot path>
+[ -s "$S/nginx.conf" ] && [ -s "$S/shekel.conf" ] \
+    && cp "$S/nginx.conf" "$N/nginx.conf" && cp "$S/shekel.conf" "$N/conf.d/shekel.conf" \
+    && docker exec nginx nginx -t && docker exec nginx nginx -s reload; echo "exit=$?"
+```
+
+It puts both files back in place and reloads nginx onto them, which is harmless when step 1 never
+reloaded. Any exit but 0 is a STOP for the developer, with nginx serving whatever it last loaded.
+
+**4. Clean up**, once `/release` step 11's checks hold. On a STOP the snapshot stays, named in the
+record, until the developer's answer.
+
+```bash
+S=<step 1's snapshot path>
+[ -s "$S/shekel.conf" ] && rm -r "$S"; echo "exit=$?"
+```
+
+The homelab repository (`/opt/docker`) records both files in its nightly snapshot
+(`scripts/git-snapshot.sh`, 02:30), as it does every change to its allow-listed files.
+
+**Measured 2026-12-15**, about 8:45 PM EST: each block above run verbatim under bash and under zsh,
+in a private mount namespace (`unshare -rm`) that held a copy of the host's two files at
+`/opt/docker/nginx` and this branch at `~/projects/Shekel`, against a throwaway `nginx` container of
+production's pinned image (`nginx:1.31.11` by digest) on the rootless daemon, its `nginx.conf`
+mounted as a single file as production's is, in front of a stub that answers with the four headers
+as the app does. The read-back's request went to that container (`curl -k --connect-to`) in place of
+the `1.1.1.1` lookup.
+
+- Before step 1 the read-back printed `same=1` and each header `=2` on all ten tries, as production
+  answered on 2026-11-14.
+- Step 1 exited 0; its snapshot, 0700, held both files as they were. Read at once, the read-back
+  needed two tries and then printed `same=0`, a 200 and each header `=1`. A probe of its own saw the
+  new config 0.23 s after step 1 returned, and the old one at 0.01 s.
+- Step 3 put both files back byte for byte and reloaded; the read-back then refused, as above.
+- With a vhost nginx refuses in place of `main`'s, step 1 printed `snapshot=` and nginx's error,
+  then exited 1, without reloading and with the refused file on disk; step 3 put both files back and
+  `nginx -t` passed. Step 3 with no snapshot exited 1 and wrote nothing.
+- The plain `cp` kept the file's inode, and the container read the new `nginx.conf`. `install` gave
+  it a new inode, and the container went on reading the old content.
+
+Not rehearsed: the steps on production's nginx, its other vhosts in `conf.d/` (the steps change only
+`shekel.conf`, and `nginx -t` reads every one), and the read-back through Cloudflare.

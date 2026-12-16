@@ -113,7 +113,8 @@ class TestDeployFilesExist:
 
     def test_shared_vhost_targets_app_container(self) -> None:
         """deploy/nginx-shared/conf.d/shekel.conf must proxy to the
-        shekel-prod-app container on the homelab network on port 8000.
+        shekel-prod-app container on port 8000, over the shekel-frontend
+        bridge the two share.
         """
         assert SHARED_VHOST_CONF.is_file(), (
             f"shared shekel.conf missing at {SHARED_VHOST_CONF}; "

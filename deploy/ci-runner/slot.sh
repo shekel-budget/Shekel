@@ -192,16 +192,13 @@ cmd_apply() {
     put "${MACHINE_JSON}" 0644 cat "${here}/machine.json"
 
     put "${SYSUSERS_FILE}" 0644 render_sysusers
-    # shellcheck disable=SC2310 # a predicate: its status is the answer
-    if was_changed "${SYSUSERS_FILE}"; then
-        systemd-sysusers "${SYSUSERS_FILE}"
-    fi
+    systemd-sysusers "${SYSUSERS_FILE}"
 
     put "${UNIT_DIR}/${SLICE}" 0644 render_slice
     put "${UNIT_DIR}/${SLOT_UNIT}" 0644 render_slot_unit
     systemctl daemon-reload
     echo "applied: the slots' accounts, ${SLICE} and ${SLOT_UNIT}; a running slot takes a new" \
-        "script at its next machine. Next: sudo ${here}/slot-test.sh"
+        "script at its next machine. Next: the proofs, network-test.sh first (README.md)"
 }
 
 cmd_remove() {

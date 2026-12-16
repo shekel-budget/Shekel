@@ -256,16 +256,22 @@ What refuses a machine's packet, by where it is sent:
 | Anything over IPv6 | Our table; firewalld's zone; this host forwards no IPv6, and takes no route advertisement from a tap. |
 | A listed port, from an address not the machine's own | Our table: it admits a listed port only from an address whose route leads back out the tap the packet came in by. |
 
-- **Our table**, `inet shekel_ci`, runs at prerouting priority `raw - 50` (ruling plan#4480), ahead
-  of every other chain on that hook: Docker's raw-table drops at `raw` and its port publishing at
-  `dstnat`. It checks a machine's sender address itself, so a machine cannot send as another (ruling
-  plan#4516): the kernel's own reverse-path filter is not used, since systemd sets every device's to
-  loose (`/usr/lib/sysctl.d/50-default.conf`) as udev adds it, and again after an update. It records
-  each dropped TCP and UDP flow for a day, with a counter of its own:
-  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which sender tried what.
-- **The tap's switches**, set by `tap-up`: IPv4 forwarding off, and no IPv6 route advertisements. A
-  write that turns this host's IPv4 forwarding off and on again turns it back on for every tap that
-  exists then; the test checks each tap's switches.
+- **Our table**, `inet shekel_ci`, drops every IP packet from a tap but those to a listed port. It
+  runs at prerouting priority `raw - 50` (ruling plan#4480), ahead of every other chain on that
+  hook: Docker's raw-table drops at `raw` and its port publishing at `dstnat`. It checks a machine's
+  sender address itself, so a machine cannot send as another (ruling plan#4516): the kernel's own
+  reverse-path filter is not used, since systemd sets every device's to loose
+  (`/usr/lib/sysctl.d/50-default.conf`) as udev adds it, and again after an update. It records each
+  dropped TCP and UDP flow, with a counter of its own, until the flow has been quiet for a day:
+  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which sender tried what. Each
+  record holds 16,384 flows. A machine that tries more ports than that fills it, and later flows are
+  dropped unrecorded until `apply` empties it; the counter `dropped` still counts their packets.
+- **The tap's switches**, set by `tap-up`:
+  - IPv4 forwarding off. A write that turns this host's IPv4 forwarding off and on again turns it
+    back on for every tap that exists then.
+  - No IPv6 route advertisements.
+  - ARP answered for the tap's own address alone (`arp_ignore=1`). ARP is not IP, so the table never
+    sees it, and without this a machine could ask which other addresses this host holds.
 - **firewalld's `shekel-ci` zone** takes every tap (`shekel-ci-+`), target `DROP`, and admits only
   the listed ports. Without it a tap would fall into the default `drop` zone, which admits http and
   https and forwards to the LAN.
@@ -285,10 +291,16 @@ NetworkManager setting and three units, and starts them:
 - `shekel-ci-relay@.socket` and `shekel-ci-relay@.service` are the relays, one instance per listed
   port.
 
-Running it again changes nothing that is current. When the zone changes (the first time, and when
-`CI_PORTS` changes), it reloads firewalld: firewalld rebuilds its own table, and Docker re-adds its
-bridges to the `docker` zone when told of the reload. When the script changes, it reloads the table,
-which empties its counters and records.
+Run again, it repairs what a run that failed part way left, since each step asks the live state:
+
+- It loads the table every time, in one step, which empties the table's counters and records.
+- It reloads firewalld only when the running zone is not the one the script writes (the first time,
+  and when `CI_PORTS` changes). firewalld then rebuilds its own table, and Docker re-adds its
+  bridges to the `docker` zone when told of the reload.
+- It starts a relay again only when its unit file is newer than it, which ends the connections that
+  relay holds.
+
+Then apply the slots ("Applying them" below): the proofs share their names and images.
 
 ### The proof
 
@@ -296,8 +308,9 @@ which empties its counters and records.
 sudo deploy/ci-runner/network-test.sh
 ```
 
-The test boots two machines from the installed images, on slots 62 and 63. The sibling listens on
-its own address. From the prober, every target is tried at once:
+It needs the slots applied too, and `shekel-prod-db`, `socket-proxy` and `gitea` running, whose
+addresses it reads. It boots two machines from the installed images, on slots 62 and 63. The sibling
+listens on its own address. From the prober, every target is tried at once:
 
 - each listed port on the CI address must answer, through its relay;
 - every other target must be refused, and its flow must gain packets in the table's record.
@@ -390,7 +403,7 @@ Firecracker PID's machine, which the kernel makes in the root cgroup (measured 2
 
 ### Applying them
 
-The network comes first (`network.sh apply`), and the images must be installed. Then:
+The network comes first (`network.sh apply`): `slot.sh` reads its installed script. Then:
 
 ```bash
 sudo deploy/ci-runner/slot.sh apply
@@ -500,18 +513,27 @@ so the test's record goes to `shekel-audits` (ruling plan#4448).
 
 ## Rebuilding a host
 
-The nightly off-site copy holds `/etc`, so CI's units, its firewalld zone and the registration
-token's encrypted file come back with it. The programs, the images, the storage and the key that
-file is encrypted with do not. So each part is made again, from this folder, in this order; `apply`
-leaves a restored file that is current as it is. Each step is its own section above.
+The nightly off-site copy holds `/etc`, so CI's units, its firewalld zone, its `/etc/fstab` line and
+the registration token's encrypted file come back with it, the slots still enabled. The programs,
+the images, the storage and the key that file is encrypted with do not.
+
+First take away what would run or mount without them: delete the line for `/var/lib/shekel-ci` from
+`/etc/fstab`, since it names the old filesystem, and stop the slots:
+
+```bash
+sudo systemctl disable --now shekel-ci-slot@{0..5}.service
+```
+
+Then each part is made again from this folder, in this order. Each step is its own section above.
 
 1. The prerequisites, 1 to 4.
 2. The machine's images.
-3. The network: `network.sh apply`, then `network-test.sh`.
-4. The slots: `slot.sh apply`, then `slot-test.sh`.
-5. The runner on the host, then `job-test.sh`. Gitea comes first (`forge/gitea/README.md`, "After
+3. The runner on the host.
+4. The network, then the slots: `network.sh apply`, then `slot.sh apply`.
+5. What the proofs need running: production's stack and Gitea (`forge/gitea/README.md`, "After
    losing the host").
-6. The registration token, then the six slots. The token's restored file is no use: `systemd-creds`
+6. The three proofs: `network-test.sh`, `slot-test.sh`, then `job-test.sh`.
+7. The registration token, then the six slots. The token's restored file is no use: `systemd-creds`
    encrypts it with a key of the host it was made on (`/var/lib/systemd/credential.secret`).
 
 ## Upgrading
@@ -524,13 +546,13 @@ A pin moves by a pull request ("Updating a pin"). Once it has landed, from a che
   each: while it holds two, a slot starts no machine, and tries again every 5 seconds.
 - **Firecracker**: prerequisite 1's block again.
 - **The runner**: the root disk, and the host's copy with the block in "The runner on the host".
-- **`network.sh`, `slot.sh` or `machine.json`**: `apply` again. Where `apply` changes the network's
-  table or zone, it says what it wrote.
+- **`network.sh`, `slot.sh` or `machine.json`**: `apply` again, the network's first. `slot.sh` reads
+  the installed `network.sh`, so a change to either is followed by both.
 
-Nothing running has to stop. A machine keeps the kernel and root disk it booted from, through its
-jail's own links, and its slot takes the new ones at its next machine. A machine waiting for a job
-would take that job on the old ones; `sudo systemctl restart shekel-ci-slot@N.service` replaces it
-now, and ends its job if it has one.
+Nothing running has to stop, but a changed relay ends the connections it holds. A machine keeps the
+kernel and root disk it booted from, through its jail's own links, and its slot takes the new ones
+at its next machine. A machine waiting for a job would take that job on the old ones;
+`sudo systemctl restart shekel-ci-slot@N.service` replaces it now, and ends its job if it has one.
 
 Then run the three proofs, `network-test.sh`, `slot-test.sh` and `job-test.sh`. Run `job-test.sh`
 after an upgrade of Gitea too: the runner and Gitea are two halves of one protocol.

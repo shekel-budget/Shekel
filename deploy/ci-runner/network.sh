@@ -9,25 +9,28 @@
 # packets are only ever delivered to this host, never forwarded, and each
 # machine's tap is locked four ways:
 #
-#   - our table, `inet shekel_ci`, drops everything from a tap but the listed
-#     ports on CI_ADDR, and all IPv6.  It admits a listed port's packet only
-#     from an address whose route leads back out the tap it came in by, so a
-#     machine cannot send as another (ruling plan#4516).  It runs at
-#     prerouting `raw - 50`, ahead of every other chain on the hook: Docker's
-#     raw-table drops at `raw`, and its port publishing at `dstnat`, which
-#     would otherwise carry a machine's packet to nginx.  It records each
-#     dropped TCP and UDP flow, by sender, destination and port, with a counter
-#     of its own (`sudo nft list set inet shekel_ci dropped4`), for a day.
+#   - our table, `inet shekel_ci`, drops every IP packet from a tap, IPv6
+#     included, but those to the listed ports on CI_ADDR.  It admits a listed
+#     port's packet only from an address whose route leads back out the tap it
+#     came in by, so a machine cannot send as another (ruling plan#4516).  It
+#     runs at prerouting `raw - 50`, ahead of every other chain on the hook:
+#     Docker's raw-table drops at `raw`, and its port publishing at `dstnat`,
+#     which would otherwise carry a machine's packet to a container.  It records
+#     each dropped TCP and UDP flow, by sender, destination and port, with a
+#     counter of its own (`sudo nft list set inet shekel_ci dropped4`), for a
+#     day, up to FLOW_RECORDS of them.
 #   - the tap's IPv4 forwarding is off, so the kernel routes nothing a machine
 #     sends anywhere but to this host.  For a port Docker publishes on every
-#     host address (nginx's 80 and 443, UniFi's 8080), firewalld's `ct status
-#     dnat accept` and Docker's own forwarding rules both pass a rewritten
-#     packet, so this switch is the lock there beside our table.  A write that
-#     turns the host's IPv4 forwarding off and on again turns it back on for
-#     every tap; network-test.sh checks it.
+#     host address, firewalld and Docker's own forwarding rules both pass a
+#     packet Docker has rewritten, so this switch is the lock there beside our
+#     table.  A write that turns the host's IPv4 forwarding off and on again
+#     turns it back on for every tap; network-test.sh checks every tap.
 #   - firewalld's `shekel-ci` zone, target DROP, admits only the listed ports.
 #   - the tap takes no IPv6 router advertisement, so a machine cannot give this
 #     host a route.
+#
+# ARP is not IP, so the table never sees it: the tap answers it for its own
+# address alone, so a machine cannot ask which other addresses this host holds.
 #
 # NetworkManager leaves every shekel-ci device alone.  Slot N's tap is
 # shekel-ci-N, holding 10.250.0.(4N+1)/30, and its machine is 10.250.0.(4N+2),
@@ -35,7 +38,8 @@
 # host or the LAN (ruling plan#4447).
 #
 # Usage, as root but for show and machine-config:
-#   network.sh apply              install or update all of it, and load it
+#   network.sh apply              install or update all of it, and load it; run
+#                                 again, it repairs what a failed run left
 #   network.sh remove             take all of it away; refused while a tap exists
 #   network.sh show               print the table apply loads; changes nothing
 #   network.sh up | down          the boot unit's: load or unload the table and
@@ -63,6 +67,10 @@ readonly CI_PORTS=("${GITEA_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
 readonly SLOT_COUNT=64
+# The most dropped flows each record holds, so a machine cannot fill this
+# host's memory.  A full record takes no new flow until one has been quiet for
+# a day or apply loads the table again; a flow it lacks is dropped all the same.
+readonly FLOW_RECORDS=16384
 
 readonly TABLE=shekel_ci
 readonly TAP_PREFIX=shekel-ci-
@@ -119,7 +127,7 @@ table inet ${TABLE} {
 
 	set dropped4 {
 		type ipv4_addr . ipv4_addr . inet_proto . inet_service
-		size 16384
+		size ${FLOW_RECORDS}
 		flags dynamic, timeout
 		timeout 1d
 		counter
@@ -127,7 +135,7 @@ table inet ${TABLE} {
 
 	set dropped6 {
 		type ipv6_addr . ipv6_addr . inet_proto . inet_service
-		size 16384
+		size ${FLOW_RECORDS}
 		flags dynamic, timeout
 		timeout 1d
 		counter
@@ -241,9 +249,7 @@ LockPersonality=yes
 EOF
 }
 
-# put FILE MODE COMMAND...: write COMMAND's output to FILE when it differs,
-# and record FILE in changed.
-changed=()
+# put FILE MODE COMMAND...: write COMMAND's output to FILE when it differs.
 put() {
     local file=$1 mode=$2 tmp
     tmp="$(mktemp "${file}.XXXXXX")"
@@ -253,17 +259,27 @@ put() {
         rm -f "${tmp}"
     else
         mv "${tmp}" "${file}"
-        changed+=("${file}")
         echo "wrote ${file}"
     fi
 }
 
-was_changed() {
-    local file
-    for file in "${changed[@]}"; do
-        [[ ${file} == "$1" ]] && return 0
-    done
-    return 1
+# zone_is_live: whether the zone firewalld runs is the one its file says.
+# Their first lines differ: the running zone's says whether it is active.
+zone_is_live() {
+    local live filed
+    live="$(firewall-cmd --info-zone="${ZONE}" 2>/dev/null)" || return 1
+    filed="$(firewall-offline-cmd --info-zone="${ZONE}")"
+    [[ ${live#*$'\n'} == "${filed#*$'\n'}" ]]
+}
+
+# outdated UNIT FILE: whether UNIT is running since before FILE was written, or
+# since the same second.
+outdated() {
+    local started written
+    systemctl is-active --quiet "$1" || return 1
+    started="$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$1")"
+    written="$(stat -c %Y "$2")"
+    ((${started#@} <= written))
 }
 
 # The relay sockets systemd has loaded, one per line.
@@ -271,23 +287,23 @@ relay_sockets() {
     systemctl list-units --all --plain --no-legend "${RELAY}@*.socket" | awk '{ print $1 }'
 }
 
+# Each step asks the live state, never what this run wrote: so a run that failed
+# part way is repaired by the next.
 cmd_apply() {
     need_root
-    local unit port listed socket sockets addr stale=false
+    local port listed socket sockets service
 
     put "${INSTALLED}" 0755 cat "${BASH_SOURCE[0]}"
 
     put "${NM_FILE}" 0644 render_nm
-    # shellcheck disable=SC2310 # a predicate: its status is the answer
-    if was_changed "${NM_FILE}"; then
-        nmcli general reload conf
-    fi
+    nmcli general reload conf
 
-    # A reload rebuilds firewalld's own table only; Docker re-adds its bridges'
-    # zone when firewalld tells it of the reload.
+    # firewalld drops new connections while it reloads, so only when it must.
+    # It rebuilds its own table only; Docker re-adds its bridges' zone when
+    # firewalld tells it of the reload.
     put "${ZONE_FILE}" 0644 render_zone
     # shellcheck disable=SC2310 # a predicate: its status is the answer
-    if was_changed "${ZONE_FILE}"; then
+    if ! zone_is_live; then
         firewall-cmd --check-config
         firewall-cmd --reload
     fi
@@ -297,28 +313,20 @@ cmd_apply() {
     put "${UNIT_DIR}/${RELAY}@.service" 0644 render_relay_service
     systemctl daemon-reload
 
-    # The table is replaced whole, its counters and records with it, so it is
-    # loaded again only when the script changed or the table or address is gone.
-    # shellcheck disable=SC2310 # a predicate: its status is the answer
-    if was_changed "${INSTALLED}"; then
-        stale=true
-    fi
-    if ! nft list table inet "${TABLE}" >/dev/null 2>&1; then
-        stale=true
-    fi
-    addr="$(ip -o addr show dev "${ADDR_DEV}" to "${CI_ADDR}/32" 2>/dev/null || true)"
-    if [[ -z ${addr} ]]; then
-        stale=true
-    fi
+    # The table is replaced whole, in one step, and its counters and records
+    # start again.  A reload, not a restart, which would stop the slots.
     systemctl enable "${NETWORK_UNIT}"
-    if ! systemctl is-active --quiet "${NETWORK_UNIT}"; then
-        systemctl start "${NETWORK_UNIT}"
-    elif [[ ${stale} == true ]]; then
-        systemctl reload "${NETWORK_UNIT}"
-    fi
+    systemctl reload-or-restart "${NETWORK_UNIT}"
 
     for port in "${CI_PORTS[@]}"; do
-        systemctl enable --now "${RELAY}@${port}.socket"
+        socket="${RELAY}@${port}.socket"
+        service="${RELAY}@${port}.service"
+        # shellcheck disable=SC2310 # a predicate: its status is the answer
+        if outdated "${socket}" "${UNIT_DIR}/${RELAY}@.socket" \
+            || outdated "${service}" "${UNIT_DIR}/${RELAY}@.service"; then
+            systemctl stop "${socket}" "${service}"
+        fi
+        systemctl enable --now "${socket}"
     done
     sockets="$(relay_sockets)"
     while read -r socket; do
@@ -328,15 +336,14 @@ cmd_apply() {
             [[ ${socket} == "${RELAY}@${port}.socket" ]] && listed=true
         done
         if [[ ${listed} == false ]]; then
-            unit="${socket%.socket}.service"
             systemctl disable --now "${socket}"
-            systemctl stop "${unit}"
+            systemctl stop "${socket%.socket}.service"
             echo "stopped ${socket}: its port is no longer listed"
         fi
     done <<<"${sockets}"
 
     echo "applied: the table, the CI address, firewalld's ${ZONE} zone and the relays" \
-        "for port(s) ${CI_PORTS[*]}. Next: sudo $(dirname "${BASH_SOURCE[0]}")/network-test.sh"
+        "for port(s) ${CI_PORTS[*]}. Next: slot.sh apply, then the proofs (README.md)"
 }
 
 cmd_remove() {
@@ -407,7 +414,8 @@ cmd_tap_up() {
     # No reverse-path filter here: the table checks a machine's sender address.
     # systemd sets every device's to loose (50-default.conf), as udev adds the
     # device and again after an update (ruling plan#4516).
-    sysctl -q -w "net.ipv4.conf.${tap}.forwarding=0" "net.ipv6.conf.${tap}.accept_ra=0"
+    sysctl -q -w "net.ipv4.conf.${tap}.forwarding=0" "net.ipv4.conf.${tap}.arp_ignore=1" \
+        "net.ipv6.conf.${tap}.accept_ra=0"
     ip addr add "${host}/30" dev "${tap}"
     ip link set "${tap}" up
 }

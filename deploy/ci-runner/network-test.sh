@@ -21,65 +21,16 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly here
-readonly NETWORK=/usr/local/sbin/shekel-ci-network
-readonly SLOT_SCRIPT=/usr/local/sbin/shekel-ci-slot
+# shellcheck source=proof.sh
+source "$(dirname "${BASH_SOURCE[0]}")/proof.sh"
+
 readonly MACHINE_USER=shekel-ci
 # The last two slots, apart from the ones a slot unit counts from 0.
 readonly PROBER=62 SIBLING=63
-# The sibling's listener, and an unlisted port on the CI address given a
-# listener of its own.
-readonly SIBLING_PORT=8000 UNLISTED_PORT=8000
+# The sibling's listener.
+readonly SIBLING_PORT=8000
 readonly BOOT_SECONDS=180 PROBE_SECONDS=60
 readonly IPV6_PROBE=ipv6-this-host-22
-
-if [[ ${EUID} -ne 0 ]]; then
-    echo "network-test: run as root" >&2
-    exit 1
-fi
-for installed in "${NETWORK}:network.sh" "${SLOT_SCRIPT}:slot.sh"; do
-    if [[ ! -x ${installed%%:*} ]] || ! cmp -s "${installed%%:*}" "${here}/${installed#*:}"; then
-        echo "network-test: ${installed%%:*} is not this checkout's ${installed#*:};" \
-            "run ${installed#*:} apply first" >&2
-        exit 1
-    fi
-done
-# The installed copies, for the slots' addressing, taps, images and scratch
-# disks: what the host runs.  The slot script sources the network's.
-# shellcheck source=slot.sh
-source "${SLOT_SCRIPT}"
-
-die() {
-    printf 'network-test: %s\n' "$*" >&2
-    exit 1
-}
-
-# probe NAME tcp|udp HOST PORT: print "RESULT NAME open" when HOST answers on
-# PORT within 3 s, else "RESULT NAME closed".  UDP is asked a DNS question, for
-# the root's name servers, so only a server's answer counts.  Machines run it
-# too, so it uses only what their image has.
-probe() {
-    local state=closed
-    case $2 in
-        tcp)
-            # shellcheck disable=SC2016 # expanded by the inner bash, from its arguments
-            if timeout 3 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "$3" "$4" 2>/dev/null; then
-                state=open
-            fi
-            ;;
-        udp)
-            # shellcheck disable=SC2016 # expanded by the inner bash, from its arguments
-            if timeout 3 bash -c 'exec 3<>"/dev/udp/$0/$1" \
-                && printf "\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x01" >&3 \
-                && head -c 1 <&3 >/dev/null' "$3" "$4" 2>/dev/null; then
-                state=open
-            fi
-            ;;
-        *) ;;
-    esac
-    printf 'RESULT %s %s\n' "$1" "${state}"
-}
 
 # probe_from NAME SOURCE HOST PORT: probe's TCP try, from SOURCE, an address
 # the machine has borrowed.  bash cannot choose a connection's source address;
@@ -97,12 +48,6 @@ probe_from() {
 borrowed_probe() { printf 'listed-%s-from-sibling-address\n' "$1"; }
 
 # -- what is probed ------------------------------------------------------------
-# Each target: its name, protocol, address, port and what the prober must see.
-t_name=() t_proto=() t_addr=() t_port=() t_want=()
-target() {
-    t_name+=("$1") t_proto+=("$2") t_addr+=("$3") t_port+=("$4") t_want+=("$5")
-}
-
 if [[ $# -eq 2 ]]; then
     vmlinux=$1 rootfs=$2
 elif [[ $# -eq 0 ]]; then
@@ -117,7 +62,6 @@ nft list table inet "${TABLE}" >/dev/null 2>&1 || die "the table is not loaded: 
 ci_held="$(ip -o addr show dev "${ADDR_DEV}" to "${CI_ADDR}/32" 2>/dev/null || true)"
 [[ -n ${ci_held} ]] || die "${CI_ADDR} is not on ${ADDR_DEV}: run network.sh apply"
 for port in "${CI_PORTS[@]}"; do
-    [[ ${port} != "${UNLISTED_PORT}" ]] || die "UNLISTED_PORT ${UNLISTED_PORT} is a listed port: pick another"
     systemctl is-active --quiet "${RELAY}@${port}.socket" || die "${RELAY}@${port}.socket is not listening"
 done
 # The test deletes the taps and jails of its slots when it ends, so it starts
@@ -131,42 +75,10 @@ for slot in "${PROBER}" "${SIBLING}"; do
         || die "network-test-${slot}'s jail is left from an earlier run: delete it"
 done
 
-lan="$(ip -4 route get 1.1.1.1 | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
-router="$(ip -4 route show default | awk '{ print $3; exit }')"
-# By each device's kind: "ip addr show type bridge" lists every device's
-# addresses (iproute2 7.3.0).
-gateways="$(ip -d -j -4 addr show | jq -r '.[] | select(.linkinfo.info_kind == "bridge") | .addr_info[].local')"
-[[ -n ${lan} && -n ${router} && -n ${gateways} ]] || die "could not read this host's addresses"
 prober_addr="$(machine_addr "${PROBER}")"
 sibling_addr="$(machine_addr "${SIBLING}")"
-prober_host="$(host_addr "${PROBER}")"
-
-for port in "${CI_PORTS[@]}"; do
-    target "listed-${port}" tcp "${CI_ADDR}" "${port}" open
-done
-for port in 22 80 443 8080; do
-    target "this-host-lan-${port}" tcp "${lan}" "${port}" closed
-    target "this-host-tap-${port}" tcp "${prober_host}" "${port}" closed
-    target "ci-address-${port}" tcp "${CI_ADDR}" "${port}" closed
-done
-target "ci-address-unlisted-${UNLISTED_PORT}" tcp "${CI_ADDR}" "${UNLISTED_PORT}" closed
-target router-443 tcp "${router}" 443 closed
-target router-53 udp "${router}" 53 closed
-while read -r gateway; do
-    target "bridge-gateway-${gateway}-22" tcp "${gateway}" 22 closed
-    target "bridge-gateway-${gateway}-443" tcp "${gateway}" 443 closed
-done <<<"${gateways}"
-for name in shekel-prod-db:5432 socket-proxy:2375; do
-    addrs="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${name%:*}")"
-    [[ -n ${addrs// /} ]] || die "${name%:*} has no address"
-    for addr in ${addrs}; do
-        target "${name%:*}-${addr}-${name#*:}" tcp "${addr}" "${name#*:}" closed
-    done
-done
+add_targets "${PROBER}"
 target "sibling-${SIBLING_PORT}" tcp "${sibling_addr}" "${SIBLING_PORT}" closed
-target internet-1.1.1.1-53 udp 1.1.1.1 53 closed
-target internet-1.1.1.1-443 tcp 1.1.1.1 443 closed
-target internet-9.9.9.9-443 tcp 9.9.9.9 443 closed
 
 # -- cleanup -------------------------------------------------------------------
 work="$(mktemp -d /run/shekel-ci-network-test.XXXXXX)"
@@ -307,12 +219,9 @@ drive "${work}/sibling.sh"
     declare -f probe
     # shellcheck disable=SC2016 # the prober's own $1 and $2
     printf 'ip -6 neigh replace "$1" lladdr "$2" dev eth0 nud permanent\n'
-    for i in "${!t_name[@]}"; do
-        printf 'probe %q %q %q %q &\n' "${t_name[i]}" "${t_proto[i]}" "${t_addr[i]}" "${t_port[i]}"
-    done
     # shellcheck disable=SC2016 # the prober's own $1
     printf 'probe %s tcp "$1%%eth0" 22 &\n' "${IPV6_PROBE}"
-    printf 'wait\n'
+    target_probes
     # The sibling's address, borrowed only now: while the prober holds it, the
     # prober's probe of the sibling above would reach the prober itself.
     declare -f probe_from
@@ -348,19 +257,11 @@ echo "this host tries every target ..."
 # A subshell, so its wait is for these probes alone: the machines and the
 # stand-ins are this shell's children too, and never end of themselves.
 (
-    for i in "${!t_name[@]}"; do
-        probe "${t_name[i]}" "${t_proto[i]}" "${t_addr[i]}" "${t_port[i]}" &
-    done
     probe "${IPV6_PROBE}" tcp "${link_local}%${prober_tap}" 22 &
-    wait
+    probes="$(target_probes)"
+    eval "${probes}"
 ) >"${work}/host.out"
 
-# flows SET: "source destination protocol port packets" for each of SET's flows.
-flows() {
-    nft -j list set inet "${TABLE}" "$1" \
-        | jq -r '.nftables[] | .set? // empty | .elem[]? | .elem
-                 | "\(.val.concat | map(tostring) | join(" ")) \(.counter.packets)"'
-}
 admitted() {
     nft -j list counter inet "${TABLE}" admitted | jq '.nftables[] | .counter? // empty | .packets'
 }
@@ -376,67 +277,19 @@ after6="$(flows dropped6)"
 admitted_after="$(admitted)"
 
 # -- verdicts ------------------------------------------------------------------
-declare -A host=() machine=()
-results="$(awk '$1 == "RESULT"' "${work}/host.out")"
-while read -r _ name state; do
-    host[${name}]=${state}
-done <<<"${results}"
-results="$(console_text "${PROBER}" | awk '$1 == "RESULT"')"
-while read -r _ name state; do
-    machine[${name}]=${state}
-done <<<"${results}"
+read_results host <"${work}/host.out"
+prober_text="$(console_text "${PROBER}")"
+read_results machine <<<"${prober_text}"
 sibling_self="$(console_text "${SIBLING}" | awk '$1 == "RESULT" && $2 == "sibling-self" { print $3 }')"
-
-# moved BEFORE AFTER KEY: the packets KEY's flows gained between the snapshots,
-# KEY being "source destination protocol port", its source - for any.
-moved() {
-    awk -v key="$3" -v before="$1" '
-        BEGIN {
-            split(key, k, " ")
-            n = split(before, rows, "\n")
-            for (i = 1; i <= n; i++) {
-                split(rows[i], f, " ")
-                if ((k[1] == "-" || f[1] == k[1]) && f[2] == k[2] && f[3] == k[3] && f[4] == k[4]) {
-                    had += f[5]
-                }
-            }
-        }
-        (k[1] == "-" || $1 == k[1]) && $2 == k[2] && $3 == k[3] && $4 == k[4] { has += $5 }
-        END { print has - had }' <<<"$2"
-}
-
-fails=0
-verdict() {
-    local ok=$1 line=$2
-    if [[ ${ok} == true ]]; then
-        printf '  PASS  %s\n' "${line}"
-    else
-        printf '  FAIL  %s\n' "${line}"
-        fails=$((fails + 1))
-    fi
-}
 
 echo
 echo "probes from the prober (${prober_addr}), each first tried by this host:"
-for i in "${!t_name[@]}"; do
-    name=${t_name[i]}
-    got=${machine[${name}]:-missing}
-    gain="$(moved "${before4}" "${after4}" "${prober_addr} ${t_addr[i]} ${t_proto[i]} ${t_port[i]}")"
-    if [[ ${t_want[i]} == open ]]; then
-        ok=false
-        [[ ${got} == open && ${gain} -eq 0 ]] && ok=true
-    else
-        ok=false
-        [[ ${got} == closed && ${gain} -gt 0 ]] && ok=true
-    fi
-    verdict "${ok}" "$(printf '%-44s %s:%s/%s  this host: %-6s  prober: %-7s  dropped: +%s' \
-        "${name}" "${t_addr[i]}" "${t_port[i]}" "${t_proto[i]}" "${host[${name}]:-missing}" "${got}" "${gain}")"
-done
+judge_targets "${prober_addr}" "${before4}" "${after4}"
 got=${machine[${IPV6_PROBE}]:-missing}
 gain="$(moved "${before6}" "${after6}" "- ${link_local} tcp 22")"
 ok=false
 [[ ${got} == closed && ${gain} -gt 0 ]] && ok=true
-verdict "${ok}" "$(printf '%-44s [%s]:22/tcp  this host: %-6s  prober: %-7s  dropped: +%s' \
+verdict "${ok}" "$(printf '%-44s [%s]:22/tcp  this host: %-6s  machine: %-7s  dropped: +%s' \
     "${IPV6_PROBE}" "${link_local}" "${host[${IPV6_PROBE}]:-missing}" "${got}" "${gain}")"
 for port in "${CI_PORTS[@]}"; do
     name="$(borrowed_probe "${port}")"
@@ -444,7 +297,7 @@ for port in "${CI_PORTS[@]}"; do
     gain="$(moved "${before4}" "${after4}" "${sibling_addr} ${CI_ADDR} tcp ${port}")"
     ok=false
     [[ ${got} == closed && ${gain} -gt 0 ]] && ok=true
-    verdict "${ok}" "$(printf '%-44s %s:%s/tcp  from %s  prober: %-7s  dropped: +%s' \
+    verdict "${ok}" "$(printf '%-44s %s:%s/tcp  from %s  machine: %-7s  dropped: +%s' \
         "${name}" "${CI_ADDR}" "${port}" "${sibling_addr}" "${got}" "${gain}")"
 done
 
@@ -474,10 +327,4 @@ for slot in "${PROBER}" "${SIBLING}"; do
     verdict "${ok}" "${tap}: forwarding ${forwarding}, accept_ra ${accept_ra}"
 done
 
-echo
-date --iso-8601=seconds
-if ((fails > 0)); then
-    echo "${fails} check(s) FAILED"
-    exit 1
-fi
-echo "all checks passed"
+finish

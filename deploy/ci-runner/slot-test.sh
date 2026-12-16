@@ -27,10 +27,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly here
-readonly NETWORK=/usr/local/sbin/shekel-ci-network
-readonly SLOT_SCRIPT=/usr/local/sbin/shekel-ci-slot
+# shellcheck source=proof.sh
+source "$(dirname "${BASH_SOURCE[0]}")/proof.sh"
+
 # The last slot, apart from the ones the slot units count from 0.
 readonly SLOT=63
 readonly MACHINES=3
@@ -41,54 +40,16 @@ readonly DOCKER_UP='shekel-init: Docker is up; exiting this shell powers the mac
 readonly MARKERS=(/home/runner/slot-test-marker /root/slot-test-marker /tmp/slot-test-marker
     /var/tmp/slot-test-marker /scratch/slot-test-marker)
 
-if [[ ${EUID} -ne 0 ]]; then
-    echo "slot-test: run as root" >&2
-    exit 1
-fi
-for installed in "${NETWORK}:network.sh" "${SLOT_SCRIPT}:slot.sh"; do
-    if [[ ! -x ${installed%%:*} ]] || ! cmp -s "${installed%%:*}" "${here}/${installed#*:}"; then
-        echo "slot-test: ${installed%%:*} is not this checkout's ${installed#*:};" \
-            "run ${installed#*:} apply first" >&2
-        exit 1
-    fi
-done
-# The installed copies: what the slot unit runs.
-# shellcheck source=slot.sh
-source "${SLOT_SCRIPT}"
-
-die() {
-    printf 'slot-test: %s\n' "$*" >&2
-    exit 1
-}
-
-unit="${SLOT_UNIT_PREFIX}${SLOT}.service"
-jail="$(jail_dir "${SLOT}")"
-tap="$(tap_name "${SLOT}")"
-readonly unit jail tap
-
-systemctl is-active --quiet "${NETWORK_UNIT}" || die "${NETWORK_UNIT} is not active: run network.sh apply"
-[[ -f ${UNIT_DIR}/${SLOT_UNIT} ]] || die "no ${SLOT_UNIT}: run slot.sh apply"
-state="$(systemctl show -p ActiveState --value "${unit}")"
-[[ ${state} == inactive || ${state} == failed ]] || die "${unit} is ${state}: slot ${SLOT} is in use"
-enabled="$(systemctl is-enabled "${unit}" 2>/dev/null || true)"
-[[ ${enabled} != enabled ]] || die "${unit} is enabled: the test runs only on a slot nothing else runs"
-if ip link show dev "${tap}" >/dev/null 2>&1; then
-    die "${tap} exists: is a machine running on slot ${SLOT}?"
-fi
-[[ ! -e ${jail} ]] || die "${jail} is left from an earlier run: delete it"
+use_slot "${SLOT}"
 vcpus="$(jq -r '.["machine-config"].vcpu_count' "${MACHINE_JSON}")"
 readonly vcpus
 
 # -- the drop-in -------------------------------------------------------------
 work="$(mktemp -d /run/shekel-ci-slot-test.XXXXXX)"
-dropin_dir="/run/systemd/system/${unit}.d"
 console_fd=''
 cleanup() {
     set +e
-    systemctl stop "${unit}"
-    rm -rf "${dropin_dir}"
-    systemctl daemon-reload
-    systemctl reset-failed "${unit}" 2>/dev/null
+    leave_slot
     if [[ -n ${console_fd} ]]; then
         exec {console_fd}>&-
     fi
@@ -98,8 +59,7 @@ trap cleanup EXIT
 
 mkfifo -m 0600 "${work}/console"
 exec {console_fd}<>"${work}/console"
-install -d -m 0755 "${dropin_dir}"
-cat >"${dropin_dir}/slot-test.conf" <<EOF
+write_dropin <<EOF
 # Written by ${here}/slot-test.sh for its run, and deleted when it ends: the
 # register step is left out, so each machine opens its console's shell, whose
 # input is the test's FIFO.
@@ -110,7 +70,6 @@ StandardInput=file:${work}/console
 StandardOutput=journal
 StandardError=journal
 EOF
-systemctl daemon-reload
 
 # -- the console ---------------------------------------------------------------
 cursor="$(journalctl -q -n 0 --show-cursor | sed -n 's/^-- cursor: //p')"
@@ -237,23 +196,6 @@ sample_cpus() {
 }
 
 # -- the run -------------------------------------------------------------------
-fails=0
-verdict() {
-    if [[ $1 == true ]]; then
-        printf '  PASS  %s\n' "$2"
-    else
-        printf '  FAIL  %s\n' "$2"
-        fails=$((fails + 1))
-    fi
-}
-check() {
-    local ok=false
-    if [[ $2 == "$3" ]]; then
-        ok=true
-    fi
-    verdict "${ok}" "$1: ${2:-nothing} (want $3)"
-}
-
 declare -A machine_pid=() scratch=()
 echo "starting ${unit}: ${MACHINES} machines in turn ..."
 systemctl start "${unit}"
@@ -307,12 +249,7 @@ check "Firecracker processes, one per machine" "${distinct}" "${MACHINES}"
 distinct="$(printf '%s\n' "${scratch[@]}" | sort -u | wc -l)"
 check "scratch disks, a new file per machine" "${distinct}" "${MACHINES}"
 check "the unit once stopped" "${stopped}" inactive
-ok=false
-[[ ! -e ${jail} ]] && ok=true
-verdict "${ok}" "the jail, scratch disk and all, is deleted"
-ok=false
-ip link show dev "${tap}" >/dev/null 2>&1 || ok=true
-verdict "${ok}" "the tap ${tap} is deleted"
+judge_slot_left
 
 echo "nothing one machine wrote is in the next:"
 # got K PHASE NAME: what machine K reported for NAME before or after writing.
@@ -374,10 +311,4 @@ ok=false
 [[ ${io_disks} -eq 1 && ${io} == *" ${want_io} "* ]] && ok=true
 verdict "${ok}" "io.max: ${io:-nothing} (want one disk with ${want_io})"
 
-echo
-date --iso-8601=seconds
-if ((fails > 0)); then
-    echo "${fails} check(s) FAILED"
-    exit 1
-fi
-echo "all checks passed"
+finish

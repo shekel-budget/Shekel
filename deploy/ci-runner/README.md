@@ -28,6 +28,8 @@ plan#4448).
 | `network-test.sh` | The sealed network's proof, from inside two machines. |
 | `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
 | `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
+| `job-test.sh` | The whole path's proof: one job, pushed to Gitea's scratch repository, in one machine. |
+| `proof.sh` | What the three proofs share: their verdicts, the test's slot, the network's targets. |
 | `suite-inputs.sh` | Builds the suite's inputs disk: one commit's checkout, uv, Python, packages and images. |
 | `suite-job.sh` | CI's test job, run in a machine from the inputs disk. |
 
@@ -302,16 +304,16 @@ Then the prober borrows the sibling's address and tries each listed port from it
 refused and recorded under the sibling's address.
 
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
-gateway, `shekel-prod-db`, `socket-proxy`, the sibling, two internet addresses, unlisted ports on
-the CI address and this host over IPv6. The test reads each address when it runs. This host tries
-each target first, so a refusal is shown to be the table's and not a dead target's. The sibling is
-refused this host too, since the table drops its replies; its own probe of itself shows it answers.
-This host's own IPv6 try fails as well: its link-local address on the tap was still tentative when
-the run of 2026-12-15 read it (the test prints its state), and an address is not assigned while it
-is tentative (RFC 4862), so for IPv6 the table's record of the prober's packets stands alone. Where
-nothing listens on a listed port, a stand-in does. The test also checks each tap's switches, and
-that a relay refuses a connection from outside CI's range. It deletes its machines, taps and
-stand-ins when it ends.
+gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
+own container, the sibling, two internet addresses, unlisted ports on the CI address and this host
+over IPv6. The test reads each address when it runs. This host tries each target first, so a refusal
+is shown to be the table's and not a dead target's. The sibling is refused this host too, since the
+table drops its replies; its own probe of itself shows it answers. This host's own IPv6 try fails as
+well: its link-local address on the tap was still tentative when the run of 2026-12-15 read it (the
+test prints its state), and an address is not assigned while it is tentative (RFC 4862), so for IPv6
+the table's record of the prober's packets stands alone. Where nothing listens on a listed port, a
+stand-in does. The test also checks each tap's switches, and that a relay refuses a connection from
+outside CI's range. It deletes its machines, taps and stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
 
@@ -427,18 +429,26 @@ sudo install -m 0755 "${out}"/gitea-runner-* /usr/local/bin/gitea-runner
 rm -r "${out}"
 ```
 
-The repository's registration token is a systemd encrypted credential, which only the slot unit
-imports:
+The registration token of the one repository the slots take jobs from, `OWNER/NAME`, is a systemd
+encrypted credential, which only the slot unit imports. Gitea's command line makes it, and it goes
+from there to its file without reaching a terminal:
 
 ```bash
 sudo install -d -m 0700 /etc/credstore.encrypted
-sudo systemd-creds encrypt --name=shekel-ci.registration-token - \
-    /etc/credstore.encrypted/shekel-ci.registration-token
+docker exec gitea gitea actions generate-runner-token --scope OWNER/NAME \
+    | sudo systemd-creds encrypt --name=shekel-ci.registration-token - \
+        /etc/credstore.encrypted/shekel-ci.registration-token
 ```
 
-`systemd-creds` reads the token from its input. Each of the six slots, 0 to 5 ("Sizing"), then
-starts with `sudo systemctl enable --now shekel-ci-slot@N.service`, once Gitea answers on its port
-(plan#4454).
+Gitea gives the same token each time it is asked, until someone resets it (measured 2026-12-16 on
+28.4.0). Each of the six slots, 0 to 5 ("Sizing"), then starts:
+
+```bash
+sudo systemctl enable --now shekel-ci-slot@{0..5}.service
+```
+
+plan#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
+needs neither.
 
 ### Removing them
 
@@ -448,6 +458,116 @@ sudo shekel-ci-slot remove
 
 It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
 accounts, `machine.json` and the script.
+
+## A real job
+
+What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and its runner 6.2.0:
+
+- **Gitea's address** is the one its runner registered with, the CI address: the job's
+  `github.server_url`, and where `actions/checkout` clones from. It is not Gitea's `ROOT_URL`, which
+  stays `http://127.0.0.1:3000/` (`forge/gitea/config/app.ini`).
+- **An action** (`uses: OWNER/NAME@REF`) is fetched from GitHub.com, Gitea's default, which a
+  machine cannot reach, so a job that uses one fails until the local copies (plan#4458).
+- **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
+  refuses the credential from then on (`unregistered runner`).
+
+A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
+nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
+
+```bash
+sudo deploy/ci-runner/job-test.sh
+```
+
+The test starts the real slot unit on slot 63, its register step included, for one machine. A
+drop-in of its own, in `/run`, gives the unit the registration token of Gitea's scratch repository
+in place of the installed one, so the test neither needs nor changes the token CI's slots use. It
+then pushes a workflow to the scratch repository as the sessions' account, on the branch
+`ci-runner-job-test`, and requires of its one job that:
+
+- it succeeds, as `runner`, on the runner that machine registered;
+- it builds a container image from nothing and runs it;
+- the Docker daemon it has is not this host's, and held no container and no image;
+- it reaches Gitea's port on the CI address and no other target of the network's proof, each refusal
+  in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
+- Gitea takes the machine's credential before the job and refuses it after.
+
+It needs the runner on the host, Gitea running, and the sessions' token in the git of the account
+that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch and its checkout
+when it ends; the run and its log stay in the scratch repository. Both name this host's addresses,
+so the test's record goes to `shekel-audits` (ruling plan#4448).
+
+## Rebuilding a host
+
+The nightly off-site copy holds `/etc`, so CI's units, its firewalld zone and the registration
+token's encrypted file come back with it. The programs, the images, the storage and the key that
+file is encrypted with do not. So each part is made again, from this folder, in this order; `apply`
+leaves a restored file that is current as it is. Each step is its own section above.
+
+1. The prerequisites, 1 to 4.
+2. The machine's images.
+3. The network: `network.sh apply`, then `network-test.sh`.
+4. The slots: `slot.sh apply`, then `slot-test.sh`.
+5. The runner on the host, then `job-test.sh`. Gitea comes first (`forge/gitea/README.md`, "After
+   losing the host").
+6. The registration token, then the six slots. The token's restored file is no use: `systemd-creds`
+   encrypts it with a key of the host it was made on (`/var/lib/systemd/credential.secret`).
+
+## Upgrading
+
+A pin moves by a pull request ("Updating a pin"). Once it has landed, from a checkout that holds it:
+
+- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages, the runner and
+  every file here that goes into a machine: build and install both as "A machine's images" says,
+  then delete the files they replace from `/var/lib/shekel-ci/images`. That folder must hold one of
+  each: while it holds two, a slot starts no machine, and tries again every 5 seconds.
+- **Firecracker**: prerequisite 1's block again.
+- **The runner**: the root disk, and the host's copy with the block in "The runner on the host".
+- **`network.sh`, `slot.sh` or `machine.json`**: `apply` again. Where `apply` changes the network's
+  table or zone, it says what it wrote.
+
+Nothing running has to stop. A machine keeps the kernel and root disk it booted from, through its
+jail's own links, and its slot takes the new ones at its next machine. A machine waiting for a job
+would take that job on the old ones; `sudo systemctl restart shekel-ci-slot@N.service` replaces it
+now, and ends its job if it has one.
+
+Then run the three proofs, `network-test.sh`, `slot-test.sh` and `job-test.sh`. Run `job-test.sh`
+after an upgrade of Gitea too: the runner and Gitea are two halves of one protocol.
+
+## Removing all of it
+
+The slots first. `shekel-ci-slot` reads the network's script, so the network goes after it:
+
+```bash
+sudo systemctl disable --now shekel-ci-slot@{0..5}.service
+sudo shekel-ci-slot remove
+sudo shekel-ci-network remove
+```
+
+Then the credential, the programs and the account:
+
+```bash
+sudo rm -f /etc/credstore.encrypted/shekel-ci.registration-token
+sudo rm -f /usr/local/bin/firecracker /usr/local/bin/jailer /usr/local/bin/gitea-runner
+sudo userdel shekel-ci
+sudo rm -f /etc/sysusers.d/shekel-ci.conf
+```
+
+Then the storage, images and all. Delete its line from `/etc/fstab` by hand, between the two blocks:
+
+```bash
+sudo umount /var/lib/shekel-ci && sudo rmdir /var/lib/shekel-ci
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo mkdir -p /mnt/btrfs-top
+sudo mount -o subvolid=5 "UUID=$(findmnt -no UUID /)" /mnt/btrfs-top
+sudo btrfs subvolume delete /mnt/btrfs-top/@shekel-ci
+sudo umount /mnt/btrfs-top && sudo rmdir /mnt/btrfs-top
+```
+
+Last, in Gitea, Josh resets the repository's registration token and deletes the runners left in its
+list (the repository's Settings, Actions, Runners).
 
 ## Sizing
 
@@ -461,7 +581,7 @@ production was timed.
 | --- | --- | --- |
 | Slots | 6 | One per test shard of `ci.yml`; their 12 vCPUs match the slice's 12 CPUs. |
 | vCPUs, each machine | 2 (`machine.json`) | Each guest kept 1.5-1.7 of its 2 busy for its whole job; about 0.1 more waited for a host CPU. |
-| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available); none ran out. |
+| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since plan#4640 ("The writes" below); none ran out. |
 | Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
 | CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
 | Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
@@ -492,10 +612,12 @@ seventh slot, or more memory per machine, needs the slice's memory raised and th
 again. So does a change in the shard count (plan#4378), in the host, or a guest's memory nearing
 2560 MiB as the suite grows.
 
-**The writes (ruling plan#4644).** The six machines wrote 93 GB to their scratch disks, 11.6-20.1 GB
-each, and the slice wrote 89 GB to the NVMe. So CI's move (plan#4378) waits for plan#4640 to cut the
-suite's disk writes. Raising each guest's write-back thresholds cut a shard's writes by 16-21% at
-2560 MiB and not at all at 4 GiB, so the guests keep the kernel's defaults.
+**The writes (ruling plan#4644).** In that run the six machines wrote 93 GB to their scratch disks,
+11.6-20.1 GB each, and CI's move (plan#4378) waited for the suite to write less. plan#4640 moved the
+suite's throwaway databases into memory, and six machines run again on 2026-12-16 wrote 14.7 GB,
+2.1-3.9 GB each. The databases now take the guest's memory instead: the least any guest had left was
+373 MiB, against 547 before, and none ran out. Each shard's test step took about 9 minutes, with no
+other suite running on this host.
 
 **How it was measured.** A driver, kept with the record, booted the six machines with `firecracker`
 from the installed kernel and root disk, as the developer's own account, started in the slice with

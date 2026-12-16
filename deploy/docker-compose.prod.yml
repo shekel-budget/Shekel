@@ -153,8 +153,9 @@
 #
 # ``shekel-deploy`` moves the pin (docs/runbook/2_deployment.md 2.1):
 # it pulls and verifies the target, dumps the database, rewrites
-# ``SHEKEL_IMAGE`` and recreates the app.  See deploy/README.md
-# "Image Digest Pinning" for the pin's shape and the verify command.
+# ``SHEKEL_IMAGE``, and starts the migrate service, which runs the
+# deploy, then the app on the target.  See deploy/README.md "Image
+# Digest Pinning" for the pin's shape and the verify command.
 #
 # POSTGRES TLS (Commit C-37 / audit finding F-154)
 # ------------------------------------------------

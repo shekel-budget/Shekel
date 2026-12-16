@@ -44,10 +44,10 @@ dump is never mistaken for a deploy's restore point.
 3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
    database). It reports the revisions the target adds: a **migration-bearing** release. It also
-   asks the previous image for `scripts/owner_entrypoint.sh`, which the migrate service runs: an
-   image built before card plan#2166 has none, so it cannot run under these compose files, and a
-   failure is then not rolled back by a re-pin (2.3). `--dry-run` reports all of this without
-   deploying.
+   asks both images for `scripts/owner_entrypoint.sh`, which the migrate service runs: an image
+   built before card plan#2166 has none, so it cannot run under these compose files. A target
+   without it is refused up front; where the previous image is the one without it, a failure is not
+   rolled back by a re-pin (2.3). `--dry-run` reports all of this without deploying.
 4. **`pg_dump -Fc` of the whole database** into `~/shekel-backups/` (override with
    `SHEKEL_BACKUP_DIR`), written to a `.part` file and renamed only after `pg_restore -f /dev/null`
    decodes every data block of it (a table-of-contents read passes a truncated archive).
@@ -138,7 +138,8 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
 nothing and checks no signature, so it works where the image's address serves it no longer, as the
 old address after a move; a reference the daemon does not hold is refused before anything is
 touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous image
-cannot resolve the stamp (the restore below is then the way back), the dump, the rewrite, the health
+cannot resolve the stamp (the restore below is then the way back) or cannot run under the compose
+files in place (the compose files it ran under go back with it), the dump, the rewrite, the health
 wait, and the automatic rollback of its own failure to the pin it found.
 
 **Read the saved log first** (the path is in the output and the ntfy alert). The migrate container's

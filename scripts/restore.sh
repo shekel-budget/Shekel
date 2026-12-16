@@ -326,7 +326,7 @@ take_safety_dump() {
     log "INFO" "Taking pre-restore safety dump: ${dump_path}"
     mkdir -p "${BACKUP_LOCAL_DIR}"
     # shellcheck disable=SC2046 # word splitting of the --schema flags is intended
-    # shellcheck disable=SC2310,SC2312 # shekel_pg_dump_schema_flags only printfs a static schema array, so it cannot meaningfully fail; its return value carries no error to mask in this if-condition
+    # shellcheck disable=SC2310,SC2311,SC2312 # shekel_pg_dump_schema_flags only printfs a static schema array, so it cannot meaningfully fail; its return value carries no error to mask in this if-condition
     if ! docker exec "${DB_CONTAINER}" pg_dump \
         -U "${PGUSER}" -d "${PGDATABASE}" \
         --clean --if-exists --no-owner --no-privileges \
@@ -399,7 +399,7 @@ drop_and_recreate_database() {
     # Recreate schemas (shared SHEKEL_APP_SCHEMAS list -- OPS/SH-06). The
     # pg_dump --clean output includes DROP/CREATE for tables within schemas,
     # but the schemas themselves must exist first for the restore to succeed.
-    # shellcheck disable=SC2312 # shekel_create_schema_sql only printfs static CREATE SCHEMA statements, so it cannot meaningfully fail; there is no inner return value worth surfacing here
+    # shellcheck disable=SC2311,SC2312 # shekel_create_schema_sql only printfs static CREATE SCHEMA statements, so it cannot meaningfully fail; there is no inner return value worth surfacing here
     docker exec "${DB_CONTAINER}" psql -U "${PGUSER}" -d "${PGDATABASE}" --quiet -c \
         "$(shekel_create_schema_sql)"
 

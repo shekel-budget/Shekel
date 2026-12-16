@@ -215,11 +215,13 @@ override's header says what was measured).
 ### Updating the pin
 
 `shekel-deploy` moves the pin (`docs/runbook/2_deployment.md` 2.1): it pulls the new image, verifies
-its signature, refuses a target that cannot resolve the database's migration stamp, dumps the
-database, rewrites `SHEKEL_IMAGE` and recreates the app, then waits for it to be healthy and rolls
-back if it is not. CI (`.github/workflows/docker-publish.yml`) builds and signs on every push to
-`main`, and rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling
-plan#3724); its "Image digest" summary prints each build's `SHEKEL_IMAGE` line.
+its signature, refuses a target that cannot resolve the database's migration stamp or cannot run
+under the compose files in place, dumps the database, rewrites `SHEKEL_IMAGE`, and starts the
+migrate service, which runs the deploy, then the app. It waits for the app to be healthy, and on a
+failure returns to the previous image or refuses, naming why (2.3). CI
+(`.github/workflows/docker-publish.yml`) builds and signs on every push to `main`, and rebuilds
+`main` every Monday so the image takes Debian's newest fixes (ruling plan#3724); its "Image digest"
+summary prints each build's `SHEKEL_IMAGE` line.
 
 To check a signature by hand as `shekel-deploy` checks it: CI signs keyless, through sigstore's OIDC
 flow, so there is no key to keep, and the one signer accepted is the image-build workflow on `main`,

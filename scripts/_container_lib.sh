@@ -4,11 +4,12 @@
 # its pg_restore?".
 # SOURCE this file; do not execute it.
 #
-# "Is it running?" is asked by deploy/shekel-deploy.sh before the pre-deploy
-# dump, by scripts/_backup_lib.sh (`require_db_container`) before every
-# backup, restore and verification, and by scripts/restore.sh while it waits
-# for the app container.  Each used to spell it itself, and the developer
-# ruled it ONE home (plan step balance:X-dm, ruling R-BAL254).
+# "Is it running?" is asked by deploy/shekel-deploy.sh of the database before
+# the pre-deploy dump and of the migrate container after a failed deploy, by
+# scripts/_backup_lib.sh (`require_db_container`) before every backup,
+# restore and verification, and by scripts/restore.sh while it waits for the
+# app container.  Each used to spell it itself, and the developer ruled it
+# ONE home (plan step balance:X-dm, ruling R-BAL254).
 # (scripts/build_test_db_image.py asks the converse in Python -- has it
 # STOPPED, where a failed inspect is no answer -- and cannot load this.)
 #

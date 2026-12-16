@@ -126,7 +126,7 @@ create_temp_database() {
     # owner over the database container's socket, which asks no password
     # (local trust: production's pg_hba.conf and the pinned image's, both
     # read 2026-11-12).
-    # shellcheck disable=SC2312 # shekel_create_schema_sql only printf's over a static array and cannot fail; its return value carries no signal worth propagating
+    # shellcheck disable=SC2311,SC2312 # shekel_create_schema_sql only printf's over a static array and cannot fail; its return value carries no signal worth propagating
     docker exec "${DB_CONTAINER}" psql -U "${OWNER_ROLE}" -d "${VERIFY_DB}" --quiet -c \
         "$(shekel_create_schema_sql)"
 

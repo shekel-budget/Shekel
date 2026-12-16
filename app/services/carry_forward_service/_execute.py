@@ -931,7 +931,7 @@ def _create_target_override_row(
     from *source_txn* and is flagged ``is_override = True`` so (a) it is
     excluded from both partial unique generation indexes and never
     collides with a canonical or soft-deleted sibling, and (b) the recurrence engine
-    skips it on later passes (``_recurrence_common.OccurrenceClaims`` -- a row
+    skips it on later passes (``_occurrence_claims.OccurrenceClaims`` -- a row
     answering no OCCURRENCE claims its whole paycheck).  ``template_id`` is
     copied verbatim, and ``due_date`` is :func:`_leftover_due_date` -- the
     occurrence the definition's rule seats in *target_period*, else that

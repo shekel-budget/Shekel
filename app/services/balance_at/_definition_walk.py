@@ -24,7 +24,7 @@ answer or what day it will carry.
    COMPOSED closing, a loan payment's payoff included, where this walk takes
    the authored closing alone (see :func:`unwritten_occurrences`).
 2. **Drop** each occurrence a row of the definition already answers, in ANY
-   state (:func:`~app.services._recurrence_common.occurrences_to_write`, the
+   state (:func:`~app.services._occurrence_claims.occurrences_to_write`, the
    generate decision both engines take, over the definition's own table,
    :func:`~app.services._template_rows.row_selector_for`; ruling **R-R66**).
 3. **Date** what is left as its row would be dated
@@ -50,7 +50,7 @@ from datetime import date
 from enum import Enum
 from typing import NamedTuple
 
-from app.services._recurrence_common import occurrences_to_write
+from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (

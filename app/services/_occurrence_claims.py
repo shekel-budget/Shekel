@@ -1,0 +1,437 @@
+"""
+Shekel Budget App -- What a recurring definition's rows already CLAIM.
+
+**The one rule for which occurrences of a definition still need a row, and the
+one query that reads it**, for every reader there is: both recurrence engines'
+generate loops and their maintain pass's create arm, the engine's read-only
+predictor that carry-forward routes on (``rows_to_generate_in_period``), and the
+balance seam's definition walk, which estimates the rows generation has not
+written (``balance_at._definition_walk``).  Three pieces:
+
+  - :class:`OccurrenceClaims`, the one statement of what a row claims;
+  - :func:`rows_claiming_each`, the one query that reads the rows claiming
+    MANY definitions' occurrences at once, and :func:`rows_claiming`, its
+    batch of one;
+  - :func:`occurrences_to_write_each`, the generate DECISION over many
+    definitions, and :func:`occurrences_to_write`, its batch of one.
+
+**Why a module of its own** (plan step ``balance`` plan#4524): these lived in
+``_recurrence_common``, which stood at pylint's 1,000-line ceiling when this
+step added the batch form, and they are the one part of it every reader shares
+-- the regenerate pass's own decision (``classify_maintain_work``) stays there
+and reads its claims from here.  Moved, not changed: the rule, and the query's
+meaning for one definition, are what they were.
+
+**Why the batch form** (plan#4524, rulings plan#4626 and plan#4623).  Past the
+owner's last saved paycheck a balance read estimates every recurring definition
+the owner has, and asking each definition's claims in a statement of its own
+made a page's cost grow with the owner's budget: measured 2026-12-15 on a
+production copy (plan#4271), 39 of the 58 statements the savings Horizon added
+were this query, one per definition.  The batch asks them all in one statement
+per table, and every definition's answer is read through the same
+:class:`OccurrenceClaims` the one-definition form reads, so a prediction and a
+write cannot be given two different rules.
+
+Services-boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
+"""
+
+from datetime import date
+from typing import NamedTuple
+
+from sqlalchemy import Date, Integer, and_, func, literal, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY
+
+from app.extensions import db
+
+
+class OccurrenceClaims(NamedTuple):
+    """WHICH of a template's occurrences its existing rows already answer.
+
+    **The one statement of what blocks a write, for every reader**, and the
+    whole of plan step **R17**'s second leaf.  The generate decision
+    (:func:`occurrences_to_write_each`: both engines' generate loops, the
+    engine's read-only predictor and the balance seam's definition walk) and
+    the maintain pass's create arm ask the identical question -- "is this
+    occurrence already answered?" -- and until this type the engines each asked
+    a DIFFERENT one, about the pay PERIOD.  That is ledger row **D57**: a
+    generated row the owner moves to a neighbouring paycheck vacates the period
+    its occurrence names, so the next whole-schedule pass writes a second row
+    for an occurrence that is already answered.  Measured on a production clone
+    (2026-08-28): 8 rows, ``$1,482.93``, six of them duplicating a due date a
+    ``Paid`` row already covered.
+
+    **A row claims the occurrence in its ``occurs_on``, and a row whose
+    ``occurs_on`` is NULL claims its PAY PERIOD instead.**  The second half is
+    not a fallback or a fence -- it is the honest reading of a column whose NULL
+    means "this row answers no occurrence" (see ``Transaction.occurs_on``).
+    Such a row cannot be compared against an occurrence at all, so the only
+    claim it can make is the pre-R17 one: it holds the paycheck it sits in.
+    Two live writers create them -- ``carry_forward_service._execute`` rolls an
+    unspent envelope forward, and the one-time branch of
+    ``routes/transfers/_instances.py`` materialises a transfer whose template
+    has no rule -- and the backfill deliberately leaves NULL every row no
+    occurrence claims.
+
+    **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
+    unarchive door restores a template's soft-deleted rows and then generates.
+    On the developer's own archived ``Emergency Fund`` transfer template (51
+    soft-deleted rows, all NULL because the backfill does not walk archived
+    templates), a NULL-claims-nothing rule creates **52 rows / ``$26,000``**
+    where today's period rule creates 11 / ``$5,500`` -- 41 phantom transfers
+    worth ``$20,500``, every one of them beside a row the owner had deleted.
+    Claiming the period creates exactly the 11, which is today's answer.
+
+    Attributes:
+        answered: The ``occurs_on`` values this template's rows already hold.
+        held_undated: The ``budget.pay_periods.id`` values held by rows that
+            answer no occurrence, which therefore claim their paycheck whole.
+    """
+
+    answered: frozenset
+    held_undated: frozenset
+
+    @classmethod
+    def over(cls, rows) -> "OccurrenceClaims":
+        """Read what *rows* claim, in one pass over them.
+
+        Args:
+            rows: The (Transaction|Transfer) rows to read.  EVERY state counts
+                -- immutable, overridden and soft-deleted alike -- which is the
+                long-standing rule ``_recurrence_common.owner_hold_on`` states
+                for the maintain pass and which this predicate has always
+                applied on the generate path: a row the owner removed must not
+                be resurrected, and a row they overrode must not be written
+                beside.
+
+        Returns:
+            The claims those rows make.
+        """
+        return cls(
+            answered=frozenset(
+                row.occurs_on for row in rows if row.occurs_on is not None
+            ),
+            held_undated=frozenset(
+                row.pay_period_id for row in rows if row.occurs_on is None
+            ),
+        )
+
+    def blocks(self, placement) -> bool:
+        """Return True when *placement* is already answered and must be skipped.
+
+        Args:
+            placement: A ``recurrence_engine.PlannedOccurrence`` -- duck-typed
+                on ``.occurrence`` and ``.period.period_id`` exactly as the rest
+                of this module does, because importing that type here would
+                close a cycle (``_plan`` imports ``_recurrence_common``, which
+                imports this module).
+
+        Returns:
+            True when some existing row already answers this occurrence, or
+            holds its paycheck without answering any occurrence.
+        """
+        return (
+            placement.occurrence in self.answered
+            or placement.period.period_id in self.held_undated
+        )
+
+
+class ClaimAsk(NamedTuple):
+    """One definition's claims question: its rows, and the occurrences asked about.
+
+    Attributes:
+        selector: The definition's
+            :class:`~app.services._recurrence_common.TemplateRowSelector` --
+            which table its rows are in, its template, and the scenario they
+            must match.
+        placements: The occurrences asked about -- ``PlannedOccurrence``
+            values, duck-typed on ``.occurrence`` and ``.period.period_id``,
+            one per occurrence, whose ``period`` may repeat.
+    """
+
+    selector: object
+    placements: tuple
+
+
+def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
+    """Read what already answers each ask's occurrences, in ONE query per table.
+
+    **The generate path's whole read, for every definition a caller asks about
+    at once** (plan#4524, ruling plan#4623).  It replaced the generate path's
+    two period-scoped fetches at plan step **R17**'s second leaf, and the change
+    was not a reshaping of the same fetch: those selected on the PLAN's pay
+    periods, and the row that answers an occurrence is not necessarily in the
+    period the plan names for it.  That is ledger row **D57** in one sentence --
+    the owner MOVES a generated row to a neighbouring paycheck, so the row that
+    already answers the occurrence sits in a period this pass may never look
+    at.  Measured on the developer's own data (2026-08-28): row 2447 answers
+    ``2026-04-21`` and sits in period 3, while the plan names period 2 for that
+    occurrence.  A period-scoped fetch cannot see it, so no predicate built on
+    top of one could have closed D57 however it was keyed.
+
+    **The query IS the claim rule** (:class:`OccurrenceClaims`), rather than a
+    wider fetch the caller then filters, and it stays exact for many
+    definitions: a row counts for its OWN definition when it answers one of
+    that definition's occurrences, or when it answers NO occurrence and holds
+    one of the paychecks that definition would write into.  So each pair names
+    a definition beside its own date or paycheck -- ``(template, occurs_on)``
+    and ``(template, pay_period_id)`` -- and a row is never returned for a date
+    only ANOTHER definition names.  Pushing both arms into SQL is what keeps
+    this a bounded read on the carry-forward hot path, where
+    ``rows_to_generate_in_period`` runs once per envelope row being rolled
+    forward -- an unfiltered "every row of this template" fetch would grow with
+    the owner's whole schedule at every one of those calls.
+
+    **The pairs travel as two ARRAY parameters, zipped by ``unnest``** (ruling
+    plan#4623).  A list of pairs binds two parameters a pair, and PostgreSQL
+    takes at most 65,535 in one statement: a read pass estimating every
+    definition the owner has out to the Horizon's last year names tens of
+    thousands of occurrences, so that list fails at about 32,767 of them.  Two
+    arrays are two parameters however many pairs they hold.
+
+    A pay period id is ``None`` on a PROJECTED paycheck, which holds no saved
+    row, so no undated row can hold one: such a placement adds no undated pair,
+    as ``IN (NULL)`` matched nothing before the batch.
+
+    Args:
+        asks: One :class:`ClaimAsk` per definition, each definition at most
+            once -- the rows of one definition cannot be told apart by which
+            of two asks named the date, so a second ask for it would be handed
+            the first's rows too.  Asks of either table and any scenario may
+            be mixed; each table and scenario is one statement.
+
+    Returns:
+        One list per ask, in the order given: every row that claims one of that
+        ask's occurrences -- to be read through :meth:`OccurrenceClaims.over`,
+        which is the one statement of what a claim IS.  **Rows rather than the
+        claims themselves**, because the maintain pass subtracts what it is
+        about to retire before reading them, and subtracting a claim is not
+        well defined where two rows could make the same one.  Since finding
+        **REC-516** that subtraction removes nothing -- an undated row is
+        retained rather than retired, so the two sets are disjoint -- and the
+        return type is now shaped by the forward guard rather than by a live
+        need; ``_recurrence_common.classify_maintain_work`` states why the
+        guard is kept.  An ask with no placements is answered ``[]``, and a
+        table and scenario none of whose asks names an occurrence issues no
+        statement.
+
+    Raises:
+        ValueError: When two asks name one definition.
+    """
+    groups: "dict[tuple, list[ClaimAsk]]" = {}
+    for ask in asks:
+        selector = ask.selector
+        groups.setdefault(
+            (selector.model, selector.template_fk_col.key, selector.scenario_id),
+            [],
+        ).append(ask)
+    found: "dict[tuple, list]" = {}
+    for (model, fk_key, scenario_id), group in groups.items():
+        found.update(_rows_claiming_one_table(model, fk_key, scenario_id, group))
+    return [
+        found.get(_definition_key(ask.selector), [])
+        for ask in asks
+    ]
+
+
+def _definition_key(selector) -> tuple:
+    """Return the key one definition's rows are filed under in a batch.
+
+    Args:
+        selector: The definition's ``TemplateRowSelector``.
+
+    Returns:
+        ``(its table's class, its template id, its scenario id)``: an id is
+        unique within one table only.
+    """
+    return (selector.model, selector.template.id, selector.scenario_id)
+
+
+def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, list]":
+    """Read the rows of one table and scenario that claim *group*'s occurrences.
+
+    Args:
+        model: The mapped class every ask in *group* reads.
+        fk_key: That class's template foreign-key attribute name.
+        scenario_id: The scenario every row must match.
+        group: The :class:`ClaimAsk` values naming that table and scenario.
+
+    Returns:
+        ``{definition key: rows}`` for each definition at least one row
+        claims (:func:`_definition_key`); ``{}``, with no statement, when no
+        ask in *group* names an occurrence.
+
+    Raises:
+        ValueError: When two asks in *group* name one definition.
+    """
+    dated: "list[tuple[int, date]]" = []
+    undated: "list[tuple[int, int]]" = []
+    seen: set[int] = set()
+    for ask in group:
+        template_id = ask.selector.template.id
+        if template_id in seen:
+            raise ValueError(
+                f"{model.__name__} template {template_id} was asked about "
+                f"twice in one claims read: its rows cannot be told apart by "
+                f"which ask named the date, so ask once with every placement."
+            )
+        seen.add(template_id)
+        for placement in ask.placements:
+            dated.append((template_id, placement.occurrence))
+            if placement.period.period_id is not None:
+                undated.append((template_id, placement.period.period_id))
+    if not dated:
+        return {}
+    fk_col = getattr(model, fk_key)
+    rows = (
+        db.session.query(model)
+        .filter(
+            model.scenario_id == scenario_id,
+            or_(
+                tuple_(fk_col, model.occurs_on).in_(
+                    _pairs(dated, Date, "occurs_on"),
+                ),
+                and_(
+                    model.occurs_on.is_(None),
+                    tuple_(fk_col, model.pay_period_id).in_(
+                        _pairs(undated, Integer, "pay_period_id"),
+                    ),
+                ),
+            ),
+        )
+        .all()
+    )
+    found: "dict[tuple, list]" = {}
+    for row in rows:
+        found.setdefault(
+            (model, getattr(row, fk_key), scenario_id), [],
+        ).append(row)
+    return found
+
+
+def _pairs(pairs, second_type, second_name):
+    """Return a select of *pairs* as rows, bound as two ARRAY parameters.
+
+    ``unnest`` over two arrays in a FROM clause zips them element by element
+    into rows, so a row comparison ``(a, b) IN (<this>)`` reads every pair
+    while the statement carries two parameters whatever their number
+    (see :func:`rows_claiming_each`).
+
+    Args:
+        pairs: ``(template id, value)`` tuples; empty selects no row.
+        second_type: The SQL type of each pair's second value.
+        second_name: The column name the second value is selected as.
+
+    Returns:
+        A ``SELECT definition_id, <second_name>`` over the pairs.
+    """
+    template_ids = [template_id for template_id, _ in pairs]
+    values = [value for _, value in pairs]
+    zipped = func.unnest(
+        literal(template_ids, ARRAY(Integer)),
+        literal(values, ARRAY(second_type)),
+    ).table_valued("definition_id", second_name).render_derived()
+    return select(zipped.c.definition_id, zipped.c[second_name])
+
+
+def rows_claiming(selector, placements) -> list:
+    """Read what already answers ONE definition's occurrences.
+
+    The batch of one (:func:`rows_claiming_each`), for the maintain pass's
+    create arm (``_recurrence_common.classify_maintain_work``), which asks
+    about one definition at a time.
+
+    Args:
+        selector: The definition's ``TemplateRowSelector``.
+        placements: Its ``PlannedOccurrence`` values.  Empty short-circuits
+            without a query.
+
+    Returns:
+        Every row that claims one of these occurrences.
+    """
+    return rows_claiming_each([ClaimAsk(selector, tuple(placements))])[0]
+
+
+def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
+    """The occurrences each ask must CREATE a row for, in walk order.
+
+    **The generate path's whole decision, for both engines, for the read-only
+    predictor and for the balance seam's estimate**, over every definition a
+    caller asks about at once (plan#4524).  What is left at each call site is
+    the part that is genuinely about one table: constructing a ``Transaction``
+    versus routing a ``Transfer`` through ``transfer_service`` for shadow
+    atomicity.
+
+    **Sharing it is what makes ``rows_to_generate_in_period`` an exact mirror
+    rather than a second opinion**, which plan step R4b paid for once already:
+    its predecessor hand-copied the engine's gating until then and it
+    DISAGREED -- on a production clone it said the engine would generate in 32
+    of 61 periods where the real answer was each month's first paycheck only,
+    and because the carry-forward executor acts on the prediction and then
+    calls generation, the two agreed with each other and wrote a spurious row.
+    A prediction that calls this function cannot drift from what the write
+    does, because it is the same answer.
+
+    A row is created for an occurrence NOTHING already answers
+    (:class:`OccurrenceClaims`): not a live row, not an overridden one, not a
+    soft-deleted tombstone, and in whatever paycheck that row now sits in.  A
+    row that answers no occurrence at all holds its whole paycheck instead.
+
+    **A pay period may appear more than once in an answer.**  At a pay cadence
+    of 30 days or more a monthly bill legitimately falls inside one paycheck
+    several times, and since plan step **R17** re-keyed the unique index onto
+    ``(template, scenario, occurs_on)`` both rows STORE.  Until then the pass
+    was REFUSED outright (plan ledger row D19,
+    ``RecurrenceCadenceUnsupported``), because the index held one row per
+    paycheck; the refusal and its error handler went with the re-key.
+
+    Args:
+        asks: One :class:`ClaimAsk` per definition, each at most once, as
+            :func:`rows_claiming_each` takes them.
+
+    Returns:
+        One list per ask, in the order given: the subset of its placements to
+        write, in the order its walk produced them.
+
+    Raises:
+        ValueError: When two asks name one definition.
+    """
+    return [
+        [
+            placement for placement in ask.placements
+            if not claims.blocks(placement)
+        ]
+        for ask, claims in zip(
+            asks,
+            (OccurrenceClaims.over(rows) for rows in rows_claiming_each(asks)),
+            strict=True,
+        )
+    ]
+
+
+def occurrences_to_write(selector, placements) -> list:
+    """The occurrences ONE definition's pass must create a row for, in walk order.
+
+    The batch of one (:func:`occurrences_to_write_each`), for the callers that
+    decide one definition at a time: both engines' generate loops
+    (``recurrence_engine._pass.create_for_unclaimed_occurrences``) and the
+    engine's read-only predictor (``rows_to_generate_in_period``).
+
+    Args:
+        selector: The definition's ``TemplateRowSelector``.
+        placements: The occurrences the rule names inside this pass's window
+            -- ``recurrence_engine.PlannedOccurrence`` values.
+
+    Returns:
+        The subset to write, in the order the walk produced them.
+    """
+    return occurrences_to_write_each([ClaimAsk(selector, tuple(placements))])[0]
+
+
+__all__ = [
+    "ClaimAsk",
+    "OccurrenceClaims",
+    "occurrences_to_write",
+    "occurrences_to_write_each",
+    "rows_claiming",
+    "rows_claiming_each",
+]

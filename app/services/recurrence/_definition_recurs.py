@@ -49,7 +49,7 @@ def definition_recurs(template) -> bool:
     until this arm existed nothing on the regeneration path read the flag
     -- the update doors reach an archived template by URL.  A soft-deleted
     row still CLAIMS its occurrence
-    (:class:`~app.services._recurrence_common.OccurrenceClaims`), so what a
+    (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so what a
     rename regenerated was a live row for every occurrence NO row answered:
     a definition archived before it generated (``0 -> 6`` rows measured), and
     every pay period populated AFTER the archive, since period population

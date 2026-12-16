@@ -17,9 +17,10 @@
 #
 # The entries are every finding the check reads in Shekel's branches and tags on GitHub as they
 # stood on 2026-12-15 (plan#4460), each group reviewed by hand: none is a secret that opens
-# anything. Six more were found once the check read its own rules, with no path exempt (plan#4627,
-# measured 2026-12-15), all in test files Shekel's .gitleaks.toml had exempted. The runbook's "The
-# list before the move's first push" adds the findings of the commits made since.
+# anything. Seven more were found once the check read its own rules, with no path exempt
+# (plan#4627, measured 2026-12-15): six in test files Shekel's .gitleaks.toml had exempted, and
+# one in those rules themselves. The runbook's "The list before the move's first push" adds the
+# findings of the commits made since.
 
 # The April 2026 security audit's detect-secrets baseline (commit 1cd728451b, 2026-04-30,
 # docs/audits/security-2026-04-15/scans/detect-secrets-baseline.json): its "hashed_secret" fields
@@ -515,8 +516,11 @@ f9b35ecb5d71751923fceb77544fe57b18818ae2:app/config.py:generic-api-key:21
 # - The audit's scans/gitleaks.sarif (1cd728451b): a commit id, which the pattern of the rule
 #   sourcegraph-access-token matches.
 # - The message of commit 60e4c2b904: the names of test files.
+# - The check's own rules, forge/gitea/secret-check/gitleaks.toml (408624a0c8): the regex of the
+#   rule aws-amazon-bedrock-api-key-short-lived is the literal it looks for.
 1cd728451b2c68c58e1259607166a7168b24f53c:docs/audits/security-2026-04-15/remediation-plan.md:generic-api-key:1322
 1cd728451b2c68c58e1259607166a7168b24f53c:docs/audits/security-2026-04-15/scans/gitleaks.sarif:sourcegraph-access-token:1372
+408624a0c8aefc3e4e64a0fced4abbbd2b66b953:forge/gitea/secret-check/gitleaks.toml:aws-amazon-bedrock-api-key-short-lived:215
 60e4c2b90437bd90d86b4a33cab83f698456bfec.msg:generic-api-key:48
 66082c403905db7c105a1e48c69d200fc0051185:tests/test_config.py:generic-api-key:21
 66082c403905db7c105a1e48c69d200fc0051185:tests/test_routes/test_errors.py:generic-api-key:272

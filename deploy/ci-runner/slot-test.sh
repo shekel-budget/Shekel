@@ -5,8 +5,8 @@
 # of the test's own, in /run and deleted when it ends, leaves out the unit's
 # register step, so each machine opens a shell on its serial console instead of
 # running the runner, and gives that console the test's FIFO for its input.
-# The console's output reaches the journal, as a slot's does.  In each machine
-# the test:
+# The console's output reaches CI's own journal, as a slot's does.  In each
+# machine the test:
 #   - looks for a marker file in each place a job writes, for an image and for
 #     a build cache: the machine before it left all three, and none may be
 #     here;
@@ -15,8 +15,10 @@
 #     deletes the jail and boots the next.
 # While the second machine runs every vCPU flat out, the test samples which
 # CPUs its vCPU threads run on: only the slice's.  It also checks the slice's
-# limits as the kernel holds them, that each machine had a scratch disk and a
-# Firecracker of its own, and that the jail and tap are gone once the unit
+# limits as the kernel holds them, and that the slice waits for the mount its
+# disk limits name; the unit's limit on a machine's life; that no console line
+# reached this host's own journal; that each machine had a scratch disk and a
+# Firecracker of its own; and that the jail and tap are gone once the unit
 # stops.
 #
 # Its output names no address of this host.  Its record goes to shekel-audits
@@ -72,14 +74,13 @@ StandardError=journal
 EOF
 
 # -- the console ---------------------------------------------------------------
-cursor="$(journalctl -q -n 0 --show-cursor | sed -n 's/^-- cursor: //p')"
-[[ -n ${cursor} ]] || die "could not read the journal's cursor"
-readonly cursor
+readonly began=${EPOCHREALTIME}
 
-# console_text: the unit's journal since the test began, as text: without the
-# console's carriage returns and terminal control sequences.
+# console_text [NAMESPACE]: the unit's lines in CI's own journal, or in
+# NAMESPACE's, since the test began, as text: without the console's carriage
+# returns and terminal control sequences.
 console_text() {
-    journalctl -q -u "${unit}" --after-cursor "${cursor}" -o cat \
+    journalctl -q --namespace="${1-${LOG_NAMESPACE}}" -u "${unit}" --since "@${began}" -o cat \
         | tr -d '\r' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g'
 }
 
@@ -250,6 +251,12 @@ distinct="$(printf '%s\n' "${scratch[@]}" | sort -u | wc -l)"
 check "scratch disks, a new file per machine" "${distinct}" "${MACHINES}"
 check "the unit once stopped" "${stopped}" inactive
 judge_slot_left
+longest="$(systemctl show -p RuntimeMaxUSec --value "${unit}")"
+check "a machine's longest life" "${longest}" "${MACHINE_MAX}"
+# An empty namespace is this host's own journal.
+shared="$(console_text '')"
+shared="$(grep -c -F 'shekel-init' <<<"${shared}" || true)"
+check "console lines in this host's own journal" "${shared}" 0
 
 echo "nothing one machine wrote is in the next:"
 # got K PHASE NAME: what machine K reported for NAME before or after writing.
@@ -310,5 +317,9 @@ io_disks="$(wc -l <<<"${io}")"
 ok=false
 [[ ${io_disks} -eq 1 && ${io} == *" ${want_io} "* ]] && ok=true
 verdict "${ok}" "io.max: ${io:-nothing} (want one disk with ${want_io})"
+# systemd finds that disk as it starts the slice, so at boot the disk's mount
+# must come first (slot.sh, render_slice).
+waits_for="$(systemctl show -p RequiresMountsFor --value "${SLICE}")"
+check "the mount the slice waits for, its disk limits' own" "${waits_for}" "${JAIL_BASE}"
 
 finish

@@ -112,7 +112,7 @@ runner_declares() {
 
 echo "starting ${unit}, registered to ${REPOSITORY} ..."
 systemctl start "${unit}" || {
-    journalctl -q -u "${unit}" -n 30 -o cat >&2
+    journalctl -q --namespace="+${LOG_NAMESPACE}" -u "${unit}" -n 30 -o cat >&2
     die "${unit} did not start"
 }
 # The unit is active only once register has run: the machine's credential is in
@@ -187,7 +187,7 @@ deadline=$((SECONDS + JOB_SECONDS))
 run='' status=''
 while [[ ${status} != completed ]]; do
     if ((SECONDS >= deadline)); then
-        journalctl -q -u "${unit}" -n 30 -o cat >&2
+        journalctl -q --namespace="+${LOG_NAMESPACE}" -u "${unit}" -n 30 -o cat >&2
         die "the run of ${commit} is ${status:-not listed} after ${JOB_SECONDS} s"
     fi
     sleep 2

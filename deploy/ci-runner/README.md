@@ -375,7 +375,21 @@ each of its machines lives from one start of the unit to the next:
    seconds later.
 
 A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
-Its console's output is the unit's journal: `journalctl -u shekel-ci-slot@N`.
+
+**The console.** A machine's console goes to a journal of CI's own, the namespace `shekel-ci`, and
+not to this host's. A job can write its console without end, and in a shared journal that would push
+out every other service's history. CI's holds 256 MB (`/etc/systemd/journald@shekel-ci.conf`). With
+a `+`, this shows it together with systemd's own lines about the unit:
+
+```bash
+journalctl --namespace=+shekel-ci -u shekel-ci-slot@N
+```
+
+**A machine's longest life** is a day (`RuntimeMaxSec=`). Gitea and its runner end a job after 3
+hours, but that runner is inside the machine, where a job can stop it. This limit is the host's, so
+a job that tries to keep its slot loses it within the day. It also replaces a machine that has
+waited a day for a job. A job that such a machine took in its last minutes ends with it, and is run
+again by hand.
 
 **Accounts.** Each slot's Firecracker runs as an account of its own, `shekel-ci-slot-N`, so a
 machine that broke out of its jail would reach no other slot's files (Firecracker's
@@ -392,7 +406,9 @@ dash would make it a child of `shekel.slice`, where it would have none. It sets:
 - `TasksMax=256`;
 - 1 GiB a second read and 512 MiB written, as a backstop, on the disk under
   `/var/lib/shekel-ci/jail`. systemd sets them on the whole disk, which production's data shares;
-  they hold back only the slice's own reads and writes.
+  they hold back only the slice's own reads and writes. systemd looks the disk up by that folder as
+  it starts the slice, so `apply` makes the folder and the slice waits for its mount. Without that,
+  a boot left both limits unset (measured 2026-12-16).
 
 Sizes are written in bytes: systemd reads `1G` as 1,073,741,824 bytes in `MemoryMax` but as
 1,000,000,000 in a bandwidth limit (measured 2026-12-15). Each limit is measured: "Sizing" below
@@ -410,9 +426,9 @@ sudo deploy/ci-runner/slot.sh apply
 ```
 
 `apply` installs the script as `/usr/local/sbin/shekel-ci-slot` and `machine.json` in
-`/usr/local/share/shekel-ci/`, makes the slots' accounts, and writes the slice and the slot unit. It
-enables no slot. A running slot takes a changed script at its next machine, and the slice takes a
-changed limit when `apply` reloads systemd (measured 2026-12-15).
+`/usr/local/share/shekel-ci/`, makes the slots' accounts, and writes their journal's settings, the
+slice and the slot unit. It enables no slot. A running slot takes a changed script at its next
+machine, and the slice takes a changed limit when `apply` reloads systemd (measured 2026-12-15).
 
 ### The proof
 
@@ -427,7 +443,8 @@ no image and no build cache, where the machine before it left all three. Each th
 and must find them. While the second machine runs every vCPU flat out, the test samples which CPUs
 its vCPU threads run on: only the slice's. It also checks:
 
-- the slice's limits, as the kernel holds them;
+- the slice's limits, as the kernel holds them, and that the slice waits for their disk's mount;
+- the unit's limit on a machine's life, and that no console line reached this host's own journal;
 - that each machine had a Firecracker and a scratch disk of its own;
 - that the jail and the tap are gone once the unit stops.
 
@@ -472,7 +489,7 @@ sudo shekel-ci-slot remove
 ```
 
 It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
-accounts, `machine.json` and the script.
+accounts, CI's journal and all it holds, `machine.json` and the script.
 
 ## A real job
 

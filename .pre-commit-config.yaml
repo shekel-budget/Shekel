@@ -360,7 +360,7 @@ repos:
         files: ^app/static/(js|css)/.*\.(js|css)$
         pass_filenames: false
       - id: hadolint
-        name: hadolint (Dockerfile)
+        name: hadolint (Dockerfiles)
         # hadolint is AUR-only (no pip/pacman package), so skip with a loud
         # notice if the host binary is absent rather than blocking every
         # local commit. The ci.yml polyglot-lint job installs a pinned
@@ -368,7 +368,7 @@ repos:
         # this surface (install locally with: yay -S hadolint-bin).
         entry: bash -c 'if command -v hadolint >/dev/null 2>&1; then hadolint "$@"; else echo "hadolint not installed (yay -S hadolint-bin) -- skipped locally; CI enforces."; fi' --
         language: system
-        files: ^Dockerfile$
+        files: (^|/)Dockerfile$
       - id: gitleaks
         name: gitleaks (committed-secret scan)
         entry: gitleaks dir . --no-banner --redact

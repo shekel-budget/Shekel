@@ -108,7 +108,8 @@ def test_a_control_is_found_only_when_it_is_the_one_row_and_column_found():
 
 
 def test_a_revision_resolves_only_by_a_migration_script_named_for_it(tmp_path):
-    """As ``shekel-deploy.sh``'s ``image_resolves_revisions`` reads the image's listing: a
+    """As the deploy's ``image_resolves_revisions`` (``deploy/_shekel_deploy_lib.sh``) reads
+    the image's listing: a
     ``<revision>_*.py`` file for every revision, matched up to its ``_`` (a revision that is
     another's prefix does not resolve), a file not ``.py`` is not a script, and none to
     resolve resolves."""

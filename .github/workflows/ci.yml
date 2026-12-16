@@ -125,16 +125,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    env:
-      # Whether this run was handed the reader App's key at all: GitHub
-      # documents that a Dependabot run and a fork's pull request get no
-      # Actions secrets.  A boolean only -- the key itself never enters the
-      # job's env.
-      # It decides the mint step alone; whether the tracker must be read is
-      # tools/quill/landing.py's to decide, and with no token it refuses to
-      # judge a change that records a card (exit 2), so a skipped mint never
-      # turns a needed read green.
-      PLAN_READER_KEY_PRESENT: ${{ secrets.PLAN_READER_KEY != '' }}
     steps:
       # The check reads the merge it judges beside the whole history of dev
       # and main -- the lines each branch took in and the commits that took
@@ -147,7 +137,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # This job holds a token, so it runs the least third-party code it can:
+      # This job holds secrets, so it runs the least third-party code it can:
       # the two packages the check imports (``requests``, and ``cryptography``
       # through quill's GitHub client), pyproject.toml's ``landing`` group,
       # with the indirect packages they need, at the lock's versions and
@@ -158,49 +148,7 @@ jobs:
         with:
           install: landing
 
-      # The tracker's owner and repository, from quill's PLAN
-      # (tools/quill/setup_tracker.py), their one home: the mint reads them
-      # from this step rather than spelling them.
-      - name: Read the tracker's place
-        id: plan
-        run: |
-          set -euo pipefail
-          python - >> "${GITHUB_OUTPUT}" <<'EOF'
-          from tools.quill.setup_tracker import PLAN
-          print(f"owner={PLAN.owner}")
-          print(f"name={PLAN.name}")
-          EOF
-
       # ── 4e. The one write rule over ship markers ─────────────────
-      # Ruling balance:R-BAL289 (CI reads the tracker with a read-only token)
-      # as balance:R-BAL311 makes it: the read-only App "Shekel plan reader"
-      # (Issues read-only, installed on the tracker only), its private key in
-      # the PLAN_READER_KEY secret and its Client ID in the
-      # PLAN_READER_CLIENT_ID variable.  The key is a repository secret, not
-      # an environment's as the update App's is (ruling plan#2472): this job
-      # runs on every pull request and queue group, which an environment only
-      # main may use would refuse.  GitHub's own action mints an
-      # installation token for this run, narrowed again here to reading
-      # issues of that one repository, and revokes it when the job ends
-      # (GitHub expires one within the hour in any case).
-      # Only the check step is handed the token in its env, and only the mint
-      # is handed the key, as an input, which the runner puts in the
-      # environment (INPUT_PRIVATE-KEY) of that step and of its post step (the
-      # action's dist/post.cjs, which reads its inputs and revokes the token
-      # when the job ends); but the key is in the runner's memory for the whole
-      # job, so this narrows what a leak from the job yields and does not close
-      # it.
-      - name: Mint the tracker read token
-        id: token
-        if: env.PLAN_READER_KEY_PRESENT == 'true'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.PLAN_READER_CLIENT_ID }}
-          private-key: ${{ secrets.PLAN_READER_KEY }}
-          owner: ${{ steps.plan.outputs.owner }}
-          repositories: ${{ steps.plan.outputs.name }}
-          permission-issues: read
-
       # Which change may add, change or delete a card's ship marker
       # ``plan/ships/N`` (ruling balance:R-BAL359; step X-cx's M2): the merge
       # this run checked out (``github.sha``: a pull request's trial merge,
@@ -213,17 +161,42 @@ jobs:
       # branch and head commit, and a merge whose second parent is not that
       # head is not judged (exit 2).  A push to main was
       # judged in main's queue, its only way in (R-BAL322), so the check says
-      # so and exits 0.  The tracker is read only when a card the change
-      # records must be.  No condition: with the mint skipped the token is
-      # empty, and the check decides.
+      # so and exits 0.
+      #
+      # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
+      # card plan#4279), asked only when the change records a card or writes a
+      # task's done file, with three repository secrets, which the door's
+      # client, tools/ci/plan_door.py, reads by these names: PLAN_CI_ACCESS_ID and
+      # PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
+      # and PLAN_CI_KEY, the tracker's landing key (never its alert key: the
+      # tracker keeps two, its Q119 2A).  They are repository secrets, not an
+      # environment's as the update App's key is (ruling plan#2472): this job
+      # runs on every pull request and queue group, which an environment only
+      # main may use would refuse.
+      #
+      # What this exposes: this step runs the pull request's own code (the
+      # check and the landing group's packages) with the three in its env, so
+      # any branch pushed to this repository can read them, where until step
+      # 9.1 it was handed a read-only token GitHub expired within the hour.
+      # They do not expire.  The service token is let in at the tracker's /ci/
+      # path alone (its Access application), and there the landing key opens
+      # only /ci/landing, which only reads the plan; the remedy for a leak is to
+      # rotate all three.  Only this step is handed them, though the
+      # secrets a job names are in the runner's memory for the whole job.  No
+      # condition: GitHub documents that a Dependabot run and a fork's pull
+      # request get no Actions secrets, so there each is empty, and the check
+      # refuses to judge a change the door must judge (exit 2) and judges one
+      # it need not without it.
       # The rules: tools/quill/landing.py.
       - name: Ship markers against the write rule
         env:
           EVENT_NAME: ${{ github.event_name }}
           MERGE_SHA: ${{ github.sha }}
           PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref || '' }}
-          PLAN_READ_TOKEN: ${{ steps.token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
+          PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
+          PLAN_CI_KEY: ${{ secrets.PLAN_CI_KEY }}
         run: python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"
 
   tools:
@@ -856,7 +829,7 @@ jobs:
 
       - name: docker compose schema validation
         run: |
-          for f in docker-compose.yml docker-compose.dev.yml; do
+          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml; do
               docker compose -f "${f}" config --no-interpolate -q
           done
           docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --no-interpolate -q

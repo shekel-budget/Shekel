@@ -7,17 +7,17 @@ cases with it), and the ``lint-and-test`` aggregate judges every grader
 through ``ci_verdict``.  (Re-expressed over jobs when ``bank_import:X-gy``
 split the single job, the developer confirming the change under rule 5,
 2026-09-22.)  The merge queue's ``merge_group`` event triggers the workflow.
-Since L9d the ``landing`` job reads the tracker through a token minted for
-that run alone (ruling balance:R-BAL311).  Since M2 it judges the ship
-markers the merge it checked out writes, for the one pull request its event
-names, which it reads through the job's own token (ruling balance:R-BAL359).
+Since M2 the ``landing`` job judges the ship markers the merge it checked out
+writes, for the one pull request its event names, which it reads through the
+job's own token (ruling balance:R-BAL359).  Since step 9.1 (card plan#4279) it
+asks the plan tracker's ``/ci/landing`` door for rule 7 with three secrets of
+its own, in place of the GitHub tracker's token L9d minted (ruling
+balance:R-BAL311).
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
-import sys
 import time
 import tomllib
 from pathlib import Path
@@ -26,7 +26,6 @@ import yaml
 
 from tools.ci import arcs, ci_verdict
 from tools.quill import landing
-from tools.quill.setup_tracker import PLAN
 
 
 # ---------------------------------------------------------------- the wiring
@@ -35,24 +34,18 @@ from tools.quill.setup_tracker import PLAN
 #: The tax-law job's one grading step (ruling salary:R-SAL74).
 TAX_LAW_STEP = "Is next year's tax law in? (refuses from December 1)"
 
-#: The step conditions a graded job may carry, each for its own reason.  A step
-#: skipped by its own ``if:`` leaves its job ``success``, so ``ci_verdict`` would
-#: read a skipped GRADER as green: every other step in a graded job runs
-#: unconditionally.  The serial benchmarks run on one shard of six, and so do the
-#: rehearsal kit's cluster tests (ruling balance:R-BAL327), on another.  The landing
-#: job's mint grades nothing: it is skipped on a run handed no key (GitHub
-#: documents that a Dependabot run and a fork's pull request get no Actions
-#: secrets), and the check after it, which has no condition, then refuses to
-#: judge a change that records a card, so the skip can never turn a needed read
-#: green (step X-cx's L9d).
 #: The test job's step that runs the rehearsal kit's cluster tests, and the shard it runs on.
 REHEARSAL_STEP = "Run the rehearsal kit's cluster tests (shard 3)"
 REHEARSAL_SHARD = 3
 
+#: The step conditions a graded job may carry, each for its own reason.  A step
+#: skipped by its own ``if:`` leaves its job ``success``, so ``ci_verdict`` would
+#: read a skipped GRADER as green: every other step in a graded job runs
+#: unconditionally.  The serial benchmarks run on one shard of six, and so do the
+#: rehearsal kit's cluster tests (ruling balance:R-BAL327), on another.
 STEP_CONDITIONS = {
     ("test", "Run audit-trigger benchmarks (serial)"): "strategy.job-index == 0",
     ("test", REHEARSAL_STEP): f"strategy.job-index == {REHEARSAL_SHARD}",
-    ("landing", "Mint the tracker read token"): "env.PLAN_READER_KEY_PRESENT == 'true'",
 }
 
 #: The jobs whose every step grades: the six ``lint-and-test`` needs, and the
@@ -331,7 +324,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert _steps("test")["Checkout code"]["with"] == {"persist-credentials": False}
 
     def test_no_step_in_a_graded_job_carries_a_condition_of_its_own(self):
-        """Every step of a graded job runs, bar the serial-benchmark leg and the landing mint.
+        """Every step of a graded job runs, bar the test job's two legs on one shard each.
 
         A step skipped by its own ``if:`` leaves its job ``success`` -- the
         skipped-reads-as-passing hole ``lint-and-test`` exists to close, one
@@ -403,10 +396,11 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # EVERY other job but the alert waits for the check: a second publishing
         # job added beside the build would otherwise escape it.  The alert runs
         # after the check fails, so it must be unable to publish: its token
-        # reads the code and writes issues, and nothing else.
+        # reads the code, and nothing else (it tells the plan tracker, ruling
+        # plan#4318; test_release_image_workflow holds the secrets it names).
         for name, job in jobs.items():
             if name == "alert":
-                assert job["permissions"] == {"contents": "read", "issues": "write"}
+                assert job["permissions"] == {"contents": "read"}
                 continue
             if name != "tax-law":
                 assert job.get("needs") == "tax-law", name
@@ -540,50 +534,48 @@ class TestTheEventIsReadWhereItIsUsed:
             assert landing.named([event, "a" * 40, pull]) == int(number), event
 
 
-class TestTheLandingCheckReadsTheTrackerWithATokenOfItsOwn:
-    """The ``landing`` job: the tracker read through a token minted for this run alone.
+class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
+    """The ``landing`` job: the plan tracker's ``/ci/landing`` door asked with three secrets
+    handed to the check alone.
 
-    Step X-cx's L9d, ruling balance:R-BAL311: GitHub's own action mints an
-    installation token of the read-only App "Shekel plan reader" from the key
-    in the ``PLAN_READER_KEY`` secret, narrowed to reading issues of the
-    tracker, and only the check step is handed it.  The tracker's owner and
-    name come from quill's ``PLAN``, their one home, never from this file.
-    Since M2 the check also reads the pull request it judges through the job's
-    own token, which the job widens by ``pull-requests: read`` alone.
+    Step 9.1 (card plan#4279): rule 7 is the tracker's to judge, and the check asks its door
+    with Cloudflare Access's service token and the tracker's landing key, each a repository secret
+    handed to the check step's env under the name the door's client reads it by
+    (:data:`tools.quill.landing.DOOR_VARIABLES`).  They replaced step X-cx's L9d token, minted
+    from the GitHub tracker's reader App (ruling balance:R-BAL311), whose two steps went with
+    it.  Since M2 the check also reads the pull request it judges through the job's own token,
+    which the job widens by ``pull-requests: read`` alone.
     """
 
-    MINT = "Mint the tracker read token"
     CHECK = "Ship markers against the write rule"
-    PLACE = "Read the tracker's place"
     #: Every key each step may hold.  A ``shell:`` could run something other than the
-    #: check and exit 0, an ``env:`` could hand a step the key or move uv's index, and a
+    #: check and exit 0, an ``env:`` could hand a step a secret or move uv's index, and a
     #: ``continue-on-error`` could fail green: none may be added unseen.
     SHAPES = {
         "Checkout code": {"name", "uses", "with"},
         INSTALL_STEP: {"name", "uses", "with"},
-        PLACE: {"name", "id", "run"},
-        MINT: {"name", "id", "if", "uses", "with"},
         CHECK: {"name", "env", "run"},
     }
 
     def test_the_job_judges_the_merge_checked_out_over_full_history_in_order(self):
-        """Unconditional, waiting on nothing, a full checkout, the install before the mint,
-        and the check handed the event, the commit checked out and the pull request the event
-        names, with each token under the name the check reads it by."""
+        """Unconditional, waiting on nothing, a full checkout, the install, and the check
+        handed the event, the commit checked out, the pull request the event names, the job's
+        own token and the door's three secrets, each under the name the check reads it by."""
         job = _jobs()["landing"]
         assert "needs" not in job and "if" not in job
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", INSTALL_STEP, self.PLACE, self.MINT, self.CHECK,
+            "Checkout code", INSTALL_STEP, self.CHECK,
         ]
         assert job["steps"][0]["with"] == {"fetch-depth": 0, "persist-credentials": False}
         check = _steps("landing")[self.CHECK]
         assert check["env"] == {"EVENT_NAME": "${{ github.event_name }}",
                                 "MERGE_SHA": "${{ github.sha }}",
                                 "PULL": TestTheEventIsReadWhereItIsUsed.PULL,
-                                landing.TOKEN_VARIABLE: "${{ steps.token.outputs.token }}",
-                                landing.PULL_TOKEN_VARIABLE: "${{ github.token }}"}
-        # EXACTLY this, with no condition: the check decides whether a read is
-        # needed, and a ``|| true`` would let a refusal fall on the floor.
+                                landing.PULL_TOKEN_VARIABLE: "${{ github.token }}",
+                                **{name: f"${{{{ secrets.{name} }}}}"
+                                   for name in landing.DOOR_VARIABLES}}
+        # EXACTLY this, with no condition: the check decides whether the door must be
+        # asked, and a ``|| true`` would let a refusal fall on the floor.
         assert "if" not in check
         assert check["run"].strip() == (
             'python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"'
@@ -594,99 +586,36 @@ class TestTheLandingCheckReadsTheTrackerWithATokenOfItsOwn:
         but this repository's own install action, which GitHub loads from the workflow's own
         commit (``$/``, ruling plan#2375).
 
-        A job-level ``defaults`` (a ``shell:`` for every step) could make the check
-        exit 0 unrun, and a wider ``permissions:`` widen the job's GitHub token, as each
-        step's extra key could (:attr:`SHAPES`): the job's token reads the code and the
-        pull request, and nothing else.  Its ``timeout-minutes`` is every job's
+        A job-level ``env`` would hand every step what it holds, a job-level ``defaults`` (a
+        ``shell:`` for every step) could make the check exit 0 unrun, and a wider
+        ``permissions:`` widen the job's GitHub token, as each step's extra key could
+        (:attr:`SHAPES`): the job's token reads the code and the pull request, and nothing
+        else.  Its ``timeout-minutes`` is every job's
         (:meth:`TestTheWorkflowIsWiredToTheAnswer.test_every_job_carries_a_time_limit`).
         """
         job = _jobs()["landing"]
-        assert set(job) == {"runs-on", "timeout-minutes", "permissions", "env", "steps"}
+        assert set(job) == {"runs-on", "timeout-minutes", "permissions", "steps"}
         assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
         assert {step["name"]: set(step) for step in job["steps"]} == self.SHAPES
         for step in job["steps"]:
             if "uses" in step and step["uses"] != INSTALL_LOCK:
                 assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["name"]
 
-    def test_the_token_is_minted_for_reading_the_trackers_issues_alone(self):
-        """The pinned action, its inputs exactly these, and its only condition the key's presence.
+    def test_no_step_but_the_check_is_handed_a_secret(self):
+        """Of the steps, the check alone names a secret (the door's three,
+        :meth:`test_the_job_judges_the_merge_checked_out_over_full_history_in_order`).
 
-        Exactly these inputs: no ``skip-token-revoke`` (the action revokes the
-        token when the job ends; GitHub expires it within the hour regardless) and
-        no permission beyond reading issues.  The key reaches the job's env only as
-        a boolean, and the mint reads it from the secret itself.
-        """
-        job = _jobs()["landing"]
-        mint = _steps("landing")[self.MINT]
-        assert re.fullmatch(r"actions/create-github-app-token@[0-9a-f]{40}", mint["uses"])
-        assert mint["id"] == "token"
-        assert mint["with"] == {
-            "client-id": "${{ vars.PLAN_READER_CLIENT_ID }}",
-            "private-key": "${{ secrets.PLAN_READER_KEY }}",
-            "owner": "${{ steps.plan.outputs.owner }}",
-            "repositories": "${{ steps.plan.outputs.name }}",
-            "permission-issues": "read",
-        }
-        assert job["env"] == {"PLAN_READER_KEY_PRESENT": "${{ secrets.PLAN_READER_KEY != '' }}"}
-        assert mint["if"] == "env.PLAN_READER_KEY_PRESENT == 'true'"
-
-    def test_no_step_but_the_check_is_handed_the_token_and_none_but_the_mint_the_key(self):
-        """Of the steps, the check alone is handed the token and the mint alone the key.
-
-        (The mint's own post step keeps the token, to revoke it.)  The job's env
-        holds the key only as the boolean the mint's condition reads, and no step
-        writes GITHUB_ENV or GITHUB_PATH, through which a value set once would
+        No step writes GITHUB_ENV or GITHUB_PATH, through which a value set once would
         reach every later step, but the install action's one line putting the
         workspace's own venv first on PATH, which holds no value of any input
         (:class:`tools.ci.test_install_action.TestTheInstallActionInstallsTheLock`).  Either
-        context, by attribute or by index (``secrets['PLAN_READER_KEY']``), counts.
+        context, by attribute or by index (``secrets['PLAN_CI_KEY']``), counts.
         """
-        token = re.compile(r"\bsteps\s*(\.\s*token\b|\[\s*['\"]token['\"])")
         for step in _jobs()["landing"]["steps"]:
             text = yaml.safe_dump(step)
             assert "GITHUB_ENV" not in text and "GITHUB_PATH" not in text, step["name"]
             if step["name"] != self.CHECK:
-                assert not token.search(text), step["name"]
-            if step["name"] != self.MINT:
                 assert not re.search(r"\bsecrets\b", text), step["name"]
-
-    def test_the_place_step_hands_the_mint_plans_owner_and_name(self, tmp_path):
-        """The step's own shell, RUN: it writes PLAN's owner and name -- the real PLAN's, and a
-        stand-in PLAN's made-up ones, so a step spelling the place itself cannot pass -- or
-        fails."""
-        place = _steps("landing")[self.PLACE]
-        assert place["id"] == "plan"
-        output = tmp_path / "github_output"
-        bindir = os.path.dirname(sys.executable)
-        env = {**os.environ, "PATH": f"{bindir}:{os.environ.get('PATH', '')}",
-               "GITHUB_OUTPUT": str(output), "PYTHONDONTWRITEBYTECODE": "1"}
-
-        def _run(cwd, run_env):
-            output.write_text("")
-            return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", place["run"]],
-                                  cwd=cwd, env=run_env, capture_output=True, text=True,
-                                  check=False)
-
-        done = _run(arcs.REPO, env)
-        assert done.returncode == 0, done.stderr
-        assert output.read_text() == f"owner={PLAN.owner}\nname={PLAN.name}\n"
-
-        # Run from a directory whose ``tools.quill.setup_tracker`` holds a made-up PLAN.
-        fake = tmp_path / "fake"
-        (fake / "tools" / "quill").mkdir(parents=True)
-        (fake / "tools" / "__init__.py").write_text("")
-        (fake / "tools" / "quill" / "__init__.py").write_text("")
-        (fake / "tools" / "quill" / "setup_tracker.py").write_text(
-            "class PLAN:\n    owner = 'made-up-owner'\n    name = 'made-up-tracker'\n")
-        done = _run(fake, {**env, "PYTHONPATH": ""})
-        assert done.returncode == 0, done.stderr
-        assert output.read_text() == "owner=made-up-owner\nname=made-up-tracker\n"
-
-        # A python that fails part-way fails the step.
-        stand_in = tmp_path / "python"
-        stand_in.write_text("#!/bin/sh\ncat >/dev/null\necho owner=someone\nexit 1\n")
-        stand_in.chmod(0o755)
-        assert _run(arcs.REPO, {**env, "PATH": f"{tmp_path}:/usr/bin:/bin"}).returncode != 0
 
     def test_the_install_takes_the_landing_group_alone(self):
         """The install step syncs pyproject.toml's ``landing`` group alone: exactly the two

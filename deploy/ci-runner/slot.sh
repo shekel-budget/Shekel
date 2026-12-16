@@ -48,9 +48,8 @@ readonly JAIL_BASE=/var/lib/shekel-ci/jail
 readonly JAILER=/usr/local/bin/jailer
 readonly FIRECRACKER=/usr/local/bin/firecracker
 readonly RUNNER=/usr/local/bin/gitea-runner
-# Registers each machine's runner: an account of its own, so neither the
-# token nor its registration is ever in reach of a slot's Firecracker
-# (sysusers.conf).
+# Registers each machine's runner: an account of its own, so the token is never
+# in reach of a slot's Firecracker (sysusers.conf).
 readonly REGISTRAR=shekel-ci
 # The repository's registration token: a systemd encrypted credential in
 # /etc/credstore.encrypted, which only the slot unit imports.
@@ -295,9 +294,10 @@ cmd_prepare() {
 
 # The registrar reads the token from a copy of its own in the unit's runtime
 # directory, so the token is never on a command line.  The copy is deleted once
-# it has registered, and else with the directory when the unit stops.  The registration goes to the machine as a tar archive, which
-# is whole 512-byte sectors, and the kernel command line names the disk it is:
-# the drive's place after the machine's other drives.
+# it has registered, and else with the directory when the unit stops.  The
+# registration goes to the machine, and so to its slot's account, as a tar
+# archive, which is whole 512-byte sectors, and the kernel command line names the
+# disk it is: the drive's place after the machine's other drives.
 cmd_register() {
     need_root
     local slot=$1 token account jail work

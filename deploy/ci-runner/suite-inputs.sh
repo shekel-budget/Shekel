@@ -28,8 +28,7 @@
 # tests fail or skip, which the run's report shows.
 #
 # It writes OUT_DIR/suite-inputs-<sha256>.ext4 and prints that path.  It uses
-# only the rootless daemon (build.sh).  Installing the disk for the slots takes
-# root, and is the runbook's.
+# only the rootless daemon (build.sh).
 #
 # Usage: suite-inputs.sh COMMIT OUT_DIR
 

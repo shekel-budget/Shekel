@@ -15,8 +15,9 @@
 #                and init.sh as its first process.  No image is pre-pulled
 #                (ruling plan#2471).
 #
-# Every download is pinned here, by its sha256 (ADD --checksum) or its digest
-# (FROM), and nowhere else.
+# Every download but Ubuntu's packages is pinned here, by its sha256 (ADD
+# --checksum) or its digest (FROM), and nowhere else.  Ubuntu's packages are
+# the archive's on the day of the build, which apt checks by its signature.
 
 FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS ubuntu
 

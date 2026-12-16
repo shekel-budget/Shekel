@@ -5,9 +5,9 @@ Firecracker machine of its own, made fresh from a read-only image and deleted wh
 (rulings plan#4430, plan#4431). A machine reaches no internet: only a few ports on one address of
 this host, where Gitea, the local copies of CI's inputs (plan#4458) and the tracker's CI door
 (plan#4459) answer (ruling plan#4457). This file says how to set the host up and how to rebuild it.
-Every step is written to name no address of this host or the LAN (ruling plan#4447). What was
-measured here, and the proofs, are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling
-plan#4448).
+Every step is written to name no address of this host or the LAN (ruling plan#4447). The proofs'
+output and the sizing's record are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling
+plan#4448); any other figure here was read on this host on the date beside it.
 
 ## Files
 
@@ -15,11 +15,11 @@ plan#4448).
 | --- | --- |
 | `README.md` | This runbook. |
 | `sysusers.conf` | The `shekel-ci` system account, installed as `/etc/sysusers.d/shekel-ci.conf`. |
-| `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; every download's pin. |
+| `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; the pin of every download but Ubuntu's packages. |
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
 | `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
-| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the console's shell. |
+| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the runner for one job, or a shell on the console when it was handed no registration. |
 | `as-runner.sh` | The machine's `/usr/local/sbin/shekel-as-runner`: a command run as the runner, in a job's environment. |
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
 | `hosts` | The machine's `/etc/hosts`. |
@@ -40,12 +40,13 @@ subvolume and appends a line to `/etc/fstab`.
 
 ### 1. Firecracker
 
-The jailer locks each machine into a chroot, an account and a seccomp filter of its own before
-Firecracker starts it. It copies `firecracker` into that empty chroot, so `firecracker` must be
-Firecracker's own static build: Firecracker supports no other under the jailer, and a dynamically
-linked one finds no C library there. Arch's package is linked against glibc (CachyOS's 1.18.0-1.1,
-measured 2026-12-14), so it is not used. `build.sh` fetches the release the Dockerfile pins, checks
-its sha256 and unpacks the two programs; it needs the rootless daemon running.
+The jailer locks each machine's Firecracker into a chroot, an account and a cgroup, and Firecracker
+then puts a seccomp filter on each of its threads (its `docs/seccomp.md`). The jailer copies
+`firecracker` into that empty chroot, so `firecracker` must be Firecracker's own static build:
+Firecracker supports no other under the jailer, and a dynamically linked one finds no C library
+there. Arch's package is linked against glibc (CachyOS's 1.18.0-1.1, measured 2026-12-14), so it is
+not used. `build.sh` fetches the release the Dockerfile pins, checks its sha256 and unpacks the two
+programs; it needs the rootless daemon running.
 
 ```bash
 out="$(mktemp -d)"
@@ -57,6 +58,10 @@ rm -r "${out}"
 pacman -Q firecracker && sudo pacman -R firecracker
 firecracker --version && jailer --version
 ```
+
+Firecracker's policy tests it on host kernels 5.10, 6.1 and 6.18 alone, and calls any other
+unvalidated (its `docs/kernel-policy.md`). This host runs a later one (7.3 on 2026-12-16), so the
+proofs below are what says that it works here.
 
 `file` must call each `static-pie linked`. The last line must print `v1.18.0` twice, and
 `command -v firecracker` must name `/usr/local/bin`.
@@ -94,8 +99,9 @@ point as an error. `lsattr -d /var/lib/shekel-ci` then shows `C`.
 
 ### 3. The `shekel-ci` account
 
-The account each slot's unprivileged steps run as. It is in no group but its own, so it cannot reach
-the system Docker daemon, which is root on this host.
+The account that registers each job's runner with Gitea; the machines `network-test.sh` boots, and
+one booted by hand, run as it too. It is in no group but its own, so it cannot reach the system
+Docker daemon, which is root on this host.
 
 ```bash
 sudo install -D -m 0644 deploy/ci-runner/sysusers.conf /etc/sysusers.d/shekel-ci.conf
@@ -250,7 +256,7 @@ What refuses a machine's packet, by where it is sent:
 | Sent to | Refused by |
 | --- | --- |
 | Any port of this host but a listed one on the CI address | Our table; firewalld's `shekel-ci` zone. |
-| A port Docker publishes on every address (nginx's 80 and 443, UniFi's 8080) | Our table; the tap's forwarding switch. firewalld (`ct status dnat accept`) and Docker's own rules pass a packet Docker has rewritten. |
+| A port Docker publishes on every address | Our table; the tap's forwarding switch. firewalld and Docker's own rules both pass a packet Docker has rewritten. |
 | A container's address | Our table; the forwarding switch; for most containers, Docker's own raw-table drop. |
 | A sibling machine, the LAN or the internet | Our table; the forwarding switch; firewalld's zone; Docker's `FORWARD` policy. |
 | Anything over IPv6 | Our table; firewalld's zone; this host forwards no IPv6, and takes no route advertisement from a tap. |
@@ -273,8 +279,8 @@ What refuses a machine's packet, by where it is sent:
   - ARP answered for the tap's own address alone (`arp_ignore=1`). ARP is not IP, so the table never
     sees it, and without this a machine could ask which other addresses this host holds.
 - **firewalld's `shekel-ci` zone** takes every tap (`shekel-ci-+`), target `DROP`, and admits only
-  the listed ports. Without it a tap would fall into the default `drop` zone, which admits http and
-  https and forwards to the LAN.
+  the listed ports. Without it a tap would fall into this host's default zone, whose rules are not
+  CI's.
 - **NetworkManager** leaves every `shekel-ci` device alone.
 
 ### Applying it
@@ -398,7 +404,7 @@ again by hand.
 **Accounts.** Each slot's Firecracker runs as an account of its own, `shekel-ci-slot-N`, so a
 machine that broke out of its jail would reach no other slot's files (Firecracker's
 `docs/prod-host-setup.md`). `apply` makes one for each of the network's 64 slots. The registration
-token is read only by `shekel-ci`, never by a slot's account.
+token is read by `shekel-ci`, and never by a slot's account.
 
 **The slice.** `shekel_ci.slice` holds every slot. It is a top-level slice, beside `system.slice`,
 where production's containers run, because a slice's CPU weight counts only against its siblings. A
@@ -527,6 +533,9 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
   in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
 - Gitea takes the machine's credential before the job and refuses it after.
 
+No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
+register no runner, and this test runs one machine. plan#4378 proves it as it enables the slots.
+
 It needs the runner on the host, Gitea running, and the sessions' token in the git of the account
 that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch and its checkout
 when it ends; the run and its log stay in the scratch repository. Both name this host's addresses,
@@ -630,13 +639,15 @@ production was timed.
 | Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
 | CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
 | Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
-| Tasks, all of CI | 256 | 32 with six machines booting. |
+| Tasks, all of CI | 256 | 4 each machine, as it runs (2026-12-16). |
 | Disk, all of CI | 1 GiB/s read, 512 MiB/s written | 9.5 MB/s read and 95 MB/s written on average; written peaked at 537 MB/s over 2 s. |
 
-With all six running (13.5 minutes), production did not slow:
+With all six running (13.5 minutes), production slowed little:
 
 - **`/health`** through nginx on this host took 12.2 ms at the 95th percentile, against 10.2 ms
-  before CI started, and every answer was 200.
+  before CI started, and 24.0 ms at the 99th, against 17.0. Every answer was 200. One to five local
+  test runs were going throughout. In the run of 2026-12-16 ("The writes" below) there were none,
+  and the 95th percentile was 6.1 ms with the six machines going, against 7.8 before them.
 - **Commits.** A one-row commit was timed each second on a throwaway database in the dev cluster,
   which has production's commit settings and the same Docker volume placement. It took 13.5 ms at
   the 95th percentile. It took over 100 ms 0-4 times a minute while CI ran, and up to 22 times a
@@ -662,7 +673,8 @@ again. So does a change in the shard count (plan#4378), in the host, or a guest'
 suite's throwaway databases into memory, and six machines run again on 2026-12-16 wrote 14.7 GB,
 2.1-3.9 GB each. The databases now take the guest's memory instead: the least any guest had left was
 373 MiB, against 547 before, and none ran out. Each shard's test step took about 9 minutes, with no
-other suite running on this host.
+other suite running on this host. That run had the slice's CPUs, memory cap and weight, but ran
+outside it, with no disk limit.
 
 **How it was measured.** A driver, kept with the record, booted the six machines with `firecracker`
 from the installed kernel and root disk, as the developer's own account, started in the slice with
@@ -672,8 +684,9 @@ cgroup's counters every 2 seconds.
 
 ## Updating a pin
 
-Every download is pinned in the `Dockerfile` alone. A new value is checked against its publisher
-before it goes in:
+Every download but Ubuntu's packages is pinned in the `Dockerfile` alone. Those come as Ubuntu's
+archive has them on the day of the build, and `apt` checks them by the archive's signature. A new
+pin is checked against its publisher before it goes in:
 
 | Download | Checked against |
 | --- | --- |

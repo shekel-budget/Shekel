@@ -1,19 +1,13 @@
-"""The daily image scan (:mod:`tools.update.scan`): its judge (rulings plan#3720, plan#3819), the
-scanner's JSON judged as data, each CVE with a fix rated HIGH or CRITICAL by any source counted,
-and each Grype marks known exploited, at any rating, with a fix or without; and the scan itself
-(ruling plan#3822), production's image read on its daemon and scanned on the rootless one, run
-with a stand-in for docker, and the lock's set worked out by a stand-in for uv from this
-checkout's own commit (rulings plan#3877, plan#3884), answering ``recorded/tree.json``
-(``test_scan_lock.py``).  The scan judged is a trimmed copy of a real one,
-``recorded/scan.json``: seven of the 422 matches Grype v0.121.2 made on dev's image 2026-11-13,
-each whole, with the scan's own source, distro and descriptor, its CVE ids, descriptions and
-links invented (ruling plan#3841).  None is marked known exploited.  A case the real scan does
-not hold is that copy with one value changed.  The stand-in's scanner writes the recorded
-catalog (``recorded/catalog.json``, read in ``test_scan_seen.py``), which lists each package
-those matches name at the version they name it."""
+"""The daily image scan (:mod:`tools.update.scan`) of production's image (ruling plan#3822):
+production's image read on its daemon and scanned on the rootless one, run with a stand-in for
+docker, and the lock's set worked out by a stand-in for uv from this checkout's own commit
+(rulings plan#3877, plan#3884), answering ``recorded/tree.json`` (``test_scan_lock.py``).  The
+scanner answers the trimmed copy of a real scan, ``recorded/scan.json``, whose judge
+``test_scan_judge.py`` tests, and writes the recorded catalog (``recorded/catalog.json``, read
+in ``test_scan_seen.py``), which lists each package those matches name at the version they
+name it."""
 from __future__ import annotations
 
-import copy
 import json
 import os
 import platform
@@ -30,7 +24,6 @@ from scripts import private_cluster
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError, git
 from tools.update import scan, scan_seen
-from tools.update.app import marker, markers
 
 #: The trimmed copy of a real scan.
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
@@ -50,354 +43,6 @@ _CRITICAL = scan.Counted("CVE-2026-1999903", "binary", "python", "3.14.8",
 def _recorded() -> dict:
     """The recorded scan, read afresh, so a test may change it."""
     return json.loads(RECORDED.read_text(encoding="utf-8"))
-
-
-def _match(vulnerability: str, package: str) -> dict:
-    """The recorded scan's one match of ``vulnerability`` in the package named ``package``."""
-    found, = (match for match in _recorded()["matches"]
-              if (match["vulnerability"]["id"], match["artifact"]["name"]) == (vulnerability,
-                                                                               package))
-    return found
-
-
-def _scan(*matches: dict) -> dict:
-    """The recorded scan holding ``matches`` alone."""
-    return {**_recorded(), "matches": list(matches)}
-
-
-def _ratings(match: dict) -> list[str | None]:
-    """Each rating ``match`` is given, its own first, then each related record's."""
-    return [record.get("severity") for record in (match["vulnerability"],
-                                                  *match["relatedVulnerabilities"])]
-
-
-def _given_a_fix(match: dict, *versions: str) -> dict:
-    """``match`` as Grype would write it once it knew a fix in ``versions``."""
-    match["vulnerability"]["fix"] = {"versions": list(versions), "state": "fixed"}
-    return match
-
-
-def _marked(record: dict) -> dict:
-    """``record``, a vulnerability's, as Grype writes it once CISA's list of CVEs known to be
-    exploited names its CVE: one entry of that list, in Grype's shape, its values invented but
-    the CVE's (ruling plan#3841)."""
-    record["knownExploited"] = [{
-        "cve": record["id"], "vendorProject": "Example", "product": "Example",
-        "dateAdded": "2026-11-02", "requiredAction": "Apply the vendor's fix.",
-        "dueDate": "2026-11-23", "knownRansomwareCampaignUse": "Unknown",
-        "urls": ["https://example.invalid/advisory"], "cwes": ["CWE-787"]}]
-    return record
-
-
-def test_the_recorded_scan_lists_its_one_fixed_cve_rated_critical():
-    """Of the seven matches, the interpreter's CRITICAL CVE with a fix alone counts: its CVE,
-    its package's type, name and installed version, and each version Grype names the fix in."""
-    assert scan.judged(_recorded()) == [_CRITICAL]
-
-
-@pytest.mark.parametrize(("vulnerability", "package", "state", "ratings"), [
-    ("CVE-2026-9999902", "python", "fixed", ["Medium"]),
-    ("CVE-2026-1999901", "python", "fixed", ["Low"]),
-    ("CVE-2019-9000001", "libc-bin", "not-fixed", ["Negligible", "Critical"]),
-    ("CVE-2026-9999901", "perl", "wont-fix", ["High", "High"]),
-    ("CVE-2026-1999902", "libkrb5-3", "not-fixed", ["High", "High"]),
-    ("CVE-2026-9999903", "openssl", "not-fixed", ["Unknown", "Unknown"]),
-], ids=["fixed_but_medium", "fixed_but_low", "critical_to_nvd_with_no_fix",
-        "high_that_debian_will_not_fix", "high_with_no_fix", "unrated_with_no_fix"])
-def test_a_match_with_no_fix_or_rated_below_high_by_every_source_is_not_listed(
-        vulnerability, package, state, ratings):
-    """Each other match of the recorded scan, as Grype wrote it, the state and ratings its id
-    names read from the copy: none counts."""
-    match = _match(vulnerability, package)
-    assert (match["vulnerability"]["fix"]["state"], _ratings(match)) == (state, ratings)
-    assert not scan.judged(_scan(match))
-
-
-@pytest.mark.parametrize(("vulnerability", "package", "rating"), [
-    ("CVE-2019-9000001", "libc-bin", "critical"),
-    ("CVE-2026-9999901", "perl", "high"),
-], ids=["negligible_to_debian_critical_to_nvd", "high_to_both"])
-def test_a_fix_turns_a_match_red_by_the_highest_rating_any_source_gives(
-        vulnerability, package, rating):
-    """Ruling plan#3720's case from the real scan: the C library's CVE, negligible to Debian and
-    CRITICAL to NVD, once Debian ships a fix, is listed as CRITICAL; Perl's, HIGH to both."""
-    match = _given_a_fix(_match(vulnerability, package), "1.0-1")
-    found, = scan.judged(_scan(match))
-    assert (found.vulnerability, found.package, found.fixes, found.rating) == (
-        vulnerability, package, ("1.0-1",), scan.RATINGS.index(rating))
-
-
-@pytest.mark.parametrize("spelled", ["HIGH", "high", "hIgH"])
-def test_a_rating_is_read_ignoring_case_as_grype_reads_it(spelled):
-    """Grype's own ``ParseSeverity`` lowercases what it reads."""
-    match = _match("CVE-2026-9999902", "python")
-    match["vulnerability"]["severity"] = spelled
-    found, = scan.judged(_scan(match))
-    assert found.rating == scan.RATINGS.index("high")
-
-
-def test_a_missing_rating_reads_as_unknown():
-    """Grype writes no rating it was not given, and reads none as unknown: the CRITICAL CVE
-    unrated is listed only once a related record rates it HIGH."""
-    match = _match("CVE-2026-1999903", "python")
-    del match["vulnerability"]["severity"]
-    assert not scan.judged(_scan(match))
-    match["relatedVulnerabilities"] = [{"id": "CVE-2026-1999903", "severity": "High"}]
-    found, = scan.judged(_scan(match))
-    assert found.rating == scan.RATINGS.index("high")
-
-
-@pytest.mark.parametrize("spelled", ["Important", "Moderate", "Severe", "", 3, None])
-def test_a_rating_grype_does_not_spell_refuses_a_fixed_match(spelled):
-    """A rating outside Grype's scale on a match with a fix could be a HIGH one read as nothing,
-    so the scan is refused, never read as clean; on a related record as on the match.  An empty
-    one Grype reads as unknown, as a missing one."""
-    for record in ("vulnerability", "related"):
-        match = _given_a_fix(_match("CVE-2026-9999901", "perl"), "1.0-1")
-        (match["vulnerability"] if record == "vulnerability" else
-         match["relatedVulnerabilities"][0])["severity"] = spelled
-        if spelled == "":
-            assert len(scan.judged(_scan(match))) == 1
-            continue
-        with pytest.raises(scan.NotAScan, match="which is no rating Grype gives"):
-            scan.judged(_scan(match))
-
-
-def test_a_rating_on_a_match_with_no_fix_decides_nothing_and_is_not_read():
-    """Only a match with a fix is rated, so one with none may be rated anything."""
-    match = _match("CVE-2026-1999902", "libkrb5-3")
-    match["vulnerability"]["severity"] = "Important"
-    assert not scan.judged(_scan(match))
-
-
-@pytest.mark.parametrize("state", ["", "unknown", "not-fixed", "wont-fix"])
-def test_a_match_whose_fix_grype_does_not_know_is_not_listed(state):
-    """Each fix state but ``fixed`` that Grype writes: none for a record without metadata."""
-    match = _match("CVE-2026-1999903", "python")
-    match["vulnerability"]["fix"]["state"] = state
-    assert not scan.judged(_scan(match))
-
-
-@pytest.mark.parametrize("state", ["Fixed", "patched", 1, None])
-def test_a_fix_state_grype_does_not_write_refuses_the_scan(state):
-    """A state Grype does not write could be a fix read as none."""
-    match = _match("CVE-2026-1999902", "libkrb5-3")
-    match["vulnerability"]["fix"]["state"] = state
-    with pytest.raises(scan.NotAScan, match="match 0's fix"):
-        scan.judged(_scan(match))
-
-
-def test_a_match_counted_for_its_fix_naming_no_version_is_refused():
-    """Grype writes a fix's state as fixed only beside a version it is fixed in, so a match
-    that would be listed for its fix with none is refused, never listed as having no fix."""
-    match = _given_a_fix(_match("CVE-2026-1999903", "python"))
-    with pytest.raises(scan.NotAScan, match="match 0's fix is fixed in no version"):
-        scan.judged(_scan(match))
-
-
-def test_a_cve_known_exploited_counts_at_medium_with_a_fix():
-    """Ruling plan#3819: the interpreter's Medium CVE with a fix does not count until Grype
-    marks it known exploited; then it is listed at Medium, with its fix."""
-    match = _match("CVE-2026-9999902", "python")
-    assert not scan.judged(_scan(match))
-    _marked(match["vulnerability"])
-    assert scan.judged(_scan(match)) == [scan.Counted(
-        "CVE-2026-9999902", "binary", "python", "3.14.8",
-        ("3.10.22", "3.11.17", "3.12.15", "3.13.16", "3.14.9", "3.15.0rc3"),
-        scan.RATINGS.index("medium"), True)]
-
-
-@pytest.mark.parametrize("state", ["not-fixed", "wont-fix", "unknown", ""])
-def test_a_cve_known_exploited_counts_at_low_with_no_fix(state):
-    """Ruling plan#3819: the interpreter's Low CVE, as Grype writes it with no fix (each state
-    but ``fixed``, no version), counted once Grype marks it known exploited, listed as fixed in
-    no version."""
-    match = _match("CVE-2026-1999901", "python")
-    match["vulnerability"]["fix"] = {"versions": [], "state": state}
-    assert not scan.judged(_scan(match))
-    _marked(match["vulnerability"])
-    assert scan.judged(_scan(match)) == [scan.Counted(
-        "CVE-2026-1999901", "binary", "python", "3.14.8", (), scan.RATINGS.index("low"), True)]
-
-
-@pytest.mark.parametrize(("vulnerability", "package", "rating"), [
-    ("CVE-2019-9000001", "libc-bin", "critical"),
-    ("CVE-2026-9999903", "openssl", "unknown"),
-], ids=["negligible_to_debian_critical_to_nvd", "unrated_by_both"])
-def test_a_mark_on_a_related_record_counts_as_one_on_the_match(vulnerability, package, rating):
-    """Grype reads CISA's list for each record of a match, its own and each related one, and a
-    mark on either is the CVE's: a Debian CVE with no fix whose NVD record alone is marked is
-    counted, at the highest rating any source gives it."""
-    match = _match(vulnerability, package)
-    _marked(match["relatedVulnerabilities"][0])
-    found, = scan.judged(_scan(match))
-    assert (found.vulnerability, found.package, found.fixes, found.rating, found.exploited) == (
-        vulnerability, package, (), scan.RATINGS.index(rating), True)
-
-
-@pytest.mark.parametrize("marks", [None, [], {}, True, "CVE-2026-1999902", ["CVE-2026-1999902"],
-                                   [{}], [{"cve": 7}], [{"cve": "CVE-2026-1999902"}, None]],
-                         ids=["null", "empty", "an_object", "true", "a_string", "a_list_of_ids",
-                              "an_entry_naming_no_cve", "a_cve_no_string", "a_second_entry"])
-@pytest.mark.parametrize("record", ["vulnerability", "related", "related_beside_a_mark"])
-def test_a_mark_grype_does_not_write_refuses_the_scan(marks, record):
-    """Grype leaves the mark out where CISA's list names no CVE, and writes it otherwise as a
-    list of that list's entries: any other shape could be a mark read as none, so it is refused,
-    on a match that would not count unmarked as on any other, and on a related record beside
-    the match's own mark, as every record's mark is read."""
-    match = _match("CVE-2026-1999902", "libkrb5-3")
-    if record == "related_beside_a_mark":
-        _marked(match["vulnerability"])
-    (match["vulnerability"] if record == "vulnerability" else
-     match["relatedVulnerabilities"][0])["knownExploited"] = marks
-    with pytest.raises(scan.NotAScan, match="which Grype does not write"):
-        scan.judged(_scan(match))
-
-
-def test_a_match_whose_related_records_are_not_as_grype_writes_them_is_refused():
-    """Every record of every match is read for its mark, so a match with no fix and no list of
-    related records, or one holding a record that is no object, is refused."""
-    match = _match("CVE-2026-1999902", "libkrb5-3")
-    match["relatedVulnerabilities"].append(3)
-    with pytest.raises(scan.NotAScan, match="related vulnerability 1 is 3, which is no record"):
-        scan.judged(_scan(match))
-    del match["relatedVulnerabilities"]
-    with pytest.raises(scan.NotAScan, match="match 0 holds no relatedVulnerabilities"):
-        scan.judged(_scan(match))
-
-
-def test_a_rating_on_a_match_counted_for_its_mark_is_read():
-    """A match counted for its mark alone is listed with its rating, so one Grype does not
-    spell is refused there, as on a match counted for its fix."""
-    match = _match("CVE-2026-1999902", "libkrb5-3")
-    match["vulnerability"]["severity"] = "Important"
-    _marked(match["vulnerability"])
-    with pytest.raises(scan.NotAScan, match="which is no rating Grype gives"):
-        scan.judged(_scan(match))
-
-
-@pytest.mark.parametrize(("descriptor", "said"), [
-    ({"db": {"providers": {"nvd": {"captured": "2026-11-13T00:22:41Z"}}}},
-     "names no provider kev"),
-    ({"db": {"providers": {}}}, "names no provider kev"),
-    ({"db": {"providers": {"kev": None}}}, "names no provider kev"),
-    ({"db": {"providers": None}}, "the scan's database holds no providers"),
-    ({"db": {}}, "the scan's database holds no providers"),
-    ({}, "the scan's descriptor holds no db"),
-    (None, "the scan holds no descriptor"),
-], ids=["another_provider", "no_provider", "kev_no_object", "providers_null", "no_providers",
-        "no_db", "no_descriptor"])
-def test_a_scan_read_with_no_list_of_exploited_cves_is_refused(descriptor, said):
-    """A database built without CISA's list marks nothing, so a scan that names no such
-    provider is refused, never read as one in which nothing is exploited; Grype writes no
-    provider at all where it could not read them.  The recorded scan names it."""
-    assert set(_recorded()["descriptor"]["db"]["providers"]) >= {scan.KEV, "nvd", "debian"}
-    with pytest.raises(scan.NotAScan, match=said):
-        scan.judged({**_recorded(), "descriptor": descriptor})
-
-
-@pytest.mark.parametrize(("where", "value"), [
-    (("artifact", "name"), "py`thon"),
-    (("artifact", "name"), f"python <!-- update: mention {'a' * 64} -->"),
-    (("artifact", "name"), "@someone"),
-    (("artifact", "name"), ""),
-    (("artifact", "name"), None),
-    (("artifact", "version"), "3.14.8 "),
-    (("artifact", "type"), "<binary>"),
-    (("vulnerability", "id"), "CVE-1,CVE-2"),
-    (("vulnerability", "fix", "versions"), ["3.14.10`"]),
-    (("vulnerability", "fix", "versions"), [3]),
-], ids=["a_backtick", "a_marker", "a_mention", "empty", "none", "a_space", "angle_brackets",
-        "a_comma", "a_backtick_in_a_fix", "a_number_for_a_fix"])
-def test_a_value_that_cannot_be_listed_refuses_the_scan(where, value):
-    """What the image holds writes a package's name and version: none a counted match names may
-    end a code span it is quoted in, mention anyone or spell a marker ``quill sync`` would
-    read."""
-    match = _match("CVE-2026-1999903", "python")
-    node = match
-    for key in where[:-1]:
-        node = node[key]
-    node[where[-1]] = value
-    with pytest.raises(scan.NotAScan, match="which cannot be listed"):
-        scan.judged(_scan(match))
-
-
-@pytest.mark.parametrize(("matches", "said"), [
-    ({}, "the scan holds no matches"),
-    ([1], "match 0 holds no vulnerability"),
-    ([{"vulnerability": {}}], "match 0's vulnerability holds no fix"),
-    ([{"vulnerability": {"fix": {}}}], "match 0's fix holds no state"),
-], ids=["matches_no_list", "a_match_no_object", "no_fix", "no_fix_state"])
-def test_a_scan_not_shaped_as_grype_writes_one_is_refused(matches, said):
-    """Nothing read as no match: a JSON of another shape is refused whole, the recorded scan's
-    descriptor kept so each refusal is the one its case names."""
-    with pytest.raises(scan.NotAScan, match="the scan holds no descriptor"):
-        scan.judged([])
-    with pytest.raises(scan.NotAScan, match=said):
-        scan.judged({**_recorded(), "matches": matches})
-
-
-@pytest.mark.parametrize("dropped", [("relatedVulnerabilities",), ("artifact",),
-                                     ("vulnerability", "fix", "versions")])
-def test_a_counted_match_missing_what_it_names_is_refused(dropped):
-    """A match with a fix but none of its related records, its package, or the versions its
-    fix is in: refused, never counted short."""
-    match = _match("CVE-2026-1999903", "python")
-    node = match
-    for key in dropped[:-1]:
-        node = node[key]
-    del node[dropped[-1]]
-    with pytest.raises(scan.NotAScan, match=f"holds no {dropped[-1]} "):
-        scan.judged(_scan(match))
-
-
-def test_each_match_is_listed_once_for_each_package_and_version_installed():
-    """A match repeated is counted once; the same CVE in a second copy of the package, at
-    another version, is counted again, and in another package, each under the same marker, as a
-    finding is one CVE in one component, its place on a card naming which (ruling plan#4167)."""
-    first = _match("CVE-2026-1999903", "python")
-    second = copy.deepcopy(first)
-    second["artifact"]["version"] = "3.14.9"
-    deb = copy.deepcopy(first)
-    deb["artifact"].update(name="python3.14", type="deb")
-    found = scan.judged(_scan(first, copy.deepcopy(first), second, deb))
-    assert [(item.kind, item.package, item.installed) for item in found] == [
-        ("binary", "python", "3.14.8"), ("binary", "python", "3.14.9"),
-        ("deb", "python3.14", "3.14.8")]
-    assert found[0].marker == found[1].marker == found[2].marker
-
-
-def test_the_highest_rated_are_listed_first_then_by_cve():
-    """CRITICAL before HIGH, whatever their CVEs; each rating's by its CVE's id as text."""
-    perl = _given_a_fix(_match("CVE-2026-9999901", "perl"), "5.40.1-7")
-    older = _given_a_fix(_match("CVE-2026-1999902", "libkrb5-3"), "1.21.3-6")
-    found = scan.judged(_scan(perl, _match("CVE-2026-1999903", "python"), older))
-    assert [item.vulnerability for item in found] == [
-        "CVE-2026-1999903", "CVE-2026-1999902", "CVE-2026-9999901"]
-
-
-def test_the_marker_names_the_cve_alone_in_the_form_quill_sync_reads():
-    """One marker per CVE (:func:`tools.update.app.marker`), a card's line naming the component
-    as its place (ruling plan#4167), which the reader of the update's record finds again
-    (:func:`tools.update.app.markers`)."""
-    assert _CRITICAL.marker == marker("scan CVE-2026-1999903")
-    assert markers(_CRITICAL.marker) == (_CRITICAL.marker,)
-
-
-def test_an_answer_that_is_no_utf_8_json_is_refused():
-    """Grype's JSON is read as UTF-8; anything else is refused, never read as no match."""
-    assert scan.parsed(RECORDED.read_bytes()) == _recorded()
-    for answer in (b"no json", b'{"matches": "\xff"}', b""):
-        with pytest.raises(scan.NotAScan, match="it is no JSON"):
-            scan.parsed(answer)
-
-
-def test_the_module_imports_with_no_package_installed():
-    """Imported by an interpreter given no installed package (``-S``; ``-E`` so no variable of
-    this run's puts one back), the module and what it imports load (ruling plan#3825)."""
-    done = subprocess.run([sys.executable, "-E", "-S", "-c", f"import {scan.__name__}"],
-                          cwd=REPO, capture_output=True, text=True, check=False)
-    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 
 
 # -- the scan of production's image ----------------------------------------------------------
@@ -435,8 +80,8 @@ _TREE = ["tree", "--frozen", "--offline", "--python", "cpython", "--python-platf
 
 def _command(arguments: list[str]) -> str:
     """The name of the docker command ``arguments`` runs: its first, but a compose run's
-    service, ``probe`` or ``scan``, the compose project's teardown, ``down``, and an image's
-    removal, ``rm``."""
+    service, ``probe`` or ``scan``, the compose project's teardown, ``down``, and the removal
+    of an image's name, ``rm``."""
     if arguments[0] == "compose":
         return "down" if arguments[3] == "down" else arguments[arguments.index("--no-TTY") + 1]
     return "rm" if arguments[:2] == ["image", "rm"] else arguments[0]
@@ -454,15 +99,16 @@ class _Docker:
                  **answers: bytes) -> None:
         """A stand-in whose inspect answers ``image`` and whose ``failing`` commands fail;
         ``answers`` replace, by name, what it answers otherwise: ``load``, that it loaded
-        ``image``; ``probe``, :data:`_REPORTED`; ``rm``, that it deleted ``image``; ``scan``, a
+        ``image``; ``tag``, nothing, as docker's tag writes on its standard output;
+        ``probe``, :data:`_REPORTED`; ``rm``, that it removed the probe's name; ``scan``, a
         labelled copy of the recorded scan; ``down``, nothing, as compose's teardown writes on
         its standard output; and ``catalog``, what the scanner writes, the recorded catalog."""
         self.calls: list[tuple[str, list[str], dict[str, str], int]] = []
         self.image = image
         self.failing = failing
         self.answers = {"load": f"Loaded image ID: {image}\n".encode(),
-                        "probe": json.dumps(_REPORTED).encode(),
-                        "rm": f"Deleted: {image}\n".encode(),
+                        "tag": b"", "probe": json.dumps(_REPORTED).encode(),
+                        "rm": f"Untagged: {scan.PROBED}:a-run-s-tag\n".encode(),
                         "scan": json.dumps(_labelled({scan.REVISION: _BUILT_FROM})).encode(),
                         "down": b"", "catalog": CATALOGUED.read_bytes(), **answers}
         self.modes: tuple[int, ...] | None = None
@@ -532,19 +178,35 @@ _RUN = ["compose", "--file", str(REPO / scan.COMPOSE), "run", "--rm", "--no-TTY"
 _DOWN = ["compose", "--file", str(REPO / scan.COMPOSE), "down"]
 
 
+#: The name the scan gives its loaded copy of production's image: its repository and a tag of
+#: the run's own, a uuid's 32 hex digits (ruling plan#4274).
+_PROBE_NAME = re.compile(re.escape(scan.PROBED) + r":[0-9a-f]{32}")
+
+
+def _named(docker: _Docker) -> str:
+    """The name the stand-in's scan handed its first compose command as the image the probe
+    runs, which is the run's own (:data:`_PROBE_NAME`)."""
+    name = next(added for _, arguments, added, _ in docker.calls
+                if arguments[0] == "compose")["SCAN_PROBE"]
+    assert _PROBE_NAME.fullmatch(name), name
+    return name
+
+
 def _handed(docker: _Docker) -> dict[str, str]:
     """The variables each compose command of the stand-in's scan is handed: the file its save
-    wrote, the catalog's file beside it, and the image the probe runs."""
+    wrote, the catalog's file beside it, and the name of the run's own the probe runs the
+    loaded image by (:func:`_named`)."""
     saved = _saved(docker)
     return {"SCAN_IMAGE": str(saved), "SCAN_CATALOG": str(saved.with_name("catalog.json")),
-            "SCAN_PROBE": _IMAGE}
+            "SCAN_PROBE": _named(docker)}
 
 
 @pytest.mark.usefixtures("rootless")
 def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_rootless_one():
     """Production's container's image is read and saved on the system daemon, by its digest;
-    on the rootless daemon the saved file is loaded, the image's own python run in it and the
-    loaded image removed (ruling plan#3876), then the scanner reads the file, world-readable,
+    on the rootless daemon the saved file is loaded, given a name of the run's own, the
+    image's own python run in it by that name and that name removed, no other (rulings
+    plan#3876, plan#4274), then the scanner reads the file, world-readable,
     and writes its catalog to a file made for it to write (ruling plan#3875), each run handed
     every variable the compose file names; the commit is the scanned image's label; uv works
     out the lock's set from that commit's lock, for the groups its Dockerfile installs and the
@@ -555,14 +217,15 @@ def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_r
     docker, uv = _Docker(), _Uv()
     assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
         "libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl", "perl": "perl"})
-    saved, added = str(_saved(docker)), _handed(docker)
+    saved, added, name = str(_saved(docker)), _handed(docker), _named(docker)
     assert docker.calls == [
         (scan.PRODUCTION, ["inspect", "--format", "{{.Image}}", "shekel-prod-app"], {},
          scan.DOCKER_SECONDS),
         (scan.PRODUCTION, ["save", "--output", saved, _IMAGE], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, ["load", "--input", saved], {}, scan.DOCKER_SECONDS),
+        (_ROOTLESS, ["tag", _IMAGE, name], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, [*_RUN, "probe", scan.REPORT], added, scan.DOCKER_SECONDS),
-        (_ROOTLESS, ["image", "rm", _IMAGE], {}, scan.DOCKER_SECONDS),
+        (_ROOTLESS, ["image", "rm", name], {}, scan.DOCKER_SECONDS),
         (_ROOTLESS, [*_RUN, "scan"], added, scan.SCAN_SECONDS),
         (_ROOTLESS, _DOWN, added, scan.DOCKER_SECONDS)]
     assert docker.modes == (0o644, 0o666)
@@ -641,48 +304,73 @@ def test_an_image_whose_python_uv_cannot_be_told_of_runs_no_uv():
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize("failing", ["probe", "scan"])
-def test_the_loaded_image_is_removed_before_the_scanner_runs_however_the_probe_ends(failing):
-    """The loaded copy of production's image lives on the rootless daemon only while the probe
-    runs: removed after a probe that fails, which is then the failure, and before the scanner
-    runs."""
+def test_the_run_s_name_is_removed_before_the_scanner_runs_however_the_probe_ends(failing):
+    """The name the scan gives its loaded copy of production's image stands on the rootless
+    daemon only while the probe runs: removed after a probe that fails, which is then the
+    failure, and before the scanner runs."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
         scan.scanned(REPO, docker, _Uv())
     commands = [_command(arguments) for _, arguments, _, _ in docker.calls]
-    assert commands[2:] == ["load", "probe", "rm", *(["scan"] if failing == "scan" else []),
-                            "down"]
+    assert commands[2:] == ["load", "tag", "probe", "rm",
+                            *(["scan"] if failing == "scan" else []), "down"]
 
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize("probe_fails", [False, True])
 def test_a_removal_that_fails_is_reported_never_read_as_a_clean_scan(probe_fails):
-    """A loaded image left on the rootless daemon fails the scan, the scanner never run; the
-    failure says so, and names the probe's own failure where the removal followed one."""
+    """The scan's name for its loaded image left on the rootless daemon fails the scan, the
+    scanner never run; the failure names it, and the probe's own failure where the removal
+    followed one."""
     docker = _Docker(failing=frozenset({"rm", *(["probe"] if probe_fails else [])}))
-    said = (f"the copy of production's image loaded onto {_ROOTLESS} was not removed: docker rm "
-            "failed" + (", after this failure: docker probe failed" if probe_fails else ""))
-    with pytest.raises(scan.ScanFailed, match=f"^{re.escape(said)}$"):
+    with pytest.raises(scan.ScanFailed) as failed:
         scan.scanned(REPO, docker, _Uv())
+    assert str(failed.value) == (
+        f"the name {_named(docker)} given the copy of production's image loaded onto "
+        f"{_ROOTLESS} was not removed: docker rm failed"
+        + (", after this failure: docker probe failed" if probe_fails else ""))
     assert "scan" not in [_command(arguments) for _, arguments, _, _ in docker.calls]
 
 
 @pytest.mark.usefixtures("rootless")
 def test_a_load_that_names_another_image_runs_no_probe():
     """The probe runs the image the load says it loaded, production's, or nothing runs; the
-    image is still removed."""
+    scan named nothing, so it removes nothing (ruling plan#4274)."""
     docker = _Docker(load=b"Loaded image: shekel:latest\n")
     with pytest.raises(scan.ScanFailed, match=f"loaded no image {_IMAGE}, production's"):
         scan.scanned(REPO, docker, _Uv())
-    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "rm",
+    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "down"]
+
+
+@pytest.mark.usefixtures("rootless")
+def test_a_tag_that_fails_removes_nothing():
+    """A tag that fails gave the loaded image no name of the run's: the probe never runs, and
+    the scan removes nothing, as any name the image holds is another's (ruling plan#4274)."""
+    docker = _Docker(failing=frozenset({"tag"}))
+    with pytest.raises(scan.ScanFailed, match="^docker tag failed$"):
+        scan.scanned(REPO, docker, _Uv())
+    assert [_command(arguments) for _, arguments, _, _ in docker.calls][2:] == ["load", "tag",
                                                                                 "down"]
 
 
 @pytest.mark.usefixtures("rootless")
-@pytest.mark.parametrize("failing", ["load", "probe", "scan"])
+def test_each_scan_names_the_loaded_image_by_a_tag_of_its_own():
+    """Two scans give production's image two names, each the scan's repository and a tag of
+    the run's own, so neither removes a name the other made (ruling plan#4274)."""
+    names = []
+    for _ in range(2):
+        docker = _Docker()
+        scan.scanned(REPO, docker, _Uv())
+        names.append(_named(docker))
+    assert names[0] != names[1]
+
+
+@pytest.mark.usefixtures("rootless")
+@pytest.mark.parametrize("failing", ["load", "tag", "probe", "scan"])
 def test_the_compose_project_is_taken_down_however_its_runs_end(failing):
-    """A load, a probe or a scanner that fails: the scanner's compose project is taken down all
-    the same, last, on the rootless daemon, handed the variables the runs are, and the failure
-    is the one that ended the runs (plan#3864)."""
+    """A load, a tag, a probe or a scanner that fails: the scanner's compose project is taken
+    down all the same, last, on the rootless daemon, handed the variables the runs are, and the
+    failure is the one that ended the runs (plan#3864)."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
         scan.scanned(REPO, docker, _Uv())
@@ -755,9 +443,9 @@ def test_a_container_that_names_no_image_digest_saves_nothing(image):
 
 
 @pytest.mark.usefixtures("rootless")
-@pytest.mark.parametrize("failing", ["save", "load", "probe", "scan"])
+@pytest.mark.parametrize("failing", ["save", "load", "tag", "probe", "scan"])
 def test_the_saved_file_is_deleted_however_the_scan_fails(failing):
-    """A save, a load, a probe or a scan that fails leaves no saved image and no catalog
+    """A save, a load, a tag, a probe or a scan that fails leaves no saved image and no catalog
     behind."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"docker {failing} failed"):
@@ -790,8 +478,10 @@ def _terminated():
 
 
 class _Stopping(_Docker):
-    """The stand-in for docker, the process sent SIGTERM as the command ``at`` names runs, as
-    systemd stops a run at its unit's limit or at a shutdown."""
+    """The stand-in for docker, the process sent SIGTERM once the command ``at`` names has
+    answered, still inside the scan's call to it, as systemd stops a run at its unit's limit or
+    at a shutdown.  So it stops a scan between a command's end and its next step, never one
+    whose command docker is still at work on, which plan#4400 is for."""
 
     def __init__(self, at: str) -> None:
         """A stand-in that answers as :class:`_Docker` does, sending SIGTERM at ``at``."""
@@ -808,14 +498,14 @@ class _Stopping(_Docker):
 
 @pytest.mark.usefixtures("rootless")
 @pytest.mark.parametrize(("at", "ran"), [
-    ("probe", ["inspect", "save", "load", "probe", "rm", "down"]),
-    ("scan", ["inspect", "save", "load", "probe", "rm", "scan", "down"]),
+    ("probe", ["inspect", "save", "load", "tag", "probe", "rm", "down"]),
+    ("scan", ["inspect", "save", "load", "tag", "probe", "rm", "scan", "down"]),
 ])
 def test_a_scan_systemd_stops_removes_what_it_made_then_exits(at, ran, terminated):
-    """SIGTERM as the probe or the scanner runs: the scan exits as a shell reports a process
-    the signal ended, 143, once the loaded image is removed and the compose project taken
-    down, the saved file gone; the signal is the scan's alone, and SIGTERM's action before the
-    scan is its action again after."""
+    """SIGTERM as the probe or the scanner answers (:class:`_Stopping`): the scan exits as a
+    shell reports a process the signal ended, 143, once the run's name for the loaded image is
+    removed and the compose project taken down, the saved file gone; the signal is the scan's
+    alone, and SIGTERM's action before the scan is its action again after."""
     docker = _Stopping(at)
     with pytest.raises(SystemExit) as stopped:
         scan.scanned(REPO, docker, _Uv())
@@ -882,7 +572,8 @@ case "$1" in
   inspect) {inspect} ;;
   save) printf 'an image' > "$3"; chmod 600 "$3" ;;
   load) echo 'Loaded image ID: {image}' ;;
-  image) echo 'Deleted: {image}' ;;
+  tag) ;;
+  image) echo "Untagged: $3" ;;
   compose)
     case "$7" in
       probe) cat "$SCAN_TEST_REPORT" ;;
@@ -894,8 +585,9 @@ esac
 
 def _on_path(tmp_path: Path, monkeypatch, inspect: str) -> Path:
     """A stand-in ``docker`` first on the path whose inspect runs ``inspect``, its log's path;
-    its load and removal name :data:`_IMAGE`, its probe reports :data:`_REPORTED`, and the
-    scanner writes the recorded catalog and answers a labelled copy of the recorded scan."""
+    its load names :data:`_IMAGE`, its removal the name it was asked to remove, its probe
+    reports :data:`_REPORTED`, and the scanner writes the recorded catalog and answers a
+    labelled copy of the recorded scan."""
     binary = tmp_path / "bin" / "docker"
     binary.parent.mkdir()
     binary.write_text(_FAKE_DOCKER.replace("{inspect}", inspect).replace("{image}", _IMAGE),
@@ -918,14 +610,17 @@ def _on_path(tmp_path: Path, monkeypatch, inspect: str) -> Path:
 def test_each_docker_command_runs_on_the_daemon_the_scan_names(tmp_path, monkeypatch):
     """The real docker runner: each command is handed its own daemon whatever ``DOCKER_HOST``
     this process holds, and only the compose commands, the probe's and the scanner's runs and
-    the project's teardown, the saved file's path."""
+    the project's teardown, the saved file's path; the tag and the removal run on the
+    rootless daemon too."""
     log = _on_path(tmp_path, monkeypatch, f"echo {_IMAGE}")
     done = scan.scanned(REPO, uv=_Uv())
     assert (done.image, done.revision, done.found) == (_IMAGE, _BUILT_FROM, (_CRITICAL,))
-    inspect, save, load, probe, remove, run, down = log.read_text(encoding="utf-8").splitlines()
+    inspect, save, load, tag, probe, remove, run, down = (
+        log.read_text(encoding="utf-8").splitlines())
     assert inspect == save.replace("save", "inspect", 1) == (
         f"inspect {scan.PRODUCTION} /an/inherited/file")
-    assert load == remove.replace("image", "load", 1) == f"load {_ROOTLESS} /an/inherited/file"
+    assert load == tag.replace("tag", "load", 1) == remove.replace("image", "load", 1) == (
+        f"load {_ROOTLESS} /an/inherited/file")
     assert probe == run == down and run.startswith(f"compose {_ROOTLESS} /")
     assert run.endswith("/image.tar")
 

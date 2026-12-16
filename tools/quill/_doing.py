@@ -40,7 +40,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
-from tools.quill import _git
+from tools.quill import _git, _names
 
 if TYPE_CHECKING:
     from tools.quill.landing import Landing
@@ -54,7 +54,7 @@ def _refusal(landing: Landing, entry: _git.Entry, files: dict[str, int]) -> str 
         return None
     if (number := files.get(entry.path)) is None:
         return (f"{entry.path}: no card's file naming its task in progress is this (one is a "
-                f"file, {_git.DOING}/<card number>), so no change may add or change it")
+                f"file, {_names.DOING}/<card number>), so no change may add or change it")
     if _git.doing_named(landing.root, entry.blob) is None:
         return (f"{entry.path}: what this change writes there names no task, which reads as "
                 f"nothing in progress on {_git.card_branch(number)}, silently: the file is one "
@@ -78,5 +78,5 @@ def refused(landing: Landing, entries: Collection[_git.Entry]) -> list[str]:
     """
     if not entries:
         return []
-    files = {_git.doing_file(number): number for number in landing.lines[_git.DOING]}
+    files = {_git.doing_file(number): number for number in landing.lines[_names.DOING]}
     return [why for entry in entries if (why := _refusal(landing, entry, files)) is not None]

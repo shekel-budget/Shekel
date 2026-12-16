@@ -9,14 +9,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tools.ci.scratch import run
-from tools.quill.door import FakeTracker, GitHubError
+from tools.quill.door import GitHubError
 from tools.release import release
 from tools.release._census import COMPOSE, MANIFEST
 from tools.release._plan import Readers
 from tools.release._scans import READ
 from tools.release._updates import WORKFLOW
 from tools.release.conftest import (
-    MONEY,
+    FakePlan,
     Runs,
     answering,
     daily,
@@ -35,23 +35,23 @@ COMPOSED = ("services:\n  db:\n    container_name: dev-db\n    environment:\n"
 
 def _two_movers(repo):
     """dev took #40 (moves money) then #41 (moves money): the base, the first merge, the
-    second, and the tracker holding both cards."""
+    second, and the plan holding both cards."""
     base = repo.commit("base")
     first = pull_request(repo, base, ship(40))
     second = pull_request(repo, first, ship(41))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    tracker.add(41, labels=MONEY)
-    return base, first, second, tracker
+    planned = FakePlan()
+    planned.add(40, money=True)
+    planned.add(41, money=True)
+    return base, first, second, planned
 
 
 def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(repo, capsys):
     """The report names each carried step, the image scan it read, the rule, the cut
     offered, and the verdict."""
-    base, first, second, tracker = _two_movers(repo)
+    base, first, second, planned = _two_movers(repo)
     ran = (datetime.now(UTC) - timedelta(hours=1)).replace(second=0, microsecond=0)
     assert release.main(["plan", "--base", base, "--cut", second], root=repo.root,
-                        readers=Readers(connect=lambda: tracker,
+                        readers=Readers(cards=planned,
                                         journal=answering(scan_ended(ran)))) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"release plan: base {base}"
@@ -72,9 +72,9 @@ def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(r
 
 def test_plan_exits_0_on_a_clean_release(repo, capsys):
     """One mover alone: clean, no offer printed."""
-    base, first, _, tracker = _two_movers(repo)
+    base, first, _, planned = _two_movers(repo)
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, journal=fresh)) == 0
+                        readers=Readers(cards=planned, journal=fresh)) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "verdict: clean (exit 0)"
 
 
@@ -86,7 +86,7 @@ def test_plan_prints_what_the_approval_question_must_name_and_exits_3(repo, caps
         "migrations/versions/a1_first.py": migration("a1", None),
         "migrations/versions/b2_second.py": migration("b2", "a1")})
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        readers=Readers(connect=FakeTracker, journal=fresh)) == 3
+                        readers=Readers(cards=FakePlan(), journal=fresh)) == 3
     assert capsys.readouterr().out.splitlines()[-3:] == [
         "APPROVAL MUST NAME -- it adds 2 migrations: a1 (migrations/versions/a1_first.py), "
         "b2 (migrations/versions/b2_second.py)",
@@ -97,9 +97,9 @@ def test_plan_prints_what_the_approval_question_must_name_and_exits_3(repo, caps
 
 def test_plan_exits_2_and_judges_nothing_on_a_name_that_names_nothing(repo, capsys):
     """A mistyped unrehearsed name is a stop, never a release read as rehearsed."""
-    base, first, _, tracker = _two_movers(repo)
+    base, first, _, planned = _two_movers(repo)
     assert release.main(["plan", "--base", base, "--cut", first, "--unrehearsed", "typo"],
-                        root=repo.root, readers=Readers(connect=lambda: tracker)) == 2
+                        root=repo.root, readers=Readers(cards=planned)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("release plan: nothing was judged: unrehearsed typo")
@@ -107,30 +107,30 @@ def test_plan_exits_2_and_judges_nothing_on_a_name_that_names_nothing(repo, caps
 
 def test_plan_exits_2_on_a_cut_git_does_not_have(repo, capsys):
     """An unknown commit is an error, never an empty release."""
-    base, _, _, tracker = _two_movers(repo)
+    base, _, _, planned = _two_movers(repo)
     assert release.main(["plan", "--base", base, "--cut", "0" * 40], root=repo.root,
-                        readers=Readers(connect=lambda: tracker)) == 2
+                        readers=Readers(cards=planned)) == 2
     assert "nothing was judged" in capsys.readouterr().err
 
 
 def _one_mover_on_the_workflow(repo):
     """A base whose tree holds the update workflow, a cut on it carrying #40 (moves money),
-    and the tracker holding it: a cut no rule of its own refuses."""
+    and the plan holding it: a cut no rule of its own refuses."""
     base = repo.commit("base", {WORKFLOW: "name: Updates\n"})
     cut = pull_request(repo, base, ship(40))
-    tracker = FakeTracker()
-    tracker.add(40, labels=MONEY)
-    return base, cut, tracker
+    planned = FakePlan()
+    planned.add(40, money=True)
+    return base, cut, planned
 
 
 def test_plan_refuses_a_release_whose_monday_update_stopped_and_offers_no_cut(repo, capsys):
     """Main holds the workflow and no update published in the eight days: refused, and no
     earlier cut is offered, as every one would be refused alike."""
-    base, cut, tracker = _one_mover_on_the_workflow(repo)
+    base, cut, planned = _one_mover_on_the_workflow(repo)
     runs = Runs(daily(2, datetime.now(UTC) - timedelta(days=1)),
                 monday(1, datetime.now(UTC) - timedelta(days=9)))
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, actions=runs.actions,
+                        readers=Readers(cards=planned, actions=runs.actions,
                                         journal=fresh)) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[-2].startswith("REFUSED -- no Monday update published from main in the 8 days")
@@ -141,12 +141,12 @@ def test_plan_refuses_a_release_whose_monday_update_stopped_and_offers_no_cut(re
 def test_plan_names_when_the_monday_update_s_lock_was_refreshed(repo, capsys):
     """A Monday run's publish succeeded, its refresh started two days ago: that start and the
     run's page are printed, then the image scan's newest run, and the release is clean."""
-    base, cut, tracker = _one_mover_on_the_workflow(repo)
+    base, cut, planned = _one_mover_on_the_workflow(repo)
     started = (datetime.now(UTC) - timedelta(days=2)).replace(second=0, microsecond=0)
     ran = (datetime.now(UTC) - timedelta(hours=1)).replace(second=0, microsecond=0)
     runs = Runs(daily(2, datetime.now(UTC) - timedelta(days=1)), monday(1, started))
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, actions=runs.actions,
+                        readers=Readers(cards=planned, actions=runs.actions,
                                         journal=answering(scan_ended(ran)))) == 0
     assert capsys.readouterr().out.splitlines()[-3:] == [
         f"monday update: lock refreshed {started:%Y-%m-%d %H:%M} UTC, "
@@ -157,7 +157,7 @@ def test_plan_names_when_the_monday_update_s_lock_was_refreshed(repo, capsys):
 
 def test_plan_exits_2_and_judges_nothing_when_the_runs_cannot_be_read(repo, capsys):
     """GitHub refusing the read of the runs judges nothing, never a release read as fresh."""
-    base, cut, tracker = _one_mover_on_the_workflow(repo)
+    base, cut, planned = _one_mover_on_the_workflow(repo)
 
     class Refusing(Runs):
         """GitHub refusing every read."""
@@ -167,7 +167,7 @@ def test_plan_exits_2_and_judges_nothing_when_the_runs_cannot_be_read(repo, caps
             raise GitHubError(404, f"{method} {path} -> 404 Not Found")
 
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, actions=Refusing().actions)) == 2
+                        readers=Readers(cards=planned, actions=Refusing().actions)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("release plan: nothing was judged: ")
@@ -177,10 +177,10 @@ def test_plan_exits_2_and_judges_nothing_when_the_runs_cannot_be_read(repo, caps
 def test_plan_refuses_a_release_whose_image_scan_failed_and_offers_no_cut(repo, capsys):
     """The newest scan failed an hour ago: refused whatever the cut, so no earlier cut is
     offered, and no line of the scan's beside the refusal."""
-    base, first, _, tracker = _two_movers(repo)
+    base, first, _, planned = _two_movers(repo)
     failed = answering(scan_ended(datetime.now(UTC) - timedelta(hours=1), "failed"))
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, journal=failed)) == 1
+                        readers=Readers(cards=planned, journal=failed)) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[-2].startswith("REFUSED -- the newest image scan, ended ")
     assert ", failed: read why with `journalctl _SYSTEMD_INVOCATION_ID=" in out[-2]
@@ -191,9 +191,9 @@ def test_plan_refuses_a_release_whose_image_scan_failed_and_offers_no_cut(repo, 
 def test_plan_given_no_way_to_read_the_journal_exits_2(repo, capsys):
     """Only the command line reads this host's journal; a caller giving no reader judges
     nothing, never a release read as freshly scanned."""
-    base, first, _, tracker = _two_movers(repo)
+    base, first, _, planned = _two_movers(repo)
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
-                        readers=Readers(connect=lambda: tracker)) == 2
+                        readers=Readers(cards=planned)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ("release plan: nothing was judged: a release reads the image "
@@ -204,13 +204,13 @@ def test_plan_given_no_way_to_read_the_journal_exits_2(repo, capsys):
 def test_plan_exits_2_when_journalctl_fails(repo, capsys):
     """journalctl exiting non-zero judges nothing; it never reads as no run, or as a fresh
     one."""
-    base, first, _, tracker = _two_movers(repo)
+    base, first, _, planned = _two_movers(repo)
 
     def failing() -> str:
         raise subprocess.CalledProcessError(1, list(READ))
 
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
-                        readers=Readers(connect=lambda: tracker, journal=failing)) == 2
+                        readers=Readers(cards=planned, journal=failing)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("release plan: nothing was judged: Command "

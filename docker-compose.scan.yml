@@ -7,14 +7,15 @@
 # checks holds the interpreter the image runs (rulings plan#3788,
 # plan#3875).  The probe runs the image's own python, loaded onto the same
 # daemon, which reports what the scan checks the catalog against (ruling
-# plan#3876).  `quill scan` runs both (tools/update/scan.py, ruling
-# plan#3825) over production's image, saved, on the developer's rootless
+# plan#3876).  The daily scan runs both (tools/update/scan.py, ruling
+# plan#3825; its command tools/update/scan_alerts.py, ruling plan#4317)
+# over production's image, saved, on the developer's rootless
 # daemon (ruling plan#3822), as, from the repository's root, with
 # DOCKER_HOST naming that daemon (compose reads every variable below for
 # either service):
 #
 #   SCAN_IMAGE=/path/to/image.tar SCAN_CATALOG=/path/to/catalog.json \
-#       SCAN_PROBE=sha256:<the loaded image's id> \
+#       SCAN_PROBE=shekel-scan-probe:<the run's own tag> \
 #       docker compose -f docker-compose.scan.yml run --rm --no-TTY scan
 #
 # and then takes the project down, handed the same variables, as the network compose makes for
@@ -52,7 +53,9 @@
 #
 # THE PROBE (ruling plan#3876).  The image's own python, run once with the
 # script the scan hands it, on no network and holding nothing of the
-# host's, hardened as the scanner is; the image's own non-root user.  Its
+# host's, hardened as the scanner is; the image's own non-root user.  It
+# runs the loaded image by the name the scan gave it for the run, which
+# the scan then removes, and no other name (ruling plan#4274).  Its
 # image line names a variable, so it pins nothing for Dependabot to move,
 # and Dependabot's compose parser skips it (dependabot-core's
 # docker/lib/dependabot/docker_compose/file_parser.rb, read 2026-11-13).

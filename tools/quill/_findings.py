@@ -14,17 +14,15 @@ Every other door that sets or changes a finding's owner keeps the one-owner rule
 here: ``quill block`` (:func:`refuse_block`), ``quill drop`` (:func:`refuse_orphaning`) and
 the split, ``quill file step --parent``, which hands the split step's findings to its new leaf
 (:func:`hand_on`, from ``_filing``), each over the findings a step still owes
-(:func:`owned`).  And CI's landing check holds every claim's pull request to it (``landing``'s
-rules 5 and 7): a claim writes another card's marker only as a finding its card owns
-(:func:`foreign`), and is refused while its card owes a finding (:func:`unfixed`) or a step
-above it does (:func:`unhanded`, the backstop for a hand edit on the web).
+(:func:`owned`).  CI's landing check holds every claim's pull request to the rule at the plan
+tracker's door, which judges its rule 7 (``tools/quill/landing.py``).
 
-Split out of the command module and the landing check, which these would take past the
-1,000 lines ``too-many-lines`` allows.
+Split out of the command module, which these would take past the 1,000 lines
+``too-many-lines`` allows.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,7 +30,7 @@ from tools.ci.gitcmd import DEV, MAIN
 from tools.quill import _git
 from tools.quill._command import _label, _one, with_cards, with_closure
 from tools.quill._exits import Refused
-from tools.quill._state import above, can_own, dropped, holder, outside_blockers, owner
+from tools.quill._state import can_own, dropped, holder, outside_blockers, owner
 from tools.quill._tracker import BareCard, Card, CardReader, Tracker
 
 #: What a marker ``quill finding-file`` writes says: the instant it was written
@@ -53,9 +51,8 @@ def owned(reader: CardReader, step: int, shipped: Collection[int],
     """The findings step ``step`` blocks (``R-BAL395``'s link) that are still owed
     (:func:`owed`), in card order, each read by its number, of the type ``reader`` reads: a
     step's read of what it blocks lists each card's type and state, never who closed it or
-    why.  ``held``: the cards already read, so each is read once (:func:`_command.with_cards`;
-    CI's landing check threads its own), which then holds those read here.  No card read when
-    it blocks no finding.
+    why.  ``held``: the cards already read, so each is read once (:func:`_command.with_cards`),
+    which then holds those read here.  No card read when it blocks no finding.
 
     Raises:
         TrackerError: when a finding it blocks does not exist.
@@ -265,86 +262,3 @@ def refuse_orphaning(tracker: Tracker, steps: list[Card], shipped: frozenset[int
                       "each on first:\n  " + "\n  ".join(
                           f"`quill hand plan#{finding.number} --to plan#S`, owned by "
                           f"plan#{step.number}" for step, finding in held))
-
-
-# -- CI's landing check (``landing``'s rules 5 and 7) -----------------------------------------
-
-
-def foreign(card: BareCard, claim: BareCard | None) -> str | None:
-    """Whether a marker of ``card`` written on the branch of claim ``claim`` (None when the
-    change records no card of its claim, so none was read), which is no claim of ``card``'s
-    own, passes: None when ``card`` is a finding whose one owner (:func:`_state.owner`,
-    ``R-BAL395``) is ``claim``, a step, so the step's pull request ships its fix (ruling
-    plan#1777); else what the refusal adds to rule 5's own sentence -- for a finding, the
-    owner's branch that may record it beside its own claim, or why none may."""
-    if card.kind != "finding" or claim is None:
-        return ""
-    if (number := owner(card)) is None:
-        return f", and it names no one owner whose claim may (R-BAL395): {unowned(card)}"
-    if number != claim.number:
-        return (f", or its owner's, {_git.card_branch(number)} (a finding's marker is written "
-                f"on its owner's branch by `quill finding-file plan#{card.number}`, R-BAL395)")
-    if claim.kind != "step":
-        return f", and its one owner, plan#{number}, is no step: {_OWNER_RULE}"
-    return None
-
-
-def unfixed(reader: CardReader, claim: BareCard, shipped: Collection[int],
-            held: dict[int, BareCard], door: str | None = None) -> list[str]:
-    """The owed-finding arm (ruling plan#1777): one sentence for each finding ``claim``, whose
-    card the change from its claim records, blocks that is still owed once the change and the
-    other integration branch meet (:func:`owed`, ``shipped`` git's answer there): its marker
-    is written in the commit that fixes it (:func:`cmd_finding_file`), or it is handed to the
-    step that fixes it (:func:`cmd_hand`).  One blocked by ``claim`` and by another card
-    names no one owner, so no pull request owes it: refused too (fail closed), with how to
-    mend it (:func:`unowned`).  ``held``: the cards already read (:func:`owned`).  ``door``: the
-    change's branch when ``claim`` is a step the records-only door records (:func:`unrecorded`),
-    whose marker a claim's ``quill finding-file`` cannot write, so it rides the same change."""
-    reasons, head = [], door or _git.card_branch(claim.number)
-    write = ("write its marker in this change too, through the same door (R-BAL363), if the "
-             "work it records fixed it" if door else "write it in the commit that fixes it "
-             "(quill finding-file plan#{number})")
-    for card in owned(reader, claim.number, shipped, held):
-        path, number = _git.marker(card.number), card.number
-        if owner(card) == claim.number:
-            reasons.append(
-                f"{path}: {head} records card {claim.number}, but holds no marker for finding "
-                f"plan#{number}, which it owns (R-BAL395) and which is neither shipped nor "
-                f"dropped: {write.format(number=number)}, or hand it to the step that does "
-                f"(quill hand plan#{number} --to plan#S)")
-        else:
-            reasons.append(
-                f"{path}: {head} records card {claim.number}, but open finding plan#{number}, "
-                "which it blocks, has no one owner, so no pull request owes it (R-BAL395, "
-                f"plan#1784): {unowned(card)}")
-    return reasons
-
-
-def unrecorded(reader: CardReader, door: Collection[int], head: str, shipped: Collection[int],
-               held: dict[int, BareCard]) -> list[str]:
-    """Every door keeps the one-owner rule (ruling plan#1784; plan#1772's review note 9): a
-    step whose marker comes through the records-only door (``landing``'s rule 6, ``door``
-    the cards it passes, ``head`` the change's branch) is refused while it owes a finding, as
-    a claim's card is (:func:`unfixed`), so no step lands done owning one.  ``held``: the cards
-    already read, the door's among them (:func:`owned`)."""
-    return [reason for number in sorted(door) if number in held and held[number].kind == "step"
-            for reason in unfixed(reader, held[number], shipped, held, head)]
-
-
-def unhanded(reader: CardReader, claim: BareCard, cards: Mapping[int, BareCard],
-             shipped: Collection[int], held: dict[int, BareCard]) -> list[str]:
-    """The backstop for a hand edit on the web (ruling plan#1784): one sentence for each
-    finding a step above ``claim`` (:func:`_state.above`, over ``cards``, which hold them)
-    blocks that is still owed (:func:`owed`), each named with the hand-off down to
-    ``claim``, whose card the change from its claim records.  A step above a claim is split
-    into smaller steps, which no branch builds, so no quill door leaves it a finding but a
-    split's filing cut short, which the same command run again hands down; one a person
-    links there is held here, at the pull request of every leaf below it, not lost.
-    ``held``: the cards already read (:func:`owned`)."""
-    return [f"{_git.marker(card.number)}: {_git.card_branch(claim.number)} records card "
-            f"{claim.number}, but "
-            f"plan#{step.number}, a step above it split into smaller steps, which no branch "
-            f"builds, owns open finding plan#{card.number} (R-BAL395, plan#1784): hand it down "
-            f"first (quill hand plan#{card.number} --to plan#{claim.number}), or to the leaf "
-            "that fixes it"
-            for step in above(claim, cards) for card in owned(reader, step.number, shipped, held)]

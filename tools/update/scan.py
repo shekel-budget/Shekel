@@ -1,8 +1,8 @@
 """The daily scan of the image production is running (plan#2444; rulings plan#3786, plan#3820,
 plan#3822, plan#3825), and its judge (ruling plan#3720).  Its findings stay off GitHub: no
 issue, log or artifact there holds them, as an open security finding is never public (ruling
-plan#3785).  ``quill scan`` runs it (:func:`scanned`), says what it found, and files it into the
-private tracker (``tools/quill/_scan.py``, ruling plan#3787).
+plan#3785).  ``tools/update/scan_alerts.py`` runs it (:func:`scanned`), says what it found, and
+tells the plan tracker (rulings plan#3787, plan#4317).
 
 **The scan reads production and writes nothing there** (ruling plan#3822).  Production's app
 container runs on the system daemon (:data:`PRODUCTION`), under the name main's deploy script
@@ -14,12 +14,19 @@ the developer's rootless daemon, once that daemon says it is rootless
 nothing the scan starts, no container, network or scanner image, lands on production's
 daemon; and the scanner holds that file and the one it writes its catalog to alone, no socket
 (rulings plan#3706, plan#3875).  The image's own python runs on that daemon too, in a copy of
-the file loaded there and removed however the scan ends (ruling plan#3876).  The scanner's own
-compose project is taken down there however the scan's runs in it end, so the network compose
-makes for the scanner, which ``run --rm`` leaves standing, goes with it (plan#3864).  A scan
-systemd stops ends so too: systemd stops a run by SIGTERM, at its unit's limit or at a shutdown,
-and Python's own action for that signal ends the process with none of those removals run, so
-:func:`scanned` takes the signal as an exit (:func:`_stopped`) for as long as it runs.  The
+the file loaded there (ruling plan#3876) under a name of the run's own (:data:`PROBED`), and
+that name is removed, no other (ruling plan#4274), however the scan ends but one way: a load,
+a tag or a probe that SIGTERM or its time limit ends mid-command can leave the copy, or the
+run's name for it, standing, as docker goes on with what its killed command asked (plan#4400).
+That daemon is shared, and a lane may hold production's image there under names of its own:
+docker deletes the copy only where the run's name was its last, so a lane's names are never
+removed with it, and never refuse the removal, as they refused one by the image's ID.  The
+scanner's own compose project is taken down there however the scan's runs in it end, so the
+network compose makes for the scanner, which ``run --rm`` leaves standing, goes with it
+(plan#3864).  A scan systemd stops ends so too, but for that one way: systemd stops a run by
+SIGTERM, at its unit's limit or at a shutdown, and Python's own action for that signal ends the
+process with none of those removals run, so :func:`scanned` takes the signal as an exit
+(:func:`_stopped`) for as long as it runs.  The
 commit the image was built from is read from the scanner's own record of the file it scanned
 (:func:`revision`), so the commit and the findings are one read of the same bytes.  Measured
 2026-11-13 on production's image: the save, a 98 MB archive, in 0.8 s; the load in 2 s and
@@ -72,14 +79,13 @@ writes, where a fix state, a mark or a rating deciding a match is one Grype does
 at its pinned v0.121.2, :data:`FIX_STATES`, :func:`_exploited`, :data:`RATINGS`), where a match
 counted for its fix names no version it is fixed in, and where a value a counted match names
 holds a character outside :data:`tools.update._scan_data._LISTABLE`: none can then close a code
-span it is quoted in, mention anyone, or spell a marker that ``quill sync`` reads.  The catalog
-and the report are read so too (:mod:`tools.update.scan_seen`), and refused where they are not
-as Grype and the scan's own probe write them.  A scan refused is never read as a clean one.
+span it is quoted in, mention anyone, or break the one line its alert gives it.  The catalog and
+the report are read so too (:mod:`tools.update.scan_seen`), and refused where they are not as
+Grype and the scan's own probe write them.  A scan refused is never read as a clean one.
 
-**It imports the standard library alone**, with :mod:`tools.update.app`,
-:mod:`tools.update._scan_data`, :mod:`tools.update.scan_seen`, :mod:`tools.ci.gitcmd` and
-``scripts/private_cluster.py``, which do too, so it runs on an interpreter given no installed
-package (ruling plan#3825).
+**It imports the standard library alone**, with :mod:`tools.update._scan_data`,
+:mod:`tools.update.scan_seen`, :mod:`tools.ci.gitcmd` and ``scripts/private_cluster.py``, which
+do too, so it runs on an interpreter given no installed package (ruling plan#3825).
 """
 from __future__ import annotations
 
@@ -89,6 +95,7 @@ import shlex
 import signal
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -96,7 +103,6 @@ from pathlib import Path
 
 from scripts import private_cluster
 from tools.ci.gitcmd import MAIN, git, tracking
-from tools.update.app import marker
 from tools.update._scan_data import NotAScan, _apart, _listable, _value, parsed
 from tools.update.scan_seen import (REPORT, Catalogued, Interpreter, Reported, catalogued,
                                     reported, seen, seen_debian)
@@ -148,7 +154,7 @@ PRODUCTION = "unix:///var/run/docker.sock"
 #: SKILL.md``, its step 1).
 DEPLOY_SCRIPT = "deploy/shekel-deploy.sh"
 #: The branch whose deploy script production is deployed with, by its remote-tracking ref as
-#: ``quill scan``'s one fetch brings it in (ruling plan#3970): ``main`` (ruling plan#4069).
+#: the scan's one fetch brings it in (ruling plan#3970): ``main`` (ruling plan#4069).
 DEPLOYED = tracking(MAIN)
 #: That line, the name in it as docker allows a container's (a letter or digit, then those and
 #: ``_``, ``.`` and ``-``).
@@ -209,9 +215,14 @@ _VIRTUAL = "virtual"
 #: name each normalizes to, PEP 503's identity of a package, not by how Grype or uv spells it
 #: (measured 2026-11-13: each tool spelled every one of the venv's 41 names normalized).
 _FOLDED = re.compile(r"[-_.]+")
-#: The longest an inspect, a save, a load, the probe's run or a removal may take: the save of
-#: production's image took 0.8 s, its load 2 s and the probe 2 s (2026-11-13), so a daemon still
-#: busy after this is a daemon that is not answering.
+#: The repository the scan names its loaded copy of production's image under on the rootless
+#: daemon, each run under a tag of its own (:func:`_read`; ruling plan#4274), so the name it
+#: removes is one it made and no other lane's.
+PROBED = "shekel-scan-probe"
+#: The longest an inspect, a save, a load, a tag, the probe's run, a removal or the scanner's
+#: compose project's teardown may take: the save of production's image took 0.8 s, its load 2 s
+#: and the probe 2 s (2026-11-13), so a daemon still busy after this is a daemon that is not
+#: answering.
 DOCKER_SECONDS = 120
 #: The longest the scanner may take: 42 s on 2026-11-13, most of it its database's download
 #: (ruling plan#3708), so a run past this is one whose download or scan has stalled.
@@ -224,8 +235,9 @@ UV_SECONDS = 60
 class ScanFailed(RuntimeError):
     """The scan could not run: a docker or uv command failed or did not finish, the deploy
     script names no container, the daemon the scanner would run on is not rootless, the image
-    it loaded is not production's or was not removed, or the scanner's compose project was not
-    taken down; the message says which, and what docker or uv said."""
+    it loaded is not production's, the run's name for that image could not be given or
+    removed, or the scanner's compose project was not taken down; the message says which, and
+    what docker or uv said."""
 
 
 @dataclass(frozen=True)
@@ -246,17 +258,8 @@ class Counted:
     exploited: bool
 
     @property
-    def marker(self) -> str:
-        """The marker naming the CVE alone (:func:`tools.update.app.marker`): a card's line
-        pairs it with the component it was found in, so a finding is one CVE in one component,
-        the same whichever of a source package's packages, and whatever version, it is found in
-        (ruling plan#4167), and a CVE still unfixed the next day is the same thing found
-        again."""
-        return marker(f"scan {self.vulnerability}")
-
-    @property
     def line(self) -> str:
-        """The match as one line, as ``quill scan`` prints it and a card it files lists it: its
+        """The match as one line, as the scan prints it and its alert lists it: its
         CVE, its rating, whether it is known exploited, the package it is in and each version
         Grype names its fix in, or that Grype knows no fix."""
         return (f"{self.vulnerability}, rated {RATINGS[self.rating]}"
@@ -657,7 +660,7 @@ def _locks(root: Path, commit: str, interpreter: Interpreter,
            uv: Uv) -> frozenset[tuple[str, str]]:
     """The lock's set for the image built from ``commit`` (:func:`locked`; ruling plan#3877):
     the commit's :data:`LOCK_FILES`, read from the git of the checkout at ``root``, which
-    ``quill scan``'s one fetch of ``dev`` and ``main`` brings it into first (ruling plan#3970),
+    the scan's one fetch of ``dev`` and ``main`` brings it into first (ruling plan#3970),
     written to a directory of the scan's own, deleted however the run ends, where ``uv tree``
     works the set out from the lock alone, offline, for the groups the commit's
     :data:`DOCKERFILE` chooses (:func:`chosen`, ruling plan#3884) and the image :func:`told`
@@ -711,30 +714,37 @@ def _undone(undo: Callable[[], bytes], left: str, after: Exception | None) -> No
         raise ScanFailed(f"{left}: {error}{followed}") from error
 
 
-def _probed(docker: Docker, daemon: str, run: Sequence[str], added: Mapping[str, str]) -> bytes:
+def _probed(docker: Docker, daemon: str, run: Sequence[str], added: Mapping[str, str],
+            image: str) -> bytes:
     """What the image's own python answers (:data:`REPORT`; ruling plan#3876), run with
     ``run``, the compose command, and ``added``, its variables: the saved file they hand the
-    scanner (``SCAN_IMAGE``) loaded onto ``daemon``, the image it loads checked to be the one
-    they hand the probe (``SCAN_PROBE``), production's, so the probe runs what was loaded; that
-    image removed however the run ends.
+    scanner (``SCAN_IMAGE``) loaded onto ``daemon``, the image it loads checked to be
+    ``image``, production's, then given the name they hand the probe (``SCAN_PROBE``), the
+    run's own, so the probe runs what was loaded; that name removed, and no other, however the
+    run ends but the one way the module's second paragraph names (plan#4400).  A load that
+    names another image made no name, nor did a tag that fails with an error, so nothing is
+    removed; a tag its time limit ends may have made one, which is left standing.
 
     Raises:
-        ScanFailed: the load, the probe or the removal failed, or the load named another image.
+        ScanFailed: the load, the tag, the probe or the removal failed, or the load named
+            another image.
         OSError: as running docker raises it.
     """
-    image = added["SCAN_PROBE"]
+    name = added["SCAN_PROBE"]
     loaded = docker(daemon, ["load", "--input", added["SCAN_IMAGE"]], {}, DOCKER_SECONDS)
+    if loaded.decode("utf-8", errors="replace").strip() != f"Loaded image ID: {image}":
+        raise ScanFailed(f"docker load on {daemon} loaded no image {image}, production's")
+    docker(daemon, ["tag", image, name], {}, DOCKER_SECONDS)
     failure: Exception | None = None
     try:
-        if loaded.decode("utf-8", errors="replace").strip() != f"Loaded image ID: {image}":
-            raise ScanFailed(f"docker load on {daemon} loaded no image {image}, production's")
         return docker(daemon, [*run, "probe", REPORT], added, DOCKER_SECONDS)
     except (ScanFailed, OSError) as error:
         failure = error
         raise
     finally:
-        _undone(lambda: docker(daemon, ["image", "rm", image], {}, DOCKER_SECONDS),
-                f"the copy of production's image loaded onto {daemon} was not removed", failure)
+        _undone(lambda: docker(daemon, ["image", "rm", name], {}, DOCKER_SECONDS),
+                f"the name {name} given the copy of production's image loaded onto {daemon} "
+                "was not removed", failure)
 
 
 def _read(root: Path, docker: Docker, scanner: str,
@@ -747,8 +757,9 @@ def _read(root: Path, docker: Docker, scanner: str,
     with their directory however the read ends.
 
     Raises:
-        ScanFailed: a docker command failed or did not finish, the probe's image was not loaded
-            or not removed (:func:`_probed`), or the compose project was not taken down.
+        ScanFailed: a docker command failed or did not finish, the probe's image was not loaded,
+            or not named or its name not removed (:func:`_probed`), or the compose project was
+            not taken down.
         NotAScan: the image's python's report or the catalog is not as written
             (:func:`reported`, :func:`catalogued`).
         OSError: as making the files or running docker raises it.
@@ -767,12 +778,13 @@ def _read(root: Path, docker: Docker, scanner: str,
         written.chmod(0o666)
         # Compose reads every variable the file names for whichever service it runs (measured
         # 2026-11-13: the probe alone, run without the scanner's, refused), so both get all.
-        added = {"SCAN_IMAGE": str(saved), "SCAN_CATALOG": str(written), "SCAN_PROBE": image}
+        added = {"SCAN_IMAGE": str(saved), "SCAN_CATALOG": str(written),
+                 "SCAN_PROBE": f"{PROBED}:{uuid.uuid4().hex}"}
         compose = ["compose", "--file", str(root / COMPOSE)]
         run = [*compose, "run", "--rm", "--no-TTY"]
         failure: Exception | None = None
         try:
-            report = reported(_probed(docker, scanner, run, added))
+            report = reported(_probed(docker, scanner, run, added, image))
             answer = docker(scanner, [*run, "scan"], added, SCAN_SECONDS)
         except (ScanFailed, NotAScan, OSError) as error:
             failure = error
@@ -793,8 +805,8 @@ def _read(root: Path, docker: Docker, scanner: str,
 
 def _stopped(signum: int, _frame: object) -> None:
     """Take ``signum``, SIGTERM, as an exit with the status a shell gives a process the signal
-    ended, raised where the scan is, so each removal it owes runs (the module's first paragraph
-    says which).
+    ended, raised where the scan is, so each removal it owes runs (the module's second
+    paragraph says which, and when one cannot).
 
     Raises:
         SystemExit: always.
@@ -814,7 +826,11 @@ def scanned(root: Path, docker: Docker = _docker, uv: Uv = _uv) -> Scanned:
     (:func:`_stopped`); the action before it is restored as it returns.
 
     Raises:
-        SystemExit: SIGTERM stopped it, once each removal it owes ran.
+        SystemExit: SIGTERM stopped it, once each removal it owes ran; but one that stops a
+            load, a tag or a probe mid-command can leave the copy of production's image or
+            the run's name for it, and one that stops the probe can raise
+            :class:`ScanFailed` instead, its removal refused (the module's second paragraph,
+            plan#4400).
         ScanFailed: the scan could not run (:class:`ScanFailed`).
         NotAScan: the scanner's answer is no scan, names no commit, or saw not what the image
             runs, or its catalog, the image's python's report, its dpkg status file, uv's tree

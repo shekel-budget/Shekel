@@ -62,8 +62,8 @@ A leaf goes where its split step sat (R-BAL179, :func:`_state.leaf_placement`), 
 moves it only if it ranks in another group.  Only a card filed already holding its Priority is
 placed apart from the sort, which would put it last in its group: first in that Priority's group,
 just under the groups above it (:func:`goes_after`; rulings plan#4014, amending plan#3620, and
-plan#4249).  ``_waits``'s pass alone files one, High: the weekly update's waits and the image
-scan's findings.
+plan#4249).  No command files one since ``_waits``, whose pass alone did, High, for the weekly
+update's waits and the image scan's findings, was deleted (plan#4326).
 
 **A place a person picks** (``quill move``, ruling plan#4011, :func:`crossing`) is refused when it
 puts its card outside its group: when the nearest row above it the regroup may move is in a later

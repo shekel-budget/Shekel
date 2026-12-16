@@ -1,3 +1,12 @@
 """What a release carries, and what may be cleaned up after it: the ``/release`` skill's
 tested half (step X-cx's L9a, card ``plan#9``).  Nothing here writes to GitHub or
-deploys; ``plan`` reads the tracker's cards."""
+deploys; ``plan`` reads the tracker's cards.
+
+Its surface outside the package: :func:`repository`, the GitHub repository a checkout's
+``origin`` names, which the deploy's tests hold the deploy script's one name to, and the
+:class:`ReleaseError` it raises."""
+
+from tools.release._model import ReleaseError
+from tools.release._updates import repository
+
+__all__ = ["ReleaseError", "repository"]

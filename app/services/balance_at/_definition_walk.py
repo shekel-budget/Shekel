@@ -150,9 +150,14 @@ def unwritten_occurrences(
 
     The walk floors an occurrence whose row would land on or before the books
     of an account the definition moves money in (rulings **R-PC85**,
-    **R-PC86**), as it does for generation.  For a loan payment, an occurrence
-    at or before the loan's latest assertion is left to the caller
-    (``_plan.loan_plan``, ruling **R-R72**).
+    **R-PC86**), as it does for generation.  For a loan payment that floor
+    drops every occurrence whose row would land on or before a set-up loan's
+    origination, because the loan's books open on its origination (ruling
+    plan#3954), so neither a generate pass nor this walk reaches the write
+    door's refusal of it (ruling R-C).  The caller drops every payment at or
+    before the loan's latest assertion too (``_plan.loan_plan``, ruling
+    **R-R72**), the origination being the earliest of those, and a later
+    assertion (a true-up) is the bound only that drop holds.
 
     **Every state of a row answers its occurrence** -- immutable, overridden,
     cancelled, soft-deleted -- exactly as the generate path counts them: a row

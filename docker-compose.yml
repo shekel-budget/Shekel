@@ -288,22 +288,26 @@ services:
     #       verification requires a known digest).
     #
     # The shared-mode override at ``deploy/docker-compose.prod.yml``
-    # carries the override -- it interpolates ``SHEKEL_IMAGE_DIGEST``
-    # from the host ``.env`` and FAILS LOUDLY (via the ``${VAR:?...}``
-    # syntax) if the operator has not pinned a digest.  See
-    # ``deploy/README.md`` -> "Image digest pinning" for the rotation
-    # workflow.
+    # carries the override -- it interpolates ``SHEKEL_IMAGE``, the
+    # image's full reference ``<address>@sha256:<digest>``, from the
+    # host ``.env`` and FAILS LOUDLY (via the ``${VAR:?...}`` syntax)
+    # if the operator has not pinned one.  See ``deploy/README.md`` ->
+    # "Image Digest Pinning" for the pin and how it moves.
     #
     # End users running the bundled-mode quickstart inherit the
     # ``:latest`` reference below; they are explicitly out of scope
     # for the audit's production hardening but should still pin a
     # digest by adding a sibling ``docker-compose.override.yml``
     # (see deploy/README.md) before any non-trivial deployment.
-    image: ghcr.io/saltyreformed-labs/shekel:latest
+    image: ghcr.io/shekel-budget/shekel:latest
     # Always pull the latest image -- prevents stale cached :latest tags
-    # from causing port mismatches or missing fixes.  When the prod
-    # override pins a digest, this is a no-op for that pull because
-    # the digest already addresses an immutable manifest.
+    # from causing port mismatches or missing fixes.  Not for a pinned
+    # digest: ``always`` asks the registry even for a digest the daemon
+    # holds, and FAILS when the registry refuses (measured 2026-12-14,
+    # Docker Compose 5.8.1, the registry stopped: "failed to resolve
+    # reference ... connection refused").  So the prod override, whose
+    # pin may name an address that serves its image no longer, sets
+    # ``pull_policy: missing``.
     pull_policy: always
     container_name: shekel-prod-app
     restart: unless-stopped
@@ -313,13 +317,24 @@ services:
     # digest, so WUD pings whenever the published `:latest` is a build
     # production does not run: a release's, built but not yet deployed, or
     # the weekly rebuild's (docker-publish.yml, ruling plan#3724).  The
-    # production override names the image by digest alone, which WUD 9.8.0
-    # reads as tag `latest` at that digest (its Docker.ts, read 2026-11-13;
-    # ruling plan#3725).
+    # production override names the image by its address and digest, with
+    # no tag, which WUD reads as tag `latest` at that digest: 9.8.0's
+    # Docker.ts, read 2026-11-13 (ruling plan#3725), and 9.10.1, the
+    # version production runs, measured with these labels at the new
+    # address on 2026-12-14 (plan#4413).
+    #
+    # ``shekel.own-image-scan``: Shekel's own daily image scan scans the
+    # image this container runs (tools/update/scan.py; rulings plan#3817,
+    # plan#3820), so the homelab's general image scan, on the developer's
+    # production host, skips a running container carrying this label, and
+    # scans its image still where a container without it runs that image
+    # too (ruling plan#4275).  This service alone carries it
+    # (tests/test_deploy/test_deploy_configs.py).
     labels:
       - "wud.tag.include=^latest$$"
       - "wud.watch=true"
       - "wud.watch.digest=true"
+      - "shekel.own-image-scan=true"
     depends_on:
       db:
         condition: service_healthy
@@ -550,7 +565,7 @@ services:
     # multi-arch index's) pins the bytes, the line below their one home;
     # update both halves together.
     # The deploy tests run this image too (tests/test_deploy/_compose.py).
-    image: nginx:1.31-alpine@sha256:785835ea65db4bba6f021acc0f3be91b0fef76a53fe41f8588c6698d2aed0606
+    image: nginx:1.31-alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
     container_name: shekel-prod-nginx
     restart: unless-stopped
     labels:

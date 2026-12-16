@@ -18,12 +18,16 @@
 # WHAT IT CHANGES
 # ---------------
 # 1. shekel-prod-app joins the dedicated ``shekel-frontend`` bridge
-#    (instead of the shared ``homelab`` network) so the app is reachable
-#    only by the shared /opt/docker/nginx container and the cloudflared
-#    tunnel sidecar -- both attached to ``shekel-frontend`` from
+#    (instead of the shared ``homelab`` network), where its one peer is
+#    the shared /opt/docker/nginx, attached to ``shekel-frontend`` from
 #    /opt/docker/docker-compose.yml.  This isolates the app from
-#    co-tenants like jellyfin / immich / unifi that still live on the
-#    homelab bridge.  Audit findings F-020, F-129, F-063, Commit C-33.
+#    co-tenants like jellyfin / immich / unifi.  Its other network,
+#    ``backend``, holds only the database and the monitoring stack's
+#    postgres exporter.
+#    cloudflared is not on this bridge: it reaches nginx over a bridge
+#    of its own, ``edge-tunnel`` (ruling plan#3942), so it has no path
+#    to the app around nginx.  Audit findings F-020, F-129, F-063,
+#    Commit C-33.
 #
 # 2. The bundled shekel-prod-nginx service is parked in the "disabled"
 #    profile so ``docker compose up`` does not start it.  The shared
@@ -43,30 +47,26 @@
 #            --driver bridge \
 #            --subnet 172.32.0.0/24
 #
-#    The subnet matches FORWARDED_ALLOW_IPS below and the
-#    ``set_real_ip_from`` directive in deploy/nginx-shared/nginx.conf.
+#    The subnet matches FORWARDED_ALLOW_IPS below.
 #
-# 2. Edit /opt/docker/docker-compose.yml so the ``nginx`` and
-#    ``cloudflared`` services join shekel-frontend in addition to the
-#    homelab network they already use:
+# 2. Edit /opt/docker/docker-compose.yml so the ``nginx`` service
+#    joins shekel-frontend in addition to the networks it already
+#    uses.  cloudflared does NOT join it: it reaches nginx over
+#    ``edge-tunnel`` alone (ruling plan#3942).
 #
 #        services:
 #          nginx:
 #            networks:
-#              - homelab
-#              - shekel-frontend
-#          cloudflared:
-#            networks:
-#              - homelab
-#              - shekel-frontend
+#              homelab: ...
+#              shekel-frontend: {}
 #        networks:
 #          shekel-frontend:
 #            external: true
 #
-#    Recreate the affected containers:
+#    Recreate nginx:
 #
 #        cd /opt/docker
-#        docker compose up -d nginx cloudflared
+#        docker compose up -d nginx
 #
 # 3. Update /opt/docker/cloudflared/config.yml so the shekel ingress
 #    rule points to the shared Nginx instead of straight at gunicorn:
@@ -108,9 +108,10 @@
 # ``cap_drop``, ``read_only``, ``tmpfs``, ``mem_limit``,
 # ``pids_limit``, ``logging``, or ``user`` settings from the base
 # docker-compose.yml.  Compose merges per-key by default for those
-# scalars; the only keys this file overrides are ``image`` (pin to
-# digest), ``environment.*`` (FORWARDED_ALLOW_IPS), ``networks``
-# (replaces the list), and ``profiles`` (adds disabled to nginx).
+# scalars; the only keys this file overrides are ``image`` and
+# ``pull_policy`` (the pin, below), ``environment.*``
+# (FORWARDED_ALLOW_IPS), ``networks`` (replaces the list), and
+# ``profiles`` (adds disabled to nginx).
 # Every hardening field on the app and db services flows through
 # to the shared-mode runtime unchanged.  Verified by ``docker
 # compose -f docker-compose.yml -f deploy/docker-compose.prod.yml
@@ -120,31 +121,33 @@
 # IMAGE DIGEST PINNING (Commit C-36 / audit findings F-060, F-155)
 # ----------------------------------------------------------------
 # Shared-mode production replaces the base file's ``:latest`` tag
-# with an immutable ``@sha256:<digest>`` reference, sourced from
-# the host ``.env`` via the ``SHEKEL_IMAGE_DIGEST`` interpolation
-# below.  The ``:?`` syntax FAILS the compose parse loudly if the
-# variable is missing or empty: that is intentional -- a missing
-# digest in production would silently fall back to whatever
-# ``:latest`` resolved to at the time of pull, defeating both the
-# audit fix and any downstream Cosign verification.
+# with the image's full reference, ``<address>@sha256:<digest>``,
+# read from the host ``.env``'s ``SHEKEL_IMAGE`` (ruling D11,
+# plan#4352).  The ``:?`` syntax FAILS the compose parse loudly if
+# the variable is missing or empty: that is intentional -- a missing
+# pin in production would silently fall back to whatever ``:latest``
+# resolved to at the time of pull, defeating both the audit fix and
+# any downstream Cosign verification.
 #
-# Operator workflow:
-#   1. After CI builds and signs a new image, capture the digest it
-#      emits, in the ``Build & Publish Docker Image`` workflow's
-#      "Image digest" step output.
-#   2. On the host, edit /opt/docker/shekel/.env and set:
-#        SHEKEL_IMAGE_DIGEST=sha256:abc123...
-#      (the value INCLUDES the ``sha256:`` prefix; the ``image:``
-#      line below already supplies the ``@`` separator).
-#   3. Re-run ``docker compose -f docker-compose.yml -f
-#      docker-compose.override.yml up -d`` to roll the app
-#      container to the new digest.
-#   4. Verify the running image via ``docker inspect
-#      shekel-prod-app --format '{{.Image}}'`` -- the output digest
-#      must match the value pinned in .env.
+# The pin carries its address as well as its digest, so nothing here
+# names where the image comes from: the image production runs stays
+# named by the address it was pulled from after the image's address
+# moves, while a new release is pulled from the new one.  The address
+# may serve the older image no longer, so the app pulls only an image
+# the machine does not hold (``pull_policy: missing``, below, over the
+# base file's ``always``).  Measured 2026-12-14 on the rootless daemon
+# with Docker Compose 5.8.1, two throwaway registries and images
+# pulled by digest, the first registry then stopped: ``up`` with
+# ``always`` FAILED for a digest the daemon held ("failed to resolve
+# reference ... connection refused"), and with ``missing`` it started
+# the copy held here, healthy, across a move to the second address
+# and back.  A digest names immutable bytes, so the copy held is the
+# image the pin names.
 #
-# See deploy/README.md "Image digest pinning" for the full
-# rotation procedure including Cosign verify and rollback.
+# ``shekel-deploy`` moves the pin (docs/runbook/2_deployment.md 2.1):
+# it pulls and verifies the target, dumps the database, rewrites
+# ``SHEKEL_IMAGE`` and recreates the app.  See deploy/README.md
+# "Image Digest Pinning" for the pin's shape and the verify command.
 #
 # POSTGRES TLS (Commit C-37 / audit finding F-154)
 # ------------------------------------------------
@@ -405,12 +408,16 @@ services:
         target: valkey_password
 
   app:
-    # Pin to an immutable digest sourced from .env.  ``${VAR:?...}``
-    # makes the missing-variable case a hard parse failure with a
-    # clear remediation message, matching the rest of the compose
-    # stack's required-secret handling (SECRET_KEY, POSTGRES_PASSWORD,
+    # The image's full reference from .env, address and digest (the
+    # header's IMAGE DIGEST PINNING).  ``${VAR:?...}`` makes the
+    # missing-variable case a hard parse failure with a clear
+    # remediation message, matching the rest of the compose stack's
+    # required-secret handling (SECRET_KEY, POSTGRES_PASSWORD,
     # APP_ROLE_PASSWORD).  Audit findings F-060, F-155 / Commit C-36.
-    image: ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?Set SHEKEL_IMAGE_DIGEST=sha256:... in /opt/docker/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image digest pinning" for the procedure.}
+    image: ${SHEKEL_IMAGE:?Set SHEKEL_IMAGE=<address>@sha256:<digest> in /opt/docker/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image Digest Pinning".}
+    # The copy this machine holds, which the image's address may serve
+    # no longer; a target the deploy pulled is held by then too.
+    pull_policy: missing
     environment:
       # Pin the app's civil timezone (parity audit 2026-06-12, finding
       # M01 in shekel-audits/dev-prod-parity/findings.md).  The image
@@ -427,9 +434,10 @@ services:
       # Shared mode: the in-stack ``backend`` bridge no longer carries
       # the reverse-proxy hop -- the shared /opt/docker/nginx talks to
       # the app over ``shekel-frontend``.  Override the bundled-mode
-      # default with the shared subnet so Gunicorn keeps refusing
-      # X-Forwarded-* from any source other than the shared nginx /
-      # cloudflared sidecar.  Audit finding F-015, Commit C-33.
+      # default with the shared subnet so Gunicorn refuses X-Forwarded-*
+      # from every other network.  The subnet also holds the bridge's
+      # gateway, so it trusts more than nginx alone; plan#3922 narrows
+      # it to nginx's pinned address.  Audit finding F-015, Commit C-33.
       FORWARDED_ALLOW_IPS: 172.32.0.0/24
       # ── Postgres TLS (Commit C-37 / F-154) ────────────────────
       # Override the base file's plaintext DATABASE_URL with an
@@ -538,9 +546,10 @@ secrets:
 
 networks:
   # External pre-existing bridge that hosts the shared /opt/docker/nginx
-  # container, the cloudflared tunnel sidecar, and the shekel app.
-  # Nothing else -- co-tenants like jellyfin/immich/unifi stay on the
-  # homelab bridge.  Audit findings F-020, F-129, Commit C-33.
+  # container and the shekel app, and no other container: cloudflared
+  # reaches nginx over its own ``edge-tunnel`` bridge (ruling
+  # plan#3942), and co-tenants like jellyfin/immich/unifi are on
+  # bridges of their own.  Audit findings F-020, F-129, Commit C-33.
   #
   # The operator must create this network manually before the first
   # ``docker compose up`` (see "OPERATOR PRE-FLIGHT" above):

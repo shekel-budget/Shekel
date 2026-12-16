@@ -104,6 +104,7 @@ class TestTheNextStepIsThePointer:
     """The plan of record is the tracker, and the hook never reads it."""
 
     def test_it_points_at_quill_next(self, checkouts):
-        """A start reads no network, so the hook names the command and stops."""
+        """A start reads no plan (only a capped fetch of dev and main, for the release
+        line), so the hook names the command and stops."""
         _, linked = checkouts
-        assert "- next step: the tracker's, by python -m tools.quill.quill next" in _run(linked)
+        assert "- next step: the tracker's, by quill next (not read here)" in _run(linked)

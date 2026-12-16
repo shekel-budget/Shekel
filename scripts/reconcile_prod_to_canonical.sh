@@ -99,6 +99,7 @@ for pair in \
         warn "$target already non-empty -- skipping"
         continue
     fi
+    # shellcheck disable=SC2311 # extract_env_value never fails (its comment), so the set -e bash drops inside $() masks nothing; an empty value is refused below
     value=$(extract_env_value "$env_key")
     if [[ -z "$value" ]]; then
         die "$env_key missing or empty in $PROD_ROOT/.env -- cannot migrate to file"
@@ -127,6 +128,7 @@ valkey_target="$PROD_ROOT/secrets/valkey_password"
 if [[ -s "$valkey_target" ]]; then
     warn "$valkey_target already non-empty -- skipping"
 else
+    # shellcheck disable=SC2311 # as in the loop above: it never fails, and an empty value is refused below
     value=$(extract_env_value SHEKEL_VALKEY_PASSWORD)
     [[ -n "$value" ]] || die "SHEKEL_VALKEY_PASSWORD missing or empty in $PROD_ROOT/.env -- cannot write $valkey_target"
     (
@@ -141,42 +143,32 @@ fi
 # ── 4. Rewrite /opt/docker/shekel/.env ────────────────────────────
 log "Step 4: rewrite $PROD_ROOT/.env"
 
-# Carry the current image digest forward unchanged -- we are NOT
-# image-bumping as part of this reconciliation. Post-C-36 the digest
-# lives in .env as SHEKEL_IMAGE_DIGEST (the canonical layout this script
-# itself installs); the grep fallback covers only the legacy layout
-# where the digest sat inline on the shekel image line. The original
-# primary pipeline here was dead logic -- grep -oE emits bare digests,
-# so the downstream `grep -A1 saltyreformed` could never match -- and
-# its fallback died under set -e BEFORE the crafted die() could run
-# when nothing matched (OPS/SH-11). NOTE the fallback greps the SHEKEL
-# image line specifically: a bare 'first sha256 in the file' would now
-# match the postgres digest pin.
-compose_image_digest() {
-    # Echo the first digest on a SHEKEL image line of the legacy compose
-    # layout, or EMPTY -- never a non-zero status; the caller's die names
-    # both places it looked.  Ends in `sed -n '1p'`, not `head -1` (plan
-    # step balance:X-dm), for the reason extract_env_value gives.
-    grep -E 'image:.*saltyreformed/shekel' "$PROD_ROOT/docker-compose.yml" \
-        | grep -oE 'sha256:[0-9a-f]{64}' | sed -n '1p' || true
-}
-current_digest=$(extract_env_value SHEKEL_IMAGE_DIGEST)
-if [[ -z "$current_digest" ]]; then
-    current_digest=$(compose_image_digest)
-fi
-[[ -n "$current_digest" ]] || die "could not determine the image digest: no SHEKEL_IMAGE_DIGEST in $PROD_ROOT/.env and no inline digest on the shekel image line of $PROD_ROOT/docker-compose.yml"
+# Carry the image pin forward unchanged -- we are NOT image-bumping as
+# part of this reconciliation.  The pin is the image's full reference,
+# SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352), which
+# the override step 7 copies in reads and shekel-deploy moves.  A .env
+# without it is refused here, before the rewrite: SHEKEL_IMAGE_DIGEST,
+# the layout before, names no address, and nothing reads it now.
+# shellcheck disable=SC2311 # as in step 3: it never fails, and an empty value is refused below
+current_image=$(extract_env_value SHEKEL_IMAGE)
+[[ -n "$current_image" ]] || die "no SHEKEL_IMAGE in $PROD_ROOT/.env: set it to the full reference of the image production runs, <address>@sha256:<digest>, as docker inspect shekel-prod-app --format '{{.Config.Image}}' prints it"
 
 # Carry forward the values that should survive: SEED_USER_*,
 # GUNICORN_WORKERS, NGINX_PORT, AUDIT_RETENTION_DAYS, LOG_LEVEL,
-# SLOW_REQUEST_THRESHOLD_MS, TOTP_ENCRYPTION_KEY_OLD.
-SEED_USER_EMAIL=$(extract_env_value SEED_USER_EMAIL)
-SEED_USER_PASSWORD=$(extract_env_value SEED_USER_PASSWORD)
-SEED_USER_DISPLAY_NAME=$(extract_env_value SEED_USER_DISPLAY_NAME)
-GUNICORN_WORKERS=$(extract_env_value GUNICORN_WORKERS)
-NGINX_PORT=$(extract_env_value NGINX_PORT)
-AUDIT_RETENTION_DAYS=$(extract_env_value AUDIT_RETENTION_DAYS)
-LOG_LEVEL=$(extract_env_value LOG_LEVEL)
-SLOW_REQUEST_THRESHOLD_MS=$(extract_env_value SLOW_REQUEST_THRESHOLD_MS)
+# SLOW_REQUEST_THRESHOLD_MS.  One directive for the group: each call
+# never fails, and an absent key is an empty value, which the heredoc
+# below defaults or writes empty.
+# shellcheck disable=SC2311 # as in step 3: extract_env_value never fails, so the set -e bash drops inside each $() masks nothing
+{
+    SEED_USER_EMAIL=$(extract_env_value SEED_USER_EMAIL)
+    SEED_USER_PASSWORD=$(extract_env_value SEED_USER_PASSWORD)
+    SEED_USER_DISPLAY_NAME=$(extract_env_value SEED_USER_DISPLAY_NAME)
+    GUNICORN_WORKERS=$(extract_env_value GUNICORN_WORKERS)
+    NGINX_PORT=$(extract_env_value NGINX_PORT)
+    AUDIT_RETENTION_DAYS=$(extract_env_value AUDIT_RETENTION_DAYS)
+    LOG_LEVEL=$(extract_env_value LOG_LEVEL)
+    SLOW_REQUEST_THRESHOLD_MS=$(extract_env_value SLOW_REQUEST_THRESHOLD_MS)
+}
 
 # Back up the existing .env before rewriting.
 backup=$PROD_ROOT/.env.bak.$(date +%Y%m%d-%H%M%S)
@@ -214,10 +206,11 @@ TOTP_ENCRYPTION_KEY_OLD=
 # the base docker-compose.yml's interpolation, as the four above do.
 SHEKEL_VALKEY_PASSWORD=replaced_by_docker_secret
 
-# Image digest pin.  Carried forward from the previous .env unchanged
-# so this reconciliation does not double as an image bump.  Rotate
-# via deploy/README.md "Image digest pinning" workflow.
-SHEKEL_IMAGE_DIGEST=$current_digest
+# The image pin, its full reference <address>@sha256:<digest>.
+# Carried forward from the previous .env unchanged so this
+# reconciliation does not double as an image bump.  shekel-deploy moves
+# it (docs/runbook/2_deployment.md 2.1).
+SHEKEL_IMAGE=$current_image
 
 # Public-registration toggle.  Default false in production (audit
 # finding F-053): the single-user budget app should not ship with
@@ -341,10 +334,11 @@ Spot-check the merged config:
 
 When ready to recreate the stack:
 
-    # (a) Recreate the shared Nginx + cloudflared to pick up the
-    #     shekel-frontend network attachment from /opt/docker/docker-compose.yml.
+    # (a) Recreate the shared Nginx to pick up the shekel-frontend
+    #     network attachment from /opt/docker/docker-compose.yml.
+    #     cloudflared is not on that bridge (ruling plan#3942).
     cd /opt/docker
-    docker compose up -d nginx cloudflared
+    docker compose up -d nginx
 
     # (b) Validate Nginx is happy with the new vhost before reload.
     docker exec nginx nginx -t

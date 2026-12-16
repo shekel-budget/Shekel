@@ -706,7 +706,8 @@ what changed. Should production later go back to today's image, step 4 is joined
 the other way, `migrate` to `app`.
 
 **The dev stack** needs the provisioning script once too, as the shared dev database has no owner
-login; who runs it, and when, is question plan#3513's.
+login: the session that lands this card in `dev` runs it right after the merge, on the developer's
+go (ruling plan#3513).
 
 **Measured**, of the pieces, on throwaway stacks from this card's branch on the rootless daemon: the
 provisioning script on a database the superuser owned (2026-11-12), a grant to the web login kept

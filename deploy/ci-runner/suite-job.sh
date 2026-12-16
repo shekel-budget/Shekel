@@ -9,8 +9,8 @@
 # the job would download:
 #   images   docker load of each image the suite runs, each keeping the name
 #            and digest the commit gives it;
-#   copy     the checkout, uv, uv's Python and uv's cache, from the disk to the
-#            runner's home on the scratch disk;
+#   copy     the checkout, uv, gitleaks, uv's Python and uv's cache, from the
+#            disk to the runner's home on the scratch disk;
 #   install  uv sync --locked, offline, as install-lock runs it;
 #   test     scripts/test.sh as ci.yml's step 7 runs it; then, as steps 7b and
 #            7c do, the audit-trigger benchmarks on shard 0 and the rehearsal
@@ -34,7 +34,7 @@ shopt -s inherit_errexit
 # GitHub's runner, where every later uv call finds them there.
 readonly RUNNER_HOME=/home/runner
 readonly WORK_DIR=${RUNNER_HOME}/work/shekel
-readonly UV_DIR=${RUNNER_HOME}/.local/bin
+readonly BIN_DIR=${RUNNER_HOME}/.local/bin
 readonly UV_CACHE=${RUNNER_HOME}/.cache/uv
 readonly UV_PYTHON=${RUNNER_HOME}/.local/share/uv/python
 
@@ -61,16 +61,16 @@ load_images() {
 
 copy_inputs() {
     local inputs=$1
-    mkdir -p "$(dirname "${WORK_DIR}")" "${UV_DIR}" "$(dirname "${UV_CACHE}")" "$(dirname "${UV_PYTHON}")"
+    mkdir -p "$(dirname "${WORK_DIR}")" "${BIN_DIR}" "$(dirname "${UV_CACHE}")" "$(dirname "${UV_PYTHON}")"
     cp -R --preserve=mode,timestamps "${inputs}/shekel" "${WORK_DIR}"
-    cp --preserve=mode,timestamps "${inputs}/uv/uv" "${UV_DIR}/uv"
+    cp --preserve=mode,timestamps "${inputs}"/bin/* "${BIN_DIR}/"
     cp -R --preserve=mode,timestamps "${inputs}/python" "${UV_PYTHON}"
     cp -R --preserve=mode,timestamps "${inputs}/uv-cache" "${UV_CACHE}"
 }
 
 # install-lock's sync (.github/actions/install-lock), from the copied cache.
 install_lock() {
-    UV_PYTHON_PREFERENCE=only-managed "${UV_DIR}/uv" sync --locked
+    UV_PYTHON_PREFERENCE=only-managed "${BIN_DIR}/uv" sync --locked
 }
 
 # ci.yml's step 7, on a shard or on the whole suite.
@@ -106,7 +106,7 @@ as_runner() {
     step copy copy_inputs "${inputs}"
     cd "${WORK_DIR}"
     step install install_lock
-    export PATH="${WORK_DIR}/.venv/bin:${UV_DIR}:${PATH}"
+    export PATH="${WORK_DIR}/.venv/bin:${BIN_DIR}:${PATH}"
     step test run_suite "${shard}"
     if [[ -z ${index} || ${index} == 0 ]]; then
         step benchmarks run_benchmarks

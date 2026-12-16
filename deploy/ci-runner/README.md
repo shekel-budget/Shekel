@@ -202,9 +202,11 @@ A machine reaches no internet, and until the local copies (plan#4458) nothing he
 inputs. So for the suite to run in a machine, `suite-inputs.sh` builds a read-only disk of one
 commit's inputs, on the rootless daemon:
 
-- a depth-1 clone of the commit, as CI's checkout makes;
-- the Dockerfile's uv, and uv's Python and cache once `uv sync --locked` has run. The sync runs in a
-  container of the commit's own root disk, so `psycopg-c` is built with the root disk's compiler.
+- a depth-1 clone of the commit, as CI's checkout makes, its `origin` the repository this checkout's
+  names;
+- the Dockerfile's uv and the gitleaks the forge's secret check pins, and uv's Python and cache once
+  `uv sync --locked` has run. The sync runs in a container of the commit's own root disk, so
+  `psycopg-c` is built with the root disk's compiler.
 - each image the suite runs, by the reference the commit gives it. They come through the rootless
   daemon's containerd, which keeps each image's digest, so `docker load` names it as the commit
   does.

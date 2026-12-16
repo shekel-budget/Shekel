@@ -6,8 +6,11 @@
 # inputs.  So the suite runs in one from a read-only disk this builds on this
 # host, for one commit, holding what CI's test job would download:
 #
-#   shekel/        a depth-1 clone of the commit, as CI's checkout makes
-#   uv/uv          the uv the commit's Dockerfile pins, which install-lock runs
+#   shekel/        a depth-1 clone of the commit, as CI's checkout makes, its
+#                  origin the repository this checkout's names
+#   bin/           the uv the commit's Dockerfile pins, which install-lock runs,
+#                  and the gitleaks the forge's secret check pins, whose tests
+#                  run it
 #   python/        uv's Python for the commit's .python-version
 #   uv-cache/      uv's cache once `uv sync --locked` has run: every package the
 #                  lock pins, psycopg-c (its source-only C driver) built
@@ -104,12 +107,16 @@ mkdir -p "${out}"
 work="$(mktemp -d "${out}/.suite-inputs.XXXXXX")"
 trap cleanup EXIT
 disk=${work}/disk
-mkdir -p "${disk}/uv" "${disk}/python" "${disk}/uv-cache" "${disk}/images"
+mkdir -p "${disk}/bin" "${disk}/python" "${disk}/uv-cache" "${disk}/images"
 
 echo "the commit: ${commit}"
 git init --quiet "${disk}/shekel"
 git -C "${disk}/shekel" fetch --quiet --depth 1 "file://${repo}" "${commit}"
 git -C "${disk}/shekel" checkout --quiet --detach FETCH_HEAD
+# CI's checkout names the repository it came from, which a test reads
+# (tests/test_deploy/test_image_supply_chain/test_image_signing.py).
+origin="$(git -C "${repo}" remote get-url origin)"
+git -C "${disk}/shekel" remote add origin "${origin}"
 # The commit's job, and the paths it copies to, which the sync below uses.
 job=${disk}/shekel/deploy/ci-runner/suite-job.sh
 [[ -f ${job} ]] || die "${commit} has no deploy/ci-runner/suite-job.sh"
@@ -118,7 +125,10 @@ source "${job}"
 
 echo "the Dockerfile's uv ..."
 rootless_docker buildx build --quiet --target uv --output "type=local,dest=${work}/uv-stage" "${disk}/shekel" >/dev/null
-mv "${work}/uv-stage/uv" "${disk}/uv/uv"
+mv "${work}/uv-stage/uv" "${disk}/bin/uv"
+
+echo "the forge's gitleaks ..."
+"${disk}/shekel/forge/gitea/secret-check/install-gitleaks.sh" "${disk}/bin"
 
 echo "the commit's root disk, as a container, syncs the lock ..."
 guest_tag=shekel-ci-guest-root:${commit}
@@ -128,7 +138,7 @@ rootless_docker buildx build --quiet --target guest-root --load --tag "${guest_t
 # test database's base, and the services of docker-compose.yml the tests run.
 images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \
     --mount "type=bind,src=${disk}/shekel,dst=${WORK_DIR}" \
-    --mount "type=bind,src=${disk}/uv,dst=${UV_DIR},readonly" \
+    --mount "type=bind,src=${disk}/bin,dst=${BIN_DIR},readonly" \
     --mount "type=bind,src=${disk}/python,dst=${UV_PYTHON}" \
     --mount "type=bind,src=${disk}/uv-cache,dst=${UV_CACHE}" \
     --env "UV_CACHE_DIR=${UV_CACHE}" --env "UV_PYTHON_INSTALL_DIR=${UV_PYTHON}" \
@@ -143,13 +153,13 @@ print(_BASE_IMAGE)
 for name in ("db", "valkey", "nginx"):
     print(service(name)["image"])
 EOF
-    ' bash "${UV_DIR}/uv")"
+    ' bash "${BIN_DIR}/uv")"
 rm -rf "${disk}/shekel/.venv"
 left="$(git -C "${disk}/shekel" status --porcelain --ignored)"
 [[ -z ${left} ]] || die "the sync left files in the clone: ${left}"
 
 echo "the images ..."
-uv_version="$("${disk}/uv/uv" --version)"
+uv_version="$("${disk}/bin/uv" --version)"
 pythons="$(find "${disk}/python" -mindepth 1 -maxdepth 1 -name 'cpython-*' -printf '%f\n' | sort | paste -s -d ' ')"
 printf 'commit %s\nuv %s\npython %s\n' "${commit}" "${uv_version}" "${pythons}" >"${disk}/inputs.txt"
 pulled=true

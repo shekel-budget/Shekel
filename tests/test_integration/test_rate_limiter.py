@@ -33,14 +33,15 @@ the same code path Flask-Limiter takes when valkey-py raises a real
 ConnectionError (see flask_limiter._extension.py:1142-1169).
 """
 
-# pylint: disable=redefined-outer-name
-
 import logging
 from unittest.mock import patch
 
 import pytest
+from limits.storage import MemoryStorage
 
 from app import CONFIG_MAP, create_app
+from app.extensions import db as _db
+from app.rate_limits import limiter, rate_limit_key
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
 from tests._other_user_fixtures import SEED_SECOND_USER_EMAIL, SEED_SECOND_USER_PASSWORD
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
@@ -64,10 +65,10 @@ _NGINX = "172.32.0.4"
 def _enable_limiter_on_fresh_app():
     """Build a fresh test app with RATELIMIT_ENABLED=True.
 
-    Returns the (app, rate_client, limiter) triple.  Caller is
-    responsible for calling ``_disable_limiter(limiter, app)`` when done
-    to dispose the engine and reset the module-level limiter state for
-    subsequent tests.
+    Returns the (app, rate_client) pair; the limiter is the module-level
+    one, which ``init_app`` points at the new app.  Caller is responsible
+    for calling ``_disable_limiter(app)`` when done to dispose the engine
+    and reset the module-level limiter state for subsequent tests.
 
     The fresh-app pattern is required because TestConfig sets
     RATELIMIT_ENABLED=False at the class level, and Flask-Limiter
@@ -78,17 +79,14 @@ def _enable_limiter_on_fresh_app():
     rate_app = create_app("testing")
     rate_app.config["RATELIMIT_ENABLED"] = True
 
-    # pylint: disable=import-outside-toplevel
-    from app.rate_limits import limiter
-
     limiter.enabled = True
     limiter.init_app(rate_app)
 
     rate_client = rate_app.test_client()
-    return rate_app, rate_client, limiter
+    return rate_app, rate_client
 
 
-def _disable_limiter(limiter, rate_app):
+def _disable_limiter(rate_app):
     """Tear down the per-test limiter / app state.
 
     Disposes the secondary app's SQLAlchemy engine to release database
@@ -113,9 +111,6 @@ def _disable_limiter(limiter, rate_app):
     shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
     """
     with rate_app.app_context():
-        # pylint: disable=import-outside-toplevel
-        from app.extensions import db as _db
-
         _db.engine.dispose()
     # ``limiter.reset()`` asserts ``_storage is not None`` internally;
     # the helper is only ever called after ``_enable_limiter_on_fresh_
@@ -123,6 +118,8 @@ def _disable_limiter(limiter, rate_app):
     # invariant holds.  Guard explicitly anyway so an accidental call
     # from a teardown that did not run init_app would not crash the
     # test runner -- a clean no-op is the right defensive posture.
+    # Pylint: ``protected-access`` -- the limiter's ``storage`` asserts its
+    # store was built, and nothing public asks whether it was.
     if limiter._storage is not None:  # pylint: disable=protected-access
         limiter.reset()
     limiter.enabled = False
@@ -138,9 +135,8 @@ class TestDefaultLimitCeiling:
     request rate.
     """
 
-    def test_default_per_minute_limit_trips_on_undecorated_route(
-        self, app, seed_user
-    ):
+    @pytest.mark.usefixtures("app", "seed_user")
+    def test_default_per_minute_limit_trips_on_undecorated_route(self):
         """A route with no @limiter.limit gets the BaseConfig per-minute ceiling.
 
         Registers a temporary route on a fresh app, hits it 31 times,
@@ -148,7 +144,6 @@ class TestDefaultLimitCeiling:
         construction time before any requests fire, satisfying Flask's
         "no late route registration" rule.
         """
-        # pylint: disable=unused-argument
         rate_app = create_app("testing")
         rate_app.config["RATELIMIT_ENABLED"] = True
         # The login gate (plan step bank_import:X-gi-4) would bounce the
@@ -162,9 +157,6 @@ class TestDefaultLimitCeiling:
         def undecorated():
             """Undecorated test route -- inherits default ceiling only."""
             return "ok", 200
-
-        # pylint: disable=import-outside-toplevel
-        from app.rate_limits import limiter
 
         limiter.enabled = True
         limiter.init_app(rate_app)
@@ -187,9 +179,10 @@ class TestDefaultLimitCeiling:
                 assert last_response is not None
                 assert last_response.status_code == 429
         finally:
-            _disable_limiter(limiter, rate_app)
+            _disable_limiter(rate_app)
 
-    def test_default_limit_emits_retry_after_header(self, app, seed_user):
+    @pytest.mark.usefixtures("app", "seed_user")
+    def test_default_limit_emits_retry_after_header(self):
         """A 429 from the default ceiling carries a Retry-After header.
 
         Required by RFC 6585 so a well-behaved client knows when to
@@ -199,7 +192,6 @@ class TestDefaultLimitCeiling:
         app/__init__.py overrides to 900 (15 minutes) only if no value
         is already present.
         """
-        # pylint: disable=unused-argument
         rate_app = create_app("testing")
         rate_app.config["RATELIMIT_ENABLED"] = True
         # The login gate (plan step bank_import:X-gi-4) would bounce the
@@ -212,9 +204,6 @@ class TestDefaultLimitCeiling:
         def retry_after():
             """Undecorated test route for Retry-After header check."""
             return "ok", 200
-
-        # pylint: disable=import-outside-toplevel
-        from app.rate_limits import limiter
 
         limiter.enabled = True
         limiter.init_app(rate_app)
@@ -239,7 +228,7 @@ class TestDefaultLimitCeiling:
                 # a non-empty positive integer here.
                 assert int(retry_after_value) > 0
         finally:
-            _disable_limiter(limiter, rate_app)
+            _disable_limiter(rate_app)
 
 
 class TestHealthEndpointExemption:
@@ -252,7 +241,8 @@ class TestHealthEndpointExemption:
     self-inflicted DoS on rate limiting.
     """
 
-    def test_health_bypasses_per_minute_default_ceiling(self, app, seed_user):
+    @pytest.mark.usefixtures("app", "seed_user")
+    def test_health_bypasses_per_minute_default_ceiling(self):
         """/health must succeed past the 30/minute default ceiling.
 
         Hits /health 60 times -- twice the per-minute ceiling.  Every
@@ -261,8 +251,7 @@ class TestHealthEndpointExemption:
         has been silently dropped or the exemption infrastructure is
         broken.
         """
-        # pylint: disable=unused-argument
-        rate_app, rate_client, limiter = _enable_limiter_on_fresh_app()
+        rate_app, rate_client = _enable_limiter_on_fresh_app()
 
         try:
             with rate_app.app_context():
@@ -278,7 +267,7 @@ class TestHealthEndpointExemption:
                     assert body is not None
                     assert body["status"] == "healthy"
         finally:
-            _disable_limiter(limiter, rate_app)
+            _disable_limiter(rate_app)
 
 
 class TestFailClosedOnStorageOutage:
@@ -295,7 +284,8 @@ class TestFailClosedOnStorageOutage:
     during a Valkey outage.
     """
 
-    def test_storage_outage_returns_5xx_not_200(self, app, seed_user):
+    @pytest.mark.usefixtures("app", "seed_user")
+    def test_storage_outage_returns_5xx_not_200(self):
         """A storage exception during a rate-limit check produces 5xx.
 
         Patches the active limiter storage's ``acquire_entry`` and
@@ -322,7 +312,6 @@ class TestFailClosedOnStorageOutage:
           (because in_memory_fallback_enabled=False and swallow_errors=
           False) -> Flask error handler runs.
         """
-        # pylint: disable=unused-argument
         rate_app = create_app("testing")
         rate_app.config["RATELIMIT_ENABLED"] = True
         # Force production-style exception handling so the storage
@@ -330,9 +319,6 @@ class TestFailClosedOnStorageOutage:
         # being re-raised into the test runner.  See test_errors.py
         # test_400_renders_custom_page for the same pattern.
         rate_app.config["PROPAGATE_EXCEPTIONS"] = False
-
-        # pylint: disable=import-outside-toplevel
-        from app.rate_limits import limiter
 
         limiter.enabled = True
         limiter.init_app(rate_app)
@@ -346,11 +332,11 @@ class TestFailClosedOnStorageOutage:
         try:
             with rate_app.app_context():
                 with patch.object(
-                    limiter._storage,  # pylint: disable=protected-access
+                    limiter.storage,
                     "acquire_entry",
                     side_effect=raise_connection_error,
                 ), patch.object(
-                    limiter._storage,  # pylint: disable=protected-access
+                    limiter.storage,
                     "get_moving_window",
                     side_effect=raise_connection_error,
                 ):
@@ -374,7 +360,7 @@ class TestFailClosedOnStorageOutage:
                     "swallowed -- audit F-034 regression."
                 )
         finally:
-            _disable_limiter(limiter, rate_app)
+            _disable_limiter(rate_app)
 
 
 class TestKeyFunctionIsTheOneKey:
@@ -395,26 +381,27 @@ class TestKeyFunctionIsTheOneKey:
         visitor shares with a signed-in account on that address.  This test
         guards that exact construction.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.rate_limits import limiter
-        from app.rate_limits import rate_limit_key
-
         # Flask-Limiter stores the key_func as ``_key_func`` on the
         # Limiter instance.  Comparing function identity (is) is
         # stronger than name comparison and catches re-imports.
+        # Pylint: ``protected-access`` -- Flask-Limiter exposes no public
+        # accessor for the key function it was constructed with.
         assert limiter._key_func is rate_limit_key  # pylint: disable=protected-access
 
 
 def _through_nginx(client_address, arrived_with=None):
     """Return the request arguments for *client_address* arriving through nginx.
 
-    The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, and
-    ``X-Forwarded-For`` is what ``$proxy_add_x_forwarded_for`` writes: whatever
-    the request arrived with, then the address nginx saw.
+    The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``.
+    ``X-Forwarded-For`` is what nginx sends, the address it saw alone
+    (``$remote_addr``, ruling plan#4213), or, given *arrived_with*, what a
+    proxy that appends writes (``$proxy_add_x_forwarded_for``): the client's
+    own claim, then the address the proxy saw.
 
     Args:
         client_address: The address nginx saw.
-        arrived_with: What the client put in the header itself, or ``None``.
+        arrived_with: What the client put in the header itself, which only a
+            proxy that appends passes on, or ``None``.
 
     Returns:
         Keyword arguments for a test client's request method.
@@ -451,16 +438,20 @@ class TestEachClientHasItsOwnCounter:
     """Requests through nginx count per client, and no header buys another count."""
 
     @pytest.fixture
-    def rate_client(self, app):
+    def rate_client(self, app):  # pylint: disable=unused-argument
         """A client of a fresh app with the limiter on.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
+        app is built before this one: each ``create_app`` re-initialises the
+        one global limiter, and the last app built decides whether it is on
+        (``tests/_limited_app.py``).
 
         Yields:
             The test client.
         """
-        # pylint: disable=unused-argument
-        rate_app, client, limiter = _enable_limiter_on_fresh_app()
+        rate_app, client = _enable_limiter_on_fresh_app()
         yield client
-        _disable_limiter(limiter, rate_app)
+        _disable_limiter(rate_app)
 
     def test_two_clients_through_nginx_do_not_share_a_counter(self, rate_client):
         """One client spending the login limit leaves another's untouched.
@@ -555,7 +546,7 @@ class TestEachAccountHasItsOwnCounter:
     """
 
     @pytest.fixture
-    def counted_app(self, app, monkeypatch):
+    def counted_app(self, app, monkeypatch):  # pylint: disable=unused-argument
         """A fresh app with the limiter on and an undecorated gated route.
 
         The limiter is on from the start of ``create_app``, as in production,
@@ -567,12 +558,12 @@ class TestEachAccountHasItsOwnCounter:
         The route costs nothing to answer and carries only the default
         ceiling, so its 30-a-minute clause is what a test spends.
 
+        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
+        app is built before this one, for the reason ``rate_client`` gives.
+
         Yields:
             The app.
         """
-        # pylint: disable=unused-argument,import-outside-toplevel
-        from app.rate_limits import limiter
-
         # ``app.CONFIG_MAP``, the class ``create_app`` reads: importing
         # ``TestConfig`` here would find a newer class once a test that reloads
         # ``app.config`` has run on this worker, and the limiter would stay off.
@@ -585,7 +576,7 @@ class TestEachAccountHasItsOwnCounter:
             return "ok", 200
 
         yield rate_app
-        _disable_limiter(limiter, rate_app)
+        _disable_limiter(rate_app)
 
     @staticmethod
     def _signed_in(counted_app, email, password, client_address):
@@ -623,16 +614,14 @@ class TestEachAccountHasItsOwnCounter:
                 f"hit {hit + 1} unexpectedly returned {response.status_code}"
             )
 
-    def test_anonymous_traffic_does_not_spend_a_signed_in_counter(
-        self, counted_app, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_anonymous_traffic_does_not_spend_a_signed_in_counter(self, counted_app):
         """A flood from the owner's own address leaves the owner's budget alone.
 
         The spec's case: anonymous traffic cannot spend the owner's budget, even
         from one address.  The flood is counted (its 31st hit is refused) and
         the signed-in request from that same address still gets through.
         """
-        # pylint: disable=unused-argument
         owner = self._signed_in(
             counted_app, SEED_USER_EMAIL, SEED_USER_PASSWORD, "8.8.8.8",
         )
@@ -648,11 +637,9 @@ class TestEachAccountHasItsOwnCounter:
         assert response.status_code == 200
         assert response.get_data(as_text=True) == "ok"
 
-    def test_two_accounts_on_one_address_do_not_share(
-        self, counted_app, seed_user, seed_second_user,
-    ):
+    @pytest.mark.usefixtures("seed_user", "seed_second_user")
+    def test_two_accounts_on_one_address_do_not_share(self, counted_app):
         """One account's spending never reaches another's on the same address."""
-        # pylint: disable=unused-argument
         owner = self._signed_in(
             counted_app, SEED_USER_EMAIL, SEED_USER_PASSWORD, "8.8.8.8",
         )
@@ -678,9 +665,8 @@ class TestRateLimitHeaders:
     to inspect Valkey directly to learn current consumption.
     """
 
-    def test_x_ratelimit_headers_present_on_limited_route(
-        self, app, seed_user
-    ):
+    @pytest.mark.usefixtures("app", "seed_user")
+    def test_x_ratelimit_headers_present_on_limited_route(self):
         """A limited request carries X-RateLimit-Limit and -Remaining headers.
 
         The /login POST route has an explicit @limiter.limit("5 per 15
@@ -688,8 +674,7 @@ class TestRateLimitHeaders:
         carry both X-RateLimit-Limit and X-RateLimit-Remaining headers
         with sensible numeric values.
         """
-        # pylint: disable=unused-argument
-        rate_app, rate_client, limiter = _enable_limiter_on_fresh_app()
+        rate_app, rate_client = _enable_limiter_on_fresh_app()
 
         try:
             with rate_app.app_context():
@@ -709,7 +694,7 @@ class TestRateLimitHeaders:
                 assert int(response.headers["X-RateLimit-Limit"]) == 5
                 assert int(response.headers["X-RateLimit-Remaining"]) == 4
         finally:
-            _disable_limiter(limiter, rate_app)
+            _disable_limiter(rate_app)
 
 
 class TestStorageBackendIsConfigDriven:
@@ -740,14 +725,14 @@ class TestStorageBackendIsConfigDriven:
         match a hardcoded production URI -- which would be the
         symptom of a regression that re-pinned at construction.
         """
-        # pylint: disable=import-outside-toplevel,protected-access
-        from app.rate_limits import limiter
-
         # At this point the test session has already imported app and
         # called init_app(testing), whose store is TestConfig's
         # ("memory://").  A regression that pins the constructor URI
         # would manifest as _storage_uri being a production URI
         # (valkey+unix://...) instead.
+        # Pylint: ``protected-access`` -- the URI the constructor was given is
+        # kept only here; nothing public reads it.
+        # pylint: disable-next=protected-access
         assert limiter._storage_uri is None or limiter._storage_uri == "memory://", (
             "Limiter._storage_uri should be None (constructor) or "
             "memory:// (TestConfig's store).  A valkey+unix:// or other "
@@ -781,19 +766,16 @@ class TestStorageBackendIsConfigDriven:
         verifies what its name claims: that the URI string the test
         config dictates resolves to a MemoryStorage instance.
         """
-        # pylint: disable=import-outside-toplevel,protected-access
-        from limits.storage import MemoryStorage
-
-        rate_app, _rate_client, limiter_inst = _enable_limiter_on_fresh_app()
+        rate_app, _rate_client = _enable_limiter_on_fresh_app()
         try:
-            assert isinstance(limiter_inst._storage, MemoryStorage), (
-                f"limiter._storage is "
-                f"{type(limiter_inst._storage).__name__}; "
+            assert isinstance(limiter.storage, MemoryStorage), (
+                f"limiter.storage is "
+                f"{type(limiter.storage).__name__}; "
                 "TestConfig.RATELIMIT_STORAGE_URI=memory:// should produce "
                 "a MemoryStorage instance."
             )
         finally:
-            _disable_limiter(limiter_inst, rate_app)
+            _disable_limiter(rate_app)
 
 
 # Pytest module marker -- conftest.py's seed_user fixture is required

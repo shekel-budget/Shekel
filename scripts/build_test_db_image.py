@@ -9,9 +9,11 @@ lock, a restart flag, a live-backend probe, ``TEST_DB_PREFIX`` and
 its own container and every one of those has been deleted
 (``balance:X-br-4``).
 
-This script builds the artifact that makes that affordable: an image whose
-PGDATA already contains the template, so starting a run costs a container
-boot rather than a migration replay.
+This script builds the artifact that makes that affordable: an image that
+already holds a cluster with the template in it, so starting a run costs a
+container boot rather than a migration replay.  The bake itself runs as a run
+does, in memory and non-durable (plan#4640, ruling plan#4660), and the disk
+takes only the finished cluster, copied into the image as it is saved.
 
 The cluster holds one thing beside the template: the ``shekel_app`` role,
 created BEFORE the template is built (:data:`_APP_ROLE`, plan#3636), as
@@ -23,19 +25,27 @@ holds it from its start and no test creates or drops it.
 THREE THINGS HERE WERE MEASURED, NOT ASSUMED, and each would have produced a
 silently wrong image:
 
-1. ``PGDATA`` MUST SIT OUTSIDE THE IMAGE'S DECLARED VOLUME.  The upstream
-   image declares ``VOLUME /var/lib/postgresql`` and defaults ``PGDATA`` to
+1. THE SAVED CLUSTER MUST SIT OUTSIDE THE IMAGE'S DECLARED VOLUME, and outside
+   the memory it was built in.  The upstream image declares ``VOLUME
+   /var/lib/postgresql`` and defaults ``PGDATA`` to
    ``/var/lib/postgresql/18/docker``, inside it -- and ``docker commit`` does
-   not capture volume contents.  Committing a container built the default way
-   yields an image with an EMPTY cluster and no error anywhere.  Measured: a
-   marker database created before the commit was simply gone afterwards.  So
-   the build and every run set ``PGDATA`` to :data:`_BAKED_PGDATA`.
+   not capture a mount's contents, a volume's or a tmpfs's.  Committing a
+   container built the default way yields an image with an EMPTY cluster and no
+   error anywhere.  Measured: a marker database created before the commit was
+   simply gone afterwards.  So the bake's container copies the cluster to
+   ``BAKED_PGDATA``, in no mount, before it ends (:mod:`scripts._bake_container`),
+   and every start, the verification's included, copies it from there into
+   memory (``scripts/private_cluster.py``, the home of both paths).
 
-2. THE CLUSTER MUST BE SHUT DOWN CLEANLY BEFORE THE COMMIT.  Relying on
-   ``docker stop`` alone lost the template once and kept it once -- a race,
-   measured both ways.  ``pg_ctl -m fast -w`` is deterministic and also cuts
-   cold start from 5,896 ms to 292 ms, because a cleanly-stopped cluster does
-   not replay WAL on every boot.
+2. THE CLUSTER MUST BE SHUT DOWN CLEANLY BEFORE IT IS COPIED.  When the commit
+   took the cluster where it ran, relying on ``docker stop`` alone lost the
+   template once and kept it once -- a race, measured both ways.  ``pg_ctl -m
+   fast -w`` is deterministic and also cuts cold start from 5,896 ms to 292 ms,
+   because a cleanly-stopped cluster does not replay WAL on every boot.  The
+   copy runs only once postgres has exited 0, and the commit only once the copy
+   has (:func:`_wait_stopped`).  That rules out a crash and a failed copy, not
+   an immediate stop, which exits 0 too: the crash-recovery check in
+   :func:`_verify_image` is what proves the shutdown was clean.
 
    Do NOT re-derive the reason as "SIGTERM means a smart shutdown".  An
    earlier version of this paragraph said exactly that and it is wrong for
@@ -76,14 +86,22 @@ fails the build; a prune module that cannot import fails that one invocation, af
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from types import FrameType, ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.private_cluster import Cluster
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 # ``scripts`` and ``app`` resolve only from the repo root, which is not on the
@@ -98,10 +116,6 @@ _BASE_IMAGE = (
     "postgres:18-alpine@sha256:"
     "6c538e7206ea40ff740ef27883529390a690b6ead6ba96b44c67a9f7c638e8fd"
 )
-
-# PGDATA for both the build and every run.  Outside the image's declared
-# VOLUME; see point 1 in the module docstring.
-_BAKED_PGDATA = "/pgdata-baked"
 
 _IMAGE_REPO = "shekel-test-db"
 # The baked template's name.  ONE spelling in this file: ``_verify_image``
@@ -120,8 +134,9 @@ _VERIFY_COPY_DATABASE = "shekel_test_template_verify"
 # template without being reachable by reading its import block: the migration
 # chain itself, alembic's own configuration (``migrations/env.py`` sets
 # ``version_table_schema``), the ORM classes ``ref_seeds`` seeds THROUGH, the
-# builder script, and THIS file, whose bake makes the cluster the template is
-# built in -- the role the template's grants name among it (:data:`_APP_ROLE`).
+# builder script, the two modules that say how the bake's cluster runs and where
+# the image holds it, and THIS file, whose bake makes the cluster the template
+# is built in -- the role the template's grants name among it (:data:`_APP_ROLE`).
 # Without it, two trees whose bakes differ derive one tag and share one image:
 # a tree whose role fixture still drops the role would then meet a template
 # holding grants to it, which refuse the drop.
@@ -132,6 +147,8 @@ _FIXED_KEY_INPUTS = (
     "app/models",
     "scripts/build_test_template.py",
     "scripts/build_test_db_image.py",
+    "scripts/_bake_container.py",
+    "scripts/private_cluster.py",
 )
 
 _TEMPLATE_BUILDER = "scripts/build_test_template.py"
@@ -203,8 +220,6 @@ def key_inputs() -> tuple[str, ...]:
 KEY_INPUTS = key_inputs()
 
 _READY_TIMEOUT_SECONDS = 60
-_BUILD_USER = "shekel_user"
-_BUILD_PASSWORD = "shekel_pass"
 
 # The least-privilege runtime role, created in the bake cluster before the
 # template exists (:func:`build`), as production's database container
@@ -397,7 +412,7 @@ def _wait_ready(container: str) -> None:
         probe = _run(
             [
                 "docker", "exec", container, "pg_isready", "-q",
-                "-h", "127.0.0.1", "-U", _BUILD_USER,
+                "-h", "127.0.0.1", "-U", _private_cluster().USER,
             ],
             check=False,
         )
@@ -411,73 +426,43 @@ def _wait_ready(container: str) -> None:
 
 
 def _wait_stopped(container: str) -> None:
-    """Block until the container is no longer running.
+    """Block until the bake's container has ended, and refuse one that ended badly.
+
+    It exits 0 only when postgres did not crash AND the copy of its cluster
+    finished (:mod:`scripts._bake_container`).  An immediate stop exits 0 too,
+    and is refused after the commit, by :func:`_verify_image`.
 
     Args:
         container: Container name.
 
     Raises:
         BuildError: When it is still running after the timeout, which means
-            the cluster never shut down and committing it would capture a
-            crash-recovery state.
+            the cluster never shut down, or when it ended on any other status;
+            committing either would save no cluster or part of one.
     """
     deadline = time.monotonic() + _READY_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         state = _run(
-            ["docker", "inspect", "-f", "{{.State.Running}}", container],
+            [
+                "docker", "inspect", "-f",
+                "{{.State.Running}} {{.State.ExitCode}}", container,
+            ],
             check=False,
-        )
-        if state.stdout.strip() == "false":
+        ).stdout.split()
+        if state == ["false", "0"]:
             return
+        if state[:1] == ["false"]:
+            log = _run(["docker", "logs", "--tail", "20", container], check=False)
+            raise BuildError(
+                f"{container} exited {state[1]}: its cluster did not shut down "
+                "cleanly, or could not be copied into the image. The end of its "
+                f"log:\n{(log.stdout + log.stderr).strip()}"
+            )
         time.sleep(0.2)
     raise BuildError(
         f"{container} was still running {_READY_TIMEOUT_SECONDS}s after a "
-        "shutdown was requested; committing it would capture an unclean "
-        "cluster"
+        "shutdown was requested; committing it would save no cluster"
     )
-
-
-# THE BAKE CONTAINER IS THE LAST PUBLISHED PORT IN THIS HARNESS, and the
-# number it publishes on is CHOSEN rather than assigned.  `docker run -p
-# 127.0.0.1::5432` lets dockerd pick, and on a rootless daemon that is a
-# 25-40% failure: dockerd's portallocator picks inside the container's network
-# namespace and rootlesskit then binds the same number on the HOST, where a
-# different set of sockets lives.  `net.ipv4.ip_local_port_range` is
-# 32768-60999, byte-identical to docker's publish band, and this host routinely
-# holds thousands of sockets in it.  Measured 2026-09-05, rootless daemon:
-#
-#     12 containers, docker-assigned, removed between each     5/12 failed
-#     12 containers, docker-assigned, none removed             3/12 failed
-#     12 containers, caller-chosen port outside the band       0/12 failed
-#      8 containers, docker-assigned, on the ROOT daemon       0/8  failed
-#
-# The third row is the fix and the second is why it is a diagnosis rather than
-# a guess: with nothing recycled there is no release race left to blame.  The
-# run container solved this by having no port at all (`scripts/test.sh`); this
-# one cannot, because the postgres entrypoint's post-`initdb` `psql` hardcodes
-# `/var/run/postgresql` and `PGHOST` does not override it (measured: exit 2
-# either way), and mounting over that path leaves files this user cannot
-# delete.  So it keeps a port and picks a safe one.
-#
-# 20000-32767 is entirely BELOW the ephemeral range, so nothing allocates into
-# it behind our back.  The number is derived from the PID for the same reason
-# the container NAME is: two worktrees on one branch derive the same cache key
-# and so bake at the same moment, and a single fixed port would make the second
-# one fail.  A PID is also what makes the ordinary advice work -- a re-run is a
-# new PID and therefore a different port -- which is why this is not wrapped in
-# a retry loop.
-_BAKE_PORT_BAND_START = 20000
-_BAKE_PORT_BAND_SIZE = 12768
-
-
-def _bake_port() -> int:
-    """Return this process's host port for the bake container.
-
-    Returns:
-        A port in 20000-32767, derived from the PID so two concurrent bakes
-        do not collide and a re-run lands somewhere else.
-    """
-    return _BAKE_PORT_BAND_START + (os.getpid() % _BAKE_PORT_BAND_SIZE)
 
 
 def _mapped_port(container: str) -> str:
@@ -552,6 +537,58 @@ def _builder_failure(stdout: str, stderr: str) -> str:
     )
 
 
+def _private_cluster() -> ModuleType:
+    """The throwaway cluster's one home (``scripts/private_cluster.py``), imported when a
+    command first needs a daemon or a cluster.
+
+    Deferred so ``--print-tag``, which other worktrees' prunes run, imports nothing beyond the
+    standard library (``test_print_tag_imports_nothing_beyond_the_standard_library``).
+
+    Returns:
+        The module.
+    """
+    # Pylint: ``import-outside-toplevel`` -- deferred on purpose; see the docstring.
+    import scripts.private_cluster as cluster  # pylint: disable=import-outside-toplevel
+    return cluster
+
+
+@contextlib.contextmanager
+def _started(tag: str) -> Iterator[Cluster]:
+    """The image ``tag`` started AS A RUN STARTS IT (ruling plan#4660), for as long as the
+    ``with`` lasts: through ``scripts/private_cluster.py``'s start, in memory and non-durable,
+    owned by a token this makes and stopped by it on every way out but a KILL
+    (:func:`_end_on_signal`), so the baked image has one way to start.  Anything the stop
+    could not remove is named on stderr, never dropped.
+
+    Args:
+        tag: Image reference to start.
+
+    Yields:
+        The started cluster.
+
+    Raises:
+        BuildError: When the cluster ended by itself before it accepted a question.  A
+            VERDICT: the image cannot run one, so ``main`` rebuilds it.
+        DockerError: When it did not start for any other reason, docker's refusal or a
+            cluster still starting at the cap.  A FAULT: it says nothing about the image.
+    """
+    cluster_home = _private_cluster()
+    token = cluster_home.new_token()
+    try:
+        try:
+            cluster = cluster_home.start(
+                f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}", token, tag
+            )
+        except cluster_home.ClusterEnded as ended:
+            raise BuildError(f"{tag} holds a cluster that cannot run: {ended}") from ended
+        except cluster_home.ClusterError as unstarted:
+            raise DockerError(f"{tag} could not be started: {unstarted}") from unstarted
+        yield cluster
+    finally:
+        for survivor in cluster_home.stop(token):
+            print(f"  {survivor}", file=sys.stderr)
+
+
 def _verify_image(tag: str) -> None:
     """Start the committed image and re-run the builder's own assertions.
 
@@ -560,12 +597,11 @@ def _verify_image(tag: str) -> None:
     shutdown requirement exists for: a commit taken over a crash-recovery
     cluster loses its most recent ``CREATE DATABASE``, so the template is
     simply absent and nothing else would notice until a suite run failed
-    confusingly.
+    confusingly.  The image is started as a run starts it (:func:`_started`).
 
     The template takes no connections, so every question about its contents
     is asked of a copy (:data:`_VERIFY_COPY_DATABASE`), made as each test's
-    database is made.  The copy goes with the container, which the
-    ``finally`` removes with its volume, so nothing drops it.
+    database is made.  The copy goes with the cluster, so nothing drops it.
 
     Args:
         tag: Image reference to verify.
@@ -573,30 +609,10 @@ def _verify_image(tag: str) -> None:
     Raises:
         BuildError: When the image does not contain a usable template -- a
             verdict, on which ``main`` rebuilds.
-        DockerError: When docker itself failed, so no verdict was reached.
+        DockerError: When docker itself failed, or the image did not start,
+            so no verdict was reached.
     """
-    container = f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}"
-    _run(["docker", "rm", "-fv", container], check=False)
-    # The `docker run` belongs INSIDE the try.  It sat outside, so a start
-    # that failed after the container was created left it behind in Created
-    # state -- four accumulated on this daemon during one session of probing.
-    try:
-        _run(
-            [
-                "docker", "run", "-d", "--name", container,
-                "-e", f"POSTGRES_USER={_BUILD_USER}",
-                "-e", f"POSTGRES_PASSWORD={_BUILD_PASSWORD}",
-                "-e", f"PGDATA={_BAKED_PGDATA}",
-                # NO PUBLISHED PORT.  Every question this function asks goes
-                # through `docker exec`; the mapped port was never read.  It
-                # ran on EVERY per-run invocation, so a dead argument was
-                # paying the rootless port-bind collision (5/12) once per run
-                # on the hot path.  `build()` still publishes one because
-                # build_test_template.py connects from the HOST.
-                tag,
-            ]
-        )
-        _wait_ready(container)
+    with _started(tag) as cluster:
 
         def ask(database: str, sql: str) -> str:
             """Return one scalar from the committed image, or run one statement.
@@ -621,10 +637,8 @@ def _verify_image(tag: str) -> None:
                     not have the shape this verification requires.
                 DockerError: When `docker exec` could not run at all.
             """
-            command = [
-                "docker", "exec", container, "psql", "-U", _BUILD_USER,
-                "-d", database, "-tAc", sql,
-            ]
+            command = ["docker", *_private_cluster().in_container(
+                cluster.container, "psql", "-d", database, "-tAc", sql)]
             probe = _run(command, check=False)
             if probe.returncode != 0:
                 detail = (probe.stderr or probe.stdout or "").strip()
@@ -643,9 +657,9 @@ def _verify_image(tag: str) -> None:
         if present != "1":
             raise BuildError(
                 f"{tag} has no template database (got {present!r}). The "
-                "commit did not capture it -- check that PGDATA is outside "
-                "the declared VOLUME and that the cluster was shut down "
-                "cleanly before committing."
+                "commit did not capture it -- check that BAKED_PGDATA is in "
+                "no mount and that the cluster was shut down cleanly before "
+                "it was copied there."
             )
         # A clone of the template, as each test's database is; ``ask`` reports
         # a refused copy as a verdict on the image.
@@ -705,15 +719,13 @@ def _verify_image(tag: str) -> None:
                 f"{tag} ships {log_rows} audit_log rows; the template must "
                 "start from a known zero or every clone inherits them."
             )
-        recovered = _run(["docker", "logs", container], check=False)
+        recovered = _run(["docker", "logs", cluster.container], check=False)
         if "was not properly shut down" in (recovered.stdout + recovered.stderr):
             raise BuildError(
                 f"{tag} boots into crash recovery, so it was committed over "
                 "an unclean shutdown. The template may be missing writes; "
                 "rebuild with --force."
             )
-    finally:
-        _run(["docker", "rm", "-fv", container], check=False)
 
 
 def build(tag: str) -> None:
@@ -735,17 +747,16 @@ def build(tag: str) -> None:
     container = f"shekel-bake-{tag.rsplit(':', 1)[1]}-{os.getpid()}"
     _run(["docker", "rm", "-fv", container], check=False)
     print(f"  starting build container from {_BASE_IMAGE.split('@', maxsplit=1)[0]}")
-    host_port = _bake_port()
+    # Pylint: ``import-outside-toplevel`` -- deferred as :func:`_private_cluster`'s is.
+    import scripts._bake_container as bake  # pylint: disable=import-outside-toplevel
+    host_port = bake.host_port()
+    cluster_home = _private_cluster()
     try:
         try:
             _run(
                 [
                     "docker", "run", "-d", "--name", container,
-                    "-e", f"POSTGRES_USER={_BUILD_USER}",
-                    "-e", f"POSTGRES_PASSWORD={_BUILD_PASSWORD}",
-                    "-e", "POSTGRES_DB=postgres",
-                    "-e", f"PGDATA={_BAKED_PGDATA}",
-                    "-p", f"127.0.0.1:{host_port}:5432", _BASE_IMAGE,
+                    *bake.run_arguments(_BASE_IMAGE, host_port),
                 ]
             )
         except DockerError as exc:
@@ -755,8 +766,7 @@ def build(tag: str) -> None:
             raise DockerError(
                 f"the bake container could not bind 127.0.0.1:{host_port}, "
                 "which this process derived from its PID inside "
-                f"{_BAKE_PORT_BAND_START}-"
-                f"{_BAKE_PORT_BAND_START + _BAKE_PORT_BAND_SIZE - 1}.  "
+                f"{bake.PORT_BAND.start}-{bake.PORT_BAND.stop - 1}.  "
                 "Something else on this host holds it; re-running picks a "
                 f"different port.  docker said: {exc}"
             ) from exc
@@ -765,7 +775,7 @@ def build(tag: str) -> None:
         # `docker exec`, as every question `_verify_image` asks goes.
         _run(
             [
-                "docker", "exec", container, "psql", "-U", _BUILD_USER,
+                "docker", "exec", container, "psql", "-U", cluster_home.USER,
                 "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                 "-c", _CREATE_APP_ROLE_SQL,
             ]
@@ -775,7 +785,7 @@ def build(tag: str) -> None:
         # process already holds cannot confirm anything.
         port = _mapped_port(container)
         admin = (
-            f"postgresql://{_BUILD_USER}:{_BUILD_PASSWORD}"
+            f"postgresql://{cluster_home.USER}:{cluster_home.PASSWORD}"
             f"@127.0.0.1:{port}/postgres"
         )
         print(f"  running build_test_template.py against 127.0.0.1:{port}")
@@ -813,21 +823,21 @@ def build(tag: str) -> None:
         print("  template built; shutting the cluster down cleanly")
         # See point 2 in the module docstring: `docker stop` alone is a race.
         #
-        # This exec is NOT checked, and that is not laziness.  postgres is
-        # PID 1, so a successful shutdown terminates the container -- which
-        # kills the very `docker exec` that asked for it.  Measured: exit
-        # 137 (SIGKILL) after "waiting for server to shut down....", i.e.
-        # the shutdown WORKED and the messenger died with it.  Checking the
-        # status here would fail every successful build.
+        # This exec is NOT checked, and that is not laziness.  The container
+        # ends once postgres has and its cluster is copied, which kills a
+        # `docker exec` still waiting to see postgres gone.
+        # Measured: exit 137 (SIGKILL) after "waiting for server to shut
+        # down....", i.e. the shutdown WORKED and the messenger died with it.
+        # Checking the status here would fail a successful build.
         #
-        # What actually establishes a clean shutdown is two things that do
-        # not depend on this exit code: the container reaching a stopped
-        # state below, and _verify_image refusing an image that boots into
-        # crash recovery.  The instrument is the outcome, not the command.
+        # What establishes the shutdown does not depend on this exit code.
+        # The container's own status, below, rules out a crash; _verify_image,
+        # refusing an image that boots into crash recovery, proves it clean.
+        # The instrument is the outcome, not the command.
         _run(
             [
                 "docker", "exec", "-u", "postgres", container,
-                "pg_ctl", "-D", _BAKED_PGDATA, "-m", "fast", "-w", "stop",
+                "pg_ctl", "-D", cluster_home.PGDATA, "-m", "fast", "-w", "stop",
             ],
             check=False,
         )
@@ -838,7 +848,15 @@ def build(tag: str) -> None:
         # the old layers silently, and two such were already on this daemon
         # from probe bakes before anyone noticed.
         _run(["docker", "rmi", "-f", tag], check=False)
-        _run(["docker", "commit", container, tag])
+        # A commit saves the container's command and environment too: put back
+        # the base image's command and name the saved cluster, so an image
+        # started by hand boots it rather than running the bake's script.
+        _run(
+            [
+                "docker", "commit", "--change", 'CMD ["postgres"]',
+                "--change", f"ENV PGDATA={cluster_home.BAKED_PGDATA}", container, tag,
+            ]
+        )
     finally:
         _run(["docker", "rm", "-fv", container], check=False)
 
@@ -898,6 +916,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.print_tag:
             print(tag)
             return 0
+        # ONE DAEMON FOR ALL OF IT: the one a run's cluster goes to, judged before
+        # anything is asked of it and exported, as ``scripts/test.sh`` does, so by
+        # hand with ``DOCKER_HOST`` unset nothing is baked on a daemon the
+        # verification's start (``scripts/private_cluster.py``) then refuses.
+        cluster_home = _private_cluster()
+        try:
+            chosen = cluster_home.daemon()
+        except cluster_home.ClusterError as refused:
+            print(f"ERROR: {refused}", file=sys.stderr)
+            return 2
+        if chosen:
+            os.environ["DOCKER_HOST"] = chosen
         present = image_exists(tag)
         if present and not args.force:
             # VERIFY A CACHED IMAGE TOO.  An earlier version verified only
@@ -934,5 +964,21 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def _end_on_signal(signum: int, _frame: FrameType | None) -> None:
+    """End on TERM or HUP as on a Ctrl-C, by an exception, so each ``finally`` here removes
+    the container it started.  Unhandled, either signal ends Python with none of them run,
+    and a container keeps its cluster in memory until it is found.  A second one is
+    ignored, so it cannot cut that removal short.
+
+    Raises:
+        SystemExit: Always, with the status a shell gives a command the signal ended.
+    """
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    for _ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(_ending, _end_on_signal)
     raise SystemExit(main())

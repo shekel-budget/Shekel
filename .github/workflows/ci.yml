@@ -14,7 +14,7 @@
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
 #   test           the suite in six shards, each on its own runner through
-#                  ``scripts/test.sh`` (steps 5d-7b), and the rehearsal kit's
+#                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
 #                  and checks what it holds (step 8).
@@ -434,6 +434,17 @@ jobs:
         with:
           install: all
 
+      # ── 5c2. The forge's gitleaks ────────────────────────────────
+      # tests/test_forge pushes into throwaway repositories holding the
+      # forge's secret check, which runs gitleaks (plan#4444).  Any shard
+      # may draw those tests, so every shard installs it: the build the
+      # forge runs, pinned by version and sha256.  Without it the tests
+      # fail rather than skip.
+      - name: Install the forge's gitleaks
+        run: |
+          forge/gitea/secret-check/install-gitleaks.sh "${HOME}/.local/bin"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+
       # ── 5d. Record the runner's capacity ─────────────────────────
       # The hosted fleet is not one machine: the X-gy measurement drew AMD
       # EPYC 7763, 9V74 and 9V45 and an Intel Xeon 6973P, the slowest
@@ -765,7 +776,9 @@ jobs:
       # step. shellcheck is pinned rather than the runner's own, whose version
       # moves with the runner image; the optional masked-errexit groups
       # .shellcheckrc enables need 0.8 or later (both are in v0.8.0's source
-      # and in neither of v0.7.2's, read 2026-11-01).
+      # and in neither of v0.7.2's, read 2026-11-01).  gitleaks comes from the
+      # forge's own installer, which pins it by version and sha256, so this
+      # scan, the test job and the forge's secret check run one build.
       - name: Install pinned binary linters
         run: |
           set -euo pipefail
@@ -775,13 +788,13 @@ jobs:
           tmp="$(mktemp -d)"
           curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJf - -C "${tmp}"
           curl -fsSL https://github.com/crate-ci/typos/releases/download/v1.50.2/typos-v1.50.2-x86_64-unknown-linux-musl.tar.gz | tar -xzf - -C "${tmp}"
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xzf - -C "${tmp}"
           curl -fsSL -o "${tmp}/shfmt" https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64
           curl -fsSL -o "${tmp}/biome" "https://github.com/biomejs/biome/releases/download/@biomejs/biome@2.5.14/biome-linux-x64"
           curl -fsSL -o "${tmp}/hadolint" https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
-          for t in shellcheck typos gitleaks; do
+          for t in shellcheck typos; do
               install -m 0755 "$(find "${tmp}" -type f -name "${t}" | head -1)" "${bin}/${t}"
           done
+          forge/gitea/secret-check/install-gitleaks.sh "${bin}"
           install -m 0755 "${tmp}/shfmt" "${bin}/shfmt"
           install -m 0755 "${tmp}/biome" "${bin}/biome"
           install -m 0755 "${tmp}/hadolint" "${bin}/hadolint"
@@ -830,7 +843,8 @@ jobs:
 
       - name: docker compose schema validation
         run: |
-          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml; do
+          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml \
+              forge/gitea/docker-compose.yml; do
               docker compose -f "${f}" config --no-interpolate -q
           done
           docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --no-interpolate -q

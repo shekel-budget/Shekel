@@ -13,10 +13,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - Invoke via `./scripts/test.sh`, never bare `pytest`. **It gives the run a POSTGRES CLUSTER
   OF ITS OWN** (`balance:X-br-4`) -- a container started from the image
   `scripts/build_test_db_image.py` bakes, on a rootless docker daemon, reached over a unix
-  socket in a per-run directory and removed on every exit path including Ctrl-C. It exports
-  the test DSNs at that socket and defaults the marker expression. Two runs therefore never
-  meet, in one worktree or in many, which is why the restart flag, the live-backend probe,
-  `TEST_DB_PREFIX` and `TEST_TEMPLATE_DATABASE` are all gone rather than merely quieter.
+  socket in a per-run directory and removed on every exit path including Ctrl-C. **Its data
+  directory is a tmpfs** (plan#4640): nothing in it reaches a disk. It exports the test DSNs at
+  that socket and defaults the marker expression. Two runs therefore never meet, in one
+  worktree or in many, which is why the restart flag, the live-backend probe, `TEST_DB_PREFIX`
+  and `TEST_TEMPLATE_DATABASE` are all gone rather than merely quieter.
 - **A migration needs no manual template rebuild.** The template is baked into the image and
   the wrapper re-verifies it on EVERY invocation, rebuilding when the cache key moved. Only
   the image builder runs `scripts/build_test_template.py` directly; CI runs the wrapper too.

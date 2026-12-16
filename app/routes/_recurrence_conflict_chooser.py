@@ -43,8 +43,8 @@ from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import stated_price
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence_engine import definition_recurs
 from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.recurrence import definition_recurs
 from app.utils.digit_strings import parse_row_id
 
 
@@ -577,9 +577,9 @@ def regenerate_or_conflict_chooser(
     covers it.
 
     **The chooser additionally requires that the template STILL recurs**
-    (:func:`~app.services.recurrence_engine.definition_recurs`, the engine's
-    own predicate, so an ARCHIVED template reads as not recurring here exactly
-    as its plan resolves to nothing -- plan step R7d-g-3).  It asks one
+    (:func:`~app.services.recurrence.definition_recurs`, the predicate the
+    engine resolves a plan by, so an ARCHIVED template reads as not recurring
+    here exactly as its plan resolves to nothing -- plan step R7d-g-3).  It asks one
     question -- "should your hand-edited instances move to the new amount?"
     -- and that question presumes future instances will be regenerated AT
     that amount.  On a cleared recurrence none will be, so the prompt would

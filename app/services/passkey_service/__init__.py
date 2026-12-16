@@ -72,8 +72,10 @@ account's own row before it counts, then reads the add's row ``FOR UPDATE``,
 so two keepings at once cannot both pass the cap or both keep one add.  A
 reset's removal of every passkey (:func:`remove_every_passkey`) locks the
 account's row first too, so a keeping in flight either keeps before it, and
-is removed by it, or keeps nothing after it; ``scripts/reset_mfa.py`` takes
-no owner's lock, so that order is the row lock's alone.  A Remove of one
+is removed by it, or keeps nothing after it.  ``scripts/reset_mfa.py``
+takes every account's owner lock first (ruling plan#3823), but a companion
+whose owner is gone takes none, so for her that order is the row lock's
+alone.  A Remove of one
 passkey (:func:`remove_passkey`) locks the account's row first as well: its
 banner writes that row after its delete, so a Remove that held its passkey's
 row before the account's would deadlock with a reset holding the account.
@@ -392,9 +394,11 @@ def remove_passkey(user_id: int, passkey_id: int) -> None:
     passkey locks it before it deletes them (:func:`remove_every_passkey`).
     A Remove raises the "was this you?" banner, a write of the account's row,
     after this delete (``app.routes._passkeys.remove_passkey_or_404``), and
-    ``scripts/reset_mfa.py`` takes no owner's lock: a Remove that deleted its
-    passkey first would hold the row a reset holding the account waits on,
-    and then wait on the account, and PostgreSQL would abort one of them.
+    the owner's lock does not always order the two: ``scripts/reset_mfa.py``
+    takes every account's (ruling plan#3823), but a companion whose owner is
+    gone takes none.  A Remove that deleted its passkey first would hold the
+    row a reset holding the account waits on, and then wait on the account,
+    and PostgreSQL would abort one of them.
     And the lookup is made under the lock, so a Remove that waited on a reset
     reads what the reset left, and is refused for a passkey the reset
     removed.

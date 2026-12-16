@@ -42,7 +42,7 @@ _PROJECTION_DOOR = ("app.services.income_service", "ProfilePaychecks")
 #: :class:`TestOnePaycheckProjectionPerProfilePerRender` to prove the render
 #: it measures actually priced a row through the amount model, without which
 #: "one pricer" is true of a render that never took the second path.
-_SALARY_ROW_DOOR = ("app.services.income_service", "salary_net_for")
+_SALARY_ROW_DOOR = ("app.services.salary_row_pricing", "salary_net_for")
 
 
 class TestOnePaycheckProjectionPerProfilePerRender:
@@ -91,7 +91,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
 
     **What it still catches is a SECOND pricer, and since plan step
     salary:C12 none exists on purpose.**  Until C12,
-    :class:`~app.services.income_service.SalaryPricing` derived its own,
+    :class:`~app.services.salary_row_pricing.SalaryPricing` derived its own,
     because ``cash_ledger.amount_basis`` was built from an owner and a
     scenario alone and had nothing to hand it (ledger row **P63**); the basis
     is built OVER the pass's pricer now, so a render that prices a salary ROW

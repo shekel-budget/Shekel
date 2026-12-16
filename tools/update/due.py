@@ -4,11 +4,11 @@ mentions him and lists what a release of ``dev`` would move, and it closes once 
 carries them.  He still approves each release and logs out as usual.
 
 **One question.**  What a release of ``dev`` would move is
-:func:`tools.quill.door.versions_waiting`, the one ``quill next`` asks too, over every file that
-pins versions (ruling plan#2876): ``main`` runs its own copy of every workflow, so an action only
-the update's own jobs use waits for a release too.  In a week that moved only such a pin, the
-release this asks for changes nothing the app runs; each line names its file, and the issue can
-wait open for the next release, mentioning no one again.
+:func:`tools.quill.door.versions_waiting`, the one the session-start hook asks too, over every
+file that pins versions (ruling plan#2876): ``main`` runs its own copy of every workflow, so an
+action only the update's own jobs use waits for a release too.  In a week that moved only such a
+pin, the release this asks for changes nothing the app runs; each line names its file, and the
+issue can wait open for the next release, mentioning no one again.
 
 **State is read, never stored.**  Each run lists the repository's open issues and finds its
 own (:func:`_ours`): the exact title, opened by the workflow's own token.  The repository is
@@ -35,8 +35,8 @@ an old run is older than a release since, so what that release carried would rea
 and it fetches no ``dev``.
 
 **What it runs on.**  Its job (``.github/workflows/updates.yml``'s ``due``) holds only the
-workflow's own token, widened to ``issues: write`` for that job alone, as the alert's is, and
-the runner's own ``gh`` writes (:func:`tools.update.alert.sent`).  Quill's one door, through
+workflow's own token, widened to ``issues: write`` for that job alone, and the runner's own
+``gh`` writes (:func:`sent`).  Quill's one door, through
 which this reads the walk, imports ``requests`` and ``cryptography``, so the job installs the
 ``landing`` group, as the queue does; a failed install fails the job, which the alert reports.
 
@@ -62,14 +62,17 @@ from pathlib import Path
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
 from tools.quill.door import Moved, NotVersions, described, fetch, versions_waiting
-from tools.update.alert import ISSUE_TOKEN_VARIABLE, sent
-from tools.update.app import DEVELOPER, REPOSITORY_VARIABLE, unset
+from tools.update.app import ACTIONS, DEVELOPER, REPOSITORY_VARIABLE, unset
 
+#: The variable holding the workflow's own token, which the due job widens to
+#: ``issues: write``: the one ``gh`` reads first.
+ISSUE_TOKEN_VARIABLE = "GH_TOKEN"
 #: The title this module's issue goes by, read back each run: its one record.
 TITLE = "A release is due: dev and main pin different versions"
-#: The login GitHub gives the workflow's own token (measured 2026-11-04: an issue such a token
-#: opened, read through GitHub's search).
-BOT = "github-actions[bot]"
+#: The login GitHub's REST names the workflow's own token by (measured 2026-11-04: an issue
+#: such a token opened, read through GitHub's search): its bot's,
+#: :data:`tools.update.app.ACTIONS`, as REST names a bot.
+BOT = f"{ACTIONS}[bot]"
 #: What closes the issue.
 CLOSED = {"state": "closed", "state_reason": "completed"}
 
@@ -101,6 +104,19 @@ def writes(versions: Sequence[Moved],
         return [(None, {"title": TITLE, "body": _mentioning(text)})]
     return [(issue["number"], {"body": text}) for issue in ours
             if issue["body"] not in (text, _mentioning(text))]
+
+
+def sent(repository: str, body: dict[str, str],
+         number: int | None = None) -> subprocess.CompletedProcess:
+    """``body`` posted as a new issue of ``repository`` by the runner's ``gh``, or as a change
+    to its issue ``number``, with the token in the environment: one ``gh api`` POST or PATCH of
+    the JSON on its input, which prints the issue's link, or exits 1 saying why on its stderr,
+    ``gh: <message> (HTTP <status>)`` (the POST measured 2026-11-01 with gh 2.102.1)."""
+    issues = f"repos/{repository}/issues"
+    return subprocess.run(["gh", "api", *((issues, "--method", "POST") if number is None else
+                                          (f"{issues}/{number}", "--method", "PATCH")),
+                           "--input", "-", "--jq", ".html_url"],
+                          input=json.dumps(body), capture_output=True, text=True, check=False)
 
 
 def listed(repository: str) -> subprocess.CompletedProcess:

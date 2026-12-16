@@ -37,6 +37,7 @@ from app.models.known_device import KnownDevice
 from app.models.guess_record import GuessRecord
 from app.models.passkey import Passkey
 from app.models.passkey_add import PasskeyAdd
+from app.models.sign_in import SignIn
 
 # Budget domain
 from app.models.pay_period import PayPeriod
@@ -142,6 +143,7 @@ __all__ = [
     "MfaConfig",
     "Passkey",
     "PasskeyAdd",
+    "SignIn",
     "User",
     "UserSettings",
     # Budget domain

@@ -2,9 +2,10 @@
 
 And a reset's removal of every passkey past a keeping that holds the account,
 and a Remove and a reset each past the other.  The owner's lock serialises an
-account's requests, but a companion whose owner is gone has none to take, and
-``scripts/reset_mfa.py`` takes none, so the decisions that must not race take
-row locks of their own (the service's module docstring).  Each case holds the
+account's requests, and ``scripts/reset_mfa.py`` takes every account's (ruling
+plan#3823), but a companion whose owner is gone has none to take, so the
+decisions that must not race take row locks of their own (the service's module
+docstring).  Each case holds the
 first act's row mid-transaction, on a connection of its own or, where the
 first act is the service's own, on the case's session, runs the second act in
 a thread with its own session, and commits the first once the second waits
@@ -181,9 +182,11 @@ def test_a_reset_while_a_remove_holds_the_account_waits_then_removes_the_rest(
 
     The Remove's writes are :func:`app.routes._passkeys.remove_passkey_or_404`'s,
     in its order: the service's removal, then the "was this you?" banner, an
-    update of the account's row that the commit writes.  The reset is
-    ``scripts/reset_mfa.py``'s act, which takes no owner's lock, so only the
-    row locks order the two.  A Remove that deleted its passkey before it
+    update of the account's row that the commit writes.  The reset is the one
+    reset act (``mfa_service.reset_two_factor``), run with no owner's lock, as
+    it meets a companion whose owner is gone (``scripts/reset_mfa.py`` takes
+    every account's, ruling plan#3823), so only the row locks order the two.  A
+    Remove that deleted its passkey before it
     locked the account would deadlock here: the reset would lock the account
     and wait on that passkey, and the Remove's commit would wait on the
     account, until PostgreSQL aborted one of them.
@@ -193,11 +196,11 @@ def test_a_reset_while_a_remove_holds_the_account_waits_then_removes_the_rest(
     removed, _ = add(clock, user)
     add(clock, user, name="iPad")
     user_id, removed_id = user.id, removed.id
-    assert user.session_invalidated_at is None
+    assert user.trusts_ended_at is None
     db.session.commit()
 
     def reset():
-        """``scripts/reset_mfa.py``'s act, in a session of its own, committed."""
+        """The one reset act, ``scripts/reset_mfa.py``'s, in a session of its own, committed."""
         reset_done = mfa_service.reset_two_factor(db.session.get(User, user_id))
         db.session.commit()
         return reset_done
@@ -209,7 +212,7 @@ def test_a_reset_while_a_remove_holds_the_account_waits_then_removes_the_rest(
     assert not passkey_service.list_passkeys(user_id)
     user = db.session.get(User, user_id)
     assert user.last_security_event_kind == SecurityEventKind.PASSKEY_REMOVED.value
-    assert user.session_invalidated_at is not None
+    assert user.trusts_ended_at is not None
 
 
 def test_a_remove_while_a_reset_holds_the_account_finds_its_passkey_gone(

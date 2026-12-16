@@ -120,10 +120,11 @@ def first_occurrence(
 
     Raises:
         RecurrenceResolutionError: The calendar holds no saved pay period, so
-            there is no opening payday to start from -- the profile's own
-            paycheck rule was authored from one, so an empty schedule here is
-            a broken invariant rather than a state to paper over (the same
-            refusal ``recurrence.resolve`` makes for a paycheck cadence).
+            there is no opening payday to start from -- and the profile's own
+            paycheck rule could only have been authored on a schedule holding
+            one, because ``recurrence.resolve`` refuses a paycheck cadence on
+            an empty schedule (the same refusal), so an empty schedule here
+            is a broken invariant rather than a state to paper over.
         KeyError: The canonical unit is not one a payroll line may repeat by
             -- the salary page offers the three above and its schema refuses
             any other (:func:`picks_paychecks`, ruling plan#2591), so a unit
@@ -134,8 +135,9 @@ def first_occurrence(
         raise RecurrenceResolutionError(
             f"user {calendar.user_id} has no pay periods, so a payroll "
             f"deduction's rule has no opening payday to start from (ruling "
-            f"R-SAL30); the profile's paycheck rule was authored from one, so "
-            f"an empty schedule here is a broken invariant."
+            f"R-SAL30); the profile's paycheck rule could only have been "
+            f"authored on a schedule holding a payday, so an empty schedule "
+            f"here is a broken invariant."
         )
     stored_unit = canonical_cadence(interval_n, unit).unit
     return _ZERO_AT_THE_OPENING[stored_unit](opening)

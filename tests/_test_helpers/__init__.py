@@ -39,6 +39,7 @@ from ._loans import (
     loan_params_for,
     add_escrow_line,
     create_loan_with_trueup,
+    create_loan_with_a_late_opening_record,
 )
 from ._accounts import (
     create_savings_account,
@@ -75,6 +76,7 @@ from ._migrations import (
 )
 from ._users_and_eras import (
     enable_mfa,
+    store_backup_codes,
     register_form_data,
     cadence_form_values,
     shift_form_value,

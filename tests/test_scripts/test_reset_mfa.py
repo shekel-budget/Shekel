@@ -1,42 +1,38 @@
-"""Tests for the MFA reset CLI script."""
+"""Tests for the MFA reset CLI script.
+
+**The seed owner is made with two-factor** (plan#3600), as every account past
+setup has it, so a reset here resets the owner's own.  A case that needs its
+row to hold backup codes gives it some (:func:`tests._test_helpers.store_backup_codes`).
+An account with no two-factor row at all is the seed companion, whom her owner
+has just made and who has not set it up.
+"""
 
 import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.extensions import db
 from app.models.passkey import Passkey
 from app.models.passkey_add import PasskeyAdd
 from app.models.user import MfaConfig, User
 from app.services import mfa_service, passkey_service
 from scripts.reset_mfa import parse_args, reset_mfa
 from tests._passkeys import ORIGIN, add_committed
-from tests._test_helpers import enable_mfa
+from tests._request_race import race_two_requests, signed_in_clients
+from tests._test_helpers import store_backup_codes
+from tests._two_factor_sign_in import two_factor_row_of
+
+#: Backup codes the owner's row holds, so a reset has them to clear.
+_BACKUP_CODES = ["aaaaaaaa", "bbbbbbbb"]
 
 
 class TestResetMfa:
     """Tests for scripts/reset_mfa.py reset_mfa() function."""
 
-    def _enable_mfa(self, user_id):
-        """Helper to enable MFA for a user with a known secret.
-
-        Args:
-            user_id: The user's primary key.
-        """
-        mfa_config = MfaConfig(
-            user_id=user_id,
-            is_enabled=True,
-            totp_secret_encrypted=mfa_service.encrypt_secret("JBSWY3DPEHPK3PXP"),
-            backup_codes=mfa_service.hash_backup_codes(["aaaaaaaa", "bbbbbbbb"]),
-        )
-        db.session.add(mfa_config)
-        db.session.commit()
-
     def test_reset_mfa_disables_for_user(self, app, db, seed_user):
         """reset_mfa() clears MFA config for the given email."""
         with app.app_context():
-            self._enable_mfa(seed_user["user"].id)
+            store_backup_codes(db.session, seed_user["user"].id, _BACKUP_CODES)
 
             reset_mfa(seed_user["user"].email)
 
@@ -59,21 +55,22 @@ class TestResetMfa:
     def test_reset_mfa_ends_sessions_and_forgets_devices(
         self, app, db, seed_user,
     ):
-        """The reset bumps ``session_invalidated_at`` to the moment it ran.
+        """The reset moves ``trusts_ended_at`` to the moment it ran.
 
-        That bump is what ends the user's sessions and forgets every trusted
-        device (plan#2173, ruling plan#2406), as ``/mfa/disable``'s does.
+        That is what forgets every trusted device (plan#2173, ruling
+        plan#2406); the one act it runs ends the user's sessions by deleting
+        their sign-ins' records (ruling plan#3927,
+        ``tests/test_adversarial/test_every_sign_out_everywhere.py``).
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            self._enable_mfa(user_id)
-            assert db.session.get(User, user_id).session_invalidated_at is None
+            assert db.session.get(User, user_id).trusts_ended_at is None
             before = datetime.now(timezone.utc)
 
             reset_mfa(seed_user["user"].email)
 
             after = datetime.now(timezone.utc)
-            bumped = db.session.query(User.session_invalidated_at).filter_by(
+            bumped = db.session.query(User.trusts_ended_at).filter_by(
                 id=user_id,
             ).scalar()
             assert bumped is not None
@@ -89,11 +86,16 @@ class TestResetMfa:
             captured = capsys.readouterr()
             assert "No user found" in captured.out
 
-    def test_reset_mfa_not_enabled(self, app, db, seed_user, capsys):
-        """reset_mfa() prints message when MFA is not enabled."""
+    def test_reset_mfa_not_enabled(self, app, db, seed_companion, capsys):
+        """reset_mfa() prints message when MFA is not enabled.
+
+        The seed companion has no two-factor row: her owner has just made her.
+        """
         with app.app_context():
-            # No MFA enabled for seed_user -- just call reset_mfa.
-            reset_mfa(seed_user["user"].email)
+            assert db.session.query(MfaConfig).filter_by(
+                user_id=seed_companion["user"].id,
+            ).first() is None
+            reset_mfa(seed_companion["user"].email)
 
             captured = capsys.readouterr()
             assert "MFA is not enabled" in captured.out
@@ -143,15 +145,16 @@ class TestResetMfa:
         early here and left the orphan in place; that was a bug.)
         """
         with app.app_context():
-            # Create an MfaConfig with is_enabled=False but leftover secret.
-            mfa_config = MfaConfig(
-                user_id=seed_user["user"].id,
-                is_enabled=False,
-                totp_secret_encrypted=mfa_service.encrypt_secret("JBSWY3DPEHPK3PXP"),
-                backup_codes=None,
-                confirmed_at=None,
+            # The owner's row, disabled by hand with its secret left behind.
+            mfa_config = (
+                db.session.query(MfaConfig)
+                .filter_by(user_id=seed_user["user"].id)
+                .one()
             )
-            db.session.add(mfa_config)
+            assert mfa_config.totp_secret_encrypted is not None
+            mfa_config.is_enabled = False
+            mfa_config.backup_codes = None
+            mfa_config.confirmed_at = None
             db.session.commit()
 
             reset_mfa(seed_user["user"].email)
@@ -172,7 +175,9 @@ class TestResetMfa:
             assert config.confirmed_at is None
             assert config.last_totp_timestep is None
 
-    def test_reset_clears_abandoned_pending_setup(self, app, db, seed_user, capsys):
+    def test_reset_clears_abandoned_pending_setup(
+        self, app, db, seed_companion, capsys,
+    ):
         """reset_mfa() scrubs a pending-setup ciphertext on a disabled row.
 
         An abandoned /mfa/setup leaves ONLY pending_secret_encrypted +
@@ -183,10 +188,11 @@ class TestResetMfa:
         decryptable secret at rest") requires clearing it; historically
         the residue check ignored the pending fields and took the
         "MFA is not enabled" early exit, leaving the ciphertext behind.
+        The seed companion, who has never set two-factor up, abandons hers.
         """
         with app.app_context():
             mfa_config = MfaConfig(
-                user_id=seed_user["user"].id,
+                user_id=seed_companion["user"].id,
                 is_enabled=False,
                 pending_secret_encrypted=mfa_service.encrypt_secret(
                     "ORSXG5A2ORSXG5A2"
@@ -198,14 +204,14 @@ class TestResetMfa:
             db.session.add(mfa_config)
             db.session.commit()
 
-            reset_mfa(seed_user["user"].email)
+            reset_mfa(seed_companion["user"].email)
 
             captured = capsys.readouterr()
             assert "MFA has been disabled" in captured.out
 
             config = (
                 db.session.query(MfaConfig)
-                .filter_by(user_id=seed_user["user"].id)
+                .filter_by(user_id=seed_companion["user"].id)
                 .first()
             )
             assert config.pending_secret_encrypted is None
@@ -223,7 +229,7 @@ class TestResetMfa:
         regardless (the clear_mfa_material shared rule).
         """
         with app.app_context():
-            self._enable_mfa(seed_user["user"].id)
+            store_backup_codes(db.session, seed_user["user"].id, _BACKUP_CODES)
             config = (
                 db.session.query(MfaConfig)
                 .filter_by(user_id=seed_user["user"].id)
@@ -254,7 +260,7 @@ class TestResetMfa:
     def test_reset_mfa_idempotent(self, app, db, seed_user, capsys):
         """Calling reset_mfa() twice does not crash on the second call."""
         with app.app_context():
-            self._enable_mfa(seed_user["user"].id)
+            store_backup_codes(db.session, seed_user["user"].id, _BACKUP_CODES)
 
             # First reset disables MFA.
             reset_mfa(seed_user["user"].email)
@@ -283,22 +289,22 @@ class TestResetMfaPasskeys:
 
     A passkey signs in on its own, so the reset for a lost phone removes the
     phone's passkey with its code; an account with no code to clear but a
-    passkey, or an add of one in flight, is reset too.
+    passkey, or an add of one in flight, is reset too.  Such an account is the
+    seed companion, who has no two-factor row: her owner has just made her.
     """
 
     @staticmethod
-    def _held_by(user_id):
+    def _held_by(session, user_id):
         """Return how many passkeys and adds in flight *user_id* holds."""
         return (
-            db.session.query(Passkey).filter_by(user_id=user_id).count(),
-            db.session.query(PasskeyAdd).filter_by(user_id=user_id).count(),
+            session.query(Passkey).filter_by(user_id=user_id).count(),
+            session.query(PasskeyAdd).filter_by(user_id=user_id).count(),
         )
 
     def test_the_passkeys_go_with_the_mfa(self, app, db, seed_user, second_user, capsys):
         """MFA on and two passkeys: all cleared, said so; another account's passkey kept."""
         with app.app_context():
             user = seed_user["user"]
-            enable_mfa(db.session, user.id)
             add_committed(user)
             add_committed(user)
             theirs, _ = add_committed(second_user["user"])
@@ -310,60 +316,110 @@ class TestResetMfaPasskeys:
                 f"removed, their sessions ended and their trusted devices "
                 f"forgotten.\n"
             )
-            assert self._held_by(user.id) == (0, 0)
+            assert self._held_by(db.session, user.id) == (0, 0)
             assert db.session.query(MfaConfig).filter_by(
                 user_id=user.id,
             ).one().is_enabled is False
             assert db.session.get(Passkey, theirs) is not None
 
-    def test_a_passkey_with_no_mfa_is_reset(self, app, db, seed_user, capsys):
-        """No MFA row, one passkey: it goes and the sessions end."""
+    def test_a_passkey_with_no_mfa_is_reset(self, app, db, seed_companion, capsys):
+        """No MFA row, one passkey: it goes and every trust ends."""
         with app.app_context():
-            user = seed_user["user"]
+            user = seed_companion["user"]
             add_committed(user)
             before = datetime.now(timezone.utc)
 
             reset_mfa(user.email)
 
             assert "MFA has been disabled" in capsys.readouterr().out
-            assert self._held_by(user.id) == (0, 0)
+            assert self._held_by(db.session, user.id) == (0, 0)
             assert db.session.query(MfaConfig).filter_by(user_id=user.id).count() == 0
-            bumped = db.session.query(User.session_invalidated_at).filter_by(
+            bumped = db.session.query(User.trusts_ended_at).filter_by(
                 id=user.id,
             ).scalar()
             assert bumped is not None and bumped >= before
 
-    def test_an_add_in_flight_alone_is_reset(self, app, db, seed_user, capsys):
-        """No MFA and no passkey, an add begun: the add goes and the sessions end."""
+    def test_an_add_in_flight_alone_is_reset(self, app, db, seed_companion, capsys):
+        """No MFA and no passkey, an add begun: the add goes and every trust ends."""
         with app.app_context():
-            user = seed_user["user"]
+            user = seed_companion["user"]
             passkey_service.registration_options(user, origin=ORIGIN)
             db.session.commit()
-            assert self._held_by(user.id) == (0, 1)
+            assert self._held_by(db.session, user.id) == (0, 1)
 
             reset_mfa(user.email)
 
             assert "MFA has been disabled" in capsys.readouterr().out
-            assert self._held_by(user.id) == (0, 0)
-            assert db.session.query(User.session_invalidated_at).filter_by(
+            assert self._held_by(db.session, user.id) == (0, 0)
+            assert db.session.query(User.trusts_ended_at).filter_by(
                 id=user.id,
             ).scalar() is not None
 
     def test_nothing_to_reset_says_there_is_no_passkey_either(
-        self, app, db, seed_user, capsys,
+        self, app, db, seed_companion, capsys,
     ):
-        """No MFA and no passkey: told so, and the sessions are left alone."""
+        """No MFA and no passkey: told so, and every trust is left alone."""
         with app.app_context():
-            user = seed_user["user"]
+            user = seed_companion["user"]
 
             reset_mfa(user.email)
 
             assert capsys.readouterr().out == (
                 f"MFA is not enabled for {user.email}, and they hold no passkey.\n"
             )
-            assert db.session.query(User.session_invalidated_at).filter_by(
+            assert db.session.query(User.trusts_ended_at).filter_by(
                 id=user.id,
             ).scalar() is None
+
+
+def _run_the_reset(app, email):
+    """Run the script's reset for *email* in an app context of its own, as the script runs it.
+
+    Its own session and connection, so the race below meets it as production
+    does: a process beside the app's, holding no request.
+    """
+    with app.app_context():
+        reset_mfa(email)
+
+
+class TestTheResetWaitsForASaveInFlight:
+    """The reset takes every account's write lock before it reads anything (ruling plan#3823)."""
+
+    def test_a_reset_during_regenerate_lands_after_it(self, app, seed_user):
+        """A reset started while Regenerate backup codes saves waits for it, then clears its codes.
+
+        Without the lock the reset committed between the login gate's read of
+        the two-factor row and Regenerate's write, and Regenerate wrote ten
+        new backup codes back onto the row the reset had just cleared
+        (measured 2026-11-13, plan#3775).  With it the reset waits on the
+        owner's lock the save holds, and runs once the save has committed,
+        so the row ends reset, with none of the save's codes.
+        """
+        with app.app_context():
+            # Read here: each side of the race runs on a thread with no app
+            # context, where an expired instance cannot refresh itself.
+            owner_id, email = seed_user["user"].id, seed_user["user"].email
+            (browser,) = signed_in_clients(app, count=1)
+
+            save, reset = race_two_requests(
+                app, owner_id,
+                lambda: browser.post("/mfa/regenerate-backup-codes"),
+                lambda: _run_the_reset(app, email),
+            )
+
+            assert reset.waited, (
+                "the reset did not wait on the owner's write lock the save held, "
+                "so it could commit partway through the save"
+            )
+            assert save.response.status_code == 200
+            assert b"Save Your Backup Codes" in save.response.data
+            row = two_factor_row_of(owner_id)
+            assert row.is_enabled is False
+            assert row.totp_secret_encrypted is None
+            assert row.backup_codes is None, (
+                f"the row the reset cleared holds {len(row.backup_codes)} backup "
+                f"codes: the save wrote them after the reset"
+            )
 
 
 class TestParseArgs:
@@ -389,22 +445,9 @@ class TestParseArgs:
 class TestResetMfaAuditLog:
     """Tests for audit logging on MFA reset."""
 
-    def _enable_mfa(self, user_id):
-        """Helper to enable MFA for a user."""
-        mfa_config = MfaConfig(
-            user_id=user_id,
-            is_enabled=True,
-            totp_secret_encrypted=mfa_service.encrypt_secret("JBSWY3DPEHPK3PXP"),
-            backup_codes=mfa_service.hash_backup_codes(["aaaaaaaa", "bbbbbbbb"]),
-        )
-        db.session.add(mfa_config)
-        db.session.commit()
-
     def test_reset_mfa_logs_audit_event(self, app, db, seed_user, caplog):
         """reset_mfa() emits a WARNING-level audit log entry on success."""
         with app.app_context():
-            self._enable_mfa(seed_user["user"].id)
-
             with caplog.at_level(logging.WARNING, logger="scripts.reset_mfa"):
                 reset_mfa(seed_user["user"].email)
 

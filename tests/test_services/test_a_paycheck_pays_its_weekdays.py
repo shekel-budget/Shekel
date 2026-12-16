@@ -117,7 +117,10 @@ def _percent(day, pct):
 
 
 def _recurring(day, pct, terminal_year=None):
-    """A merit raise of *pct* from *day*, every year on its month and day through *terminal_year*."""
+    """A merit raise of *pct* from *day*, every year on that month and day through *terminal_year*.
+
+    ``None`` for *terminal_year* believes it with no end.
+    """
     return RaiseTerms(
         effective_date=day, is_recurring=True, percentage=Decimal(pct),
         flat_amount=None, terminal_year=terminal_year, raise_type_name="merit",
@@ -160,8 +163,8 @@ def _pay(basis, payday):
 
 
 def _badge(basis, payday):
-    """The banner of *payday*'s paycheck."""
-    return basis.pay_event_on(_paycheck(basis, payday))
+    """The words of *payday*'s banner, as the screens show them; ``""`` for none."""
+    return basis.banner_on(_paycheck(basis, payday)).text
 
 
 #: 5% from Wednesday 2027-03-03, inside the 03-11 paycheck's 02-20..03-05.
@@ -293,6 +296,72 @@ class TestRecordedPayOpensOnItsPaychecksFirstDay:
         assert _pay(basis, date(2027, 3, 25)) == Decimal("2100.00")
 
 
+class TestWhichRaisesStartInsideAPaycheck:
+    """``raises_inside``: the raises pay recorded from a payday would still take (plan#3959).
+
+    Those landing after the first day the paycheck pays for and on or before
+    its last priced weekday, read from that first day, so the Pay Stub page
+    offers no stub's base from such a payday as the pay (plan step
+    salary:X-av-4).
+    """
+
+    def test_a_raise_on_a_weekday_inside_is_named_and_no_other_paycheck_names_it(self):
+        """5% from Wednesday 03-03, inside 03-11's 02-20..03-05: 03-11 alone names it.
+
+        02-25 (02-06..02-19) is wholly before the raise and 03-25
+        (03-06..03-19) wholly after it.
+        """
+        basis = _basis(_biweekly(), [(_OPENS, "2000.00")], _WEDNESDAY_RAISE)
+        assert basis.raises_inside(date(2027, 3, 11)) == (
+            (date(2027, 3, 3), _WEDNESDAY_RAISE[0]),
+        )
+        assert not basis.raises_inside(date(2027, 2, 25))
+        assert not basis.raises_inside(date(2027, 3, 25))
+
+    def test_one_on_the_first_weekday_is_inside_though_the_paycheck_pays_one_pay(self):
+        """5% from Monday 02-22: 03-11 pays all ten weekdays at $2,100.00, yet names it.
+
+        Its base equals its rate, so "is the base a blend" answers no, and
+        recording that $2,100.00 from 03-11 (opening Saturday 02-20) would be
+        raised again on every weekday: 2,100.00 x 1.05 = 2,205.00.
+        """
+        monday = (_percent(date(2027, 2, 22), "0.05"),)
+        base = _basis(_biweekly(), [(_OPENS, "2000.00")], monday)
+        assert base.base_pay_on(date(2027, 3, 11)).per_paycheck == Decimal("2100.00")
+        assert base.base_pay_on(date(2027, 3, 11)).rate.per_paycheck == Decimal("2100.00")
+        assert base.raises_inside(date(2027, 3, 11)) == ((date(2027, 2, 22), monday[0]),)
+        recorded = _basis(
+            _biweekly(), [(_OPENS, "2000.00"), (date(2027, 3, 11), "2100.00")], monday,
+        )
+        assert _pay(recorded, date(2027, 3, 11)) == Decimal("2205.00")
+
+    def test_one_on_the_first_day_or_after_the_last_weekday_is_not_inside(self):
+        """Sunday-to-Saturday periods: 07-07 pays 2028-06-18..07-01, 07-21 pays 07-02..07-15.
+
+        3% from Saturday 07-01, after 07-07's last weekday (06-30), is paid by
+        no day of 07-07 and lands before 07-21 opens; from Sunday 07-02,
+        07-21's first day, pay recorded from 07-21 holds it already.
+        """
+        for landed in (date(2028, 7, 1), date(2028, 7, 2)):
+            basis = _basis(
+                _friday_paydays(), [(_FRIDAYS, "2000.00")], (_percent(landed, "0.03"),),
+            )
+            assert not basis.raises_inside(date(2028, 7, 7))
+            assert not basis.raises_inside(date(2028, 7, 21))
+
+    def test_it_reads_from_the_paycheck_not_from_the_entry_in_force(self):
+        """The only entry, $2,100.00 from 03-25, holds the 03-03 raise; 03-11 still names it.
+
+        03-11 is priced from that entry and raised by nothing (R-SAL59), but
+        pay recorded from 03-11 itself would open on 02-20 and take the raise.
+        """
+        basis = _basis(_biweekly(), [(date(2027, 3, 25), "2100.00")], _WEDNESDAY_RAISE)
+        assert _pay(basis, date(2027, 3, 11)) == Decimal("2100.00")
+        assert basis.raises_inside(date(2027, 3, 11)) == (
+            (date(2027, 3, 3), _WEDNESDAY_RAISE[0]),
+        )
+
+
 class TestTheBannerComparesPayWithPay:
     """A recorded pay change's banner: the entry against the pay in force before it opens."""
 
@@ -300,7 +369,7 @@ class TestTheBannerComparesPayWithPay:
         """$2,100.00 from 03-25 against the $2,100.00 in force on 03-05: no change.
 
         Against the paycheck before it, 03-11's $2,030.00, it read
-        'PAY +$70.00', a change of nothing.
+        'Pay +$70.00', a change of nothing.
         """
         basis = _basis(
             _biweekly(), [(_OPENS, "2000.00"), (date(2027, 3, 25), "2100.00")],
@@ -309,12 +378,12 @@ class TestTheBannerComparesPayWithPay:
         assert _badge(basis, date(2027, 3, 25)) == ""
 
     def test_a_change_badges_against_the_pay_in_force(self):
-        """$2,110.00 from 03-25: 'PAY +$10.00' against the $2,100.00, not +$80.00."""
+        """$2,110.00 from 03-25: 'Pay +$10.00' against the $2,100.00, not +$80.00."""
         basis = _basis(
             _biweekly(), [(_OPENS, "2000.00"), (date(2027, 3, 25), "2110.00")],
             _WEDNESDAY_RAISE,
         )
-        assert _badge(basis, date(2027, 3, 25)) == "PAY +$10.00"
+        assert _badge(basis, date(2027, 3, 25)) == "Pay +$10.00"
 
 
 def _badges(basis, *paydays):
@@ -340,21 +409,21 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
         basis = _basis(_biweekly(), [(_OPENS, "2000.00")], _WEDNESDAY_RAISE)
         assert _badges(
             basis, date(2027, 2, 25), date(2027, 3, 11), date(2027, 3, 25),
-        ) == ["", "MERIT +5.00%", ""]
+        ) == ["", "Merit +5%", ""]
 
     def test_on_a_pay_periods_first_day_it_badges_that_paycheck(self):
         """From Saturday 03-06, 03-25's first day: 03-25, not 03-11, which ends 03-05."""
         basis = _basis(
             _biweekly(), [(_OPENS, "2000.00")], (_percent(date(2027, 3, 6), "0.05"),),
         )
-        assert _badges(basis, date(2027, 3, 11), date(2027, 3, 25)) == ["", "MERIT +5.00%"]
+        assert _badges(basis, date(2027, 3, 11), date(2027, 3, 25)) == ["", "Merit +5%"]
 
     def test_on_a_pay_periods_last_day_it_badges_that_paycheck(self):
         """From Friday 03-05, 03-11's last day: 03-11, one weekday at the raise, and not 03-25."""
         basis = _basis(
             _biweekly(), [(_OPENS, "2000.00")], (_percent(date(2027, 3, 5), "0.05"),),
         )
-        assert _badges(basis, date(2027, 3, 11), date(2027, 3, 25)) == ["MERIT +5.00%", ""]
+        assert _badges(basis, date(2027, 3, 11), date(2027, 3, 25)) == ["Merit +5%", ""]
 
     def test_late_in_a_month_it_badges_a_paycheck_dated_the_next(self):
         """From Monday 03-29, inside 04-08's 03-20..04-02: April's paycheck, neither of March's."""
@@ -363,7 +432,7 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
         )
         assert _badges(
             basis, date(2027, 3, 11), date(2027, 3, 25), date(2027, 4, 8),
-        ) == ["", "", "MERIT +5.00%"]
+        ) == ["", "", "Merit +5%"]
 
     def test_a_recurring_raise_badges_its_first_paycheck_each_year(self):
         """3% every July 1 from 2027: 2027-07-15 and 2028-07-13, never a July 1 payday.
@@ -379,10 +448,10 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
         )
         assert _badges(
             basis, date(2027, 7, 1), date(2027, 7, 15), date(2027, 7, 29),
-        ) == ["", "MERIT +3.00%", ""]
+        ) == ["", "Merit +3%", ""]
         assert _badges(
             basis, date(2028, 6, 29), date(2028, 7, 13), date(2028, 7, 27),
-        ) == ["", "MERIT +3.00%", ""]
+        ) == ["", "Merit +3%", ""]
 
     def test_a_recurring_raise_badges_nothing_after_its_end_year(self):
         """Believed through 2027: 2027-07-15 badges it, 2028-07-13 does not.
@@ -394,14 +463,14 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
             _biweekly(_TWO_YEARS), [(_OPENS, "2000.00")],
             (_recurring(date(2027, 7, 1), "0.03", terminal_year=2027),),
         )
-        assert _badges(basis, date(2027, 7, 15), date(2028, 7, 13)) == ["MERIT +3.00%", ""]
+        assert _badges(basis, date(2027, 7, 15), date(2028, 7, 13)) == ["Merit +3%", ""]
 
     def test_a_one_time_raise_badges_once(self):
         """3% once from 2027-07-01: 2027-07-15, and nothing a year on."""
         basis = _basis(
             _biweekly(_TWO_YEARS), [(_OPENS, "2000.00")], (_percent(date(2027, 7, 1), "0.03"),),
         )
-        assert _badges(basis, date(2027, 7, 15), date(2028, 7, 13)) == ["MERIT +3.00%", ""]
+        assert _badges(basis, date(2027, 7, 15), date(2028, 7, 13)) == ["Merit +3%", ""]
 
     def test_a_raise_its_entry_holds_badges_nowhere(self):
         """The only entry, $2,100.00 from 03-25 (opens 03-06), holds the 03-03 raise.
@@ -414,7 +483,7 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
         assert [payday for payday in paydays if _badge(basis, payday)] == []
 
     def test_raises_reaching_one_paycheck_are_named_in_the_order_they_apply(self):
-        """A cola from Thursday 03-04 given first, a merit from Wednesday 03-03 second: merit first.
+        """A cola from Thursday 03-04 given first, a merit from Wednesday 03-03 next: merit first.
 
         03-11 pays both for the first time; the merit lands a day earlier, so
         it compounds first and is named first, whatever order the set lists
@@ -424,7 +493,7 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
             _biweekly(), [(_OPENS, "2000.00")],
             (_flat(date(2027, 3, 4), "2600"), _percent(date(2027, 3, 3), "0.05")),
         )
-        assert _badge(basis, date(2027, 3, 11)) == "MERIT +5.00%, COLA +$2,600.00"
+        assert _badge(basis, date(2027, 3, 11)) == "Merit +5%, Cola +$2,600.00"
 
     def test_a_paycheck_badges_exactly_where_its_base_first_leaves_the_old_pay(self):
         """Two years of the July raise: the badged paydays are where the BASE first moves.
@@ -487,7 +556,7 @@ class TestARaiseOnAWeekendBadgesThePaycheckThatPaysIt:
         basis = _basis(
             _friday_paydays(), [(_FRIDAYS, "2000.00")], (_percent(date(2028, 7, 1), "0.03"),),
         )
-        assert _badges(basis, date(2028, 7, 7), date(2028, 7, 21)) == ["", "MERIT +3.00%"]
+        assert _badges(basis, date(2028, 7, 7), date(2028, 7, 21)) == ["", "Merit +3%"]
         assert _pay(basis, date(2028, 7, 7)) == Decimal("2000.00")
         assert basis.base_pay_on(date(2028, 7, 7)).rate.per_paycheck == Decimal("2060.00")
         assert _pay(basis, date(2028, 7, 21)) == Decimal("2060.00")
@@ -497,7 +566,7 @@ class TestARaiseOnAWeekendBadgesThePaycheckThatPaysIt:
         basis = _basis(
             _friday_paydays(), [(_FRIDAYS, "2000.00")], (_percent(date(2028, 7, 2), "0.03"),),
         )
-        assert _badges(basis, date(2028, 7, 7), date(2028, 7, 21)) == ["", "MERIT +3.00%"]
+        assert _badges(basis, date(2028, 7, 7), date(2028, 7, 21)) == ["", "Merit +3%"]
 
 
 class TestARhythmSeam:
@@ -547,15 +616,15 @@ class TestARhythmSeam:
         """$1,100.00 weekly from 04-08 (opens 03-20) against 03-19's $2,000.00 biweekly.
 
         1,100.00 x 52 = 57,200.00 against 2,000.00 x 26 = 52,000.00:
-        'PAY +$5,200.00 a year', and nothing named, since pay is recorded
+        'Pay +$5,200.00 a year', and nothing named, since pay is recorded
         from the change.
         """
         basis = _basis(
             _biweekly_then_weekly(),
             [(_OPENS, "2000.00"), (date(2027, 4, 8), "1100.00")],
         )
-        assert _badge(basis, date(2027, 4, 8)) == "PAY +$5,200.00 a year"
-        assert basis.rhythm_changes_without_pay() == []
+        assert _badge(basis, date(2027, 4, 8)) == "Pay +$5,200.00 a year"
+        assert not basis.rhythm_changes_without_pay()
 
 
 class TestAPeriodHoldingNoWeekday:
@@ -590,7 +659,7 @@ class TestAPeriodHoldingNoWeekday:
         )
         assert _badges(
             basis, date(2027, 3, 5), date(2027, 3, 6), date(2027, 3, 7), date(2027, 3, 8),
-        ) == ["", "MERIT +5.00%", "", ""]
+        ) == ["", "Merit +5%", "", ""]
 
 
 class TestThePayListReadsTheRate:
@@ -604,7 +673,9 @@ class TestThePayListReadsTheRate:
         52,780.00.
         """
         basis = _basis(_biweekly(), [(date(2027, 3, 11), "2000.00")], _WEDNESDAY_RAISE)
-        (row,) = pay_rows(basis)
+        rows = pay_rows(basis)
+        assert len(rows) == 1
+        row = rows[0]
         assert row.paychecks_a_year == 26
         assert row.yearly == Decimal("54600.00")
 
@@ -735,7 +806,7 @@ class TestARaiseOnNewYearsDay:
         assert [_pay(basis, payday) for payday in paydays] == [
             Decimal("2060.00"), Decimal("2090.90"), Decimal("2121.80"),
         ]
-        assert _badges(basis, *paydays) == ["", "MERIT +3.00%", ""]
+        assert _badges(basis, *paydays) == ["", "Merit +3%", ""]
 
     def test_its_paycheck_is_in_its_payday_s_year_to_date(self):
         """The straddle is 2028's first paycheck, whatever year its weekdays fall in.

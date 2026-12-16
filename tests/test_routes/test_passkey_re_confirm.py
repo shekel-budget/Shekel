@@ -20,7 +20,7 @@ Graded here:
   and a success clears no stranger's count (ruling plan#3469);
 * another account's passkey, a replayed answer and an expired challenge are
   refused, the window left as it was;
-* a passkey account's password, and its password and code, still re-confirm.
+* a passkey account's password and code still re-confirm.
 """
 
 import json
@@ -36,14 +36,12 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models.known_device import KnownDevice
+from app.models.sign_in import SignIn
 from app.models.user import User
 from app.services import known_device_service
 from app.services.passkey_service import CHALLENGE_LIFETIME
-from app.utils.session_helpers import (
-    FRESH_LOGIN_AT_KEY,
-    SESSION_CREATED_AT_KEY,
-    SESSION_SIGNED_IN_AT_KEY,
-)
+from app.utils.bearer_tokens import token_hash
+from app.utils.session_helpers import FRESH_LOGIN_AT_KEY, SESSION_TOKEN_KEY
 from tests._form_controls import rendered_form_controls
 from tests._guess_records import record_of, set_record
 from tests._limited_app import limited_app, signed_in_browser, stolen_session, through_nginx
@@ -57,7 +55,7 @@ from tests._passkeys import (
 )
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._sign_in import browser_count, make_a_stranger
-from tests._test_helpers import enable_mfa
+from tests._two_factor_sign_in import two_factor_secret_of
 
 #: The sentence a refusal says unless the ceremony lapsed: one for another
 #: account's passkey, a forged signature and a replayed answer alike.
@@ -328,16 +326,20 @@ class TestAReConfirm:
     def test_the_window_restarts_and_the_session_keeps_its_age(
         self, auth_client, owner, caplog,
     ):
-        """The fresh-login stamp moves to now; the session's two sign-in stamps do not.
+        """The fresh-login stamp moves to now; the session's sign-in does not.
 
-        A re-confirm is not a sign-in (ruling plan#3069).  The passkey's use is
-        recorded, and the success event names it.
+        A re-confirm is not a sign-in (ruling plan#3069): the session keeps its
+        token, and its sign-in's record its instant (ruling plan#3925).  The
+        passkey's use is recorded, and the success event names it.
         """
         user, passkey_id, authenticator = owner
         _make_stale(auth_client)
         with auth_client.session_transaction() as session:
-            created = session[SESSION_CREATED_AT_KEY]
-            signed_in = session[SESSION_SIGNED_IN_AT_KEY]
+            sign_in_token = session[SESSION_TOKEN_KEY]
+        signed_in = db.session.query(SignIn.signed_in_at).filter_by(
+            token_hash=token_hash(sign_in_token),
+        ).scalar()
+        assert signed_in is not None
         before = datetime.now(timezone.utc)
 
         with caplog.at_level(logging.INFO):
@@ -347,8 +349,11 @@ class TestAReConfirm:
         assert _lands_on(response) == "/dashboard"
         assert before <= datetime.fromisoformat(_fresh_login_at(auth_client)) <= after
         with auth_client.session_transaction() as session:
-            assert session[SESSION_CREATED_AT_KEY] == created
-            assert session[SESSION_SIGNED_IN_AT_KEY] == signed_in
+            assert session[SESSION_TOKEN_KEY] == sign_in_token
+        db.session.expire_all()
+        assert db.session.query(SignIn.signed_in_at).filter_by(
+            token_hash=token_hash(sign_in_token),
+        ).scalar() == signed_in
         assert before <= passkey_row(passkey_id).last_used_at <= after
         successes = [
             (record.user_id, getattr(record, "passkey_id", None))
@@ -477,8 +482,7 @@ class TestAReConfirm:
 
     def test_an_account_with_a_code_is_asked_no_code(self, auth_client, owner):
         """The passkey stands in for the password and the code alike (ruling plan#3465)."""
-        user, _, authenticator = owner
-        enable_mfa(db.session, user.id)
+        authenticator = owner[2]
         _make_stale(auth_client)
         stale = _fresh_login_at(auth_client)
 
@@ -504,22 +508,14 @@ class TestAReConfirm:
 class TestThePasswordStays:
     """An account with a passkey keeps its password and code (ruling plan#3541)."""
 
-    def test_its_password_still_re_confirms(self, auth_client, owner):
-        """No code on the account: the password alone, as before it held a passkey."""
-        # Pylint: ``unused-argument`` -- ``owner`` adds the account's passkey.
-        # pylint: disable=unused-argument
-        _make_stale(auth_client)
-        before = datetime.now(timezone.utc)
-
-        response = auth_client.post("/reauth", data={"password": SEED_USER_PASSWORD})
-
-        assert _lands_on(response) == "/dashboard"
-        assert datetime.fromisoformat(_fresh_login_at(auth_client)) >= before
-
     def test_its_password_and_code_still_re_confirm(self, auth_client, owner):
-        """With a code: a wrong one is still refused, and the right one re-confirms."""
+        """A wrong code is still refused, and the right one re-confirms.
+
+        Every account past setup has a code, and ``/reauth`` always asks it
+        (ruling plan#3826).
+        """
         user, _, _ = owner
-        secret = enable_mfa(db.session, user.id)
+        secret = two_factor_secret_of(user.id)
         _make_stale(auth_client)
         stale = _fresh_login_at(auth_client)
         wrong_code = auth_client.post(

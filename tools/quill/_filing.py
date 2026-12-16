@@ -28,7 +28,7 @@ since the tool's rename).
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.arcs import ARCS
@@ -54,6 +54,7 @@ from tools.quill._fields import (
     SUGGESTED_OPTIONS,
 )
 from tools.quill._next import ranked
+from tools.quill._regroup_pass import filing_pass
 from tools.quill._state import (
     OWNED,
     done_tasks,
@@ -84,7 +85,7 @@ from tools.quill.check import (
     takes_suggestion,
     violations,
 )
-from tools.quill.setup_tracker import CHOSEN_LABELS, FILING, ISSUE_FIELDS, TASK, unmarked
+from tools.quill.setup_tracker import CHOSEN_LABELS, FILING, IN_ORDER, ISSUE_FIELDS, TASK, unmarked
 
 
 @dataclass(frozen=True)
@@ -311,11 +312,11 @@ def _before(tracker: Tracker, args, filing: _Filing) -> Card | None:
     return before
 
 
-def _place_leaf(tracker: Tracker, leaf: Card, filing: _Filing) -> None:
+def _place_leaf(tracker: Tracker, leaf: Card, filing: _Filing) -> str:
     """Put a leaf where the step it splits sat (R-BAL179), each board write printed as it
     lands: onto the board if it is not on it, moved to its place, and the split step off
-    the board if it is still on it.  A leaf is placed only while its filing is unfinished
-    (R-BAL202), so its move is made again on every run until its last write lands."""
+    the board if it is still on it; its board item.  A leaf is placed only while its filing is
+    unfinished (R-BAL202), so its move is made again on every run until its last write lands."""
     parent = filing.parent
     where = leaf_placement(tracker.board.order(), parent, leaf.number, filing.cards,
                            filing.shipped)
@@ -332,6 +333,7 @@ def _place_leaf(tracker: Tracker, leaf: Card, filing: _Filing) -> None:
     if where.remove is not None:
         tracker.board.remove(where.remove)
         print(f"  board: plan#{parent.number} left it, as a container")
+    return item
 
 
 def _same_filing(tracker: Tracker, draft: Draft, parent: Card | None) -> Card | None:
@@ -721,12 +723,13 @@ def cmd_file(args, tracker: Tracker, root: Path) -> int:
 
 
 def _write(tracker: Tracker, filing: _Filing, earlier: Card | None,
-           before: Card | None) -> None:
+           before: Card | None) -> Card:
     """Every write of ``filing``, decided over already, each printed as it lands: ``earlier``,
     the card an earlier run made, finished, the field values it lacks written first
     (:func:`_refield`), or with none a new card created (:func:`_created`), then its
     suggested Priority (:func:`_suggest`), then the rest of its filing (:func:`_finish`), a
-    task placed above ``before`` when the filing names one."""
+    task placed above ``before`` when the filing names one.  The card filed or finished, as
+    read before its last writes."""
     card = earlier
     if card is None:
         card = _created(tracker, filing.draft, filing.milestone)
@@ -737,6 +740,7 @@ def _write(tracker: Tracker, filing: _Filing, earlier: Card | None,
         _refield(tracker, card, filing.draft)
     _suggest(tracker, card, filing.draft.suggestion)
     _finish(tracker, card, filing, before)
+    return card
 
 
 def _suggest(tracker: Tracker, card: Card, suggestion: Suggestion | None) -> None:
@@ -883,11 +887,14 @@ def _finish(tracker: Tracker, card: Card, filing: _Filing, before: Card | None) 
     :func:`_findings.hand_on`: a run cut short between a finding's two writes leaves it two
     owners, and the same command run again finishes it), a top-level step's or question's
     board place, or a task's under a step the board holds (:func:`_command.on_board`, rulings
-    plan#1814, plan#1842), at the bottom,
-    where the board's order does not read it; a task is first placed in its card's order of
-    its tasks, above ``before`` when the filing names one (:func:`_tasks.place`, ruling
-    plan#1868)."""
-    kind, parent = filing.draft.kind, filing.parent
+    plan#1814, plan#1842), at the bottom, where GitHub adds it; then, for a step or question,
+    the regroup's pass (:func:`_regroup_pass.filing_pass`, rulings plan#4012, plan#4096), which
+    groups it by its suggestion like every card, a leaf as linked under its split step, and puts
+    a card filed already holding its Priority, its draft's, first in that Priority's group
+    (rulings plan#4014, plan#4249), on every run, before the mark comes off; a task is first
+    placed in its card's order of its tasks, above ``before`` when the filing names one
+    (:func:`_tasks.place`, ruling plan#1868)."""
+    kind, parent, item, added = filing.draft.kind, filing.parent, card.board_item, False
     _attach(tracker, card, kind, parent)
     if kind == TASK:
         _tasks.place(tracker, card, parent, before, filing.reads)
@@ -897,7 +904,7 @@ def _finish(tracker: Tracker, card: Card, filing: _Filing, before: Card | None) 
     elif kind == "ruling":
         print("  closed already")
     elif kind == "step" and parent is not None:
-        _place_leaf(tracker, card, filing)
+        item = _place_leaf(tracker, card, filing)
         if (split := filing.milestone.leaf) is not None:
             tracker.set_milestone(parent.number, None)
             print(f"  plan#{parent.number} left milestone #{split}: a split step keeps none")
@@ -907,11 +914,14 @@ def _finish(tracker: Tracker, card: Card, filing: _Filing, before: Card | None) 
                   "holds none (ruling plan#2555)")
         for finding in _findings.owned(tracker, parent.number, filing.shipped):
             _findings.hand_on(tracker, finding, card, parent, prefix="  ")
-    elif on_board(kind, parent) and card.board_item is None:
-        tracker.board.add(card)
+    elif on_board(kind, parent) and item is None:
+        item, added = tracker.board.add(card), True
         print("  board: added at the bottom")
     elif on_board(kind, parent):
         print("  board: already on it")
+    if kind in IN_ORDER:
+        linked = replace(card, parent=parent.number) if kind == "step" and parent else card
+        filing_pass(tracker, linked, item, filing.draft.priority, added)
     tracker.unmark(card.number)
     print(f"  unmarked: plan#{card.number}'s filing is finished")
 

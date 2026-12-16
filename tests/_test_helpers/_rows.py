@@ -285,8 +285,10 @@ def generate_row_of(template, period):
 
     Raises:
         ValueError: *template* has no cadence, or the engine wrote no row in
-            *period* -- its rule names no occurrence in that paycheck, or a
-            row already claims it -- or wrote more than one, which a cadence
+            *period* -- its rule names no occurrence in that paycheck, the
+            walk drops it on or before the books of an account it moves money
+            in (ruling R-PC85), or a row already claims it -- or wrote more
+            than one, which a cadence
             firing several times inside one paycheck does and which is a
             generation test's subject rather than a fixture's.  **The 2+
             refusal leaves the rows it names FLUSHED**: the engine had
@@ -492,15 +494,18 @@ def generate_transfer_of(template, period):
     Raises:
         ValueError: As :func:`generate_row_of` -- no cadence; the engine
             wrote no transfer in *period* (its rule names no occurrence
-            there, or one already claims it) or wrote more than one.
+            there, the walk drops it on or before the books of an account it
+            moves money in, or one already claims it) or wrote more than one.
+            An occurrence on or before a configured destination loan's
+            origination is the walk's drop, never a refusal: the loan's books
+            open on its origination (rulings R-PC85, plan#3954).
         RecurrenceWindowError: *period* is not one of the owner's saved
             periods.
         BaselineMissingError: The owner has no baseline scenario.
         ValidationError: From ``transfer_service.create_transfer``, which the
             transaction engine has no counterpart of -- the definition's
-            endpoints are refused (an amortizing loan as the SOURCE, the same
-            account at both ends), or the occurrence precedes the
-            destination loan's origination (ruling R-C).
+            endpoints are refused (an amortizing loan or a credit card as the
+            SOURCE, the same account at both ends).
         NotFoundError: From the same door -- an endpoint or the template
             itself is not the owner's.
     """
@@ -552,7 +557,8 @@ def _the_one_row_the_engine_writes(engine, template, period):
         raise ValueError(
             f"the engine wrote {len(created)} rows of template {template.id} "
             f"({template.name!r}) in pay period {period.id}, not one: its "
-            "rule names no occurrence in that paycheck or a row already "
-            "claims it (0), or it fires more than once there (2+)"
+            "rule names no occurrence in that paycheck, the walk drops it on "
+            "or before the books of an account it moves money in, or a row "
+            "already claims it (0), or it fires more than once there (2+)"
         )
     return created[0]

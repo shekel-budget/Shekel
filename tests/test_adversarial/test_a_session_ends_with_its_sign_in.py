@@ -5,35 +5,41 @@ however active, the same thirty days a browser stays known after it (ruling
 **plan#2995**), so a browser that is signed in is a known one, unless its own
 ten wrong guesses removed its record.  These tests drive the real app:
 
-* :class:`TestThirtyDaysAfterItsSignIn` -- the boundary, to the second, and a
-  session with no sign-in stamp, which every session open at the release is.
-* :class:`TestNothingButASignInRenewsIt` -- Log out all, Change password and
-  Disable two-factor each move ``_session_created_at`` to now, and none moves
-  the sign-in, so a session that pressed one near day 30 still ends on day 30.
-* :class:`TestTheSessionAndItsRecord` -- the session's sign-in is the record's
-  ``last_signed_in_at``, and a browser kept active for 29 days still gets past
-  a stranger's lock.
+* :class:`TestThirtyDaysAfterItsSignIn` -- the boundary, to the second, read
+  from the sign-in's record on the server (ruling plan#3925), and a session
+  with no sign-in token, which every session open at that release is.
+* :class:`TestNothingButASignInRenewsIt` -- Log out all and Change password
+  each give the pressing browser's sign-in a new token (ruling plan#4010), and
+  neither moves the sign-in, so a session that pressed one near day 30 still
+  ends on day 30.
+* :class:`TestTheSessionAndItsRecord` -- the sign-in's record holds the
+  browser record's ``last_signed_in_at``, and a browser kept active for 29
+  days still gets past a stranger's lock.
+
+The seed owner is made with two-factor (plan#3600), so a browser signs in with
+no code owed only on a browser the owner trusts, the shared sign-in
+(``tests._seed_owner_fixtures.log_in_seed_user``).
 """
 
-import time
 from datetime import datetime, timedelta, timezone
 
-import pyotp
 import pytest
 import time_machine
 
 from app.extensions import db
 from app.models.known_device import KnownDevice
-from app.models.user import MfaConfig, User
+from app.models.sign_in import SignIn
+from app.models.user import User
 from app.services import auth_service
-from app.utils.session_helpers import (
-    SESSION_CREATED_AT_KEY,
-    SESSION_LAST_ACTIVITY_KEY,
-    SESSION_SIGNED_IN_AT_KEY,
-)
+from app.utils.bearer_tokens import token_hash
+from app.utils.session_helpers import SESSION_LAST_ACTIVITY_KEY, SESSION_TOKEN_KEY
 from tests._guess_records import locked_until_of
-from tests._test_helpers import enable_mfa
-from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD
+from tests._seed_owner_fixtures import (
+    SEED_USER_EMAIL,
+    SEED_USER_PASSWORD,
+    log_in_seed_user,
+)
+from tests._session_copies import is_signed_in, token_of
 
 #: Ruling plan#3069's thirty days, spelled here as an oracle the model's
 #: constant cannot move silently.
@@ -48,9 +54,6 @@ _LATER = timedelta(minutes=2)
 
 #: Wrong passwords in a row that lock the account: spelled here as an oracle.
 _THRESHOLD = 10
-
-#: The length of one authenticator step.
-_TOTP_STEP_SECONDS = 30
 
 _NEW_PASSWORD = "a-brand-new-passphrase"
 
@@ -71,26 +74,12 @@ def _signed_in(response):
 
 
 def _sign_in(app):
-    """Return a browser that has just finished a sign-in with no code owed."""
-    browser = app.test_client()
-    assert _signed_in(_password(browser))
-    return browser
+    """Return a browser that has just finished a sign-in with no code owed.
 
-
-def _is_signed_in(browser):
-    """Return whether *browser*'s session still loads, by a signed-in page.
-
-    Refused, the login gate sends it to ``/login``; any other answer is a
-    failure of the probe rather than of the session.
+    A browser the owner trusts, through the shared sign-in, which asserts its
+    own redirect.
     """
-    response = browser.get("/dashboard")
-    if response.status_code == 200:
-        return True
-    location = response.headers.get("Location", "")
-    assert response.status_code == 302 and "/login" in location, (
-        f"The probe answered {response.status_code} ({location!r})"
-    )
-    return False
+    return log_in_seed_user(app.test_client())
 
 
 def _stamp(browser, **stamps):
@@ -100,14 +89,22 @@ def _stamp(browser, **stamps):
             sess[key] = moment.isoformat()
 
 
-def _code(secret):
-    """Return the code valid now for *secret*."""
-    return pyotp.TOTP(secret).at(int(time.time()))
+def _sign_in_of(browser):
+    """Return the record of *browser*'s sign-in, read fresh, by its session's token."""
+    hashed = token_hash(token_of(browser))
+    db.session.expire_all()
+    return db.session.query(SignIn).filter_by(token_hash=hashed).one()
 
 
-def _next_code(secret):
-    """Return a code for *secret* one step past now's, so it is no replay."""
-    return pyotp.TOTP(secret).at(int(time.time()) + _TOTP_STEP_SECONDS)
+def _signed_in_at(browser, moment):
+    """Move *browser*'s sign-in to *moment*, as a sign-in then would have made it.
+
+    The record holds the sign-in's instant (ruling plan#3925), so that is
+    where its age is set; the cookie carries only the token naming it.
+    """
+    sign_in = _sign_in_of(browser)
+    sign_in.signed_in_at = moment
+    db.session.commit()
 
 
 class TestThirtyDaysAfterItsSignIn:
@@ -131,69 +128,66 @@ class TestThirtyDaysAfterItsSignIn:
         """
         browser = _sign_in(app)
         moment = datetime.now(timezone.utc)
+        _signed_in_at(browser, moment - age)
         with time_machine.travel(moment, tick=False):
-            _stamp(browser, **{
-                SESSION_SIGNED_IN_AT_KEY: moment - age,
-                SESSION_LAST_ACTIVITY_KEY: moment,
-            })
+            _stamp(browser, **{SESSION_LAST_ACTIVITY_KEY: moment})
 
-            assert _is_signed_in(browser) is still_signed_in
+            assert is_signed_in(browser) is still_signed_in
 
-    def test_a_session_without_its_sign_in_stamp_is_refused(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_a_session_without_its_sign_in_token_is_refused(self, app):
         """Every session open at the release has none, so each signs in once then.
 
-        The control is the same session with its stamp, a request before.
+        The control is the same session with its token, a request before.
         """
         browser = _sign_in(app)
-        assert _is_signed_in(browser)
+        assert is_signed_in(browser)
 
         with browser.session_transaction() as sess:
-            del sess[SESSION_SIGNED_IN_AT_KEY]
+            del sess[SESSION_TOKEN_KEY]
 
-        assert not _is_signed_in(browser)
+        assert not is_signed_in(browser)
 
 
 def _the_session_after(browser, act):
     """Press *act* a minute before day thirty; return whether the session lasts past it.
 
-    The session is stamped as signed in thirty days less a minute ago, as a
-    sign-in then would have stamped it, and the act runs.  The act must move
-    ``_session_created_at`` (each of these does, to survive the bump it
-    writes) and leave the session signed in; two minutes later, kept active,
-    the session is asked for again.
+    The sign-in is moved to thirty days less a minute ago, as a sign-in then
+    would have made it, and the act runs.  The act must give the session's
+    sign-in a new token (each of these does, ruling plan#4010) and leave the
+    session signed in; two minutes later, kept active, the session is asked
+    for again.
 
     Args:
         browser: A signed-in browser.
-        act: Called with *browser*: one door that writes the bump.
+        act: Called with *browser*: one door that keeps it signed in under a
+            new token.
 
     Returns:
         Whether the session still loads two minutes later.
     """
     signed_in = datetime.now(timezone.utc) - _THIRTY_DAYS + _BEFORE_DAY_THIRTY
-    _stamp(browser, **{
-        SESSION_SIGNED_IN_AT_KEY: signed_in,
-        SESSION_CREATED_AT_KEY: signed_in,
-    })
+    _signed_in_at(browser, signed_in)
+    old_token = token_of(browser)
 
     act(browser)
 
-    with browser.session_transaction() as sess:
-        assert datetime.fromisoformat(sess[SESSION_CREATED_AT_KEY]) > signed_in, (
-            "The act did not move _session_created_at, so this test grades nothing"
-        )
-    assert _is_signed_in(browser)
+    assert token_of(browser) != old_token, (
+        "The act did not renew the sign-in's token, so this test grades nothing"
+    )
+    assert is_signed_in(browser)
     later = datetime.now(timezone.utc) + _LATER
     with time_machine.travel(later, tick=False):
         _stamp(browser, **{SESSION_LAST_ACTIVITY_KEY: later})
-        return _is_signed_in(browser)
+        return is_signed_in(browser)
 
 
 class TestNothingButASignInRenewsIt:
-    """Each door that moves ``_session_created_at`` leaves the thirty days running.
+    """Each door that renews the sign-in's token leaves the thirty days running.
 
-    Were the bound read off ``_session_created_at``, or the door to write the
-    sign-in stamp, the session would be two minutes old by its stamp and stay
-    signed in past day thirty while its browser stops being known.
+    Were the door to record a new sign-in rather than renew the token of its
+    own, the session would be two minutes old by its record and stay signed
+    in past day thirty while its browser stops being known.
     """
 
     def test_logging_out_all_other_sessions(self, app, seed_user):
@@ -220,26 +214,6 @@ class TestNothingButASignInRenewsIt:
 
         assert _the_session_after(_sign_in(app), change_password) is False
 
-    def test_turning_two_factor_off(self, app, seed_user):
-        """``/mfa/disable`` near day thirty: the session still ends on it."""
-        user_id = seed_user["user"].id
-        secret = enable_mfa(db.session, user_id)
-        browser = app.test_client()
-        assert _password(browser).headers["Location"].endswith("/mfa/verify")
-        assert _signed_in(browser.post("/mfa/verify", data={"totp_code": _code(secret)}))
-
-        def turn_two_factor_off(browser):
-            browser.post("/mfa/disable", data={
-                "current_password": SEED_USER_PASSWORD,
-                "totp_code": _next_code(secret),
-            })
-            db.session.expire_all()
-            assert db.session.query(MfaConfig).filter_by(
-                user_id=user_id,
-            ).one().is_enabled is False
-
-        assert _the_session_after(browser, turn_two_factor_off) is False
-
 
 class TestTheSessionAndItsRecord:
     """One sign-in starts both, from one instant."""
@@ -249,9 +223,7 @@ class TestTheSessionAndItsRecord:
         user_id = seed_user["user"].id
         browser = _sign_in(app)
 
-        with browser.session_transaction() as sess:
-            signed_in = datetime.fromisoformat(sess[SESSION_SIGNED_IN_AT_KEY])
-        db.session.expire_all()
+        signed_in = _sign_in_of(browser).signed_in_at
         (device,) = db.session.query(KnownDevice).filter_by(user_id=user_id).all()
 
         assert device.last_signed_in_at == signed_in
@@ -268,10 +240,7 @@ class TestTheSessionAndItsRecord:
         (device,) = db.session.query(KnownDevice).filter_by(user_id=user_id).all()
         device.last_signed_in_at -= timedelta(days=29)
         db.session.commit()
-        _stamp(browser, **{
-            SESSION_SIGNED_IN_AT_KEY: device.last_signed_in_at,
-            SESSION_CREATED_AT_KEY: device.last_signed_in_at,
-        })
+        _signed_in_at(browser, device.last_signed_in_at)
         for _ in range(_THRESHOLD):
             assert not _signed_in(_password(app.test_client(), "not-the-password"))
         assert locked_until_of(SEED_USER_EMAIL) > datetime.now(timezone.utc)

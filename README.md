@@ -40,14 +40,14 @@ download, and an error naming `REV` means the pull failed and that line download
 the output for an error before going on:
 
 ```bash
-docker pull ghcr.io/saltyreformed-labs/shekel:latest
-REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/saltyreformed-labs/shekel:latest)
+docker pull ghcr.io/shekel-budget/shekel:latest
+REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/shekel-budget/shekel:latest)
 mkdir -p deploy/nginx-bundled deploy/valkey
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/docker-compose.yml"
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/.env.example"
-curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
-curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/users.acl"
-curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/start.sh"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/docker-compose.yml"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/.env.example"
+curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
+curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/users.acl"
+curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/start.sh"
 ```
 
 ### 3. Configure Environment
@@ -65,7 +65,7 @@ Edit `.env` and set these values:
 | `APP_ROLE_PASSWORD` | Yes | The app's least-privilege database role. Run `openssl rand -hex 24` and paste the output. |
 | `SHEKEL_VALKEY_PASSWORD` | Yes | The rate limiter's store. Run `openssl rand -hex 24` and paste the output. |
 | `PASSKEY_ORIGIN` | Yes | The address you open Shekel at, as the browser's address bar shows it with no path: `http://localhost` for this Quick Start, with the port when `NGINX_PORT` is not 80 (`http://localhost:8080`). Every passkey is bound to it. `.env.example` holds the line commented out; uncomment it. |
-| `TOTP_ENCRYPTION_KEY` | No | Required before enabling MFA/TOTP. See [MFA Setup](#mfa-setup). |
+| `TOTP_ENCRYPTION_KEY` | Yes | Every account must set up two-factor (TOTP) before it reaches any page, and two-factor needs this key: without it no one can use the app. See [MFA Setup](#mfa-setup). |
 | `REGISTRATION_ENABLED` | No | Set to `true` to enable the `/register` endpoint. Default in production: `false` (see [Security](#security)). |
 | `SEED_USER_EMAIL` | No | Login email, `admin@shekel.local` in `.env.example`. While it is set, the first boot creates this user and the two rows below are required. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
 | `SEED_USER_PASSWORD` | With `SEED_USER_EMAIL` | Login password, at least 12 characters. The app refuses to start with `.env.example`'s `ChangeMe!2026`. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
@@ -136,7 +136,7 @@ together, so an update takes both. From your `shekel` directory:
 
 If a `docker-compose.override.yml` of yours pins the app image by digest, put the new release's
 digest there first (`deploy/README.md`, "Updating the digest") and name that pinned image in step
-1's block in place of `ghcr.io/saltyreformed-labs/shekel:latest`. `--remove-orphans` removes each
+1's block in place of `ghcr.io/shekel-budget/shekel:latest`. `--remove-orphans` removes each
 container whose service the new `docker-compose.yml` no longer names, as it removes
 `shekel-prod-redis` once Valkey replaces it. Database migrations run automatically on startup.
 
@@ -162,7 +162,7 @@ docker volume rm shekel-prod-pgdata
 | `SECRET_KEY` error on startup | Set `SECRET_KEY` in your `.env` file. Run `openssl rand -hex 32` to generate one. |
 | `PASSKEY_ORIGIN` error on startup | Set `PASSKEY_ORIGIN` in your `.env` file to the address you open Shekel at, such as `http://localhost`, with no path and no trailing slash. |
 | `shekel-prod-pgdata ... not found` on first run | Run `docker volume create shekel-prod-pgdata` before `docker compose up`. |
-| MFA enable fails with "TOTP_ENCRYPTION_KEY" message | Set `TOTP_ENCRYPTION_KEY` in `.env`. See [MFA Setup](#mfa-setup) for generation instructions. |
+| Two-factor setup says "The server administrator must set TOTP_ENCRYPTION_KEY" | Set `TOTP_ENCRYPTION_KEY` in `.env`. See [MFA Setup](#mfa-setup) for generation instructions. |
 | `/register` returns 404 | `REGISTRATION_ENABLED` is `false` (the production default). Set `REGISTRATION_ENABLED=true` in `.env` to re-enable. |
 | Nginx fails with "mount ... not a directory" | `deploy/nginx-bundled/nginx.conf` was missing when the stack started, so Docker made a directory in its place. Remove it with `rmdir deploy/nginx-bundled/nginx.conf` (with `sudo` if Docker runs as root), then run the block of [step 2](#2-download-configuration-files) that downloads the files again from your `shekel` directory. |
 | App does not start or shows blank page | Run `docker compose logs app` and check for error messages. |
@@ -322,10 +322,9 @@ If you expose Shekel outside your local network, take these additional steps:
 1. **Verify public registration is disabled.** `REGISTRATION_ENABLED` defaults to `false` in
    production (set in `docker-compose.yml` and enforced by `ProdConfig`). Confirm with
    `docker exec shekel-prod-app env | grep REGISTRATION_ENABLED` -- the value should be `false`.
-2. **Enable MFA for all users.** Open Security from the menu under your name and choose Set Up
-   Two-Factor Authentication. A companion account must use it, so the app holds a companion at that
-   setup at her next sign-in until she has it. This requires `TOTP_ENCRYPTION_KEY` to be set (see
-   [MFA Setup](#mfa-setup) below).
+2. **Every account uses two-factor.** The app holds each account, yours too, at two-factor setup at
+   its first sign-in until it has set it up, and no account can turn it off. This requires
+   `TOTP_ENCRYPTION_KEY` to be set (see [MFA Setup](#mfa-setup) below).
 3. **Verify HTTPS.** Cloudflare Tunnel and Tailscale handle TLS automatically. If using a different
    method, ensure your reverse proxy terminates HTTPS.
 4. **Change the default seed password immediately** if you used the default `ChangeMe!2026`.
@@ -346,7 +345,9 @@ If you expose Shekel outside your local network, take these additional steps:
 
 ### MFA Setup
 
-Multi-factor authentication (TOTP) requires an encryption key for storing secrets at rest.
+Every account must use multi-factor authentication (TOTP), which requires an encryption key for
+storing secrets at rest. Without it, every account is held at a setup page that cannot finish, so no
+one can use the app.
 
 Generate a key using one of these methods:
 
@@ -365,8 +366,8 @@ Paste the output into your `.env` file as `TOTP_ENCRYPTION_KEY=<key>`, then rest
 docker compose restart app
 ```
 
-You can then enable MFA from Security, in the menu under your name: Set Up Two-Factor
-Authentication.
+Each account then sets up two-factor at its next sign-in: the app holds it at the setup page until
+it does.
 
 **Do not use `openssl rand` as a substitute.** It produces an incompatible key format. Only the
 Fernet method above generates a valid key.
@@ -392,7 +393,7 @@ uv --version
 
 ```bash
 cd ~/projects  # or wherever you keep code
-git clone https://github.com/saltyreformed-labs/Shekel.git
+git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus

@@ -55,7 +55,7 @@ first run and now pins both halves.*
 **Why it is a service and not two lines in the route.**  It resolves money and
 it writes money rows, which is what ruling **R-HJ** puts behind a service door;
 and it names ``cash_ledger``, which the salary READ tier may not -- amount rule
-2's producer is ``income_service``, and that package is reached from the cash
+2's producer is ``salary_row_pricing``, and that module is reached from the cash
 ledger at call time precisely to keep the paycheck stack off its load path
 (finding **N-267**).  This module sits ABOVE both, so the arrow runs one way.
 

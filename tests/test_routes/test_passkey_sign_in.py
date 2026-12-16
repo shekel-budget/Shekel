@@ -55,9 +55,9 @@ from tests._test_helpers import (
     assert_timed_out_on_owner_key,
     bound_lock_waits,
     capture_sql_statements,
-    enable_mfa,
     owner_lock_key,
 )
+from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
 #: The sentence every refusal but a lapsed ceremony's says: one for a passkey
 #: no account holds, one that does not verify, one of a disabled account, so
@@ -199,9 +199,11 @@ class TestASignIn:
         assert ("passkey_sign_in", passkey_id) in events
 
     def test_an_account_with_a_code_is_asked_no_code(self, client, owner):
-        """A passkey is the second factor: the sign-in skips the code form (ruling plan#3465)."""
+        """A passkey is the second factor: the sign-in skips the code form (ruling plan#3465).
+
+        The seed owner has a code, as every account past setup does.
+        """
         user, _, authenticator = owner
-        enable_mfa(db.session, user.id)
 
         response = _sign_in(client, authenticator)
 
@@ -211,7 +213,6 @@ class TestASignIn:
     def test_the_browser_becomes_known_and_is_not_trusted(self, client, owner):
         """Its record is made and never trusted, so its next password sign-in asks the code."""
         user, _, authenticator = owner
-        enable_mfa(db.session, user.id)
 
         _sign_in(client, authenticator)
         client.post("/logout")
@@ -241,7 +242,7 @@ class TestASignIn:
         user, passkey_id, authenticator = owner
         page, form = _page(client)
         options = ask_options(client, page, form)
-        client.post("/login", data={"email": SEED_USER_EMAIL, "password": SEED_USER_PASSWORD})
+        sign_in_from_a_trusted_browser(client, SEED_USER_EMAIL, SEED_USER_PASSWORD, "/dashboard")
         used_before = passkey_row(passkey_id).last_used_at
 
         response = post_answer(client, page, form, authenticator.get(options))

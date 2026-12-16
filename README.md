@@ -184,7 +184,8 @@ bundled `shekel-prod-nginx` container. Nothing under `deploy/nginx-shared/` is r
 
 In shared mode the bundled `shekel-prod-nginx` is parked in the `disabled` profile by
 `deploy/docker-compose.prod.yml`, so only `db`, `valkey`, and `app` start. The shared Nginx (defined
-and managed outside this stack) reaches the app over an external `homelab` Docker network.
+and managed outside this stack) reaches the app over an external `shekel-frontend` Docker bridge,
+which the app shares with that Nginx alone.
 
 For full details and the file layout under `deploy/`, see [`deploy/README.md`](deploy/README.md).
 
@@ -212,9 +213,10 @@ cp deploy/docker-compose.prod.yml docker-compose.override.yml
 docker compose up -d
 ```
 
-The override joins the app container to an external `homelab` network and parks the bundled Nginx
-service in the `disabled` profile. Replace `homelab` in `deploy/docker-compose.prod.yml` if your
-shared network has a different name.
+The override joins the app container to an external `shekel-frontend` bridge and parks the bundled
+Nginx service in the `disabled` profile. Create that bridge and attach your central Nginx to it
+before the first `up`, as [`deploy/README.md`](deploy/README.md)'s shared mode says: compose will
+not create it, and Gunicorn believes forwarded headers only from the subnet the override names.
 
 **2. Add a server block to your central Nginx.** A reference vhost is in
 `deploy/nginx-shared/conf.d/shekel.conf`. The minimal version is:
@@ -251,7 +253,7 @@ server {
 docker compose up -d
 
 # Confirm the app container joined the shared network:
-docker network inspect homelab --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect shekel-frontend --format '{{range .Containers}}{{.Name}} {{end}}'
 # Should include "shekel-prod-app"
 
 # Test the health endpoint from inside the container:

@@ -138,7 +138,6 @@ from app.services.row_valuation import (  # pylint: disable=unused-import
     fixed_contribution,
     settled_contribution,
 )
-from app.utils.amount_relationships import VALUATION
 from app.utils.balance_predicates import is_projected
 
 from app.services.transfer_legs import PlanItem, PlanParent
@@ -148,6 +147,7 @@ from ._amount_source import (
     _resolve_amount,
     _resolve_transaction_amount,
 )
+from ._input_graph import VALUATION
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 
@@ -349,7 +349,7 @@ def contributions_by_key(
 
     **It loads what it values before it values** (plan step plan#4093,
     ruling plan#4121), as :func:`~._amount_source.amounts_by_key` does, over
-    :data:`~app.utils.amount_relationships.VALUATION`: the pricing graph
+    :data:`~._input_graph.VALUATION`: the pricing graph
     plus a settled row's entries, the record it is worth.  The load and the
     walk are the set door's one body (:func:`._inputs._priced_each`), which
     :func:`contributions_by_key_or_none` reads too.
@@ -610,7 +610,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     handed comes through the plan door
     (:func:`app.services.cash_ledger._flows.planned_deltas`), which loads
     a still-Projected expense's entries over
-    :data:`~app.utils.amount_relationships.PROJECTION` before it prices,
+    :data:`~._input_graph.PROJECTION` before it prices,
     so this function never sees an unloaded relationship from a routed
     caller.  A TRANSFER answers ``purchases``
     itself, with ``()``, as a row answers it.  The remaining

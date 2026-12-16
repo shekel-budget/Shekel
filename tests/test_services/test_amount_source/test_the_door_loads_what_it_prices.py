@@ -35,12 +35,12 @@ from app.services.cash_ledger import (
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.transfer_legs import parent_of
-from app.utils.amount_relationships import (
+from app.services.cash_ledger._input_graph import (
     DEFINITION,
     PRICING,
     PROJECTION,
     VALUATION,
-    load_options,
+    _load_options,
 )
 from tests._test_helpers import (
     add_entry,
@@ -231,7 +231,7 @@ class TestALoadedSetCostsNothing:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*load_options(VALUATION[Transaction]))
+            .options(*_load_options(VALUATION[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -423,7 +423,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         )
         held = (
             db.session.query(TransactionTemplate)
-            .options(*load_options(DEFINITION[TransactionTemplate]))
+            .options(*_load_options(DEFINITION[TransactionTemplate]))
             .filter(
                 TransactionTemplate.id.in_({row.template_id for row in rows}),
             )
@@ -475,7 +475,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*load_options(PRICING[Transaction]))
+            .options(*_load_options(PRICING[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -491,7 +491,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 class TestThePlanDoorReadsAnExpensesPurchases:
     """The plan door loads what its reservation reads, and nothing more.
 
-    :data:`~app.utils.amount_relationships.PROJECTION` is the pricing graph
+    :data:`~app.services.cash_ledger._input_graph.PROJECTION` is the pricing graph
     plus a still-projected EXPENSE's entries, the reservation's input
     (``max(estimate - purchases, 0)``).  These two cases pin the
     ``read_when`` on that one input from both sides: an expense's unloaded
@@ -516,7 +516,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
-            .options(*load_options(PRICING[Transaction]))
+            .options(*_load_options(PRICING[Transaction]))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -553,7 +553,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         db.session.expunge_all()
         [row] = (
             db.session.query(Transaction)
-            .options(*load_options(PRICING[Transaction]))
+            .options(*_load_options(PRICING[Transaction]))
             .filter(Transaction.id == paycheck_id)
             .all()
         )

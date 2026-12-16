@@ -62,11 +62,11 @@ from typing import TYPE_CHECKING
 from app.exceptions import AmountUnresolvable
 from app.services import template_amount_service
 from app.services.recurring_transfer_query import loan_payment_config
-from app.utils.amount_relationships import DEFINITION
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import is_loan_payment_definition, is_paycheck_definition
+from ._input_graph import DEFINITION
 from ._inputs import _load_inputs
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -293,7 +293,7 @@ def definition_cash_by_row(
     (``amounts_by_key``), **it loads what it prices before it prices**: the
     definitions missing an input the rules read are re-selected by primary
     key (:func:`._inputs._load_inputs` over
-    :data:`~app.utils.amount_relationships.DEFINITION`), so 1 occurrence and
+    :data:`~._input_graph.DEFINITION`), so 1 occurrence and
     1,000 cost the same handful of statements, and a set already loaded costs
     none.  Each occurrence is then priced by :func:`_occurrence_cash`.
 
@@ -482,7 +482,7 @@ def transaction_definition_cash_by_row(
     that door does: the definitions missing an input the rules read (the
     salary link deciding rule 2, the price series rule 3 reads) are
     re-selected by primary key (:func:`._inputs._load_inputs` over
-    :data:`~app.utils.amount_relationships.DEFINITION`), so 1 occurrence and
+    :data:`~._input_graph.DEFINITION`), so 1 occurrence and
     1,000 cost the same handful of statements, and a set already loaded costs
     none.  Each occurrence is then priced by
     :func:`_transaction_occurrence_cash`.

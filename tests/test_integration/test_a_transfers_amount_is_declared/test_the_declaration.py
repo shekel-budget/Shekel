@@ -11,7 +11,7 @@ from app.services.cash_ledger import (
     derived_amount_basis,
 )
 from app.services.transfer_legs import planned_transfer_legs
-from app.utils.amount_relationships import PRICING, load_options
+from app.services.cash_ledger._input_graph import PRICING, _load_options
 from tests._test_helpers import (
     capture_sql_statements,
     transfer_amount,
@@ -146,7 +146,7 @@ class TestTheAmountModelsOwnEagerLoad:
         """
         with app.app_context():
             legs, basis = self._legs_and_warm_basis(
-                seed_user, seed_periods, load_options(PRICING[Transfer]),
+                seed_user, seed_periods, _load_options(PRICING[Transfer]),
             )
             assert len(legs) >= 2
 

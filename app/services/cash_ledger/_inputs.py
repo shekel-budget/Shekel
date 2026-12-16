@@ -11,7 +11,7 @@ expiry.  The relationships keep that strategy for every other reader; what
 changed is who loads them for pricing.  Each of the amount model's set doors
 hands its parents to :func:`_load_inputs` before it prices, and that re-selects
 by primary key exactly the rows the declared graph says pricing would fetch for
-(:func:`~app.utils.amount_relationships.rows_missing_an_input`), with the
+(:func:`~._input_graph._rows_missing_an_input`), with the
 graph's own options: one batched statement per input for the whole set, 1 row
 or 1,000.
 
@@ -62,12 +62,13 @@ from app.services.transfer_legs import (
     cell_key,
     parent_of,
 )
-from app.utils.amount_relationships import (
+
+from ._input_graph import (
     SETTLEMENT,
     PricingInput,
-    has_expired_columns,
-    load_options,
-    rows_missing_an_input,
+    _has_expired_columns,
+    _load_options,
+    _rows_missing_an_input,
 )
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -89,8 +90,8 @@ def _load_inputs(
     """Load what reading *graph* off *parents* needs, re-selecting only what it must.
 
     The amount model's one loader, asked by every set door before it prices:
-    the parents missing an input (:func:`~app.utils.amount_relationships
-    .rows_missing_an_input`) re-selected with the graph's options for their
+    the parents missing an input (:func:`~._input_graph
+    ._rows_missing_an_input`) re-selected with the graph's options for their
     table (:func:`_reselect`).  The definition doors
     (``_definition_cash.definition_cash_by_row`` and ``stated_prices``, ruling
     plan#4162) hand it definitions rather than rows, under their own graph,
@@ -102,13 +103,13 @@ def _load_inputs(
             :func:`~app.services.transfer_legs.parent_of`), or the
             definitions.
         graph: The door's graph:
-            :data:`~app.utils.amount_relationships.PRICING`,
-            :data:`~app.utils.amount_relationships.VALUATION`,
-            :data:`~app.utils.amount_relationships.SETTLEMENT`,
-            :data:`~app.utils.amount_relationships.PROJECTION` or
-            :data:`~app.utils.amount_relationships.DEFINITION`.
+            :data:`~._input_graph.PRICING`,
+            :data:`~._input_graph.VALUATION`,
+            :data:`~._input_graph.SETTLEMENT`,
+            :data:`~._input_graph.PROJECTION` or
+            :data:`~._input_graph.DEFINITION`.
     """
-    _reselect(rows_missing_an_input(parents, graph), graph)
+    _reselect(_rows_missing_an_input(parents, graph), graph)
 
 
 def _priced_each(
@@ -138,8 +139,8 @@ def _priced_each(
             priced by the parent (ruling plan#1983).
         basis: The read pass's ``AmountBasis``.
         graph: What the door's figure reads
-            (:data:`~app.utils.amount_relationships.PRICING` or
-            :data:`~app.utils.amount_relationships.VALUATION`).
+            (:data:`~._input_graph.PRICING` or
+            :data:`~._input_graph.VALUATION`).
         price: The door's one-parent rule: ``_resolve_amount`` or
             ``_contribution_of``.
 
@@ -241,7 +242,7 @@ def _reselect(
         (row_id,) = inspect(row).identity
         ids_by_table.setdefault(type(row), set()).add(row_id)
     for table, ids in ids_by_table.items():
-        options = () if graph is None else load_options(graph[table])
+        options = () if graph is None else _load_options(graph[table])
         db.session.execute(
             select(table).where(table.id.in_(sorted(ids))).options(*options)
         ).scalars().all()
@@ -259,7 +260,7 @@ def load_settlement_inputs(
     before it prices instead.  It reads every row's entries whatever its
     status (its purchases decide whether it settles from them, and its
     covering movement holds a retained correction) and then what the
-    valuation reads (:data:`~app.utils.amount_relationships.SETTLEMENT`).
+    valuation reads (:data:`~._input_graph.SETTLEMENT`).
 
     **Three steps, and the refusal is the middle one.**  A settle REFUSES a
     parent no door may settle before anything could write a caller's staged
@@ -281,7 +282,7 @@ def load_settlement_inputs(
     """
     parents = [parent_of(item) for item in items]
     with db.session.no_autoflush:
-        _reselect([row for row in parents if has_expired_columns(row)], None)
+        _reselect([row for row in parents if _has_expired_columns(row)], None)
     for parent in parents:
         refuse(parent)
     _load_inputs(parents, SETTLEMENT)

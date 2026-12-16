@@ -5,8 +5,8 @@ cost (``definition_cash_by_row`` for a transfer definition,
 ``transaction_definition_cash_by_row`` for a transaction definition) or what
 it states on a day (``stated_prices``) -- reads the definition's salary link
 or settings row and its price series, all ``lazy="select"``.  Each door re-selects the
-definitions the declared graph (:data:`~app.utils.amount_relationships
-.DEFINITION`) says pricing would fetch for, before it prices, as the row
+definitions the declared graph (:data:`~app.services.cash_ledger
+._input_graph.DEFINITION`) says pricing would fetch for, before it prices, as the row
 doors do (``test_the_door_loads_what_it_prices``).  These are the controls on
 what that claims of itself: one definition costs the statements twenty do,
 loaded bare and expired by a commit; a set already loaded costs none; and
@@ -34,7 +34,7 @@ from app.services.cash_ledger import (
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.pay_calendar import DerivedPeriod
-from app.utils.amount_relationships import DEFINITION, load_options
+from app.services.cash_ledger._input_graph import DEFINITION, _load_options
 from tests._test_helpers import (
     NO_TAX_LAW,
     capture_sql_statements,
@@ -191,7 +191,7 @@ def _loaded(table, ids, *, options=(), expired=False):
 
 #: Each door, the kind of definition it is measured over, and how a set of
 #: those definitions is asked of it.  A kind's loader options are the graph's
-#: (``load_options(DEFINITION[table])``), which published them as two option
+#: (``_load_options(DEFINITION[table])``), which published them as two option
 #: sets until plan#4236.
 _DOORS = {
     "stated": (
@@ -271,7 +271,7 @@ class TestALoadedSetOfDefinitionsCostsNothing:
         table, price = _DOORS[door]
         ids = transaction_ids if table is TransactionTemplate else transfer_ids
         templates = _loaded(
-            table, ids, options=load_options(DEFINITION[table]),
+            table, ids, options=_load_options(DEFINITION[table]),
         )
 
         priced, statements = capture_sql_statements(

@@ -159,7 +159,6 @@ from typing import TYPE_CHECKING
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent
-from app.utils.amount_relationships import PRICING
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import AmountRule, amount_rule, transfer_amount_rule
@@ -168,6 +167,7 @@ from ._definition_cash import (
     _loan_payment_cash_from,
     _stated_amount,
 )
+from ._input_graph import PRICING
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -202,7 +202,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
 
     **What pricing reads, the amount model loads** (plan step plan#4093,
     ruling plan#4121): each set door re-selects the rows it is handed that
-    miss an input, over the graph :mod:`app.utils.amount_relationships`
+    miss an input, over the graph :mod:`._input_graph`
     declares, so a caller loads only what its own screen reads.  That graph
     was a paragraph naming seven relationships every routed loader had to
     remember, then from plan step X-au-g-2c-2 an option set,
@@ -392,7 +392,7 @@ def amounts_by_key(
     **It loads what it prices before it prices** (plan step plan#4093,
     ruling plan#4121): the parents missing an input the rules read are
     re-selected first, over
-    :data:`~app.utils.amount_relationships.PRICING`, so the resolve below
+    :data:`~._input_graph.PRICING`, so the resolve below
     runs no query whatever its caller loaded, and a set already loaded
     costs none at all.  The load and the walk are the set door's one body
     (:func:`._inputs._priced_each`), which :func:`amounts_by_key_or_none`

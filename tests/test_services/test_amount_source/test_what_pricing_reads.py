@@ -23,7 +23,7 @@ from tests._test_helpers import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._inputs import _load_inputs
-from app.utils.amount_relationships import PRICING
+from app.services.cash_ledger._input_graph import PRICING
 
 from ._helpers import (
     _OLD_PRICE,

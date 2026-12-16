@@ -232,7 +232,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             matcher, ``spending_analysis`` and
             ``savings_dashboard_service._metrics`` -- and the amount model's
             set doors load it for a settled row they value
-            (``amount_relationships.VALUATION``).
+            (``cash_ledger._input_graph.VALUATION``).
 
     Returns:
         The recorded figure (:func:`_recorded_figure`) -- for a row the sum of

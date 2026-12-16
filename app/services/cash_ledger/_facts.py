@@ -524,7 +524,7 @@ def _unwindowed_contributing_rows(
     ``selectinload(entries)`` was a third, a missing one being the seam that
     shipped two different balances for one row in CRIT-01 / F-009; the
     reservation's input is the plan door's own load since plan step
-    plan#4541 (:data:`~app.utils.amount_relationships.PROJECTION`), so no
+    plan#4541 (:data:`~._input_graph.PROJECTION`), so no
     caller can forget it.
     PRIVATE, and out of the W9909 registry for the same reason as before:
     an implementation detail of the loader, not a leaf surface.

@@ -35,7 +35,7 @@ import pytest
 
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
-from app.utils.amount_relationships import DEFINITION
+from app.services.cash_ledger._input_graph import DEFINITION, _relation_of
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -151,12 +151,12 @@ def _pricing_tables():
     """The tables pricing a definition reads, off the declared graph.
 
     Each definition's own table and every table one of its inputs holds
-    (:data:`~app.utils.amount_relationships.DEFINITION`), so an input added
+    (:data:`~app.services.cash_ledger._input_graph.DEFINITION`), so an input added
     to the graph is counted here too.  Read at call time, because one input
     is a backref the mappers declare only once they are configured.
     """
     return {table.__table__.fullname for table in DEFINITION} | {
-        node.relation.property.mapper.local_table.fullname
+        _relation_of(node).property.mapper.local_table.fullname
         for inputs in DEFINITION.values() for node in inputs
     }
 

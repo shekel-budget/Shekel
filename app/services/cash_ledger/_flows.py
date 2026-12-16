@@ -64,7 +64,6 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.services.transfer_legs import PlanItem, parent_of
-from app.utils.amount_relationships import PROJECTION
 from app.utils.balance_predicates import is_projected
 
 from ._amount_source import AmountBasis
@@ -73,6 +72,7 @@ from ._amounts import (
     _contribution_of,
     _entry_aware_amount,
 )
+from ._input_graph import PROJECTION
 from ._inputs import _load_inputs
 
 #: What a parent no longer projected moves the plan by.
@@ -89,7 +89,7 @@ def planned_deltas(
     account (``balance_at._cash_fold._cash_plan``) before it adds the
     figures up by landing day and by pay period.  It loads what it prices
     for the whole set first -- the parents missing an input of
-    :data:`~app.utils.amount_relationships.PROJECTION`, re-selected in one
+    :data:`~._input_graph.PROJECTION`, re-selected in one
     batched statement per input (:func:`._inputs._load_inputs`) -- so a plan
     of one item and a plan of a thousand cost the same statements, a plan
     missing nothing costs none, and the pricing after it runs no query.

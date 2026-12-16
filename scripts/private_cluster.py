@@ -146,17 +146,14 @@ BAKED_PGDATA = "/pgdata-baked"
 # WAL and all, is a tmpfs of its container's own.  ``fsync=off`` stops PostgreSQL's syncs, not
 # the kernel's write-back: in the container's writable layer a full run (19,511 tests, each
 # cloning a database and dropping it) dirtied 500 GB of pages, and the disk under it took
-# 120 GB while it ran (2026-12-15).  The shared test cluster's was a tmpfs (c0cd0bba0) until
-# e329151b9 moved it for ``STRATEGY FILE_COPY``'s reflinks; every clone has been ``WAL_LOG``
-# since.  The SAME ``docker run`` that mounts it copies the baked cluster in before the image's
-# entrypoint runs (ruling plan#4659): a mount exists only from a container's start, and an
-# entrypoint that finds PGDATA populated skips initdb.
+# 120 GB while it ran (2026-12-15).  The SAME ``docker run`` that mounts it copies the baked
+# cluster in before the image's entrypoint runs (ruling plan#4659): a mount exists only from a
+# container's start, and an entrypoint that finds PGDATA populated skips initdb.
 PGDATA = "/pgdata"
 # A tmpfs holds only the pages written, so this is a ceiling, not a reservation.  A full run
-# at ``-n 12`` peaked at 500 MB, 128 MB of it WAL (2026-12-15): about four times that.  A
-# cluster that outgrows it dies at the write that finds no room (measured at 100 MB: postgres
-# PANICs, and ``--rm`` removes its container and log), so every later test fails to connect:
-# loudly, though no error names the cause.
+# at ``-n 12`` peaked at 500 MB, 128 MB of it WAL (2026-12-15): about four times that.  A write
+# that finds no room says "No space left on device": a table's is an ERROR the cluster
+# survives, WAL's a PANIC that can end it (measured 2026-12-16).
 _PGDATA_CAP_BYTES = 2 * 1024 ** 3
 # The ``docker run`` arguments that put a cluster's data there: a start's, and the bake's.
 DATA_IN_MEMORY = ("-e", f"PGDATA={PGDATA}", "--mount",
@@ -295,6 +292,11 @@ _HOST_DOCKER_OVERRIDE = "SHEKEL_ALLOW_HOST_DOCKER"
 
 class ClusterError(RuntimeError):
     """The cluster could not be started, or is not usable; the message says which and why."""
+
+
+class ClusterEnded(ClusterError):
+    """The cluster's container started, then ended by itself before it accepted a connection:
+    its image cannot run one.  The image builder rebuilds on this start failure alone."""
 
 
 class Interrupted(KeyboardInterrupt):
@@ -661,16 +663,10 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     created; its id.
 
     NO PUBLISHED PORT.  The cluster serves one process on this machine, so a port buys
-    nothing and costs a whole failure class: on a rootless daemon ``dockerd`` picks the port
-    inside the container's network namespace and rootlesskit then binds that number on the
-    HOST, where a live outbound connection often already owns it.  ``ip_local_port_range``
-    is 32768-60999, byte-identical to docker's publish band, and this host routinely holds
-    thousands of sockets in it.  Measured: 5 of 12 container starts failed, and 3 of 12
-    still failed with no port ever recycled, so it is not a release race -- it is two
-    allocators in two namespaces sharing one number space.  The root daemon does not hit it
-    (0 of 8), which is why this only surfaced on moving off it.  A socket has no allocator
-    and no shared namespace: the cluster's directory carries its own name, which its caller
-    made unique.
+    nothing and costs a whole failure class: 3 to 5 starts in 12 failed on a port a rootless
+    daemon chose (``scripts/_bake_container.py`` holds the measurement and says why).  A
+    socket has no allocator and no shared namespace: the cluster's directory carries its own
+    name, which its caller made unique.
 
     ``--network=none`` follows from having no port, which also takes the cluster off the
     experimental gvisor-tap-vsock driver the rootless daemon falls back to when slirp4netns
@@ -702,7 +698,7 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     return started.stdout.strip()
 
 
-def _wait_ready(name: str, container: str, directory: Path, seconds: float,
+def _wait_ready(name: str, token: str, container: str, seconds: float,
                 held: _HeldSignals) -> None:
     """Block until the cluster accepts connections on its socket, and the socket is on this
     side of the mount; a signal its caller sent ends the wait after the probe it landed in.
@@ -718,7 +714,11 @@ def _wait_ready(name: str, container: str, directory: Path, seconds: float,
     can answer ``pg_isready`` and still have left no socket here, and a URL naming a socket
     that does not exist would fail deep inside its caller, pointing at the database.
 
+    A container whose postgres exited is gone (``--rm``), so a probe that fails asks whether
+    anything still carries ``token``, rather than waiting out the cap on nothing.
+
     Raises:
+        ClusterEnded: when its container has ended.
         ClusterError: when it is not ready within ``seconds``, or left no socket.
         KeyboardInterrupt: when its caller has sent a signal (:meth:`_HeldSignals.act`).
     """
@@ -728,10 +728,13 @@ def _wait_ready(name: str, container: str, directory: Path, seconds: float,
         held.act()
         if not probed.returncode:
             break
+        if not _labelled(token):
+            raise ClusterEnded(f"{name} ended before it accepted connections, and its log "
+                               "went with it")
         if time.monotonic() >= deadline:
             raise ClusterError(f"{name} did not accept connections within {seconds:g}s")
         time.sleep(0.1)
-    socket_file = directory / _SOCKET_FILE
+    socket_file = socket_dir(token) / _SOCKET_FILE
     if not (socket_file.exists() and stat.S_ISSOCK(socket_file.stat().st_mode)):
         raise ClusterError(f"{name} reported ready but left no socket at {socket_file}")
 
@@ -782,7 +785,7 @@ def start(name: str, token: str, image: str, *,
             held.act()
             container = _run_container(name, token, image, directory)
             held.act()
-            _wait_ready(name, container, directory, seconds, held)
+            _wait_ready(name, token, container, seconds, held)
             cluster = Cluster(container, directory)
             if hand_over is not None:
                 hand_over(cluster)
@@ -795,7 +798,7 @@ def start(name: str, token: str, image: str, *,
             if held.signals:
                 raise Interrupted(held.signals[0], survived) from failed
             if survived:
-                raise ClusterError(f"{failed}.  Stopping it left something behind: "
+                raise type(failed)(f"{failed}.  Stopping it left something behind: "
                                    + " ".join(survived)) from failed
             raise
     return cluster

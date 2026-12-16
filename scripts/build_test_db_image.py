@@ -88,12 +88,13 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -552,8 +553,9 @@ def _private_cluster() -> ModuleType:
 def _started(tag: str) -> Iterator[Cluster]:
     """The image ``tag`` started AS A RUN STARTS IT (ruling plan#4660), for as long as the
     ``with`` lasts: through ``scripts/private_cluster.py``'s start, in memory and non-durable,
-    owned by a token this makes and stopped by it whatever happens, so the baked image has one
-    way to start.  Anything the stop could not remove is named on stderr, never dropped.
+    owned by a token this makes and stopped by it on every way out but a KILL
+    (:func:`_end_on_signal`), so the baked image has one way to start.  Anything the stop
+    could not remove is named on stderr, never dropped.
 
     Args:
         tag: Image reference to start.
@@ -562,8 +564,10 @@ def _started(tag: str) -> Iterator[Cluster]:
         The started cluster.
 
     Raises:
-        DockerError: When the cluster did not start.  A FAULT, never a verdict: a container
-            that never accepted a question says nothing about what the image holds.
+        BuildError: When the cluster ended by itself before it accepted a question.  A
+            VERDICT: the image cannot run one, so ``main`` rebuilds it.
+        DockerError: When it did not start for any other reason, docker's refusal or a
+            cluster still starting at the cap.  A FAULT: it says nothing about the image.
     """
     cluster_home = _private_cluster()
     token = cluster_home.new_token()
@@ -572,6 +576,8 @@ def _started(tag: str) -> Iterator[Cluster]:
             cluster = cluster_home.start(
                 f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}", token, tag
             )
+        except cluster_home.ClusterEnded as ended:
+            raise BuildError(f"{tag} holds a cluster that cannot run: {ended}") from ended
         except cluster_home.ClusterError as unstarted:
             raise DockerError(f"{tag} could not be started: {unstarted}") from unstarted
         yield cluster
@@ -909,11 +915,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.print_tag:
             print(tag)
             return 0
-        # ONE DAEMON FOR ALL OF IT: the one a run's cluster goes to, exported as
-        # ``scripts/test.sh`` exports it, so the bake, the prune and the
-        # verification's start (``scripts/private_cluster.py``) cannot reach two
-        # daemons when this runs by hand with ``DOCKER_HOST`` unset.
-        chosen = _private_cluster().endpoint()
+        # ONE DAEMON FOR ALL OF IT: the one a run's cluster goes to, judged before
+        # anything is asked of it and exported, as ``scripts/test.sh`` does, so by
+        # hand with ``DOCKER_HOST`` unset nothing is baked on a daemon the
+        # verification's start (``scripts/private_cluster.py``) then refuses.
+        cluster_home = _private_cluster()
+        try:
+            chosen = cluster_home.daemon()
+        except cluster_home.ClusterError as refused:
+            print(f"ERROR: {refused}", file=sys.stderr)
+            return 2
         if chosen:
             os.environ["DOCKER_HOST"] = chosen
         present = image_exists(tag)
@@ -952,5 +963,21 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def _end_on_signal(signum: int, _frame: FrameType | None) -> None:
+    """End on TERM or HUP as on a Ctrl-C, by an exception, so each ``finally`` here removes
+    the container it started.  Unhandled, either signal ends Python with none of them run,
+    and a container keeps its cluster in memory until it is found.  A second one is
+    ignored, so it cannot cut that removal short.
+
+    Raises:
+        SystemExit: Always, with the status a shell gives a command the signal ended.
+    """
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    for _ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(_ending, _end_on_signal)
     raise SystemExit(main())

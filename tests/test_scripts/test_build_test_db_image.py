@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -97,6 +98,8 @@ def _events_fixture(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
         raise AssertionError(f"a builder test reached the real prune: {command} in {cwd}")
 
     monkeypatch.setattr(_PRUNE, "_run", _refuse)
+    # ``main`` asks which daemon it may use before anything else; no case here needs one.
+    monkeypatch.setattr(private_cluster, "daemon", lambda: "")
     return log
 
 
@@ -331,6 +334,35 @@ class TestADockerFaultIsNotAVerdictAboutTheImage:
 
         assert _MODULE.main([]) == 0
         assert rebuilt == ["shekel-test-db:deadbeef"]
+
+
+class TestTheBuilderUsesOnlyADaemonAClusterMayGoTo:
+    """``main`` takes its daemon from ``private_cluster.daemon``, which refuses the system one.
+
+    The bake and the verification's start must reach ONE daemon, judged before anything is
+    made on it: named and not judged, a by-hand run with no rootless socket baked on the
+    daemon that runs production, then refused to verify what it had left there.
+    """
+
+    def test_every_docker_command_goes_to_the_daemon_it_names(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The daemon's answer is in ``DOCKER_HOST`` by the first docker question."""
+        asked: list[str | None] = []
+        monkeypatch.setenv("DOCKER_HOST", "unix:///another/docker.sock")
+        monkeypatch.setattr(private_cluster, "daemon", lambda: "unix:///rootless/docker.sock")
+        monkeypatch.setattr(_MODULE, "image_tag", lambda: "shekel-test-db:deadbeef")
+        monkeypatch.setattr(_MODULE, "_verify_image", lambda tag: None)
+
+        def _present(_tag: str) -> bool:
+            """Record the daemon docker would be handed; the image is there."""
+            asked.append(os.environ.get("DOCKER_HOST"))
+            return True
+
+        monkeypatch.setattr(_MODULE, "image_exists", _present)
+
+        assert _MODULE.main([]) == 0
+        assert asked == ["unix:///rootless/docker.sock"]
 
 
 class TestStaleImagesArePrunedOnlyAfterABuild:

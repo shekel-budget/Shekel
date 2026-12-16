@@ -9,6 +9,11 @@ snapshot, and plan#1192's DONE TEST (:func:`_done_test_problems`).  The rehearsa
 after its own last act, and its ``--check`` on a copy the owner performed the acts on, so the
 two modes grade one set of arms.  Pressing the app's doors is :mod:`reconcile_rehearsal`'s.
 
+**The act ruling plan#2433 held back is graded on its own** (step plan#2436): on a copy every
+other act is already performed on, its pre-state (:func:`match_markers`) and its post-state
+(:func:`held_back_problems`), which both of the rehearsal's modes call for it as they call
+:func:`moved_markers` and :func:`post_state_problems` for the rest.
+
 It runs inside whichever app the rehearsal built, production's ``app/`` (the rehearsal's own
 docstring says why); every figure it states goes only to the rehearsal's output.
 """
@@ -43,8 +48,18 @@ from reconcile_residue import ZERO, residue_of
 #: The one act ruling **plan#2433** holds back, by its transfer: SECU's
 #: 2026-04-22 Van Loan line, whose match to transfer 322 moves the payment
 #: onto the day Van Loan's books open, which the accept door refuses and no
-#: door can move (measured 2026-10-30).  Step plan#2436 performs it.
+#: door can move (measured 2026-10-30).  Step plan#2436 lets a set-up loan's
+#: books open on its origination (ruling plan#3954) and performs it, on a copy
+#: every other act is already performed on (:func:`held_back_act`).
 HELD_BACK = {322: "step plan#2436 (ruling plan#2433)"}
+
+
+#: The acts a performance of the held-back act alone leaves its snapshot and
+#: post-state to grade beside it: none, in :func:`acts_of`'s shape.  Every
+#: other act is already performed on the copy it runs on, and the held-back
+#: act is the one it performs, so what must stand untouched is the card items
+#: alone (:func:`_standing` with nothing held back).
+HELD_BACK_ONLY = ((), (), (), ())
 
 
 #: The kinds of the Reconcile page's row token that carry a MOVEMENT's id
@@ -225,6 +240,29 @@ def acts_of(sheet: dict) -> "tuple[list[MatchAct], list[dict], list[dict], list[
     return matches, cancels, deletes, held
 
 
+def held_back_act(acts: tuple) -> MatchAct:
+    """Return the act ruling plan#2433 held back, as the match step plan#2436 performs.
+
+    The sheet's line matched to its SETTLED transfer's own payment on the
+    account, the row the sheet names (``settlement`` on the MATCH pane,
+    :meth:`MatchAct.offered_as`), so :func:`match_problems` grades it as it
+    grades every other match.
+
+    Args:
+        acts: :func:`acts_of`'s answer, whose last member is the held back.
+
+    Raises:
+        SystemExit: When the sheet holds back other than one pair: which one
+            the performance is of is not guessed.
+    """
+    if len(acts[3]) != 1:
+        raise SystemExit(f"the act sheet holds back {len(acts[3])} pairs, not the one "
+                         "ruling plan#2433 named")
+    (pair,) = acts[3]
+    return MatchAct(f"Match {named(pair['line'])} to transfer {pair['transfer_id']}",
+                    pair["line"], pair["row"], pair["transfer_id"])
+
+
 def line_id_of(account_id: int, line: dict) -> "int | None":
     """Return the recorded id of the sheet's *line*, or ``None`` when unrecorded.
 
@@ -320,6 +358,30 @@ def moved_markers(account_id: int, digest: str, acts: tuple) -> "list[str]":
             StatementImport.file_digest == digest,
         )).scalars()
     ]
+    problems += match_markers(account_id, matches)
+    for row in cancels:
+        txn = _live_row(row["transaction_id"])
+        if txn is None or not _status_is(txn, StatusEnum.DONE):
+            problems.append(f"row {row['transaction_id']} is not a live Paid row")
+    for row in deletes:
+        if db.session.get(TransactionEntry, row["entry_id"]) is None or \
+                _entry_matched(row["entry_id"]):
+            problems.append(f"envelope line {row['entry_id']} is gone or matched")
+    return problems
+
+
+def match_markers(account_id: int, matches: "list[MatchAct]") -> "list[str]":
+    """Return every match in *matches* whose PRE-STATE has moved, one sentence each.
+
+    :func:`moved_markers`' half for the matches, and the whole of the
+    held-back performance's (:func:`held_back_act`): the line already
+    matched; a still-Projected transfer no longer a live Projected one; a
+    sheet row's movement gone, matched, or off the day the sheet read it on.
+
+    Returns:
+        Empty when no match's pre-state has moved.
+    """
+    problems = []
     for act in matches:
         if _line_match(account_id, act.line) is not None:
             problems.append(f"{named(act.line)} is already matched")
@@ -333,14 +395,6 @@ def moved_markers(account_id: int, digest: str, acts: tuple) -> "list[str]":
         if entry is None or _entry_matched(entry.id) or \
                 entry.settled_on != date.fromisoformat(act.row["day"]):
             problems.append(f"movement {act.row['entry_id']} is gone, matched or re-dated")
-    for row in cancels:
-        txn = _live_row(row["transaction_id"])
-        if txn is None or not _status_is(txn, StatusEnum.DONE):
-            problems.append(f"row {row['transaction_id']} is not a live Paid row")
-    for row in deletes:
-        if db.session.get(TransactionEntry, row["entry_id"]) is None or \
-                _entry_matched(row["entry_id"]):
-            problems.append(f"envelope line {row['entry_id']} is gone or matched")
     return problems
 
 
@@ -670,15 +724,100 @@ def post_state_problems(
         problems += delete_problems(
             row["transaction_id"], row["entry_id"], gone,
             snapshot.envelopes[str(row["transaction_id"])])
+    problems += _standing_problems(acts_sheet, held, snapshot)
+    return problems + _done_test_problems(account_id, acts_sheet, held)
+
+
+def _standing_problems(acts_sheet: dict, held: "list[dict]", snapshot: Snapshot) -> "list[str]":
+    """Return every untouched item (:func:`_standing`) that moved since *snapshot*.
+
+    Both post-states' arm for what no act may touch: :func:`post_state_problems`'
+    (the card items and the held-back act) and :func:`held_back_problems`'
+    (the card items alone).
+    """
     standing, before = jsonable(_standing(acts_sheet, held)), snapshot.standing
     # A key one side holds and the other does not is a snapshot this act sheet
     # did not write, or one an older version of this file keyed otherwise; it
     # fails rather than letting the item go ungraded.
-    problems += [
+    problems = [
         f"no act may touch {key}, and it moved: {before[key]} -> {state}" if key in before
         else f"no act may touch {key}, and the snapshot does not hold it"
         for key, state in standing.items() if key not in before or before[key] != state
     ]
-    problems += [f"the snapshot holds {key}, which the act sheet does not name"
-                 for key in sorted(set(before) - set(standing))]
-    return problems + _done_test_problems(account_id, acts_sheet, held)
+    return problems + [f"the snapshot holds {key}, which the act sheet does not name"
+                       for key in sorted(set(before) - set(standing))]
+
+
+def held_back_problems(
+    account_id: int, acts_sheet: dict, act: MatchAct, snapshot: Snapshot,
+) -> "list[str]":
+    """Grade the post-state of the held-back act performed alone (step plan#2436).
+
+    The one set the held-back rehearsal and its ``--check`` both call, as
+    :func:`post_state_problems` is for the other acts:
+
+    * the act's own arm (:func:`match_problems`): the line matched to the
+      sheet's movement, now on the bank's day;
+    * **every side of the transfer on the bank's day**, the loan's leg
+      included: the leg the books boundary refused while a set-up loan's
+      books opened on its opening record (ruling plan#3954);
+    * the card items as *snapshot* holds them (:func:`_standing_problems`);
+    * **plan#2436's done test**: the line's day and the day the movement
+      sat on before the act each AGREE on the account's disagreement list
+      (:func:`_agreeing_problems`).
+
+    Plan#1192's whole done test is not graded here: it refuses a list whose
+    books span has moved since the sheet was derived
+    (:func:`_done_test_problems`), and a copy taken after the other acts were
+    performed holds the later balances that move it.
+
+    Returns:
+        Every failed arm's sentence; empty when the post-state holds.
+    """
+    problems = match_problems(account_id, act) + _transfer_side_problems(act)
+    problems += _standing_problems(acts_sheet, HELD_BACK_ONLY[3], snapshot)
+    days = {date.fromisoformat(act.line["posted_on"]), date.fromisoformat(act.row["day"])}
+    return problems + _agreeing_problems(account_id, days)
+
+
+def _transfer_side_problems(act: MatchAct) -> "list[str]":
+    """Return why every side of *act*'s transfer is not on its line's day.
+
+    Both accounts' sides, where :func:`act_movements` reads the reconciled
+    account's alone.
+    """
+    posted_on = date.fromisoformat(act.line["posted_on"])
+    sides = db.session.execute(db.select(TransactionEntry.id, TransactionEntry.settled_on).where(
+        (TransactionEntry.expense_transfer_id == act.transfer_id)
+        | (TransactionEntry.income_transfer_id == act.transfer_id),
+    ).order_by(TransactionEntry.id)).all()
+    if not sides:
+        return [f"{act.title}: transfer {act.transfer_id} has no side"]
+    astray = [entry_id for entry_id, settled_on in sides if settled_on != posted_on]
+    if astray:
+        return [f"{act.title}: transfer {act.transfer_id}'s side(s) {astray} not dated the "
+                f"bank's {posted_on}"]
+    return []
+
+
+def _agreeing_problems(account_id: int, days: "set[date]") -> "list[str]":
+    """Return why each of *days* does not AGREE on the account's disagreement list.
+
+    **A day agrees only inside a stretch the list calls agreeing**: a day it
+    does not compare, or one outside the books span, is not a day that agrees
+    (:func:`_done_test_problems` holds the same line).
+    """
+    account = db.session.get(Account, account_id)
+    listing = outstanding_difference.disagreement_list(
+        account, balance_at.BalanceContext.build(account.user_id))
+    if listing is None:
+        return ["the done test: the account has no disagreement list"]
+    kinds = {
+        day: stretch.kind for stretch in listing.stretches for day in days
+        if stretch.verdict.first_day <= day <= stretch.verdict.last_day
+    }
+    return [
+        f"the done test: {day} is "
+        f"{kinds[day].value if day in kinds else 'outside the books span'}, not agreeing"
+        for day in sorted(days) if kinds.get(day) is not StretchKind.AGREES
+    ]

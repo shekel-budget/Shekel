@@ -8,9 +8,10 @@ starts and stops it here; the release rehearsal kit's bench
 2026-10-18, point 1), and one way a client tool reaches the cluster from inside its
 container (``balance:R-BAL327``).  It is a container on a rootless daemon this module
 chooses, and a start refuses any other (:func:`daemon`), reached over a UNIX SOCKET in a
-directory under ``XDG_RUNTIME_DIR``, with no network and no port.  ``client`` judges no
-daemon: it runs its tool in the container it is named, on the daemon :func:`endpoint` names,
-and the rehearsal kit names only the id its own start handed over (the K1a-3 review's B-2).
+directory under ``XDG_RUNTIME_DIR``, with no network and no port, its data in memory
+(:data:`PGDATA`).  ``client`` judges no daemon: it runs its tool in the container it is
+named, on the daemon :func:`endpoint` names, and the rehearsal kit names only the id its own
+start handed over (the K1a-3 review's B-2).
 
 A cluster is OWNED BY A TOKEN its caller makes before starting it (the coordinator's ruling on
 K1a commit B, 2026-10-19).  The start labels the container with the token as ``docker run``
@@ -38,7 +39,7 @@ be one a cluster may go to (:func:`daemon`); a caller that runs docker itself be
 a started cluster by, from the socket directory ``start`` handed over (:func:`url`).
 ``client`` runs a PostgreSQL client tool -- ``pg_restore``, ``pg_dump``, ``psql`` -- INSIDE
 a started cluster's container, given its id, at the cluster's socket as the image's user
-(:func:`_in_container`).  The process BECOMES that ``docker exec``, so what it reads reaches
+(:func:`in_container`).  The process BECOMES that ``docker exec``, so what it reads reaches
 the tool, and what the tool writes and its exit status are the caller's.  The tools are the
 image's, so a caller needs no PostgreSQL tools of its own, and theirs are always the
 cluster's major (``balance:R-BAL327``).
@@ -116,10 +117,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType, TracebackType
 
-# The superuser the image was baked with (``scripts/build_test_db_image.py``'s
-# ``_BUILD_USER``); ``test.sh`` builds its connection URLs with the same name and password.
-_USER = "shekel_user"
-_PASSWORD = "shekel_pass"
+# Every throwaway cluster's superuser: the bake makes the cluster with it, so each start
+# of the image has it.  The ONE home of its name and password, which the bake reads here.
+USER = "shekel_user"
+PASSWORD = "shekel_pass"
 
 # The label ``docker run`` puts on the container, its value the caller's token: how the
 # daemon says which containers a caller made.  A ``label=<key>=<value>`` filter matches the
@@ -137,8 +138,29 @@ _TOKEN_SHAPE = re.compile(rf"[0-9a-f]{{{2 * _TOKEN_BYTES}}}")
 _SOCKET_DIR_PREFIX = "shekel-cluster-"
 
 # Where the image keeps its cluster: outside the base image's declared VOLUME, which
-# ``docker commit`` does not capture (``scripts/build_test_db_image.py``'s ``_BAKED_PGDATA``).
-_PGDATA = "/pgdata-baked"
+# ``docker commit`` does not capture.  No cluster ever RUNS here: the bake copies its stopped
+# cluster in (``scripts/_bake_container.py``), and a start copies it out to :data:`PGDATA`.
+BAKED_PGDATA = "/pgdata-baked"
+
+# THE CLUSTER RUNS IN MEMORY (plan#4640, ruling plan#4660), the bake's too: its data directory,
+# WAL and all, is a tmpfs of its container's own.  ``fsync=off`` stops PostgreSQL's syncs, not
+# the kernel's write-back: in the container's writable layer a full run (19,511 tests, each
+# cloning a database and dropping it) dirtied 500 GB of pages, and the disk under it took
+# 121 GB, net of its background rate (2026-12-15).  The SAME ``docker run`` that mounts it
+# copies the baked cluster in before the image's entrypoint runs (ruling plan#4659): a mount
+# exists only from a container's start, and an entrypoint that finds PGDATA populated skips initdb.
+PGDATA = "/pgdata"
+# A tmpfs holds only the pages written, so this is a ceiling, not a reservation.  A full run
+# at ``-n 12`` peaked at 500 MB, 128 MB of it WAL (2026-12-15): about four times that.  A write
+# that finds no room says "No space left on device": a table's is an ERROR the cluster
+# survives, WAL's a PANIC that can end it (measured 2026-12-16).
+_PGDATA_CAP_BYTES = 2 * 1024 ** 3
+# The ``docker run`` arguments that put a cluster's data there: a start's, and the bake's.
+DATA_IN_MEMORY = ("-e", f"PGDATA={PGDATA}", "--mount",
+                  f"type=tmpfs,destination={PGDATA},tmpfs-size={_PGDATA_CAP_BYTES}")
+# ``docker-entrypoint.sh`` is the upstream image's ENTRYPOINT; ``"$@"`` is the ``-c`` settings.
+_SEED_THEN_START = (f'cp -a {BAKED_PGDATA}/. {PGDATA}/ '
+                    '&& exec docker-entrypoint.sh postgres "$@"')
 
 # Inside the container, the socket directory is mounted HERE and not over the default
 # ``/var/run/postgresql``: the entrypoint chowns that path to a subuid-mapped user and
@@ -202,7 +224,9 @@ _SOCKET_DIR_BYTES = _SUN_PATH_BYTES - len(f"/{_SOCKET_FILE}".encode())
 # test-db had ``fsync=off``, ``synchronous_commit=off`` and ``full_page_writes=off``.
 # Per-test drop-and-reclone is thousands of DDL cycles, and docs/testing-standards.md
 # prices one at 1618 ms with fsync on against 31 ms with it off.  The cluster lives for one
-# run, so a crash losing its last transactions costs a re-run and nothing else.
+# run, so a crash losing its last transactions costs a re-run and nothing else.  They decide
+# what PostgreSQL writes and when it syncs, never where the pages land: that is the data
+# directory's, in memory (:data:`PGDATA`).
 #
 # THE LOCK TABLE IS SIZED FOR THE SUITE rather than left at PostgreSQL's default of 64
 # (finding BAL-570).  The table is shared by the whole cluster and a lock keeps its slot
@@ -240,12 +264,11 @@ _SOCKET_DIR_BYTES = _SUN_PATH_BYTES - len(f"/{_SOCKET_FILE}".encode())
 # transaction tops out near the 14,912 above (the first boot holds 1,519).  At 256 the
 # suite no longer fails when one transaction outgrows that ceiling, so it is no alarm for
 # one.
+NON_DURABLE = ("fsync=off", "synchronous_commit=off", "full_page_writes=off")  # the bake's too
 _SETTINGS = (
     "lock_timeout=10000",
     "statement_timeout=30000",
-    "fsync=off",
-    "synchronous_commit=off",
-    "full_page_writes=off",
+    *NON_DURABLE,
     "max_locks_per_transaction=256",
     # No TCP listener at all, even inside the container's own namespace.
     "listen_addresses=",
@@ -269,6 +292,11 @@ _HOST_DOCKER_OVERRIDE = "SHEKEL_ALLOW_HOST_DOCKER"
 
 class ClusterError(RuntimeError):
     """The cluster could not be started, or is not usable; the message says which and why."""
+
+
+class ClusterEnded(ClusterError):
+    """The cluster's container started, then ended by itself before it accepted a connection:
+    its image cannot run one.  The image builder rebuilds on this start failure alone."""
 
 
 class Interrupted(KeyboardInterrupt):
@@ -479,15 +507,15 @@ def url(directory: Path | str, database: str) -> str:
     2026-10-19): ``test.sh`` builds its two URLs here, and the rehearsal kit its own.
     SQLAlchemy passes the query string through to libpq untouched, so one URL serves both.
     """
-    return f"postgresql://{_USER}:{_PASSWORD}@/{database}?host={directory}"
+    return f"postgresql://{USER}:{PASSWORD}@/{database}?host={directory}"
 
 
-def _in_container(container: str, tool: str, *args: str, attach_stdin: bool = False
-                  ) -> list[str]:
+def in_container(container: str, tool: str, *args: str, attach_stdin: bool = False
+                 ) -> list[str]:
     """The docker arguments that run the PostgreSQL client ``tool``, given ``args``, inside
     ``container``, at the cluster's socket as the image's user: the ONE home of that spelling
-    from inside the container (``balance:R-BAL327``), which the readiness probe and
-    ``client`` both run.
+    from inside the container (``balance:R-BAL327``), which the readiness probe, ``client``
+    and the image builder's verification (``scripts/build_test_db_image.py``) all run.
 
     The socket and the user go in as libpq's ``PGHOST`` and ``PGUSER``, so the tool's own
     arguments say only what it is to do, and name a database by its name.  ``attach_stdin``
@@ -496,7 +524,7 @@ def _in_container(container: str, tool: str, *args: str, attach_stdin: bool = Fa
     standard input holds, a terminal's keystrokes included.
     """
     return ["exec", *(["-i"] if attach_stdin else []), "-e", f"PGHOST={_SOCKETS}",
-            "-e", f"PGUSER={_USER}", container, tool, *args]
+            "-e", f"PGUSER={USER}", container, tool, *args]
 
 
 def _docker_env() -> dict[str, str]:
@@ -635,16 +663,10 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     created; its id.
 
     NO PUBLISHED PORT.  The cluster serves one process on this machine, so a port buys
-    nothing and costs a whole failure class: on a rootless daemon ``dockerd`` picks the port
-    inside the container's network namespace and rootlesskit then binds that number on the
-    HOST, where a live outbound connection often already owns it.  ``ip_local_port_range``
-    is 32768-60999, byte-identical to docker's publish band, and this host routinely holds
-    thousands of sockets in it.  Measured: 5 of 12 container starts failed, and 3 of 12
-    still failed with no port ever recycled, so it is not a release race -- it is two
-    allocators in two namespaces sharing one number space.  The root daemon does not hit it
-    (0 of 8), which is why this only surfaced on moving off it.  A socket has no allocator
-    and no shared namespace: the cluster's directory carries its own name, which its caller
-    made unique.
+    nothing and costs a whole failure class: 3 to 5 starts in 12 failed on a port a rootless
+    daemon chose (``scripts/_bake_container.py`` holds the measurement and says why).  A
+    socket has no allocator and no shared namespace: the cluster's directory carries its own
+    name, which its caller made unique.
 
     ``--network=none`` follows from having no port, which also takes the cluster off the
     experimental gvisor-tap-vsock driver the rootless daemon falls back to when slirp4netns
@@ -654,16 +676,20 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     makes docker refuse the run ("Conflict"), and the start's stop then removes nothing of
     that container, which does not carry this token.
 
+    The data directory is a tmpfs of the container's own, which ``sh`` fills from the baked
+    cluster before it becomes the image's entrypoint (:data:`PGDATA` says why).
+
     Raises:
         ClusterError: when docker refuses to start it.
     """
     started = _docker(
         "run", "-d", "--rm", "--name", name, "--label", f"{_TOKEN_LABEL}={token}",
         "--network=none",
-        "-e", f"POSTGRES_USER={_USER}", "-e", f"POSTGRES_PASSWORD={_PASSWORD}",
-        "-e", "POSTGRES_DB=postgres", "-e", f"PGDATA={_PGDATA}",
+        "-e", f"POSTGRES_USER={USER}", "-e", f"POSTGRES_PASSWORD={PASSWORD}",
+        "-e", "POSTGRES_DB=postgres", *DATA_IN_MEMORY, "--entrypoint", "sh",
         "-v", f"{directory}:{_SOCKETS}",
         image,
+        "-c", _SEED_THEN_START, "sh",
         *(arg for setting in _SETTINGS for arg in ("-c", setting)),
     )
     if started.returncode:
@@ -672,7 +698,7 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     return started.stdout.strip()
 
 
-def _wait_ready(name: str, container: str, directory: Path, seconds: float,
+def _wait_ready(name: str, token: str, container: str, seconds: float,
                 held: _HeldSignals) -> None:
     """Block until the cluster accepts connections on its socket, and the socket is on this
     side of the mount; a signal its caller sent ends the wait after the probe it landed in.
@@ -680,27 +706,35 @@ def _wait_ready(name: str, container: str, directory: Path, seconds: float,
     messages.
 
     Asking over the socket is safe for an image that ships a populated PGDATA, as the
-    baked test image does: the entrypoint skips initdb, so the window in which its
-    temporary server answers on a socket before the real server exists never opens.
+    baked test image does: the start copies it into memory before the entrypoint runs, which
+    finds it populated and skips initdb, so the window in which its temporary server answers
+    on a socket before the real server exists never opens.
     ``scripts/build_test_db_image.py``, whose bake container DOES run initdb, is the one
     that cannot trust a socket.  Readiness and a usable socket are two facts: a container
     can answer ``pg_isready`` and still have left no socket here, and a URL naming a socket
     that does not exist would fail deep inside its caller, pointing at the database.
 
+    A container whose postgres exited is gone (``--rm``), so a probe that fails asks whether
+    anything still carries ``token``, rather than waiting out the cap on nothing.
+
     Raises:
+        ClusterEnded: when its container has ended.
         ClusterError: when it is not ready within ``seconds``, or left no socket.
         KeyboardInterrupt: when its caller has sent a signal (:meth:`_HeldSignals.act`).
     """
     deadline = time.monotonic() + seconds
     while True:
-        probed = _docker(*_in_container(container, "pg_isready", "-q"))
+        probed = _docker(*in_container(container, "pg_isready", "-q"))
         held.act()
         if not probed.returncode:
             break
+        if not _labelled(token):
+            raise ClusterEnded(f"{name} ended before it accepted connections, and its log "
+                               "went with it")
         if time.monotonic() >= deadline:
             raise ClusterError(f"{name} did not accept connections within {seconds:g}s")
         time.sleep(0.1)
-    socket_file = directory / _SOCKET_FILE
+    socket_file = socket_dir(token) / _SOCKET_FILE
     if not (socket_file.exists() and stat.S_ISSOCK(socket_file.stat().st_mode)):
         raise ClusterError(f"{name} reported ready but left no socket at {socket_file}")
 
@@ -710,8 +744,9 @@ def start(name: str, token: str, image: str, *,
     """Start a cluster owned by ``token``, its container named ``name``, from ``image``, and
     wait until it accepts connections.
 
-    ``image`` ships a populated PGDATA at :data:`_PGDATA`, as the baked test image does
-    (:func:`_wait_ready` says why readiness depends on it).  Nothing is made until the
+    ``image`` ships a populated PGDATA at :data:`BAKED_PGDATA`, as the baked test image
+    does, and the cluster runs on a copy of it in memory (:data:`PGDATA`;
+    :func:`_wait_ready` says why readiness depends on it).  Nothing is made until the
     readiness cap, the token and the socket path's bytes are known good and the daemon is one
     a cluster may go to (:func:`daemon`).  From just before
     the socket directory is made -- the first thing a start makes, the ``docker run`` the
@@ -750,7 +785,7 @@ def start(name: str, token: str, image: str, *,
             held.act()
             container = _run_container(name, token, image, directory)
             held.act()
-            _wait_ready(name, container, directory, seconds, held)
+            _wait_ready(name, token, container, seconds, held)
             cluster = Cluster(container, directory)
             if hand_over is not None:
                 hand_over(cluster)
@@ -763,7 +798,7 @@ def start(name: str, token: str, image: str, *,
             if held.signals:
                 raise Interrupted(held.signals[0], survived) from failed
             if survived:
-                raise ClusterError(f"{failed}.  Stopping it left something behind: "
+                raise type(failed)(f"{failed}.  Stopping it left something behind: "
                                    + " ".join(survived)) from failed
             raise
     return cluster
@@ -898,7 +933,7 @@ def _client(args: argparse.Namespace) -> int:
     tool, handed the daemon :func:`endpoint` names, so a dump streams to the tool and its
     output back with no copy in between, and the tool's exit status is this process's.  It
     returns only when docker cannot be run at all, naming why: exit 2."""
-    argv = ["docker", *_in_container(args.container, args.tool, *args.arguments,
+    argv = ["docker", *in_container(args.container, args.tool, *args.arguments,
                                      attach_stdin=True)]
     try:
         os.execvpe("docker", argv, _docker_env())

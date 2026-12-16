@@ -6,9 +6,6 @@ the shared config parsed by ``nginx -t`` in a container.
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,12 +20,14 @@ from ._helpers import (
     BUNDLED_FRONTEND_CIDR,
     CLOUDFLARED_TUNNEL_ADDRESS,
     SECURITY_HEADERS,
-    DOCKER_SUBPROCESS_TIMEOUT_S,
     NginxBlock,
     _docker_available,
     nginx_directive_args,
     nginx_directives_in,
     parse_nginx,
+    run_captured,
+    shared_nginx_mounts,
+    stage_synthetic_cert,
 )
 
 
@@ -308,44 +307,10 @@ class TestSharedVhostNginxParse:
     @pytest.fixture(scope="class")
     @classmethod
     def synthetic_cert_dir(cls, tmp_path_factory) -> Path:
-        """Generate a one-shot self-signed cert/key pair for the
-        nginx -t run.  Re-uses the host's ``openssl`` binary because
-        every Linux developer host already has it; skips otherwise.
-
-        The cert is RSA-2048 with a 1-day validity -- plenty for the
-        nginx -t lifecycle.  CN = shekel.test (placeholder; nginx
-        does not use it during -t).
+        """A self-signed cert and key for the ``nginx -t`` run, staged by
+        ``stage_synthetic_cert`` in a directory of the class's own.
         """
-        if shutil.which("openssl") is None:
-            pytest.skip("openssl not available; cannot stage TLS cert")
-        cert_dir = tmp_path_factory.mktemp("shared_certs")
-        key_path = cert_dir / "key.pem"
-        cert_path = cert_dir / "fullchain.pem"
-        result = subprocess.run(
-            [
-                "openssl", "req", "-x509", "-nodes",
-                "-newkey", "rsa:2048",
-                "-keyout", str(key_path),
-                "-out", str(cert_path),
-                "-days", "1",
-                "-subj", "/CN=shekel.test",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-        if result.returncode != 0:
-            pytest.skip(
-                "openssl failed to generate test cert: "
-                f"{result.stderr}"
-            )
-        # Permissions: nginx running as nginx user inside the image
-        # needs to read the key.  ``cap_add: DAC_OVERRIDE`` is not
-        # available in this test container, so widen the file mode.
-        os.chmod(key_path, 0o644)
-        os.chmod(cert_path, 0o644)
-        return cert_dir
+        return stage_synthetic_cert(tmp_path_factory.mktemp("shared_certs"))
 
     def test_shared_nginx_t(self, synthetic_cert_dir: Path) -> None:
         """``nginx -t`` against the merged shared config must exit 0.
@@ -359,28 +324,19 @@ class TestSharedVhostNginxParse:
             pytest.skip(
                 "docker not available; cannot run nginx -t in container"
             )
-        result = subprocess.run(
+        result = run_captured(
             [
                 "docker", "run", "--rm",
                 # ``shekel-prod-app`` is referenced via Docker DNS
                 # in the vhost; pin it to loopback so nginx accepts
                 # the upstream during config validation.
                 "--add-host", "shekel-prod-app:127.0.0.1",
-                "-v",
-                f"{SHARED_NGINX_CONF}:/etc/nginx/nginx.conf:ro",
-                "-v",
-                f"{SHARED_VHOST_CONF.parent}:/etc/nginx/conf.d:ro",
-                "-v",
-                f"{synthetic_cert_dir}:/etc/nginx/certs:ro",
+                *shared_nginx_mounts(synthetic_cert_dir),
                 "--entrypoint", "nginx",
                 NGINX_TEST_IMAGE,
                 "-t",
                 "-c", "/etc/nginx/nginx.conf",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
+            ]
         )
         assert result.returncode == 0, (
             "nginx -t failed for the shared-mode config:\n"

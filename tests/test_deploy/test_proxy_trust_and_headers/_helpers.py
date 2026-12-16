@@ -1,15 +1,19 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
 ``tests/test_deploy/test_proxy_trust_and_headers.py``, moved verbatim by ``tools/split``, and the
-addresses and the nginx reader added since.
+addresses, the nginx reader and the shared nginx container's setup added since.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
 
 from tests._repo_root import REPO_ROOT
 
@@ -157,6 +161,22 @@ SECURITY_HEADERS = (
 DOCKER_SUBPROCESS_TIMEOUT_S = 60
 
 
+def run_captured(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run ``argv`` and return its result, its output captured as text.
+
+    Bounded by ``DOCKER_SUBPROCESS_TIMEOUT_S`` (``subprocess.TimeoutExpired``
+    past it), and never raising on a non-zero exit: each caller reads
+    ``returncode`` and says what a failure means for its test.
+    """
+    return subprocess.run(
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
+        check=False,
+    )
+
+
 def _docker_available() -> bool:
     """Mirror the helper from C-32's test_deploy_configs.py.
 
@@ -167,13 +187,52 @@ def _docker_available() -> bool:
     if shutil.which("docker") is None:
         return False
     try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
+        result = run_captured(["docker", "info"])
     except (subprocess.TimeoutExpired, OSError):
         return False
     return result.returncode == 0
+
+
+def stage_synthetic_cert(cert_dir: Path) -> Path:
+    """Write a self-signed key and certificate into ``cert_dir`` under the
+    names the shared vhost reads from ``/etc/nginx/certs/`` (``key.pem``,
+    ``fullchain.pem``), and return ``cert_dir``.
+
+    RSA-2048, valid one day, ``CN=shekel.test``: nginx loads the files and
+    never checks the name.  Both are made world-readable, since nginx's
+    workers run as the image's ``nginx`` user and the test container has no
+    ``DAC_OVERRIDE``.  Skips the test when the host has no ``openssl``, or
+    when it fails.
+    """
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl not available; cannot stage TLS cert")
+    key_path = cert_dir / "key.pem"
+    cert_path = cert_dir / "fullchain.pem"
+    result = run_captured(
+        [
+            "openssl", "req", "-x509", "-nodes",
+            "-newkey", "rsa:2048",
+            "-keyout", str(key_path),
+            "-out", str(cert_path),
+            "-days", "1",
+            "-subj", "/CN=shekel.test",
+        ]
+    )
+    if result.returncode != 0:
+        pytest.skip(f"openssl failed to generate test cert: {result.stderr}")
+    os.chmod(key_path, 0o644)
+    os.chmod(cert_path, 0o644)
+    return cert_dir
+
+
+def shared_nginx_mounts(cert_dir: Path) -> list[str]:
+    """Return the ``docker run`` arguments that mount shared mode's files
+    where production's nginx container holds them, each read-only:
+    ``nginx.conf``, the ``conf.d/`` it includes, and ``cert_dir`` as
+    ``/etc/nginx/certs``.
+    """
+    return [
+        "-v", f"{SHARED_NGINX_CONF}:/etc/nginx/nginx.conf:ro",
+        "-v", f"{SHARED_CONF_D}:/etc/nginx/conf.d:ro",
+        "-v", f"{cert_dir}:/etc/nginx/certs:ro",
+    ]

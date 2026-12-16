@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ipaddress
 import os
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -19,11 +18,11 @@ from tests.test_deploy._compose import NGINX_TEST_IMAGE
 
 from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
-    SHARED_NGINX_CONF,
-    SHARED_VHOST_CONF,
     SECURITY_HEADERS,
-    DOCKER_SUBPROCESS_TIMEOUT_S,
     _docker_available,
+    run_captured,
+    shared_nginx_mounts,
+    stage_synthetic_cert,
 )
 
 
@@ -33,6 +32,39 @@ _ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
 # What the client claims in X-Forwarded-For on the 200 capture, from RFC 5737
 # TEST-NET-3: nginx must pass on the address it saw instead.
 _FORGED_CLIENT = "203.0.113.66"
+
+
+def _docker_or_skip(what: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``docker *args`` and return its result; when it exits non-zero,
+    skip the test, saying ``what`` failed and quoting docker's stderr.
+    """
+    result = run_captured(["docker", *args])
+    if result.returncode != 0:
+        pytest.skip(f"{what}: {result.stderr}")
+    return result
+
+
+def _answers_200(host_port: str) -> bool:
+    """Probe the test nginx's HTTPS port until it answers 200, for about
+    10 s (40 probes a quarter second apart), and say whether it did.
+
+    Only a 200 shows both layers up: until nginx listens, curl cannot
+    connect, and until the stub upstream answers, nginx sends a 502.
+    """
+    for _ in range(40):
+        ready = run_captured(
+            [
+                "curl", "--silent", "--insecure",
+                "--max-time", "1",
+                "--output", "/dev/null",
+                "--write-out", "%{http_code}",
+                f"https://localhost:{host_port}/",
+            ]
+        )
+        if ready.returncode == 0 and ready.stdout == "200":
+            return True
+        time.sleep(0.25)
+    return False
 
 
 # 120s per-test timeout for the runtime header class.  The default
@@ -79,39 +111,11 @@ class TestSharedNginxRuntimeHeaders:
     @pytest.fixture(scope="class")
     @classmethod
     def synthetic_cert_dir(cls, tmp_path_factory) -> Path:
-        """Generate a one-shot self-signed cert/key pair so the
-        ``listen 443 ssl;`` directive in shekel.conf can find the
-        cert files at /etc/nginx/certs/.
+        """A self-signed cert and key, staged by ``stage_synthetic_cert``,
+        so the ``listen 443 ssl;`` directive in shekel.conf finds them at
+        /etc/nginx/certs/.
         """
-        if shutil.which("openssl") is None:
-            pytest.skip(
-                "openssl not available; cannot stage TLS cert"
-            )
-        cert_dir = tmp_path_factory.mktemp("rt_certs")
-        key_path = cert_dir / "key.pem"
-        cert_path = cert_dir / "fullchain.pem"
-        result = subprocess.run(
-            [
-                "openssl", "req", "-x509", "-nodes",
-                "-newkey", "rsa:2048",
-                "-keyout", str(key_path),
-                "-out", str(cert_path),
-                "-days", "1",
-                "-subj", "/CN=shekel.test",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-        if result.returncode != 0:
-            pytest.skip(
-                "openssl failed to generate test cert: "
-                f"{result.stderr}"
-            )
-        os.chmod(key_path, 0o644)
-        os.chmod(cert_path, 0o644)
-        return cert_dir
+        return stage_synthetic_cert(tmp_path_factory.mktemp("rt_certs"))
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -143,24 +147,12 @@ class TestSharedNginxRuntimeHeaders:
         stub_alias = "shekel-prod-app"
         nginx_name = f"shekel-test-nginx-{suffix}"
 
-        def _docker(*args: str, check: bool = False):
-            return subprocess.run(
-                ["docker", *args],
-                capture_output=True,
-                text=True,
-                timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-                check=check,
-            )
-
         try:
             # 1. Create the user-defined network so the
             #    127.0.0.11 resolver works.
-            net_result = _docker("network", "create", net_name)
-            if net_result.returncode != 0:
-                pytest.skip(
-                    f"docker network create failed: "
-                    f"{net_result.stderr}"
-                )
+            _docker_or_skip(
+                "docker network create failed", "network", "create", net_name,
+            )
 
             # 2. Start a stub upstream that returns 200 OK on every
             #    request and echoes the X-Forwarded-For nginx sent it
@@ -181,7 +173,8 @@ class TestSharedNginxRuntimeHeaders:
             #    resolver cache pointing at an unrouted IP, which
             #    hangs with no RST until proxy_connect_timeout and
             #    timed curl out on CI's Docker network.
-            stub_result = _docker(
+            _docker_or_skip(
+                "stub upstream container failed to start",
                 "run", "-d", "--rm",
                 "--name", stub_name,
                 "--network", net_name,
@@ -193,68 +186,30 @@ class TestSharedNginxRuntimeHeaders:
                 "echo $! > /tmp/srv.pid; "
                 "exec tail -f /dev/null",
             )
-            if stub_result.returncode != 0:
-                pytest.skip(
-                    "stub upstream container failed to start: "
-                    f"{stub_result.stderr}"
-                )
 
             # 3. Start Nginx on the same network with the shared
             #    config + synthetic certs.
-            nginx_result = _docker(
+            _docker_or_skip(
+                "nginx container failed to start",
                 "run", "-d", "--rm",
                 "--name", nginx_name,
                 "--network", net_name,
                 "-p", "0:443",
-                "-v",
-                f"{SHARED_NGINX_CONF}:/etc/nginx/nginx.conf:ro",
-                "-v",
-                f"{SHARED_VHOST_CONF.parent}:/etc/nginx/conf.d:ro",
-                "-v",
-                f"{synthetic_cert_dir}:/etc/nginx/certs:ro",
+                *shared_nginx_mounts(synthetic_cert_dir),
                 NGINX_TEST_IMAGE,
             )
-            if nginx_result.returncode != 0:
-                pytest.skip(
-                    "nginx container failed to start: "
-                    f"{nginx_result.stderr}"
-                )
 
             # 4. Resolve the host-side port docker chose for 443.
-            port_result = _docker("port", nginx_name, "443/tcp")
-            if port_result.returncode != 0:
-                pytest.skip(
-                    "docker port resolution failed: "
-                    f"{port_result.stderr}"
-                )
-            first_line = port_result.stdout.strip().splitlines()[0]
+            published = _docker_or_skip(
+                "docker port resolution failed", "port", nginx_name, "443/tcp",
+            )
+            first_line = published.stdout.strip().splitlines()[0]
             host_port = first_line.rsplit(":", 1)[1]
 
             # 5. Wait for both Nginx to listen AND the upstream to
-            #    answer.  We poll the live HTTPS endpoint -- it
-            #    only returns 200 once both are up; until then it
-            #    is 502 (or curl fails to connect).  Either signal
-            #    the readiness of the layer it represents.
-            ready_ok = False
-            for _ in range(40):  # ~10s
-                ready = subprocess.run(
-                    [
-                        "curl", "--silent", "--insecure",
-                        "--max-time", "1",
-                        "--output", "/dev/null",
-                        "--write-out", "%{http_code}",
-                        f"https://localhost:{host_port}/",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if ready.returncode == 0 and ready.stdout == "200":
-                    ready_ok = True
-                    break
-                time.sleep(0.25)
-            if not ready_ok:
-                logs = _docker("logs", nginx_name).stdout
+            #    answer (``_answers_200``).
+            if not _answers_200(host_port):
+                logs = run_captured(["docker", "logs", nginx_name]).stdout
                 pytest.skip(
                     "stack did not become ready within 10s; "
                     f"nginx logs:\n{logs[:1500]}"
@@ -262,9 +217,9 @@ class TestSharedNginxRuntimeHeaders:
 
             yield host_port, stub_name
         finally:
-            _docker("rm", "-f", nginx_name)
-            _docker("rm", "-f", stub_name)
-            _docker("network", "rm", net_name)
+            run_captured(["docker", "rm", "-f", nginx_name])
+            run_captured(["docker", "rm", "-f", stub_name])
+            run_captured(["docker", "network", "rm", net_name])
 
     @staticmethod
     def _curl_headers(
@@ -275,17 +230,13 @@ class TestSharedNginxRuntimeHeaders:
         headers.  Returns ``(status_line, headers_lower_keyed)``.
         """
         sent = [arg for header in request_headers for arg in ("--header", header)]
-        result = subprocess.run(
+        result = run_captured(
             [
                 "curl", "--silent", "--insecure",
                 "--head", "--max-time", "5",
                 *sent,
                 f"https://localhost:{host_port}/",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
+            ]
         )
         assert result.returncode == 0, (
             "curl could not reach the test nginx:\n"
@@ -326,7 +277,7 @@ class TestSharedNginxRuntimeHeaders:
 
     @pytest.fixture(scope="class")
     @classmethod
-    def headers_502(cls, running_stack, headers_200) -> dict[str, str]:
+    def headers_502(cls, running_stack, headers_200) -> dict[str, str]:  # pylint: disable=unused-argument
         """Kill the upstream stub's HTTP listener in place, then
         capture the 5xx response headers.  This is the real-world
         failure mode of a gunicorn process that dies while its
@@ -356,6 +307,9 @@ class TestSharedNginxRuntimeHeaders:
         where pytest enforces it, instead of leaving it to the
         scheduler.  ``running_stack``'s readiness poll cannot help:
         the stack IS ready, and the upstream is dead on purpose.
+
+        Pylint: ``unused-argument`` -- ``headers_200`` is asked for so
+        pytest builds it first, as above; its value is never read.
         """
         host_port, stub_name = running_stack
         # Kill only the recorded server PID; the container (PID 1 is
@@ -365,15 +319,11 @@ class TestSharedNginxRuntimeHeaders:
         # deterministic 5xx on any Docker network.  The old ``docker
         # stop`` removed the container, leaving the cached resolver
         # IP unrouted -> connect hang -> curl timeout on CI.
-        subprocess.run(
+        run_captured(
             [
                 "docker", "exec", stub_name,
                 "sh", "-c", 'kill "$(cat /tmp/srv.pid)"',
-            ],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
+            ]
         )
         # The RST is immediate, so the first probe normally already
         # sees the 5xx; the short retry loop only covers the brief

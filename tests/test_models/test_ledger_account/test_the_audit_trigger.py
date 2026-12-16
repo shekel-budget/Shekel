@@ -34,8 +34,8 @@ class TestAuditTableRegistration:
             "  AND NOT t.tgisinternal"
         )).scalar()
         assert count == 1, (
-            "audit_ledger_accounts trigger missing -- the entrypoint "
-            "trigger-count health check would refuse to start the container."
+            "audit_ledger_accounts trigger missing -- the deploy's "
+            "trigger-count check would refuse the deploy."
         )
 
     def test_audit_log_captures_inserts(self, app, db, seed_user):

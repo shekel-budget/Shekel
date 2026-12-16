@@ -16,8 +16,8 @@ finding F-022: after running, ``scripts/seed_user.py`` must remove
 SEED_USER_PASSWORD and SEED_USER_EMAIL from its own ``os.environ``
 and from the C-level environ array (so any child process inherited
 via ``subprocess.run(env=os.environ)`` does not pick the credential
-back up).  The companion ``unset`` step in ``entrypoint.sh`` is
-covered by tests/test_deploy/test_seed_credential_hygiene.py.
+back up).  That the web server's entrypoint names neither is
+covered by tests/test_deploy/test_entrypoints.py.
 """
 
 import os
@@ -410,7 +410,7 @@ class TestSeedUserCredentialScrub:
     def test_scrub_is_a_noop_when_vars_already_absent(self, monkeypatch):
         """Calling scrub twice (or before any seed) must not raise.
 
-        The seed step in entrypoint.sh skips the script entirely when
+        ``scripts/deploy.sh`` step 4 skips the script entirely when
         the seed sentinel is present, but a future caller might still
         invoke ``_scrub_seed_env_vars`` defensively before any setenv.
         Idempotency means that scenario produces no exception and no
@@ -655,8 +655,8 @@ class TestSeedUserProvisioning:
         so it refuses -- the same shape as its existing refusal of the
         documented default password in production.
 
-        The exit is what makes it safe operationally: ``entrypoint.sh`` runs
-        under ``set -e``, so a first boot with the variable unset aborts
+        The exit is what makes it safe operationally: ``scripts/deploy.sh`` runs
+        under ``set -e``, so a first deploy with the variable unset aborts
         rather than provisioning an owner onto a wrong calendar.
         """
         with app.app_context():
@@ -746,13 +746,13 @@ class TestSeedUserProvisioning:
         """The idempotent re-run works with SEED_USER_LAST_PAYDAY unset.
 
         **The deploy contract, and it was broken for one revision of this
-        step.** ``entrypoint.sh`` documents recreating the ``state`` volume as
+        step.** ``scripts/deploy.sh`` step 4 documents recreating the ``state`` volume as
         a supported operator action: the sentinel goes, the seed step re-runs,
         and the already-exists path creates nothing.  Building the
         registration spec first made that path demand a payday it was never
         going to use -- and the refusal is ``sys.exit(1)``, a ``BaseException``
-        no ``except`` here catches, so under ``set -e`` the entrypoint aborted
-        and Gunicorn never exec'd.  **The app failed to boot.**
+        no ``except`` here catches, so under ``set -e`` the entrypoint, which ran
+        the seed then, aborted and Gunicorn never exec'd.  **The app failed to boot.**
 
         This is the arm the suite lacked: the existing re-run test sets the
         variable, so it could not see the requirement being asked at the wrong

@@ -46,7 +46,7 @@ THE ROLLBACK runs exactly when production's would once cut's deploy has stored i
 base's tree carries a migration script for every revision that copy is stamped at
 (:func:`base_resolves`, which mirrors ``image_resolves_revisions``, the function
 ``deploy/shekel-deploy.sh`` runs from ``deploy/_shekel_deploy_lib.sh``).
-Then, in entrypoint order, base's deploy step runs again on a clone of cut's deployed copy and
+Then, in production's order, base's deploy step runs again on a clone of cut's deployed copy and
 must exit 0 and move no row, and base's app must boot there (``side/boot.py``).  When base's
 tree does not know the revision, that script would refuse the rollback and name the dump to
 restore, and the run says so: the copy's migration version is already a row that differs.  When
@@ -155,7 +155,8 @@ NOT_COMPARED = (
     "restored without them, so the shekel_app role the image holds has no grant on its "
     "tables but what the deploy itself makes, and the rollback's boot connects as the owner, "
     "where production's app connects as shekel_app), "
-    "sequences, entrypoint step 2 (the role), and the rows after a first page load (K1c); "
+    "sequences, the deploy's step 2 (the web login's grants), "
+    "and the rows after a first page load (K1c); "
     f"and a stamp later than the line reads as {DEPLOY!r} whatever wrote it, so two such "
     "values a deploy wrote by anything but its own clock (now() + interval) read alike")
 
@@ -532,8 +533,8 @@ def rollback(made: bench.Bench, secret_key: str, moment: datetime, line: datetim
     """Roll back to base on cut's deployed copy exactly when production's rollback would
     (:func:`base_resolves`), printing the verdict; False when the rollback fails.
 
-    In entrypoint order: base's deploy step runs again on a clone of cut's deployed copy and
-    must exit 0 (a refusal is production's container dying at step 3, so nothing boots) and
+    In production's order: base's deploy step runs again on a clone of cut's deployed copy and
+    must exit 0 (a refusal is production's deploy failing at its step 3, so nothing boots) and
     move no row, compared with cut's deployed copy through ``line`` (:func:`compare`); then
     base's app must boot on the clone.
 

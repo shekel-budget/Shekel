@@ -246,8 +246,8 @@ SHEKEL_IMAGE=$current_image
 # registration link is hidden on /login when this is false.
 REGISTRATION_ENABLED=false
 
-# Seed user (first-boot only; .env values are read once then scrubbed
-# from the entrypoint's shell env).
+# Seed user (first deploy only: read by the migrate service's seed,
+# scripts/deploy.sh step 4; the web server's container is given none).
 SEED_USER_EMAIL=$SEED_USER_EMAIL
 SEED_USER_PASSWORD=$SEED_USER_PASSWORD
 SEED_USER_DISPLAY_NAME=$SEED_USER_DISPLAY_NAME

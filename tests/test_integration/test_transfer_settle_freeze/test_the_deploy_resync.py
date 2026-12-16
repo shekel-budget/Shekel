@@ -22,8 +22,8 @@ class TestOneBrokenPairCannotStopTheDeployResync:
     where a caller asking what one transfer settled at must not be handed a
     fabricated figure.
 
-    But this batch selects transfers by the PARENT's status and runs at
-    container start (``scripts/init_database.py``) with no isolation, so one
+    But this batch selects transfers by the PARENT's status and runs in
+    every deploy (``scripts/init_database.py``) with no isolation, so one
     Transfer-Invariant-4 drift -- the exact corruption ``restore_transfer``
     exists to repair -- made the app unbootable for every user, and the operator
     could not reach the screen that would name the row.  Before the predicate it

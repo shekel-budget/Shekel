@@ -51,7 +51,7 @@ door production uses, and the same five properties survive the move:
    deploy's every-owner form acquires ascending.  **That is NOT "deadlock is
    structurally impossible on every path"**: the deploy transaction takes the
    owners' keys after its migrations' table locks, which is safe only because
-   the entrypoint runs it before gunicorn serves (the module docstring of
+   no server is serving while a deploy migrates (the module docstring of
    :mod:`app.services.user_write_lock`).
 """
 

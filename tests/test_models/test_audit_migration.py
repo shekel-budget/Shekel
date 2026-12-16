@@ -10,7 +10,8 @@ Covers:
     runtime posture in a test's own clone it can DML but not DDL.
   * The ``app.current_user_id`` session-variable capture path.
   * The trigger count the deploy's check asks for
-    (``app.audit_infrastructure.require_audit_triggers``, entrypoint step 3).
+    (``app.audit_infrastructure.require_audit_triggers``, ``scripts/deploy.sh``
+    step 3).
 
 The role is the CLUSTER's, never a test's (plan#3636).
 ``scripts/build_test_db_image.py`` creates it in the baked image before the
@@ -112,8 +113,8 @@ class TestApplyIdempotent:
     The second call must not raise (CREATE TABLE IF NOT EXISTS,
     CREATE OR REPLACE FUNCTION, DROP TRIGGER IF EXISTS + CREATE
     TRIGGER) and must not change the trigger count.  Both behaviours
-    matter because the function runs on every container start (via
-    init_database.py for fresh DBs) and at session start in the test
+    matter because the function runs in a fresh database's first
+    deploy (``init_database.py``) and at session start in the test
     suite.
     """
 
@@ -313,7 +314,7 @@ def shekel_app_role(db):
     The role is the cluster's from its start (the module docstring), so this
     neither creates nor drops it.  It gives the role, in this test's own
     database, the grants ``scripts/init_db_role.sql`` gives it on every
-    container start on the schemas these tests exercise, and re-closes the
+    deploy on the schemas these tests exercise, and re-closes the
     ledger through the shared SQL that file mirrors.  It copies those grants
     rather than running the file, so it carries none of the file's
     ``ALTER DEFAULT PRIVILEGES``; plan#3771 is the step that runs the file.
@@ -356,10 +357,10 @@ def shekel_app_role(db):
     ))
     # Mirror init_db_role.sql's ledger append-only posture (review M1/R4):
     # the blanket DML grant above just re-opened UPDATE/DELETE on the two
-    # ledger tables, exactly as every container start does -- re-close it
-    # through the same shared SQL the entrypoint, the fresh-DB path, and
-    # migration e3c23fadb21d apply, so the role's posture here matches the
-    # runtime posture bit for bit.
+    # ledger tables, exactly as every deploy does -- re-close it through
+    # the shared SQL the fresh-DB path and migration e3c23fadb21d apply
+    # (init_db_role.sql, scripts/deploy.sh step 2, spells it in psql), so the
+    # role's posture here matches the runtime posture bit for bit.
     apply_ledger_append_only_privileges(
         lambda statement: db.session.execute(db.text(statement))
     )
@@ -559,7 +560,7 @@ class TestLedgerAppendOnlyPrivileges:
     runtime role (``app.posting_infrastructure.
     apply_ledger_append_only_privileges``, applied by migration
     ``e3c23fadb21d``, ``init_database.py``, and re-asserted by
-    ``init_db_role.sql`` on every container start).
+    ``init_db_role.sql`` on every deploy).
 
     These tests exercise the posture through the :func:`shekel_app_role`
     fixture, which grants the role exactly as ``init_db_role.sql`` does
@@ -788,16 +789,16 @@ class TestLedgerAppendOnlyPrivileges:
 
 
 # ---------------------------------------------------------------------------
-# Health check (matches the deploy's check, entrypoint step 3)
+# Trigger count (matches the deploy's check, scripts/deploy.sh step 3)
 # ---------------------------------------------------------------------------
 
 
-class TestEntrypointHealthCheck:
+class TestDeployTriggerCheck:
     """Mirror the post-migration check the deploy runs.
 
     ``app.audit_infrastructure.require_audit_triggers`` counts the
-    ``audit_*`` triggers inside entrypoint step 3's one transaction
-    (plan step balance:X-cv; it was a shell step 7 before) and compares
+    ``audit_*`` triggers inside ``scripts/deploy.sh`` step 3's one transaction
+    (plan step balance:X-cv; it was a shell step of its own before) and compares
     against ``EXPECTED_TRIGGER_COUNT`` from the shared module.  If the
     test below fails, the production check would also fail and refuse
     the deploy -- which is the intended behaviour, but it is easier to
@@ -815,6 +816,6 @@ class TestEntrypointHealthCheck:
         """
         actual = _trigger_count(db.session)
         assert actual >= EXPECTED_TRIGGER_COUNT, (
-            "Audit trigger health check would fail at container "
-            f"start: expected >= {EXPECTED_TRIGGER_COUNT}, found {actual}."
+            "Audit trigger check would refuse the "
+            f"deploy: expected >= {EXPECTED_TRIGGER_COUNT}, found {actual}."
         )

@@ -35,7 +35,7 @@ Three forward steps:
      not exist at that earlier point.  The narrow manual attach keeps
      every prior migration replayable.  ``budget.pay_schedule`` is
      registered in ``app/audit_infrastructure.py:AUDITED_TABLES``, so
-     the entrypoint trigger-count health check picks up the new total
+     the deploy's trigger-count health check picks up the new total
      automatically (``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``).
      The trigger is attached BEFORE the backfill so the backfill
      INSERTs are themselves audited (with a NULL ``user_id``, the

@@ -475,10 +475,10 @@ class TestAuditTableRegistration:
 
     The table holds financial state mutations; per the coding
     standard "Every new table in auth, budget, or salary MUST be
-    added to AUDITED_TABLES."  The trigger-count health check is
+    added to AUDITED_TABLES."  The deploy's trigger-count check is
     derived from this constant via ``EXPECTED_TRIGGER_COUNT =
-    len(AUDITED_TABLES)``, so a missing entry would also fail the
-    entrypoint health gate at container start.
+    len(AUDITED_TABLES)``, so a listed table without its trigger
+    refuses the deploy.
     """
 
     def test_table_registered(self):
@@ -502,8 +502,8 @@ class TestAuditTableRegistration:
             "  AND NOT t.tgisinternal"
         )).scalar()
         assert count == 1, (
-            "audit_loan_anchor_events trigger missing -- the entrypoint "
-            "trigger-count health check would refuse to start the container."
+            "audit_loan_anchor_events trigger missing -- the deploy's "
+            "trigger-count check would refuse the deploy."
         )
 
     def test_audit_log_captures_inserts(self, app, db, seed_user):

@@ -7,7 +7,7 @@ release rehearsal kit's bench (``tools/rehearsal``) rather than beside it:
    the run (``bench.Bench``), beside a detached worktree of this repository at the commit to
    measure, and that commit's production pins in a venv of their own;
 2. the commit's deploy step (``scripts/init_database.py``) runs on the clone as production's
-   entrypoint runs it, under those pins, in production's environment, with the clock pinned at
+   deploy runs it, under those pins, in production's environment, with the clock pinned at
    noon of the dump's civil day (``sides.deploy``): the step that brings the store to target;
 3. the harness runs from that worktree on the clone, pinned at the same instant, under THIS
    interpreter, since it needs the suite's helpers and a side's production pins do not hold

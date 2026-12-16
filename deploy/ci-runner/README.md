@@ -378,9 +378,8 @@ dash would make it a child of `shekel.slice`, where it would have none. It sets:
   they hold back only the slice's own reads and writes.
 
 Sizes are written in bytes: systemd reads `1G` as 1,073,741,824 bytes in `MemoryMax` but as
-1,000,000,000 in a bandwidth limit (measured 2026-12-15). These are starting values, not measured
-ones. The sizing task (plan#4453) sets them, and Firecracker's own drive and network rate limiters,
-from measurement.
+1,000,000,000 in a bandwidth limit (measured 2026-12-15). Each limit is measured: "Sizing" below
+says why each is what it is.
 
 One thread of each machine runs outside the slice: `kvm-pit/PID`, the kernel's timer thread for
 Firecracker PID's machine, which the kernel makes in the root cgroup (measured 2026-12-15).
@@ -437,8 +436,9 @@ sudo systemd-creds encrypt --name=shekel-ci.registration-token - \
     /etc/credstore.encrypted/shekel-ci.registration-token
 ```
 
-`systemd-creds` reads the token from its input. A slot then starts with
-`sudo systemctl enable --now shekel-ci-slot@N.service`, once Gitea answers on its port (plan#4454).
+`systemd-creds` reads the token from its input. Each of the six slots, 0 to 5 ("Sizing"), then
+starts with `sudo systemctl enable --now shekel-ci-slot@N.service`, once Gitea answers on its port
+(plan#4454).
 
 ### Removing them
 
@@ -448,6 +448,60 @@ sudo shekel-ci-slot remove
 
 It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
 accounts, `machine.json` and the script.
+
+## Sizing
+
+CI runs six slots, 0 to 5. Each runs machines of 2 vCPUs and 2560 MiB, in the slice as "The slots"
+sets it (ruling plan#4645). The figures below were measured on 2026-12-15 (task plan#4453), and
+their record is in `shekel-audits/ci-runner-2026-12-14/`. Six machines ran in the slice at once,
+each running one sixth of the suite (`suite-job.sh DIR N/6`) from the suite's inputs disk, while
+production was timed.
+
+| Limit | Set to | Measured in the run |
+| --- | --- | --- |
+| Slots | 6 | One per test shard of `ci.yml`; their 12 vCPUs match the slice's 12 CPUs. |
+| vCPUs, each machine | 2 (`machine.json`) | Each guest kept 1.5-1.7 of its 2 busy for its whole job; about 0.1 more waited for a host CPU. |
+| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available); none ran out. |
+| Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
+| CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
+| Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
+| Tasks, all of CI | 256 | 32 with six machines booting. |
+| Disk, all of CI | 1 GiB/s read, 512 MiB/s written | 9.5 MB/s read and 95 MB/s written on average; written peaked at 537 MB/s over 2 s. |
+
+With all six running (13.5 minutes), production did not slow:
+
+- **`/health`** through nginx on this host took 12.2 ms at the 95th percentile, against 10.2 ms
+  before CI started, and every answer was 200.
+- **Commits.** A one-row commit was timed each second on a throwaway database in the dev cluster,
+  which has production's commit settings and the same Docker volume placement. It took 13.5 ms at
+  the 95th percentile. It took over 100 ms 0-4 times a minute while CI ran, and up to 22 times a
+  minute while local test runs wrote and CI was idle (plan#4640).
+- **Production's containers** waited on CPU, memory or the disk 0.02% of the time or less, against
+  0.04% or less before CI started.
+
+Each shard's tests took 13-14 minutes. A whole CI run on GitHub took 12-21 minutes from 12-11 to
+12-15.
+
+**No machine has a rate limit of its own (ruling plan#4646).** The slice's disk limits are CI's one
+disk limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below that would
+only slow jobs. The suite here used no network, since its inputs came on a disk, so plan#4458 sets
+the network's limit from the machines' first real traffic.
+
+**Slots and memory go together.** Six machines of 2560 MiB are 15 GiB of the slice's 16 GiB. A
+seventh slot, or more memory per machine, needs the slice's memory raised and the sizing measured
+again. So does a change in the shard count (plan#4378), in the host, or a guest's memory nearing
+2560 MiB as the suite grows.
+
+**The writes (ruling plan#4644).** The six machines wrote 93 GB to their scratch disks, 11.6-20.1 GB
+each, and the slice wrote 89 GB to the NVMe. So CI's move (plan#4378) waits for plan#4640 to cut the
+suite's disk writes. Raising each guest's write-back thresholds cut a shard's writes by 16-21% at
+2560 MiB and not at all at 4 GiB, so the guests keep the kernel's defaults.
+
+**How it was measured.** A driver, kept with the record, booted the six machines with `firecracker`
+from the installed kernel and root disk, as the developer's own account, started in the slice with
+`sudo systemd-run --slice=shekel_ci.slice`. It used no jailer and no tap; "The slots" proof covers
+both. An observer outside the slice timed production and read the kernel's pressure figures and each
+cgroup's counters every 2 seconds.
 
 ## Updating a pin
 

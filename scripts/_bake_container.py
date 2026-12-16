@@ -19,9 +19,11 @@ import os
 from scripts import private_cluster
 
 # What the container runs, its arguments postgres's ``-c`` settings.  The image's entrypoint
-# makes the cluster and runs postgres; the copy runs only once postgres has exited 0, a clean
-# shutdown.  So the container's exit status is 0 only when the cluster was shut down cleanly
-# AND copied whole, which is what the builder waits for before it commits.
+# makes the cluster and runs postgres; the copy runs only once postgres has exited 0.  So the
+# container's exit status is 0 only when postgres did not crash AND its cluster was copied
+# whole, which is what the builder waits for before it commits.  It does NOT say the shutdown
+# was clean: an immediate stop exits 0 too (measured 2026-12-16; a killed postgres, 137).
+# What proves that is the verification, which refuses an image that starts in crash recovery.
 _SCRIPT = ('docker-entrypoint.sh postgres "$@" '
            f"&& cp -a {private_cluster.PGDATA} {private_cluster.BAKED_PGDATA}")
 
@@ -67,20 +69,22 @@ def host_port() -> int:
     return PORT_BAND[os.getpid() % len(PORT_BAND)]
 
 
-def run_arguments(image: str, port: int, user: str, password: str) -> list[str]:
+def run_arguments(image: str, port: int) -> list[str]:
     """Return what follows ``docker run -d --name NAME`` to start the bake container.
+
+    Its cluster is made with the superuser every start of the image then has
+    (:data:`scripts.private_cluster.USER`).
 
     Args:
         image: The base image the cluster is made from.
         port: The host port its postgres is published on (:func:`host_port`).
-        user: The superuser the cluster is made with.
-        password: That user's password.
 
     Returns:
         The arguments, the image and what it runs last.
     """
     return [
-        "-e", f"POSTGRES_USER={user}", "-e", f"POSTGRES_PASSWORD={password}",
+        "-e", f"POSTGRES_USER={private_cluster.USER}",
+        "-e", f"POSTGRES_PASSWORD={private_cluster.PASSWORD}",
         "-e", "POSTGRES_DB=postgres", *private_cluster.DATA_IN_MEMORY,
         "-p", f"127.0.0.1:{port}:5432", image,
         # The entrypoint execs any command but postgres as it is given.

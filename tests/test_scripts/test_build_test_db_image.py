@@ -33,6 +33,7 @@ were refused.
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib.util
 import os
 import subprocess
@@ -117,6 +118,29 @@ class TestCacheKeyCoversEveryTemplateInput:
                 f"{relative!r} is a derived key input but does not exist; an "
                 "input dropped from the key is a silently stale image"
             )
+
+    @pytest.mark.parametrize("relative", [
+        "migrations/versions",
+        "migrations/env.py",
+        "alembic.ini",
+        "app/models",
+        "scripts/build_test_template.py",
+        "scripts/build_test_db_image.py",
+        "scripts/_bake_container.py",
+        "scripts/private_cluster.py",
+    ])
+    def test_every_fixed_input_is_in_the_key(self, relative: str) -> None:
+        """Each input the key covers whatever the template builder imports, as a literal.
+
+        The other cases here read their list from the key itself, so an input dropped
+        from it drops out of them too, and they stay green.  The last two say how the
+        bake's cluster runs and where the image holds it (plan#4640): without them an
+        edit to either would reuse an image baked the old way.
+
+        Args:
+            relative: The input the key must cover.
+        """
+        assert relative in _MODULE.key_inputs()
 
     def test_a_missing_input_raises_rather_than_being_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -646,7 +670,7 @@ class TestTheBakeRunsInMemory:
     ) -> None:
         """A container that exited on anything but 0 holds no whole cluster.
 
-        Postgres stopped uncleanly, or the copy out of memory failed part way:
+        Postgres crashed, or the copy out of memory failed part way:
         either way the bake stops before the commit, quoting the container's log,
         which goes with the container.
 
@@ -679,6 +703,63 @@ class TestTheBakeRunsInMemory:
         assert "cp: write error: No space left on device" in str(caught.value)
         assert "commit" not in ran
         assert ran[-1] == "rm", "the container must still be removed"
+
+
+class TestOnlyTheVerificationProvesACleanShutdown:
+    """An image committed over an unclean shutdown is refused when it is started.
+
+    The bake's container exits 0 after an immediate stop as after a clean one (measured
+    2026-12-16), so :func:`_wait_stopped` lets both through to the commit.  Postgres
+    says which it was when the image is next started, and the verification reads it.
+    """
+
+    @staticmethod
+    def _verify(monkeypatch: pytest.MonkeyPatch, logged: str) -> None:
+        """Verify an image that answers every question rightly and logs ``logged``.
+
+        Args:
+            monkeypatch: Used to stand in for the started cluster and docker.
+            logged: What the started cluster's container wrote.
+        """
+        answers = {
+            "SELECT count(*) FROM pg_database": "1",
+            "CREATE DATABASE": "CREATE DATABASE",
+            "SELECT to_regclass": "alembic_version",
+            "SELECT version_num": "abc123",
+            "SELECT count(*) FROM system.audit_log": "0",
+        }
+
+        def _answer(command: list[str], **_kwargs: object) -> object:
+            """Answer a question by its SQL; write the log on stderr, as postgres does."""
+            if command[1] == "logs":
+                return subprocess.CompletedProcess(command, 0, "", logged)
+            said = next(a for sql, a in answers.items() if command[-1].startswith(sql))
+            return subprocess.CompletedProcess(command, 0, said, "")
+
+        monkeypatch.setattr(_MODULE, "_started", lambda tag: contextlib.nullcontext(
+            private_cluster.Cluster("c0ffee", Path("/nowhere"))))
+        monkeypatch.setattr(_MODULE, "_run", _answer)
+        monkeypatch.setattr(_MODULE, "migration_head", lambda: "abc123")
+        monkeypatch.setattr(_MODULE, "template_checks", lambda: ())
+        # Pylint: ``protected-access`` -- ``_verify_image`` is the unit under test, and
+        # ``main`` reaches it only past the image's existence check.
+        _MODULE._verify_image("shekel-test-db:deadbeef")  # pylint: disable=protected-access
+
+    def test_an_image_that_starts_in_crash_recovery_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PostgreSQL 18's own line for a cluster stopped uncleanly is a verdict."""
+        with pytest.raises(_MODULE.BuildError, match="boots into crash recovery") as caught:
+            self._verify(monkeypatch, "LOG:  database system was not properly shut down; "
+                         "automatic recovery in progress\n")
+        assert not isinstance(caught.value, _MODULE.DockerError)
+
+    def test_an_image_that_starts_cleanly_passes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The control: the same image, logging a clean shutdown, is accepted."""
+        self._verify(monkeypatch, "LOG:  database system was shut down at "
+                     "2026-12-16 15:00:00 UTC\n")
 
 
 class TestTheFaultVerdictLineHoldsAtEverySite:

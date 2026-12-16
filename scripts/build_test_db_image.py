@@ -42,7 +42,9 @@ silently wrong image:
    fast -w`` is deterministic and also cuts cold start from 5,896 ms to 292 ms,
    because a cleanly-stopped cluster does not replay WAL on every boot.  The
    copy runs only once postgres has exited 0, and the commit only once the copy
-   has (:func:`_wait_stopped`).
+   has (:func:`_wait_stopped`).  That rules out a crash and a failed copy, not
+   an immediate stop, which exits 0 too: the crash-recovery check in
+   :func:`_verify_image` is what proves the shutdown was clean.
 
    Do NOT re-derive the reason as "SIGTERM means a smart shutdown".  An
    earlier version of this paragraph said exactly that and it is wrong for
@@ -217,8 +219,6 @@ def key_inputs() -> tuple[str, ...]:
 KEY_INPUTS = key_inputs()
 
 _READY_TIMEOUT_SECONDS = 60
-_BUILD_USER = "shekel_user"
-_BUILD_PASSWORD = "shekel_pass"
 
 # The least-privilege runtime role, created in the bake cluster before the
 # template exists (:func:`build`), as ``entrypoint.sh`` creates it at step 2b
@@ -410,7 +410,7 @@ def _wait_ready(container: str) -> None:
         probe = _run(
             [
                 "docker", "exec", container, "pg_isready", "-q",
-                "-h", "127.0.0.1", "-U", _BUILD_USER,
+                "-h", "127.0.0.1", "-U", _private_cluster().USER,
             ],
             check=False,
         )
@@ -426,8 +426,9 @@ def _wait_ready(container: str) -> None:
 def _wait_stopped(container: str) -> None:
     """Block until the bake's container has ended, and refuse one that ended badly.
 
-    It exits 0 only when postgres shut down cleanly AND the copy of its cluster
-    finished (:mod:`scripts._bake_container`).
+    It exits 0 only when postgres did not crash AND the copy of its cluster
+    finished (:mod:`scripts._bake_container`).  An immediate stop exits 0 too,
+    and is refused after the commit, by :func:`_verify_image`.
 
     Args:
         container: Container name.
@@ -753,9 +754,7 @@ def build(tag: str) -> None:
             _run(
                 [
                     "docker", "run", "-d", "--name", container,
-                    *bake.run_arguments(
-                        _BASE_IMAGE, host_port, _BUILD_USER, _BUILD_PASSWORD
-                    ),
+                    *bake.run_arguments(_BASE_IMAGE, host_port),
                 ]
             )
         except DockerError as exc:
@@ -774,7 +773,7 @@ def build(tag: str) -> None:
         # `docker exec`, as every question `_verify_image` asks goes.
         _run(
             [
-                "docker", "exec", container, "psql", "-U", _BUILD_USER,
+                "docker", "exec", container, "psql", "-U", cluster_home.USER,
                 "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                 "-c", _CREATE_APP_ROLE_SQL,
             ]
@@ -784,7 +783,7 @@ def build(tag: str) -> None:
         # process already holds cannot confirm anything.
         port = _mapped_port(container)
         admin = (
-            f"postgresql://{_BUILD_USER}:{_BUILD_PASSWORD}"
+            f"postgresql://{cluster_home.USER}:{cluster_home.PASSWORD}"
             f"@127.0.0.1:{port}/postgres"
         )
         print(f"  running build_test_template.py against 127.0.0.1:{port}")
@@ -829,10 +828,10 @@ def build(tag: str) -> None:
         # down....", i.e. the shutdown WORKED and the messenger died with it.
         # Checking the status here would fail a successful build.
         #
-        # What actually establishes a clean shutdown is two things that do
-        # not depend on this exit code: the container's own exit status
-        # below, and _verify_image refusing an image that boots into crash
-        # recovery.  The instrument is the outcome, not the command.
+        # What establishes the shutdown does not depend on this exit code.
+        # The container's own status, below, rules out a crash; _verify_image,
+        # refusing an image that boots into crash recovery, proves it clean.
+        # The instrument is the outcome, not the command.
         _run(
             [
                 "docker", "exec", "-u", "postgres", container,

@@ -117,10 +117,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType, TracebackType
 
-# The superuser the image was baked with (``scripts/build_test_db_image.py``'s
-# ``_BUILD_USER``); ``test.sh`` builds its connection URLs with the same name and password.
-_USER = "shekel_user"
-_PASSWORD = "shekel_pass"
+# Every throwaway cluster's superuser: the bake makes the cluster with it, so each start
+# of the image has it.  The ONE home of its name and password, which the bake reads here.
+USER = "shekel_user"
+PASSWORD = "shekel_pass"
 
 # The label ``docker run`` puts on the container, its value the caller's token: how the
 # daemon says which containers a caller made.  A ``label=<key>=<value>`` filter matches the
@@ -146,9 +146,9 @@ BAKED_PGDATA = "/pgdata-baked"
 # WAL and all, is a tmpfs of its container's own.  ``fsync=off`` stops PostgreSQL's syncs, not
 # the kernel's write-back: in the container's writable layer a full run (19,511 tests, each
 # cloning a database and dropping it) dirtied 500 GB of pages, and the disk under it took
-# 120 GB while it ran (2026-12-15).  The SAME ``docker run`` that mounts it copies the baked
-# cluster in before the image's entrypoint runs (ruling plan#4659): a mount exists only from a
-# container's start, and an entrypoint that finds PGDATA populated skips initdb.
+# 121 GB, net of its background rate (2026-12-15).  The SAME ``docker run`` that mounts it
+# copies the baked cluster in before the image's entrypoint runs (ruling plan#4659): a mount
+# exists only from a container's start, and an entrypoint that finds PGDATA populated skips initdb.
 PGDATA = "/pgdata"
 # A tmpfs holds only the pages written, so this is a ceiling, not a reservation.  A full run
 # at ``-n 12`` peaked at 500 MB, 128 MB of it WAL (2026-12-15): about four times that.  A write
@@ -507,7 +507,7 @@ def url(directory: Path | str, database: str) -> str:
     2026-10-19): ``test.sh`` builds its two URLs here, and the rehearsal kit its own.
     SQLAlchemy passes the query string through to libpq untouched, so one URL serves both.
     """
-    return f"postgresql://{_USER}:{_PASSWORD}@/{database}?host={directory}"
+    return f"postgresql://{USER}:{PASSWORD}@/{database}?host={directory}"
 
 
 def in_container(container: str, tool: str, *args: str, attach_stdin: bool = False
@@ -524,7 +524,7 @@ def in_container(container: str, tool: str, *args: str, attach_stdin: bool = Fal
     standard input holds, a terminal's keystrokes included.
     """
     return ["exec", *(["-i"] if attach_stdin else []), "-e", f"PGHOST={_SOCKETS}",
-            "-e", f"PGUSER={_USER}", container, tool, *args]
+            "-e", f"PGUSER={USER}", container, tool, *args]
 
 
 def _docker_env() -> dict[str, str]:
@@ -685,7 +685,7 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     started = _docker(
         "run", "-d", "--rm", "--name", name, "--label", f"{_TOKEN_LABEL}={token}",
         "--network=none",
-        "-e", f"POSTGRES_USER={_USER}", "-e", f"POSTGRES_PASSWORD={_PASSWORD}",
+        "-e", f"POSTGRES_USER={USER}", "-e", f"POSTGRES_PASSWORD={PASSWORD}",
         "-e", "POSTGRES_DB=postgres", *DATA_IN_MEMORY, "--entrypoint", "sh",
         "-v", f"{directory}:{_SOCKETS}",
         image,

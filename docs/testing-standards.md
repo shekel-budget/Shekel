@@ -212,13 +212,14 @@ drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 **The private cluster's data lives in memory** (plan#4640, ruling plan#4660):
 `scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
 before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
-Measured 2026-12-15, with the data in the container's writable layer: one full local run's cluster
-dirtied 500 GB of pages, and the disk took 120 GB while it ran. Its data directory peaked at 500 MB,
-128 MB of it WAL, against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that
-run's cluster dirtied none, and the disk took under 0.1 GB.
+Both figures for the disk are net of its background rate, measured just before each run. Measured
+2026-12-15, with the data in the container's writable layer: one full local run's cluster dirtied
+500 GB of pages, and the disk took 121 GB. Its data directory peaked at 500 MB, 128 MB of it WAL,
+against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that run's cluster
+dirtied none, and the disk took 0.09 GB.
 `tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
-bake runs the same way (`scripts/_bake_container.py`): its container copies the cleanly stopped
-cluster out of memory before it ends, so a bake's disk cost is the image it saves.
+bake runs the same way (`scripts/_bake_container.py`): its container copies the stopped cluster out
+of memory before it ends, so a bake's disk cost is the image it saves.
 
 ## Optional per-directory batching (historical)
 

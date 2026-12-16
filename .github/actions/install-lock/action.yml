@@ -14,9 +14,9 @@
 # version of its own.
 #
 # UV IS THE DOCKERFILE'S.  The first step below takes the binary its ``uv``
-# stage holds from .github/actions/dockerfile-uv, the one recipe for it, which
-# ci.yml's ``image`` job calls too: CI and the image's build run one uv
-# binary, and no third-party action installs it.
+# stage holds from .github/actions/dockerfile-uv, which ci.yml's ``image`` job
+# calls too: CI and the image's build run one uv binary, and no third-party
+# action installs it.
 #
 # THE INTERPRETER IS uv's OWN BUILD OF CPYTHON (``UV_PYTHON_PREFERENCE``
 # below): the newest release of ``.python-version``'s minor that this uv

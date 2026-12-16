@@ -30,9 +30,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **It runs what the tree's lock names** (ruling plan#2828). Where the tree holds `uv.lock`,
   outside CI, it removes a `.venv` that is a link (an older lane's, never followed, since uv
   writes through one into the main checkout's venv), runs `uv sync --locked` before each run, and
-  puts that venv first on `PATH`. A sync that fails stops it, exit 2, with no test run. A lane
-  before the lock keeps its link, as its wrapper has no such step. The edit hooks stay on the main
-  checkout's venv (ruling plan#1848).
+  puts that venv first on `PATH`. The uv it syncs with, and the one the suite's tests find, is the
+  Dockerfile's, as CI's is, never the host's (ruling plan#4699): the first run on a Dockerfile
+  exports it into `~/.cache/shekel-uv`. An export or a sync that fails stops it, exit 2, with no
+  test run. A lane before the lock keeps its link, as its wrapper has no such step. The edit hooks
+  stay on the main checkout's venv (ruling plan#1848).
 - **It also defaults to `-m "not docker"`, which DESELECTS the container-spawning
   `tests/test_deploy` tests** -- deselected, not skipped, so they leave NO line in the
   report and a green run says nothing about them; CI's shards pass `-m ""` to the wrapper

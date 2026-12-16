@@ -8,25 +8,26 @@ plan#2494): every build tool a source build installs must be one of its
 uv on it:
 
 * uv reads the checkout's own settings with no warning but the one the experimental setting
-  draws on every run, and the control shows the read warns of a setting it cannot parse.
+  draws on every run, and the control shows the read warns of a setting it does not know.
 * A scratch project carrying the checkout's ``[tool.uv]`` tables whole, and depending on a
   source package whose build tool is a local wheel no hash covers, is built offline both ways
   uv builds one: to install it (``uv sync``: the image's, CI's and a local sync), and to read
   its metadata while resolving (``uv lock``: the Monday refresh's).  uv refuses each, and with
   the setting taken out builds each, so the refusal is the setting's.
 
-A uv that no longer knew the setting would say so only as a warning: it cannot parse the
-file's settings, and drops some of them, ``exclude-newer`` and this one among them, while
-still reading each listed build tool's pin and hash, so a tool listed nowhere is installed
-with no hash checked (measured 2026-11-02, uv 0.13.6, with the key misspelled).  In CI that
-uv fails first at ``.github/actions/install-lock``'s ``uv sync --locked``, as the lock holds
-the ``exclude-newer`` the dropped settings no longer give; these tests are the check that
-names the setting, and the only one of a uv that still knows it but no longer refuses.
+A uv that no longer knew the setting would say so only as a warning, and install a tool
+listed nowhere with no hash checked (measured 2026-12-16 with the key misspelled, uv 0.13.8
+to 0.13.15).  To 0.13.13 it cannot parse the file's settings, and drops ``exclude-newer``
+with this one, so a ``uv sync --locked`` fails first, on a lock that holds it.  From 0.13.14
+it ignores the one key it does not know, and that sync passes, CI's and the image's alike.
+So these tests are the one check of a uv that no longer knows the setting, as they are of
+one that knows it and no longer refuses.
 
 The uv run is the one on PATH.  In CI that is the Dockerfile's: the ``test`` job's
 install-lock puts the uv ``.github/actions/dockerfile-uv`` exports after the venv's ``bin``,
 which holds none, so an update of the Dockerfile's uv that drops or renames the setting fails
-the pull request that brings it.  Locally it is the uv a ``uv sync`` here runs.
+the pull request that brings it.  Locally it is the same one, which ``scripts/test.sh``
+exports and puts there (ruling plan#4699).
 """
 from __future__ import annotations
 
@@ -61,8 +62,9 @@ _PACKAGE, _TOOL = "shekel-probe", "shekel-probe-backend"
 _VERSION = "1.0"
 #: What uv says refusing the tool (uv 0.13.6).
 _REFUSAL = f"Hash-checking is required, but no trusted hash was provided for: `{_TOOL}`"
-#: What uv warns when it cannot read a file's settings, before going on without some of them.
-_UNREAD = "Failed to parse `pyproject.toml` during settings discovery"
+#: The setting's key misspelled: one no uv knows, as a uv that dropped the setting would find
+#: the real one.
+_UNKNOWN_KEY = "require-build-hashess"
 #: How the warning starts that uv prints on every run under the experimental setting.
 _EXPERIMENTAL = "warning: The `--require-build-hashes` option is experimental"
 #: Each way uv builds a source package: whether the package declares its metadata in its
@@ -193,23 +195,24 @@ def _warnings(stderr: str) -> list[str]:
 
 def test_uv_reads_the_checkout_s_settings_with_no_warning(tmp_path: Path) -> None:
     """uv reads the checkout's own pyproject.toml, and the lock it writes, with no warning but
-    the experimental setting's: none that it could not parse a setting, and none that a
+    the experimental setting's: none of a setting it does not know or cannot parse, and none that a
     ``uv.toml`` beside it takes the place of its ``[tool.uv]``."""
     read = _read(REPO_ROOT, tmp_path)
     assert (read.returncode, _warnings(read.stderr)) == (0, []), read.stderr
 
 
-def test_a_setting_uv_cannot_read_is_warned_of_and_its_build_goes_unchecked(
+def test_a_setting_uv_does_not_know_is_warned_of_and_its_build_goes_unchecked(
         tmp_path: Path) -> None:
-    """The control for the read above: the setting's key misspelled, as a uv that no longer
-    knew it would read it, and the scratch project builds :data:`_TOOL` with no hash checked,
-    then the same read of it warns :data:`_UNREAD`."""
+    """The control for the read above: the setting's key misspelled (:data:`_UNKNOWN_KEY`), and
+    the scratch project builds :data:`_TOOL` with no hash checked, then the same read of it
+    draws a warning, and uv names the key.  How uv words it is uv's to change, as 0.13.14 did,
+    so no wording is asked for."""
     _scratch(tmp_path, _uv_tables(_TEXT).replace(BUILD_HASHES_SETTING,
-                                                 "require-build-hashess = true\n"), True)
+                                                 f"{_UNKNOWN_KEY} = true\n"), True)
     built = _build(tmp_path, "sync")
     assert (built.returncode, _REFUSAL in built.stderr) == (0, False), built.stderr
     read = _read(tmp_path / "project", tmp_path)
-    assert [_UNREAD in warning for warning in _warnings(read.stderr)] == [True], read.stderr
+    assert _warnings(read.stderr) and _UNKNOWN_KEY in read.stderr, read.stderr
 
 
 @pytest.mark.parametrize("build", list(_BUILDS))

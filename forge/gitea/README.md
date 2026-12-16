@@ -174,7 +174,7 @@ Docker access is root on this host: a session can run Gitea's command line, as t
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
 mistake; plan#4360 takes sessions out of the `docker` group. Gitea's data and secrets are already
 another user's (uid 1100) for that day, but not the check it runs at every push: `/opt/docker/gitea`
-itself, the clone (`pre-receive.sh`, `.gitleaks.toml`, `known-findings`) and
+itself, the clone (`pre-receive.sh`, `gitleaks.toml`, `known-findings`) and
 `/opt/docker/gitea/gitleaks/` are `josh`'s (measured 2026-12-15), so a session without Docker could
 still loosen the check, or change the code Gitea runs as uid 1100. Who owns them is plan#4360's to
 decide.
@@ -191,10 +191,15 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
   or a ref outside `refs/heads/`, is refused, since neither scan reads one (measured 2026-12-14: a
   blob holding a key, as a tag, as an annotated tag's target, under `refs/notes/` and
   `refs/probe/`).
-- **By what:** gitleaks 8.30.1 with Shekel's `.gitleaks.toml` and the list of findings already in
-  Shekel's history (`secret-check/known-findings`), both read from this clone, never from the push,
-  so a push cannot loosen its own check: rules, an ignore file, git attributes or a `gitleaks:allow`
-  comment that a push carries count for nothing.
+- **By what:** gitleaks 8.30.1 with the check's own rules, `secret-check/gitleaks.toml`, and the
+  list of findings already in Shekel's history, `secret-check/known-findings`, both read from this
+  clone, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
+  attributes or a `gitleaks:allow` comment that a push carries count for nothing. The rules are
+  gitleaks's own, less every allowlist naming a path and the global one (ruling plan#4620; their
+  header says what was cut, and why). Shekel's `.gitleaks.toml`, which exempts `.env` files and test
+  files from the working-tree scan, is never read: while the check read it, a made-up key passed at
+  10 of 12 paths tried, `deploy/.env`, `package-lock.json`, `docs/report.pdf` and `node_modules/`
+  among them (measured 2026-12-15).
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
   whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
   archive or cannot read, so the check also requires its count of the bytes it read to be every byte
@@ -208,11 +213,11 @@ A push whose new commits or tags hold a secret is refused (rulings plan#4437, pl
   notes and files Gitea keeps outside git (`config/app.ini`, ruling plan#4462): the sessions' token
   is refused listing, reading and making a release (403), and tags still push and list (measured
   2026-12-14).
-- **Not read:** a file git counts as binary, which the sessions' token can push; and a tag made
-  through Gitea's tag API, which Gitea writes into the repository with no push, so with no check
-  (measured 2026-12-14: a key in its message passed). The tag rule (below) leaves that door to
-  Josh's administrator alone (ruling plan#4468): a tag he makes in the web page is his own act,
-  unread.
+- **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
+  is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
+  with no push, so with no check (measured 2026-12-14: a key in its message passed). The tag rule
+  (below) leaves that door to Josh's administrator alone (ruling plan#4468): a tag he makes in the
+  web page is his own act, unread.
 
 **Put it in a repository** as soon as Josh makes one, before its first push:
 
@@ -248,17 +253,18 @@ passes.
 
 **A refused push:** take the secret out of every commit that holds it (an amend, or an interactive
 rebase for an older commit), or reword the commit or tag whose message holds it, then push again.
-One that is no secret goes by a pull request into `dev` that changes Shekel's `.gitleaks.toml` or
-adds the finding to `secret-check/known-findings` as `gitleaks` prints its fingerprint:
-`COMMIT:FILE:RULE:LINE` for a commit's changes, `ID.msg:RULE:LINE` for a commit or tag itself. That
-pull request is pushed without the refused commit; once this clone takes it (below), the push
-passes.
+One that is no secret goes by a pull request into `dev` that adds the finding to
+`secret-check/known-findings` as `gitleaks` prints its fingerprint: `COMMIT:FILE:RULE:LINE` for a
+commit's changes, `ID.msg:RULE:LINE` for a commit or tag itself. Never by an allowlist in the rules,
+nor by a change to Shekel's `.gitleaks.toml`, which the check does not read. That pull request is
+pushed without the refused commit; once this clone takes it (below), the push passes.
 
 **The list before the move's first push.** `secret-check/known-findings` holds every finding the
 check reads in Shekel's branches and tags on GitHub as they stood on 2026-12-15 (plan#4460), each
-group reviewed. A commit made since can hold one too. So once GitHub takes no more pushes, and
-before the first push of Shekel into Gitea, the move runs the check over every branch and tag GitHub
-holds, in a throwaway repository inside Gitea's own image, from any checkout of Shekel on this host:
+group reviewed, those in the test files Shekel's `.gitleaks.toml` had exempted among them
+(plan#4627). A commit made since can hold one too. So once GitHub takes no more pushes, and before
+the first push of Shekel into Gitea, the move runs the check over every branch and tag GitHub holds,
+in a throwaway repository inside Gitea's own image, from any checkout of Shekel on this host:
 
 ```bash
 clone=/opt/docker/gitea/shekel
@@ -294,8 +300,12 @@ the block is run again until it exits 0. It reads `origin`'s branches and tags a
 never reached GitHub is checked when it is pushed into Gitea, as every push is.
 
 **gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
-publishes, and CI installs the same build. A new one is a pull request moving both; then run the
-installer as in step 1 of the setup. Nothing watches for gitleaks's releases.
+publishes, and CI installs the same build. A new one is a pull request moving both. It also replaces
+everything below the header of `secret-check/gitleaks.toml` with that release's
+`config/gitleaks.toml`, less the allowlists the header names, and lists in `known-findings` each
+finding the check makes of the file's own new lines, by the commit that adds them, as it lists the
+one 8.30.1's rules make of themselves. Then run the installer as in step 1 of the setup. Nothing
+watches for gitleaks's releases.
 
 ## Backups
 

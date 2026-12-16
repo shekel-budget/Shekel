@@ -4,10 +4,11 @@ commit changes (plan#4444) or in a commit's or tag's own message (plan#4463).
 Each test pushes into a throwaway bare repository that holds the check as Gitea's repositories
 hold it: ``install-hook.sh``'s shim in ``hooks/pre-receive.d/``, run by a ``hooks/pre-receive``
 that is Gitea's own, word for word, so a shim Gitea would skip is skipped here too. The check
-runs from a copy of the server's clone of Shekel as far as it reads it (``.gitleaks.toml`` at the
-root, and ``forge/gitea/secret-check/``), so a test can write the list of known findings without
-touching this tree. What can only be measured on the running Gitea (its hook regeneration, a
-push over HTTP, a commit made through its API) is the runbook's, in ``forge/gitea/README.md``.
+runs from a copy of what the server's clone of Shekel holds of it, ``forge/gitea/secret-check/``
+and Shekel's ``.gitleaks.toml`` at the root, which the check must never read (ruling plan#4620),
+so a test can write the list of known findings without touching this tree. What can only be
+measured on the running Gitea (its hook regeneration, a push over HTTP, a commit made through its
+API) is the runbook's, in ``forge/gitea/README.md``.
 
 gitleaks is the one on ``PATH``: CI's test job installs the pinned build with
 ``install-gitleaks.sh``, and a run without one fails here rather than skipping.
@@ -23,7 +24,9 @@ import random
 import re
 import shutil
 import stat
+import string
 import subprocess
+import tomllib
 
 import pytest
 
@@ -53,16 +56,22 @@ for i in ${exitcodes}; do
 done
 """
 _RULE = "aws-access-token"
+_AWS_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 #: The list's two forms, each naming its object first (forge/gitea/secret-check/known-findings):
 #: COMMIT:FILE:RULE:LINE for what a commit changes, ID.msg:RULE:LINE for a commit or tag itself.
 _ENTRY = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?(?::[^:]+|\.msg):[a-z0-9-]+:[0-9]+")
 
 
+def _drawn(seed: int, alphabet: str, count: int) -> str:
+    """``count`` characters of ``alphabet``, drawn from ``seed``."""
+    draw = random.Random(seed)
+    return "".join(draw.choice(alphabet) for _ in range(count))
+
+
 def _key(seed: int) -> str:
     """An AWS access key id, which gitleaks's ``aws-access-token`` rule reads as a secret: its
     prefix and sixteen characters of its alphabet, drawn from ``seed``."""
-    draw = random.Random(seed)
-    return "AKIA" + "".join(draw.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(16))
+    return "AKIA" + _drawn(seed, _AWS_ALPHABET, 16)
 
 
 def _environment(**extra: str) -> dict[str, str]:
@@ -83,6 +92,7 @@ def _git(cwd: pathlib.Path, *args: str) -> str:
 def _commit(work: pathlib.Path, files: dict[str, str], message: str) -> str:
     """Write ``files`` into ``work``, commit them, and return the commit's id."""
     for name, text in files.items():
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
         (work / name).write_text(text, encoding="utf-8")
     _git(work, "add", *files)
     _git(work, "commit", "-qm", message)
@@ -93,14 +103,15 @@ class Forge:
     """A server clone's secret check, a bare repository holding it, and a working clone."""
 
     def __init__(self, root: pathlib.Path):
-        """Lay out the clone's files under ``root/clone``; make the server repository with
-        Gitea's pre-receive and an empty pre-receive.d, and a working clone whose first commit
-        it already holds. The check is not installed yet: ``install`` puts it in."""
+        """Lay out the clone's files under ``root/clone``, Shekel's ``.gitleaks.toml`` among them
+        as the server's clone holds it, though the check never reads it; make the server
+        repository with Gitea's pre-receive and an empty pre-receive.d, and a working clone whose
+        first commit it already holds. The check is not installed yet: ``install`` puts it in."""
         self.clone = root / "clone"
         check = self.clone / "forge/gitea/secret-check"
         check.mkdir(parents=True)
         shutil.copy2(ROOT / ".gitleaks.toml", self.clone / ".gitleaks.toml")
-        for name in ("pre-receive.sh", "install-hook.sh", "known-findings"):
+        for name in ("pre-receive.sh", "install-hook.sh", "known-findings", "gitleaks.toml"):
             shutil.copy2(CHECK / name, check / name)
         self.known = check / "known-findings"
         self.server = root / "server.git"
@@ -249,6 +260,68 @@ def test_a_push_cannot_loosen_its_own_check(forge, carried, after_the_key):
     key_line = f"aws_access_key_id = {_key(6)}{after_the_key}\n"
     _commit(forge.work, {**carried, "settings.txt": key_line}, "a key and its exemption")
     _refused(forge.push("main"), forge, before)
+
+
+#: Each path where a made-up key passed the check while it read Shekel's .gitleaks.toml (measured
+#: 2026-12-15): exempt by that file's own list (any .env, four test files) or by gitleaks's
+#: built-in one (documents, images, lockfiles, the node_modules, vendor and venv folders, a name
+#: holding gitleaks.toml).
+_ONCE_EXEMPT = ("deploy/.env", "tests/test_routes/test_errors.py", "docs/report.pdf",
+                "img/logo.svg", "node_modules/x/config.js", "package-lock.json", "poetry.lock",
+                "venv/lib/conf.py", "vendor/modules.txt", "deploy/gitleaks.toml")
+
+
+@pytest.mark.parametrize("path", _ONCE_EXEMPT)
+def test_a_secret_is_refused_at_a_path_once_exempt(forge, path):
+    """A key is refused at each path Shekel's .gitleaks.toml or gitleaks's built-in list
+    exempted, naming the path: the check's own rules exempt none (ruling plan#4620), and the
+    server clone's .gitleaks.toml beside them is never read."""
+    before = forge.tip()
+    _commit(forge.work, {path: f"aws_access_key_id = {_key(15)}\n"}, "a key")
+    done = forge.push("main")
+    _refused(done, forge, before)
+    assert path in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(("path", "text", "rule"), [
+    pytest.param("@octokit/auth-token/README.md",
+                 f"ghp_{_drawn(16, string.ascii_letters + string.digits, 36)}\n", "github-pat",
+                 id="github-pat's-path"),
+    pytest.param("recipe.inc",
+                 f'SRC_TOKEN = "{_drawn(17, string.ascii_letters + string.digits, 32)}"\n',
+                 "generic-api-key", id="generic-api-key's-bitbake-lines"),
+    pytest.param("settings.txt",
+                 "aws_access_key_id = "
+                 f"AKIA{_drawn(18, _AWS_ALPHABET, 5)}FALSE{_drawn(19, _AWS_ALPHABET, 6)}\n",
+                 _RULE, id="the-global-list's-false"),
+])
+def test_a_secret_gitleaks_s_own_allowlists_passed_is_refused(forge, path, text, rule):
+    """A secret that an allowlist of gitleaks 8.30.1's own rules passed (measured 2026-12-15) is
+    refused, naming its rule: a GitHub token in @octokit/auth-token's README, a token on a
+    BitBake file's SRC line, and an AWS key holding FALSE, which the global list's
+    ``(?i)^true|false|null$`` matched. The check's copy of the rules leaves those allowlists
+    out."""
+    before = forge.tip()
+    _commit(forge.work, {path: text}, "a secret")
+    done = forge.push("main")
+    _refused(done, forge, before)
+    assert rule in done.stdout + done.stderr
+
+
+def test_the_rules_exempt_no_path():
+    """The check's rules hold no ``[extend]``, which would bring gitleaks's global allowlist
+    back, no global allowlist and no rule's allowlist naming a path (ruling plan#4620): a finding
+    that is no secret passes by its reviewed entry in known-findings alone. gitleaks reads keys
+    without regard to case (viper), so this does too."""
+    rules = tomllib.loads((CHECK / "gitleaks.toml").read_text(encoding="utf-8"))
+    assert {key.lower() for key in rules} & {"extend", "allowlist", "allowlists"} == set()
+    exempting = []
+    for rule in rules["rules"]:
+        tables = {key.lower(): value for key, value in rule.items()}
+        allowlists = [*tables.get("allowlists", []), *filter(None, [tables.get("allowlist")])]
+        exempting += [rule["id"] for allowlist in allowlists
+                      if "paths" in {key.lower() for key in allowlist}]
+    assert exempting == []
 
 
 @pytest.mark.parametrize("after_the_key", [

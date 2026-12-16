@@ -24,13 +24,15 @@
 # branch, and Gitea took one as a tag and under refs/notes/ and refs/probe/ (measured
 # 2026-12-14); nothing Shekel does needs one.
 #
-# What it reads them by: gitleaks's rules in Shekel's .gitleaks.toml and the reviewed list of the
-# findings already in Shekel's history (known-findings, beside this file), both as the server's
-# clone of Shekel holds them and never as the push carries them, so a push cannot loosen its own
-# check. For the same reason the inline `gitleaks:allow` comment, an exemption a commit carries,
-# counts for nothing (--ignore-gitleaks-allow). Each scan takes only its own entries from the
-# list: gitleaks's git mode reads an entry of three fields as FILE:RULE:LINE in every commit, so
-# an object's entry, ID.msg:RULE:LINE, handed to it would pass a file named ID.msg anywhere.
+# What it reads them by: its own rules (gitleaks.toml, beside this file: gitleaks's rules with no
+# path exempt, ruling plan#4620; never Shekel's .gitleaks.toml, the working-tree scan's) and the
+# reviewed list of the findings already in Shekel's history (known-findings, beside this file),
+# both as the server's clone of Shekel holds them and never as the push carries them, so a push
+# cannot loosen its own check. For the same reason the inline `gitleaks:allow` comment, an
+# exemption a commit carries, counts for nothing (--ignore-gitleaks-allow). Each scan takes only
+# its own entries from the list: gitleaks's git mode reads an entry of three fields as
+# FILE:RULE:LINE in every commit, so an object's entry, ID.msg:RULE:LINE, handed to it would pass
+# a file named ID.msg anywhere.
 #
 # Why more than gitleaks's exit status: gitleaks 8.30.1 exits 0, "no leaks found", when its
 # input fails (each measured 2026-12-14). Its git mode passed a push whose `git log` exited 128
@@ -40,12 +42,12 @@
 # and git's own trace says that `git log` exited 0; the objects' scan only when gitleaks's log
 # holds nothing but its count and its verdict, and the count is every byte written.
 #
-# Not read: a file git counts as binary (gitleaks skips one).
+# Not read: a file git counts as binary (gitleaks skips one). No path is exempt.
 set -euo pipefail
 
 self=$(readlink -f "$0")
 here=${self%/*}
-rules=$here/../../../.gitleaks.toml
+rules=$here/gitleaks.toml
 known=$here/known-findings
 # Gitea's container mounts the pinned build here (docker-compose.yml), which install-gitleaks.sh
 # installed on the host.

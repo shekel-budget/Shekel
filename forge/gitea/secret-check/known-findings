@@ -17,8 +17,9 @@
 #
 # The entries are every finding the check reads in Shekel's branches and tags on GitHub as they
 # stood on 2026-12-15 (plan#4460), each group reviewed by hand: none is a secret that opens
-# anything. The runbook's "The list before the move's first push" adds the findings of the commits
-# made since.
+# anything. Six more were found once the check read its own rules, with no path exempt (plan#4627,
+# measured 2026-12-15), all in test files Shekel's .gitleaks.toml had exempted. The runbook's "The
+# list before the move's first push" adds the findings of the commits made since.
 
 # The April 2026 security audit's detect-secrets baseline (commit 1cd728451b, 2026-04-30,
 # docs/audits/security-2026-04-15/scans/detect-secrets-baseline.json): its "hashed_secret" fields
@@ -504,9 +505,13 @@
 f9b35ecb5d71751923fceb77544fe57b18818ae2:app/config.py:generic-api-key:21
 
 # Not secrets at all:
-# - tests/test_config.py (66082c4039) and the audit's remediation-plan.md (1cd728451b): a test key
-#   made of sixteen hex digits written four times, which the test and the audit's plan name.
-# - tests/conftest.py (8368cd57fb): a test account's password, in a fixture.
+# - tests/test_config.py and tests/test_routes/test_errors.py (66082c4039), the audit's
+#   remediation-plan.md (1cd728451b) and tests/test_config/_helpers.py (68b6070ef9 and
+#   9c6f4b11de, one move of the tests made twice): a test key made of sixteen hex digits written
+#   four times, which the tests and the audit's plan name.
+# - tests/conftest.py and tests/test_models/test_account_anchor_invariant.py (8368cd57fb), and
+#   tests/_seed_owner_fixtures.py (9d89e4b5c9, c786547789): test accounts' passwords, in fixtures
+#   and a test.
 # - The audit's scans/gitleaks.sarif (1cd728451b): a commit id, which the pattern of the rule
 #   sourcegraph-access-token matches.
 # - The message of commit 60e4c2b904: the names of test files.
@@ -514,4 +519,10 @@ f9b35ecb5d71751923fceb77544fe57b18818ae2:app/config.py:generic-api-key:21
 1cd728451b2c68c58e1259607166a7168b24f53c:docs/audits/security-2026-04-15/scans/gitleaks.sarif:sourcegraph-access-token:1372
 60e4c2b90437bd90d86b4a33cab83f698456bfec.msg:generic-api-key:48
 66082c403905db7c105a1e48c69d200fc0051185:tests/test_config.py:generic-api-key:21
+66082c403905db7c105a1e48c69d200fc0051185:tests/test_routes/test_errors.py:generic-api-key:272
+68b6070ef9c44a44442a6ad78aeb5d9b04c23afd:tests/test_config/_helpers.py:generic-api-key:12
+9c6f4b11de6d803d731ad1a0284ef2108323a439:tests/test_config/_helpers.py:generic-api-key:12
 8368cd57fb503a96e20bd176005f4187e4fd9bad:tests/conftest.py:generic-api-key:878
+8368cd57fb503a96e20bd176005f4187e4fd9bad:tests/test_models/test_account_anchor_invariant.py:generic-api-key:468
+9d89e4b5c9856fe7c40f5adfcc61bb8385c9c0cf:tests/_seed_owner_fixtures.py:generic-api-key:77
+c786547789815f1143df9b8bd55b646197c6834a:tests/_seed_owner_fixtures.py:generic-api-key:45

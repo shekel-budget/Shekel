@@ -38,6 +38,11 @@ extend-exclude = [
   # digests, CPEs -- not ours to spell (a catalog's id `df023aded3c8f9cf`
   # read as "aded", 2026-11-13).
   "tools/update/recorded/**",
+  # gitleaks's own rules, copied word for word below the file's header
+  # (plan#4627): its rule ids, regexes and stopwords are gitleaks's text,
+  # and a stopword "corrected" (`acces`, `progres`) would change what the
+  # forge's secret check calls a secret.
+  "forge/gitea/secret-check/gitleaks.toml",
 ]
 
 # A git SHORT HASH is never a typo, and this is the STRUCTURAL form of that

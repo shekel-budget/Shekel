@@ -1,5 +1,5 @@
 #!/bin/bash
-# The job machine's first process (deploy/ci-runner/README.md).
+# The job machine's first process (forge/ci-runner/README.md).
 #
 # The kernel mounts the read-only root disk and /dev, then starts this with no
 # PATH.  It mounts the rest, formats the blank scratch disk and puts every path

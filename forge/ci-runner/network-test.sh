@@ -1,5 +1,5 @@
 #!/bin/bash
-# The sealed network's proof (deploy/ci-runner/README.md, "The sealed network";
+# The sealed network's proof (forge/ci-runner/README.md, "The sealed network";
 # task plan#4451).  Two machines boot from the installed images on the test's
 # two slots.  The sibling listens on its own address.  From the prober, every
 # probe runs at once:
@@ -17,7 +17,7 @@
 # Its output names this host's addresses: it is recorded in shekel-audits
 # (ruling plan#4448), never in this tree.
 #
-# Usage: sudo deploy/ci-runner/network-test.sh [VMLINUX ROOTFS]
+# Usage: sudo forge/ci-runner/network-test.sh [VMLINUX ROOTFS]
 #   With no arguments, it boots the installed kernel and root disk (slot.sh).
 
 set -euo pipefail

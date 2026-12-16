@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run a command as the job machine's runner account, in the environment every
 # job gets.  Installed in the root disk as /usr/local/sbin/shekel-as-runner
-# (deploy/ci-runner/README.md).  init.sh starts Gitea's runner through it, and
+# (forge/ci-runner/README.md).  init.sh starts Gitea's runner through it, and
 # a machine's console runs a job's commands through it (suite-job.sh), so a job
 # run by hand or by a test sees what a job run by the runner sees.
 #

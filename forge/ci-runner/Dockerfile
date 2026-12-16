@@ -1,5 +1,5 @@
 # CI's job machines: the host's Firecracker, and each machine's kernel and
-# read-only root disk (deploy/ci-runner/README.md).  build.sh builds one target
+# read-only root disk (forge/ci-runner/README.md).  build.sh builds one target
 # on the rootless Docker daemon and names each file it exports by its sha256:
 #
 #   firecracker  Firecracker's own static build of firecracker and jailer.  The

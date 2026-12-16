@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build one target of deploy/ci-runner/Dockerfile on the rootless Docker daemon
+# Build one target of forge/ci-runner/Dockerfile on the rootless Docker daemon
 # and write each file it exports to OUT_DIR, named by its sha256:
 #
 #   build.sh firecracker OUT_DIR   firecracker-<sha256>, jailer-<sha256>

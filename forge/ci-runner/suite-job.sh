@@ -1,6 +1,6 @@
 #!/bin/bash
 # The test job a job machine runs from the suite's inputs disk
-# (deploy/ci-runner/README.md, "The suite's inputs disk"; tasks plan#4611,
+# (forge/ci-runner/README.md, "The suite's inputs disk"; tasks plan#4611,
 # plan#4453).  suite-inputs.sh puts it on the disk, and sources it for the
 # paths below.
 #

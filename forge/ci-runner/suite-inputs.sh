@@ -1,5 +1,5 @@
 #!/bin/bash
-# The suite's inputs disk (deploy/ci-runner/README.md, "The suite's inputs
+# The suite's inputs disk (forge/ci-runner/README.md, "The suite's inputs
 # disk"; tasks plan#4611, plan#4453).
 #
 # Until the local copies (plan#4458), a job machine can fetch none of CI's
@@ -117,8 +117,8 @@ git -C "${disk}/shekel" checkout --quiet --detach FETCH_HEAD
 origin="$(git -C "${repo}" remote get-url origin)"
 git -C "${disk}/shekel" remote add origin "${origin}"
 # The commit's job, and the paths it copies to, which the sync below uses.
-job=${disk}/shekel/deploy/ci-runner/suite-job.sh
-[[ -f ${job} ]] || die "${commit} has no deploy/ci-runner/suite-job.sh"
+job=${disk}/shekel/forge/ci-runner/suite-job.sh
+[[ -f ${job} ]] || die "${commit} has no forge/ci-runner/suite-job.sh"
 # shellcheck source=suite-job.sh
 source "${job}"
 
@@ -132,7 +132,7 @@ echo "the forge's gitleaks ..."
 echo "the commit's root disk, as a container, syncs the lock ..."
 guest_tag=shekel-ci-guest-root:${commit}
 rootless_docker buildx build --quiet --target guest-root --load --tag "${guest_tag}" \
-    "${disk}/shekel/deploy/ci-runner" >/dev/null
+    "${disk}/shekel/forge/ci-runner" >/dev/null
 # The sync's output goes to stderr; stdout carries the commit's own images: the
 # test database's base, and the services of docker-compose.yml the tests run.
 images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \

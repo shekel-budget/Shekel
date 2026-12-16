@@ -1,5 +1,5 @@
 #!/bin/bash
-# What the proofs share (deploy/ci-runner/README.md): network-test.sh,
+# What the proofs share (forge/ci-runner/README.md): network-test.sh,
 # slot-test.sh and job-test.sh source this, and each runs as root.  It refuses
 # to go on unless the installed scripts and machine.json are this checkout's,
 # and sources the installed slot.sh, which sources the installed network.sh: a

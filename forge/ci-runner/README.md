@@ -7,7 +7,8 @@ this host, where Gitea, the local copies of CI's inputs (plan#4458) and the trac
 (plan#4459) answer (ruling plan#4457). This file says how to set the host up and how to rebuild it.
 Every step is written to name no address of this host or the LAN (ruling plan#4447). The proofs'
 output and the sizing's record are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling
-plan#4448); any other figure here was read on this host on the date beside it.
+plan#4448); any other figure here was read on this host on the date beside it. The folder is beside
+Gitea's and not in `deploy/`, which is what production runs (ruling plan#4693).
 
 ## Files
 
@@ -50,7 +51,7 @@ programs; it needs the rootless daemon running.
 
 ```bash
 out="$(mktemp -d)"
-deploy/ci-runner/build.sh firecracker "${out}"
+forge/ci-runner/build.sh firecracker "${out}"
 file "${out}"/firecracker-* "${out}"/jailer-*
 sudo install -m 0755 "${out}"/firecracker-* /usr/local/bin/firecracker
 sudo install -m 0755 "${out}"/jailer-* /usr/local/bin/jailer
@@ -104,7 +105,7 @@ one booted by hand, run as it too. It is in no group but its own, so it cannot r
 Docker daemon, which is root on this host.
 
 ```bash
-sudo install -D -m 0644 deploy/ci-runner/sysusers.conf /etc/sysusers.d/shekel-ci.conf
+sudo install -D -m 0644 forge/ci-runner/sysusers.conf /etc/sysusers.d/shekel-ci.conf
 sudo systemd-sysusers /etc/sysusers.d/shekel-ci.conf
 id shekel-ci
 ```
@@ -134,8 +135,8 @@ production. On this host the kernel's build took 78 seconds and the root disk's 
 
 ```bash
 out="$(mktemp -d)"
-deploy/ci-runner/build.sh kernel "${out}"
-deploy/ci-runner/build.sh rootfs "${out}"
+forge/ci-runner/build.sh kernel "${out}"
+forge/ci-runner/build.sh rootfs "${out}"
 sudo install -d -m 0755 /var/lib/shekel-ci/images
 sudo install -m 0444 "${out}"/vmlinux-* "${out}"/rootfs-*.ext4 /var/lib/shekel-ci/images/
 rm -r "${out}"
@@ -183,7 +184,7 @@ jail="/var/lib/shekel-ci/jail/firecracker/${id}/root"
 sudo install -d -m 0755 "${jail}"
 sudo ln /var/lib/shekel-ci/images/vmlinux-<sha256> "${jail}/vmlinux"
 sudo ln /var/lib/shekel-ci/images/rootfs-<sha256>.ext4 "${jail}/rootfs.ext4"
-sudo install -m 0444 deploy/ci-runner/machine.json "${jail}/machine.json"
+sudo install -m 0444 forge/ci-runner/machine.json "${jail}/machine.json"
 sudo truncate -s 20G "${jail}/scratch.img"
 sudo chown shekel-ci:shekel-ci "${jail}/scratch.img"
 sudo jailer --id "${id}" --exec-file /usr/local/bin/firecracker \
@@ -220,7 +221,7 @@ commit's inputs, on the rootless daemon:
   the lock offline, and runs `scripts/test.sh` as `ci.yml`'s test job does, with `CI=true`.
 
 ```bash
-deploy/ci-runner/suite-inputs.sh HEAD /var/tmp/shekel-ci-inputs
+forge/ci-runner/suite-inputs.sh HEAD /var/tmp/shekel-ci-inputs
 ```
 
 It prints what the disk holds and its path, `suite-inputs-<sha256>.ext4`. On this host it took 38
@@ -286,7 +287,7 @@ What refuses a machine's packet, by where it is sent:
 ### Applying it
 
 ```bash
-sudo deploy/ci-runner/network.sh apply
+sudo forge/ci-runner/network.sh apply
 ```
 
 `apply` installs the script as `/usr/local/sbin/shekel-ci-network`, writes firewalld's zone, the
@@ -311,7 +312,7 @@ Then apply the slots ("Applying them" below): the proofs share their names and i
 ### The proof
 
 ```bash
-sudo deploy/ci-runner/network-test.sh
+sudo forge/ci-runner/network-test.sh
 ```
 
 It needs the slots applied too, and `shekel-prod-db`, `socket-proxy` and `gitea` running, whose
@@ -432,7 +433,7 @@ Firecracker PID's machine, which the kernel makes in the root cgroup (measured 2
 The network comes first (`network.sh apply`): `slot.sh` reads its installed script. Then:
 
 ```bash
-sudo deploy/ci-runner/slot.sh apply
+sudo forge/ci-runner/slot.sh apply
 ```
 
 `apply` installs the script as `/usr/local/sbin/shekel-ci-slot` and `machine.json` in
@@ -443,7 +444,7 @@ machine, and the slice takes a changed limit when `apply` reloads systemd (measu
 ### The proof
 
 ```bash
-sudo deploy/ci-runner/slot-test.sh
+sudo forge/ci-runner/slot-test.sh
 ```
 
 The test runs the real slot unit on slot 63, with a drop-in of its own in `/run`. The drop-in leaves
@@ -466,7 +467,7 @@ It refuses a slot whose unit is enabled or running, and deletes its drop-in when
 
 ```bash
 out="$(mktemp -d)"
-deploy/ci-runner/build.sh gitea-runner "${out}"
+forge/ci-runner/build.sh gitea-runner "${out}"
 sudo install -m 0755 "${out}"/gitea-runner-* /usr/local/bin/gitea-runner
 rm -r "${out}"
 ```
@@ -517,7 +518,7 @@ A slot stopped while its machine waits for a job leaves that machine's runner in
 nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
 
 ```bash
-sudo deploy/ci-runner/job-test.sh
+sudo forge/ci-runner/job-test.sh
 ```
 
 The test starts the real slot unit on slot 63, its register step included, for one machine. A

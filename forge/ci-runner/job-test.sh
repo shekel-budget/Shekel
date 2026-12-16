@@ -1,5 +1,5 @@
 #!/bin/bash
-# The whole path's proof (deploy/ci-runner/README.md, "A real job"; task
+# The whole path's proof (forge/ci-runner/README.md, "A real job"; task
 # plan#4454).  The real slot unit, its register step and all, boots one machine
 # on the test's slot, registered to Gitea's scratch repository.  The test then
 # pushes a workflow there, as the sessions' account, on a branch of its own.
@@ -24,7 +24,7 @@
 # tree.
 #
 # Usage, from the account whose git holds the sessions' token (forge/gitea/):
-#   sudo deploy/ci-runner/job-test.sh
+#   sudo forge/ci-runner/job-test.sh
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -129,7 +129,7 @@ add_targets "${SLOT}"
 # A run's script is one block, each line of it indented alike.
 render_workflow() {
     cat <<EOF
-# Written by deploy/ci-runner/job-test.sh for one run.
+# Written by forge/ci-runner/job-test.sh for one run.
 name: ${BRANCH}
 on:
   push:

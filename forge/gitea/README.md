@@ -316,7 +316,20 @@ executable bit. git skips either hook without a word, and `gitea doctor check`'s
 both: only the made-up key's push found them. Measured 2026-12-15 on copies of the live Gitea: a
 repository without the tag rule, and one whose rule allows the sessions' account too (in each, the
 tag API made it a tag), and one the sessions' account cannot write (its clean commit refused, the
-repository named).
+repository named). Measured again 2026-12-15 on a throwaway Gitea: a repository the account may only
+read (its clean commit refused) and one it is no collaborator in (its refs unread), each named.
+
+**The checks leave each repository as they found it** (`check-gitea.sh`, measured 2026-12-15 on a
+throwaway Gitea). A check that fails after its clean push deletes every ref it made: the clean
+commit's branch, and a tag or the key's branch that was not refused. So the next run reports the
+same failure, not a refused push. A repository that already holds one of the probe's refs
+(`check-gitea-clean`, `check-gitea-key`, the tag `check-gitea-tag`), which only a check stopped
+part-way leaves, fails before any push, naming it: delete it (a tag the rule protects, Josh's
+administrator), then check again. A repository with no branch fails before any push too: Gitea makes
+the first branch pushed into a repository its default branch, which it then refuses to delete. So a
+repository is checked once its first branch is pushed, and the weekly test fails while any
+repository is empty. The sessions' token reaches no command line, where any user on the host could
+read it while the check runs.
 
 Installed 2026-12-14: the first copy stopped Gitea for 2.4 s, and restored from the off-site
 repository it passed every check of the weekly test, in 15 s.

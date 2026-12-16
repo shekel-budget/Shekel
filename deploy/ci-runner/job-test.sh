@@ -175,6 +175,7 @@ as_user git -c user.name=job-test -c user.email=job-test@forge.invalid -c commit
     commit --quiet --no-verify -m "job-test: one job in a machine"
 commit="$(as_user git rev-parse HEAD)"
 
+need_record_room
 probes="$(target_probes)"
 (eval "${probes}") >"${work}/host.out"
 before="$(flows dropped4)"

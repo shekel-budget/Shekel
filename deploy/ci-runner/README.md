@@ -321,14 +321,18 @@ refused and recorded under the sibling's address.
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
 own container, the sibling, two internet addresses, unlisted ports on the CI address and this host
-over IPv6. The test reads each address when it runs. This host tries each target first, so a refusal
-is shown to be the table's and not a dead target's. The sibling is refused this host too, since the
-table drops its replies; its own probe of itself shows it answers. This host's own IPv6 try fails as
-well: its link-local address on the tap was still tentative when the run of 2026-12-15 read it (the
-test prints its state), and an address is not assigned while it is tentative (RFC 4862), so for IPv6
-the table's record of the prober's packets stands alone. Where nothing listens on a listed port, a
-stand-in does. The test also checks each tap's switches, and that a relay refuses a connection from
-outside CI's range. It deletes its machines, taps and stand-ins when it ends.
+over IPv6. The test reads each address when it runs. The table's record is what shows a refusal to
+be the table's. This host also tries each target first, and each line prints what it saw, so a
+reader can tell which targets were answering; no verdict rests on it. Two never answer this host:
+
+- the sibling, whose replies the table drops; its own probe of itself shows it answers;
+- this host's IPv6 address on the tap, which was still tentative when the run of 2026-12-15 read it
+  (the test prints its state). An address is not assigned while it is tentative (RFC 4862).
+
+Where nothing listens on a listed port, a stand-in does. The test also checks the switches of every
+tap that exists, and that a relay refuses a connection from outside CI's range. It stops before its
+first probe if the table's record has no room left. It deletes its machines, taps and stand-ins when
+it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
 

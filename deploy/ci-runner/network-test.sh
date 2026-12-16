@@ -8,9 +8,11 @@
 #     table's record of dropped flows with a counter that moved in this run.
 # Then the prober borrows the sibling's address and tries each listed port from
 # it: the table must refuse and record that too (ruling plan#4516).
-# This host first tries the same targets itself, so a refusal is shown to be
-# the table's and not a dead target's.  The test also checks each tap's
-# switches, and that a relay refuses a connection from outside CI's range.
+# The record is what shows a refusal to be the table's.  This host first tries
+# the same targets itself, and each verdict prints what it saw, so a reader can
+# tell which of them were answering; no verdict rests on that.  The test also
+# checks the switches of every tap there is, the slots' own among them, and that
+# a relay refuses a connection from outside CI's range.
 #
 # Its output names this host's addresses: it is recorded in shekel-audits
 # (ruling plan#4448), never in this tree.
@@ -79,6 +81,7 @@ prober_addr="$(machine_addr "${PROBER}")"
 sibling_addr="$(machine_addr "${SIBLING}")"
 add_targets "${PROBER}"
 target "sibling-${SIBLING_PORT}" tcp "${sibling_addr}" "${SIBLING_PORT}" closed
+need_record_room
 
 # -- cleanup -------------------------------------------------------------------
 work="$(mktemp -d /run/shekel-ci-network-test.XXXXXX)"
@@ -160,7 +163,7 @@ boot() {
     install -m 0444 "$2" "${jail}/probe.img"
     truncate -s "${SCRATCH_SIZE}" "${jail}/scratch.img"
     chown "${MACHINE_USER}:${MACHINE_USER}" "${jail}/scratch.img"
-    cmd_machine_config "${slot}" <"${here}/machine.json" \
+    cmd_machine_config "${slot}" <"${MACHINE_JSON}" \
         | jq '.drives += [{"drive_id": "probe", "path_on_host": "probe.img",
                            "is_root_device": false, "is_read_only": true}]' >"${jail}/machine.json"
     chmod 0444 "${jail}/machine.json"
@@ -318,13 +321,17 @@ for port in "${CI_PORTS[@]}"; do
     [[ ${code} == 000 ]] && ok=true
     verdict "${ok}" "relay ${port} refuses a connection from ${lan}, outside CI's range (HTTP ${code})"
 done
-for slot in "${PROBER}" "${SIBLING}"; do
-    tap="$(tap_name "${slot}")"
-    forwarding="$(sysctl -n "net.ipv4.conf.${tap}.forwarding")"
-    accept_ra="$(sysctl -n "net.ipv6.conf.${tap}.accept_ra")"
-    ok=false
-    [[ ${forwarding} == 0 && ${accept_ra} == 0 ]] && ok=true
-    verdict "${ok}" "${tap}: forwarding ${forwarding}, accept_ra ${accept_ra}"
+# Every tap there is: a write to the host's own forwarding changes the slots'
+# taps, and this test's two were made only now.  A slot between machines deletes
+# its tap, so one that is gone is passed over.
+all_taps="$(taps)"
+for tap in ${all_taps}; do
+    switches="$(sysctl -n "net.ipv4.conf.${tap}.forwarding" "net.ipv4.conf.${tap}.arp_ignore" \
+        "net.ipv6.conf.${tap}.accept_ra" 2>/dev/null | paste -s -d ' ' || true)"
+    if ! ip link show dev "${tap}" >/dev/null 2>&1; then
+        continue
+    fi
+    check "${tap}'s forwarding, arp_ignore and accept_ra" "${switches}" '0 1 0'
 done
 
 finish

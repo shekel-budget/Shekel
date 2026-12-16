@@ -1,9 +1,10 @@
 #!/bin/bash
 # What the proofs share (deploy/ci-runner/README.md): network-test.sh,
 # slot-test.sh and job-test.sh source this, and each runs as root.  It refuses
-# to go on unless the installed scripts are this checkout's, then sources the
-# installed slot.sh, which sources the installed network.sh: a proof reads the
-# slots' names, addressing, images and limits from what the host runs.
+# to go on unless the installed scripts and machine.json are this checkout's,
+# and sources the installed slot.sh, which sources the installed network.sh: a
+# proof reads the slots' names, addressing, images, machines and limits from
+# what the host runs.
 #
 # It holds three things:
 #   - the verdicts: each check's PASS or FAIL line, and the count of failures;
@@ -39,6 +40,9 @@ die() {
     printf '%s: %s\n' "${proof}" "$*" >&2
     exit 1
 }
+
+cmp -s "${MACHINE_JSON}" "${here}/machine.json" \
+    || die "${MACHINE_JSON} is not this checkout's machine.json; run slot.sh apply first"
 
 # -- the verdicts --------------------------------------------------------------
 fails=0
@@ -103,11 +107,12 @@ write_dropin() {
     systemctl daemon-reload
 }
 
-# leave_slot: stop the slot's unit and delete the drop-in, whatever state the
-# test ended in.
+# leave_slot: stop the slot's unit and delete the test's own drop-in, whatever
+# state the test ended in.
 leave_slot() {
     systemctl stop "${unit}"
-    rm -rf "${dropin_dir}"
+    rm -f "${dropin_dir}/${proof}.conf"
+    rmdir --ignore-fail-on-non-empty "${dropin_dir}" 2>/dev/null
     systemctl daemon-reload
     systemctl reset-failed "${unit}" 2>/dev/null
 }
@@ -229,6 +234,19 @@ flows() {
     nft -j list set inet "${TABLE}" "$1" \
         | jq -r '.nftables[] | .set? // empty | .elem[]? | .elem
                  | "\(.val.concat | map(tostring) | join(" ")) \(.counter.packets)"'
+}
+
+# need_record_room: refuse to go on unless the table's record has room for a
+# flow to each target.  A full record takes no new flow, so each refusal would
+# read as one the table did not make.
+need_record_room() {
+    local record held
+    for record in dropped4 dropped6; do
+        held="$(flows "${record}" | wc -l)"
+        if ((held + ${#t_name[@]} + ${#CI_PORTS[@]} > FLOW_RECORDS)); then
+            die "the record ${record} holds ${held} of its ${FLOW_RECORDS} flows: run network.sh apply, which empties it"
+        fi
+    done
 }
 
 # moved BEFORE AFTER KEY: the packets KEY's flows gained between the snapshots,

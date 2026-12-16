@@ -49,6 +49,7 @@ import gzip
 import re
 import subprocess
 import textwrap
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -188,19 +189,37 @@ _HAND_OVER = f"exec --env POSTGRES_DB=shekel probe-db {_PROVISION_ROLES}"
 _DUMP_SQL = "SELECT 'the dump as SQL';\n"
 
 
-def _restore_stub(bin_dir: Path, *, health: str | None = None,
-                  running: str = "true\n", status: int = 0,
-                  app_exists: bool = True,
-                  labels: dict[str, str] | None = None,
+@dataclass(frozen=True)
+class _AppContainer:
+    """The app container as the stub ``docker`` reports it.
+
+    By default it exists, carries :data:`_LABELS`, has no healthcheck and
+    runs.  The stub tells no container apart by its running-check, so the
+    database container's is answered with *running* and *status* too.
+
+    Attributes:
+        exists: Whether docker finds it.
+        labels: Its compose labels, by key; a key left out is a label it
+            lacks, which docker prints as empty.
+        health: What the ``{{.State.Health.Status}}`` inspect prints, or
+            ``None`` for no healthcheck (that inspect fails, so
+            ``start_app`` reads ``none``).
+        running: What the ``{{.State.Running}}`` inspect prints.
+        status: That inspect's exit status.
+    """
+
+    exists: bool = True
+    labels: dict[str, str] = field(default_factory=lambda: dict(_LABELS))
+    health: str | None = None
+    running: str = "true\n"
+    status: int = 0
+
+
+def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
                   failing: frozenset[str] = frozenset()) -> Path:
     """Install the ``docker`` and ``sleep`` stubs the restore meets.
 
-    The app container exists (or, for ``app_exists=False``, docker cannot
-    find it) and carries *labels* (:data:`_LABELS` by default; a key left
-    out is a label it lacks, which docker prints as empty).  Its healthcheck
-    reports *health*, or, for ``None``, it has none (that inspect fails, so
-    ``start_app`` reads ``none``).  The running-check is answered with
-    *running* and *status*.  Each step named in *failing* exits 1:
+    The app container is *app*.  Each step named in *failing* exits 1:
     ``hook-check`` (the provisioning script's prerequisite check),
     ``config`` (the compose project's parse), ``decode`` (a pre-deploy
     dump's ``pg_restore -f /dev/null``), ``dump-sql`` (its ``pg_restore``
@@ -213,21 +232,17 @@ def _restore_stub(bin_dir: Path, *, health: str | None = None,
 
     Args:
         bin_dir: Directory placed first on ``PATH``.
-        health: What the ``{{.State.Health.Status}}`` inspect prints.
-        running: What the ``{{.State.Running}}`` inspect prints.
-        status: That inspect's exit status.
-        app_exists: Whether docker finds the app container.
-        labels: The app container's compose labels, by key.
+        app: The app container docker reports.
         failing: The steps whose call exits 1.
 
     Returns:
         The invocation log's path.
     """
-    (bin_dir.parent / "health.out").write_text(health or "", encoding="utf-8")
+    (bin_dir.parent / "health.out").write_text(app.health or "", encoding="utf-8")
     (bin_dir.parent / "dump.sql").write_text(_DUMP_SQL, encoding="utf-8")
-    (bin_dir.parent / "running.out").write_text(running, encoding="utf-8")
+    (bin_dir.parent / "running.out").write_text(app.running, encoding="utf-8")
     health_arm = (
-        "exit 1" if health is None
+        "exit 1" if app.health is None
         else f"cat '{bin_dir.parent}/health.out'; exit 0"
     )
 
@@ -235,10 +250,10 @@ def _restore_stub(bin_dir: Path, *, health: str | None = None,
         """The stub's exit for *step*'s call."""
         return "exit 1" if step in failing else "exit 0"
 
-    return docker_stub(bin_dir, labels=_LABELS if labels is None else labels, arms=f"""
+    return docker_stub(bin_dir, labels=app.labels, arms=f"""
         *State.Health.Status*) {health_arm} ;;
-        *State.Running*) cat '{bin_dir.parent}/running.out'; exit {status} ;;
-        "inspect probe-app") {"exit 0" if app_exists else "exit 1"} ;;
+        *State.Running*) cat '{bin_dir.parent}/running.out'; exit {app.status} ;;
+        "inspect probe-app") {"exit 0" if app.exists else "exit 1"} ;;
         "exec probe-db sh -c "*) {outcome("hook-check")} ;;
         "exec --env "*) {outcome("hand-over")} ;;
         "exec -i probe-db pg_restore -f /dev/null") cat >/dev/null; {outcome("decode")} ;;
@@ -306,8 +321,8 @@ class TestRestoreWaitsForTheAppThroughTheSharedCheck:
         }
         """)
 
-    def _start_app(self, tmp_path: Path, *, health: str | None = None,
-                   running: str = "true\n", status: int = 0,
+    def _start_app(self, tmp_path: Path, *,
+                   app: _AppContainer = _AppContainer(),
                    recorded_answer: int | None = None,
                    ) -> tuple[subprocess.CompletedProcess, str, str]:
         """Run ``start_app`` from its own text, as ``main`` calls it.
@@ -317,9 +332,7 @@ class TestRestoreWaitsForTheAppThroughTheSharedCheck:
 
         Args:
             tmp_path: pytest's per-test temporary directory.
-            health: The healthcheck's report; ``None`` for no healthcheck.
-            running: What the running-check's inspect prints.
-            status: That inspect's exit status.
+            app: The app container docker reports.
             recorded_answer: When given, ``container_running`` is replaced
                 by the recorder, answering with this status.
 
@@ -327,9 +340,7 @@ class TestRestoreWaitsForTheAppThroughTheSharedCheck:
             The completed process, the docker stub's invocation log and the
             recorder's log.
         """
-        log = _restore_stub(
-            tmp_path / "bin", health=health, running=running, status=status,
-        )
+        log = _restore_stub(tmp_path / "bin", app=app)
         recorder_log = tmp_path / "asked.log"
         recorder_log.write_text("", encoding="utf-8")
         recorder = "" if recorded_answer is None else self._RECORDER
@@ -372,7 +383,7 @@ class TestRestoreWaitsForTheAppThroughTheSharedCheck:
     ):
         """A healthcheck decides; "running" alone is never ready then."""
         result, calls, recorded = self._start_app(
-            tmp_path, health="starting\n", recorded_answer=0,
+            tmp_path, app=_AppContainer(health="starting\n"), recorded_answer=0,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert recorded == "", recorded
@@ -390,7 +401,7 @@ class TestRestoreWaitsForTheAppThroughTheSharedCheck:
     ):
         """End to end with the real helper: its one inspect, its answer."""
         result, calls, _ = self._start_app(
-            tmp_path, running=running, status=status,
+            tmp_path, app=_AppContainer(running=running, status=status),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert ("Application container is running" in result.stdout) is ready
@@ -441,7 +452,7 @@ class TestRestoreStartsTheAppTheWayComposeMadeIt:
         log can show is one word.
         """
         result, calls = _restore_functions(
-            tmp_path, "read_app_stack; start_app", labels=labels,
+            tmp_path, "read_app_stack; start_app", app=_AppContainer(labels=labels),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         argvs = (tmp_path / "bin" / "argv.log").read_text(
@@ -464,7 +475,7 @@ class TestRestoreStartsTheAppTheWayComposeMadeIt:
         """
         labels = {key: value for key, value in _LABELS.items() if key != missing}
         result, calls = _restore_functions(
-            tmp_path, "read_app_stack", labels=labels,
+            tmp_path, "read_app_stack", app=_AppContainer(labels=labels),
         )
         assert result.returncode == 1, result.stdout + result.stderr
         assert (
@@ -497,7 +508,7 @@ class TestRestoreStartsTheAppTheWayComposeMadeIt:
         advice names the owner login a host migration must run as (ruling
         plan#3608)."""
         result, calls = _restore_functions(
-            tmp_path, "read_app_stack; start_app", app_exists=False,
+            tmp_path, "read_app_stack; start_app", app=_AppContainer(exists=False),
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == ["inspect probe-app"], calls

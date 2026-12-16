@@ -214,7 +214,8 @@ drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
 Measured 2026-12-15, with the data in the container's writable layer: one full local run's cluster
 dirtied 500 GB of pages, and the disk took 120 GB while it ran. Its data directory peaked at 500 MB,
-128 MB of it WAL, against the tmpfs's 2 GiB cap.
+128 MB of it WAL, against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that
+run's cluster dirtied none, and the disk took under 0.1 GB.
 `tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
 bake runs the same way (`scripts/_bake_container.py`): its container copies the cleanly stopped
 cluster out of memory before it ends, so a bake's disk cost is the image it saves.

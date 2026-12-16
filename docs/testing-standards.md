@@ -416,9 +416,9 @@ expensive to find.
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
 `app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
-`Dockerfile`), so production and the dev stack run it and the two agree there --
-**CI does not pin it and runs UTC**, so for the four hours a day the calendars disagree, a test that
-mixes them fails.
+`Dockerfile`), so production and the dev stack run it and the two agree there.
+**CI runs `TZ: Pacific/Kiritimati`, in every job**, where the process date is a day ahead of the
+app's for eighteen hours out of every twenty-four, and a test that mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**
@@ -436,8 +436,8 @@ reproducible in a dev shell:
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 
-**Do not "fix" this class by pinning CI's timezone.** That hides the coupling instead of removing
-it, and the coupling is what breaks the moment any environment differs.
+**Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
+instead of removing it, and the coupling is what breaks the moment any environment differs.
 
 **How to check your work:** run the suite with the process clock shifted off the display clock. The
 whole suite must pass unchanged.
@@ -446,7 +446,7 @@ whole suite must pass unchanged.
 TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
 ```
 
-**This is a gate, not a suggestion.** `ci.yml`'s `lint-and-test` job sets `TZ: Pacific/Kiritimati`
+**This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job
 deliberately, so the process date runs a day ahead of the app's for eighteen hours out of every
 twenty-four and the coupling fails on most runs rather than on the four-hour window that let three
 of these reach `main`. Never "fix" a failure there by setting CI's zone to `America/New_York`.

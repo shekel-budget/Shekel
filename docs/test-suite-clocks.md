@@ -66,10 +66,10 @@ Any value a test builds that the application will later compare against *its own
 
 ### The pitfall that makes it invisible
 
-The two clocks agree in a dev shell (the host is Eastern) and in production (TZ pinned). They
-disagreed in CI **only between 00:00 and 03:59 UTC** -- four hours a night. So the failure was
-unreproducible by anyone who did not happen to run at 20:00-23:59 Eastern, which is precisely why
-three of them were filed as flakes.
+The two clocks agree in a dev shell (the host is Eastern) and in production (TZ pinned). While CI
+ran UTC, before section 3's gate, they disagreed there **only between 00:00 and 03:59 UTC** -- four
+hours a night. So the failure was unreproducible by anyone who did not happen to run at 20:00-23:59
+Eastern, which is precisely why three of them were filed as flakes.
 
 ### Anti-fix
 
@@ -81,7 +81,7 @@ clock in the test.
 
 ## 3. Gate 1 -- the clock gate (per PR, free)
 
-`.github/workflows/ci.yml`'s `lint-and-test` job sets:
+`.github/workflows/ci.yml` sets, in its top-level `env:`, so every job runs it:
 
 ```yaml
 TZ: Pacific/Kiritimati

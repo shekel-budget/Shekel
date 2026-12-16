@@ -80,11 +80,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 
 - **Use the app's clock, never the process's.** `date.today()` reads the PROCESS
   timezone; the app's civil day is `app.utils.dates.display_today()`. The image
-  pins `TZ=America/New_York` (its `Dockerfile`), so prod and dev run it, and CI does
-  NOT -- so anything a test builds that the app compares against its own "today" (a
-  posted `entry_date`, a period window that must contain the current day, an
-  `observed_on`) must use `display_today()`. Never fix this by pinning CI's
-  timezone; that hides the coupling.
+  pins `TZ=America/New_York` (its `Dockerfile`), so prod and dev run it, and every CI
+  job runs `TZ=Pacific/Kiritimati` -- so anything a test builds that the app
+  compares against its own "today" (a posted `entry_date`, a period window that
+  must contain the current day, an `observed_on`) must use `display_today()`. Never fix this by setting CI's
+  timezone to the app's; that hides the coupling.
 - **A fixture must not depend on where in the calendar it runs.** State the property
   the fixture needs and construct it so it holds on every day -- pin the read
   (`BalanceContext.build(user_id, as_of=...)`) to a date the fixture controls and

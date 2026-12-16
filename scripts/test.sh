@@ -67,6 +67,8 @@
 #                        two sanctions for a non-rootless daemon (its
 #                        docstring says how each is read).  CI also stops
 #                        the venv's sync below: CI's install has built it.
+#     XDG_CACHE_HOME     Where the Dockerfile's uv is kept, in ``shekel-uv``.
+#                        Default: ``~/.cache``.
 #     READINESS_TIMEOUT_SECONDS  Cap on the readiness wait, read by
 #                        ``scripts/private_cluster.py``.  Default: 15.
 #     TEST_DB_IMAGE      An image to use INSTEAD of building and verifying
@@ -100,14 +102,14 @@
 #     recurrence:R-R92), so the suite -- and CI, which runs it through here --
 #     always runs under that locale.
 #     VIRTUAL_ENV and PATH are EXPORTED too, outside CI where the tree holds
-#     ``uv.lock``, naming this tree's venv over any value the caller had (the
-#     block above ``docker``'s check says why).
+#     ``uv.lock``, naming this tree's venv over any value the caller had, and on
+#     PATH the Dockerfile's uv after it (the block above the sync says why).
 #
 # Exit codes:
 #     Whatever pytest returns, in the ordinary case.  A bootstrap failure
-#     exits 2 without running pytest: no python interpreter, no uv or a sync
-#     that fails, no docker, a
-#     daemon that is not rootless or cannot be reached, a socket path over
+#     exits 2 without running pytest: no python interpreter, no docker, a
+#     daemon that is not rootless or cannot be reached, a Dockerfile's uv that
+#     cannot be exported, a sync that fails, a socket path over
 #     the kernel's 107-byte limit or not UTF-8, an image that cannot be
 #     prepared, a container name docker refuses, a cluster that does not
 #     accept connections within READINESS_TIMEOUT_SECONDS, and one that
@@ -145,6 +147,38 @@ if [ -z "$_PYTHON" ]; then
     exit 2
 fi
 
+if ! command -v docker >/dev/null 2>&1; then
+    echo "[test.sh] needs docker, which is not on PATH." >&2
+    exit 2
+fi
+
+# THE DAEMON THIS RUN TALKS TO is ``scripts/private_cluster.py``'s to choose,
+# and to REFUSE when it is not rootless: the system daemon on this host runs the
+# production database, and the homelab wud/cadvisor/alloy stack watches every
+# container on it -- exactly the churn ``docs/test-harness-isolation.md``
+# exists to stop.  The rule lives in the act that starts a cluster, so no
+# caller can start one without it (the coordinator's ruling on K1a-2's review,
+# 2026-10-19); this wrapper held its only copy until then.  It is asked HERE,
+# before uv is exported and the image is prepared, so a refused daemon gets
+# neither, uv is exported by the daemon chosen, and the image is baked on the
+# one the cluster will run on; the start asks it again, as the act.  A refusal
+# names itself and the way past it, and this exits 2.
+#
+# Its answer is EXPORTED when it names an endpoint -- ``DOCKER_HOST`` as given,
+# or the rootless socket it found -- so pytest and ``tests/test_deploy``'s
+# conftest see the daemon this run uses.  That conftest treats any non-default
+# endpoint as isolated, which only takes effect for a caller who ALSO asks for
+# those tests with ``PYTEST_MARKER_EXPR=docker``, because this wrapper defaults
+# to ``not docker`` further down and the marker deselects them before the
+# conftest is consulted.  An earlier draft of this comment claimed the export
+# alone un-skipped them; a review measured otherwise.
+_daemon="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" daemon)" || exit 2
+if [ -n "$_daemon" ]; then
+    DOCKER_HOST="$_daemon"
+    export DOCKER_HOST
+fi
+unset _daemon
+
 # THE SUITE RUNS WHAT THIS TREE'S LOCK NAMES (ruling plan#2828).  A lane has a
 # venv of its own, built from its own ``uv.lock`` (``tools/quill/lane.py`` makes
 # a new lane's), and this keeps it on that lock through every merge; what that
@@ -165,13 +199,40 @@ fi
 # still run the main checkout's pytest over that venv's packages: stopping at
 # ``import valkey`` (measured 2026-11-04).
 #
+# THE uv THAT SYNCS IT, AND THAT THE SUITE'S OWN TESTS FIND ON ``PATH``, IS THE
+# DOCKERFILE'S, as CI's is, never the host's (ruling plan#4699): the host's moves
+# with the host, and uv 0.13.15 turned every lane's suite red on 2026-12-16 with no
+# change to any tree.  ``scripts/dockerfile_uv.sh``, the recipe CI runs, exports it
+# once for each Dockerfile, into a directory of the user's cache named by that
+# file's sha256, which every worktree holding the same Dockerfile shares; later
+# runs ask docker for nothing.  It is renamed into place whole, so two first runs
+# at once each leave the same binary.  Measured 2026-12-16 on the rootless daemon:
+# the first export took 1.1 s and the next 0.3 s; the binary is 41 MB.  It stands
+# after the venv's ``bin`` on ``PATH``, CI's order.  A failed export stops the run
+# before the link is touched.
+#
 # CI IS LEFT ALONE: ``.github/actions/install-lock`` is CI's one installer and has
 # already built the job's venv, so there is nothing here for this to sync.
 if [ -f "${_REPO_ROOT}/uv.lock" ] \
     && ! "$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" on-ci; then
-    if ! command -v uv >/dev/null 2>&1; then
-        echo "[test.sh] needs uv, which is not on PATH, to build .venv from uv.lock." >&2
-        exit 2
+    _dockerfile="$(sha256sum <"${_REPO_ROOT}/Dockerfile")" || exit 2
+    _uv_dir="${XDG_CACHE_HOME:-${HOME}/.cache}/shekel-uv/${_dockerfile%% *}"
+    if [ ! -x "${_uv_dir}/uv" ]; then
+        _uv_new=""
+        if ! {
+            mkdir -p -- "$_uv_dir" \
+                && _uv_new="$(mktemp -d "${_uv_dir}/new.XXXXXX")" \
+                && "${_REPO_ROOT}/scripts/dockerfile_uv.sh" "$_uv_new" >&2 \
+                && mv -f -- "${_uv_new}/uv" "${_uv_dir}/uv"
+        }; then
+            [ -z "$_uv_new" ] || rm -rf -- "$_uv_new"
+            echo "[test.sh] could not export the Dockerfile's uv into ${_uv_dir} (the" \
+                "words of what failed are above), so no test ran: put right what they" \
+                "name, then run this again." >&2
+            exit 2
+        fi
+        rm -rf -- "$_uv_new"
+        unset _uv_new
     fi
     if [ -L "${_REPO_ROOT}/.venv" ]; then
         rm -f -- "${_REPO_ROOT}/.venv"
@@ -179,7 +240,7 @@ if [ -f "${_REPO_ROOT}/uv.lock" ] \
             "this tree holds uv.lock, so it gets a venv of its own." >&2
     fi
     VIRTUAL_ENV="${_REPO_ROOT}/.venv"
-    PATH="${VIRTUAL_ENV}/bin:${PATH}"
+    PATH="${VIRTUAL_ENV}/bin:${_uv_dir}:${PATH}"
     export VIRTUAL_ENV PATH
     if ! uv sync --locked --quiet --directory "$_REPO_ROOT"; then
         echo "[test.sh] uv sync --locked failed in ${_REPO_ROOT} (uv's own words" \
@@ -188,39 +249,8 @@ if [ -f "${_REPO_ROOT}/uv.lock" ] \
         exit 2
     fi
     _PYTHON="${VIRTUAL_ENV}/bin/python"
+    unset _dockerfile _uv_dir
 fi
-
-if ! command -v docker >/dev/null 2>&1; then
-    echo "[test.sh] needs docker, which is not on PATH." >&2
-    exit 2
-fi
-
-# THE DAEMON THIS RUN TALKS TO is ``scripts/private_cluster.py``'s to choose,
-# and to REFUSE when it is not rootless: the system daemon on this host runs the
-# production database, and the homelab wud/cadvisor/alloy stack watches every
-# container on it -- exactly the churn ``docs/test-harness-isolation.md``
-# exists to stop.  The rule lives in the act that starts a cluster, so no
-# caller can start one without it (the coordinator's ruling on K1a-2's review,
-# 2026-10-19); this wrapper held its only copy until then.  It is asked HERE,
-# before the image is prepared, so a refused daemon gets no image either and
-# the image is baked on the daemon the cluster will run on; the start asks it
-# again, as the act.  A refusal names itself and the way past it, and this
-# exits 2.
-#
-# Its answer is EXPORTED when it names an endpoint -- ``DOCKER_HOST`` as given,
-# or the rootless socket it found -- so pytest and ``tests/test_deploy``'s
-# conftest see the daemon this run uses.  That conftest treats any non-default
-# endpoint as isolated, which only takes effect for a caller who ALSO asks for
-# those tests with ``PYTEST_MARKER_EXPR=docker``, because this wrapper defaults
-# to ``not docker`` further down and the marker deselects them before the
-# conftest is consulted.  An earlier draft of this comment claimed the export
-# alone un-skipped them; a review measured otherwise.
-_daemon="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" daemon)" || exit 2
-if [ -n "$_daemon" ]; then
-    DOCKER_HOST="$_daemon"
-    export DOCKER_HOST
-fi
-unset _daemon
 
 # TEST_DB_IMAGE lets a caller supply an image this run should use and skip
 # the build-and-verify entirely.  It exists for a caller that knows more than

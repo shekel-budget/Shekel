@@ -1,0 +1,474 @@
+#!/bin/bash
+# CI's sealed network (forge/ci-runner/README.md, "The sealed network";
+# rulings plan#4457, plan#4479, plan#4480, plan#4481, plan#4516).
+#
+# A job machine reaches one address on this host, CI_ADDR, and on it only the
+# ports in CI_PORTS.  Each listed port is a relay: a systemd socket on CI_ADDR
+# that accepts only CI's range, whose service hands each connection to the same
+# port on 127.0.0.1, where the service itself is published.  So a machine's
+# packets are only ever delivered to this host, never forwarded, and each
+# machine's tap is locked four ways:
+#
+#   - our table, `inet shekel_ci`, drops every IP packet from a tap, IPv6
+#     included, but those to the listed ports on CI_ADDR.  It admits a listed
+#     port's packet only from an address whose route leads back out the tap it
+#     came in by, so a machine cannot send as another (ruling plan#4516).  It
+#     runs at prerouting `raw - 50`, ahead of every other chain on the hook:
+#     Docker's raw-table drops at `raw`, and its port publishing at `dstnat`,
+#     which would otherwise carry a machine's packet to a container.  It records
+#     each dropped TCP and UDP flow, by sender, destination and port, with a
+#     counter of its own (`sudo nft list set inet shekel_ci dropped4`), for a
+#     day, up to FLOW_RECORDS of them.
+#   - the tap's IPv4 forwarding is off, so the kernel routes nothing a machine
+#     sends anywhere but to this host.  For a port Docker publishes on every
+#     host address, firewalld and Docker's own forwarding rules both pass a
+#     packet Docker has rewritten, so this switch is the lock there beside our
+#     table.  A write that turns the host's IPv4 forwarding off and on again
+#     turns it back on for every tap; network-test.sh checks every tap.
+#   - firewalld's `shekel-ci` zone, target DROP, admits only the listed ports.
+#   - the tap takes no IPv6 router advertisement, so a machine cannot give this
+#     host a route.
+#
+# ARP is not IP, so the table never sees it: the tap answers it for its own
+# address alone, so a machine cannot ask which other addresses this host holds.
+#
+# NetworkManager leaves every shekel-ci device alone.  Slot N's tap is
+# shekel-ci-N, holding 10.250.0.(4N+1)/30, and its machine is 10.250.0.(4N+2),
+# routed through its tap's host end.  Nothing here names an address of this
+# host or the LAN (ruling plan#4447).
+#
+# Usage, as root but for show and machine-config:
+#   network.sh apply              install or update all of it, and load it; run
+#                                 again, it repairs what a failed run left
+#   network.sh remove             take all of it away; refused while a tap exists
+#   network.sh show               print the table apply loads; changes nothing
+#   network.sh up | down          the boot unit's: load or unload the table and
+#                                 the CI address
+#   network.sh tap-up SLOT USER   make slot SLOT's tap, for USER's Firecracker
+#   network.sh tap-down SLOT      delete slot SLOT's tap
+#   network.sh machine-config SLOT
+#                                 machine.json on stdin, printed with SLOT's
+#                                 network device and address
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+# CI's own range (README, "CI's address range"), and the one host address in it
+# that machines reach.
+readonly CI_RANGE=10.250.0.0/16
+readonly CI_ADDR=10.250.255.1
+# Gitea's port (forge/gitea/): the slots register each machine's runner there
+# (slot.sh).
+readonly GITEA_PORT=3000
+# The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
+# Each is the port its service publishes on 127.0.0.1.  A card that adds a
+# service adds its port here, then runs apply and network-test.sh again.
+readonly CI_PORTS=("${GITEA_PORT}")
+# The slots' /30s fill 10.250.0.0/24: 64 of them.
+readonly SLOT_PREFIX=10.250.0
+readonly SLOT_COUNT=64
+# The most dropped flows each record holds, so a machine cannot fill this
+# host's memory.  A full record takes no new flow until one has been quiet for
+# a day or apply loads the table again; a flow it lacks is dropped all the same.
+readonly FLOW_RECORDS=16384
+
+readonly TABLE=shekel_ci
+readonly TAP_PREFIX=shekel-ci-
+readonly ADDR_DEV=shekel-ci
+readonly ZONE=shekel-ci
+readonly RELAY=shekel-ci-relay
+readonly NETWORK_UNIT=shekel-ci-network.service
+readonly INSTALLED=/usr/local/sbin/shekel-ci-network
+readonly UNIT_DIR=/etc/systemd/system
+readonly ZONE_FILE=/etc/firewalld/zones/${ZONE}.xml
+readonly NM_FILE=/etc/NetworkManager/conf.d/shekel-ci.conf
+
+die() {
+    printf 'shekel-ci-network: %s\n' "$*" >&2
+    exit 1
+}
+
+need_root() {
+    [[ ${EUID} -eq 0 ]] || die "run as root"
+}
+
+# check_slot SLOT: refuse anything but a slot number.
+check_slot() {
+    if [[ ! $1 =~ ^(0|[1-9][0-9]*)$ ]] || (($1 >= SLOT_COUNT)); then
+        die "slot must be 0-$((SLOT_COUNT - 1)): $1"
+    fi
+}
+
+tap_name() { printf '%s%s\n' "${TAP_PREFIX}" "$1"; }
+host_addr() { printf '%s.%s\n' "${SLOT_PREFIX}" "$(($1 * 4 + 1))"; }
+machine_addr() { printf '%s.%s\n' "${SLOT_PREFIX}" "$(($1 * 4 + 2))"; }
+
+# The slots' taps that exist now, one per line.
+taps() {
+    local names
+    names="$(ip -o link show | awk -F ': ' '{ sub(/@.*/, "", $2); print $2 }')"
+    grep -E "^${TAP_PREFIX}[0-9]+$" <<<"${names}" || true
+}
+
+render_table() {
+    local ports
+    printf -v ports '%s, ' "${CI_PORTS[@]}"
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+table inet ${TABLE}
+delete table inet ${TABLE}
+table inet ${TABLE} {
+	comment "CI's job machines reach the listed ports on the CI address, and nothing else"
+
+	set ci_ports {
+		type inet_service
+		elements = { ${ports%, } }
+	}
+
+	set dropped4 {
+		type ipv4_addr . ipv4_addr . inet_proto . inet_service
+		size ${FLOW_RECORDS}
+		flags dynamic, timeout
+		timeout 1d
+		counter
+	}
+
+	set dropped6 {
+		type ipv6_addr . ipv6_addr . inet_proto . inet_service
+		size ${FLOW_RECORDS}
+		flags dynamic, timeout
+		timeout 1d
+		counter
+	}
+
+	counter admitted { comment "machine, from its own address -> a listed port on the CI address" }
+	counter dropped { comment "machine -> anything else, or from another's address" }
+
+	chain prerouting {
+		type filter hook prerouting priority raw - 50; policy accept;
+		iifname "${TAP_PREFIX}*" jump from_machine
+	}
+
+	chain from_machine {
+		ip daddr ${CI_ADDR} tcp dport @ci_ports fib saddr . iif oif exists counter name admitted accept
+		meta l4proto { tcp, udp } update @dropped4 { ip saddr . ip daddr . meta l4proto . th dport }
+		meta l4proto { tcp, udp } update @dropped6 { ip6 saddr . ip6 daddr . meta l4proto . th dport }
+		counter name dropped drop
+	}
+}
+EOF
+}
+
+render_zone() {
+    local port
+    cat <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this. -->
+<zone target="DROP">
+  <short>Shekel CI</short>
+  <description>CI's job machines' taps: the relays' ports on the CI address, and nothing else.</description>
+  <interface name="${TAP_PREFIX}+"/>
+EOF
+    for port in "${CI_PORTS[@]}"; do
+        printf '  <port port="%s" protocol="tcp"/>\n' "${port}"
+    done
+    printf '</zone>\n'
+}
+
+render_nm() {
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+# CI's taps and the CI address's device are the script's, never NetworkManager's.
+[keyfile]
+unmanaged-devices=interface-name:${ADDR_DEV}*
+EOF
+}
+
+render_network_unit() {
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: the job machines' sealed network
+Documentation=file://${INSTALLED}
+After=firewalld.service docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=${INSTALLED} up
+ExecReload=${INSTALLED} up
+ExecStop=${INSTALLED} down
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# A relay accepts only CI's range: a container or a LAN host reaches no service
+# through it.
+render_relay_socket() {
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: the relay on the CI address for port %i
+Documentation=file://${INSTALLED}
+
+[Socket]
+ListenStream=${CI_ADDR}:%i
+FreeBind=yes
+IPAddressDeny=any
+IPAddressAllow=${CI_RANGE}
+
+[Install]
+WantedBy=sockets.target
+EOF
+}
+
+render_relay_service() {
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: relay port %i from the CI address to 127.0.0.1
+Documentation=file://${INSTALLED}
+Requires=${RELAY}@%i.socket
+After=${RELAY}@%i.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:%i
+DynamicUser=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+EOF
+}
+
+# put FILE MODE COMMAND...: write COMMAND's output to FILE when it differs.
+put() {
+    local file=$1 mode=$2 tmp
+    tmp="$(mktemp "${file}.XXXXXX")"
+    "${@:3}" >"${tmp}"
+    chmod "${mode}" "${tmp}"
+    if [[ -f ${file} ]] && cmp -s "${tmp}" "${file}"; then
+        rm -f "${tmp}"
+    else
+        mv "${tmp}" "${file}"
+        echo "wrote ${file}"
+    fi
+}
+
+# zone_is_live: whether the zone firewalld runs is the one its file says.
+# Their first lines differ: the running zone's says whether it is active.
+zone_is_live() {
+    local live filed
+    live="$(firewall-cmd --info-zone="${ZONE}" 2>/dev/null)" || return 1
+    filed="$(firewall-offline-cmd --info-zone="${ZONE}")"
+    [[ ${live#*$'\n'} == "${filed#*$'\n'}" ]]
+}
+
+# outdated UNIT FILE: whether UNIT is running since before FILE was written, or
+# since the same second.
+outdated() {
+    local started written
+    systemctl is-active --quiet "$1" || return 1
+    started="$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$1")"
+    written="$(stat -c %Y "$2")"
+    ((${started#@} <= written))
+}
+
+# The relay sockets systemd has loaded, one per line.
+relay_sockets() {
+    systemctl list-units --all --plain --no-legend "${RELAY}@*.socket" | awk '{ print $1 }'
+}
+
+# Each step asks the live state, never what this run wrote: so a run that failed
+# part way is repaired by the next.
+cmd_apply() {
+    need_root
+    local port listed socket sockets service
+
+    put "${INSTALLED}" 0755 cat "${BASH_SOURCE[0]}"
+
+    put "${NM_FILE}" 0644 render_nm
+    nmcli general reload conf
+
+    # firewalld drops new connections while it reloads, so only when it must.
+    # It rebuilds its own table only; Docker re-adds its bridges' zone when
+    # firewalld tells it of the reload.
+    put "${ZONE_FILE}" 0644 render_zone
+    # shellcheck disable=SC2310 # a predicate: its status is the answer
+    if ! zone_is_live; then
+        firewall-cmd --check-config
+        firewall-cmd --reload
+    fi
+
+    put "${UNIT_DIR}/${NETWORK_UNIT}" 0644 render_network_unit
+    put "${UNIT_DIR}/${RELAY}@.socket" 0644 render_relay_socket
+    put "${UNIT_DIR}/${RELAY}@.service" 0644 render_relay_service
+    systemctl daemon-reload
+
+    # The table is replaced whole, in one step, and its counters and records
+    # start again.  A reload, not a restart, which would stop the slots.
+    systemctl enable "${NETWORK_UNIT}"
+    systemctl reload-or-restart "${NETWORK_UNIT}"
+
+    for port in "${CI_PORTS[@]}"; do
+        socket="${RELAY}@${port}.socket"
+        service="${RELAY}@${port}.service"
+        # shellcheck disable=SC2310 # a predicate: its status is the answer
+        if outdated "${socket}" "${UNIT_DIR}/${RELAY}@.socket" \
+            || outdated "${service}" "${UNIT_DIR}/${RELAY}@.service"; then
+            systemctl stop "${socket}" "${service}"
+        fi
+        systemctl enable --now "${socket}"
+    done
+    sockets="$(relay_sockets)"
+    while read -r socket; do
+        [[ -n ${socket} ]] || continue
+        listed=false
+        for port in "${CI_PORTS[@]}"; do
+            [[ ${socket} == "${RELAY}@${port}.socket" ]] && listed=true
+        done
+        if [[ ${listed} == false ]]; then
+            systemctl disable --now "${socket}"
+            systemctl stop "${socket%.socket}.service"
+            echo "stopped ${socket}: its port is no longer listed"
+        fi
+    done <<<"${sockets}"
+
+    echo "applied: the table, the CI address, firewalld's ${ZONE} zone and the relays" \
+        "for port(s) ${CI_PORTS[*]}. Next: slot.sh apply, then the proofs (README.md)"
+}
+
+cmd_remove() {
+    need_root
+    local socket sockets existing
+    existing="$(taps)"
+    [[ -z ${existing} ]] || die "stop the machines first; their taps exist: ${existing//$'\n'/ }"
+
+    sockets="$(relay_sockets)"
+    while read -r socket; do
+        [[ -n ${socket} ]] || continue
+        systemctl disable --now "${socket}"
+        systemctl stop "${socket%.socket}.service"
+    done <<<"${sockets}"
+    if [[ -f ${UNIT_DIR}/${NETWORK_UNIT} ]]; then
+        systemctl disable --now "${NETWORK_UNIT}"
+    fi
+    cmd_down
+    rm -f "${UNIT_DIR}/${NETWORK_UNIT}" "${UNIT_DIR}/${RELAY}@.socket" "${UNIT_DIR}/${RELAY}@.service"
+    systemctl daemon-reload
+
+    if [[ -f ${ZONE_FILE} ]]; then
+        rm -f "${ZONE_FILE}"
+        firewall-cmd --reload
+    fi
+    if [[ -f ${NM_FILE} ]]; then
+        rm -f "${NM_FILE}"
+        nmcli general reload conf
+    fi
+    rm -f "${INSTALLED}"
+    echo "removed: no table, CI address, zone, relays or units are left"
+}
+
+# The table first, so the CI address never exists without it.
+cmd_up() {
+    need_root
+    render_table | nft -f -
+    if ! ip link show dev "${ADDR_DEV}" >/dev/null 2>&1; then
+        ip link add "${ADDR_DEV}" type dummy
+    fi
+    ip addr replace "${CI_ADDR}/32" dev "${ADDR_DEV}"
+    ip link set "${ADDR_DEV}" up
+}
+
+# The address first, so nothing reaches a relay once the table is gone.  A
+# slot's tap is its slot's to delete.
+cmd_down() {
+    need_root
+    if ip link show dev "${ADDR_DEV}" >/dev/null 2>&1; then
+        ip link del "${ADDR_DEV}"
+    fi
+    if nft list table inet "${TABLE}" >/dev/null 2>&1; then
+        nft delete table inet "${TABLE}"
+    fi
+}
+
+cmd_tap_up() {
+    need_root
+    local slot=$1 user=$2 tap host
+    check_slot "${slot}"
+    id -u "${user}" >/dev/null || die "no such user: ${user}"
+    tap="$(tap_name "${slot}")"
+    host="$(host_addr "${slot}")"
+    if ip link show dev "${tap}" >/dev/null 2>&1; then
+        die "${tap} exists: slot ${slot} is in use, or its last machine was not cleaned up"
+    fi
+    ip tuntap add dev "${tap}" mode tap user "${user}"
+    # No reverse-path filter here: the table checks a machine's sender address.
+    # systemd sets every device's to loose (50-default.conf), as udev adds the
+    # device and again after an update (ruling plan#4516).
+    sysctl -q -w "net.ipv4.conf.${tap}.forwarding=0" "net.ipv4.conf.${tap}.arp_ignore=1" \
+        "net.ipv6.conf.${tap}.accept_ra=0"
+    ip addr add "${host}/30" dev "${tap}"
+    ip link set "${tap}" up
+}
+
+cmd_tap_down() {
+    need_root
+    local slot=$1 tap
+    check_slot "${slot}"
+    tap="$(tap_name "${slot}")"
+    if ip link show dev "${tap}" >/dev/null 2>&1; then
+        ip link del "${tap}"
+    fi
+}
+
+# The machine's kernel configures eth0 from `ip=` (IP_PNP), with no name server.
+cmd_machine_config() {
+    local slot=$1 tap machine host
+    check_slot "${slot}"
+    tap="$(tap_name "${slot}")"
+    machine="$(machine_addr "${slot}")"
+    host="$(host_addr "${slot}")"
+    jq --arg tap "${tap}" --arg ip "ip=${machine}::${host}:255.255.255.252::eth0:off" \
+        '.["network-interfaces"] = [{"iface_id": "eth0", "host_dev_name": $tap}]
+         | .["boot-source"].boot_args += " " + $ip'
+}
+
+main() {
+    case "${1:-}" in
+        apply) cmd_apply ;;
+        remove) cmd_remove ;;
+        show) render_table ;;
+        up) cmd_up ;;
+        down) cmd_down ;;
+        tap-up)
+            [[ $# -eq 3 ]] || die "usage: $0 tap-up SLOT USER"
+            cmd_tap_up "$2" "$3"
+            ;;
+        tap-down)
+            [[ $# -eq 2 ]] || die "usage: $0 tap-down SLOT"
+            cmd_tap_down "$2"
+            ;;
+        machine-config)
+            [[ $# -eq 2 ]] || die "usage: $0 machine-config SLOT"
+            cmd_machine_config "$2"
+            ;;
+        *)
+            sed -n '/^# Usage/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+            exit 2
+            ;;
+    esac
+}
+
+# slot.sh sources this file for the slots' taps and addressing.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
+fi

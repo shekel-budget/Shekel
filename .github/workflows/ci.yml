@@ -848,8 +848,8 @@ jobs:
       - name: biome (JS + CSS)
         run: biome lint app/static/js app/static/css
 
-      - name: hadolint (Dockerfile)
-        run: hadolint Dockerfile
+      - name: hadolint (Dockerfiles)
+        run: git ls-files -z 'Dockerfile' '*/Dockerfile' | xargs -0 -r hadolint
 
       - name: gitleaks (committed-secret scan)
         run: gitleaks dir . --no-banner --redact

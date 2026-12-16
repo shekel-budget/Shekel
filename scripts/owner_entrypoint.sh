@@ -46,6 +46,7 @@ if [ -z "${OWNER_ROLE_PASSWORD:-}" ]; then
 fi
 
 # The owner's URL, the one the deploy's configuration connects by.
+# shellcheck disable=SC2311 # _database_url runs printf alone, and an unset variable under set -u still ends the substitution non-zero, so the set -e bash drops inside $() masks nothing
 DATABASE_URL="$(_database_url shekel_owner "${OWNER_ROLE_PASSWORD}")"
 export DATABASE_URL
 

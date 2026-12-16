@@ -19,16 +19,16 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_deploy._compose import (BASE_COMPOSE, CONFIG_ENV, DEV_COMPOSE, PROD_OVERRIDE,
-                                        REPO_ROOT, config, rendered)
+from tests.test_deploy._compose import (BASE_COMPOSE, DEV_COMPOSE, PROD_COMPOSE_OVERRIDE,
+                                        REPO_ROOT, config, production_compose_environment,
+                                        rendered)
+from tests.test_deploy._repository import image_address
 
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 #: The image the base file runs when nothing pins one: the newest release.
-_LATEST = "ghcr.io/saltyreformed-labs/shekel:latest"
-#: A bundled install's pin of one release (``SHEKEL_IMAGE``, ruling plan#3753); never pulled.
-_PINNED = "ghcr.io/saltyreformed-labs/shekel@sha256:" + "1" * 64
-#: The image production's override names, from the render's placeholder digest.
-_PRODUCTION = "ghcr.io/saltyreformed-labs/shekel@" + CONFIG_ENV["SHEKEL_IMAGE_DIGEST"]
+_LATEST = f"{image_address()}:latest"
+#: A pin of one release (``SHEKEL_IMAGE``, rulings plan#3753 and D11); never pulled.
+_PINNED = f"{image_address()}@sha256:" + "1" * 64
 
 #: Each credential, as the variables that carry it and the secret files that hold it.
 _SUPERUSER = "the superuser's password"
@@ -96,7 +96,7 @@ _STACKS = {
     "base file": (lambda: _parsed(BASE_COMPOSE), "bundled"),
     "dev file": (lambda: _parsed(DEV_COMPOSE), "dev"),
     "base render": (lambda: rendered(BASE_COMPOSE), "bundled"),
-    "production render": (lambda: rendered(BASE_COMPOSE, PROD_OVERRIDE), "production"),
+    "production render": (lambda: rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE), "production"),
     "dev render": (lambda: rendered(DEV_COMPOSE), "dev"),
 }
 
@@ -223,18 +223,22 @@ class TestTheDeployRunsInTheMigrateService:
     @pytest.mark.parametrize(("files", "pin", "expected"), [
         pytest.param((BASE_COMPOSE,), None, _LATEST, id="bundled, no pin"),
         pytest.param((BASE_COMPOSE,), _PINNED, _PINNED, id="bundled, pinned"),
-        pytest.param((BASE_COMPOSE, PROD_OVERRIDE), _PINNED, _PRODUCTION,
-                     id="production, a pin set by mistake"),
+        pytest.param((BASE_COMPOSE, PROD_COMPOSE_OVERRIDE), _PINNED, _PINNED,
+                     id="production, pinned"),
     ])
     def test_one_setting_names_the_image_of_the_app_and_the_deploy(
         self, files: tuple[Path, ...], pin: str | None, expected: str,
     ) -> None:
-        """A bundled install's ``SHEKEL_IMAGE`` names the image of the app and of migrate
-        alike, and the newest release when it is unset; production's digest replaces it for
-        both, so a pin in production's ``.env`` changes nothing there (finding plan#3747,
-        ruling plan#3753).  An override of the app's ``image:`` alone would reach the app
-        and leave migrate on ``:latest``, which is why the pin is one setting."""
-        env = dict(CONFIG_ENV) if pin is None else {**CONFIG_ENV, "SHEKEL_IMAGE": pin}
+        """``SHEKEL_IMAGE`` names the image of the app and of migrate alike: a bundled
+        install's, the newest release when it is unset, and production's, which its override
+        requires (finding plan#3747, rulings plan#3753 and D11).  An override of the app's
+        ``image:`` alone would reach the app and leave migrate on ``:latest``, which is why
+        the pin is one setting."""
+        env = production_compose_environment()
+        if pin is None:
+            del env["SHEKEL_IMAGE"]
+        else:
+            env["SHEKEL_IMAGE"] = pin
         result = config(*files, env=env)
         assert result.returncode == 0, result.stderr
         services = yaml.safe_load(result.stdout)["services"]

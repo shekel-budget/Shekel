@@ -115,7 +115,7 @@ _wait_for_postgres shekel_app
 # dev container's boot).
 if grep -qs ' /var/www/static ' /proc/mounts; then
     echo "Copying static files to shared volume..."
-    if ! cp -r /home/shekel/app/app/static/* /var/www/static/; then
+    if ! cp -R /home/shekel/app/app/static/* /var/www/static/; then
         echo "ERROR: static file copy to /var/www/static failed" >&2
         echo "       (volume read-only? disk full?). Refusing to start with" >&2
         echo "       potentially stale static assets." >&2
@@ -130,6 +130,7 @@ fi
 # The web login's URL, the one the server connects by: app/config.py
 # reads DATABASE_URL_APP first (scripts/_entrypoint_lib.sh builds it, with
 # the TLS mode DB_SSLMODE names).
+# shellcheck disable=SC2311 # _database_url runs printf alone, and an unset variable under set -u still ends the substitution non-zero, so the set -e bash drops inside $() masks nothing
 DATABASE_URL_APP="$(_database_url shekel_app "${APP_ROLE_PASSWORD}")"
 export DATABASE_URL_APP
 

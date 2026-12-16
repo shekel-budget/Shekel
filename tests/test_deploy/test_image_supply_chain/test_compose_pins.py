@@ -1,26 +1,25 @@
 """Image supply-chain tests: production's compose override pins the app's image, and the migrate
-service's with it, to SHEKEL_IMAGE_DIGEST and refuses a missing one; the base compose file and
-.env.example document the pin; and every other compose image is pinned by tag and digest (audit
-finding F-060, finding BAL-653).
+service's with it, to SHEKEL_IMAGE, the image's full reference, starts the copy the machine holds,
+and refuses a missing pin; the base compose file and .env.example document the pin; and every
+other compose image is pinned by tag and digest (audit finding F-060, finding BAL-653).
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
 
 import pytest
 import yaml
 
-from tests.test_deploy._compose import CONFIG_ENV
-from tests.test_deploy._compose import config as compose_config
+from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._repository import image_address
 
 from ._helpers import (
     DOCKER_COMPOSE,
     DEV_COMPOSE,
     PROD_COMPOSE_OVERRIDE,
     ENV_EXAMPLE,
-    REQUIRED_DIGEST_INTERPOLATION_PATTERN,
+    REQUIRED_PIN_PATTERN,
     _docker_available,
     TAG_AND_DIGEST_PATTERN,
     PINNED_ELSEWHERE,
@@ -34,16 +33,11 @@ from ._helpers import (
 
 
 class TestProdComposeOverridePinsByDigest:
-    """deploy/docker-compose.prod.yml interpolates SHEKEL_IMAGE_DIGEST
-    into the app service's image reference and FAILS LOUDLY when the
-    variable is missing.  Audit findings F-060, F-155 / Commit C-36.
+    """deploy/docker-compose.prod.yml takes the app service's image from
+    SHEKEL_IMAGE, the image's full reference, address and digest, and
+    FAILS LOUDLY when the variable is missing.  Audit findings F-060,
+    F-155 / Commit C-36; ruling D11.
     """
-
-    @pytest.fixture(scope="class")
-    @classmethod
-    def text(cls) -> str:
-        """Return the full prod override source as a string."""
-        return PROD_COMPOSE_OVERRIDE.read_text(encoding="utf-8")
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -60,8 +54,9 @@ class TestProdComposeOverridePinsByDigest:
         """The app service in the override declares an ``image:`` key.
 
         Without an override on this key, the merged compose would
-        inherit the base file's ``${SHEKEL_IMAGE:-ghcr.io/saltyreformed-labs/shekel:latest}``
-        and the digest pin never takes effect.
+        inherit the base file's ``${SHEKEL_IMAGE:-<address>:latest}``,
+        which runs ``:latest`` when the pin is missing rather than
+        refusing, and the pin never takes effect.
         """
         app = parsed["services"]["app"]
         assert "image" in app, (
@@ -74,43 +69,54 @@ class TestProdComposeOverridePinsByDigest:
         """The override pins the migrate service, the deploy, to the app's image.
 
         Without its own ``image:`` here, the migrate service would inherit the
-        base file's ``:latest`` and run whatever that tag names, holding the
-        database owner's password, while the app runs the pinned build.
+        base file's ``:latest`` default and run whatever that tag names when the
+        pin is missing, holding the database owner's password, while the app
+        refuses.
         """
         services = parsed["services"]
         assert services["migrate"].get("image") == services["app"]["image"], (
             "deploy/docker-compose.prod.yml does not pin services.migrate.image "
-            "to the app's digest; the deploy would run the base file's ``:latest``."
+            "to the app's pin; the deploy could run the base file's ``:latest``."
         )
 
-    def test_image_uses_required_digest_interpolation(self, text: str) -> None:
-        """The image override uses ``${SHEKEL_IMAGE_DIGEST:?...}``.
+    def test_image_is_the_required_pin_alone(self, parsed: dict) -> None:
+        """The image override is ``${SHEKEL_IMAGE:?...}`` and nothing else.
 
         The ``:?`` syntax is the load-bearing fix: it makes the
         missing-variable case a hard parse failure with a clear
         remediation message, instead of silently falling back to a
-        floating tag.
+        floating tag.  The line names no address of its own: the pin
+        carries the address its image was pulled from, so the image
+        production runs keeps that address after the image's address
+        moves (ruling D11).
         """
-        assert REQUIRED_DIGEST_INTERPOLATION_PATTERN.search(text) is not None, (
-            "deploy/docker-compose.prod.yml does not interpolate "
-            "SHEKEL_IMAGE_DIGEST with the ``:?`` required-form syntax.  "
-            "Use the literal pattern: "
-            "``ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}`` "
-            "so a missing digest fails ``docker compose up`` rather "
-            "than silently pulling whatever ``:latest`` resolves to "
-            "(audit finding F-060)."
+        image = parsed["services"]["app"]["image"]
+        assert REQUIRED_PIN_PATTERN.fullmatch(image), (
+            f"deploy/docker-compose.prod.yml's app image is {image!r}, where "
+            "it is ``${SHEKEL_IMAGE:?...}`` alone, so a missing pin fails "
+            "``docker compose up`` rather than silently pulling whatever "
+            "``:latest`` resolves to (audit finding F-060), and the pin "
+            "names its own address (ruling D11)."
         )
 
-    def test_image_namespace_matches_repository(self, text: str) -> None:
-        """The image reference points at the right GHCR repo.
+    def test_the_app_starts_the_copy_the_machine_holds(self, parsed: dict) -> None:
+        """The override sets the app's ``pull_policy: missing`` over the
+        base file's ``always``.
 
-        A typo in the namespace would either pull the wrong image
-        (best case: 404 at pull time) or pull a publicly-accessible
-        image with a matching name (worst case).
+        The pin may name an address that serves its image no longer:
+        the old address after a move, which refuses this host.
+        Measured 2026-12-14 (Docker Compose 5.8.1, the registry
+        stopped): ``up`` with ``always`` FAILED for a digest the daemon
+        held, so a deploy's rollback to the previous pin would fail at
+        compose; with ``missing`` it started the copy held here.
         """
-        assert "ghcr.io/saltyreformed-labs/shekel@" in text, (
-            "deploy/docker-compose.prod.yml does not pin "
-            "ghcr.io/saltyreformed-labs/shekel; check the namespace."
+        policy = parsed["services"]["app"].get("pull_policy")
+        assert policy == "missing", (
+            f"deploy/docker-compose.prod.yml sets the app's pull_policy to "
+            f"{policy!r}, where it is 'missing': with the base file's "
+            "'always', compose asks the registry even for a digest the "
+            "machine holds and fails when it refuses, which a rollback to "
+            "an image whose address has moved meets."
         )
 
 
@@ -140,22 +146,24 @@ class TestBaseComposeDocumentsOverride:
         # current layout).
         app_match = re.search(r"^  app:\s*$", text, re.MULTILINE)
         assert app_match is not None, "no ``app:`` service in base compose"
-        # Find the image line after the app service marker; it may carry
-        # the YAML anchor the migrate service runs the same image by, and
-        # reads a bundled install's pin, SHEKEL_IMAGE, with ``:latest`` as
-        # its default (ruling plan#3753).
+        # Find the image line after the app service marker: the YAML
+        # anchor the migrate service runs the same image by, and a bundled
+        # install's pin, SHEKEL_IMAGE (ruling plan#3753), with ``:latest``
+        # at the address the deploy pulls a new target from as its default,
+        # built from the deploy script's one name of the repository (ruling
+        # D12).
         image_match = re.search(
             r"^    image:\s*(?:&[\w-]+\s+)?"
-            r"\$\{SHEKEL_IMAGE:-ghcr\.io/saltyreformed-labs/shekel:latest\}",
+            rf"\$\{{SHEKEL_IMAGE:-{re.escape(image_address())}:latest\}}$",
             text[app_match.start():],
             re.MULTILINE,
         )
         assert image_match is not None, (
-            "base docker-compose.yml's app service lost the "
-            "``image: ${SHEKEL_IMAGE:-ghcr.io/saltyreformed-labs/shekel:latest}`` "
-            "line.  If "
-            "the image was moved entirely to the prod override, this "
-            "test must be updated to assert on the override instead."
+            f"base docker-compose.yml's app service lost the "
+            f"``image: ${{SHEKEL_IMAGE:-{image_address()}:latest}}`` line, "
+            f"the address the deploy pulls from.  If the image was moved "
+            f"entirely to the prod override, this test must be updated to "
+            f"assert on the override instead."
         )
         # Slice the block from app: to the image: line and look for
         # the audit pointer.
@@ -174,8 +182,8 @@ class TestBaseComposeDocumentsOverride:
         )
 
 
-class TestEnvExampleDocumentsDigestVariable:
-    """``.env.example`` declares SHEKEL_IMAGE_DIGEST so the operator
+class TestEnvExampleDocumentsThePin:
+    """``.env.example`` declares SHEKEL_IMAGE so the operator
     knows to set it.  An undocumented required variable would only
     surface as a compose parse error at first ``up`` -- bad UX for
     a production deployment.
@@ -187,17 +195,17 @@ class TestEnvExampleDocumentsDigestVariable:
         """Return the full .env.example source as a string."""
         return ENV_EXAMPLE.read_text(encoding="utf-8")
 
-    def test_shekel_image_digest_present(self, text: str) -> None:
-        """``SHEKEL_IMAGE_DIGEST=`` appears as an active assignment.
+    def test_shekel_image_present(self, text: str) -> None:
+        """``SHEKEL_IMAGE=`` appears as an active assignment.
 
         The empty value documents the operator's responsibility
-        without baking a placeholder digest that could be mistaken
+        without baking a placeholder reference that could be mistaken
         for a real pin.
         """
         assert re.search(
-            r"^SHEKEL_IMAGE_DIGEST=", text, re.MULTILINE,
+            r"^SHEKEL_IMAGE=", text, re.MULTILINE,
         ), (
-            ".env.example does not declare SHEKEL_IMAGE_DIGEST; "
+            ".env.example does not declare SHEKEL_IMAGE; "
             "operators reading the example would not know about the "
             "required variable until ``docker compose up`` failed at "
             "parse time (audit finding F-060)."
@@ -213,18 +221,18 @@ class TestEnvExampleDocumentsDigestVariable:
         # for the digest section to the assignment line and assert on
         # the substring.
         match = re.search(
-            r"((?:^#.*\n)+)SHEKEL_IMAGE_DIGEST=",
+            r"((?:^#.*\n)+)SHEKEL_IMAGE=",
             text,
             re.MULTILINE,
         )
         assert match is not None, (
-            ".env.example's SHEKEL_IMAGE_DIGEST has no leading comment "
+            ".env.example's SHEKEL_IMAGE has no leading comment "
             "block; the operator has no inline guidance."
         )
         block = match.group(1)
         for marker in ("F-060", "C-36", "deploy/README.md"):
             assert marker in block, (
-                f".env.example's SHEKEL_IMAGE_DIGEST comment block does "
+                f".env.example's SHEKEL_IMAGE comment block does "
                 f"not mention {marker!r}; the documentation trail is "
                 f"incomplete."
             )
@@ -233,103 +241,87 @@ class TestEnvExampleDocumentsDigestVariable:
 @pytest.mark.docker
 class TestComposeOverrideRequiresDigest:
     """Subprocess test: ``docker compose config`` against the merged
-    base + prod override must FAIL when SHEKEL_IMAGE_DIGEST is unset
-    and SUCCEED with the digest pinned.
+    base + prod override must FAIL when SHEKEL_IMAGE is unset and
+    SUCCEED with the image pinned.
 
     This is the highest-fidelity check: it exercises compose's actual
-    interpolation engine, so a regression in the ``:?`` syntax or in
-    the env var name surfaces here even if the file-content tests
-    above pass.
+    interpolation and merge, so a regression in the ``:?`` syntax, in
+    the env var name or in which file's ``pull_policy`` wins surfaces
+    here even if the file-content tests above pass.
     """
 
-    @pytest.fixture
-    def base_env(self) -> dict[str, str]:
-        """The render's environment with every OTHER required variable
-        set (``CONFIG_ENV`` less ``SHEKEL_IMAGE_DIGEST``), so the
-        missing-digest test is refused for the digest and nothing else.
-        Each test then layers SHEKEL_IMAGE_DIGEST on top (or omits it
-        deliberately).
-        """
-        return {name: value for name, value in CONFIG_ENV.items()
-                if name != "SHEKEL_IMAGE_DIGEST"}
-
-    def _run_compose_config(self, env: dict[str, str]) -> subprocess.CompletedProcess:
-        """Helper: run ``docker compose config`` against the merged
-        base + prod override with a synthetic env."""
-        return compose_config(DOCKER_COMPOSE, PROD_COMPOSE_OVERRIDE, env=env)
-
-    def test_missing_digest_fails_compose_parse(
-        self, base_env: dict[str, str],
-    ) -> None:
-        """Without SHEKEL_IMAGE_DIGEST, ``docker compose config`` exits
-        non-zero with a remediation message that mentions the variable
-        name.  This is the load-bearing security property: the
-        operator CANNOT accidentally deploy without pinning a digest.
+    def test_missing_digest_fails_compose_parse(self) -> None:
+        """Without SHEKEL_IMAGE, ``docker compose config`` exits non-zero
+        with the override's remediation message, which names the
+        variable and its shape.  This is the load-bearing security
+        property: the operator CANNOT accidentally deploy without a pin.
         """
         if not _docker_available():
             pytest.skip("docker not available")
-        result = self._run_compose_config(base_env)
+        env = production_compose_environment()
+        del env["SHEKEL_IMAGE"]
+        result = render_production_compose(env)
         assert result.returncode != 0, (
             f"docker compose config succeeded WITHOUT "
-            f"SHEKEL_IMAGE_DIGEST set; the ``:?`` required-form "
+            f"SHEKEL_IMAGE set; the ``:?`` required-form "
             f"interpolation is broken.\n"
             f"  stdout: {result.stdout}\n  stderr: {result.stderr}"
         )
-        # The error message must reference the env var so the operator
-        # knows what to set.  The actual message comes from the ``:?``
-        # remediation text in deploy/docker-compose.prod.yml.
+        # The remediation text in deploy/docker-compose.prod.yml, which
+        # tells the operator what to set and in what shape.
         combined = result.stdout + result.stderr
-        assert "SHEKEL_IMAGE_DIGEST" in combined, (
-            f"compose error does not mention SHEKEL_IMAGE_DIGEST; the "
-            f"operator would not know what to set.\n"
+        assert "SHEKEL_IMAGE=<address>@sha256:<digest>" in combined, (
+            f"compose error does not carry the override's remediation "
+            f"message; the operator would not know what to set.\n"
             f"  stdout: {result.stdout}\n  stderr: {result.stderr}"
         )
 
-    def test_pinned_digest_succeeds(
-        self, base_env: dict[str, str],
-    ) -> None:
-        """With SHEKEL_IMAGE_DIGEST set to a valid sha256 reference,
-        the merged compose parses and the resulting image: line
-        carries the digest.
+    def test_pinned_digest_succeeds(self) -> None:
+        """With SHEKEL_IMAGE set to a full reference, the merged compose
+        parses, its app image is that reference, and its app pulls only
+        what the machine lacks: the override's ``missing`` wins over the
+        base file's ``always`` in the merge.
         """
         if not _docker_available():
             pytest.skip("docker not available")
-        # 64 hex chars after sha256: -- the canonical OCI digest shape.
-        synthetic_digest = "sha256:" + "0" * 64
-        env = {**base_env, "SHEKEL_IMAGE_DIGEST": synthetic_digest}
-        result = self._run_compose_config(env)
+        env = production_compose_environment()
+        result = render_production_compose(env)
         assert result.returncode == 0, (
-            f"docker compose config failed WITH SHEKEL_IMAGE_DIGEST "
-            f"set to {synthetic_digest!r}; the override pinning is "
-            f"broken.\n"
+            f"docker compose config failed WITH SHEKEL_IMAGE set to "
+            f"{env['SHEKEL_IMAGE']!r}; the override pinning is broken.\n"
             f"  stdout: {result.stdout}\n  stderr: {result.stderr}"
         )
-        merged = result.stdout
-        expected_image = (
-            f"ghcr.io/saltyreformed-labs/shekel@{synthetic_digest}"
+        app = yaml.safe_load(result.stdout)["services"]["app"]
+        assert app["image"] == env["SHEKEL_IMAGE"], (
+            f"merged compose runs the app from {app['image']!r}, where it "
+            f"runs the pin {env['SHEKEL_IMAGE']!r}; check the ``image:`` "
+            f"override in deploy/docker-compose.prod.yml."
         )
-        assert expected_image in merged, (
-            f"merged compose does not carry the pinned image "
-            f"reference {expected_image!r}; check the ``image:`` "
-            f"override in deploy/docker-compose.prod.yml.\n"
-            f"  stdout: {result.stdout}"
+        assert app.get("pull_policy") == "missing", (
+            f"merged compose gives the app pull_policy "
+            f"{app.get('pull_policy')!r}, where the override's 'missing' "
+            f"wins over the base file's 'always'."
         )
         # The deploy runs the web server's pinned build: a migrate
         # service left on the base file's ``:latest`` would run
         # whatever that tag names, with the owner's password.
-        services = yaml.safe_load(merged)["services"]
-        assert services["migrate"]["image"] == services["app"]["image"] == expected_image
+        migrate = yaml.safe_load(result.stdout)["services"]["migrate"]
+        assert migrate["image"] == env["SHEKEL_IMAGE"], (
+            f"merged compose runs the deploy from {migrate['image']!r}, where "
+            f"it runs the app's pin {env['SHEKEL_IMAGE']!r}."
+        )
 
 
 class TestEveryComposeImageIsPinnedByDigest:
     """Every image a compose file names is ``name:tag@sha256:<digest>``, so a push to a tag
     cannot change what a ``docker compose up`` runs (finding BAL-653): the tag says which
-    version, the digest pins its bytes.  The app's is pinned elsewhere."""
+    version, the digest pins its bytes.  The app's and the image scan's probe's are pinned
+    elsewhere (:data:`PINNED_ELSEWHERE`)."""
 
     def test_every_image_names_its_tag_and_digest(self) -> None:
-        """Each compose image but the app's carries a tag and a sha256 digest; the census
-        found the compose files production and dev use, and the exempt lines are still where
-        the exemptions say, so neither can pass by reading nothing."""
+        """Each compose image but those pinned elsewhere carries a tag and a sha256 digest;
+        the census found the compose files production and dev use, and the exempt lines are
+        still where the exemptions say, so neither can pass by reading nothing."""
         files, images = _compose_images()
         assert {"docker-compose.yml", "docker-compose.dev.yml",
                 "deploy/docker-compose.prod.yml"} <= set(files), files

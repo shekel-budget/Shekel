@@ -44,7 +44,8 @@ writes nothing).  Any control that fails means the run measured nothing (exit 2)
 
 THE ROLLBACK runs exactly when production's would once cut's deploy has stored its copy: when
 base's tree carries a migration script for every revision that copy is stamped at
-(:func:`base_resolves`, which mirrors ``deploy/shekel-deploy.sh``'s ``image_resolves_revisions``).
+(:func:`base_resolves`, which mirrors ``image_resolves_revisions``, the function
+``deploy/shekel-deploy.sh`` runs from ``deploy/_shekel_deploy_lib.sh``).
 Then, in entrypoint order, base's deploy step runs again on a clone of cut's deployed copy and
 must exit 0 and move no row, and base's app must boot there (``side/boot.py``).  When base's
 tree does not know the revision, that script would refuse the rollback and name the dump to
@@ -513,7 +514,8 @@ def base_resolves(worktree: Path, revisions: list[str]) -> bool:
     """Whether the tree carries a migration script for every one of ``revisions``: a file of
     its :data:`_MIGRATIONS` named ``<revision>_*.py``.
 
-    It MIRRORS ``deploy/shekel-deploy.sh``'s ``image_resolves_revisions`` over
+    It MIRRORS ``image_resolves_revisions`` (``deploy/_shekel_deploy_lib.sh``, which
+    ``deploy/shekel-deploy.sh`` runs) over
     ``image_migration_revisions``' listing (the basenames of the image's
     ``migrations/versions/*.py``), the predicate that script's rollback is taken by (its
     ``repin_is_safe``): Alembic resolves a revision by finding the script whose id it is.  As

@@ -40,15 +40,15 @@ download, and an error naming `REV` means the pull failed and that line download
 the output for an error before going on:
 
 ```bash
-docker pull ghcr.io/saltyreformed-labs/shekel:latest
-REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/saltyreformed-labs/shekel:latest)
+docker pull ghcr.io/shekel-budget/shekel:latest
+REV=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/shekel-budget/shekel:latest)
 mkdir -p deploy/nginx-bundled deploy/valkey deploy/postgres
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/docker-compose.yml"
-curl -f -O "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/.env.example"
-curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
-curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/users.acl"
-curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/valkey/start.sh"
-curl -f -o deploy/postgres/provision_roles.sh "https://raw.githubusercontent.com/saltyreformed-labs/Shekel/${REV:?}/deploy/postgres/provision_roles.sh"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/docker-compose.yml"
+curl -f -O "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/.env.example"
+curl -f -o deploy/nginx-bundled/nginx.conf "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/nginx-bundled/nginx.conf"
+curl -f -o deploy/valkey/users.acl "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/users.acl"
+curl -f -o deploy/valkey/start.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/valkey/start.sh"
+curl -f -o deploy/postgres/provision_roles.sh "https://raw.githubusercontent.com/shekel-budget/Shekel/${REV:?}/deploy/postgres/provision_roles.sh"
 chmod +x deploy/postgres/provision_roles.sh
 ```
 
@@ -79,7 +79,7 @@ Edit `.env` and set these values:
 | `SEED_USER_LAST_PAYDAY` | With `SEED_USER_EMAIL` | The day the seeded owner was last paid, ISO `YYYY-MM-DD`. No default -- Shekel budgets by paycheck and will not invent one. Must fall within one pay cadence of the first boot. |
 | `SEED_USER_CADENCE_DAYS` | No | Days between the seeded owner's paydays. Default: `14`. |
 | `SEED_USER_NUM_PERIODS` | No | How many pay periods to generate ahead. Default: `52`. |
-| `SHEKEL_IMAGE` | No | The image the app and the deploy run. Default: `ghcr.io/saltyreformed-labs/shekel:latest`, the newest release. To stay on one release, set it to that release's `ghcr.io/saltyreformed-labs/shekel@sha256:<digest>` (see [Updating](#updating)). |
+| `SHEKEL_IMAGE` | No | The image the app and the deploy run. Default: `ghcr.io/shekel-budget/shekel:latest`, the newest release. To stay on one release, set it to that release's `ghcr.io/shekel-budget/shekel@sha256:<digest>` (see [Updating](#updating)). |
 
 ### 4. Create the Database Volume and Start
 
@@ -155,14 +155,14 @@ together, so an update takes both. From your `shekel` directory:
    ```
 
 If `.env` pins the image by digest (`SHEKEL_IMAGE`, step 3's table), put the new release's digest
-there first (`deploy/README.md`, "Updating the digest") and name that pinned image in step 1's block
-in place of `ghcr.io/saltyreformed-labs/shekel:latest`. A `docker-compose.override.yml` that pins
-the app's `image:` pins the app alone: the `migrate` service, which runs the deploy, keeps `latest`,
-so the deploy could migrate the database for another release than the app serves. Move such a pin
-into `SHEKEL_IMAGE` and delete the override's `image:` line. `--remove-orphans` removes each
-container whose service the new `docker-compose.yml` no longer names, as it removes
-`shekel-prod-redis` once Valkey replaces it. Database migrations run in the deploy, in the `migrate`
-service, which every `docker compose up` runs before it starts the app.
+there first (`deploy/README.md`, "Updating the pin") and name that pinned image in step 1's block in
+place of `ghcr.io/shekel-budget/shekel:latest`. A `docker-compose.override.yml` that pins the app's
+`image:` pins the app alone: the `migrate` service, which runs the deploy, keeps `latest`, so the
+deploy could migrate the database for another release than the app serves. Move such a pin into
+`SHEKEL_IMAGE` and delete the override's `image:` line. `--remove-orphans` removes each container
+whose service the new `docker-compose.yml` no longer names, as it removes `shekel-prod-redis` once
+Valkey replaces it. Database migrations run in the deploy, in the `migrate` service, which every
+`docker compose up` runs before it starts the app.
 
 ### Stopping and Removing
 
@@ -426,7 +426,7 @@ uv --version
 
 ```bash
 cd ~/projects  # or wherever you keep code
-git clone https://github.com/saltyreformed-labs/Shekel.git
+git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus

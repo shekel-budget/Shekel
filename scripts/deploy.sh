@@ -37,7 +37,7 @@ deploy_failed() {
     echo "  - SEED_USER_* missing or malformed for the first user's seed"
     echo ""
     echo "To view full logs:  docker compose logs migrate"
-    echo "Troubleshooting:    https://github.com/saltyreformed-labs/Shekel#troubleshooting"
+    echo "Troubleshooting:    https://github.com/shekel-budget/Shekel#troubleshooting"
     echo ""
 }
 trap deploy_failed ERR

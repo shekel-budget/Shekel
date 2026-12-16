@@ -43,9 +43,9 @@ import pytest
 # pylint: disable-next=shekel-private-module-import
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
-    CONFIG_ENV,
-    PROD_OVERRIDE,
+    PROD_COMPOSE_OVERRIDE,
     config,
+    production_compose_environment,
     service,
 )
 from tests.test_scripts._shell import docker_stub, run_bash, section_text
@@ -97,8 +97,9 @@ _OWNER = "probe-" + "o" * 24
 #: of the URL-safe alphabet, which a URL carries unencoded.
 _NEW_PASSWORD = re.compile(r"[A-Za-z0-9_-]{43}")
 
-#: The image pin step 4 carries forward.
-_DIGEST = "sha256:" + "d" * 64
+#: The image pin step 4 carries forward, the image's full reference (ruling D11), as the
+#: render's environment holds it.
+_PIN = production_compose_environment()["SHEKEL_IMAGE"]
 
 #: The merged config the stub's ``docker compose config`` prints: the three
 #: fields step 7's sanity checks look for.
@@ -117,7 +118,7 @@ def _env_text(values: dict[str, str]) -> str:
         The file's text.
     """
     lines = [f"{key}={value}" for key, value in values.items()]
-    return "\n".join([*lines, f"SHEKEL_IMAGE_DIGEST={_DIGEST}"]) + "\n"
+    return "\n".join([*lines, f"SHEKEL_IMAGE={_PIN}"]) + "\n"
 
 
 def _prod_tree(tmp_path: Path, env: dict[str, str]) -> Path:
@@ -347,11 +348,11 @@ class TestStepFourLeavesAPlaceholderForEachFile:
         the production render, given the rewritten ``.env`` alone, passes.
         Without the owner's placeholder it is refused, naming the variable."""
         _, text = self._rewritten(tmp_path, _MIGRATED)
-        env = {"PATH": CONFIG_ENV["PATH"], **_env_values(text)}
-        result = config(BASE_COMPOSE, PROD_OVERRIDE, env=env)
+        env = {"PATH": production_compose_environment()["PATH"], **_env_values(text)}
+        result = config(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE, env=env)
         assert result.returncode == 0, result.stderr
         del env["OWNER_ROLE_PASSWORD"]
-        refused = config(BASE_COMPOSE, PROD_OVERRIDE, env=env)
+        refused = config(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE, env=env)
         assert refused.returncode != 0
         assert "OWNER_ROLE_PASSWORD" in refused.stderr, refused.stderr
 

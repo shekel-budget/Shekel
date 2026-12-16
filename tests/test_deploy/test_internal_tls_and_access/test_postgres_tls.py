@@ -13,11 +13,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_deploy._compose import rendered
+from tests.test_deploy._compose import BASE_COMPOSE, rendered
 
 from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
-    BASE_COMPOSE,
     GENERATE_CERT_SCRIPT,
     POSTGRES_DIR,
     POSTGRES_README,

@@ -7,16 +7,26 @@ Section 2 of the runbook, whose contents and quick reference are
 
 ### 2.1 Deploying a New Version
 
-Production deploys with `shekel-deploy`, which pins `ghcr.io/saltyreformed-labs/shekel@sha256:...`,
-cosign-verified, on the hardened stack at `/opt/docker/shekel`. A self-hosted install runs the image
-CI builds and signs, and updates by 2.2. Development is `docker-compose.dev.yml`.
+Production deploys with `shekel-deploy`, which pins the image by its full reference,
+`SHEKEL_IMAGE=<address>@sha256:<digest>` in `/opt/docker/shekel/.env`, cosign-verified, on the
+hardened stack at `/opt/docker/shekel`. A self-hosted install runs the image CI builds and signs,
+and updates by 2.2. Development is `docker-compose.dev.yml`.
 
 ```bash
 shekel-deploy                  # pull :latest, deploy if the digest is new
 shekel-deploy sha256:abc...    # deploy one specific digest
+shekel-deploy --rollback <address>@sha256:abc...
+                               # return to an image this machine holds (2.3)
 shekel-deploy --dry-run        # resolve, verify, report the pre-flight, change nothing
 shekel-deploy --dump-only      # step 4's dump alone, its path printed last; nothing else
 ```
+
+`--rollback` takes the full reference of an image the machine's docker holds, and refuses one it
+does not hold before anything is touched. It runs that copy: it pulls nothing and checks no
+signature (step 2), as the automatic rollback (step 7) does: the image's address may serve it no
+longer, and after a move its signature names the repository's earlier home, which step 2 refuses.
+The rest is a deploy's: the pre-flight, the dump, the rewrite, the health wait and step 7. It takes
+`--dry-run`, and no digest.
 
 `--dump-only` takes no other argument (`-h` aside). Beyond the daemon check, the database's
 running-check, the dump and its readback it makes no call: no pull, no pre-flight, no pin written,
@@ -26,10 +36,11 @@ dump is never mistaken for a deploy's restore point.
 
 **What it does (in order):**
 
-1. Resolves the target digest (pulls `:latest`, or takes an explicit `sha256:...`). No-ops if it
-   already matches the current pin.
+1. Resolves the target's full reference (pulls `:latest` from the repository's address, or an
+   explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine).
+   No-ops if it already matches the current pin, address and digest.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
-   Aborts if `cosign` is missing; `--no-verify` is for emergencies only.
+   Aborts if `cosign` is missing; `--no-verify` is for emergencies only. Not for `--rollback`.
 3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
    database). It reports the revisions the target adds: a **migration-bearing** release. It also
@@ -41,14 +52,16 @@ dump is never mistaken for a deploy's restore point.
    `SHEKEL_BACKUP_DIR`), written to a `.part` file and renamed only after `pg_restore -f /dev/null`
    decodes every data block of it (a table-of-contents read passes a truncated archive).
    **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
-5. Rewrites `SHEKEL_IMAGE_DIGEST` in `/opt/docker/shekel/.env` and `docker compose up -d app`.
-   Compose runs the one-shot migrate service first, from the same image, and starts the app only
-   once it exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed, the
-   three ledger hooks and the audit-trigger check in ONE transaction, committed together or not at
-   all. A deploy that fails fails the `up`, with the app's new container created and not started.
+5. Rewrites `SHEKEL_IMAGE` in `/opt/docker/shekel/.env` and `docker compose up -d app`, which pulls
+   nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning"). Compose
+   runs the one-shot migrate service first, from the same image, and starts the app only once it
+   exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed, the three
+   ledger hooks and the audit-trigger check in ONE transaction, committed together or not at all. A
+   deploy that fails fails the `up`, with the app's new container created and not started.
 6. Polls the app container's healthcheck for up to 4 minutes; ntfy ping either way.
 7. **On failure**, stops the migrate container if it is still running the deploy, and the new app
-   container, re-reads the stamp, and either re-pins the previous digest or refuses (2.3).
+   container, re-reads the stamp, and either re-pins the previous image, the copy the machine holds,
+   or refuses (2.3).
 
 After a deploy, `deploy/verify_prod_deploy.sh <the deploy's start time>`, run from this checkout,
 checks production read-only: health, the login gate's redirects, that gunicorn holds no superuser or
@@ -89,35 +102,44 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
   hooks and the audit-trigger check are ONE transaction, so a failure there leaves the stamp unmoved
   even for a migration-bearing release. The script saves the failed containers' logs beside the
   dump, the migrate container's then the app's, in one file (the dump's name with
-  `.failed-container.log` for `.dump`), and re-pins the previous digest. After a health failure it
+  `.failed-container.log` for `.dump`), and re-pins the previous image. After a health failure it
   then waits for that image to be healthy; after a compose failure it does not wait. Nothing is
   restored. When the previous image does not come up either, see below.
 - **The previous image cannot resolve the stamp.** Step 3 COMMITTED and something later failed (the
   deploy's step 4, the first user's seed; or the app's start, its static copy, or the app never
   became healthy). Re-pinning would give a second failed deploy -- reproduced as
   `CommandError: Can't locate revision identified by ...` (finding F-8) -- so the script
-  **refuses**, leaves the pin at the new digest, saves the logs, and names the ways out:
+  **refuses**, leaves the pin at the new image, saves the logs, and names the ways out:
   1. **Start the new pin again**, offered when the new image resolves the stamp (it wrote it):
      `cd /opt/docker/shekel && docker compose up -d app`, which runs the deploy again first and then
      starts the app. Nothing is restored and nothing is lost. The right first move when the log
      shows a transient failure, such as a release that was only slower than the health window.
-  2. **Re-pin the previous digest and restore the pre-deploy dump**, in that order (below). This
+  2. **Re-pin the previous image and restore the pre-deploy dump**, in that order (below). This
      discards everything written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
-  nothing about a commit and leaves the pin. Once the database answers, roll back through
-  `shekel-deploy <old-digest>`: its pre-flight reads the stamp and refuses up front, naming the
-  restore, if the previous image cannot resolve it.
+  nothing about a commit and leaves the pin. Once the database answers, roll back by hand (below)
+  with the command the refusal printed: its pre-flight reads the stamp and refuses up front, naming
+  the restore, if the previous image cannot resolve it.
 - **The migrate container could not be stopped.** It may still be inside step 3, so no stamp read is
-  final: the script refuses and leaves the pin. `docker stop shekel-prod-migrate`, then
-  `shekel-deploy <old-digest>`. An app container that will not stop is a warning only (ruling
+  final: the script refuses and leaves the pin. `docker stop shekel-prod-migrate`, then the rollback
+  by hand the refusal printed. An app container that will not stop is a warning only (ruling
   plan#3539): it runs no migration and cannot move the stamp, so the decision goes on, and the
   output says it may still be serving the new image.
 - **The previous image cannot run under the compose files in place.** An image built before card
   plan#2166 has no `scripts/owner_entrypoint.sh`, which the migrate service runs, so re-pinning it
   would bring nothing up; the first release of that card is this case. The pre-flight asks, and
-  `--dry-run` says so. On a failure the script refuses and leaves the pin at the new digest, and the
-  way back it names is the compose files that image ran under as well as its digest, with what the
-  re-read stamp shows: whether that image resolves it or the dump must be restored first.
+  `--dry-run` says so. On a failure the script refuses and leaves the pin at the new image, and the
+  way back it names is the compose files that image ran under as well as its reference, with what
+  the re-read stamp shows: whether that image resolves it or the dump must be restored first.
+
+**A rollback by hand** is `shekel-deploy --rollback <previous full reference>`: the reference whole,
+`<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
+`current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls
+nothing and checks no signature, so it works where the image's address serves it no longer, as the
+old address after a move; a reference the daemon does not hold is refused before anything is
+touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous image
+cannot resolve the stamp (the restore below is then the way back), the dump, the rewrite, the health
+wait, and the automatic rollback of its own failure to the pin it found.
 
 **Read the saved log first** (the path is in the output and the ntfy alert). The migrate container's
 log comes first and names the deploy step that failed; the app's follows. Together they say whether
@@ -204,10 +226,13 @@ cd /opt/docker/shekel
 #    is stopped.  The restore stops it only after its safety dump.
 docker compose stop app
 
-# 2. Put the pin back BEFORE the restore.  The restore ends by starting the
+# 2. Put the pin back BEFORE the restore: the previous image's full
+#    reference, as the refusal printed it.  The restore ends by starting the
 #    app with docker compose, which runs the image .env pins: the failed
-#    release's image must never start on the restored database.
-sed -i 's|^SHEKEL_IMAGE_DIGEST=.*|SHEKEL_IMAGE_DIGEST=<old-digest>|' /opt/docker/shekel/.env
+#    release's image must never start on the restored database.  A sed, not
+#    `shekel-deploy --rollback`, whose pre-flight refuses a stamp the previous
+#    image cannot resolve, as this one is until the restore.
+sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=<previous full reference>|' /opt/docker/shekel/.env
 
 # 3. Restore the dump shekel-deploy named in its output.  It asks before it
 #    changes anything; answer y.
@@ -397,9 +422,9 @@ The script:
    real value, else a new URL-safe password, never printed. On every run, a file already there
    included, it sets each file's mode for the container user that reads it (the gotcha below)
 4. Rewrites `/opt/docker/shekel/.env` with `replaced_by_docker_secret` placeholders for the five
-   secrets, `OWNER_ROLE_PASSWORD` among them, and `SHEKEL_VALKEY_PASSWORD`, plus
-   `SHEKEL_IMAGE_DIGEST` and `REGISTRATION_ENABLED=false`. Backs up the old `.env` to
-   `.env.bak.<timestamp>`.
+   secrets, `OWNER_ROLE_PASSWORD` among them, and `SHEKEL_VALKEY_PASSWORD`, plus `SHEKEL_IMAGE`
+   carried forward and `REGISTRATION_ENABLED=false`. It refuses a `.env` without `SHEKEL_IMAGE`,
+   before the rewrite. Backs up the old `.env` to `.env.bak.<timestamp>`.
 5. Creates the `shekel-frontend` bridge with the pinned subnet (172.32.0.0/24) if missing
 6. Snapshots `/opt/docker/nginx/nginx.conf` and prints critical- directive presence (limit_req_zone,
    set_real_ip_from, timeouts) before overwriting from `deploy/nginx-shared/`. The pre-overwrite
@@ -451,7 +476,7 @@ migrate service logs in as the owner.
   entrypoints load every secret the script turns into a placeholder that they read:
 
   ```bash
-  docker run --rm --entrypoint sh ghcr.io/saltyreformed-labs/shekel@sha256:<pinned> -c "
+  docker run --rm --entrypoint sh <the SHEKEL_IMAGE pin> -c "
       grep -cE '^_load_secret (SECRET_KEY|APP_ROLE_PASSWORD|TOTP_ENCRYPTION_KEY|VALKEY_PASSWORD) ' /home/shekel/app/entrypoint.sh
       grep -cE '^_load_secret OWNER_ROLE_PASSWORD ' /home/shekel/app/scripts/owner_entrypoint.sh"
   # Output must be 4, the web server's, then 1, the deploy's.
@@ -462,8 +487,8 @@ migrate service logs in as the owner.
   as by the app. An image without `_load_secret` reads the placeholders as the literal SECRET_KEY
   value and fails the 32-char minimum check at every boot; one built before card plan#2166 has no
   `owner_entrypoint.sh`, and the second grep says so by name. Rebuild via CI (push to `main`) and
-  update `SHEKEL_IMAGE_DIGEST` in `/opt/docker/shekel/.env` before the flip. (Measured 2026-11-13 on
-  an image built from card plan#2166's branch: 4, then 1.)
+  deploy it with `shekel-deploy` (2.1) before the flip. (Measured 2026-11-13 on an image built from
+  card plan#2166's branch: 4, then 1.)
 
 ##### Post-script verification
 
@@ -499,8 +524,8 @@ under them (2.3). It copies none of 2.5's host copies and writes nothing under
 one subsection naming the card, each with its rollback and what was measured; `/release` runs them
 at its step 11 for each card the release carries, after the developer's "Logged out, deploy now",
 from `~/projects/Shekel` at `main`. A step marked as coming before the merge into `main` runs at
-`/release` step 5 instead. Once production runs a card, its subsection is history, and the next
-change to this section deletes it.
+`/release` step 5 instead, and one marked as coming before the dry run at step 9. Once production
+runs a card, its subsection is history, and the next change to this section deletes it.
 
 #### The deploy moves out of the web container (plan#2166)
 
@@ -515,7 +540,7 @@ other database credential. The host files and the image move together, in this o
   `scripts/owner_entrypoint.sh`, which today's image does not hold. `shekel-deploy`'s pre-flight
   asks, and its dry run prints `CANNOT run under the compose files in place`: expected here, and the
   reason a failed deploy is not re-pinned. The script refuses instead, leaves the pin at the new
-  digest and names the way back, step 4.
+  image and names the way back, step 4.
 - **The database moves once, and needs nothing to go back.** The provisioning script makes
   `shekel_owner` and hands it every object outside the system catalogs. It changes no row and keeps
   each grant, re-made in the owner's name, so today's app goes on serving through it; and today's
@@ -569,7 +594,7 @@ exits 0, and only then does the app start, holding the web login's password alon
 `VERIFY OK` go on to step 5. A failure goes to step 4.
 
 **4. Rollback**, when step 3 fails. `shekel-deploy` refuses to re-pin, leaves the pin at the new
-digest, and says what the re-read stamp needs: `it needs no restore`, or
+image, and says what the re-read stamp needs: `it needs no restore`, or
 `the dump must be restored before it starts` when the new image's deploy committed its migrations
 and something after them failed.
 

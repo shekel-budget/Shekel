@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from tools.ci.gitcmd import GitError
-from tools.ci.scratch import commit, commit_files, point_dev, point_main, repository
+from tools.ci.scratch import commit, commit_files, lock, point_dev, point_main, repository
 from tools.ci.scratch import run as _scratch
 from tools.quill._versions import LOCK, Moved, NotVersions, versions_waiting
 
@@ -16,13 +16,6 @@ from tools.quill._versions import LOCK, Moved, NotVersions, versions_waiting
 _OLD, _NEW = "a" * 64, "b" * 64
 #: A compose file pinning postgres.
 _COMPOSE = f"services:\n  db:\n    image: postgres:18-alpine@sha256:{_OLD}\n"
-
-
-def _lock(*packages):
-    """A lock holding each of ``packages``, a name and a version, from PyPI."""
-    return "version = 1\nrevision = 5\n" + "".join(
-        f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
-        'source = { registry = "https://pypi.org/simple" }\n' for name, version in packages)
 
 
 @pytest.fixture(name="code")
@@ -42,9 +35,9 @@ def _branches(code, main, dev):
 def test_a_version_dev_moved_waits(code):
     """A package and an image ``dev`` moved are each named, from ``main``'s to ``dev``'s, by
     path, and what ``dev`` left alone is not."""
-    _branches(code, {LOCK: _lock(("flask", "3.1.0"), ("zeta", "0.6.3")),
+    _branches(code, {LOCK: lock(("flask", "3.1.0"), ("zeta", "0.6.3")),
                      "docker-compose.yml": _COMPOSE},
-              {LOCK: _lock(("flask", "3.1.1"), ("zeta", "0.6.3")),
+              {LOCK: lock(("flask", "3.1.1"), ("zeta", "0.6.3")),
                "docker-compose.yml": _COMPOSE.replace(f"18-alpine@sha256:{_OLD}",
                                                       f"18.7-alpine@sha256:{_NEW}")})
     assert versions_waiting(code) == (
@@ -63,8 +56,8 @@ def test_a_moved_version_is_named_as_every_listing_names_it():
 
 def test_no_version_moved_leaves_nothing_waiting(code):
     """``dev`` holds other work, and a change to a pinning file moving no pin: nothing waits."""
-    _branches(code, {LOCK: _lock(("flask", "3.1.0")), "app.py": "0"},
-              {LOCK: _lock(("flask", "3.1.0")).replace("revision = 5", "revision = 6"),
+    _branches(code, {LOCK: lock(("flask", "3.1.0")), "app.py": "0"},
+              {LOCK: lock(("flask", "3.1.0")).replace("revision = 5", "revision = 6"),
                "app.py": "1"})
     assert not versions_waiting(code)
 
@@ -89,7 +82,7 @@ def test_a_version_production_does_not_run_waits_too(code):
 def test_while_main_holds_no_lock_every_locked_package_waits(code):
     """The window between plan#1183 landing and its release: ``main`` holds no lock, so each
     package reads against none, which a release would bring."""
-    _branches(code, {"app.py": "0"}, {LOCK: _lock(("flask", "3.1.1"), ("zeta", "0.6.4"))})
+    _branches(code, {"app.py": "0"}, {LOCK: lock(("flask", "3.1.1"), ("zeta", "0.6.4"))})
     assert versions_waiting(code) == (Moved(LOCK, "flask", (), ("3.1.1",)),
                                       Moved(LOCK, "zeta", (), ("0.6.4",)))
 
@@ -98,8 +91,8 @@ def test_only_the_remote_tracking_branches_are_read(code):
     """A local branch or a tag named ``origin/dev`` or ``origin/main`` stands in for neither:
     git resolves those short names to a tag or a branch first, and CI's checkout fetches every
     tag."""
-    _branches(code, {LOCK: _lock(("flask", "3.1.0"))}, {LOCK: _lock(("flask", "3.1.1"))})
-    other = commit_files(code, commit(code, "other"), "other", {LOCK: _lock(("flask", "9.9.9"))})
+    _branches(code, {LOCK: lock(("flask", "3.1.0"))}, {LOCK: lock(("flask", "3.1.1"))})
+    other = commit_files(code, commit(code, "other"), "other", {LOCK: lock(("flask", "9.9.9"))})
     for branch in ("origin/dev", "origin/main"):
         for kind in ("refs/heads", "refs/tags"):
             _scratch(code, "update-ref", f"{kind}/{branch}", other)
@@ -115,7 +108,7 @@ def test_a_clone_holding_neither_branch_raises_rather_than_reading_nothing(code)
 
 def test_a_lock_no_pin_of_which_can_be_named_raises(code):
     """A lock on ``dev`` that is no TOML names no version, never one moved as none."""
-    _branches(code, {LOCK: _lock(("flask", "3.1.0"))}, {LOCK: "[[package\n"})
+    _branches(code, {LOCK: lock(("flask", "3.1.0"))}, {LOCK: "[[package\n"})
     with pytest.raises(NotVersions):
         versions_waiting(code)
 
@@ -123,6 +116,6 @@ def test_a_lock_no_pin_of_which_can_be_named_raises(code):
 def test_the_ignore_file_is_not_read(code):
     """Every pinned file counts, so what the image holds is not asked: one Docker refuses stops
     nothing, and a release of it is judged by the release tool."""
-    _branches(code, {LOCK: _lock(("flask", "3.1.0"))},
-              {LOCK: _lock(("flask", "3.1.1")), ".dockerignore": "!\n"})
+    _branches(code, {LOCK: lock(("flask", "3.1.0"))},
+              {LOCK: lock(("flask", "3.1.1")), ".dockerignore": "!\n"})
     assert versions_waiting(code) == (Moved(LOCK, "flask", ("3.1.0",), ("3.1.1",)),)

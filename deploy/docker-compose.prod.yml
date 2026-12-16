@@ -113,12 +113,12 @@
 # ``cap_drop``, ``read_only``, ``tmpfs``, ``mem_limit``,
 # ``pids_limit``, ``logging``, or ``user`` settings from the base
 # docker-compose.yml.  Compose merges per-key by default for those
-# scalars; the only keys this file sets are ``image`` (pin to
-# digest), ``environment.*``, ``secrets``, ``networks`` (replaces
-# the app's list), ``profiles`` (adds disabled to nginx), and the
-# db's ``command`` and ``volumes``.  Every hardening field on the
-# app, migrate and db services flows through to the shared-mode
-# runtime unchanged.  Verified by ``docker
+# scalars; the only keys this file sets are ``image`` and
+# ``pull_policy`` (the pin, below), ``environment.*``, ``secrets``,
+# ``networks`` (replaces the app's list), ``profiles`` (adds disabled
+# to nginx), and the db's ``command`` and ``volumes``.  Every
+# hardening field on the app, migrate and db services flows through
+# to the shared-mode runtime unchanged.  Verified by ``docker
 # compose -f docker-compose.yml -f deploy/docker-compose.prod.yml
 # config`` and by the test suite under
 # tests/test_deploy/test_container_hardening.py.
@@ -126,32 +126,35 @@
 # IMAGE DIGEST PINNING (Commit C-36 / audit findings F-060, F-155)
 # ----------------------------------------------------------------
 # Shared-mode production replaces the base file's ``:latest`` tag
-# with an immutable ``@sha256:<digest>`` reference, sourced from
-# the host ``.env`` via the ``SHEKEL_IMAGE_DIGEST`` interpolation
-# below, on the app and on the migrate service, which runs the
-# app's image (the anchor on the app's ``image:`` line).  The ``:?`` syntax FAILS the compose parse loudly if the
-# variable is missing or empty: that is intentional -- a missing
-# digest in production would silently fall back to whatever
-# ``:latest`` resolved to at the time of pull, defeating both the
-# audit fix and any downstream Cosign verification.
+# with the image's full reference, ``<address>@sha256:<digest>``,
+# read from the host ``.env``'s ``SHEKEL_IMAGE`` (ruling D11,
+# plan#4352), on the app and on the migrate service, which runs the
+# app's image (the anchor on the app's ``image:`` line).  The ``:?``
+# syntax FAILS the compose parse loudly if the variable is missing or
+# empty: that is intentional -- a missing pin in production would
+# silently fall back to whatever ``:latest`` resolved to at the time
+# of pull, defeating both the audit fix and any downstream Cosign
+# verification.
 #
-# Operator workflow:
-#   1. After CI builds and signs a new image, capture the digest it
-#      emits, in the ``Build & Publish Docker Image`` workflow's
-#      "Image digest" step output.
-#   2. On the host, edit /opt/docker/shekel/.env and set:
-#        SHEKEL_IMAGE_DIGEST=sha256:abc123...
-#      (the value INCLUDES the ``sha256:`` prefix; the ``image:``
-#      line below already supplies the ``@`` separator).
-#   3. Re-run ``docker compose -f docker-compose.yml -f
-#      docker-compose.override.yml up -d`` to roll the app
-#      container to the new digest.
-#   4. Verify the running image via ``docker inspect
-#      shekel-prod-app --format '{{.Image}}'`` -- the output digest
-#      must match the value pinned in .env.
+# The pin carries its address as well as its digest, so nothing here
+# names where the image comes from: the image production runs stays
+# named by the address it was pulled from after the image's address
+# moves, while a new release is pulled from the new one.  The address
+# may serve the older image no longer, so the app pulls only an image
+# the machine does not hold (``pull_policy: missing``, below, over the
+# base file's ``always``).  Measured 2026-12-14 on the rootless daemon
+# with Docker Compose 5.8.1, two throwaway registries and images
+# pulled by digest, the first registry then stopped: ``up`` with
+# ``always`` FAILED for a digest the daemon held ("failed to resolve
+# reference ... connection refused"), and with ``missing`` it started
+# the copy held here, healthy, across a move to the second address
+# and back.  A digest names immutable bytes, so the copy held is the
+# image the pin names.
 #
-# See deploy/README.md "Image digest pinning" for the full
-# rotation procedure including Cosign verify and rollback.
+# ``shekel-deploy`` moves the pin (docs/runbook/2_deployment.md 2.1):
+# it pulls and verifies the target, dumps the database, rewrites
+# ``SHEKEL_IMAGE`` and recreates the app.  See deploy/README.md
+# "Image Digest Pinning" for the pin's shape and the verify command.
 #
 # POSTGRES TLS (Commit C-37 / audit finding F-154)
 # ------------------------------------------------
@@ -430,15 +433,19 @@ services:
         target: valkey_password
 
   app:
-    # Pin to an immutable digest sourced from .env.  ``${VAR:?...}``
-    # makes the missing-variable case a hard parse failure with a
-    # clear remediation message, matching the rest of the compose
-    # stack's required-secret handling (SECRET_KEY, POSTGRES_PASSWORD,
+    # The image's full reference from .env, address and digest (the
+    # header's IMAGE DIGEST PINNING).  ``${VAR:?...}`` makes the
+    # missing-variable case a hard parse failure with a clear
+    # remediation message, matching the rest of the compose stack's
+    # required-secret handling (SECRET_KEY, POSTGRES_PASSWORD,
     # APP_ROLE_PASSWORD).  Audit findings F-060, F-155 / Commit C-36.
     # The anchor is the pin's one home in this file: the migrate service
-    # below runs the same digest, so the deploy and the web server are one
+    # below runs the same image, so the deploy and the web server are one
     # build.
-    image: &shekel-image ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?Set SHEKEL_IMAGE_DIGEST=sha256:... in /opt/docker/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image digest pinning" for the procedure.}
+    image: &shekel-image ${SHEKEL_IMAGE:?Set SHEKEL_IMAGE=<address>@sha256:<digest> in /opt/docker/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image Digest Pinning".}
+    # The copy this machine holds, which the image's address may serve
+    # no longer; a target the deploy pulled is held by then too.
+    pull_policy: missing
     environment:
       # Shared mode: the in-stack ``backend`` bridge no longer carries
       # the reverse-proxy hop -- the shared /opt/docker/nginx talks to

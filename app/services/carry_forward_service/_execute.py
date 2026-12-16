@@ -810,7 +810,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     paycheck cadence or one funded from a later paycheck, stated through
     R-BAL22's producer
     (:func:`~app.services.one_off.due_date_for`).  A definition that no longer
-    recurs (archived: ``recurrence_engine.definition_recurs``) names no
+    recurs (archived: ``recurrence.definition_recurs``) names no
     occurrence anywhere, so a row of one reaching here -- a settled row
     reverted after the archive -- takes the payday too.
 

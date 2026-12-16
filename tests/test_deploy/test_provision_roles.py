@@ -47,7 +47,7 @@ from typing import IO
 
 import pytest
 
-from tests.test_deploy._compose import REPO_ROOT, service
+from tests.test_deploy._compose import REPO_ROOT, hardening_args, service
 from tools.ci.deploy_runs import NOT_THE_OWNERS
 
 pytestmark = pytest.mark.docker
@@ -234,12 +234,7 @@ def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
     """``docker run``'s arguments for the db service named ``name``: its image, user,
     read-only root with its tmpfs mounts, dropped capabilities and security options, its data
     in memory, ``secrets_dir`` at ``/run/secrets`` and the script as its hook."""
-    args = ["run", "-d", "--name", name, "--user", _DB["user"],
-            "--read-only", "--cap-drop", "ALL"]
-    for option in _DB["security_opt"]:
-        args += ["--security-opt", option]
-    for path in _DB["tmpfs"]:
-        args += ["--tmpfs", path]
+    args = ["run", "-d", "--name", name, "--user", _DB["user"], *hardening_args(_DB)]
     # A tmpfs where the service mounts its named volume, the image's declared VOLUME, so no
     # page and no sync of a test's cluster reaches the disk production shares (ruling
     # plan#4660).  A tmpfs takes the mode of the image's directory it covers, here 1777, so the

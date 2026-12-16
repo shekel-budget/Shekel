@@ -244,10 +244,14 @@ class TestBaseComposeHardeningFields:
         """Nginx writes to /var/cache/nginx (proxy/client_body temp
         dirs) and probes /var/run, /run during the alpine image's
         docker-entrypoint.d phase.  Each path must be a tmpfs so the
-        read-only rootfs does not break nginx -t at startup.
+        read-only rootfs does not break nginx -t at startup, and the
+        cache's must say ``mode=1777``: without a mode it takes the
+        image directory's, root's 0755, and the ``nginx`` user the
+        service runs as cannot start (finding plan#4685;
+        ``test_bundled_nginx.py`` runs it).
         """
         tmpfs = parsed["services"]["nginx"].get("tmpfs") or []
-        for required in ("/var/cache/nginx", "/var/run", "/run"):
+        for required in ("/var/cache/nginx:mode=1777", "/var/run", "/run"):
             assert required in tmpfs, (
                 f"nginx service tmpfs missing {required!r}: {tmpfs}"
             )

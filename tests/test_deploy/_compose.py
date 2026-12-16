@@ -6,9 +6,10 @@ which nginx it ships, so the deploy tests that run ``nginx -t`` (or stand a
 proxy up) read the tag from there instead of restating it: a Dependabot bump
 of the compose (``#434`` moved it 1.27 -> 1.29 while two test modules still
 said 1.27) then moves the tested parser in the same commit, with no second
-spelling to fall behind.  ``test_valkey_store.py`` starts the ``valkey``
-service, and makes its socket's volume, as that file declares them, for the
-same reason.
+spelling to fall behind.  ``test_valkey_store.py``, ``test_provision_roles.py``
+and ``test_bundled_nginx.py`` start the ``valkey``, ``db`` and ``nginx`` services,
+locked down as that file declares each (:func:`hardening_args`), for the same
+reason.
 
 :func:`committed_services` is the one walk of every committed compose file and its services
 (CLAUDE.md rule 14, plan#4401): the census of pinned images
@@ -66,6 +67,17 @@ def service(name: str) -> dict[str, object]:
     """
     with BASE_COMPOSE.open(encoding="utf-8") as fh:
         return yaml.safe_load(fh)["services"][name]
+
+
+def hardening_args(declared: dict) -> list[str]:
+    """Return ``docker run``'s arguments for what the service ``declared`` locks down, as
+    :func:`service` reads it: its read-only root and the tmpfs mounts that open it, its
+    dropped capabilities and its security options."""
+    args = ["--read-only"] if declared["read_only"] else []
+    for flag, key in (("--tmpfs", "tmpfs"), ("--cap-drop", "cap_drop"),
+                      ("--security-opt", "security_opt")):
+        args += [word for value in declared[key] for word in (flag, value)]
+    return args
 
 
 def volume(name: str) -> dict[str, object]:

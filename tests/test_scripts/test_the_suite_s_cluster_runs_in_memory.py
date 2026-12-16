@@ -23,5 +23,5 @@ def test_the_suite_s_cluster_keeps_its_data_directory_in_memory():
     assert kind == "tmpfs", (
         f"the cluster's data directory {data_directory} is "
         f"{f'a {kind} mount' if kind else 'no mount of its own'}, not a tmpfs, so every page "
-        "the suite writes reaches a disk (scripts/private_cluster.py, _PGDATA)"
+        "the suite writes reaches a disk (scripts/private_cluster.py, PGDATA)"
     )

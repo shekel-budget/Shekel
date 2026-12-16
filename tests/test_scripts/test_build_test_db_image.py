@@ -549,6 +549,106 @@ class TestTheBuilderLeavesNothingBehind:
         )
 
 
+class TestTheBakeRunsInMemory:
+    """The bake's cluster lives in memory, and only a whole one is saved (ruling plan#4660).
+
+    Every ``app/**/*.py`` edit bakes, 130 times on 2026-12-15, so a bake that kept its
+    cluster on the disk would go on writing beside a suite that no longer does.  The
+    cluster goes with its container's memory, so what saves it is the container's own
+    copy, and what says the copy is whole is the container's exit status.
+    """
+
+    def test_the_cluster_is_built_in_memory_and_saved_outside_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The bake's ``docker run`` and ``docker commit``, as literals.
+
+        The run puts PGDATA on a 2 GiB tmpfs, has the image's entrypoint run
+        postgres under the run's three non-durable settings, and copies the
+        cluster out once postgres has exited 0.  The commit puts back the base
+        image's command and names the saved cluster's directory.
+
+        Args:
+            monkeypatch: Used to stub docker and the template builder.
+        """
+        ran: list[list[str]] = []
+
+        def _record(command: list[str], **kwargs: object) -> object:
+            """Record each docker command; the bake's container ends well."""
+            ran.append(command)
+            return subprocess.CompletedProcess(command, 0, "false 0\n", "")
+
+        monkeypatch.setattr(_MODULE, "_run", _record)
+        monkeypatch.setattr(_MODULE, "_wait_ready", lambda container: None)
+        monkeypatch.setattr(_MODULE, "_mapped_port", lambda container: "20000")
+        monkeypatch.setattr(_MODULE, "_verify_image", lambda tag: None)
+        monkeypatch.setattr(
+            _MODULE.subprocess, "run",
+            lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
+        )
+        monkeypatch.setattr(_MODULE.os, "getpid", lambda: 12768 + 7)
+
+        _MODULE.build("shekel-test-db:deadbeef")
+
+        name = "shekel-bake-deadbeef-12775"
+        run = next(command for command in ran if command[1] == "run")
+        base = next(arg for arg in run if arg.startswith("postgres:18-alpine@sha256:"))
+        assert run == [
+            "docker", "run", "-d", "--name", name,
+            "-e", "POSTGRES_USER=shekel_user", "-e", "POSTGRES_PASSWORD=shekel_pass",
+            "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata",
+            "--mount", "type=tmpfs,destination=/pgdata,tmpfs-size=2147483648",
+            # 20000 + 12775 % 12768
+            "-p", "127.0.0.1:20007:5432", base,
+            "sh", "-c",
+            'docker-entrypoint.sh postgres "$@" && cp -a /pgdata /pgdata-baked', "sh",
+            "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off",
+        ]
+        assert [command for command in ran if command[1] == "commit"] == [[
+            "docker", "commit", "--change", 'CMD ["postgres"]',
+            "--change", "ENV PGDATA=/pgdata-baked", name, "shekel-test-db:deadbeef",
+        ]]
+
+    def test_a_bake_that_ended_badly_is_never_committed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A container that exited on anything but 0 holds no whole cluster.
+
+        Postgres stopped uncleanly, or the copy out of memory failed part way:
+        either way the bake stops before the commit, quoting the container's log,
+        which goes with the container.
+
+        Args:
+            monkeypatch: Used to stub docker and the template builder.
+        """
+        ran: list[str] = []
+
+        def _record(command: list[str], **kwargs: object) -> object:
+            """Record each docker command; the copy ran out of disk."""
+            ran.append(command[1])
+            said = {
+                "inspect": ("false 1\n", ""),
+                "logs": ("", "cp: write error: No space left on device\n"),
+            }.get(command[1], ("", ""))
+            return subprocess.CompletedProcess(command, 0, *said)
+
+        monkeypatch.setattr(_MODULE, "_run", _record)
+        monkeypatch.setattr(_MODULE, "_wait_ready", lambda container: None)
+        monkeypatch.setattr(_MODULE, "_mapped_port", lambda container: "20000")
+        monkeypatch.setattr(
+            _MODULE.subprocess, "run",
+            lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
+        )
+
+        with pytest.raises(_MODULE.BuildError) as caught:
+            _MODULE.build("shekel-test-db:deadbeef")
+
+        assert "exited 1" in str(caught.value)
+        assert "cp: write error: No space left on device" in str(caught.value)
+        assert "commit" not in ran
+        assert ran[-1] == "rm", "the container must still be removed"
+
+
 class TestTheFaultVerdictLineHoldsAtEverySite:
     """``DockerError`` only helps where the handler was taught to see it.
 

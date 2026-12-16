@@ -215,7 +215,9 @@ before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the k
 Measured 2026-12-15, with the data in the container's writable layer: one full local run's cluster
 dirtied 500 GB of pages, and the disk took 120 GB while it ran. Its data directory peaked at 500 MB,
 128 MB of it WAL, against the tmpfs's 2 GiB cap.
-`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself.
+`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
+bake runs the same way (`scripts/_bake_container.py`): its container copies the cleanly stopped
+cluster out of memory before it ends, so a bake's disk cost is the image it saves.
 
 ## Optional per-directory batching (historical)
 

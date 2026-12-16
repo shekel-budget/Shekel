@@ -165,21 +165,30 @@ def regenerate_or_refuse(
 
     :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`
     over the transfer kind, with the one arm that function leaves to its
-    callers: the transfer service refuses a row it will not write -- a
-    payment dated at or before its loan's origination (ruling **R-C**), a
-    transfer out of a loan -- and raises out of the pass.  The create path
-    catches that at materialisation and rolls the pending create back
+    callers: the transfer service refuses a row it will not write and raises
+    out of the pass.  The create path catches that at materialisation and
+    rolls the pending create back
     (``transfers/_instances._rollback_and_refuse``); until plan step
-    R7d-g-2 the update door did not, and ruling **R-R81** made the state
-    reachable there: a second transfer's typed start is graded against the
-    origination at the door, but an every-paycheck rule dates its rows at
-    the START of their paychecks (``compute_due_date``, ruling R-R95), so a
-    start typed the day after origination can put the first row on or before
-    it.
-    The service stays the one floor for the row's date; this turns its
-    refusal into the edit form's flash (developer 2026-09-13, after this
-    leaf's adversarial review).  Shared with the entry helper above, whose
-    maintain pass runs the same service.
+    R7d-g-2 the update door did not, and this turns the refusal into the
+    edit form's flash (developer 2026-09-13, after that leaf's adversarial
+    review).  Shared with the entry helper above, whose maintain pass runs
+    the same service.
+
+    **The refusal the update door reaches is a SOURCE the service models no
+    transfer out of** (``transfer_service._validation._reject_unmodeled_source``):
+    the door asks nothing of a source's kind, so an edit moving a recurring
+    transfer's source onto a loan or a credit card meets the refusal here,
+    where the pass moves a row's endpoints or creates one (measured at
+    plan#4235).  The service's other row refusal, a loan payment whose
+    installment falls on or before its loan's origination (ruling **R-C**),
+    is not reached through this pass for a configured loan: a recurring
+    row's installment is its due date (``loan_loaders.installment_for``),
+    a configured loan's books open on its origination (ruling plan#3954),
+    and the walk drops every occurrence whose row would land on or before
+    the books of an account it moves money in (ruling **R-PC85**), so it
+    never writes such a row.  An every-paycheck rule's start typed the day
+    after origination, whose first paycheck starts before it, now saves
+    from the next paycheck instead (ruling plan#4233).
 
     Args:
         template: The transfer template whose rows follow its definition.

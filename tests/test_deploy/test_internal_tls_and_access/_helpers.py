@@ -20,9 +20,6 @@ CLOUDFLARED_CONFIG = REPO_ROOT / "cloudflared" / "config.yml"
 PROD_COMPOSE_OVERRIDE = DEPLOY_DIR / "docker-compose.prod.yml"
 
 
-BASE_COMPOSE = REPO_ROOT / "docker-compose.yml"
-
-
 ENTRYPOINT = REPO_ROOT / "entrypoint.sh"
 
 

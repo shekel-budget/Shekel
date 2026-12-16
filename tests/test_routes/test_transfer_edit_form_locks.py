@@ -610,10 +610,11 @@ class TestWhatTheArchivedFormPosts:
         """
         with app.app_context():
             loan = _mortgage(seed_user, "Paid")
-            # A stored start AFTER origination: the regeneration an edit runs
-            # would otherwise meet the transfer service's R-C refusal on the
-            # fixture's opening-payday start, which is not this case's
-            # subject.
+            # A stored start AFTER origination: the fixture's opening-payday
+            # start would name occurrences on or before the loan's books (a
+            # configured loan's books open on its origination, ruling
+            # plan#3954), which the regeneration an edit runs drops, and
+            # that is not this case's subject.
             archived = _template_into(
                 seed_user, loan, "Archived", repeats=True,
                 starts_on=date(2026, 5, 15),

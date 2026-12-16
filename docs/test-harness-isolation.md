@@ -72,9 +72,9 @@ Deferred or corrected:
     `test_deploy_configs.py::TestDeployComposeParses`,
     `test_internal_tls_and_access/test_postgres_tls.py::TestMergedComposeCarriesTLS`,
     `test_image_supply_chain/test_compose_pins.py::TestComposeOverrideRequiresDigest`, and
-    `test_docker_secrets_and_env_hygiene.py::TestProdComposeMergedConfig`. They touch the daemon but
-    do not pollute `cadvisor`/`alloy`; they carry the marker for a clean "no daemon interaction by
-    default" local run.
+    `test_docker_secrets_and_env_hygiene/test_prod_compose_secrets.py::TestProdComposeMergedConfig`.
+    They touch the daemon but do not pollute `cadvisor`/`alloy`; they carry the marker for a clean
+    "no daemon interaction by default" local run.
 
 ## The problem (symptoms observed 2026-07-04)
 

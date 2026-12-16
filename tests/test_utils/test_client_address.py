@@ -88,7 +88,7 @@ class TestParseTrustedNetworks:
     @pytest.mark.parametrize("allow_list", ["", "   ", ",", " , "])
     def test_empty_trusts_nobody(self, allow_list):
         """No entries trusts no caller, which is not an error."""
-        assert not parse_trusted_networks(allow_list)
+        assert parse_trusted_networks(allow_list) == tuple()
 
     @pytest.mark.parametrize(("compose_file", "bridge"), [
         ("docker-compose.yml", "172.31.0.0/24"),

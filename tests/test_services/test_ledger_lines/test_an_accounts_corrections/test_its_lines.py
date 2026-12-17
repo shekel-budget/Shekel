@@ -251,18 +251,18 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 _db.session, linked_key_of(_db.session, account.id), scenario_id,
             ) == []
 
-    def test_same_day_trueups_book_one_line_landing_later(
+    def test_same_day_trueups_book_a_line_each_landing_later(
         self, app, seed_user,
     ):
-        """Two same-day true-ups book ONE line, landing on the LATER value.
+        """Two same-day true-ups book a line EACH, landing on the LATER value.
 
         Both assertions sit on ONE future civil day, an hour apart: $600.00
-        then $550.00 on a $500.00-anchored account.  Their deltas +100.00 and
-        -50.00 share the (trueup, paycheck, day) key and merge to ONE +50.00
-        line; the account lands on 550.00.
+        then $550.00 on a $500.00-anchored account.  Each books its own jump,
+        600.00 - 500.00 = +100.00 and 550.00 - 600.00 = -50.00 (ruling
+        plan#4779); the account lands on 550.00.
 
         Noon UTC plus an hour is provably one ``America/New_York`` day (08:00
-        and 09:00 EDT), which is the property the merge turns on -- the pair
+        and 09:00 EDT), which is the property the case is about -- the pair
         must not straddle midnight in the zone the partition reads.
         """
         with app.app_context():
@@ -271,7 +271,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             day = settle_instant_on(_origin_day(account) + timedelta(days=30))
             _add_assertion(account, "600.00", day)
             _add_assertion(account, "550.00", day + _ONE_HOUR)
-            # The precondition the merge rests on: ONE civil day for both.
+            # The precondition the case rests on: ONE civil day for both.
             assert to_display_date(day) == to_display_date(day + _ONE_HOUR)
             _db.session.commit()
 
@@ -282,7 +282,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 line.amount for line in trueup_lines(
                     _db.session, linked_key_of(_db.session, account.id), scenario_id,
                 )
-            ] == [Decimal("50.00")]
+            ] == [Decimal("100.00"), Decimal("-50.00")]
 
     def test_liability_anchor_keeps_ledger_native_sign(
         self, app, db, seed_user,

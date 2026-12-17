@@ -557,7 +557,7 @@ def posted_loan_balance_map(loan_account_id, scenario_id, periods):
 def loan_correction_lines_at(
     db_session, loan_account_id, scenario_id, period_id, day,
 ):
-    """Return a loan payment split's lines at ONE key.
+    """Return the lines payment splits book on a loan at ONE key: a paycheck and a day.
 
     For a test holding a key's period and day but no dated loan-side record to
     read it off: after a revert or a hard delete, or at a ``$0.00`` close, whose
@@ -572,7 +572,8 @@ def loan_correction_lines_at(
         day: The key's day.
 
     Returns:
-        The split's lines at the key, on the loan's own keys; empty when nothing
+        The splits' lines at the key, on the loan's own keys, each payment's its
+        own (ruling plan#4779); empty when nothing
         is split there.  The payment's cash is on the loan's own line at the
         same key and is not among them: the cash arrives as a debit, and what the
         split moves off that line is a credit, so the own line's positive

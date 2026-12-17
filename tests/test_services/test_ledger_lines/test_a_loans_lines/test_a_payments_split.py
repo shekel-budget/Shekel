@@ -430,7 +430,7 @@ class TestTheSplitIsADateKeyedCorrection:
     Plan step ``balance:X-bi-6-3``.  The measured premise gap that re-ruled
     R-BAL100 and the hazards design_6_3.md s.10 names, each with its control:
     a payment of ``$0.00`` (no movement, a nonzero split), two payments at one
-    key (one merged split), and a settled figure re-recorded to ``$0.00`` (the
+    key (a split each), and a settled figure re-recorded to ``$0.00`` (the
     split moves to its installment, its size unchanged).  Every figure is
     hand-computed on the SPLIT_LOAN fixture: ``$100,000`` @ 6% charges
     ``round(100000 * 0.005) = 500.00`` for P1.
@@ -481,19 +481,19 @@ class TestTheSplitIsADateKeyedCorrection:
             ) == Decimal("-100500.00")
             assert _interest_net(loan, scenario_id) == Decimal("500.00")
 
-    def test_two_payments_at_one_key_merge_into_one_target(
+    def test_two_payments_at_one_key_book_a_split_each(
         self, app, db, seed_user, seed_periods,
     ):
-        """Two payments in one period on one day share ONE key and its split.
+        """Two payments in one period on one day book a split EACH at that key.
 
         Both settle in P1 on the same day against P1's installment and the
         next: the first (``$1,000``) clears the period's ``500.00`` charge and
         the second (``$800``, due 03-01, balance 99500) clears ``round(99500
-        * 0.005) = 497.50`` and pays 302.50 down.  Merged at the key
-        ``(loan_payment, P1, the day)`` the split is Loan -997.50 / Interest
-        +997.50.  The payment-history table still shows two rows, 500.00 and
-        497.50, because it reads the walk; the ledger cannot say which payment
-        paid what, and does not need to.
+        * 0.005) = 497.50`` and pays 302.50 down.  Each books its own split,
+        Loan -500.00 / Interest +500.00 and Loan -497.50 / Interest +497.50
+        (ruling plan#4779), 997.50 of interest between them.  No line names
+        its payment; the payment-history table's two rows, 500.00 and 497.50,
+        read the walk.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -520,9 +520,14 @@ class TestTheSplitIsADateKeyedCorrection:
                 _loan_side_movement(second_xfer, loan).settled_on,
             )
 
-            assert _split_lines(first_xfer, loan) == _a_split(
-                loan, Decimal("-997.50"), Decimal("997.50"),
-            )
+            assert Counter(
+                (line.key, line.amount) for line in loan_correction_lines(
+                    _db.session, first_xfer.id, loan.id,
+                )
+            ) == Counter([
+                *_a_split(loan, Decimal("-500.00"), Decimal("500.00")).items(),
+                *_a_split(loan, Decimal("-497.50"), Decimal("497.50")).items(),
+            ])
             assert _interest_net(loan, scenario_id) == Decimal("997.50")
 
             rows = loan_walk_reads.confirmed_loan_payment_history(

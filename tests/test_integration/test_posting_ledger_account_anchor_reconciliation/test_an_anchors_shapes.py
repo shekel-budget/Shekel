@@ -1,4 +1,4 @@
-"""The shapes an anchor takes: pre-anchor absorption, a same-day merge, a negatively anchored
+"""The shapes an anchor takes: pre-anchor absorption, two same-day true-ups, a negatively anchored
 liability, a zero delta, and a back-dated true-up that re-bases the ledger.
 """
 
@@ -108,27 +108,27 @@ class TestPreAnchorAbsorption:
 
 
 # ---------------------------------------------------------------------------
-# 5. Same-day true-ups merge to one correction landing on the later value
+# 5. Same-day true-ups book a correction each, landing on the later value
 # ---------------------------------------------------------------------------
 
 
-class TestSameDayAnchorMerge:
-    """Two same-UTC-day true-ups merge to one entry on the later value."""
+class TestTwoSameDayTrueUps:
+    """Two same-UTC-day true-ups book a line each, landing on the later value."""
 
     @pytest.mark.server_clock
     def test_two_same_day_trueups_reconcile(self, app, db, seed_user):
-        """$600 then $550 on one future UTC day merge to a single +50.00 entry.
+        """$600 then $550 on one future UTC day book +100.00 and -50.00.
 
         Both assertions sit on one future UTC day (06:00 and 07:00, no midnight
-        crossing) on a $500.00-anchored Savings, with no settled sources.  Their
-        deltas +100.00 and -50.00 share the (true-up, day) reconcile key and
-        merge to ONE +50.00 entry; the ledger lands on the LATER value 550.00
+        crossing) on a $500.00-anchored Savings, with no settled sources.  Each
+        books its own jump, 600.00 - 500.00 = +100.00 and 550.00 - 600.00 =
+        -50.00 (ruling plan#4779); the ledger lands on the LATER value 550.00
         (== the latest anchor, no post-assertion sources).
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Merge Savings",
+                seed_user, db.session, "Savings", "Twice Trued Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -143,10 +143,11 @@ class TestSameDayAnchorMerge:
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("550.00")
-            # Exactly ONE true-up line survives the same-day merge.
-            assert len(trueup_lines(
-                db.session, linked_key(savings), scenario_id,
-            )) == 1
+            assert [
+                line.amount for line in trueup_lines(
+                    db.session, linked_key(savings), scenario_id,
+                )
+            ] == [Decimal("100.00"), Decimal("-50.00")]
             _assert_account_anchors_reconcile(scenario_id)
 
 

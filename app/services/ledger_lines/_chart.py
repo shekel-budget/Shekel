@@ -402,9 +402,10 @@ def anchor_correction_counter_kind(
     Args:
         projection_kind: The account's
             :class:`~app.services.account_projection.AccountProjectionKind`.
-        is_opening: Whether this correction books the account's EARLIEST
-            assertion (``CashAnchorFact.is_opening``) rather than a later
-            true-up.
+        is_opening: Whether this correction books the account's stored
+            OPENING EQUITY
+            (:attr:`~._account_walk.AccountAnchorCorrection.opens_the_books`)
+            rather than a balance assertion.
 
     Returns:
         The :class:`~app.enums.LedgerAccountKindEnum` member the counter leg

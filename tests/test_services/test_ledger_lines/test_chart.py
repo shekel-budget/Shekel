@@ -475,7 +475,7 @@ class TestTrueUpCounterKindIsTotal:
         """``AMORTIZING`` has no true-up rule here and says so loudly.
 
         A loan's corrections are the loan rules' entirely
-        (:func:`app.services.ledger_lines.loan_correction_targets`), so there
+        (:func:`app.services.ledger_lines.loan_correction_lines`), so there
         is no honest answer to give -- and returning a default would put a
         loan's balance on two equity accounts.
         """

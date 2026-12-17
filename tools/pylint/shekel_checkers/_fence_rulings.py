@@ -357,23 +357,21 @@ _FENCED_MODULE_RULINGS = {
         "loan_key",
         "owner_bucket_key",
         "transit_key",
-        # The movement rule: a shape test, the leg and source kinds, the
-        # gate, and ONE movement's two legs (its own figure on its account
-        # and its counter line) -- a figure of one record, not a balance.
+        # The movement rule: a shape test, and ONE movement's two legs (its
+        # own figure on its account and its counter line) -- a figure of one
+        # record, not a balance.
         "is_transfer_leg",
-        "posting_kind_of",
-        "purchase_posts",
-        "purchase_source",
         "purchase_target",
-        # The correction rules: what each opening, true-up or payment split
-        # BOOKS, leg by leg, keyed (kind, budgeted period, date) -- the jump a
-        # correction makes, never the balance it lands on -- and the
-        # same-key merge, which returns nothing.
-        "account_correction_targets",
-        "anchor_correction_targets",
-        "loan_correction_targets",
-        "merge_target_legs",
-        "payment_split_targets",
+        # One booking's legs as lines, in one paycheck on one day (plan task
+        # plan#4780): what each rule below hands back, and no sum.
+        "booking_lines",
+        # The correction rules: the lines each opening, true-up or payment
+        # split BOOKS, leg by leg -- the jump a correction makes, never the
+        # balance it lands on.
+        "account_correction_lines",
+        "anchor_correction_lines",
+        "loan_correction_lines",
+        "payment_split_lines",
         # The account walk's framing, over a walk the caller holds (plan task
         # plan#2648, ruling plan#2623), so the worked-out read frames each
         # account's walk from the owner's one load.  It FRAMES the seam's own

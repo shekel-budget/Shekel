@@ -114,8 +114,7 @@ Two consequences worth stating, both measured before the indexes were dropped:
     ``balance:X-bn``), so the waiter reads the winner's row.  Even without
     it the cost was
     ``$0.00``: a duplicate assertion's correction delta is zero, a zero delta
-    books no line (``ledger_lines.account_correction_targets``), and same-day
-    corrections merge on one key.
+    books no line (``ledger_lines.worked_out_lines`` drops it).
   * *History, superseded by plan step ``balance:X-bn``, which takes the lock
     where each signed-in request's command transaction begins and deleted
     every call below:*

@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import PostingKindEnum, PostingSourceEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
@@ -28,10 +27,9 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _TODAY,
-    _kind,
+    _budgeted,
     _loan_anchor_lines,
     _read,
-    _source,
     _trued_up_loan,
 )
 
@@ -139,8 +137,6 @@ class TestTheReadWritesNothing:
             assert pending not in _db.session.new
             assert LedgerLine(
                 linked_key(checking), None, _TODAY, Decimal("100.00"),
-                _source(PostingSourceEnum.ACCOUNT_TRUEUP),
-                _kind(PostingKindEnum.TRUEUP), None,
             ) in lines
 
 
@@ -259,7 +255,7 @@ class TestWhoseRecordsItReads:
 
             def _moved(lines):
                 """Return the amounts of the lines booked from a movement."""
-                return sorted(line.amount for line in lines if line.movement_id)
+                return sorted(line.amount for line in _budgeted(lines))
 
             # The bill's -77.77 / +77.77; each transfer side's -250.00 and
             # +250.00 against the owner's Transfers in transit.

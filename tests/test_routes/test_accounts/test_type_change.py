@@ -348,6 +348,47 @@ class TestTypeChangeBoundaryGuard:
             assert b"between a loan type and a non-loan type" in response.data
             assert db.session.get(Account, checking.id).account_type_id == old_type_id
 
+    @pytest.mark.parametrize(
+        "back_after", [0, 1], ids=["on-one-day", "on-two-days"],
+    )
+    def test_retype_after_cancelling_true_ups_to_a_loan_type_refused(
+        self, app, auth_client, seed_user, back_after,
+    ):
+        """A $0.00 Savings trued up to $500.00 and back to $0.00 holds history either way.
+
+        The two true-ups book ``+500.00`` and ``-500.00``, so the account reads
+        ``$0.00``, and the re-type to Mortgage would drop their lines.  Made on
+        one day they count as they do made on two (ruling plan#4779): each books
+        its own lines, where one day's were merged to none.
+        """
+        with app.app_context():
+            account = _trued_up_account(
+                seed_user, "Savings", "Twice Trued Savings", ("0.00", "500.00"),
+            )
+            anchor_service.apply_anchor_true_up(
+                account=account, new_balance=Decimal("0.00"),
+                observed_on=display_today() - timedelta(days=1 - back_after),
+            )
+            account_id, old_type_id = account.id, account.account_type_id
+            assert account_net(
+                db.session, account_id, seed_user["scenario"].id,
+            ) == Decimal("0.00")
+            mortgage_type = (
+                db.session.query(AccountType)
+                .filter_by(name="Mortgage", user_id=None)
+                .one()
+            )
+
+            response = auth_client.post(
+                f"/accounts/{account_id}",
+                data={"account_type_id": str(mortgage_type.id)},
+                follow_redirects=True,
+            )
+
+            assert response.status_code == 200
+            assert b"between a loan type and a non-loan type" in response.data
+            assert db.session.get(Account, account_id).account_type_id == old_type_id
+
     def test_retype_of_a_loan_holding_its_opening_refused(
         self, app, auth_client, seed_user,
     ):

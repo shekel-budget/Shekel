@@ -38,7 +38,8 @@ from ._helpers import (
     _salary_template,
     _template_row,
     _legs_of,
-    _generated_transfer,
+    _priced_transfer_template,
+    _template_transfer,
     _loan_payment,
 )
 
@@ -70,12 +71,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         self, app, db, seed_user, seed_periods,
     ):
         """Rule 3: the definition's series as of the row's due date, $178.00."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _template = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 

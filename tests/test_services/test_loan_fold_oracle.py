@@ -20,10 +20,12 @@ events; the window sums the lines the read derives from the same walk.  So an
 equality on every day grades how the read dates and signs those lines.  It says
 nothing of the stored ledger, which it read until plan#2913 and does not now, and
 it is NOT an independent proof of the split's VALUE.  That is pinned elsewhere: the
-Step-4 reconciliation oracle's parallel run against the un-seeded resolver
-(the ``test_posting_ledger_loan_reconciliation`` package), A2's hand-computed Taxes
-oracle, and B1's hand-computed fold figures (``test_loan_ledger.py``).  Do not
-read this file's equalities as the correctness proof.
+Step-4 reconciliation oracle's hand-worked figures (the
+``test_posting_ledger_loan_reconciliation`` package, which ran beside the old
+schedule replay until plan task plan#3384 regraded it on literals, ruling
+plan#3383), A2's hand-computed Taxes oracle, and B1's hand-computed fold figures
+(``test_loan_ledger.py``).  Do not read this file's equalities as the correctness
+proof.
 
 **Sampling is forbidden.**  A 14-day sample once scored perfect while wrong by
 $178,103.41 on 22% of days (plan Section 7.2), so every test walks EVERY day of
@@ -143,8 +145,8 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         """A mid-life import: origination opening + a tracking-start assertion (C1).
 
         ``load_loan_anchor_facts`` opens at the 2025-01-01 origination and loads
-        the tracking-start as an ordinary assertion, and
-        ``insert_tracking_start_event`` re-syncs the posted ledger to match -- so
+        the tracking-start as an ordinary assertion, and the worked-out lines
+        derive from the same walk -- so
         both producers open at ORIGINATION and read the $250,000 principal held
         FLAT across the pre-tracking window (the honest plateau that replaces the
         old false pre-opening zero, B-11), then reset at the tracking-start.  They
@@ -457,12 +459,13 @@ class TestTheWalkWorksOutTheLedgerOnce:
 class TestRawLoanTransactionIsTheOnlyDivergence:
     """N-11: the one shape where the reader is RIGHT and the fold is INCOMPLETE.
 
-    A raw settled transaction typed onto a loan account posts a cash leg the
-    sum-of-postings reader counts but the fold (transfer-shadows only) cannot
-    see, so the two diverge by its amount.  This is the one shape the fold does
-    not close on its own -- so ruling D4 forbids it at every source, making the
-    every-day equality above complete by construction.  Both halves are pinned:
-    the divergence is real, and the only user path to it is refused.
+    A raw settled transaction typed onto a loan account books a cash line the
+    suite's window over the worked-out lines counts but the fold (the loan's
+    anchors and the settled transfers into it) cannot see, so the two diverge by its
+    amount.  This is the one shape the fold does not close on its own -- so
+    ruling D4 forbids it at every source, making the every-day equality above
+    complete by construction.  Both halves are pinned: the divergence is real,
+    and the only user path to it is refused.
     """
 
     def test_a_forced_raw_loan_transaction_diverges_the_two_producers(
@@ -490,7 +493,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
             assert before_fold == before_read  # agree before the raw txn
 
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[1], Decimal("300.00"),
+                seed_user, seed_periods[1], Decimal("300.00"),
                 account=loan, name="Typed On Loan",
                 settled_on=seed_periods[1].start_date,
             )

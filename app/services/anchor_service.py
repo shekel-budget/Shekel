@@ -58,9 +58,12 @@ assertions of different balances are two FACTS, the later-observed one is
 current, and neither is overwritten.  This is the contract the loan path has
 documented since Commit 16, now shared.
 
-**The posted LEDGER is a separate question, and the shared contract never
-answered it.**  Both paths re-sync the ledger after appending, and a re-sync is
-a reconcile-to-target: read what is posted, subtract, INSERT the difference.
+**The posted LEDGER was a separate question, and the shared contract never
+answered it.**  *History since plan task plan#3076, which deleted both paths'
+re-syncs (the worked-out ledger reads the assertions as they stand, and no door
+writes the stored ledger):* both paths re-synced the ledger after appending,
+and a re-sync is a reconcile-to-target: read what is posted, subtract, INSERT
+the difference.
 Two of those interleaved both subtract the same posted state.  The cash side
 had been serialised by accident (the deleted ``version_id`` UPDATE autoflushed
 and took a row lock before the walk) and the loan side never was at all.  Plan
@@ -72,9 +75,10 @@ it reads any of the owner's data** (:mod:`app.db_transaction`, ruling
 no lock of its own.  That is not every transaction that reaches this module:
 registration takes none (``account_service.create_account`` stages the
 origination for a user who is not committed yet, so no other transaction can
-see it), and a script that writes an existing owner's data must take that
-owner's lock at its own start, as the deploy reconciles do
-(:func:`app.services.user_write_lock.lock_every_user_writes`).
+see it), and a script that writes an existing owner's data takes none
+(:mod:`app.services.user_write_lock` names the four operator scripts that
+write such rows; the deploy's reconciles took every owner's at their start
+until plan task plan#3077 deleted them).
 
 **An assertion is refused only when it CHANGES NOTHING, and that rule is this
 module's** (ruling **R-EQ**, plan step X-f1c4b).  Both doors, under the owner's
@@ -110,7 +114,7 @@ Two consequences worth stating, both measured before the indexes were dropped:
     ``balance:X-bn``), so the waiter reads the winner's row.  Even without
     it the cost was
     ``$0.00``: a duplicate assertion's correction delta is zero, a zero delta
-    emits no legs (``account_posting_service._anchors``), and same-day
+    books no line (``ledger_lines.account_correction_targets``), and same-day
     corrections merge on one key.
   * *History, superseded by plan step ``balance:X-bn``, which takes the lock
     where each signed-in request's command transaction begins and deleted
@@ -192,7 +196,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import (
-    account_posting_service,
     cash_ledger,
     pay_period_service,
 )
@@ -208,7 +211,7 @@ class AmortizingAccountAnchorError(ValueError):
     A loan's balance is never ``accounts.current_anchor_balance`` -- it is
     ledger-derived, and its true-up path is
     :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up` (an append-only
-    :class:`LoanAnchorEvent` plus a posting re-sync).  Writing the cash
+    :class:`LoanAnchorEvent`).  Writing the cash
     column instead creates a second, stored, never-reconciled loan balance
     (plan-of-record finding B-15: the real Mortgage's column was set to
     $1.00 with an HTTP 200 while the ledger said $177,277.97, and the grid
@@ -438,14 +441,15 @@ def resolve_observation_day(
     **It does NOT refuse an owner with no pay periods, and that split is ruling
     R-ER.**  The rule it replaced did, on the stated ground that "the account's
     anchor has a period to reference" -- which ruling R-EO falsified by deleting
-    ``account_anchor_history.pay_period_id``.  The live reason belongs to
-    ACCOUNT CREATION rather than to a day (the opening's posting reconcile
-    derives each correction's period from the owner's calendar, finding
-    **N-192**), so it stays there as ``account_service``'s own precondition.
-    Asking it here would have re-imposed on the true-up door exactly the refusal
-    ruling R-EO deleted from it -- a balance the user typed, refused for want of
-    a budgeting artifact that has nothing to do with what their bank holds --
-    and would have answered a true-up with a message about creating an account.
+    ``account_anchor_history.pay_period_id``.  Asking it here would have
+    re-imposed on the true-up door exactly the refusal ruling R-EO deleted from
+    it -- a balance the user typed, refused for want of a budgeting artifact
+    that has nothing to do with what their bank holds.  *R-ER kept the refusal
+    at ACCOUNT CREATION instead, as ``account_service``'s own precondition, for
+    the opening's correction a reader filed by paycheck (finding **N-192**);
+    ruling plan#3318 deleted it there too, once finding plan#3283 measured every
+    read of an account answering without a calendar.*  With no pay periods the
+    floor below is today, so today is the one day either door can assert.
 
     **The clock is the USER's** (ruling R-DH (b)).  ``display_today()``, never
     ``date.today()``: the process's UTC day is already tomorrow at 8pm Eastern,
@@ -710,12 +714,13 @@ def apply_anchor_true_up(
     new_balance: Decimal,
     observed_on: date | None = None,
 ) -> AnchorTrueUpReport:
-    """Append a balance assertion for ``account``, re-base its postings, commit.
+    """Append a balance assertion for ``account`` and commit.
 
-    Stages the assertion via :func:`stage_anchor_true_up`, re-bases the
-    account's posted anchor corrections, and commits.  Returns an
-    :class:`AnchorTrueUpReport` the caller translates into its rendered
-    response.
+    Stages the assertion via :func:`stage_anchor_true_up` and commits.  Returns
+    an :class:`AnchorTrueUpReport` the caller translates into its rendered
+    response.  *It re-based the account's posted anchor corrections in the
+    stored ledger between the two until plan task plan#3076; the worked-out
+    ledger reads the new assertion as it stands.*
 
     **It reports the assertion that governs today on both sides of the write,
     and reads both under the owner's lock** (ruling **R-CC79**, developer
@@ -757,11 +762,13 @@ def apply_anchor_true_up(
     ``accounts`` whose only purpose is to keep a lock alive is a mechanism with
     no fact under it.
 
-    **That is a property of ONE table in a transaction that mutates three, and
+    **That is a property of ONE table in a transaction that mutated three, and
     a first version of this paragraph stated it as though it covered the whole
-    call.**  The ``sync_account_anchor_postings_all_scenarios`` below is a
-    RECONCILE-TO-TARGET: it reads what is posted, subtracts that from what the
-    assertions say, and INSERTs the difference into ``budget.journal_entries``
+    call.**  *History since plan task plan#3076, which deleted the re-sync this
+    paragraph is about; the call now writes the one table.*  The
+    ``sync_account_anchor_postings_all_scenarios`` that stood below was a
+    RECONCILE-TO-TARGET: it read what was posted, subtracted that from what the
+    assertions said, and INSERTed the difference into ``budget.journal_entries``
     / ``budget.account_postings``.  Nothing about append-only makes a
     read-modify-write safe, and the deleted ``version_id`` UPDATE had been
     serialising it by accident -- it autoflushed and took a row lock before the
@@ -775,13 +782,13 @@ def apply_anchor_true_up(
     ``balance:X-bn`` it is taken by every command transaction a signed-in
     request opens, before it reads any of the owner's data**
     (:mod:`app.db_transaction`), so every door into that same window (the
-    settle self-heal, the pay-period resync) is covered before its first read
-    and the sync takes none of its own.  *This list also named "the direct
+    settle self-heal, the pay-period resync) was covered before its first read
+    and the sync took none of its own.  *This list also named "the direct
     anchor edit", the full account form's balance field, which plan step X-f1e
     deleted.*
     The waiting transaction re-reads under READ COMMITTED, which ruling `balance:R-GU`
-    guarantees for a WRITER (its override is also ``READ ONLY``), so it sees
-    the winner's postings and reconciles to the true merged target.
+    guarantees for a WRITER (its override is also ``READ ONLY``), so it saw
+    the winner's postings and reconciled to the true merged target.
     *History until plan step ``balance:X-bn``, which deleted every acquisition
     this paragraph names:* **since plan step X-f1c4b the SAME lock was taken
     one layer up**, in :func:`stage_anchor_true_up`, because ruling R-EQ's
@@ -853,9 +860,11 @@ def apply_anchor_true_up(
             the cash column must not become a second stored loan balance
             (B-15 / ruling D4).
             Raised BEFORE anything is staged, so the session is clean.
-        IntegrityError: When the posting re-sync or the commit trips a
-            constraint.  No longer caught here -- ruling R-EQ made the only
-            reachable one (the deleted unique index) impossible -- so it
+        IntegrityError: When the commit, or the after-read's autoflush of the
+            staged assertion, trips a constraint (the posting re-sync's
+            autoflush did, until plan task plan#3076).  No longer caught
+            here -- ruling R-EQ made the only reachable one (the deleted
+            unique index) impossible -- so it
             propagates as the 500 an unexpected DB-level failure deserves.
             Flask's teardown removes the session, which rolls the transaction
             back and releases the advisory lock.
@@ -911,17 +920,11 @@ def apply_anchor_true_up(
             governing_after=governing_before,
         )
 
-    # Build-Order Step 5: the new assertion re-bases the account's
-    # anchor corrections in EVERY scenario (anchor history is
-    # per-account) -- the fresh history row autoflushes into the walk's
-    # first query, so the reconcile books the true-up delta in the same
-    # transaction.  An amortizing loan is a structural no-op (loans true-up
-    # through :func:`app.services.loan_anchor_service.apply_loan_anchor_true_up`).
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
     # After the write and BEFORE the commit, because the commit releases the
-    # lock: read after it, a second tab's save could already govern.
+    # lock: read after it, a second tab's save could already govern.  Its
+    # query autoflushes the staged assertion, so it reads the write it follows.
+    # (The stored ledger's anchor re-sync stood here until plan task
+    # plan#3076; the worked-out ledger reads the assertion as it stands.)
     governing_after = cash_ledger.governing_anchor(account.id)
     db.session.commit()
     return AnchorTrueUpReport(

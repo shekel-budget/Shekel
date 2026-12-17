@@ -58,9 +58,9 @@ dump is never mistaken for a deploy's restore point.
 5. Rewrites `SHEKEL_IMAGE` in `/opt/docker/shekel/.env` and `docker compose up -d app`, which pulls
    nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning"). Compose
    runs the one-shot migrate service first, from the same image, and starts the app only once it
-   exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed, the three
-   ledger hooks and the audit-trigger check in ONE transaction, committed together or not at all. A
-   deploy that fails fails the `up`, with the app's new container created and not started.
+   exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed and the
+   audit-trigger check in ONE transaction, committed together or not at all. A deploy that fails
+   fails the `up`, with the app's new container created and not started.
 6. Polls the app container's healthcheck for up to 4 minutes; ntfy ping either way.
 7. **On failure**, stops the migrate container if it is still running the deploy, and the new app
    container, re-reads the stamp, and either re-pins the previous image, the copy the machine holds,
@@ -101,13 +101,13 @@ commit nothing more, and stops the new app container, so a failed release is not
 it re-reads the database's Alembic stamp. That stamp, not the release, decides what happens:
 
 - **The previous image can resolve the stamp.** The release migrated nothing, or the deploy's step 3
-  failed and rolled back: since plan step `X-cv` the migrations, the reference seed, the ledger
-  hooks and the audit-trigger check are ONE transaction, so a failure there leaves the stamp unmoved
-  even for a migration-bearing release. The script saves the failed containers' logs beside the
-  dump, the migrate container's then the app's, in one file (the dump's name with
-  `.failed-container.log` for `.dump`), and re-pins the previous image. After a health failure it
-  then waits for that image to be healthy; after a compose failure it does not wait. Nothing is
-  restored. When the previous image does not come up either, see below.
+  failed and rolled back: since plan step `X-cv` the migrations, the reference seed and the
+  audit-trigger check are ONE transaction, so a failure there leaves the stamp unmoved even for a
+  migration-bearing release. The script saves the failed containers' logs beside the dump, the
+  migrate container's then the app's, in one file (the dump's name with `.failed-container.log` for
+  `.dump`), and re-pins the previous image. After a health failure it then waits for that image to
+  be healthy; after a compose failure it does not wait. Nothing is restored. When the previous image
+  does not come up either, see below.
 - **The previous image cannot resolve the stamp.** Step 3 COMMITTED and something later failed (the
   deploy's step 4, the first user's seed; or the app's start, its static copy, or the app never
   became healthy). Re-pinning would give a second failed deploy -- reproduced as

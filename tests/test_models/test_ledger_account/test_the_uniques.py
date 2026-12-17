@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.ledger_account import LedgerAccount
+from tests._stored_ledger import chart_row_or_plant
 from tests._test_helpers import create_account_of_type
 
 from ._helpers import _class_id, _kind_id
@@ -32,13 +33,14 @@ class TestPartialUnique:
     ):
         """A second LINKED row for the same ``account_id`` trips the index.
 
-        The account already has one paired row from the sync hook; a second
-        linked row with the same ``(account_id, kind_id)`` must raise on the
-        partial unique index (the uniqueness applies per account-linked
-        kind).
+        The test plants the account's one linked row (no door pairs one since
+        plan task plan#3133); a second linked row with the same
+        ``(account_id, kind_id)`` must raise on the partial unique index (the
+        uniqueness applies per account-linked kind).
         """
         with app.app_context():
             account = create_account_of_type(seed_user, _db.session, "Checking", "Dup Checking")
+            chart_row_or_plant(_db.session, account, "linked", "Asset")
             with pytest.raises(IntegrityError):
                 _db.session.add(LedgerAccount(
                     user_id=account.user_id,
@@ -62,12 +64,13 @@ class TestPartialUnique:
         duplicate linked row would.
         """
         with app.app_context():
-            # $0 anchor: the zero-delta rule mints NO opening and NO twin, so
-            # this test constructs the twin manually at the storage tier.
+            # No door writes an account's chart rows (plan task plan#3133), so
+            # this storage-tier test plants the linked row and the twin itself.
             account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Twin Checking",
                 anchor_balance=Decimal("0.00"),
             )
+            chart_row_or_plant(_db.session, account, "linked", "Asset")
             _db.session.add(LedgerAccount(
                 user_id=account.user_id,
                 class_id=_class_id(LedgerAccountClassEnum.EQUITY),

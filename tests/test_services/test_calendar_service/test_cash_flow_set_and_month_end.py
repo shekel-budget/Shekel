@@ -132,14 +132,14 @@ class TestTheCalendarReadsTheCashFlowSet:
 
         A $165.00 checking -> card payment due 04-08: on checking's calendar
         it is one expense (165.00 out, 0.00 in); on the card's it is one
-        income (165.00 in, 0.00 out).  Loading every member's rows without
-        the far-leg arm would put BOTH shadows on both calendars -- 165.00
+        income (165.00 in, 0.00 out).  Drawing a leg on every member endpoint
+        without the far-leg arm would put BOTH legs on both calendars -- 165.00
         in and 165.00 out on each -- the owner's own payment read as income.
         """
         with app.app_context():
             card = self._card(seed_user, db.session)
             create_transfer(
-                seed_user, db.session, seed_user["account"], card,
+                seed_user, seed_user["account"], card,
                 seed_periods[6], amount=Decimal("165.00"),
                 due_date=date(2026, 4, 8),
             )

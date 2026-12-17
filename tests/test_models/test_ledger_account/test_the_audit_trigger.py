@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app.audit_infrastructure import AUDITED_TABLES
 from app.extensions import db as _db
+from tests._stored_ledger import chart_row_or_plant
 from tests._test_helpers import create_account_of_type
 
 
@@ -41,11 +42,12 @@ class TestAuditTableRegistration:
     def test_audit_log_captures_inserts(self, app, db, seed_user):
         """Creating a ledger account materialises an INSERT audit row.
 
-        Arithmetic: one new account fires the sync hook -> one
-        ledger_accounts INSERT -> exactly one audit_log row tagged
-        table_schema='budget', table_name='ledger_accounts',
-        operation='INSERT'.  A trigger pointed at the wrong function would
-        silently no-op, so the count delta proves the trail is intact.
+        Arithmetic: one planted linked row -> one ledger_accounts INSERT ->
+        exactly one audit_log row tagged table_schema='budget',
+        table_name='ledger_accounts', operation='INSERT' (creating the
+        account itself inserts no chart row since plan task plan#3133).  A
+        trigger pointed at the wrong function would silently no-op, so the
+        count delta proves the trail is intact.
         """
         with app.app_context():
             baseline = _db.session.execute(_db.text(
@@ -55,12 +57,11 @@ class TestAuditTableRegistration:
                 "   AND operation = 'INSERT'"
             )).scalar()
 
-            # $0 anchor: exactly one ledger_accounts INSERT (a non-zero
-            # anchor would also mint the Step-5 anchor-equity twin).
-            create_account_of_type(
+            account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Audited Account",
                 anchor_balance=Decimal("0.00"),
             )
+            chart_row_or_plant(_db.session, account, "linked", "Asset")
 
             after = _db.session.execute(_db.text(
                 "SELECT count(*) FROM system.audit_log "

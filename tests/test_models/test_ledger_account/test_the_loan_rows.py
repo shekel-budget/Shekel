@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.ledger_account import LedgerAccount
+from tests._stored_ledger import chart_row_or_plant
 from tests._test_helpers import create_account_of_type
 
 from ._helpers import _class_id, _kind_id
@@ -30,15 +31,16 @@ class TestLoanLedgerShapeAndUnique:
 
         ``loan_account_id`` set, ``account_id`` / ``category_id`` NULL,
         ``is_owner_bucket`` False, a snapshot ``name``, the ``loan_interest`` kind,
-        Expense class -- the shape the Step-4 resolver will create.  It coexists
-        with the loan account's own linked row (different shape, different
-        index), proving the loan unique does not collide with
-        ``uq_ledger_accounts_account_kind``.
+        Expense class -- the shape the Step-4 resolver created.  It coexists
+        with the loan account's own linked row, which the test plants
+        (different shape, different index), proving the loan unique does not
+        collide with ``uq_ledger_accounts_account_kind``.
         """
         with app.app_context():
             loan = create_account_of_type(
                 seed_user, _db.session, "Mortgage", "Loan Shape OK",
             )
+            chart_row_or_plant(_db.session, loan, "linked", "Liability")
             _db.session.add(LedgerAccount(
                 user_id=loan.user_id,
                 class_id=_class_id(LedgerAccountClassEnum.EXPENSE),
@@ -69,22 +71,17 @@ class TestLoanLedgerShapeAndUnique:
         """A per-loan row that ALSO links a real account trips the shape CHECK.
 
         ``ck_ledger_accounts_loan_shape`` forbids ``account_id`` on a
-        ``loan_account_id`` row.  The loan's auto-paired linked row is removed
-        first so the only constraint a (loan AND account) row can violate is the
-        loan-shape CHECK, not ``uq_ledger_accounts_account_kind`` -- pinning the
-        CHECK as the surface regardless of constraint-evaluation order.
+        ``loan_account_id`` row.  The row is kind ``loan_interest``, so
+        ``uq_ledger_accounts_account_kind`` (keyed ``(account_id, kind_id)``)
+        cannot fire on it whatever else the loan holds: the only constraint a
+        (loan AND account) row can violate is the loan-shape CHECK.  *It
+        deleted the loan's linked row first until plan task plan#3133, for a
+        collision that could not happen; no door pairs one since.*
         """
         with app.app_context():
             loan = create_account_of_type(
                 seed_user, _db.session, "Mortgage", "Loan Bad Acct",
             )
-            linked = (
-                _db.session.query(LedgerAccount)
-                .filter_by(account_id=loan.id)
-                .one()
-            )
-            _db.session.delete(linked)
-            _db.session.commit()
             with pytest.raises(IntegrityError) as excinfo:
                 _db.session.add(LedgerAccount(
                     user_id=loan.user_id,

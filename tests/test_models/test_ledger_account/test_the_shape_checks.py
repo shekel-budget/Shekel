@@ -82,30 +82,17 @@ class TestAccountOrCategoryExclusiveCheck:
     def test_both_account_and_category_set_rejected(self, app, db, seed_user):
         """A row with BOTH account_id and category_id set trips the CHECK.
 
-        The account's auto-paired linked row is removed first
-        (``ledger_accounts`` is not append-only) so the only constraint a
-        both-set row can violate is the partition CHECK, not
-        ``uq_ledger_accounts_account_kind`` -- pinning the CHECK as the surface
-        regardless of constraint-evaluation order.
+        The account carries no linked row (no door pairs one since plan task
+        plan#3133), so the only constraint a both-set row can violate is the
+        partition CHECK, not ``uq_ledger_accounts_account_kind`` -- pinning
+        the CHECK as the surface regardless of constraint-evaluation order.
         """
         with app.app_context():
-            # $0 anchor keeps the chart at the single linked row this test
-            # removes below.
             account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Both Links",
                 anchor_balance=Decimal("0.00"),
             )
             category = seed_user["categories"]["Groceries"]
-            # Free the account_id by removing its linked row so a both-set
-            # row cannot collide on uq_ledger_accounts_account_kind.
-            linked = (
-                _db.session.query(LedgerAccount)
-                .filter_by(account_id=account.id)
-                .one()
-            )
-            _db.session.delete(linked)
-            _db.session.commit()
-
             with pytest.raises(IntegrityError) as excinfo:
                 _db.session.add(LedgerAccount(
                     user_id=account.user_id,
@@ -154,24 +141,18 @@ class TestFallbackShapeCheck:
     def test_fallback_with_account_id_rejected(self, app, db, seed_user):
         """``is_owner_bucket`` True on a row that ALSO links a real account is refused.
 
-        The account's auto-paired linked row is removed first so the only
-        constraint a (linked AND is_owner_bucket) row can violate is the
-        fallback-shape CHECK, not ``uq_ledger_accounts_account_kind``.
+        The row is kind ``fallback``, so ``uq_ledger_accounts_account_kind``
+        (keyed ``(account_id, kind_id)``) cannot fire on it whatever else the
+        account holds: the only constraint a (linked AND is_owner_bucket) row
+        can violate is the fallback-shape CHECK.  *It deleted the account's
+        linked row first until plan task plan#3133, for a collision that could
+        not happen; no door pairs one since.*
         """
         with app.app_context():
-            # $0 anchor keeps the chart at the single linked row this test
-            # removes below.
             account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Fallback Account",
                 anchor_balance=Decimal("0.00"),
             )
-            linked = (
-                _db.session.query(LedgerAccount)
-                .filter_by(account_id=account.id)
-                .one()
-            )
-            _db.session.delete(linked)
-            _db.session.commit()
             with pytest.raises(IntegrityError) as excinfo:
                 _db.session.add(LedgerAccount(
                     user_id=account.user_id,

@@ -568,9 +568,9 @@ def load_init_database_module():
     its pieces directly.  Loading it changes nothing in the environment: the
     owner-role override it once made at import went with the deploy's own
     configuration (:class:`app.config.DeployConfig`, which never reads
-    ``DATABASE_URL_APP``).  Shared by the loan and account backfill suites so
-    the importlib boilerplate lives in one place (a duplicate-code finding
-    otherwise).
+    ``DATABASE_URL_APP``).  Shared so the importlib boilerplate lives in one
+    place (a duplicate-code finding otherwise); the loan and account backfill
+    suites it was first written for are gone.
 
     Returns:
         The loaded ``init_database`` module object, exposing

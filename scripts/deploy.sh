@@ -5,8 +5,8 @@
 #
 #   1. The schemas                 scripts/init_db.sql
 #   2. The web login's grants      scripts/init_db_role.sql
-#   3. The fresh build or the migrations, the reference rows, the ledger
-#      hooks and the audit-trigger check, in one transaction
+#   3. The fresh build or the migrations, the reference rows and the
+#      audit-trigger check, in one transaction
 #                                  scripts/init_database.py
 #   4. The first user's seed, once scripts/seed_user.py
 #
@@ -103,11 +103,11 @@ echo "Grants ready."
 # owner, alone, and asks for no web secret.
 #
 # ONE transaction, committed once (plan step balance:X-cv): the fresh
-# build or the migrations, the reference-data seed, the three deploy
-# hooks and the audit-trigger check commit together or not at all
-# (rulings R-BAL105, R-BAL122).  (A tax-law copy into every user's rows
-# ran here until plan step salary:X-at-1 gave the law one home in the
-# code, app/tax_law/, which no deploy copies.)
+# build or the migrations, the reference-data seed and the audit-trigger
+# check commit together or not at all (rulings R-BAL105, R-BAL122).
+# (Three ledger hooks ran inside it until plan task plan#3077, and a
+# tax-law copy into every user's rows until plan step salary:X-at-1 gave
+# the law one home in the code, app/tax_law/, which no deploy copies.)
 # A failure here leaves alembic_version unmoved, so
 # deploy/shekel-deploy.sh can re-pin the previous image; a failure in a
 # LATER step lands after this commit.

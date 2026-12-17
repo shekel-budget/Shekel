@@ -16,13 +16,7 @@ from app.exceptions import PayPeriodRemovalRefused, PayPeriodUnresolved
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import (
-    account_posting_service,
-    loan_posting_service,
-    pay_period_admin,
-    pay_period_write,
-    pay_schedule_service,
-)
+from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_rhythm import Monthly, Rhythm
 from tests._ledger_reads import linked_key_of, worked_out_totals
 from tests._test_helpers import (
@@ -43,8 +37,6 @@ from ._helpers import (
     _added_head,
     _monthly_bill_from,
     _monthly_transfer_from,
-    _entries_in,
-    _stored_totals,
 )
 
 
@@ -255,19 +247,19 @@ class TestTheEarliestRhythmKeepsAPaycheck:
     ):
         """R-PC110 refuses before the writer's first statement, so no savepoint is owed.
 
-        A head the gate lets go, holding template rows and the books' opening
-        re-synced into it, and the later rhythm's first paycheck chosen: only
-        R-PC110 can refuse.  Read after a COMMIT and a fresh session
-        (``_unchanged``'s reason), with nothing rolled back here, so a delete
-        or a re-sync staged ahead of the refusal shows in the paydays, the
-        rows, the head's entries or either ledger's totals.
+        A head the gate lets go, holding template rows, and the later rhythm's
+        first paycheck chosen: only R-PC110 can refuse.  Read after a COMMIT
+        and a fresh session (``_unchanged``'s reason), with nothing rolled back
+        here, so a delete staged ahead of the refusal shows in the paydays, the
+        rows or the worked-out totals.  The books' opening sits inside those
+        totals; that the ledger files it in the head is graded by
+        ``test_what_a_paycheck_may_hold.py``'s ``TestAnOpeningIsReFiled``, not here.
         """
         with app.app_context():
             user_id = seed_user["user"].id
             _monthly_bill_from(seed_user, date(2025, 11, 24))
             db.session.commit()
             head = {period.id for period in _added_head(user_id, 3)}
-            account_posting_service.resync_user_account_anchor_postings(user_id)
             db.session.commit()
             # 05-08, the fortnight's last, plus the three weeks R-PC110's
             # worked owner leaves between its rhythms.
@@ -275,13 +267,12 @@ class TestTheEarliestRhythmKeepsAPaycheck:
             assert last == date(2026, 5, 8)
             _record(user_id, last + timedelta(days=21), 3, rhythm_of(7))
             paydays, eras = _paydays(user_id), _stored_eras(user_id)
-            rows, entries = _rows_by_period(user_id), set(_entries_in(head))
-            stored, worked_out = _stored_totals(user_id), worked_out_totals(_db.session, user_id)
+            rows = _rows_by_period(user_id)
+            worked_out = worked_out_totals(_db.session, user_id)
             # What the comparison below holds: Checking's seeded $1,000.00 opening.
             assert worked_out[(
                 seed_user["scenario"].id, linked_key_of(_db.session, seed_user["account"].id),
             )] == Decimal("1000.00")
-            assert entries, "the re-sync must file the opening in the head"
             assert _db.session.query(Transaction).filter(
                 Transaction.pay_period_id.in_(head),
             ).count() == 2, "the head must hold the template bill the delete would take"
@@ -297,8 +288,6 @@ class TestTheEarliestRhythmKeepsAPaycheck:
             )
             _unchanged(user_id, paydays, eras)
             assert _rows_by_period(user_id) == rows
-            assert set(_entries_in(head)) == entries
-            assert _stored_totals(user_id) == stored
             assert worked_out_totals(_db.session, user_id) == worked_out
 
 
@@ -384,30 +373,29 @@ def _rows_by_period(user_id):
 
 
 class TestAnAddUndoneLeavesNothingBehind:
-    """C18-b's door and this one, in turn, with the ledger re-synced between.
+    """C18-b's door and this one, in turn.
 
     The seeded owner (10 fortnightly paychecks from 2026-01-02, books open
     2024-01-04) with a monthly bill and a monthly transfer from 2025-11-24,
     both populated -- so the paychecks "Add earlier" records receive template
     rows and a recurring transfer, which the removal must take with them
-    (R-PC109's "template rows go").  Between the add and the
-    removal the ledger is re-synced, as any loan or balance door does, which
-    files the books' opening (dated 2024-01-04, before every paycheck) in the
-    earliest paycheck -- an added one (R-PC114's case).
+    (R-PC109's "template rows go").  The books' opening (dated 2024-01-04,
+    before every paycheck) sits inside the worked-out totals compared here.  That
+    the ledger files it in the earliest paycheck, an added one (R-PC114's
+    case), and that its re-filing moves no total, are graded by
+    ``test_what_a_paycheck_may_hold.py``'s ``TestAnOpeningIsReFiled`` and
+    ``TestNoWorkedOutTotalMoves``, not here.
     """
 
-    def test_paydays_eras_rows_and_the_posted_ledger_come_back(
+    def test_paydays_eras_rows_and_the_worked_out_totals_come_back(
         self, app, db, seed_user, seed_periods,
     ):
-        """Add 3, re-sync, remove them.
+        """Add 3, remove them.
 
         Compared: the paydays, the stored eras, every row's period, id,
         name, status and delete flag, every transfer's period, id, status
-        and delete flag, every stored total per scenario and ledger account,
-        and every worked-out total per scenario and chart key.  Not compared:
-        journal entry ROWS, which a re-sync appends to
-        by design (a reversal and a re-post), and amounts on rows, which no
-        door here writes.
+        and delete flag, and every worked-out total per scenario and chart
+        key.  Not compared: amounts on rows, which no door here writes.
 
         The rows compared carried their transfer link, and the template bill
         was counted with ``transfer_id IS NULL``, until plan step
@@ -434,7 +422,7 @@ class TestAnAddUndoneLeavesNothingBehind:
             db.session.commit()
             paydays, eras = _paydays(user_id), _stored_eras(user_id)
             rows = _rows_by_period(user_id)
-            stored, worked_out = _stored_totals(user_id), worked_out_totals(_db.session, user_id)
+            worked_out = worked_out_totals(_db.session, user_id)
             # What the comparison below holds: Savings' $500.00 opening, among others.
             assert worked_out[(
                 seed_user["scenario"].id, linked_key_of(_db.session, savings.id),
@@ -442,10 +430,7 @@ class TestAnAddUndoneLeavesNothingBehind:
 
             head = _added_head(user_id, 3)
             added = {period.id for period in head}
-            loan_posting_service.resync_user_loan_postings(user_id)
-            account_posting_service.resync_user_account_anchor_postings(user_id)
             db.session.commit()
-            assert _entries_in(added), "the re-sync must file the opening in the head"
             assert _db.session.query(Transfer).filter(
                 Transfer.pay_period_id.in_(added),
             ).count() == 2, "the added paychecks must hold the recurring transfer"
@@ -462,6 +447,5 @@ class TestAnAddUndoneLeavesNothingBehind:
             assert _paydays(user_id) == paydays
             assert _stored_eras(user_id) == eras
             assert _rows_by_period(user_id) == rows
-            assert _stored_totals(user_id) == stored
             assert worked_out_totals(_db.session, user_id) == worked_out
             assert_pay_period_invariants(db.session, user_id)

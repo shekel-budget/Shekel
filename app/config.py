@@ -715,8 +715,8 @@ class ProdConfig(_ValkeyStore, BaseConfig):
 
 
 class DeployConfig(BaseConfig):
-    """The deploy's configuration: the migrations, the reference rows, the ledger hooks, the
-    first user's seed, and the maintenance scripts that run as the database owner.
+    """The deploy's configuration: the migrations, the reference rows, the first user's seed,
+    and the maintenance scripts that run as the database owner.
 
     The container chooses it (ruling plan#3451): the deploy's start sets ``FLASK_ENV=deploy``,
     so every script run there builds this, and a script that needs a web secret refuses there

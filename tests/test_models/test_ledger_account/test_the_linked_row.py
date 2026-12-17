@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.ledger_account import LedgerAccount
+from tests._stored_ledger import chart_row_or_plant
 from tests._test_helpers import create_account_of_type
 
 from ._helpers import _class_id, _kind_id
@@ -31,12 +32,13 @@ class TestLinkedRowDisplayName:
         the display label is never a stale snapshot.
         """
         with app.app_context():
-            # $0 anchor keeps the chart at the single linked row this
-            # storage-tier test reads with .one().
+            # The test plants the one linked row it reads with .one(): no
+            # door pairs one since plan task plan#3133.
             account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Original Name",
                 anchor_balance=Decimal("0.00"),
             )
+            chart_row_or_plant(_db.session, account, "linked", "Asset")
             ledger_account = (
                 _db.session.query(LedgerAccount)
                 .filter_by(account_id=account.id)
@@ -69,22 +71,18 @@ class TestForeignKeyActions:
         Account->LedgerAccount relationship is one-directional, so an ORM
         delete of the account emits the account DELETE and the database
         cascade removes the ledger row -- no orphan, no ORM SET-NULL
-        attempt.  An empty account (no transactions/transfers) is the only
-        account a delete can reach (see the model's impossibility argument).
+        attempt.  The delete door reaches the cascade for an account holding
+        only balance records too (ruling plan#2784), not only an empty one.
         """
         with app.app_context():
-            # $0 anchor: a truly EMPTY account (a non-zero one posts its
-            # Step-5 opening and is archive-only, never hard-deletable).
+            # $0 anchor: an account holding nothing.  A non-zero opening kept
+            # an account off the hard-delete path until ruling plan#2784.
             account = create_account_of_type(
                 seed_user, _db.session, "Savings", "Empty Savings",
                 anchor_balance=Decimal("0.00"),
             )
-            account_id = account.id
-            ledger_account_id = (
-                _db.session.query(LedgerAccount)
-                .filter_by(account_id=account_id)
-                .one()
-                .id
+            ledger_account_id = chart_row_or_plant(
+                _db.session, account, "linked", "Asset",
             )
 
             _db.session.delete(account)

@@ -66,7 +66,7 @@ def _make_template(seed_user, cadence, **rule_kwargs):
     db.session.flush()
     state_template_price(template, Decimal("39.54"))
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_cadence_rule(
+    make_cadence_rule(
         template, cadence,
         interval_n=rule_kwargs.pop("interval_n", 1),
         fires_on_day=rule_kwargs.pop("day_of_month", None),
@@ -98,35 +98,15 @@ def _rows(template, scenario_id):
     return result
 
 
-def _placements(template, scenario_id):
-    """Return what a pass DECIDED, free of row identity.
-
-    ``_rows`` keys by period and hands back the ``Transaction`` objects, which
-    two passes over two templates can never compare equal.  What a generate
-    pass decides is which paycheck each row lands in and what the definition
-    says there, so that is what this reduces to.
-
-    Args:
-        template: The template whose rows to read.
-        scenario_id: The scenario to read within.
-
-    Returns:
-        ``{start_date: [(due_date, estimated_amount), ...]}``, the due dates
-        sorted so a repeated paycheck compares stably.
-    """
-    return {
-        start: sorted((row.due_date, row.estimated_amount) for row in rows)
-        for start, rows in _rows(template, scenario_id).items()
-    }
-
-
 def _append_period(seed_user, seed_periods):
     """Append one 14-day pay period after the seeded schedule.
 
     Reproduces exactly what ``pay_period_admin.extend_pay_periods`` returns: a
     flushed batch of new, EMPTY periods, and nothing else changed.  The
     repopulation is the caller's second call since ruling **R-R38**, which is
-    what :func:`_populate` runs.
+    what
+    :func:`~app.services.period_population.populate_periods_from_active_templates`
+    runs.
 
     Args:
         seed_user: The ``seed_user`` fixture dict.

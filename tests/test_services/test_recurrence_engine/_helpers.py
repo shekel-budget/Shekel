@@ -37,7 +37,8 @@ from tests._test_helpers import (
 _MATCH_USER_ID = 1
 
 
-#: The cadence the hand-built schedules below are generated at.  Named because
+#: The cadence the hand-built schedule, ``conftest.py``'s ``biweekly_periods``,
+#: is generated at.  Named because
 #: :func:`_calendar` has to STATE it: since plan step C2-b2 a calendar derives
 #: every period's end from the NEXT payday, and the last one's from the owner's
 #: cadence, so the cadence is an input rather than a column to copy.
@@ -48,15 +49,15 @@ _CADENCE_DAYS = 14
 _MONTHLY_DAY = 15
 
 
-#: The day every hand-built schedule in this file opens on, and therefore the
+#: The day ``conftest.py``'s ``biweekly_periods`` opens on, and therefore the
 #: default first occurrence a rule states.
 #:
 #: **A rule STATES its first occurrence since plan step R7c-b** (ruling R-R16),
-#: so each case below names the date its cadence fires on rather than a day of
+#: so each case names the date its cadence fires on rather than a day of
 #: the month the resolver then had to find the first instance of.  The dates
 #: are the ones the old derivation answered for those same cases -- a monthly
 #: day-15 rule against a schedule opening 2026-01-02 anchored 2026-01-15 -- so
-#: every hand-computed assertion in this file still measures what it measured.
+#: every hand-computed assertion over them still measures what it measured.
 _SCHEDULE_OPENS = date(2026, 1, 2)
 
 
@@ -174,9 +175,10 @@ class FakePeriod:
         self.period_index = period_index
 
 
-# --- Pure Pattern Matching Tests ---------------------------------------------
+# --- What the pure pattern matching tests call --------------------------------
 #
-# These exercise the PUBLIC producer (``rule_occurrences``, and before plan
+# ``test_matching.py`` and ``test_dates.py``'s ``TestEndDate`` exercise the
+# PUBLIC producer (``rule_occurrences``, and before plan
 # step R4b-2 the ``match_periods`` adapter) rather than the five ``_match_*``
 # helpers plan step R4a deleted with the reverse matcher.  The behaviour each
 # class asserts is unchanged and is what production reads; what changed is that
@@ -228,13 +230,16 @@ def _matched_periods(rule, calendar, effective_from):
     step R4b-2 -- :func:`~app.services.recurrence.rule_occurrences` and
     :func:`~app.services.recurrence.placed_periods`.  It composes them rather
     than reimplementing the filter, deliberately: a helper that re-stated the
-    predicate would let the 26 assertions below keep passing while production
+    predicate would let the assertions it serves keep passing while production
     drifted, which is the shape a neutral review flagged in this step's first
     draft.
 
-    Every assertion below is about which PERIODS a rule fires in, which is the
-    question the adapter answered, so porting them onto this projection keeps
-    each test asserting what it was written to assert.  Occurrence DATES are
+    Those assertions are ``test_matching.py``'s (some through :func:`_matches`),
+    :class:`TestEndDate`'s in ``test_dates.py`` and one premise in
+    ``test_generation.py``.  Each is about which PERIODS a rule fires in, which is
+    the question the adapter answered, or that a malformed rule is refused before
+    any is walked, so porting them onto this projection keeps each test asserting
+    what it was written to assert.  Occurrence DATES are
     pinned separately, by the ``tests/test_services/test_recurrence_occurrence/``
     package, and the projection's own bound semantics by ``test_generation.py``'s
     :class:`TestThePlacedPeriodsBound`.

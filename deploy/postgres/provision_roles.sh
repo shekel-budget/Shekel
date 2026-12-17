@@ -6,9 +6,9 @@
 # bootstrap superuser, over the container's own socket, which needs no
 # password, so the superuser's password never leaves that container:
 #
-#   shekel_owner  owns the database, its schemas and every object in them,
-#                 and runs the deploy (the migrations, the seeds, the grants).
-#                 Not a superuser.
+#   shekel_owner  owns the database, its schemas and the tables and routines
+#                 in them, and runs the deploy (the migrations, the seeds, the
+#                 grants).  Not a superuser.
 #   shekel_app    the web server's login: data reads and writes only, granted
 #                 by the deploy (scripts/init_db_role.sql).
 #
@@ -30,7 +30,8 @@
 # A password that is empty or shorter than 16 characters is refused before
 # the database is touched.  The passwords reach psql through its own
 # environment and its \getenv, never its argument list, which any process in
-# the container could read in /proc/<pid>/cmdline.
+# the container could read in /proc/<pid>/cmdline; and a change of login that
+# fails, is cancelled or is cut off prints none, here or in the server's log.
 #
 # Why each object is handed over one at a time: PostgreSQL refuses REASSIGN
 # OWNED for objects of the bootstrap superuser ("required by the database
@@ -38,9 +39,11 @@
 # shekel_user, which also cannot be made a non-superuser (both measured
 # 2026-11-10 on the postgres:18-alpine image the compose files pin).  ALTER
 # TABLE ... OWNER carries a table's indexes, its column sequences and its row
-# type with it.  Anything left outside the system catalogs that the owner
-# does not own after that is refused by name, so a kind of object this script
-# does not hand over fails here, not at the next migration.
+# type with it.  A relation or a type outside the system catalogs that the
+# owner does not own after that is refused by name, so a view, a free-standing
+# sequence or a type of its own fails here, not at the next migration.  Those
+# two catalogs are all that check reads: an object of another kind (an
+# operator, a collation, an extension) is neither handed over nor named.
 #
 # Everything runs in ONE transaction: a refusal leaves every role, password
 # and owner as it found them.  Run again with the same passwords, it changes
@@ -86,35 +89,72 @@ psql -v ON_ERROR_STOP=1 --no-psqlrc --single-transaction --quiet \
     --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB:-${POSTGRES_USER}}" <<'SQL'
 \getenv owner_password OWNER_ROLE_PASSWORD
 \getenv app_password APP_ROLE_PASSWORD
+-- Until the logins are set, a statement's text can hold a password, and
+-- PostgreSQL adds that text to an error: the ALTER ROLE's as the CONTEXT, sent
+-- to this session and written to the server's log (measured 2026-12-16, of a
+-- change the server refused, one cancelled and one whose session was
+-- terminated), and the two SETs' own as the log's STATEMENT, were the session
+-- cut off in one.  The handler below sees neither a cancel nor a termination,
+-- so the text is kept out where it is printed: psql shows no CONTEXT, and the
+-- log takes neither.
+\set SHOW_CONTEXT never
+SET LOCAL log_error_verbosity TO terse;
+SET LOCAL log_min_error_statement TO panic;
+
 -- psql substitutes :'name' outside dollar quotes only, so each password
 -- crosses into the DO block through a setting local to this transaction.
 SET LOCAL shekel.owner_password TO :'owner_password';
 SET LOCAL shekel.app_password TO :'app_password';
 
--- The two logins.  Every attribute that could reach past the database's own
--- rows is pinned off on each run, so a role altered by hand is put back.
+-- The two logins, put back whole on each run.  The attributes that reach past
+-- the database's own rows are pinned off, and every membership of another role
+-- is revoked: one granted by hand is that role's rights (a server program run,
+-- every table read, the other login's own) whatever the attributes say.  What
+-- either login is granted on an object is the deploy's
+-- (scripts/init_db_role.sql).
 DO $$
 DECLARE
     login record;
+    membership record;
 BEGIN
     FOR login IN
         SELECT * FROM (VALUES ('shekel_owner', 'shekel.owner_password'),
                               ('shekel_app', 'shekel.app_password')) AS l(role, setting)
     LOOP
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = login.role) THEN
-            EXECUTE format('CREATE ROLE %I', login.role);
-        END IF;
-        EXECUTE format(
-            'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE '
-            'NOREPLICATION NOBYPASSRLS PASSWORD %L',
-            login.role, current_setting(login.setting));
+        -- A failure is raised again as one that names the login and the cause.
+        BEGIN
+            IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = login.role) THEN
+                EXECUTE format('CREATE ROLE %I', login.role);
+            END IF;
+            EXECUTE format(
+                'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE '
+                'NOREPLICATION NOBYPASSRLS PASSWORD %L',
+                login.role, current_setting(login.setting));
+            -- By its grantor, since a REVOKE that names none takes back the
+            -- superuser's own grant alone; CASCADE for what the login granted on.
+            FOR membership IN
+                SELECT roleid::regrole AS role, grantor::regrole AS grantor
+                FROM pg_auth_members WHERE member = login.role::regrole
+            LOOP
+                EXECUTE format('REVOKE %s FROM %I GRANTED BY %s CASCADE',
+                               membership.role, login.role, membership.grantor);
+            END LOOP;
+        EXCEPTION WHEN OTHERS THEN
+            RAISE EXCEPTION 'the login % could not be set: %', login.role, SQLERRM
+                USING ERRCODE = SQLSTATE,
+                      HINT = 'Nothing was changed. Put the cause right, then run '
+                             'deploy/postgres/provision_roles.sh again.';
+        END;
     END LOOP;
 END
 $$;
+\set SHOW_CONTEXT errors
+SET LOCAL log_error_verbosity TO DEFAULT;
+SET LOCAL log_min_error_statement TO DEFAULT;
 
--- The owner owns the database and everything in it outside the system
--- catalogs.  "public" is pg_database_owner's, which makes the database's
--- owner its owner without a change of its own.
+-- The owner owns the database and, outside the system catalogs, its schemas,
+-- tables and routines.  "public" is pg_database_owner's, which makes the
+-- database's owner its owner without a change of its own.
 DO $$
 DECLARE
     owner_oid CONSTANT oid := 'shekel_owner'::regrole;
@@ -168,9 +208,9 @@ BEGIN
         handed := handed + 1;
     END LOOP;
 
-    -- Whatever is still someone else's is a kind this script does not hand
-    -- over (a view, a free-standing sequence, a type of its own): refused by
-    -- name, so the gap is closed here and not met by a migration.
+    -- A relation or a type still someone else's is of a kind this script does
+    -- not hand over (a view, a free-standing sequence, a type of its own):
+    -- refused by name, so the gap is closed here and not met by a migration.
     FOR item IN
         SELECT format('%s %s', CASE c.relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view'
                                               WHEN 'm' THEN 'materialized view'

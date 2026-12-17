@@ -118,8 +118,30 @@ SELECT bool_or(has_table_privilege('{_APP}', ledger, privilege))
 FROM unnest(ARRAY['budget.journal_entries', 'budget.account_postings']) AS ledger,
      unnest(ARRAY['UPDATE', 'DELETE']) AS privilege
 """
-#: The application name the session that pauses the grants file connects under.
+#: The application name a session that holds a lock for a test connects under (``_holding``).
 _BLOCKER = "shekel-test-blocker"
+#: A password the script takes and ``passwordcheck``, the server's own module, refuses: letters
+#: alone, and over the 16-character floor.
+_LETTERS_ONLY = "onlyLettersAndNothingElse"
+#: Every membership of another role either login holds, as ``role>login``.
+_MEMBERSHIPS = f"""
+SELECT string_agg(roleid::regrole || '>' || member::regrole, ',' ORDER BY roleid::regrole::text)
+FROM pg_auth_members WHERE member IN ('{_OWNER}'::regrole, '{_APP}'::regrole)
+"""
+#: Memberships granted by hand in each way one can be: by the superuser, of a role that runs
+#: programs on the server and of the other login; with the right to grant it on, which the owner
+#: then used, so a revoke has to cascade; and by a role of its own, whose grant a revoke that
+#: names no grantor leaves standing.
+_GRANTED_BY_HAND = f"""
+CREATE ROLE helper;
+GRANT pg_execute_server_program, {_OWNER} TO {_APP};
+GRANT pg_read_all_data TO {_OWNER} WITH ADMIN OPTION;
+GRANT pg_monitor TO helper WITH ADMIN OPTION;
+SET ROLE {_OWNER};
+GRANT pg_read_all_data TO helper;
+SET ROLE helper;
+GRANT pg_monitor TO {_APP};
+"""
 #: ``scripts/restore.sh``, as committed, run whole by the restore's class.
 _RESTORE = REPO_ROOT / "scripts" / "restore.sh"
 #: A pre-deploy dump's name, as ``shekel-deploy``'s ``take_dump`` makes it: the restore tells a
@@ -223,6 +245,12 @@ class _Cluster:
         return _docker(*self.file_command(role, password, sql_file),
                        stdin=sql_file.read_text(encoding="utf-8"))
 
+    def log(self) -> str:
+        """Everything the container has logged, the server's own log."""
+        done = _docker("logs", self.container)
+        assert done.returncode == 0, done.stderr
+        return done.stdout + done.stderr
+
     def provision(self, *env: str) -> subprocess.CompletedProcess[str]:
         """Run the script as an operator does, in the running container, with ``env``'s
         ``NAME=value`` pairs added to the container's environment for that run."""
@@ -317,6 +345,23 @@ def _await_row(cluster: _Cluster, sql: str, what: str) -> str:
             return row
         time.sleep(_POLL_S)
     raise AssertionError(f"never saw {what} within {_AWAIT_S} s")
+
+
+@contextlib.contextmanager
+def _holding(cluster: _Cluster, sql: str) -> Iterator[tuple[subprocess.Popen[str], str]]:
+    """A superuser's session that has run ``sql`` in a transaction it holds open, so what
+    ``sql`` locks stays locked; the process, whose standard input takes the ``ROLLBACK`` that lets
+    go, and its server pid."""
+    with _background(["exec", "-i", "-e", f"PGAPPNAME={_BLOCKER}", cluster.container, "psql",
+                      "-U", _SUPERUSER, "-d", _DATABASE, "-v", "ON_ERROR_STOP=1",
+                      "--no-psqlrc", "-q"], stdin=subprocess.PIPE) as blocker:
+        assert blocker.stdin is not None
+        blocker.stdin.write(f"BEGIN;\n{sql};\n")
+        blocker.stdin.flush()
+        yield blocker, _await_row(cluster, (
+            "SELECT pid FROM pg_stat_activity "
+            f"WHERE application_name = '{_BLOCKER}' AND state = 'idle in transaction'"
+        ), f"a session holding open: {sql}")
 
 
 def _first_boot_refused(tmp_path: Path, **env: str) -> str:
@@ -523,6 +568,74 @@ class TestOperatorRun:
                 assert _attributes(cluster, role) == {
                     "rolcanlogin": "t", **dict.fromkeys(_ESCALATING, "f")}
 
+    def test_a_membership_granted_by_hand_is_gone(self, tmp_path: Path) -> None:
+        """A role granted to either login by hand, whoever granted it and whatever was granted
+        on from it, is revoked by the next run: no attribute shows it, and it is that role's
+        rights, running programs on the server among them."""
+        owner, app = _password(), _password()
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            cluster.superuser(_GRANTED_BY_HAND)
+            assert cluster.superuser(_MEMBERSHIPS) == (
+                f"pg_execute_server_program>{_APP},pg_monitor>{_APP},"
+                f"pg_read_all_data>{_OWNER},{_OWNER}>{_APP}")
+            runs_a_program = "COPY (SELECT 1) TO PROGRAM 'cat'"
+            assert cluster.login(_APP, app, runs_a_program).returncode == 0
+
+            ran = cluster.provision()
+
+            assert ran.returncode == 0, ran.stderr
+            assert cluster.superuser(_MEMBERSHIPS) == ""
+            refused = cluster.login(_APP, app, runs_a_program)
+            assert refused.returncode != 0
+            assert "permission denied to COPY to or from an external program" in refused.stderr
+
+    def test_a_password_the_server_refuses_is_not_printed(self, tmp_path: Path) -> None:
+        """A change of password the server refuses names the login and the cause, prints the
+        password neither to the operator nor in the server's log, and leaves the old one."""
+        owner, app = _password(), _password()
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
+            cluster.superuser(f"ALTER DATABASE {_DATABASE} "
+                              "SET session_preload_libraries = 'passwordcheck'")
+
+            ran = cluster.provision(f"OWNER_ROLE_PASSWORD={_LETTERS_ONLY}")
+
+            assert ran.returncode != 0
+            why = (f"the login {_OWNER} could not be set: "
+                   "password must contain both letters and nonletters")
+            assert why in ran.stderr
+            assert why in cluster.log()
+            assert _LETTERS_ONLY not in ran.stdout + ran.stderr + cluster.log()
+            assert cluster.login(_OWNER, owner).returncode == 0
+
+    @pytest.mark.parametrize(("stop", "said"), [
+        ("pg_cancel_backend", "canceling statement due to user request"),
+        ("pg_terminate_backend", "terminating connection due to administrator command"),
+    ])
+    def test_a_change_stopped_midway_prints_no_password(
+        self, tmp_path: Path, stop: str, said: str,
+    ) -> None:
+        """A run cancelled, or its session terminated, while it waits to set a password (here on
+        a session holding the owner's row) prints the password neither to the operator nor in the
+        server's log.  PL/pgSQL's own handler sees neither."""
+        owner, app, rotated = _password(), _password(), _password()
+        with (_started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster,
+              _holding(cluster, f"ALTER ROLE {_OWNER} CONNECTION LIMIT 5") as (_, holder),
+              _background(["exec", "-e", f"OWNER_ROLE_PASSWORD={rotated}", cluster.container,
+                           _HOOK], stdin=subprocess.DEVNULL) as run):
+            waiting = _await_row(cluster, (
+                "SELECT pid FROM pg_stat_activity "
+                f"WHERE pg_blocking_pids(pid) @> ARRAY[{holder}]"
+            ), "the run waiting to set the owner's password")
+
+            assert cluster.superuser(f"SELECT {stop}({waiting})") == "t"
+
+            out, error = run.communicate(timeout=_DOCKER_TIMEOUT_S)
+            assert run.returncode != 0
+            assert said in error
+            assert said in cluster.log()
+            assert rotated not in out + error + cluster.log()
+            assert cluster.login(_OWNER, owner).returncode == 0
+
     def test_a_password_file_overrides_the_variable_and_rotates_the_password(
         self, tmp_path: Path,
     ) -> None:
@@ -562,21 +675,24 @@ class TestOperatorRun:
             assert cluster.login(_OWNER, owner).returncode == 0
             assert cluster.superuser(NOT_THE_OWNERS) == left
 
+    @pytest.mark.parametrize(("definition", "named"), [
+        ("CREATE VIEW budget.balances AS SELECT * FROM budget.entries", "view budget.balances"),
+        ("CREATE TYPE budget.mood AS ENUM ('calm')", "type budget.mood"),
+    ])
     def test_an_object_of_a_kind_it_does_not_hand_over_is_refused_by_name(
-        self, tmp_path: Path,
+        self, tmp_path: Path, definition: str, named: str,
     ) -> None:
-        """A view, a kind the app's migrations do not make, is refused by name, and the one
-        transaction leaves every table it had already handed over with the superuser."""
+        """A view and a type of its own, kinds the app's migrations do not make and one from
+        each of the two catalogs the check reads, are refused by name, and the one transaction
+        leaves every table it had already handed over with the superuser."""
         owner, app = _password(), _password()
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
-            cluster.superuser(_APP_SHAPED_SCHEMA
-                              + "CREATE VIEW budget.balances AS SELECT * FROM budget.entries;")
+            cluster.superuser(f"{_APP_SHAPED_SCHEMA}{definition};")
 
             ran = cluster.provision()
 
             assert ran.returncode != 0
-            assert (f"the view budget.balances is owned by {_SUPERUSER}, not shekel_owner"
-                    in ran.stderr)
+            assert f"the {named} is owned by {_SUPERUSER}, not shekel_owner" in ran.stderr
             assert cluster.superuser(
                 "SELECT pg_get_userbyid(relowner) FROM pg_class "
                 "WHERE oid = 'budget.accounts'::regclass") == _SUPERUSER
@@ -811,18 +927,8 @@ class TestTheGrantsAreOneTransaction:
             assert ran.returncode == 0, ran.stderr
             assert cluster.superuser(_LEDGER_OPEN_TO_APP) == "f"
 
-            with _background(["exec", "-i", "-e", f"PGAPPNAME={_BLOCKER}", cluster.container,
-                              "psql", "-U", _SUPERUSER, "-d", _DATABASE, "-v",
-                              "ON_ERROR_STOP=1", "--no-psqlrc", "-q"],
-                             stdin=subprocess.PIPE) as blocker:
-                assert blocker.stdin is not None
-                blocker.stdin.write("BEGIN;\nGRANT SELECT ON SEQUENCE "
-                                    f"budget.journal_entries_id_seq TO {_APP};\n")
-                blocker.stdin.flush()
-                blocking = _await_row(cluster, (
-                    "SELECT pid FROM pg_stat_activity "
-                    f"WHERE application_name = '{_BLOCKER}' AND state = 'idle in transaction'"
-                ), "the blocking grant held open")
+            with _holding(cluster, "GRANT SELECT ON SEQUENCE budget.journal_entries_id_seq "
+                                   f"TO {_APP}") as (blocker, blocking):
                 with (_GRANTS_SQL.open(encoding="utf-8") as source,
                       _background(cluster.file_command(_OWNER, owner, _GRANTS_SQL),
                                   stdin=source) as grants):

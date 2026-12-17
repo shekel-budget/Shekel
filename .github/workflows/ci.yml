@@ -740,6 +740,9 @@ jobs:
       # run and none before it (from scratch, Nginx's cache tmpfs without its
       # mode; the upgrade, a hand-over that skips the functions; the restore,
       # one that leaves schema public the superuser's, finding plan#3735).
+      # So does the first on the superuser's or the owner's password given to
+      # the app under another variable's name, inside a URL, or by .env
+      # mounted in its folder, each of which the check by name passed.
       - name: The image deploys from scratch, over main's release, and by a restore
         shell: bash
         run: python -m tools.ci.deploy_runs --image "${IMAGE}"

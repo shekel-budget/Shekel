@@ -725,7 +725,12 @@ go (ruling plan#3513).
 provisioning script on a database the superuser owned (2026-11-12), a grant to the web login kept
 through the hand-over (2026-11-13: the web login wrote a table the script had just handed to the
 owner), the owner's audit cleanup and the web login's refusal of it (2026-11-12), and
-`shekel-deploy`'s layout refusal (plan#3424).
+`shekel-deploy`'s layout refusal (plan#3424). On 2026-12-16 (plan#4770), with production's image of
+that day installed by its own commit's bundled files: the dry run and the deploy of this card's
+image were each refused before the dump, the pin and every container, the stamp and migration lines
+above the refusal; that image, started under those files by hand, refused the superuser's password
+and served nothing; and under this card's files the dry run exited 0, printing the `CANNOT run`
+line. Production's own two files that day list no migrate service either.
 
 **Measured in sequence** on 2026-12-16 (plan#4204), steps 1 to 5 as written above, on a throwaway
 stack on the rootless daemon laid out as production is that day: its two compose files and `.env`,

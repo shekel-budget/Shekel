@@ -30,6 +30,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import zlib
 from collections.abc import Callable
@@ -51,6 +52,10 @@ _IDLE_SECONDS = 60
 _WAIT_SECONDS = 600
 # How often a waiting request looks at the store, in seconds.
 _LOOK_SECONDS = 0.5
+# How many gits run at once; a fetch past them waits its turn, which takes a tenth of a second.  With
+# no such limit, 256 fetches at once, all that one job's connections can ask, took 2.5 GB and more
+# files than a process may open (measured 2026-12-16).
+_GITS_AT_ONCE = 8
 # The most a git fetch may ask with.  A fetch of one pinned commit asks with under a kilobyte.
 _MAX_GIT_REQUEST = 64 * 1024
 # The two halves of a fetch, as git's smart HTTP protocol names them.
@@ -205,21 +210,24 @@ class InputsHandler(BaseHTTPRequestHandler):
         if named_half != half or asked.hostname is None:
             return None
         repository = self.server.store.repository_for(asked.hostname, owner, name)
-        if repository is None or not self.server.store.holds_commits(repository, commits):
+        if repository is None:
             return None
-        return repository
+        with self.server.git_turns:
+            held = self.server.store.holds_commits(repository, commits)
+        return repository if held else None
 
     def _upload_pack(
         self, repository: Path, advertise: bool, asked: bytes,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run git's own ``upload-pack``, which can only answer a fetch, over ``asked``."""
         protocol = "version=2" if self.headers.get("Git-Protocol") == "version=2" else ""
-        return subprocess.run(
-            ["git", "upload-pack", "--stateless-rpc",
-             *(["--advertise-refs"] if advertise else []), str(repository)],
-            input=asked, capture_output=True, check=False,
-            env={"PATH": "/usr/bin", "GIT_PROTOCOL": protocol},
-        )
+        with self.server.git_turns:
+            return subprocess.run(
+                ["git", "upload-pack", "--stateless-rpc",
+                 *(["--advertise-refs"] if advertise else []), str(repository)],
+                input=asked, capture_output=True, check=False,
+                env={"PATH": "/usr/bin", "GIT_PROTOCOL": protocol},
+            )
 
     def _body(self) -> bytes:
         """The request's body, whole: sent by length or in chunks, gzipped or not.
@@ -322,6 +330,7 @@ class InputsServer(ThreadingMixIn, BaseServer):
         super().__init__(listening.getsockname(), InputsHandler)
         self.socket = listening
         self.store = store
+        self.git_turns = threading.BoundedSemaphore(_GITS_AT_ONCE)
         self.certificate = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.certificate.load_cert_chain(certificate)
 

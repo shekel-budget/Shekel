@@ -29,6 +29,11 @@ ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/filler.py ${REPO
 Restart=on-failure
 RestartSec=10s
 RestartMode=direct
+# Filling an empty store held 234 MB at most, beside what the system keeps of the files it wrote,
+# and ran 29 tasks, uv's a thread for each of this host's 24 CPUs (measured 2026-12-16).
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=128
 User=shekel-ci-filler
 Group=shekel-ci-filler
 # The server's account reads what it writes.

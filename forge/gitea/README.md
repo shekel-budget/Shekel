@@ -104,12 +104,12 @@ secrets, and a new `SECRET_KEY` loses every second factor.
    curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"   # refused: exit 7
    ```
 
-6. The two accounts (below).
+6. The accounts (below).
 
 7. Each repository: the secret check, the sessions' account and the tag rule go in before its first
    push (below).
 
-## The two accounts
+## The accounts
 
 **Josh's administrator.** Josh makes it himself, in a terminal of his own: never through a session,
 and never with a session's `!`, which puts the output in its transcript. The command prints a
@@ -177,6 +177,27 @@ docker exec gitea-db psql -U gitea -d gitea -c \
     "delete from access_token where name = 'OLD_NAME' returning name"
 docker restart gitea
 ```
+
+**The filler's account, `shekel-ci-filler`.** The program that fetches CI's inputs beforehand
+(`forge/ci-inputs/filler.py`) reads each pushed commit as this one, so it holds no token that can
+write: another restricted Bot account, whose token has the scope `read:repository` alone. Josh runs
+this in a terminal of his own, before `forge/ci-inputs/install.sh apply`, which asks for both files:
+
+```bash
+docker exec gitea gitea admin user create --username shekel-ci-filler \
+    --email shekel-ci-filler@forge.invalid --fullname "Shekel CI filler" --user-type Bot --restricted
+sudo install -d -m 0755 /etc/shekel-ci-inputs
+tok=$(docker exec gitea gitea admin user generate-access-token --username shekel-ci-filler \
+    --token-name filler --scopes read:repository --raw) &&
+    printf 'username=shekel-ci-filler\npassword=%s\n' "$tok" |
+    sudo install -m 0600 /dev/stdin /etc/shekel-ci-inputs/gitea; unset tok
+echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
+    sudo install -m 0644 /dev/stdin /etc/shekel-ci-inputs/filler.env
+```
+
+`OWNER/NAME` is the repository CI runs on, where Josh adds the account as a collaborator with
+**Read** (Settings, Collaborators). To follow another one, or after replacing the token as above,
+write the file again and run `install.sh apply`, which starts the filler on it.
 
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
@@ -280,13 +301,14 @@ rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone
 2026-12-14).
 
 **The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
-under Collaborators, `shekel-session` with Write; under Tags, a protected tag `*` with `josh` alone
-allowed (ruling plan#4468). The rule refuses the sessions' account a tag at every door: the tag API,
-a push, deleting a tag and a release that makes one (measured 2026-12-14 on a throwaway Gitea
-28.4.0: each 422, or the push refused with `Tag NAME is protected`). A site administrator the rule
-does not name is refused too (measured 2026-12-15). Gitea refuses the rule with no one allowed. The
-weekly restore test and the checks after an upgrade require, in each repository, the tag API and a
-tag push both refused by the rule (`backup/check-gitea.sh`).
+under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
+under Tags, a protected tag `*` with `josh` alone allowed (ruling plan#4468). The rule refuses the
+sessions' account a tag at every door: the tag API, a push, deleting a tag and a release that makes
+one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refused with
+`Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
+2026-12-15). Gitea refuses the rule with no one allowed. The weekly restore test and the checks
+after an upgrade require, in each repository, the tag API and a tag push both refused by the rule
+(`backup/check-gitea.sh`).
 
 Shekel's own repository takes the rule only after the move's first push, which brings its seven
 existing tags: once the rule is on, only Josh's administrator makes a tag, and it pushes nothing.

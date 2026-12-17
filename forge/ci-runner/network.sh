@@ -272,14 +272,15 @@ zone_is_live() {
     [[ ${live#*$'\n'} == "${filed#*$'\n'}" ]]
 }
 
-# outdated UNIT FILE: whether UNIT is running since before FILE was written, or
-# since the same second.
+# outdated UNIT FILE: whether UNIT is running since before FILE was written, to
+# the microsecond: apply starts a unit within the second it writes its file in.
 outdated() {
     local started written
     systemctl is-active --quiet "$1" || return 1
-    started="$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$1")"
-    written="$(stat -c %Y "$2")"
-    ((${started#@} <= written))
+    started="$(systemctl show --timestamp=us+utc -p ActiveEnterTimestamp --value "$1")"
+    started="$(date -d "${started}" +%s%6N)"
+    written="$(stat -c %.6Y "$2")"
+    ((started <= ${written/./}))
 }
 
 # The relay sockets systemd has loaded, one per line.

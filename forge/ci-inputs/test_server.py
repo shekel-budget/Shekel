@@ -21,13 +21,14 @@ import threading
 import time
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
-from server import InputsServer
+from server import _GITS_AT_ONCE, InputsServer
 from store import GIT_ENVIRONMENT, Store, pinned_ref
 
 HERE = Path(__file__).resolve().parent
@@ -439,6 +440,34 @@ class TestGit:
                                 capture_output=True, text=True)
         assert "dubious ownership" in untold.stderr, "the case is not the one it names"
         self._fetch(inputs, tmp_path / "clone", "https://github.com/acme/action", commit, True)
+
+    def test_so_many_gits_run_at_once_and_no_more(
+        self, inputs: Inputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Three times as many fetches are all answered, the ones past the limit in their turn."""
+        self._stored_action(inputs, tmp_path)
+        run, counting = subprocess.run, threading.Lock()
+        running = most = 0
+
+        def counted(
+            *arguments: object, check: bool, **settings: object,
+        ) -> subprocess.CompletedProcess:
+            nonlocal running, most
+            with counting:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with counting:
+                running -= 1
+            return run(*arguments, check=check, **settings)
+
+        monkeypatch.setattr("server.subprocess.run", counted)
+        asked = 3 * _GITS_AT_ONCE
+        with ThreadPoolExecutor(asked) as clients:
+            answers = list(clients.map(lambda _: inputs.get(
+                "github.com", "/acme/action/info/refs?service=git-upload-pack"), range(asked)))
+        assert [status for status, _, _ in answers] == [200] * asked
+        assert 1 < most <= _GITS_AT_ONCE
 
     def test_a_push_is_refused(self, inputs: Inputs, tmp_path: Path) -> None:
         """The refs a push asks for are no file and no fetch; the push itself is no fetch."""

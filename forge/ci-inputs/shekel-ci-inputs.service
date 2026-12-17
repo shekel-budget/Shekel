@@ -3,8 +3,9 @@
 #
 # It can open no connection, so nothing a job asks of it reaches the internet, this host's other
 # services or the LAN (ruling plan#4715): PrivateNetwork gives it a network of its own holding
-# nothing, and RestrictAddressFamilies refuses it any internet socket.  The one it answers on is
-# systemd's, made outside and handed over.
+# nothing, and RestrictAddressFamilies refuses it any socket, so it cannot ask a program of this
+# host's to look something up for it either.  The one it answers on is systemd's, made outside and
+# handed over.
 [Unit]
 Description=Shekel CI: answers for the publishers of CI's inputs
 Requires=shekel-ci-inputs.socket
@@ -14,11 +15,16 @@ RequiresMountsFor=/var/lib/shekel-ci/inputs
 [Service]
 ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/server.py /var/lib/shekel-ci/inputs %d/server.pem
 Restart=on-failure
+# The most connections one relay passes on, 256, each took at most 356 MB and 278 tasks here,
+# whatever was asked (measured 2026-12-16): server.py runs few gits at once.
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=512
 # An account that exists while it runs, and may write nothing.  systemd reads the key for it.
 DynamicUser=yes
-LoadCredential=server.pem:/etc/shekel-ci-inputs/server.pem
+LoadCredential=server.pem:/etc/shekel-ci-inputs/certificate/server.pem
 PrivateNetwork=yes
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=none
 ProtectSystem=strict
 ProtectHome=yes
 ProtectProc=invisible

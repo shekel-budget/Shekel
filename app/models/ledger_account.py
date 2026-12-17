@@ -10,7 +10,7 @@ in Step 5).  Every posting leg
 ledger account carries a ``class_id`` fixing how a reader later interprets
 that account's accumulated debit-positive posting balance (Asset/Expense are
 debit-normal; Liability/Income/Equity are credit-normal -- see
-:class:`app.models.ref.LedgerAccountClass`).
+:attr:`app.enums.LedgerAccountClassEnum.is_debit_normal`).
 
 **The explicit row-kind discriminator (``kind_id``).**  Every row carries a
 NOT NULL ``kind_id`` FK to :class:`app.models.ref.LedgerAccountKind` that
@@ -557,13 +557,10 @@ class LedgerAccount(UserScopedMixin, CreatedAtMixin, db.Model):
     # category exists and for ORM navigation; the SET NULL on category
     # delete leaves it resolving to None with the ``name`` snapshot intact.
     category = db.relationship("Category", lazy="select")
-    # ``lazy="select"`` (load on access, no eager JOIN): a reader gets the
-    # class's natural-balance side from the cached
-    # ``ref_cache.ledger_class_is_debit_normal`` accessor keyed by
-    # ``class_id``, never by navigating this relationship, so eager-loading
-    # it would add a JOIN to every LedgerAccount query for data no path
-    # consumes.  Kept for ORM navigation / debugging and the chart-of-accounts
-    # shape; a future reader that needs the row can opt into joinedload.
+    # ``lazy="select"`` (load on access, no eager JOIN): no path reads the
+    # class's row through this relationship, so eager-loading it would add a
+    # JOIN to every LedgerAccount query for data no path consumes.  Kept for
+    # ORM navigation / debugging and the chart-of-accounts shape.
     ledger_account_class = db.relationship("LedgerAccountClass", lazy="select")
     # ``lazy="select"`` (load on access, no eager JOIN): a reader resolves the
     # row kind from the cached ``ref_cache.ledger_account_kind_id`` accessor

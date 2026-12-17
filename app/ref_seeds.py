@@ -178,8 +178,9 @@ _REF_TABLE_SEEDS = (
     ("InterestAccrualConvention", ["monthly_1_12"]),
     # Posting-ledger ref tables (Build-Order Step 2, Commit 1; extended in
     # Step 3, Commit 1 and Step 4, Commit 1).  ``LedgerAccountClass`` carries
-    # the logic-bearing ``is_debit_normal`` boolean (TRUE for Asset/Expense,
-    # FALSE for the credit-normal classes), so its entries are dicts like
+    # the NOT NULL ``is_debit_normal`` boolean (TRUE for Asset/Expense,
+    # FALSE for the credit-normal classes; read by nothing since plan task
+    # plan#4781 moved the rule onto the enum), so its entries are dicts like
     # ``Status`` above; the migration ``f5037400dc5e`` inline-seeds the
     # identical rows so a freshly upgraded DB resolves those enums before
     # this idempotent reseed runs.  ``PostingKind`` / ``PostingSource``

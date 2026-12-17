@@ -644,28 +644,13 @@ class LedgerAccountClass(db.Model):
     sold into cash.  New reference values are data, never schema -- a class row
     is added by a migration's inline seed like any other ref row.
 
-    ``is_debit_normal`` captures the natural-balance side as a boolean so
-    application code branches on a single column instead of comparing
-    against a set of class names:
-
-        is_debit_normal -- TRUE for classes whose balance increases on a
-                           debit (Asset, Expense); FALSE for classes whose
-                           balance increases on a credit (Liability,
-                           Income, Equity, Unrealized).  A reader presents a
-                           credit-normal account's natural balance by
-                           negating its accumulated debit-positive posting
-                           sum.  No ``server_default``: the value is an
-                           intrinsic property of each class, set explicitly
-                           by every seed and insert, so a forgotten value
-                           must fail loud (NOT NULL) rather than silently
-                           default to a wrong-but-valid FALSE.
-
-    Application code resolves these via
-    ``ref_cache.ledger_account_class_id`` and reads the natural-balance
-    side via the ``ref_cache.ledger_class_is_debit_normal`` meta accessor,
-    branching on the integer ID and the cached boolean -- never the string
-    ``name`` -- matching the project-wide ``ref-table: IDs for logic,
-    strings for display only`` invariant.
+    ``is_debit_normal`` is TRUE for a class whose balance increases on a
+    debit (Asset, Expense) and FALSE for one whose balance increases on a
+    credit (Liability, Income, Equity, Unrealized).  **Nothing in ``app/``
+    reads it** since plan task plan#4781: the rule's one home is
+    :attr:`app.enums.LedgerAccountClassEnum.is_debit_normal`, and the column
+    goes with its table (plan#4783).  No ``server_default``: every seed and
+    insert states it, so a forgotten value fails loud (NOT NULL).
     """
 
     __tablename__ = "ledger_account_classes"

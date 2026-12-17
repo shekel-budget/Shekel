@@ -33,7 +33,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
@@ -673,17 +672,3 @@ class TestTheDispatchIsNotVacuous:
                 "cases above are not testing the dispatch"
             )
             assert legs[("anchor_equity", "Equity")] == Decimal("-150.00")
-
-    def test_the_unrealized_class_is_credit_normal(self, app, db):
-        """A gain presents POSITIVE, which only holds if the seed is right.
-
-        ``is_debit_normal`` has no server default and is set by the seed alone;
-        seeding it TRUE would invert every unrealized figure on both statements
-        while leaving the trial balance closed, so it is pinned where the
-        reader actually consults it.
-        """
-        with app.app_context():
-            class_id = ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.UNREALIZED,
-            )
-            assert ref_cache.ledger_class_is_debit_normal(class_id) is False

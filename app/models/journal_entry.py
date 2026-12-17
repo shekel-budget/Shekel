@@ -25,7 +25,7 @@ or a liability.  The posting builder therefore never branches on account
 class; the class only affects how a *reader* later interprets an account's
 accumulated debit-positive balance (Asset/Expense are debit-normal;
 Liability/Income/Equity are credit-normal -- see
-:class:`app.models.ref.LedgerAccountClass`).  Debit-positive (not
+:attr:`app.enums.LedgerAccountClassEnum.is_debit_normal`).  Debit-positive (not
 "balance-effect") is required so the sum-to-zero self-check survives the
 later steps that post income and expense legs.
 
@@ -350,11 +350,8 @@ class Posting(CreatedAtMixin, db.Model):
 
     # Relationships.  ``journal_entry`` pairs with ``JournalEntry.postings``.
     # ``ledger_account`` and ``posting_kind`` are ``lazy="select"`` (no eager
-    # JOIN): readers resolve the kind via ``ref_cache.posting_kind_id`` and
-    # the ledger account's class via ``ref_cache.ledger_class_is_debit_normal``
-    # keyed by id, never by navigating these relationships, so eager-loading
-    # them would add JOINs no path consumes.  Kept for ORM navigation and
-    # debugging.
+    # JOIN): no path navigates these relationships, so eager-loading them would
+    # add JOINs no path consumes.  Kept for ORM navigation and debugging.
     journal_entry = db.relationship("JournalEntry", back_populates="postings")
     ledger_account = db.relationship("LedgerAccount", lazy="select")
     posting_kind = db.relationship("PostingKind", lazy="select")

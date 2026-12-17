@@ -531,57 +531,6 @@ class TestLedgerAccountClassRefCache:
                 f"members"
             )
 
-    def test_is_debit_normal_correct_per_class(self, app, db):
-        """ledger_class_is_debit_normal() returns the correct natural-balance
-        side for every class, read through the cached meta map.
-
-        Fundamental double-entry accounting: a debit increases an Asset or
-        Expense balance (debit-normal -> True); a credit increases a
-        Liability, Income (revenue), Equity, or Unrealized-gain balance
-        (credit-normal -> False).  These values are the entire reason the
-        ``LedgerAccountClass`` table exists, so they are pinned by hand -- and
-        the map is asserted TOTAL over the enum, because a class seeded with
-        the wrong side would present every one of its accounts inverted and
-        nothing else in the suite would say so.
-        """
-        expected = {
-            LedgerAccountClassEnum.ASSET: True,
-            LedgerAccountClassEnum.LIABILITY: False,
-            LedgerAccountClassEnum.INCOME: False,
-            LedgerAccountClassEnum.EXPENSE: True,
-            LedgerAccountClassEnum.EQUITY: False,
-            # Other comprehensive income (ruling R-FO): a gain is a CREDIT.
-            LedgerAccountClassEnum.UNREALIZED: False,
-        }
-        assert set(expected) == set(LedgerAccountClassEnum), (
-            "every ledger account class must pin its natural-balance side "
-            f"here; unpinned: {set(LedgerAccountClassEnum) - set(expected)}"
-        )
-        with app.app_context():
-            for member, is_debit_normal in expected.items():
-                class_id = ref_cache.ledger_account_class_id(member)
-                result = ref_cache.ledger_class_is_debit_normal(class_id)
-                assert result is is_debit_normal, (
-                    f"{member.name}: ledger_class_is_debit_normal("
-                    f"{class_id})={result}, expected {is_debit_normal}"
-                )
-
-    def test_ledger_class_is_debit_normal_raises_on_unknown_id(self, app, db):
-        """ledger_class_is_debit_normal() raises on an unknown class_id.
-
-        The accessor is logic-bearing (it decides whether a reader negates
-        an account's posting sum), so a bogus class_id must fail loud
-        rather than silently default to a wrong-but-valid False.
-        """
-        with app.app_context():
-            known = {
-                ref_cache.ledger_account_class_id(m)
-                for m in LedgerAccountClassEnum
-            }
-            bogus_id = max(known) + 1000
-            with pytest.raises(KeyError):
-                ref_cache.ledger_class_is_debit_normal(bogus_id)
-
     def test_ref_cache_fails_on_missing_ledger_class(self, app, db):
         """ref_cache.init() raises RuntimeError when a ledger-class row is
         missing.
@@ -1094,10 +1043,10 @@ class TestAcctCategoryMemberRefCache:
     def test_an_unmodelled_category_id_answers_none(self, app, db):
         """An id no member names answers ``None`` -- it does NOT raise.
 
-        **This is the deliberate difference from
-        ``ledger_class_is_debit_normal`` beside it**, which raises on an
-        unknown id.  That accessor reads a CLOSED set this application wrote
-        from its own enum, so an unknown id is a data error.  This one reads
+        **This is the deliberate difference from ``acct_category_id``**,
+        which raises on a member it cannot resolve.  That accessor takes a
+        member of a CLOSED set, this application's own enum, so one it cannot
+        resolve is a programming error.  This one takes an id read from
         ``ref.account_type_categories``, where ``init`` requires the four
         enum rows and does not forbid a fifth -- so an unmodelled category is a
         state the schema permits, and the application's answer for it is "no

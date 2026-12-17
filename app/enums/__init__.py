@@ -499,11 +499,8 @@ class LedgerAccountClassEnum(enum.Enum):
 
     The five fundamental accounting classes (Build-Order Step 2) plus the
     reporting class ruling **R-FO** added (plan step X-f3d).  Values match
-    ``ref.ledger_account_classes.name``.  Asset and Expense are debit-normal;
-    Liability, Income, Equity and Unrealized are credit-normal -- the
-    natural-balance side is stored as the ``is_debit_normal`` boolean on
-    each row and read via ``ref_cache.ledger_class_is_debit_normal``,
-    never inferred from these member names.
+    ``ref.ledger_account_classes.name``.  Which side a class's balance grows
+    on is :attr:`is_debit_normal`, its one home.
 
     ``UNREALIZED`` is OTHER COMPREHENSIVE INCOME: a price movement the owner
     has not sold into cash.  It is a class of its own rather than more Income
@@ -527,6 +524,23 @@ class LedgerAccountClassEnum(enum.Enum):
     # identifier (matched to the enum by ``ref_cache.init``), and the reader's
     # section headings carry the prose.
     UNREALIZED = "Unrealized"
+
+    @property
+    def is_debit_normal(self) -> bool:
+        """Whether a debit increases this class's balance.
+
+        ``True`` for Asset and Expense.  ``False``, credit-normal, for
+        Liability, Income, Equity and Unrealized (a gain is a credit): a
+        statement negates their debit-positive net to show the balance they
+        hold (``ledger_report_service._attribution.present_natural``).
+
+        A rule of double-entry accounting, not a setting, so it is code.  It
+        was read off a ``ref.ledger_account_classes`` column, cached at
+        startup, until plan task plan#4781.
+        """
+        return self in (
+            LedgerAccountClassEnum.ASSET, LedgerAccountClassEnum.EXPENSE,
+        )
 
 
 class PostingKindEnum(enum.Enum):

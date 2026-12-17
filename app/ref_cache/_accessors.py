@@ -162,10 +162,9 @@ def acct_category_member(category_id):
     single comparison it replaced.
 
     **It answers ``None`` rather than raising, and that is the difference from
-    :func:`ledger_class_is_debit_normal` beside it.**  That accessor is
-    logic-bearing over a CLOSED set -- every ``budget.ledger_accounts.class_id``
-    was written by this application from its own enum, so an unknown one is a
-    genuine data error.  This one is read against
+    :func:`acct_category_id`.**  That accessor takes a member of a CLOSED set,
+    this application's own enum, so one it cannot resolve is a programming
+    error.  This one takes an id read from
     ``ref.account_type_categories``, where ``init`` requires the four
     :class:`~app.enums.AcctCategoryEnum` rows to exist and does NOT forbid
     others; a fifth row is a state the schema permits, and the application's
@@ -220,7 +219,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     stride reads it (``recurrence._months.months_per_step``).
 
     **``None`` rather than a ``KeyError`` for a value no row names**, unlike
-    :func:`ledger_class_is_debit_normal`, and that is the code table this
+    :func:`recurrence_unit_id`, and that is the code table this
     replaced keeping its answer (``_MONTHS_PER_UNIT.get``): the stride refuses
     a unit with no span (``MonthStepError``), so an unmodelled value is
     refused INSIDE the recurrence package's error hierarchy, not by the cache.
@@ -701,11 +700,10 @@ def interest_accrual_convention_member(convention_id):
 def ledger_account_class_id(member):
     """Return the integer primary key for a LedgerAccountClassEnum member.
 
-    Used by the chart-of-accounts sync hook (Commit 2) to derive a real
-    account's ledger class from its account-type category, until plan task
-    plan#3133 deleted it, and by the statements' attribution
-    (``ledger_report_service._attribution``) without ever reading the string
-    ``name``.  Matches the project-wide IDs-for-logic invariant.
+    Nothing in ``app/`` calls it: the chart-of-accounts sync hook went at plan
+    task plan#3133, and the statements read a class's side off the member
+    itself since plan task plan#4781.  It serves the tests of the stored
+    ledger's tables and goes with them (plan#4783).
 
     Args:
         member: A ``LedgerAccountClassEnum`` member
@@ -720,38 +718,6 @@ def ledger_account_class_id(member):
     """
     require_init()
     return cache().enum_ids[LedgerAccountClassEnum][member]
-
-
-def ledger_class_is_debit_normal(class_id):
-    """Return whether a ledger account class is debit-normal.
-
-    The natural-balance side of a ledger account class, read from the
-    cached ``is_debit_normal`` flag by a reader holding a
-    ``budget.ledger_accounts.class_id``.  A debit-normal class (Asset,
-    Expense) accumulates a balance that increases on a debit; a
-    credit-normal class (Liability, Income, Equity) increases on a
-    credit, so a reader negates that account's debit-positive posting sum
-    to present its natural balance.
-
-    Logic-bearing, so an unknown ``class_id`` raises rather than
-    defaulting -- a missing class is a genuine data/seed error, not a
-    benign lookup miss (contrast ``acct_type_icon``, a display accessor
-    that defaults).
-
-    Args:
-        class_id: The integer primary key of a
-            ``ref.ledger_account_classes`` row.
-
-    Returns:
-        bool -- TRUE if the class is debit-normal (Asset, Expense),
-        FALSE if credit-normal (Liability, Income, Equity).
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *class_id* is not a known ledger-account-class PK.
-    """
-    require_init()
-    return cache().ledger_class_debit_normal[class_id]
 
 
 def ledger_account_kind_id(member):

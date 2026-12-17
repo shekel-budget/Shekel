@@ -55,7 +55,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
@@ -204,7 +203,8 @@ def present_natural(
 ) -> Decimal:
     """Return a debit-positive net as its natural-balance value (C-4).
 
-    The reader-contract C-4 presentation rule: a debit-normal class (Asset,
+    The reader-contract C-4 presentation rule: a debit-normal class
+    (:attr:`~app.enums.LedgerAccountClassEnum.is_debit_normal`: Asset,
     Expense) presents its debit-positive net as-is; a credit-normal class
     (Liability, Income, Equity, Unrealized) presents the NEGATED net, so a
     revenue, liability, equity or unrealized-change line reads positive when the
@@ -224,13 +224,8 @@ def present_natural(
 
     Returns:
         The natural-balance value as a ``Decimal``.
-
-    Raises:
-        RuntimeError: If the ref cache is not initialized.
     """
-    if ref_cache.ledger_class_is_debit_normal(
-        ref_cache.ledger_account_class_id(ledger_class),
-    ):
+    if ledger_class.is_debit_normal:
         return debit_net
     return _ZERO_MONEY - debit_net
 

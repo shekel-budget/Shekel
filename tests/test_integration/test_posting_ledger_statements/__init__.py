@@ -26,7 +26,7 @@ other posting-ledger oracles are:
     (``tests/_ledger_reads.py``, plan step plan#2913) by chart CLASS directly (a
     different path than the reader's source-bucket
     attribution), signs each class from a test-local debit-normal set (NOT the
-    ref-cache flag the reader signs by), and derives retained earnings from the
+    enum's answer the reader signs by), and derives retained earnings from the
     Income + Expense debit nets, so a classification / signing / retained-earnings
     bug in the reader cannot hide;
   * **structural invariants** the readers must satisfy regardless of any single

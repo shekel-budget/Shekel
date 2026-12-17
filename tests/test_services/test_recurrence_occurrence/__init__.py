@@ -22,8 +22,9 @@ comparison now lives in that commit's diff.  What the class asserts now:
   side drives ``resolve`` / ``occurrence_placements`` directly, so equal lists
   prove the adapter reports the engine rather than reshaping it;
 * **no ``bounds.*`` shape fires outside its own window** (ruling R-R6, plan
-  defect D5), asserted over all 8 rather than the 4 that moved, plus the four
-  rows R-R6 named checked from three directions so a stale declaration fails;
+  defect D5), asserted over the whole family rather than the 4 that moved, plus
+  the four rows R-R6 named checked from three directions so a stale declaration
+  fails;
 * **the ``long_cadence.*`` answers match an INDEPENDENT day-by-day sweep**
   (that file's :func:`_day_sweep_occurrences`) placed by linear scan, because
   "the new number is bigger" is not a proof that it is right.  This is the one
@@ -35,8 +36,8 @@ comparison now lives in that commit's diff.  What the class asserts now:
   mutant emitting one unplaceable occurrence per rule and left every other
   test green.
 
-**Five of the eight long-cadence shapes did not exist before plan step R3.**
-The R1 builder covered ``MONTHLY`` and ``QUARTERLY`` only, so
+**Five of the long-cadence shapes did not exist before plan step R3.**
+The R1 builder covered ``EVERY_PERIOD``, ``MONTHLY`` and ``QUARTERLY`` only, so
 ``MONTHLY_FIRST``, ``SEMI_ANNUAL`` and ``ANNUAL`` were unmeasured at any
 cadence but the developer's -- and ``MONTHLY_FIRST`` turned out to be the one
 that mattered (``test_the_parallel_run.py``'s

@@ -605,13 +605,15 @@ class TestTheParallelRun:
         assert checked == 267, f"{checked} calendar-unit shapes checked"
 
     def test_a_period_units_first_occurrence_is_a_payday(self):
-        """A pay-period-space rule fires on paydays, not on its bound.
+        """A pay-period-space rule fires on paydays, whatever day it states.
 
-        The asymmetry the module docstring states: for the ``PERIOD`` unit the
-        anchor is a BOUND (ruling R-R8) and the occurrence is the qualifying
-        paycheck's own opening day.  Asserted over every period-space shape so
-        a future change to the anchor cannot quietly make the emitted date
-        something else.
+        A rule paid by the paycheck may state a day that is no payday, which
+        ruling R-R8 reads as a bound.  Every date the walk emits for one is a
+        qualifying paycheck's own payday, asserted over every period-space
+        shape, two ``anchor.*`` ones stating such a day (the oracle's
+        ``_add_anchor_normalisation_shapes``).  WHICH paycheck a stated day
+        falls in is ``resolve``'s answer, and this case passes whatever it is:
+        ``test_the_bounds_and_the_first_occurrence.py`` grades that.
         """
         biweekly, long_cadence = _baseline_schedules()
         starts = {

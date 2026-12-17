@@ -746,6 +746,51 @@ def test_a_package_uv_refuses_is_prepared_alone_at_the_release_refused():
         "uv refuses to install 3.3.9", _WORDS, None)
 
 
+@pytest.mark.parametrize(("project", "edits"), [
+    (_project("r>=1.0,<2.0"), {}),
+    (_project("r>=1.0,<2.0", "d>=1.0,<2.0"), {"d>=1.0,<2.0": "d>=2.0,<3"}),
+], ids=["through another package", "past its own range"])
+def test_a_refused_release_never_hides_a_newer_major(project, edits):
+    """uv refuses d 1.1 and d 2.0 is out: whether a requirement names d or not, the change
+    prepared is the major's, in the landing check's words and none of uv's of 1.1, which the
+    week's hold keeps."""
+    releases = {"r": [("1.0", ("d",))], "d": [("1.0", ()), ("1.1", ()), ("2.0", ())]}
+    refusals, _ = _refusing(("d", "1.1"))
+    week, alone, _ = _monday(project, {"r": ("1.0", ("d",)), "d": ("1.0", ())}, releases,
+                             refusals)
+    assert (week.moves, dict(week.held)) == (
+        (), {"d": Hold("==1.0", "uv refuses to install 1.1", Refusal("1.1", _WORDS))})
+    assert (list(alone), alone["d"].change.moves, alone["d"].edits, alone["d"].refusal) == (
+        ["d"], (Move("d", "1.0", "2.0", True),), edits, "")
+    assert "new major" in alone["d"].why
+
+
+def test_a_refused_release_its_name_alone_falls_short_of_is_still_prepared():
+    """Asked for by name on top of the week, d moves to 1.1, short of the 1.2 uv refused, and
+    that needs no card; so it is asked for at 1.2, which brings r's new release with it."""
+    project = _project("r>=1.0,<2.0")
+    releases = {"r": [("1.0", ("d<1.2",)), ("1.1", ("d",))],
+                "d": [("1.0", ()), ("1.1", ()), ("1.2", ())]}
+    old = _locked({"r": ("1.0", ("d<1.2",)), "d": ("1.0", ())}, project)
+    week = Refreshed(old, (), {"d": Hold("==1.0", "uv refuses to install 1.2",
+                                         Refusal("1.2", _WORDS))})
+    uv, calls = _resolver(releases)
+    assert [(alone.change.moves, alone.why, alone.refusal)
+            for alone in prepared(project, week, uv)] == [(
+                (Move("d", "1.0", "1.2", False), Move("r", "1.0", "1.1", False)),
+                "uv refuses to install 1.2", _WORDS)]
+    assert calls[-2:] == [("--upgrade-package", "d"), ("--upgrade-package", "d==1.2")]
+
+
+def test_a_week_moving_nothing_is_still_installed():
+    """Nothing moves, and uv is asked of the lock all the same: where a hold left a week with
+    no move, only that tells a release uv refuses from a machine that builds neither."""
+    lock, _ = _uv({name: [(version, needs)] for name, (version, needs) in _BASE.items()})
+    refusals, asked = _refusing()
+    week = refreshed(_lock(_BASE), lock, refusals)
+    assert (week.moves, asked) == ((), [()])
+
+
 def test_uv_is_asked_only_of_a_lock_no_move_of_which_needs_a_card():
     """pillow 13.0.0 is a new major and uv refuses 12.4.1 below it: held below 13 before uv is
     asked at all, then at 12.3.0, never loosened."""

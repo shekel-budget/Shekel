@@ -3,7 +3,7 @@ by the Monday refresh (:mod:`tools.update.refresh`) of the week's lock before it
 
 **The lock does not say.**  What a package needs to be built is in its own source, which uv
 reads when it builds it, and ``uv lock`` builds no package whose source states its metadata.
-psycopg-c is one, held only as source, and each of its releases names one exact setuptools
+psycopg-c is one, held only as source, and each of its 3.3 releases names one exact setuptools
 (3.3.8: 83.0.0; 3.3.9 and 3.3.10: 84.1.0).  ``pyproject.toml`` trusts the build tools it
 names alone, by hash (ruling plan#2494), so a release naming another is refused, by the
 install and by nothing before it: ``uv lock`` wrote psycopg-c 3.3.9 with exit 0, and every CI
@@ -45,7 +45,8 @@ from tools.update.pyproject import PYPROJECT
 Refusals = Callable[[str, str, Sequence[str]], Mapping[str, str]]
 #: uv's exit status when it refuses what it is asked: ``uv lock`` finding no solution
 #: (measured 2026-10-31: pyee required past every playwright's cap), ``uv sync`` failing to
-#: build a package, its build tools refused or its build failed (measured 2026-12-16).  It
+#: build a package, its build tools refused or its build failed, or given a lock out of date
+#: with its ``pyproject.toml``, which no lock uv just wrote is (measured 2026-12-16).  It
 #: exits 2 when it cannot ask, the index out of reach or an option it does not know (measured
 #: 2026-12-16), which is no answer.
 REFUSED = 1
@@ -64,8 +65,8 @@ class InstallError(RuntimeError):
 def run_uv(cwd: Path, arguments: Sequence[str],
            environment: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """uv run in ``cwd`` with ``arguments``, and ``environment`` over this process's own: its
-    exit status and what it said, which is copied to standard error, so a run's log holds it
-    whole."""
+    exit status and what it said, copied whole to standard error, the run's log, once it ends
+    (a run cut off first logs none of it)."""
     done = subprocess.run(["uv", *arguments], cwd=cwd, env={**os.environ, **(environment or {})},
                           check=False, stderr=subprocess.PIPE, text=True)
     sys.stderr.write(done.stderr)

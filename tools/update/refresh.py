@@ -38,11 +38,13 @@ does a refusal no moved package explains.
 
 **Each package that needs a card is prepared as a change of its own** (ruling plan#2450,
 :func:`prepared`), to wait for one: each the week holds back, one uv refuses to install at the
-release it refused (:func:`_unedited`), and each direct package a lock with every range of
-``pyproject.toml`` lifted (:mod:`tools.update.pyproject`) moves past its requirement, across a
-major past a range or to any newer release past an exact pin (measured 2026-10-31: pyee
-14.0.0, rumdl 0.3.0 and setuptools 84.2.1), its requirement moved too where uv, moving it with
-the file as it is, falls short of that release.  Each is
+release it refused where no newer major of it is out (:func:`_unedited`), and each direct
+package a lock with every range of ``pyproject.toml`` lifted (:mod:`tools.update.pyproject`)
+moves past its requirement, across a major past a range or to any newer release past an exact
+pin (measured 2026-10-31: pyee 14.0.0 and rumdl 0.3.0), its requirement moved too where uv,
+moving it with the file as it is, falls short of that release.  The build tools the file
+trusts are no requirement of it, so none is prepared: a release that needs another is uv's to
+refuse.  Each is
 made on top of the week's lock with ``uv lock --upgrade-package P``, not on ``dev``'s: from
 ``dev``'s, pyee moves nowhere, as ``dev``'s playwright 1.63.0 caps it below 14 and only the
 week's 1.64.1 admits 14.0.0 (measured 2026-10-31).  A requirement moved past what uv can
@@ -294,10 +296,12 @@ def _unedited(project: str, week: Refreshed, name: str, uv: Uv) -> Alone | None:
     is: ``uv lock --upgrade-package`` on top of the week's lock, needing a card in the
     landing check's own words; None where uv moves it nowhere, or so that it needs none.
 
-    One uv refused to install needs a card for that, though it moves a version alone, and is
-    asked for at the release refused: the package that pins it exactly would keep it where it
-    is, and moves with it once the release is named (measured 2026-12-16: psycopg 3.3.8 and
-    psycopg-c).  A newer major of it waits until that release is taken.
+    A package held for a release uv refuses to install is asked for by name first, so a newer
+    major of it, where one is out, is the change prepared; and where that brings neither the
+    major nor the refused release, at that release: a package that pins it exactly keeps it
+    where it is until the release is named, and then moves with it (measured 2026-12-16:
+    psycopg 3.3.8 and psycopg-c).  The refused release moves a version alone, so the landing
+    check asks no card of it: uv's refusal is why it waits, as CI meets the same one.
 
     Raises:
         NotVersions: as :func:`lock_moves` raises it.
@@ -305,16 +309,18 @@ def _unedited(project: str, week: Refreshed, name: str, uv: Uv) -> Alone | None:
     """
     hold = week.held.get(name)
     refused = hold.refused if hold is not None else None
-    lock = uv(project, week.text, (
-        "--upgrade-package", name if refused is None else f"{name}=={refused.release}"))
-    change = lock_moves(week.text, lock)
-    move = next((each for each in change.moves if each.what == name), None)
-    reasons = (*((hold.why,) if refused is not None else ()),
-               *lock_unversioned(week.text, lock))
-    if move is None or not reasons:
-        return None
-    return Alone(move, "; ".join(reasons), {}, None, lock, change,
-                 refused.words if refused is not None else "")
+    for asked in (name, *((f"{name}=={refused.release}",) if refused is not None else ())):
+        lock = uv(project, week.text, ("--upgrade-package", asked))
+        change = lock_moves(week.text, lock)
+        move = next((each for each in change.moves if each.what == name), None)
+        if move is None:
+            continue
+        reasons, said = lock_unversioned(week.text, lock), ""
+        if refused is not None and move.new == refused.release:
+            reasons, said = (hold.why, *reasons), refused.words
+        if reasons:
+            return Alone(move, "; ".join(reasons), {}, None, lock, change, said)
+    return None
 
 
 def prepared(project: str, week: Refreshed, uv: Uv) -> tuple[Alone, ...]:
@@ -422,8 +428,9 @@ def _alone_body(alone: Alone, week: Refreshed) -> str:
                   "", *_fenced(alone.refusal)]
         return "\n".join(lines) + "\n"
     if alone.refusal:
-        lines += ["", "CI is red until a session changes what uv refuses it for. uv said:", "",
-                  *_fenced(alone.refusal)]
+        lines += ["", "CI is red while uv refuses it, until a session changes what it is refused "
+                  "for. It moves versions alone, so if its checks pass, the daily update queue "
+                  "lands it with no card. uv said:", "", *_fenced(alone.refusal)]
     if week.moves:
         lines += ["", "It is made on top of this week's lock refresh, so until that pull "
                   "request lands, this one carries its moves too."]

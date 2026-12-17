@@ -10,7 +10,8 @@ reason (ruling plan#2449), and mentions the developer once for each thing one wa
 card on (:class:`Reason`; rulings plan#2450, plan#2467).  The third is the Monday lock
 refresh, over the lock alone (:func:`lock_unversioned`): it judges the week's lock by it
 before any pull request carries it, and each package it moves alone with
-``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card.
+``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card or
+uv refuses to install it (plan#4406).
 
 **A version-only change moves only version data in each file it changes** (:func:`moves`),
 and only in the files that pin versions (:func:`pins_versions`):

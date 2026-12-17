@@ -169,7 +169,7 @@ dev = [
 # server, so ``uv sync`` never installs this group and the Dockerfile asks
 # for it by name.
 server = [
-    "gunicorn>=26.2.0,<27.0.0",
+    "gunicorn>=27.0.1,<28",
 ]
 # The two packages CI's landing check imports (``requests``, and
 # ``cryptography`` through quill's GitHub client), installed alone in the

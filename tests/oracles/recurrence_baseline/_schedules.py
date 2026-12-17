@@ -19,9 +19,10 @@ from tests._test_helpers import eras_of
 SCHEDULE_START: date = date(2024, 1, 1)
 
 
-#: Days between paydays.  14 is the cadence the developer runs and the
-#: ``generate_pay_periods`` default; the matcher's behaviour at longer cadences
-#: is defect D3 in the plan and is captured by its own shapes below.
+#: Days between paydays.  14 is the app's own default
+#: (``BaseConfig.DEFAULT_PAY_CADENCE_DAYS``); the matcher's behaviour at longer
+#: cadences is defect D3 in the plan and is captured by its own shapes, the
+#: ``long_cadence`` ones ``_shape_set.py`` builds.
 SCHEDULE_CADENCE_DAYS: int = 14
 
 
@@ -51,10 +52,11 @@ def build_schedule(
 ) -> list[PayPeriod]:
     """Return ``count`` contiguous unflushed pay periods, each with an id.
 
-    Mirrors ``pay_period_service.generate_pay_periods`` exactly: each period
-    ends ``cadence_days - 1`` after it starts, and the next begins the
-    following day, so the schedule is CONTIGUOUS and every calendar date falls
-    in exactly one period.  That totality is the property the redesign's
+    Paydays ``cadence_days`` apart, read as the application reads an owner's:
+    each period ends the day before the next payday, and the last one
+    ``cadence_days - 1`` days after its own, so the schedule is CONTIGUOUS and
+    every date from the first payday to the last period's end falls in exactly
+    one period.  That totality is the property the redesign's
     forward placement depends on, so the baseline must be built the same way
     the app builds one.
 
@@ -74,8 +76,8 @@ def build_schedule(
     column is ``NOT NULL``.
 
     The ids are positional and start at 1 so they cannot be confused with the
-    0-based ``period_index`` beside them (ledger row **P13**'s confusion).  The
-    430-shape snapshot records period INDICES and does not move.
+    0-based ``period_index`` the calendar derives (ledger row **P13**'s
+    confusion).  The snapshot records period INDICES, so it did not move.
 
     Args:
         start: The first payday.
@@ -83,9 +85,8 @@ def build_schedule(
         count: How many periods to build.
 
     Returns:
-        Unflushed :class:`~app.models.pay_period.PayPeriod` rows ordered by
-        ``period_index``, which starts at 0 as the real generator's does, each
-        carrying a 1-based ``id``.
+        Unflushed :class:`~app.models.pay_period.PayPeriod` rows in payday
+        order, each carrying a 1-based ``id``.
     """
     periods = []
     for index in range(count):
@@ -147,7 +148,7 @@ def schedule_horizon(periods: "list[PayPeriod]", cadence_days: int) -> date:
     return period_last_covered_day(periods, cadence_days, len(periods) - 1)
 
 
-#: The owner every spec and calendar this module builds names.  The baseline's
+#: The owner every spec and calendar this package builds names.  The baseline's
 #: pay periods are unsaved and carry no ``user_id``, and
 #: ``app.services.recurrence.resolve`` REFUSES a spec paired with another
 #: user's schedule -- so one constant is what keeps the two halves agreeing.

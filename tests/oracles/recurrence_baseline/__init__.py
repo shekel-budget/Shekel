@@ -2,7 +2,7 @@
 
 The gate every later step of ``docs/plans/implementation_plan_recurrence_redesign.md``
 is measured against.  R3 built a new occurrence engine and R4a cut the
-``match_periods`` adapter over to it; this module is what proved the cutover
+``match_periods`` adapter over to it; this baseline is what proved the cutover
 moved nothing it did not mean to move, and what holds R4b onward to the same
 standard.
 
@@ -49,11 +49,12 @@ It does NOT carry SQLAlchemy's ``default=`` values (those apply at INSERT), so
 ``interval_n`` is always passed explicitly -- the same trap that module
 documents.  ``offset_periods`` was passed for the same reason until plan step
 R7b-4, which made the phase a DERIVATION of the opening bound rather than a
-value a caller states; no code reads that column now, so the shapes state a
-``start_date`` instead and the frozen blob is unmoved (see
-:func:`_add_period_space_shapes`).
+value a caller states.  Plan step R7c-c dropped the column, the shapes state
+their first occurrence (``starts_on``) instead, and the frozen blob is unmoved
+(see :func:`_add_period_space_shapes`).
 
-**The clock.**  Every date in this module is a literal.  Nothing reads
+**The clock.**  Every date in this package is a literal, or is worked out from
+one.  Nothing reads
 ``date.today()`` or ``display_today()``, so the blob is identical under
 ``TZ=Pacific/Kiritimati`` and under the weekly ``SHEKEL_FAKE_TODAY`` sweep
 (``docs/test-suite-clocks.md``).  The schedule deliberately opens on a leap

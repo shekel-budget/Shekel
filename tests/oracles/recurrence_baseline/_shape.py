@@ -134,8 +134,9 @@ ANNUAL = ShapeCadence(
 #: ``d9f5c1a48b73._pattern_for``, whose DOWNGRADE must keep speaking them.
 #:
 #: These seven are NOT the authorable space, which is wider and which
-#: ``test_recurrence_frequency.TestTheOfferSetIsTotal`` sweeps: they are the
-#: cadences the frozen blob's hand-checked answers were computed for.
+#: ``test_recurrence_frequency.TestTheOfferSetIsWhatTheAppCanHonour`` grades:
+#: they are the cadences the frozen blob's hand-checked answers were computed
+#: for.
 BASELINE_CADENCES: tuple[ShapeCadence, ...] = (
     EVERY_PERIOD,
     EVERY_N_PERIODS,
@@ -184,7 +185,7 @@ class RuleShape:
     Attributes:
         label: Stable, sortable identity for this shape in the blob.  Encodes
             every field that differs from the defaults, so a reader diffing the
-            snapshot can reconstruct the rule without consulting this file.
+            snapshot can reconstruct the rule without consulting this package.
             **Unchanged across the vocabulary move**, deliberately: a label
             keyed on ``moy11.dom01`` still names the shape it always named, and
             re-keying them would have made the diff unreadable at exactly the
@@ -227,9 +228,8 @@ def build_shape_rule(
     ``default=`` at INSERT and this row is never inserted -- an unflushed rule
     would otherwise carry ``None`` where production has 1, and the resolver
     would be exercised on a shape production never sees.  ``offset_periods``
-    was passed for the same reason until plan step R7b-4 and no longer is:
-    nothing reads that column, so a transient rule carrying ``None`` there
-    differs from a production row in a field neither of them is read for.
+    was passed for the same reason until plan step R7b-4; plan step R7c-c
+    dropped the column.
 
     **The rule carries an unsaved OWNER from plan step R-F6**, built inside
     ``build_transient_rule`` from the spec's own ``user_id``: a recurrence rule
@@ -264,9 +264,10 @@ def build_shape_spec(shape: "RuleShape") -> RecurrenceSpec:
     step R7b-4 deleted the field: the baseline captures with no lower window
     bound (``capture_shape``) and ``resolve`` reaches the schedule's opening
     through ``PayCalendar.opening_bound()``, so a start period would have added
-    a bound the captured answers were never measured under.  ``start_date``
-    IS set, for the shapes that state one, and it is the same reasoning read
-    forward: it is now the rule's own bound rather than a window laid over it.
+    a bound the captured answers were never measured under.  ``starts_on`` IS
+    set, on every shape since plan step R7c-b, and it is the same reasoning
+    read forward: it is the rule's own first occurrence (ruling R-R16) rather
+    than a window laid over it.
 
     **The shape's CADENCE is read off its own axes** (plan step R7b): the
     spec speaks the two-axis vocabulary now, and a shape is a set of stored

@@ -10,7 +10,7 @@ period the application generates a row into is now selected here.
 **What ``test_the_parallel_run.py``'s :class:`TestTheParallelRun` asserts
 changed at R4a, and the change is the step.**  It used to drive the NEW engine
 through
-``tests/oracles/recurrence_baseline.py``'s shapes and compare against a
+``tests/oracles/recurrence_baseline/``'s shapes and compare against a
 snapshot frozen from the OLD one, with 12 shapes declared to diverge.  The
 cutover made the forward engine the engine, the snapshot was re-frozen from it
 (+122 / -4 lines over exactly those 12 shapes), and the old-versus-new

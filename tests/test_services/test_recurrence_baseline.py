@@ -1,6 +1,6 @@
 """The recurrence baseline gate and its firing controls (plan step R1).
 
-``tests/oracles/recurrence_baseline.py`` captures what the CURRENT recurrence
+``tests/oracles/recurrence_baseline/`` captures what the CURRENT recurrence
 engine answers for every rule shape; this module freezes that capture against a
 committed snapshot and proves the freeze can actually fail.
 

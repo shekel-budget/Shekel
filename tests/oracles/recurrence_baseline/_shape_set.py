@@ -26,7 +26,7 @@ from ._shape import (
 #: Days swept for the patterns that take a month AND a day.  1 and 15 are the
 #: ordinary cases; 28-31 are every distinct month-length clamp (February in a
 #: common year, February in a leap year, the 30-day months, the 31-day months).
-#: See the module docstring for why 2-14 and 16-27 add no branch.
+#: See the package's docstring for why 2-14 and 16-27 add no branch.
 _CLAMP_DAYS: tuple[int, ...] = (1, 15, 28, 29, 30, 31)
 
 
@@ -91,7 +91,7 @@ def _add_period_space_shapes(acc: _ShapeAccumulator) -> None:
     R7b-4**, and the captured blob does not move.  It was authored directly
     (``offset_periods=offset``) while the phase was a column a caller could
     state; it is derived from the paycheck the rule STARTS in now, so a shape
-    phased at ``k`` is one whose ``start_date`` is period index ``k``'s own
+    phased at ``k`` is one whose ``starts_on`` is period index ``k``'s own
     payday.  The two reach the identical residue class, which is why every
     line of the frozen snapshot survives the change unedited:
 
@@ -142,7 +142,7 @@ def _add_calendar_cycle_shapes(acc: _ShapeAccumulator) -> None:
     """Every cycle-start month crossed with the clamp-relevant days.
 
     Covers ``QUARTERLY``, ``SEMI_ANNUAL`` and ``ANNUAL``.  The month axis is
-    complete (1..12); the day axis is :data:`_CLAMP_DAYS`, which the module
+    complete (1..12); the day axis is :data:`_CLAMP_DAYS`, which the package's
     docstring justifies branch by branch.
     """
     cycles = (

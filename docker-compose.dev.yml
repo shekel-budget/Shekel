@@ -124,7 +124,7 @@ services:
     # bump both in the same commit, which
     # tests/test_deploy/test_image_supply_chain/test_compose_pins.py
     # holds (ruling plan#2560, until plan#2561 gives the pin one home).
-    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
     container_name: shekel-dev-valkey
     restart: unless-stopped
     network_mode: none

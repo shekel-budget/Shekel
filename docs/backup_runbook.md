@@ -194,8 +194,10 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 ### 6.2 Run the Restore
 
 ```bash
-# Restore from a local backup.
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# Restore from a local backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
+# default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # The script will display a confirmation prompt:
 #   WARNING: This will REPLACE ALL DATA in the Shekel database
@@ -204,7 +206,8 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
 
 # A pre-deploy dump shekel-deploy took (.dump), a failed release's way back:
 # docs/runbook/2_deployment.md, 2.3, says when, and puts the pin back first.
@@ -257,7 +260,8 @@ If local backups are unavailable, copy from the NAS first:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 

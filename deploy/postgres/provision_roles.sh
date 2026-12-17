@@ -27,6 +27,11 @@
 # /run/secrets/<name> when one is mounted, else the environment variable.
 #   shekel_owner  /run/secrets/owner_role_password, else OWNER_ROLE_PASSWORD
 #   shekel_app    /run/secrets/app_role_password,   else APP_ROLE_PASSWORD
+# Both are what THIS CONTAINER holds.  A variable is fixed when the container
+# is made, so after an edit of .env alone this script sets the old password
+# again and reports success: make the db container again first
+# (docs/runbook_secrets.md, "Rotating APP_ROLE_PASSWORD and
+# OWNER_ROLE_PASSWORD").
 # A password that is empty or shorter than 16 characters is refused before
 # the database is touched.  The passwords reach psql through its own
 # environment and its \getenv, never its argument list, which any process in

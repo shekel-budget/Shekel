@@ -141,13 +141,11 @@ image_runs_this_layout() {
     # and an image built before that card has none: its migrate container
     # cannot start, so its `up` fails and its app is never started.
     #
-    # Run as the listing is, with the entrypoint replaced, so nothing boots.
-    # `test` answers 1 for a file that is absent or not executable; any other
-    # status is docker's own (125 from the daemon, 126 or 127 for the shell)
-    # and answers nothing, so it stops the run as a failed listing does.
+    # A status that is docker's own answers nothing (image_holds_program,
+    # scripts/_container_lib.sh), so it stops the run as a failed listing does.
     local ref="$1" role="$2" status=0
-    docker run --rm --entrypoint /bin/sh "$ref" -c \
-        "test -x '${MIGRATE_ENTRYPOINT}'" || status=$?
+    # shellcheck disable=SC2310 ## one `docker run`, whose status is the answer.
+    image_holds_program "$ref" "$MIGRATE_ENTRYPOINT" || status=$?
     case "$status" in
         0) return 0 ;;
         1) return 1 ;;

@@ -442,10 +442,17 @@ The script:
    alone: the TLS key beside it is uid 70's and unreadable to the operating user.
 
 The script STOPS short of recreating the stack so you can review the merged config before pulling
-the trigger. Its trailing output prints the exact post-script commands: the database comes up first
-and runs its provisioning script, which makes the owner's login on a database made before the script
-existed and changes nothing on one it already ran on, and only then the rest of the stack, whose
-migrate service logs in as the owner.
+the trigger. What it prints last is what to run next, and it asks the pinned image which that is:
+
+- **The image holds the migrate service's entrypoint:** the exact post-script commands. The database
+  comes up first and runs its provisioning script, which makes the owner's login on a database made
+  before the script existed and changes nothing on one it already ran on, and only then the rest of
+  the stack, whose migrate service logs in as the owner.
+- **It does not**, as an image built before card plan#2166 does not: `DO NOT RECREATE THE STACK`,
+  since under the new files that image's app would not start, with 2.6's section to go on in and the
+  two paths its rollback needs. The block under "Post-script verification" is not for that run.
+- **Docker gives no answer:** neither text, and exit 1. The files are in place and no container has
+  changed: put docker right and run it again.
 
 ##### Gotchas that triggered hotfixes in this session
 
@@ -583,8 +590,11 @@ alone, start from zero. The script prints its snapshot directory
 
 Exit 0 goes on to step 2. Any other exit is a STOP: the script stops at the step that failed and
 prints what it changed before it, and no container has changed.
-**Do not run the recreate its closing text prints**: on today's pin, that `up -d` starts the migrate
-service from today's image, which cannot run it, and leaves nothing serving.
+
+A run that exits 0 here ends `RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK`, naming this
+section and the two paths: it asks the pinned image, today's, which cannot run the new files'
+migrate service, so an `up -d` now would leave nothing serving. An ending that prints a recreate
+instead is a STOP: the pin is not today's image.
 
 **2. The database**, in one call:
 

@@ -77,8 +77,10 @@ curl -s http://localhost/health
 # 1. Identify the latest good backup.
 ls -lht /var/backups/shekel/
 
-# 2. Restore (will prompt for confirmation).
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# 2. Restore (will prompt for confirmation).  BACKUP_LOCAL_DIR is where its
+#    safety dump goes: the default, /var/backups/shekel, is root's.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # 3. Verify the restore.
 curl -s http://localhost/health
@@ -90,7 +92,8 @@ If local backups are corrupted, restore from NAS:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 
@@ -172,7 +175,8 @@ without `-e`, nothing.
      next two (`deploy/postgres/provision_roles.sh`)
 4. Create the monitoring network: `docker network create monitoring`
 5. Start the stack: `docker compose up -d`
-6. Restore from NAS backup: `./scripts/restore.sh /mnt/nas/backups/shekel/<latest>.sql.gz`
+6. Restore from NAS backup, its safety dump in a directory you can write:
+   `BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh /mnt/nas/backups/shekel/<latest>.sql.gz`
 7. Re-install cloudflared and configure the tunnel (see `cloudflared/config.yml`)
 8. Re-configure cron jobs (see §1 Cron Schedule)
 9. Verify: `curl -s http://localhost/health` and `curl -s https://<domain>/health`

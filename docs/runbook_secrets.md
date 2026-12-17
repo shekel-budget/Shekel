@@ -82,8 +82,9 @@ host to Posture 2 and keeps it there. It writes each file from `.env`'s value wh
 missing or empty, refusing a value that is absent or a placeholder, since it must be the one in use;
 makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's mode from
 the table above on every run, a file already there included; and rewrites `.env` with the
-placeholders, keeping the old one as `.env.bak.<timestamp>`. Its closing text prints the recreate:
-the database first, its provisioning script, then the rest of the stack.
+placeholders, keeping the old one as `.env.bak.<timestamp>`. Its closing text prints the recreate,
+the database first, its provisioning script, then the rest of the stack; or, when the pinned image
+cannot run under the files it copied, no recreate and the runbook section to go on in.
 
 Then confirm the files are what each container reads:
 

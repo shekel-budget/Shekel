@@ -15,7 +15,11 @@ the migrate service logs in as the owner.  So the reconcile script:
 * leaves the owner's placeholder in the rewritten ``.env``, which the base
   compose file's interpolation needs;
 * copies the provisioning script to the host at 0755, snapshotting a copy
-  already there, and its closing text runs it and names its rollback.
+  already there, and its closing text runs it and names its rollback;
+* asks the pinned image whether it holds the migrate service's entrypoint
+  before it says what to run next, and prints no recreate to a host whose
+  image does not (task plan#4771): under the files it just copied, that
+  recreate would leave nothing serving.
 
 **The script is never run whole here**: it writes production's
 ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``).  Each test runs some of
@@ -23,13 +27,15 @@ its steps, read from its text, with ``PROD_ROOT`` a temporary tree, and
 :func:`_run_steps` refuses a piece of text that sets ``PROD_ROOT`` itself, so
 the script's own value never reaches a test.  Steps 3, 4 and 7 write under
 ``$PROD_ROOT`` alone; a step that spelled production's path outright would
-still reach it, and none does.  Step 7's ``docker compose config`` is a
-stub's, whose ``DOCKER_HOST`` names no daemon.  The
-expected modes are worked from which container user reads each file
+still reach it, and none does.  Step 7's ``docker`` is a stub's, whose
+``DOCKER_HOST`` names no daemon: its ``docker compose config`` and the pinned
+image's answer.  The expected modes are worked from which container user reads each file
 (``deploy/docker-compose.prod.yml``, DOCKER SECRETS).
 """
 from __future__ import annotations
 
+import functools
+import json
 import re
 import stat
 import subprocess
@@ -46,6 +52,7 @@ from tests.test_deploy._compose import (
     PROD_COMPOSE_OVERRIDE,
     config,
     production_compose_environment,
+    rendered,
     service,
 )
 from tests.test_scripts._shell import docker_stub, run_bash, section_text
@@ -53,12 +60,14 @@ from tests.test_scripts._shell import docker_stub, run_bash, section_text
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _RECONCILE = _REPO_ROOT / "scripts" / "reconcile_prod_to_canonical.sh"
 _PROVISION_ROLES = _REPO_ROOT / "deploy" / "postgres" / "provision_roles.sh"
+_DEPLOYMENT_RUNBOOK = _REPO_ROOT / "docs" / "runbook" / "2_deployment.md"
 
 #: What step 4 leaves in ``.env`` for each secret it moves to a file.
 _PLACEHOLDER = "replaced_by_docker_secret"
 
-#: The script's placeholder setting and its log, warn and die, read from its
-#: text: everything between its paths and its first check.
+#: The script's placeholder setting, the library it loads and its log, warn
+#: and die, read from its text: everything between its paths and its first
+#: check.
 _HELPERS = section_text(
     _RECONCILE, "SECRET_PLACEHOLDER=", "# Sanity: run from repo root.",
 )
@@ -101,11 +110,21 @@ _NEW_PASSWORD = re.compile(r"[A-Za-z0-9_-]{43}")
 #: render's environment holds it.
 _PIN = production_compose_environment()["SHEKEL_IMAGE"]
 
-#: The merged config the stub's ``docker compose config`` prints: the three
-#: fields step 7's sanity checks look for.
-_COMPOSE_CONFIG_ARM = r"""
+#: The stub's answers to step 7: the merged config, as the three fields its
+#: sanity checks look for; the same config as JSON, the file ``merged.json``
+#: beside the stub; and the pinned image's answer, the status in
+#: ``image.status``.
+_STEP_SEVEN_ARMS = r"""
     "compose config") printf 'services:\n  app:\n    read_only: true\n    networks:\n      shekel-frontend: null\nsecrets:\n' ;;
+    "compose config --format json") cat "$(dirname "$0")/merged.json" ;;
+    "run "*) exit "$(cat "$(dirname "$0")/image.status")" ;;
 """
+
+
+@functools.cache
+def _production_config() -> str:
+    """Production's two compose files as ``docker compose config`` renders them, as JSON."""
+    return json.dumps(rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE))
 
 
 def _env_text(values: dict[str, str]) -> str:
@@ -145,18 +164,23 @@ def _prod_tree(tmp_path: Path, env: dict[str, str]) -> Path:
 
 
 def _run_steps(tmp_path: Path, root: Path, *steps: str,
+               image_status: int = 0, merged: str | None = None,
                ) -> subprocess.CompletedProcess:
     """Run the script's *steps*, read from its text, in order, against *root*.
 
     The helpers run first, then each step's section, with ``REPO_ROOT`` this
     checkout and ``PROD_ROOT`` *root*.  ``docker`` is a stub answering step
-    7's ``compose config``.
+    7's questions.
 
     Args:
         tmp_path: pytest's per-test temporary directory, which holds *root*
             and the stub.
         root: The temporary ``PROD_ROOT``.
         steps: The steps' numbers, ``"3"``, ``"4"`` or ``"7"``.
+        image_status: What ``docker run`` on the pinned image exits with: 0
+            when it holds the program asked of it, 1 when it does not, any
+            other when docker could not run it.
+        merged: The merged config as JSON; production's when omitted.
 
     Returns:
         The completed process.
@@ -173,7 +197,12 @@ def _run_steps(tmp_path: Path, root: Path, *steps: str,
     assert root.is_relative_to(tmp_path), root
     bin_dir = tmp_path / "bin"
     if not bin_dir.exists():
-        docker_stub(bin_dir, arms=_COMPOSE_CONFIG_ARM)
+        docker_stub(bin_dir, arms=_STEP_SEVEN_ARMS)
+    (bin_dir / "image.status").write_text(str(image_status), encoding="utf-8")
+    if "7" in steps:
+        (bin_dir / "merged.json").write_text(
+            _production_config() if merged is None else merged, encoding="utf-8",
+        )
     return run_bash(
         'REPO_ROOT="$1"; PROD_ROOT="$2"; shift 2\n'
         'for piece in "$@"; do eval "$piece"; done',
@@ -461,3 +490,107 @@ class TestStepSevenCopiesTheProvisioningScript:
             f"# and deploy/postgres/provision_roles.sh from"
             f" {snapshot}/provision_roles.sh.pre-reconcile"
         ) in lines, result.stdout
+
+
+class TestTheClosingTextIsWhatThePinnedImageCanRun:
+    """Step 7's last question: can the image ``.env`` pins run under the files just copied?"""
+
+    def _ending(self, tmp_path: Path, **answers: int | str,
+                ) -> tuple[subprocess.CompletedProcess, str, Path]:
+        """Run steps 3, 4 and 7 with the stub's *answers* (:func:`_run_steps`).
+
+        Returns:
+            The completed process, what it printed from the question on, and
+            the tree's root.
+        """
+        root = _prod_tree(tmp_path, _MIGRATED)
+        result = _run_steps(tmp_path, root, "3", "4", "7", **answers)
+        _, asked, ending = result.stdout.partition("== What to run next")
+        assert asked, _output(result)
+        return result, ending, root
+
+    @pytest.mark.parametrize("program", [None, "/probe/moved_entrypoint.sh"],
+                             ids=["production's files", "files that moved it"])
+    def test_the_pin_is_asked_for_the_program_the_copied_files_start(
+        self, tmp_path, program,
+    ):
+        """The image asked is ``.env``'s pin, and the program is the migrate
+        service's entrypoint as the merged config names it, so files that
+        moved it are asked about where they put it.  The question starts
+        nothing of the image's own."""
+        merged = json.loads(_production_config())
+        if program is None:
+            program = service("migrate")["entrypoint"][0]
+        else:
+            merged["services"]["migrate"]["entrypoint"] = [program]
+        result, _, _ = self._ending(tmp_path, merged=json.dumps(merged))
+        assert result.returncode == 0, _output(result)
+        calls = (tmp_path / "bin" / "argv.log").read_text(encoding="utf-8").splitlines()
+        assert [call for call in calls if call.startswith("[run]")] == [
+            f"[run][--rm][--entrypoint][/bin/sh][{_PIN}][-c][test -x '{program}']"
+        ]
+
+    def test_an_image_that_holds_it_is_given_the_recreate(self, tmp_path):
+        """The recreate, and no word against it."""
+        result, ending, _ = self._ending(tmp_path, image_status=0)
+        assert result.returncode == 0, _output(result)
+        assert "RECONCILIATION COMPLETE -- pending recreate." in ending
+        assert "    docker compose up -d\n" in ending
+        assert "DO NOT RECREATE" not in ending
+
+    def test_an_image_without_it_is_given_no_recreate_and_the_runbook(self, tmp_path):
+        """An image from before card plan#2166, under files whose migrate
+        service it cannot run: the text prints no docker command, says which
+        image lacks which program, and names the runbook's section and the
+        two paths that section's rollback needs.
+
+        The section is history once production runs the card, and whoever
+        deletes it meets this test: the text must then name what replaces it.
+        """
+        result, ending, root = self._ending(tmp_path, image_status=1)
+        assert result.returncode == 0, _output(result)
+        assert "RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK." in ending
+        assert "docker compose" not in ending, ending
+        assert "docker exec" not in ending, ending
+        lines = [line.strip() for line in ending.splitlines()]
+        assert _PIN in lines, ending
+        assert f"holds no {service('migrate')['entrypoint'][0]}," in lines, ending
+        (snapshot,) = root.glob(".reconcile-snapshot-*")
+        (backup,) = root.glob(".env.bak.*")
+        assert lines.index(str(snapshot)) < lines.index(str(backup)), ending
+        heading = "The deploy moves out of the web container (plan#2166)"
+        assert f'docs/runbook/2_deployment.md, 2.6, "{heading}"' in " ".join(lines)
+        assert f"#### {heading}\n" in _DEPLOYMENT_RUNBOOK.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize("status", [125, 126, 127])
+    def test_an_image_docker_cannot_ask_stops_the_run_with_neither(
+        self, tmp_path, status,
+    ):
+        """125 is the daemon's own refusal, 126 and 127 a shell that could
+        not run: none says whether the image holds the program, so the run
+        stops, saying what it could not ask and what state it left."""
+        result, ending, _ = self._ending(tmp_path, image_status=status)
+        assert result.returncode == 1, _output(result)
+        assert "RECONCILIATION COMPLETE" not in ending
+        assert "docker compose" not in ending
+        program = service("migrate")["entrypoint"][0]
+        assert (
+            f"FATAL: could not ask the pinned image ({_PIN}) whether it holds"
+            f" {program} (docker run exited {status})."
+        ) in result.stderr, result.stderr
+        assert "no container has changed" in result.stderr
+
+    def test_files_with_no_migrate_service_stop_the_run(self, tmp_path):
+        """The merged config names no program to ask for, so no image is
+        asked and neither text is printed."""
+        merged = json.loads(_production_config())
+        del merged["services"]["migrate"]
+        result, ending, root = self._ending(tmp_path, merged=json.dumps(merged))
+        assert result.returncode == 1, _output(result)
+        assert "RECONCILIATION COMPLETE" not in ending
+        assert (
+            "FATAL: could not read the migrate service's entrypoint from the"
+            f" merged config in {root}"
+        ) in result.stderr, result.stderr
+        log = (tmp_path / "bin" / "docker.log").read_text(encoding="utf-8")
+        assert "run --rm" not in log, log

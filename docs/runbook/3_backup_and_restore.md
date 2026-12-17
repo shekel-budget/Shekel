@@ -32,12 +32,15 @@ Backups are written to `/var/backups/shekel/` as `shekel_backup_YYYYMMDD_HHMMSS.
 # List available backups (newest first).
 ls -lht /var/backups/shekel/
 
-# Restore from a specific backup.
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# Restore from a specific backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
+# default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
 
 # A pre-deploy dump shekel-deploy took, a failed release's way back (2.3 says when, and puts the
 # pin back first).
@@ -89,7 +92,8 @@ If local backups are unavailable:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 

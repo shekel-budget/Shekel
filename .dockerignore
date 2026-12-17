@@ -179,6 +179,12 @@ cloudflared/
 diagnostics/
 monitoring/
 
+# ── The code host and its CI (forge/*/README.md) ───────────────────
+# Gitea's setup, run on the host from a clone of its own (ruling
+# plan#4435), and CI's job machines' (ruling plan#4693): no part of
+# production, so never in its image.
+forge/
+
 # ── Claude Code session state ──────────────────────────────────────
 .claude/
 
@@ -217,9 +223,12 @@ amortization-fix.patch
 #                 Host-side too: the one-shot production reconcile,
 #                 and the helpers the backup family and
 #                 deploy/shekel-deploy.sh source on the host.
+# scripts/dockerfile_uv.sh
+#                 Exports the Dockerfile's uv to the host or runner for
+#                 CI's jobs and the test suite's wrapper.
 # scripts/test.sh, build_test_db_image.py, build_test_template.py,
-# scripts/private_cluster.py, prune_test_db_images.py,
-# scripts/migration_chain.py
+# scripts/_bake_container.py, private_cluster.py,
+# scripts/prune_test_db_images.py, migration_chain.py
 #                 The test suite's wrapper, its database image and
 #                 per-run clusters, and the migration-id parser they
 #                 and tools/release read: developer and CI only.
@@ -239,9 +248,11 @@ scripts/generate_pg_cert.sh
 scripts/reconcile_prod_to_canonical.sh
 scripts/_backup_lib.sh
 scripts/_container_lib.sh
+scripts/dockerfile_uv.sh
 scripts/test.sh
 scripts/build_test_db_image.py
 scripts/build_test_template.py
+scripts/_bake_container.py
 scripts/private_cluster.py
 scripts/prune_test_db_images.py
 scripts/migration_chain.py

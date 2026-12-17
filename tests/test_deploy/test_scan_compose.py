@@ -6,9 +6,10 @@ own python, holding nothing of the host and on no network.
 
 Text-based, as the base compose file's hardening tests are (``test_container_hardening.py``):
 the file is parsed, never run.  What Grype does under these settings was measured on the
-rootless daemon 2026-11-13 (plan#3715): a run on a real image's file exits 0 with its JSON on
-standard output; an update source it cannot reach, a database older than the age allowed, a
-file that is no image and an unset ``SCAN_IMAGE`` each exit 1 with nothing there.  And
+rootless daemon 2026-11-13 (plan#3715), and again at v0.122.1 2026-12-16 (plan#4736): a run
+on a real image's file exits 0 with its JSON on standard output; an update source it cannot
+reach, a database older than the age allowed, a file that is no image and an unset
+``SCAN_IMAGE`` each exit 1 with nothing there.  And
 2026-11-13 (plan#3798): the scanner writes its catalog into the file it is handed, made 0666
 for it, and the probe runs production's image loaded there, making no network: then by the
 image's id, since ruling plan#4274 by a name of the run's own.

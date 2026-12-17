@@ -91,16 +91,26 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
 - **A suite runs what its tree's lock names** (ruling plan#2828). Each lane has its own venv:
   `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
-  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run.
-  Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved and 0.06 s to
-  build one with uv's cache warm, both also with no network; uv writes through a link into its
-  target, `rm` of the link leaves the target whole, a dangling link makes uv refuse (`File exists`),
-  and with `VIRTUAL_ENV` naming another venv uv warns and writes only the project's. The wrapper
-  puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`, and a session an older
-  lane's start began holds the main checkout's venv first there: replacing the link alone left that
-  session's suite stopping at `import valkey`. A lane's commands typed before its first run after
-  merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
-  leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
+  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
+  is the Dockerfile's, as CI's is, never the host's (ruling plan#4699): the wrapper exports it by
+  `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
+  Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
+  docker for it, and the network where the daemon does not hold its stage; later runs ask for
+  nothing. Nothing prunes a directory no tree's Dockerfile names any more (41 MB each, measured
+  2026-12-16), or the `new.*` a run killed while it exports leaves inside one, and any of them may
+  be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
+  run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
+  commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
+  (ruling plan#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing
+  moved and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a
+  link into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
+  (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
+  project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
+  and a session an older lane's start began holds the main checkout's venv first there: replacing
+  the link alone left that session's suite stopping at `import valkey`. A lane's commands typed
+  before its first run after merging the lock still run its link. CI's install action builds each
+  job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
+  `scripts/private_cluster.py`.
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
   re-verifies that image on EVERY invocation rather than trusting the tag -- so a stale or damaged
@@ -208,6 +218,18 @@ nothing on a cluster with `fsync=off` and 20x on any cluster with durability on,
 `full_page_writes=off` copied from the compose file's shared test-db, and that is what makes it
 affordable: with docker's default durability the same suite took 753 s against 356 s, because one
 drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
+
+**The private cluster's data lives in memory** (plan#4640, ruling plan#4660):
+`scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
+before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
+Both figures for the disk are net of its background rate, measured just before each run. Measured
+2026-12-15, with the data in the container's writable layer: one full local run's cluster dirtied
+500 GB of pages, and the disk took 121 GB. Its data directory peaked at 500 MB, 128 MB of it WAL,
+against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that run's cluster
+dirtied none, and the disk took 0.09 GB.
+`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
+bake runs the same way (`scripts/_bake_container.py`): its container copies the stopped cluster out
+of memory before it ends, so a bake's disk cost is the image it saves.
 
 ## Optional per-directory batching (historical)
 

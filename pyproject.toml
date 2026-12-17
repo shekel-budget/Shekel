@@ -70,7 +70,7 @@ dependencies = [
     "qrcode[pil]>=8.2,<9.0",
     # quill's GitHub client signs its App token with it too
     # (``tools/quill/_github.py``).
-    "cryptography>=50.0.2,<51.0.0",
+    "cryptography>=51.0.1,<52.0.0",
     # Input validation
     "marshmallow>=4.3.1,<5.0.0",
     # Environment
@@ -169,7 +169,7 @@ dev = [
 # server, so ``uv sync`` never installs this group and the Dockerfile asks
 # for it by name.
 server = [
-    "gunicorn>=26.2.0,<27.0.0",
+    "gunicorn>=27.0.1,<28",
 ]
 # The two packages CI's landing check imports (``requests``, and
 # ``cryptography`` through quill's GitHub client), installed alone in the
@@ -224,8 +224,8 @@ exclude-newer = "7 days"
 require-build-hashes = true
 
 [[tool.uv.build-constraint-dependencies]]
-requirement = "setuptools==83.0.0"
-hashes = ["sha256:29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3"]
+requirement = "setuptools==84.1.0"
+hashes = ["sha256:5231689c6ac8156cd155cfb98c3fd6fb252c3e7e9bd3d78b64d3c55f132624c9"]
 
 [[tool.uv.build-constraint-dependencies]]
 requirement = "wheel==0.48.0"

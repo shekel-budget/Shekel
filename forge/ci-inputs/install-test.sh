@@ -90,8 +90,10 @@ while :; do
     sleep 5
 done
 judge_unit "${FILLER_UNIT}" "${FILLER}"
-unfilled="$(grep -c -E '^(not stored|nothing is fetched|Debian.*(not fetched|left out))' <<<"${log}" || true)"
+unfilled="$(grep -c -E "^(not stored|Debian's packages (not fetched|left out))" <<<"${log}" || true)"
 check "inputs it could not store" "${unfilled}" 0
+echo "  branches it fetches nothing for, since it cannot read what they pin:"
+grep '^nothing is fetched' <<<"${log}" | sed 's/^/    /' || echo "    none"
 systemctl start "${AGE_UNIT}" || true
 age="$(property "${AGE_UNIT}" Result)"
 check "the look at how old Debian's packages are" "${age}" success

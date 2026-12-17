@@ -125,7 +125,8 @@ def _rotate_one_config(config, primary_only, multi, logger) -> str:
 
     # The row is encrypted under a non-primary key.  MultiFernet
     # tries primary first and then each retired key; on success it
-    # re-encrypts under the primary with a fresh IV and timestamp.
+    # re-encrypts under the primary with a fresh IV, keeping the
+    # token's own timestamp.
     try:
         config.totp_secret_encrypted = multi.rotate(ciphertext)
     except InvalidToken:

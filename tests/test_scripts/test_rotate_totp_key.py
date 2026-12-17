@@ -191,7 +191,7 @@ class TestExecuteRotation:
         assert second_result == (0, 2, 0)
 
         # The bytes themselves must be unchanged -- if the script were
-        # to re-encrypt anyway it would change the IV/timestamp and
+        # to re-encrypt anyway it would change the IV and
         # this assertion would fail.
         for cid in config_ids:
             cfg = db.session.get(MfaConfig, cid)

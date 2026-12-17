@@ -24,7 +24,8 @@ from ._helpers import (
     resolved_value,
     dates_through,
     placed_indices,
-    _cached_baseline_calendars,
+    _baseline_schedules,
+    _baseline_calendars,
 )
 
 
@@ -151,7 +152,8 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
         reports every disagreement at once is more useful than an id per shape
         of which a handful are red.
         """
-        calendars = _cached_baseline_calendars()
+        biweekly, long_cadence = _baseline_schedules()
+        calendars = _baseline_calendars(biweekly, long_cadence)
         disagreed: list[str] = []
         walked_at_all = 0
         for shape in recurrence_baseline.build_shapes():
@@ -165,9 +167,9 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
             )
             if not walked:
                 # The walk reaches nothing inside the horizon -- a bound past
-                # it, or a closing bound admitting none.  ``first_occurrence``
-                # still answers, because the column it seeds cannot hold "no
-                # answer"; what it must not do is CONTRADICT the walk, and
+                # it, or a closing bound admitting none.  ``resolve`` still
+                # answers, because the column ``starts_on`` seeds cannot hold
+                # "no answer"; what it must not do is CONTRADICT the walk, and
                 # there is nothing here to contradict.
                 assert seeded is not None, shape.label
                 continue
@@ -191,9 +193,9 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
     def test_a_mid_period_bound_names_the_paycheck_that_pays_it(self):
         """A PERIOD rule bound mid-paycheck starts on THAT paycheck's payday.
 
-        Hand-computed, and the case the function exists for: paydays every 14
-        days from 2026-01-02, and a bound of 2026-01-20 falling inside the
-        2026-01-16 paycheck (which covers 01-16..01-29).  The answer is
+        Hand-computed, and the case ``resolve``'s conversion exists for: paydays
+        every 14 days from 2026-01-02, and a bound of 2026-01-20 falling inside
+        the 2026-01-16 paycheck (which covers 01-16..01-29).  The answer is
         **2026-01-16** -- the payday, not the bound -- because that is where
         the cash leaves, which is what lets a loan whose first installment
         falls mid-period bill in that period (plan step C9a).

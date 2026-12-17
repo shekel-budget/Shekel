@@ -2,7 +2,6 @@
 ``tests/test_services/test_recurrence_occurrence.py``, moved verbatim by ``tools/split``.
 """
 
-import functools
 from datetime import date
 
 from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
@@ -195,24 +194,3 @@ def _baseline_calendars(biweekly, long_cadence):
             long_cadence, recurrence_baseline.LONG_CADENCE_DAYS,
         ),
     }
-
-
-@functools.cache
-def _cached_baseline_calendars() -> dict:
-    """Return :func:`_baseline_calendars` built ONCE for the whole module.
-
-    The uncached pair costs two schedule builds per call, which is invisible
-    at a handful of call sites and is not at 432: plan step R7c-a's
-    walk-agreement class is parametrised over every baseline shape, and
-    rebuilding there took the class from seconds to minutes.  Cached rather
-    than made a fixture because the value is a pure function of module
-    constants -- there is nothing per-test about it.
-
-    The returned calendars are frozen values (``PayCalendar`` is immutable and
-    its periods are a tuple), so sharing them across tests cannot leak state.
-
-    Returns:
-        ``{long_cadence flag: PayCalendar}``.
-    """
-    biweekly, long_cadence = _baseline_schedules()
-    return _baseline_calendars(biweekly, long_cadence)

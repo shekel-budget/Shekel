@@ -5,8 +5,9 @@ Every figure a test asserts about the ledger is read here, off
 :func:`app.services.ledger_lines.worked_out_lines` (plan step plan#2913): a net,
 a balance, a total, "this account holds no line".  The stored journal is not
 asked; what still reads it grades the store's own machinery, through
-``tests/_stored_ledger.py``, ``posting_service.account_posting_total`` or the
-store's own models, and goes with the store.
+``tests/_stored_ledger.py`` or the store's own models, and goes with the store
+(``posting_service.account_posting_total`` was a third, until plan task
+plan#3133 deleted it).
 
 **A chart account is a** :class:`~app.services.ledger_lines.ChartKey`, built by
 its constructor (``linked_key``, ``category_key``, ``account_counter_key``,
@@ -24,7 +25,6 @@ Underscore-prefixed module name keeps pytest from collecting it.
 
 from datetime import date, timedelta
 from decimal import Decimal
-from functools import partial
 
 from app import ref_cache
 from app.enums import PostingKindEnum, PostingSourceEnum
@@ -55,7 +55,7 @@ def scenario_lines(db_session, scenario_id):
         The :class:`~app.services.ledger_lines.LedgerLine` list.
     """
     owner_id = db_session.get(Scenario, scenario_id).user_id
-    return worked_out_lines(owner_id, scenario_id, partial(calendar_for, owner_id))
+    return worked_out_lines(owner_id, scenario_id)
 
 
 def owner_worked_out_lines(db_session, owner_id):
@@ -71,9 +71,7 @@ def owner_worked_out_lines(db_session, owner_id):
     return [
         (scenario_id, line)
         for (scenario_id,) in db_session.query(Scenario.id).filter_by(user_id=owner_id)
-        for line in worked_out_lines(
-            owner_id, scenario_id, partial(calendar_for, owner_id),
-        )
+        for line in worked_out_lines(owner_id, scenario_id)
     ]
 
 
@@ -96,6 +94,23 @@ def worked_out_totals(db_session, owner_id):
         key = (scenario_id, line.key)
         totals[key] = totals.get(key, _ZERO) + line.amount
     return {key: total for key, total in totals.items() if total != 0}
+
+
+def filed_period_id(line, owner_id):
+    """Return the paycheck a reader windowing by paycheck files *line* in.
+
+    :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id` on the
+    owner's calendar as it stands: a movement's or a loan split's own
+    paycheck, an opening's or true-up's by its day.
+
+    Args:
+        line: The :class:`~app.services.ledger_lines.LedgerLine`.
+        owner_id: Its owner, whose calendar files it.
+
+    Returns:
+        The ``budget.pay_periods`` id.
+    """
+    return line.filed_period_id(calendar_for(owner_id))
 
 
 def linked_key_of(db_session, account_id):
@@ -217,7 +232,9 @@ def correction_net_in_period(db_session, key, scenario_id, source_enum, period_i
     The per-paycheck reading ruling R2 is about: what a period holds is what
     the surviving facts say, with nothing filed against another period.
     :func:`ledger_net` is the scalar counterpart and :func:`linked_net_by_date`
-    the per-day one.
+    the per-day one.  Each line is filed as a reader windowing by paycheck
+    files it (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`),
+    on its owner's calendar: an opening or true-up by its day.
 
     Args:
         db_session: The test ``db.session``.
@@ -230,11 +247,12 @@ def correction_net_in_period(db_session, key, scenario_id, source_enum, period_i
     Returns:
         The signed net as a ``Decimal``; ``$0.00`` when the period holds none.
     """
+    calendar = calendar_for(db_session.get(Scenario, scenario_id).user_id)
     return sum(
         (
             line.amount
             for line in source_lines(db_session, key, scenario_id, source_enum)
-            if line.pay_period_id == period_id
+            if line.filed_period_id(calendar) == period_id
         ),
         _ZERO,
     )
@@ -306,9 +324,11 @@ def posted_loan_balance_at(loan_account_id, scenario_id, as_of):
 
     ``-(the sum of the lines on the loan's own key dated on or before as_of)``:
     the opening, every settled payment's net principal and every true-up.  The
-    suite's own window onto the loan's ledger, the counterparty the resolver is
-    graded against; it shares its walk with the fold, so agreeing with the fold
-    grades how the lines are dated and signed.  A future date carries the sum flat.
+    suite's own window onto the loan's ledger, the counterparty the balance
+    seam's fold is graded against (:func:`assert_fold_matches_postings_every_day`,
+    ``test_loan_fold_oracle.py``); it shares its walk with the fold, so agreeing
+    with the fold grades how the lines are dated and signed.  A future date
+    carries the sum flat.
 
     A walk of many days reads :func:`posted_loan_balances_on`, not this per day.
 
@@ -397,7 +417,7 @@ def assert_fold_matches_postings_every_day(
 
 
 def posted_loan_balance_map(loan_account_id, scenario_id, periods):
-    """Return each period's loan balance, keyed by period id, or ``None``.
+    """Return each period's loan balance, keyed by period id.
 
     :func:`posted_loan_balance_at` at each period's END, derived off the
     owner's calendar: a period's end is the day before the NEXT payday, so it
@@ -411,20 +431,27 @@ def posted_loan_balance_map(loan_account_id, scenario_id, periods):
     and answers a future one from the forward plan, where this carries the sum
     flat.
 
+    **It answers only a loan with an opening line**, and refuses any other.
+    Every caller builds a configured loan, so none asks the question the
+    scalar's ``None`` answers ("the ledger cannot answer"); it answered
+    ``None`` here too until plan task plan#3084, which no case reached and
+    each caller asserted away.
+
     Args:
-        loan_account_id: The loan.
+        loan_account_id: The loan, holding an opening line.
         scenario_id: The scenario.
         periods: The non-empty ``PayPeriod`` rows to key by, all one owner's,
             each in that owner's saved calendar.
 
     Returns:
-        ``{period.id: Decimal}`` in payday order, or ``None`` for a loan with
-        no opening line, so a caller can tell "the ledger cannot answer" from
-        "the ledger says zero".
+        ``{period.id: Decimal}`` in payday order.
     """
     lines = _opened_loan_lines(loan_account_id, scenario_id)
-    if lines is None:
-        return None
+    assert lines is not None, (
+        f"posted_loan_balance_map reads a loan with an opening line, and loan "
+        f"{loan_account_id} holds none in scenario {scenario_id}: read "
+        f"posted_loan_balance_at, which answers None for it"
+    )
     # Materialised once: the owner is read off the first row and the id set off
     # all of them, so a generator argument would be half consumed by then.
     rows = tuple(periods)
@@ -462,7 +489,8 @@ def loan_correction_lines_at(
         db_session: The test ``db.session``.
         loan_account_id: The loan, whose keys scope the read.
         scenario_id: The scenario.
-        period_id: The key's paycheck.
+        period_id: The key's paycheck, the payment's own (a split line's
+            ``budgeted_period_id``).
         day: The key's day.
 
     Returns:
@@ -473,7 +501,7 @@ def loan_correction_lines_at(
     return [
         line for line in scenario_lines(db_session, scenario_id)
         if line.source_kind_id == source_kind_id
-        and line.pay_period_id == period_id
+        and line.budgeted_period_id == period_id
         and line.entry_date == day
         and chart_record_type(line.key) is Account
         and line.key.record_id == loan_account_id
@@ -564,33 +592,12 @@ def transfer_family_movement_ids(transfer_id):
     ]
 
 
-def transfer_side_movement_ids(transfer_id, account_id):
-    """Return the id of the record of ONE side of a transfer, as a list.
-
-    The per-side twin of :func:`transfer_family_movement_ids`: a side's record
-    is on its endpoint (the side keys), so the side on *account_id* is the
-    linked record on that account.
-
-    Args:
-        transfer_id: The ``budget.transfers`` id.
-        account_id: The account the side is on.
-
-    Returns:
-        The movement ids, empty for a side holding no record.
-    """
-    return [
-        movement_id for (movement_id,) in db.session.query(TransactionEntry.id).filter(
-            db.or_(
-                TransactionEntry.expense_transfer_id == transfer_id,
-                TransactionEntry.income_transfer_id == transfer_id,
-            ),
-            TransactionEntry.account_id == account_id,
-        )
-    ]
-
-
 def period_nets_of_movements(movement_ids, scenario_id):
-    """Return ``{pay_period_id: {chart key: net}}`` over the lines of *movement_ids*.
+    """Return ``{budgeted_period_id: {chart key: net}}`` over the lines of *movement_ids*.
+
+    A movement line's paycheck is its parent's own
+    (:attr:`~app.services.ledger_lines.LedgerLine.budgeted_period_id`), never
+    ``None``.
 
     The read holds no ``$0.00`` line, so a reverted row's paycheck is simply
     absent: what the store held as a pair netting to nothing there.  Lines that
@@ -609,7 +616,7 @@ def period_nets_of_movements(movement_ids, scenario_id):
     nets = {}
     for line in scenario_lines(db.session, scenario_id):
         if line.movement_id in wanted:
-            per_key = nets.setdefault(line.pay_period_id, {})
+            per_key = nets.setdefault(line.budgeted_period_id, {})
             per_key[line.key] = per_key.get(line.key, _ZERO) + line.amount
     return nets
 
@@ -692,8 +699,7 @@ def net_posted_by_day(movement_ids):
 
     Args:
         movement_ids: The source's movements (:func:`family_movement_ids`,
-            :func:`transfer_family_movement_ids`,
-            :func:`transfer_side_movement_ids`).
+            :func:`transfer_family_movement_ids`).
 
     Returns:
         ``{entry_date: Decimal}``, only days carrying a non-zero net.

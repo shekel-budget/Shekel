@@ -41,61 +41,12 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, AcctCategoryEnum
 from app.extensions import db
-from app.exceptions import ValidationError
 from app.models.account import Account
-from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
-from app.services import (
-    account_posting_service,
-    anchor_service,
-    ledger_account_service,
-    opening_service,
-)
+from app.services import anchor_service, opening_service
 
 
 logger = logging.getLogger(__name__)
-
-
-def _require_pay_period_schedule(user_id: int) -> None:
-    """Refuse to create an account for an owner with no pay-period schedule.
-
-    **A precondition of ACCOUNT CREATION, not a property of a day** (ruling
-    **R-ER**, plan step X-f1c4c).  It was the middle arm of a three-part guard
-    this module shared with nothing; when :func:`create_account` stopped being
-    that guard's only caller the arm had to be placed, and it belongs here:
-    :func:`app.services.anchor_service.resolve_observation_day` now owns the two
-    bounds that are about the DAY, and asking this one there would have refused
-    a true-up on an account that already exists -- exactly the refusal ruling
-    R-EO deleted from that door, and under a message about creating an account.
-
-    **Its stated reason was already false when it moved.**  It read "so the
-    account's anchor has a period to reference", which ruling R-EO falsified by
-    deleting ``account_anchor_history.pay_period_id`` -- an assertion references
-    no period.  The live reason is one line further down this module: the tail
-    of :func:`create_account` posts the opening's anchor correction, and
-    ``account_posting_service`` derives each correction's pay period from the
-    day it asserts, raising when the owner's calendar is empty (finding
-    **N-192**).  Refusing here turns that 500 into a ``ValidationError`` the
-    route can route to the generate-periods page.
-
-    Args:
-        user_id: The prospective account owner.
-
-    Raises:
-        ValidationError: When the user has no ``budget.pay_periods`` rows.  The
-            route discriminates this shape from a bad observation day by
-            re-asking the database rather than by reading the message, so the
-            wording is free to say what is true.
-    """
-    if not db.session.query(
-        db.session.query(PayPeriod).filter_by(user_id=user_id).exists()
-    ).scalar():
-        raise ValidationError(
-            f"Cannot create an account for user_id={user_id}: the user has no "
-            "pay periods.  Generate pay periods first -- the opening balance "
-            "posts a correction into the period containing the day it asserts, "
-            "and an empty calendar has no such period."
-        )
 
 
 @dataclass(frozen=True)
@@ -214,15 +165,14 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     ``pay_period_id`` that ruling R-EO deleted.  With neither, an account is
     created from a name, a type, a balance and the day that balance was true.
 
-    **The origination row is DATED here, before anything reads it**, and
-    that ordering is load-bearing (ruling R-DH, plan step 2).  This
-    function's tail posts the opening's anchor correction, whose journal
-    entry is keyed on the assertion's ``observed_on``; a caller that
-    created the account and re-stamped the day afterwards would leave the
-    ledger holding a correction under the old key until some later sync
-    happened to run, and whichever reader triggered that sync would see
-    the re-date as its own change.  Supplying the day up front is what
-    makes "the account was opened on day X" one write rather than two.
+    **The origination row is DATED here, before anything reads it** (ruling
+    R-DH, plan step 2): supplying the day up front is what makes "the account
+    was opened on day X" one write rather than two.  *The ordering was
+    load-bearing while this function's tail posted the opening's anchor
+    correction into the stored ledger, keyed on the assertion's
+    ``observed_on``: a re-stamp afterwards left a correction under the old key
+    until some later sync ran.  Plan task plan#3076 deleted that sync, and the
+    worked-out ledger reads the day as it stands.*
 
     Args:
         spec: The :class:`AccountSpec` carrying the owner, type, name,
@@ -237,15 +187,14 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
         the session pending commit.
 
     Raises:
-        ValidationError: When the user has no pay periods at all
-            (:func:`_require_pay_period_schedule`, this module's own
-            precondition), or when ``observed_on`` is in the future or precedes
+        ValidationError: When ``observed_on`` is in the future or precedes
             the user's recorded history
             (:func:`app.services.anchor_service.resolve_observation_day`, the
-            rule every assertion writer shares).  **Two sources, one exception
-            type, and the route must not tell them apart by the message** --
-            ``routes/accounts/crud.create_account`` re-asks the database, which
-            is why splitting them at ruling R-ER changed no destination.
+            rule every assertion writer shares); its message names the day and
+            the bound it broke, and ``routes/accounts/crud.create_account``
+            renders it on the form.  *A second source stood beside it until
+            ruling plan#3318: this module's refusal of an owner with no pay
+            periods, which the route told apart by re-asking the database.*
         TypeError: When ``anchor_balance`` is not a ``Decimal``.  The
             project rejects ``float`` in monetary code; passing
             ``int`` or ``str`` is also a caller bug.
@@ -277,14 +226,15 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             f"anchor_balance must be Decimal, got {type(anchor_balance).__name__}"
         )
 
-    # An account cannot be created without a pay-period schedule, and that is
-    # this module's own precondition rather than a rule about the day below
-    # (ruling R-ER) -- see :func:`_require_pay_period_schedule` for the reason,
-    # which is the opening correction this function's own tail posts.  Asked
-    # FIRST: with an empty calendar the day bound's floor collapses to today, so
-    # letting it answer first would report "your recorded history starts on
-    # <today>" to a user whose real problem is that they have no history at all.
-    _require_pay_period_schedule(spec.user_id)
+    # No pay-period schedule is asked for (ruling plan#3318).  This function
+    # refused an owner with no pay periods until then, for the opening
+    # correction a reader once filed by paycheck; finding plan#3283 measured
+    # every read of an account answering without a calendar, and no door
+    # produces such an owner (registration records a payday before it calls
+    # here, and every door that retires paydays keeps or records one).  With an
+    # empty calendar the day bound below floors at today, so today is the one
+    # day assertable, which is what a balance typed with no history means.
+    #
     # The day the asserted balance was TRUE (ruling R-DH), defaulted and bounded
     # in ONE call by the module that owns what an assertion is (ruling R-ER).
     # ONE call is the whole point and it is load-bearing twice over: the floor
@@ -314,10 +264,10 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     # (``_resolution.configured_loan`` answers ``None``), and that fold refuses
     # an account with no opening rather than fabricating a level for it.
     #
-    # It is written BEFORE the assertion and the posting sync below, and the
-    # order is load-bearing: ``account_posting_service`` walks this record to
-    # book the ``account_opening`` journal entry, and
-    # ``cash_ledger.account_opening_fact`` raises without it.
+    # It is written BEFORE the assertion: ``cash_ledger.account_opening_fact``
+    # raises without it, and every reader of the account's books walks it.
+    # (The anchor sync that once followed the assertion walked it too, to book
+    # the ``account_opening`` journal entry, until plan task plan#3076.)
     #
     # **Through ``opening_service``'s door rather than by constructing the row
     # here** (plan step X-f3c-2b-2a), and that is ruling **R-ES** applied one
@@ -369,24 +319,15 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             "account, which breaks the E-19 / CRIT-01 invariant."
         )
 
-    # Pair the account with its chart-of-accounts ledger account
-    # (Build-Order Step 2): exactly one Asset/Liability ledger account per
-    # real account, so the double-entry posting ledger has somewhere to
-    # post.  Idempotent and side-effecting only -- the returned Account is
-    # unchanged.  Historical accounts were paired by the Commit-2 backfill
-    # migration; this call is the go-forward half.
-    ledger_account_service.create_ledger_account_for_account(account)
-
-    # Post the account's OPENING anchor correction (Build-Order Step 5): a
-    # non-zero anchor books a balanced opening onto the fresh pairing, so
-    # the linked ledger's ABSOLUTE total equals the asserted balance from
-    # t0 (a $0 anchor books nothing and stays hard-deletable; an amortizing
-    # loan is a structural no-op -- its opening posts from LoanParams at
-    # params-create).  A baseline-less owner is skipped with a loud log and
-    # recovered by ``create_baseline``'s per-user resync.
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
+    # No chart-of-accounts row is paired here.  This tail paired the account
+    # with its stored ``budget.ledger_accounts`` row (Build-Order Step 2), so
+    # the stored ledger's writers had a line to post on, until plan task
+    # plan#3133, which deletes those writers, deleted the pairing first: the
+    # worked-out ledger names an account's line from the account itself
+    # (:func:`app.services.ledger_lines.linked_key`).  The pairing's flush went
+    # too, and nothing here needed it: the account was flushed above for its
+    # id, and the staged opening and assertion reach the database at the
+    # next autoflush or the caller's commit.
 
     logger.info(
         "Created account %s (id=%d, user_id=%d) asserted at $%s on %s",

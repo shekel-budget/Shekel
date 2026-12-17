@@ -1,14 +1,16 @@
 """The account-anchor reconciliation oracle (Build-Order Step 5, Commit 8).
 
-The correctness gate for the WRITE side of Step 5: every NON-loan account
-(checking, savings, investment, property, interest-bearing, non-loan liability)
-posts an OPENING equity correction for its earliest ``AccountAnchorHistory`` row
-and a TRUE-UP correction per later row, mirroring the shipped loan genesis
-pattern.  After this the trial balance closes app-wide and every linked ledger
-sums to an ABSOLUTE balance.  This oracle validates the POSTED ledger against an
-independent second opinion re-derived from the SOURCE tables
-(``budget.transactions`` + ``budget.account_anchor_history``), never against a
-displayed balance and never against the walk / reconcile that produced it.
+The correctness gate for Step 5's correction rule: the worked-out ledger books,
+for every NON-loan account (checking, savings, investment, property,
+interest-bearing, non-loan liability), an OPENING equity correction at its
+earliest ``AccountAnchorHistory`` row and a TRUE-UP correction per later row,
+mirroring the loan genesis pattern (``ledger_lines._account_anchors``).  So the
+trial balance closes app-wide and every linked ledger sums to an ABSOLUTE
+balance.  This oracle validates that ledger against an independent second
+opinion re-derived from the SOURCE tables (``budget.transactions`` +
+``budget.account_anchor_history``), never against a displayed balance and never
+against the read that produced it.  (The rule was the stored ledger's write
+side until plan task plan#3133 deleted its writer.)
 
 The absolute invariant, per non-loan account A in scenario S::
 
@@ -56,15 +58,16 @@ cash oracle is (the ``test_posting_ledger_cash_reconciliation`` package):
     the transfers' side records with
     independently-written Python / SQL, so asserting the two reconcile checks
     what the read BOOKS against the transaction source of truth;
-  * **the production service helpers** -- ``account_posting_total`` and
-    ``settled_transfer_effect`` / ``settled_transaction_effect`` must match the
-    hand-computed literals too.
+  * **the records oracle** -- ``tests/_records_oracle.py``'s
+    ``settled_transfer_effect`` / ``posted_purchase_effect`` must match the
+    hand-computed literals too (they were ``posting_service``'s until plan
+    task plan#3132).
 
 Every account and every settle is produced through the REAL go-forward
-primitives -- ``create_account`` (fires the C6 opening sync),
-``create_settled_cash_transaction`` / ``create_settled_transfer`` (the status
-seam + posting builder), ``apply_anchor_true_up`` (the true-up chokepoint) --
-so every reconciled row was produced exactly as production produces it.  The one
+primitives -- ``create_account``, ``create_settled_cash_transaction`` /
+``create_settled_transfer`` (the status seam), ``apply_anchor_true_up`` (the
+true-up chokepoint) -- so every record the read works out from was produced
+exactly as production produces it.  The one
 non-production affordance is pinning an anchor row's ``created_at`` (via
 :func:`_assert_balance_at`) so the civil-day partition under test is deterministic
 regardless of the test clock or timezone -- the same technique the C5 unit suite
@@ -73,8 +76,6 @@ row's stored ``created_at`` (the one instant the test cannot choose).
 
 Adversarial cases prove the oracle is not vacuous: a read that loses lines makes
 the per-account reconciliation and the trial balance FAIL under the real sweep
-helper.  Tampering the latest anchor balance and injecting one extra stored leg are
-the store's own cases: the first leaves it behind the records, which the sweep's
-parity arm names, and the second unbalances it.  All money is ``Decimal`` from
+helper.  All money is ``Decimal`` from
 strings, with the arithmetic shown per the testing standard.
 """

@@ -29,7 +29,7 @@ for a fence, the kind is this record's reading.
 | id | where | what it guards | why it stays |
 |---|---|---|---|
 | T-09 | `.pylintrc:26` and the `--fail-on` lists in CI, pre-commit and the per-edit hook | loads the shekel checkers and hard-fails their messages | wiring; each message leaves with its checker |
-| T-11 | `tools/pylint/tests/test_shekel_checkers.py` | the checkers' own behaviour | a checker's tests leave with it |
+| T-11 | `tools/pylint/tests/test_shekel_checkers/` | the checkers' own behaviour | a checker's tests leave with it |
 | T-12 | `scripts/hooks/post-edit-python.sh` | E, F and the shekel messages on every edit | lint wiring |
 | T-19 | `scripts/hooks/stop-check.sh`, `scripts/hooks/ENFORCE_PYLINT_FLOOR` | the 10.00 floor and cross-file duplicate code at turn end | lint wiring; the only local catch for cross-file duplicates |
 | T-20 | `scripts/hooks/stop-check.sh` (informational greps) | TODO markers, new disables, `except Exception` | informational; it exits 0 |
@@ -177,10 +177,10 @@ list above with that ruling as its reason. The posted-ledger family is ruled by 
 
 | id | where | what it guards | ruled by | question |
 |---|---|---|---|---|
-| A-18 | `scripts/init_database.py:313` (`resync_all_cash_postings_after_migration`) | re-books every settled source's journal entries at each deploy | the posted-ledger family | `balance:X-ek` |
-| A-19 | `scripts/init_database.py:378` (`backfill_loan_payment_postings_after_migration`) | re-reconciles every loan's corrections at each deploy | the posted-ledger family | `balance:X-ek` |
-| A-22 | `app/services/loan_posting_service/_sync.py:300` (`_assert_checked_projection`) | the posted loan ledger equals the loan's fold, date by date | the posted-ledger family | `balance:X-ek` |
-| A-23 | `scripts/_integrity_consistency.py:232` (DC-10) | an undated movement holding a live journal leg | the posted-ledger family | `balance:X-ek` |
+| A-18 | `scripts/init_database.py:313` (`resync_all_cash_postings_after_migration`) | re-books every settled source's journal entries at each deploy | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
+| A-19 | `scripts/init_database.py:378` (`backfill_loan_payment_postings_after_migration`) | re-reconciles every loan's corrections at each deploy | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
+| A-22 | `app/services/loan_posting_service/_sync.py:300` (`_assert_checked_projection`) | the posted loan ledger equals the loan's fold, date by date | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3093 |
+| A-23 | `scripts/_integrity_consistency.py:232` (DC-10) | an undated movement holding a live journal leg | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
 | A-25 | `app/services/pay_period_gates.py:424` (`reject_moved_ledger`) | removing earlier paychecks when a booked total would move | `pay_calendar:R-PC53`, `R-PC114` | `pay_calendar:C25`; answered yes by plan#2517, deleted by plan#2775 |
 | A-38 | `app/exceptions.py:129` (`ForeignAccountError`) | a balance read handed another owner's account | `R-GV` | `balance:X-el` |
 | A-41 | `app/services/loan_recurrence_sync.py:580` (`sync_loan_payment_start`) | a loan rule's start date re-copied from the loan | `recurrence:R-R29` | `recurrence:R31` |

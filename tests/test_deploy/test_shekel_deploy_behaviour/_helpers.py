@@ -581,9 +581,8 @@ _DOWNGRADE = {
 }
 
 
-#: A migration-bearing release whose entrypoint step 3 ROLLED BACK (plan step
-#: balance:X-cv): the target adds revisions, but its migrations and deploy
-#: hooks are one transaction, so a refusal there leaves the stamp unmoved.
+#: A migration-bearing release whose entrypoint step 3 ROLLED BACK (plan step balance:X-cv):
+#: its migrations, seed and audit-trigger check are one transaction, so the stamp is unmoved.
 _STEP_3_ROLLED_BACK = {
     "old_migrations": "0001_a.py\n",
     "new_migrations": "0001_a.py\n0002_b.py\n",
@@ -592,9 +591,10 @@ _STEP_3_ROLLED_BACK = {
 }
 
 
-#: What ``init_database.py`` prints when a hook refuses: the operator's pointer
-#: to the repair, which only the failed container's log carries.
-_REFUSAL_LINE = "Cash posting resync refused (ruling R-BAL104): transfer(s) [7]"
+#: Part of what ``init_database.py`` prints when step 3 refuses: the operator's pointer to
+#: the repair, which only the failed container's log carries.  The audit-trigger check's
+#: (``app.audit_infrastructure``); a ledger hook's until plan task plan#3077.
+_REFUSAL_LINE = "Missing: budget.transactions (writes to them leave no audit row)."
 
 
 def _refusal(output: str) -> str:

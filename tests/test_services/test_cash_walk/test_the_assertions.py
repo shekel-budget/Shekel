@@ -68,7 +68,8 @@ class TestTheClosingBalancePartition:
         Both fixture rows are PLAIN transactions, so each would move its full
         amount; on the real account the second row's purchases were entirely
         credit-card, so its confirmed cash effect is $0.00 (see
-        :class:`TestSourceFactValuation`'s credit-entry case).
+        ``test_the_sources.py``'s :class:`TestSourceFactValuation`'s credit-entry
+        case).
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
@@ -82,7 +83,7 @@ class TestTheClosingBalancePartition:
         # is what partitions, and the recording minute is not a fact about money.
         for amount in (Decimal("108.15"), Decimal("131.60")):
             create_settled_cash_transaction(
-                seed_user, db.session, period, amount,
+                seed_user, period, amount,
                 settled_on=date(2026, 7, 24),
             )
         db.session.commit()
@@ -105,7 +106,7 @@ class TestTheClosingBalancePartition:
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("50.00"),
+            seed_user, period, Decimal("50.00"),
             settled_on=date(2026, 7, 24),
         )
         db.session.commit()
@@ -118,12 +119,12 @@ class TestTheClosingBalancePartition:
     def test_a_settle_at_exactly_the_assertion_instant_is_absorbed(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The boundary is ``<=``, matching the account posting walk.
+        """The boundary is ``<=``: a source on the assertion's own day is inside it.
 
         A source dated the assertion's own civil day is subsumed by its reset
-        -- the same ``fact.reconciled_through.covers(sources[i][0])`` boundary
-        ``ledger_lines.walk_account_ledger`` applies, so the read fold
-        and the posted ledger partition one boundary rather than two.
+        -- ``fact.reconciled_through.covers(sources[i][0])``, the fold's one
+        boundary, which the worked-out ledger's ``account_corrections`` frames
+        rather than restates, so the fold and the ledger partition one boundary.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[6]
@@ -131,7 +132,7 @@ class TestTheClosingBalancePartition:
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("77.00"),
+            seed_user, period, Decimal("77.00"),
             settled_on=asserted_at.astimezone(DISPLAY_TIMEZONE).date(),
         )
         db.session.commit()
@@ -165,11 +166,11 @@ class TestTheClosingBalancePartition:
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
         _assert_balance(account, Decimal("2932.41"), asserted_at)
         earlier = create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("40.00"),
+            seed_user, period, Decimal("40.00"),
             settled_on=date(2026, 7, 24), name="before",
         )
         later = create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("60.00"),
+            seed_user, period, Decimal("60.00"),
             settled_on=date(2026, 7, 24), name="after",
         )
         db.session.commit()
@@ -223,13 +224,13 @@ class TestEveryAssertionIsReplayed:
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("200.00"),
+            seed_user, period, Decimal("200.00"),
             settled_on=date(2026, 2, 1), name="feb spend",
         )
         march = _instant(2026, 3, 1)
         _assert_balance(account, Decimal("900.00"), march)
         create_settled_cash_transaction(
-            seed_user, db.session, period, Decimal("300.00"),
+            seed_user, period, Decimal("300.00"),
             settled_on=date(2026, 4, 1), name="apr spend",
         )
         may = _instant(2026, 5, 1)
@@ -269,9 +270,9 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
       the last element of a list the walk already holds, so the seam's cash fold
       pays no query for a day it is standing on; and
     * :func:`~app.services.cash_ledger.reconciled_through` is one indexed
-      ``MAX`` for the callers that hold no walk -- the posting self-heal's skip
-      predicate, the entry list's reconciled indicator, and the reconcile panel,
-      none of which should walk an account to render one row.
+      ``MAX`` for a caller that holds no walk -- the dashboard's pulse, which
+      should not walk an account to render one row (the posting self-heal's
+      skip predicate was one more until plan task plan#3133).
 
     **A THIRD statement is what this pins against.**  ``account_posting_service``
     grew its own (``MAX(created_at)`` as an instant, compared against a civil
@@ -396,13 +397,12 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         suite stayed green, because every fixture in this class holds exactly
         one asserted account -- the shape a scoping clause is invisible to.
 
-        What it would cost is not abstract.  The three consumers are the entry
-        list's reconciled indicator, the posting self-heal's skip, and the
-        reconcile panel -- and the panel uses this day as an SQL bound AND
-        STAMPS it onto every ticked purchase as its posting day.  Unscoped, a
-        savings account trued up today would reconcile a checking envelope's
-        purchases against a balance checking never declared, emptying the
-        reservation and writing the wrong ``settled_on`` to the row.
+        What it would cost is not abstract.  It feeds the dashboard's pulse
+        alone (``dashboard_service._pulse``): the balance's as-of caption and its
+        staleness count.  The posting self-heal's skip read it too until plan
+        task plan#3133, and the entry list's indicator and the reconcile panel
+        before that.  Unscoped, a savings account trued up today would caption
+        checking as true today and mark its balance fresh.
 
         Hand-computed: Checking asserts for 2026-03-01, Savings for 2026-09-09
         five months later.  Checking's boundary is 2026-03-01, and it does NOT

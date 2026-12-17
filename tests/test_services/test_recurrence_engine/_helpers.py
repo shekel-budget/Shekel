@@ -6,7 +6,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.scenario import Scenario
 from app.models.transaction_template import TransactionTemplate
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import TransactionType
@@ -14,7 +13,6 @@ from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from app.services.recurrence import fires_on_day_of_month
 from app.services.recurrence import placed_periods, rule_occurrences
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
@@ -39,7 +37,8 @@ from tests._test_helpers import (
 _MATCH_USER_ID = 1
 
 
-#: The cadence the hand-built schedules below are generated at.  Named because
+#: The cadence the hand-built schedule, ``conftest.py``'s ``biweekly_periods``,
+#: is generated at.  Named because
 #: :func:`_calendar` has to STATE it: since plan step C2-b2 a calendar derives
 #: every period's end from the NEXT payday, and the last one's from the owner's
 #: cadence, so the cadence is an input rather than a column to copy.
@@ -50,15 +49,15 @@ _CADENCE_DAYS = 14
 _MONTHLY_DAY = 15
 
 
-#: The day every hand-built schedule in this file opens on, and therefore the
+#: The day ``conftest.py``'s ``biweekly_periods`` opens on, and therefore the
 #: default first occurrence a rule states.
 #:
 #: **A rule STATES its first occurrence since plan step R7c-b** (ruling R-R16),
-#: so each case below names the date its cadence fires on rather than a day of
+#: so each case names the date its cadence fires on rather than a day of
 #: the month the resolver then had to find the first instance of.  The dates
 #: are the ones the old derivation answered for those same cases -- a monthly
 #: day-15 rule against a schedule opening 2026-01-02 anchored 2026-01-15 -- so
-#: every hand-computed assertion in this file still measures what it measured.
+#: every hand-computed assertion over them still measures what it measured.
 _SCHEDULE_OPENS = date(2026, 1, 2)
 
 
@@ -176,9 +175,10 @@ class FakePeriod:
         self.period_index = period_index
 
 
-# --- Pure Pattern Matching Tests ---------------------------------------------
+# --- What the pure pattern matching tests call --------------------------------
 #
-# These exercise the PUBLIC producer (``rule_occurrences``, and before plan
+# ``test_matching.py`` and ``test_dates.py``'s ``TestEndDate`` exercise the
+# PUBLIC producer (``rule_occurrences``, and before plan
 # step R4b-2 the ``match_periods`` adapter) rather than the five ``_match_*``
 # helpers plan step R4a deleted with the reverse matcher.  The behaviour each
 # class asserts is unchanged and is what production reads; what changed is that
@@ -230,15 +230,18 @@ def _matched_periods(rule, calendar, effective_from):
     step R4b-2 -- :func:`~app.services.recurrence.rule_occurrences` and
     :func:`~app.services.recurrence.placed_periods`.  It composes them rather
     than reimplementing the filter, deliberately: a helper that re-stated the
-    predicate would let the 26 assertions below keep passing while production
+    predicate would let the assertions it serves keep passing while production
     drifted, which is the shape a neutral review flagged in this step's first
     draft.
 
-    Every assertion below is about which PERIODS a rule fires in, which is the
-    question the adapter answered, so porting them onto this projection keeps
-    each test asserting what it was written to assert.  Occurrence DATES are
-    pinned separately, by ``tests/test_services/test_recurrence_occurrence.py``,
-    and the projection's own bound semantics by
+    Those assertions are ``test_matching.py``'s (some through :func:`_matches`),
+    :class:`TestEndDate`'s in ``test_dates.py`` and one premise in
+    ``test_generation.py``.  Each is about which PERIODS a rule fires in, which is
+    the question the adapter answered, or that a malformed rule is refused before
+    any is walked, so porting them onto this projection keeps each test asserting
+    what it was written to assert.  Occurrence DATES are
+    pinned separately, by the ``tests/test_services/test_recurrence_occurrence/``
+    package, and the projection's own bound semantics by ``test_generation.py``'s
     :class:`TestThePlacedPeriodsBound`.
 
     Args:
@@ -325,9 +328,7 @@ class _TestRegenerateForTemplateMembers:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
-            template, cadence, **rule_kwargs,
-        )
+        make_cadence_rule(template, cadence, **rule_kwargs)
 
         # Load the relationships for the recurrence engine.
         db.session.refresh(template)
@@ -355,11 +356,12 @@ class _TestRegenerateForTemplateMembers:
 
         Through ``entry_service`` rather than onto the model, because the door
         is where the behaviour under test actually comes from: it runs the
-        entry-capability guard, and its closing ``_resync_after_entry_change``
-        is what stamps the parent's ``actual_amount`` and books the purchase's
-        ledger legs.  A hand-built ``TransactionEntry`` skips all three, so a
-        suite written that way can assert nothing about the ledger -- which is
-        exactly what an adversarial review of plan step R10-a found.
+        entry-capability guard and the payback sync, and until plan task
+        plan#3097 its closing ``_resync_after_entry_change`` booked the
+        purchase's stored ledger legs.  A hand-built ``TransactionEntry``
+        skipped all of that, so a suite written that way could assert nothing
+        about the door -- which is exactly what an adversarial review of plan
+        step R10-a found.
 
         Args:
             txn: The parent transaction.
@@ -382,7 +384,7 @@ class _TestRegenerateForTemplateMembers:
         )
         if settled_on is not None:
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, settle_day=None if settled_on is None else an_entered_day(settled_on),
+                entry.id, seed_user["user"].id, settle_day=an_entered_day(settled_on),
             )
         db.session.flush()
         return entry

@@ -1,8 +1,10 @@
 """Integration: a transfer's settle books ONE figure, whichever door asked.
 
 Plan step **X-f2-c3**, ruling **R-FA** applied to the transfer table.  FOUR
-doors can move a transfer into the settled band and exactly ONE of them froze
-an auto-derived loan payment's live payment-date cash:
+doors could move a transfer into the settled band and exactly ONE of them froze
+an auto-derived loan payment's live payment-date cash (the two shadow doors are
+the transfer's own, asked from a grid leg, since plan step balance:X-bi-6-1,
+ruling **R-BAL87**):
 
 * the grid's shadow "Mark Paid" (``routes/transactions/_shadow_mutations``) --
   it called ``loan_payment_service.live_loan_payment_amount`` itself;
@@ -18,19 +20,17 @@ holding a money rule is this arc's own root cause 1.
 ``update_transfer`` dispatches to it, so these grade the FIGURE at the service
 and then prove each door reaches it.
 
-**WHICH COLUMN the freeze writes stays ``actual_amount``, and that is a
-developer ruling (2026-08-12) rather than an oversight.**  Ruling **R-FH** says
-a derivation belongs in the row's OWN amount and finding **N-241** records that
-it does not go there; this branch BUILT that move and withdrew it, because two
-adversarial reviews measured it unsafe on today's schema -- a manual payment's
-base is ``estimated_amount``, so writing the freeze there compounds the standing
-extra across settle/revert cycles (`$1,599.10` -> `$1,699.10` -> `$1,799.10`),
-and a leftover ``actual_amount`` from a reverted settle would OUTRANK the frozen
-figure through ``COALESCE``.  Plan step **X-au-c**'s ``amount_source`` column is
-what makes the write idempotent and authoritative, so the move is that step's.
-These cases therefore assert ``actual_amount`` AND ``effective_amount``: the
-first is where the freeze lands today, the second is what the ledger books, and
-the second is the one that must never change.
+**WHICH COLUMN the freeze wrote stayed each shadow's ``actual_amount``, a
+developer ruling (2026-08-12)**: this branch BUILT ruling **R-FH**'s move to
+the row's OWN amount (finding **N-241**) and withdrew it, as two adversarial
+reviews measured it unsafe then -- a manual payment's base was
+``estimated_amount``, so a freeze written there compounded the standing extra
+across settle/revert cycles (`$1,599.10` -> `$1,699.10` -> `$1,799.10`), and a
+reverted settle's leftover ``actual_amount`` would have OUTRANKED it through
+``COALESCE``.  The shadows went at plan step balance:X-bi-6-4d-2, and a settled
+transfer's figure is the TRANSFER's own since its 4d-4 half (rulings
+**R-BAL365**, **R-BAL366**).  So these cases assert what the transfer records
+AND what the ledger books, and the second must never change.
 
 **The arithmetic is hand-computed and shown.**  Loan $200,000 / 6% / 360mo:
     P&I    = amortize(200000, 0.06, 360)  = 1,199.10
@@ -40,9 +40,8 @@ The template's dormant price series states a deliberately stale ``$1.00``, so
 a settle that books ``$1.00`` is a settle that missed the freeze and a settle
 that books ``$1,499.10`` is one that took it.
 
-**On production this changes `$0.00` today**: ``budget.loan_payment_settings``
-holds ZERO rows, so no live transfer is an auto-derived loan payment and all 17
-settled transfer shadows on Checking carry ``actual_amount = NULL``.  The route
-that writes that settings row (``routes/loan/payment_transfer.py``) is live, so
-the split opens on the next loan payment transfer created through the loan page.
+**On production this changed `$0.00` (measured 2026-08-12)**:
+``budget.loan_payment_settings`` held ZERO rows (the loan page's route writes
+one), so no live transfer was an auto-derived loan payment and all 17 settled
+transfer shadows on Checking carried ``actual_amount = NULL``.
 """

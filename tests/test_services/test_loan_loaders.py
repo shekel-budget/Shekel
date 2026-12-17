@@ -3,7 +3,8 @@
 :mod:`app.services.loan_loaders` is the leaf layer every loan consumer loads
 through.  These tests pin its C11 centerpiece --
 :func:`~app.services.loan_loaders.load_loan_anchor_facts` -- the ONE anchor
-loader the genesis posting walk and every resolver-input builder share: the
+loader the loan walk (``loan_ledger``, whose genesis corrections the worked-out
+ledger books) and every resolver-input builder share: the
 origination anchor is SYNTHESIZED from the immutable :class:`LoanParams` and is
 ALWAYS the opening (step C1; the origination :class:`LoanAnchorEvent` write is
 retired), while stored ``tracking_start`` and ``user_trueup`` events load as
@@ -24,12 +25,7 @@ from app.enums import LoanAnchorSourceEnum
 from app.extensions import db as _db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
-from app.services import (
-    loan_ledger,
-    loan_loaders,
-    loan_posting_service,
-    loan_resolver,
-)
+from app.services import loan_ledger, loan_loaders, loan_resolver
 from app.utils.dates import anchor_chronology_key
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
@@ -384,9 +380,6 @@ class TestTheOneAnchorChronology:
                     source_id=trueup_source_id,
                     created_at=shared_instant,
                 ))
-            # Write through to the posted ledger, as every production anchor
-            # writer does in the same transaction as the row.
-            loan_posting_service.sync_loan_postings_all_scenarios(loan.id)
             db.session.commit()
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
@@ -597,3 +590,36 @@ class TestTheChronologyKeyItself:
                 facts[1],
             )
             assert loan_resolver.select_latest_anchor(facts) is facts[1]
+
+
+class TestLoadLoanAccountIdsForUser:
+    """``load_loan_account_ids_for_user``: ONE owner's loans, ascending.
+
+    It moved here from the stored ledger's writer's tests, whose per-user
+    resync it served, when plan step plan#2914 deleted the writer; its reader
+    since is the loan-destination route (``routes/_loan_destination.py``).
+    """
+
+    def test_enumerator_returns_only_the_users_loans(
+        self, app, seed_user, seed_second_user,
+    ):
+        """It filters LoanParams by owner, ascending.
+
+        Two loans on the first user and one on the second: each owner's scoped
+        enumeration returns exactly its own loan ids -- proving the join is
+        owner-scoped, not global.
+        """
+        with app.app_context():
+            loan_a = create_loan_account(seed_user, _db.session, name="Loan A")
+            loan_b = create_loan_account(seed_user, _db.session, name="Loan B")
+            loan_c = create_loan_account(
+                seed_second_user, _db.session, name="Loan C",
+            )
+            _db.session.commit()
+
+            assert loan_loaders.load_loan_account_ids_for_user(
+                seed_user["user"].id,
+            ) == sorted([loan_a.id, loan_b.id])
+            assert loan_loaders.load_loan_account_ids_for_user(
+                seed_second_user["user"].id,
+            ) == [loan_c.id]

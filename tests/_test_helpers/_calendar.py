@@ -16,8 +16,8 @@ def open_owner_calendar(user_id, first_payday, num_periods=1, cadence_days=14):
     """Open *user_id*'s pay calendar through the writer that owns the table.
 
     **Plan step ``pay_calendar:C4-b-1``.**  For a test that hand-builds a
-    ``User`` and needs a pay period before ``account_service.create_account``,
-    which refuses an owner who has none.  The sites this replaced each carried
+    ``User`` and needs a pay period (``account_service.create_account``
+    refused an owner with none until ruling plan#3318).  The sites this replaced each carried
     the same five lines -- a bare ``PayPeriod(...)`` setting ``end_date`` and
     ``period_index``, the two values ``pay_period_write._write_derivation``
     DERIVES, and no ``budget.pay_schedule`` row beside them.  *No count is
@@ -189,9 +189,10 @@ def rebuild_calendar_on(user_id, first_payday, num_periods, rhythm):
     **Plan step ``pay_calendar:C4-b-1``.**  The one place the test tree says
     "give this owner that calendar", and it says it by calling
     ``pay_period_admin.reset_pay_periods`` -- the settings-page correction at
-    ``POST /pay-periods/reset``, which wipes every period, records the new
-    batch through the writer and re-syncs the loan genesis postings and the
-    account anchor corrections onto what it built.
+    ``POST /pay-periods/reset``, which wipes every period and records the new
+    batch through the writer.  (It also re-synced the stored ledger's loan
+    genesis postings and account anchor corrections onto what it built, until
+    plan task plan#3076 deleted those re-syncs.)
 
     **A test that builds a pay period by hand builds a row no owner can
     have**, and that is not a style point.  ``end_date`` and ``period_index``

@@ -570,9 +570,9 @@ def load_init_database_module():
     mutates ``DATABASE_URL_APP`` to ``""`` at import time (its deploy-host
     owner-role override, which must run BEFORE the ``app`` import), a
     process-global side effect this restores around the load so it never leaks
-    into the test session.  Shared by the loan and account backfill suites so
-    the importlib + env-restore boilerplate lives in one place (a duplicate-code
-    finding otherwise).
+    into the test session.  Shared so the importlib + env-restore boilerplate
+    lives in one place (a duplicate-code finding otherwise); the loan and account
+    backfill suites it was first written for are gone.
 
     Returns:
         The loaded ``init_database`` module object, exposing

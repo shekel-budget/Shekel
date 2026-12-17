@@ -11,12 +11,14 @@ each correction books, keyed by chart key:
                           0
 
 ``ledger_before`` is the records' own running total just before the assertion
-(:func:`._account_walk.walk_account_ledger`, plan task plan#2525).  The counter
+(:func:`._account_walk.account_corrections`; the records' since plan task
+plan#2525).  The counter
 line is ruling **R-FO**'s dispatch over the account's projection kind
 (:func:`~._chart.anchor_correction_counter_kind`).  The one public answer is
-:func:`account_correction_targets`, which the stored ledger's writer
-reconciles to and the worked-out read sums; it lived in the writer
-(``account_posting_service._anchors``) until plan task plan#2526 moved it here.
+:func:`account_correction_targets`, which the worked-out read sums; it lived
+in the stored ledger's writer (``account_posting_service._anchors``) until
+plan task plan#2526 moved it here, and the writer reconciled to it until plan
+task plan#3133 deleted it.
 
 **The period is DERIVED FROM THE DAY, and since plan step X-f1c3c that is the
 app's ONLY day-to-period rule** (ruling R-DH: *"an assertion's period and the
@@ -24,9 +26,12 @@ civil day it was true are two statements of one fact, and the moment they can
 be set independently they can disagree"*).  Every anchor correction, cash and
 loan alike, is filed through
 :meth:`app.services.pay_calendar.PayCalendar.filing_period` against the entry's
-own date, loaded through the one door both writers share
-(:func:`app.services.pay_calendar.calendar_for`, which the writer loads
-through ``_posting_reconcile.filing_calendar_for``).
+own date, on the owner's calendar
+(:func:`app.services.pay_calendar.calendar_for`).  **The reader that windows by
+paycheck files it, never this rule** (finding plan#2875,
+:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`): a correction's
+line names no paycheck, so the balance sheet and the re-type refusal, which
+read none, ask no calendar.
 
 **That rule became ONE clamp at plan step C2-d.**  It was
 ``loan_ledger.resolve_anchor_pay_period`` -- containment, else the latest
@@ -50,23 +55,23 @@ account's anchor columns, which left that resolver with no caller at all, so it
 is DELETED and one rule remains.
 
 One limit does survive, and it belongs to the ledger rather than to a
-disagreement.  An entry's ``pay_period_id`` and its ``entry_date`` are NOT "two
-columns that cannot drift": whenever no period contains the day, the entry is
-filed in a period its own date falls outside, by construction and deliberately
--- the alternative is a correction filed under no paycheck at all, which every
-per-period reader would then be unable to place; the ``NOT NULL`` on
-``journal_entries.pay_period_id`` EXPRESSES that rather than causing it (ruling
-**pay_calendar:R-PC53**).  What the derivation buys is that
-the drift is a function of the CALENDAR rather than of which clock a writer
-happened to read, and that it self-heals the moment the containing period
-exists.
+disagreement.  A correction's day and the paycheck a reader files it in are
+NOT "two facts that cannot drift": whenever no period contains the day, the
+correction is filed in a period its own date falls outside, by construction
+and deliberately -- the alternative is a correction filed under no paycheck at
+all, which every per-period reader would then be unable to place (ruling
+**pay_calendar:R-PC53**; the ``NOT NULL`` on ``journal_entries.pay_period_id``
+expressed the same requirement while the stored ledger was written).  What
+the derivation buys is that the drift is a function of the CALENDAR rather
+than of which clock a writer happened to read, and that it self-heals the
+moment the containing period exists.
 
 **What that replaced, and the two ways it was wrong** (finding N-161).  The
 key was ``(source kind, entry date)`` with the period carried alongside it in
 a parallel map, written last-fact-wins from ``account_anchor_history``'s stored
-``pay_period_id`` -- the source row's CURRENT period, verbatim what R2 forbids
-(:mod:`app.services.posting_service`: a correction "carries the PAY PERIOD of
-the postings it reverses ... never the source row's current period").  Measured
+``pay_period_id`` -- the source row's CURRENT period, verbatim what R2 forbade
+(the stored ledger's ``posting_service``: a correction "carries the PAY PERIOD
+of the postings it reverses ... never the source row's current period").  Measured
 on production data: two assertions observed 2026-06-03 whose stored periods are
 5 and 6 had posted as ``+$3,054.36`` in period 5 and ``-$2,854.36`` in period
 6 -- one key could not tell them apart, so the second reconciled as a delta
@@ -101,9 +106,9 @@ measurement in prose (finding N-169's other half).  A mis-filed row is a defect
 in the ROW (finding N-168), repaired at its source -- and until it is, the
 ledger states the day's truth rather than inheriting the row's error.
 
-Two same-day assertions always share a containing period, so they still merge
-into one entry; separating THOSE needs an identity the ledger does not carry
-yet (plan step X-ai-s).
+Two same-day assertions always share a key, the day alone saying WHEN, so they
+still merge into one entry; separating THOSE needs an identity the ledger does
+not carry yet (plan step X-ai-s).
 """
 
 from decimal import Decimal
@@ -112,7 +117,6 @@ from app import ref_cache
 from app.enums import PostingKindEnum, PostingSourceEnum
 from app.models.account import Account
 from app.services.account_projection import classify_account
-from app.services.pay_calendar import PayCalendar
 
 from ._account_walk import AccountAnchorCorrection
 from ._chart import (
@@ -147,7 +151,7 @@ def _account_correction_kinds(
     repairs of one ordering; the third was to stop inferring the answer.*
 
     Args:
-        correction: The correction from :func:`._account_walk.walk_account_ledger`
+        correction: The correction from :func:`._account_walk.account_corrections`
             whose kinds to resolve.
 
     Returns:
@@ -172,7 +176,7 @@ def _correction_delta(correction: AccountAnchorCorrection) -> Decimal:
     spelled twice and left to drift.
 
     Args:
-        correction: The anchor correction from :func:`._account_walk.walk_account_ledger`.
+        correction: The anchor correction from :func:`._account_walk.account_corrections`.
 
     Returns:
         The signed linked-ledger delta as a ``Decimal``.
@@ -214,23 +218,21 @@ def _counter_keys(
     create form now ASKS, which is ruling R-EX's own argument about the
     registration payday applied to the other figure nobody can default.
 
-    **A key is named only where a correction really books into it, and a row
-    is minted only for a key a target names.**  A correction whose
-    ``ledger_before`` already equals its anchor balance names no key, so the
-    writer mints nothing for it
-    (:func:`app.services._posting_write.resolve_chart_targets`) and a fresh $0
-    account keeps zero ledger rows and stays hard-deletable -- which the
-    account-delete CASCADE argument rests on.  The writer resolves each key
-    once per reconcile, which is what this function's reuse of a resolved row
-    was for (the resolver issues a query and Checking carries 102
-    corrections).
+    **A key is named only where a correction really books into it.**  A
+    correction whose ``ledger_before`` already equals its anchor balance names
+    no key, so it books no line.  While the stored ledger's writer stood (until
+    plan task plan#3133), that was also why it minted no row for one
+    (``_posting_write.resolve_chart_targets``), so a fresh $0 account kept zero
+    ledger rows and stayed hard-deletable; it resolved each key once per
+    reconcile, which is what this function's reuse of a resolved row was for
+    (the resolver issued a query and Checking carried 102 corrections).
 
     Args:
         account: The non-loan :class:`~app.models.account.Account` being
             reconciled, with ``account_type`` loaded (the dispatch classifies
             it).
         corrections: The account's corrections from
-            :func:`._account_walk.walk_account_ledger`, chronological.
+            :func:`._account_walk.account_corrections`, chronological.
 
     Returns:
         One entry per correction, in the same order: its counter
@@ -239,10 +241,7 @@ def _counter_keys(
 
     Raises:
         ValueError: If the dispatch has no rule for the account's projection
-            kind.  The counter resolver's refusals (an account not the
-            owner's, or an amortizing loan -- both broken invariants at this
-            point, the walk having already classified) are the writer's, at
-            its emit step.
+            kind.
     """
     projection_kind = classify_account(account)
     counters: list[ChartKey | None] = []
@@ -270,7 +269,7 @@ def _account_anchor_correction_target(
     or ``trueup``); the COUNTER leg is its negative, so the two sum to zero and
     the linked ledger's implied balance moves from ``ledger_before`` to the
     asserted value.  A correction whose ``ledger_before`` already equals the
-    anchor balance books NOTHING -- an empty target, so no zero leg is written.
+    anchor balance books NOTHING -- an empty target, so no zero leg is booked.
 
     **The counter leg NAMES what the difference was** (ruling **R-FO**): the
     equity opening, interest income, or change in value, decided by
@@ -280,9 +279,9 @@ def _account_anchor_correction_target(
     every account balance the app reports.
 
     Args:
-        correction: The anchor correction from :func:`._account_walk.walk_account_ledger`.
-        linked: The account's own line's chart key, built once by the
-            reconcile.
+        correction: The anchor correction from :func:`._account_walk.account_corrections`.
+        linked: The account's own line's chart key, built once by
+            :func:`account_correction_targets`.
         counter: This correction's counter chart key from
             :func:`_counter_keys`, or ``None`` when that function found the
             correction books nothing -- the same predicate this function
@@ -306,43 +305,39 @@ def _account_anchor_correction_target(
 
 def _account_anchor_correction_targets(
     corrections: list[AccountAnchorCorrection],
-    calendar: PayCalendar,
     linked: ChartKey,
     counters: list[ChartKey | None],
 ) -> dict[CorrectionKey, ChartLegMap]:
-    """Merge an account's corrections into per-(source, period, date) targets.
+    """Merge an account's corrections into per-(source, day) targets.
 
-    Groups every correction by its ``(source_kind_id, pay_period_id, civil
-    entry_date)`` key and sums the legs within each group
+    Groups every correction by its ``(source_kind_id, None, civil
+    entry_date)`` key -- a correction is budgeted in no paycheck
+    (:data:`._targets.CorrectionKey`) -- and sums the legs within each group
     (:func:`._targets.merge_target_legs`), so two
-    anchors sharing all three key parts net to a single balanced target that
+    anchors sharing their kind and day net to a single balanced target that
     lands the ledger on the LATER value -- exactly the combined jump they
     express (each correction's delta already accounts for the prior one).  A
     correction that books nothing still creates its key with an empty leg
-    map, so an entry it previously posted (now matching) is reversed to
-    zero by the reconcile.
+    map, which books no line (the stored ledger's reconcile reversed an entry
+    it had posted under that key to zero, until plan task plan#3133 deleted
+    it).
 
-    **Both key parts that identify WHEN come off the same fact**: the entry's
-    date IS the assertion's ``observed_on``, and its period is the one that day
-    files under (:meth:`app.services.pay_calendar.PayCalendar.filing_period`,
-    the derivation the loan twin makes and the rule ruling R-DH states).  The
-    stored ``account_anchor_history.pay_period_id`` is deliberately NOT read
-    here -- it is a cache of this same derivation, and a row whose clock split
-    it from its own day would otherwise put the ledger permanently at odds
-    with the grid.  See the module docstring for the production measurement.
+    **WHEN is ONE fact**: the entry's date IS the assertion's
+    ``observed_on``, and the paycheck a reader files it in is the one that day
+    files under (:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`,
+    the derivation the loan twin's lines take too and the rule ruling R-DH
+    states).  The key carried that paycheck, derived here, until finding
+    plan#2875.  The stored ``account_anchor_history.pay_period_id`` was
+    deliberately NOT read here while it stood -- it was a cache of this same
+    derivation, and a row whose clock split it from its own day would have put
+    the ledger permanently at odds with the grid; ruling R-EO deleted the
+    column.  See the module docstring for the production measurement.
 
     Args:
         corrections: The account's corrections from
-            :func:`._account_walk.walk_account_ledger`, chronological.
-        calendar: The owner's whole pay calendar, from
-            :func:`app.services.pay_calendar.calendar_for`.
-            :meth:`~app.services.pay_calendar.PayCalendar.filing_period` is the
-            one place the "is there a period to point at" question is asked and
-            refused, so this carries no precondition of its own -- an earlier
-            draft claimed the loader had already checked, which was a second
-            statement of one predicate and the two had drifted.
-        linked: The account's own line's chart key, built once by the
-            reconcile.
+            :func:`._account_walk.account_corrections`, chronological.
+        linked: The account's own line's chart key, built once by
+            :func:`account_correction_targets`.
         counters: One counter chart key per correction, in the SAME order, from
             :func:`_counter_keys` -- ``None`` where the correction books
             nothing.  Positional rather than keyed because which line a
@@ -350,7 +345,7 @@ def _account_anchor_correction_targets(
             (the first booking opens the books), not of anything on the row.
 
     Returns:
-        ``{(source_kind_id, pay_period_id, entry_date): {chart key: (amount,
+        ``{(source_kind_id, None, entry_date): {chart key: (amount,
         kind_id)}}``.
     """
     targets: dict[CorrectionKey, ChartLegMap] = {}
@@ -363,11 +358,7 @@ def _account_anchor_correction_targets(
         # ``cash_anchor_facts`` already resolves -- and one that put a
         # late-evening Eastern true-up on the next day's entry.
         observed_on = correction.observed_on
-        key = (
-            ref_cache.posting_source_id(source_enum),
-            calendar.filing_period(observed_on).period_id,
-            observed_on,
-        )
+        key = (ref_cache.posting_source_id(source_enum), None, observed_on)
         merge_target_legs(
             targets.setdefault(key, {}),
             _account_anchor_correction_target(correction, linked, counter),
@@ -378,42 +369,34 @@ def _account_anchor_correction_targets(
 def account_correction_targets(
     account: Account,
     corrections: list[AccountAnchorCorrection],
-    calendar: PayCalendar,
 ) -> dict[CorrectionKey, ChartLegMap]:
     """Return an account's opening and true-up legs, keyed per correction.
 
     The ONE answer to "what does this account's anchor history book", which
-    the stored ledger's writer reconciles to
-    (``account_posting_service.reconcile_account_anchor_corrections``) and the
-    worked-out read sums (plan task plan#2526): each correction's two legs --
+    the worked-out read sums (plan task plan#2526; the stored ledger's writer
+    reconciled to it, ``account_posting_service.reconcile_account_anchor_corrections``,
+    until plan task plan#3133 deleted it): each correction's two legs --
     its linked leg on the account's own line and its counter leg on the line
     ruling **R-FO** names (:func:`_counter_keys`) -- merged per ``(source
-    kind, pay period, entry date)`` (:func:`_account_anchor_correction_targets`).
-    A correction that books nothing keeps its key with no legs, so a writer
-    reverses what it once posted there.
+    kind, entry date)`` (:func:`_account_anchor_correction_targets`).
+    A correction that books nothing keeps its key with no legs, which books
+    no line.
 
     Args:
         account: The non-loan account, with ``account_type`` loaded.
         corrections: Its corrections from
-            :func:`._account_walk.walk_account_ledger`, chronological.
-        calendar: The owner's whole pay calendar
-            (:func:`app.services.pay_calendar.calendar_for`), which files each
-            correction by its day (ruling plan#2519).
+            :func:`._account_walk.account_corrections`, chronological.
 
     Returns:
-        ``{(source_kind_id, pay_period_id, entry_date): {chart key: (amount,
+        ``{(source_kind_id, None, entry_date): {chart key: (amount,
         posting_kind_id)}}``.
 
     Raises:
         ValueError: If the counter dispatch has no rule for the account's
             projection kind.
-        PayCalendarError: From
-            :meth:`~app.services.pay_calendar.PayCalendar.filing_period`, when
-            the owner has no materialised pay period to file a correction in.
     """
     return _account_anchor_correction_targets(
         corrections,
-        calendar,
         linked_key(account),
         _counter_keys(account, corrections),
     )

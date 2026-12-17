@@ -40,7 +40,7 @@ from app.services.recurrence import (
 )
 from app.services.recurrence._month_coordinate import week_of_month
 from app.services.recurrence._picker import nominal_day_options
-from tests.test_services.test_recurrence_occurrence import resolved_value
+from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 
 _MONTH = RecurrenceUnitEnum.MONTH
 _FROM_START = WeekdayReading.FROM_START

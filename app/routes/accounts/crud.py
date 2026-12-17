@@ -36,7 +36,6 @@ from app.models.interest_params import InterestParams
 from app.models.investment_params import InvestmentParams
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
-from app.models.pay_period import PayPeriod
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -51,10 +50,8 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
-    account_posting_service,
     account_service,
     definition_delete,
-    ledger_account_service,
     liability_sign,
     pay_period_service,
     transfer_service,
@@ -230,18 +227,15 @@ def create_account():
     # whose account crossed asset <-> liability since the form opened; this
     # form picks its type in the same submission, so the only race left is a
     # CUSTOM type whose category is edited in another tab between render and
-    # POST (permitted while none of its accounts has postings) -- the figure is
-    # then crossed by the category the type has NOW.
+    # POST (permitted unless one of its accounts carries an active goal,
+    # rulings R-CC87 / R-CC91) -- the figure is then crossed by the category
+    # the type has NOW.
     anchor_balance = liability_sign.held_balance(account_type, entered)
 
     # E-19 (Commit 3): the canonical factory in
     # ``app.services.account_service.create_account`` materializes
     # the account row AND a matching origination AccountAnchorHistory
-    # row, and resolves the anchor period from the user's pay-period
-    # inventory.  If the user has zero pay periods, the factory
-    # raises ``ValidationError``; this route converts that into a
-    # redirect to ``/pay-periods/generate`` so the user can fix the
-    # missing-periods state and retry.
+    # row, dated at the day the owner says the balance was true.
     # ``account_type_id`` and ``name`` are required ``AccountCreateSchema``
     # fields, so they are always present in ``data``; lift them out into
     # the ``AccountSpec`` and forward any remaining validated columns
@@ -268,35 +262,14 @@ def create_account():
             **data,
         )
     except ValidationError as exc:
-        # Two shapes reach here and they need different destinations: the user
-        # has NO pay periods (send them to generate some), or the "balance as
-        # of" day is out of bounds (send them back to the form with the
-        # service's own message, which names the day and the bound it broke).
-        #
-        # Discriminated by asking the database, not by re-deriving the
-        # service's own predicate: re-evaluating "is this date in the future"
-        # here would read the clock a second time and could disagree with the
-        # read that raised.
-        has_periods = db.session.query(
-            db.session.query(PayPeriod)
-            .filter_by(user_id=current_user.id).exists()
-        ).scalar()
-        if has_periods:
-            flash(str(exc), "warning")
-            return redirect(url_for("accounts.new_account"))
-        # The reason is the OPENING's posting correction, not anchoring: an
-        # assertion carries no pay period (ruling R-EO deleted the column), so
-        # "the account balance has a period to anchor against" -- what this
-        # string said until plan step X-f1c4c -- named a fact that no longer
-        # exists.  It is the only user-facing copy stating the rule, and it was
-        # left behind when the service's own wording was corrected.
-        flash(
-            "Generate pay periods before creating an account: its opening "
-            "balance posts into the pay period containing the day it is true "
-            "for, and an empty calendar has no such period.",
-            "warning",
-        )
-        return redirect(url_for("pay_periods.generate_form"))
+        # The "balance as of" day is out of bounds: back to the form with the
+        # service's own message, which names the day and the bound it broke.
+        # *A second shape reached here until ruling plan#3318 deleted the
+        # factory's refusal of an owner with no pay periods; this branch
+        # re-asked the database to tell the two apart and sent that one to
+        # the generate-periods page.*
+        flash(str(exc), "warning")
+        return redirect(url_for("accounts.new_account"))
 
     # Auto-create the type-specific params row and resolve the setup-page
     # redirect by projection kind.  The canonical classifier owns the
@@ -401,7 +374,7 @@ def update_account(account_id):
     type_changed = account.account_type_id != old_type_id
 
     # The side effects and the commit live inside the same try/except
-    # because the resync below flushes the pending Account mutation -- the
+    # because the type step below flushes the pending Account mutation -- the
     # version-pinned WHERE clause is checked at flush time, so
     # ``StaleDataError`` would otherwise escape outside the catch.
     # See the matching comment in :func:`true_up`.
@@ -409,22 +382,23 @@ def update_account(account_id):
     def _reconcile_type_effects():
         """Reconcile the type-change side effects (in-transaction step).
 
-        Re-class the stored linked ledger row when the Asset/Liability
-        boundary was crossed, history or not (ruling plan#2785) -- the
-        worked-out ledger classes each line by the account's current type when
-        it reads it -- and re-sync the account's Step-5 anchor corrections so
-        an amortizing-boundary crossing, which ``_validate_update_account``
-        allows only on an account holding no line, swaps correction families
-        instead of stranding one (the sync structurally no-ops for the loan
-        side).
+        Seed the new kind's params row, read off the NEW type.  The worked-out
+        ledger classes each line by the account's current type when it reads
+        it (ruling plan#2785), so a crossing of the Asset/Liability boundary,
+        or of the amortizing one (which ``_validate_update_account`` allows only
+        on an account holding no line), leaves nothing to bring in step.
+        *Until plan task plan#3076 this also re-classed the account's stored
+        linked ledger row and re-synced its stored anchor corrections; no door
+        writes the stored ledger now.*
 
-        **It reconciles nothing for an ANCHOR any more, because this route no
-        longer asserts one** (plan step X-f1e, finding N-195).  It ran the same
+        **It reconciles nothing for an ANCHOR, because this route no longer
+        asserts one** (plan step X-f1e, finding N-195).  It ran the same
         re-sync on ``anchor_changed or type_changed``; with the anchor branch
-        deleted, a type change is the only thing here that can move a posted
-        correction, so the whole body is one condition.  A balance assertion
-        re-syncs through its own door (``anchor_service.apply_anchor_true_up``),
-        which is where the assertion is now written.
+        deleted, a type change was the only thing here that could move a
+        posted correction, so the whole body was one condition.  A balance
+        assertion goes through its own door
+        (``anchor_service.apply_anchor_true_up``), which is where the assertion
+        is now written.
 
         **It stopped touching entries at plan step S1-c** (ruling R-DH (d)).  An
         anchor change here used to bulk-flip ``is_cleared``, which made "is this
@@ -446,16 +420,11 @@ def update_account(account_id):
         if not type_changed:
             return
         # Flush the new FK and expire the stale ``account_type``
-        # relationship so the re-class and the resync's classifier both
-        # read the NEW type (the relationship attribute is not refreshed
-        # by the setattr alone).
+        # relationship so the seeder's classifier reads the NEW type (the
+        # relationship attribute is not refreshed by the setattr alone).
         db.session.flush()
         db.session.expire(account, ["account_type"])
         ensure_type_params(account, classify_account(account))
-        ledger_account_service.sync_linked_ledger_class(account)
-        account_posting_service.sync_account_anchor_postings_all_scenarios(
-            account.id,
-        )
 
     # The reconcile step must run inside the same stale-race guard as
     # the commit (it flushes and can itself raise StaleDataError).
@@ -719,15 +688,15 @@ def hard_delete_account(account_id):
           the database refuses of a hidden row.  Their series rows cascade
           with them; the merchant rules that could name one cascade with the
           ACCOUNT already (``fk_merchant_rules_owner``).
-        - A loan's per-loan chart rows, whose RESTRICT key would refuse the
-          account otherwise.
       CASCADE-FK dependents (LoanParams, InterestParams,
       InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
-      LoanFeatures, and the account's own chart rows and every stored leg on
-      them) are auto-deleted by PostgreSQL when the account row is removed.
-      A stored entry with a leg elsewhere keeps that leg: the running app
-      holds no DELETE on the journal, nothing reads a leg its movement has
-      left, and X-ew's third leaf (plan#2516) deletes the store.
+      LoanFeatures) are auto-deleted by PostgreSQL when the account row is
+      removed.  The stored ledger's tables hold no row since migration
+      ``d913d743c78c`` emptied them (ruling plan#3068), and X-ew's third
+      leaf (plan#2516) deletes them; until plan task plan#3133 a loan's
+      per-loan chart rows were cleared here ahead of their RESTRICT key, and
+      the account's own chart rows and every stored leg on them cascaded
+      with it.
     """
     account = get_or_404(Account, account_id)
     if account is None:
@@ -776,16 +745,6 @@ def hard_delete_account(account_id):
         return _archive_instead_of_delete(account, account_id, history_refusal)
 
     # All guards passed -- permanently delete.
-    # A loan's terms go first, before step 1.  Step 1's delete of a hidden
-    # payment re-syncs the loan it left, and a loan the store is short of
-    # would have the sync post on the very chart rows step 3 disposes of:
-    # those legs go by the cascade, their entries stay empty, and the balanced
-    # trigger their inserts queued refuses at COMMIT.  A loan with no terms
-    # walks to nothing and the sync writes nothing
-    # (``LoanLedgerWalk.is_empty``, the N1 guard), so this door never writes
-    # on rows it deletes.
-    db.session.query(LoanParams).filter_by(account_id=account_id).delete()
-
     # Step 1: delete remaining Transfer rows (soft-deleted or ghost
     # ad-hoc) through the transfer service, which every write of a transfer
     # goes through (CLAUDE.md, Architecture).
@@ -828,6 +787,13 @@ def hard_delete_account(account_id):
     # relationships on Account.  Without explicit relationships,
     # SQLAlchemy's unit of work tries to SET NULL on their account_id
     # column before the DB-level CASCADE fires, violating NOT NULL.
+    # A loan's terms are among them.  They went first, ahead of step 1, from
+    # plan task plan#2867 until plan task plan#3076: step 1's delete of a
+    # hidden payment re-synced the loan it left, and a loan with no terms
+    # walked to nothing, so that sync could not post on the chart rows this
+    # step disposed of.  Plan task plan#3075 deleted that re-sync, and with it
+    # the reason for the order.
+    db.session.query(LoanParams).filter_by(account_id=account_id).delete()
     db.session.query(InterestParams).filter_by(account_id=account_id).delete()
     db.session.query(InvestmentParams).filter_by(account_id=account_id).delete()
     db.session.query(AssetAppreciationParams).filter_by(
@@ -840,7 +806,10 @@ def hard_delete_account(account_id):
     db.session.query(EscrowLine).filter_by(account_id=account_id).delete()
     db.session.query(RateHistory).filter_by(account_id=account_id).delete()
     db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
-    ledger_account_service.dispose_loan_chart_rows(account_id)
+    # A loan's stored per-loan chart rows were cleared here, ahead of the
+    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until plan task
+    # plan#3133: migration ``d913d743c78c`` emptied the stored ledger's tables
+    # and no door writes them, so no row can hold the delete (ruling plan#3068).
 
     # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
     # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must

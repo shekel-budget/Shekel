@@ -39,7 +39,7 @@ tracing -- because two of them are SUBSETS of two others:
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
   2. **SALARY** -- a paycheck, priced by the salary profile driving its
-     template (``income_service.salary_net_for`` over the pass's
+     template (``salary_row_pricing.salary_net_for`` over the pass's
      ``SalaryPricing``).  A SUBSET of rule 3: ``SalaryProfile.template_id``
      names an ordinary transaction template.
   3. **TEMPLATE** -- an ordinary recurring row, priced by its definition's
@@ -175,7 +175,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # named here for the same reason until plan step X-au-g-2a; rule 4's
     # producer is a module of THIS package now, so nothing about it needs
     # deferring and there is no import to keep.
-    from app.services.income_service import SalaryPricing
+    from app.services.salary_row_pricing import SalaryPricing
 
 
 def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -197,14 +197,15 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     classifier :func:`amount_rule` with it; the harness's docstring holds its
     negative control and what else it cannot see.  The
     ``tests/test_services/test_amount_source/`` package grades what no
-    database shows: the figure each rule answers, hand-computed
-    (``test_what_each_rule_answers.py``); the dispatch's totality and the
-    declaration that picks the rule (``test_which_rule_prices_a_row.py``);
-    each refusal, the scenario pin among them, reached and shown to raise
-    (``test_what_the_resolver_refuses.py``); the column, status and clock the
-    rules do not read (``test_what_the_rules_do_not_read.py``); and the basis
-    this reads and the maps that answer through it
-    (``test_the_basis_and_its_maps.py``).
+    database shows: the figure each rule answers, hand-computed, and each of
+    a rule's refusals reached and shown to raise
+    (``test_what_each_rule_answers.py``); the dispatch's totality, the
+    declaration that picks the rule, the scenario pin's refusal, and the
+    status and clock no rule reads (``test_which_rule_prices_a_row.py``); the
+    column the rules do not read,
+    and the basis this reads (``test_what_pricing_reads.py``); and a
+    definition's price and the maps that answer through the basis
+    (``test_definitions_and_the_batch.py``).
 
     *This paragraph said "proven equal to the answer the app gives today for
     every one of the 997 rows" of the 2026-08-12 production clone, on that
@@ -582,8 +583,9 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
 def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     """Rule 2: a paycheck is worth what its salary profile pays for that period.
 
-    Delegates to :func:`app.services.income_service.salary_net_for` over the
-    pass's :class:`~app.services.income_service.SalaryPricing`, which since
+    Delegates to :func:`app.services.salary_row_pricing.salary_net_for` over
+    the pass's :class:`~app.services.salary_row_pricing.SalaryPricing`, which
+    since
     plan step **X-au-d** is the only producer of a ROW's amount: generation
     used to write a second copy of this derivation into ``estimated_amount``
     and it now declares the row instead.
@@ -649,7 +651,7 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     # this module's load path, the same reason ``amount_basis`` imports it at
     # call time (finding N-267).
     # pylint: disable=import-outside-toplevel
-    from app.services.income_service import salary_net_for
+    from app.services.salary_row_pricing import salary_net_for
     net = salary_net_for(txn, basis.salary)
     if net is None:
         raise AmountUnresolvable(
@@ -789,8 +791,8 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     both on the installment (as ruling D5 had put the escrow), so the
     derivation takes no date and the whole package makes no clock call --
     an AST census over every module in it, asserted by
-    ``test_amount_source.test_what_the_rules_do_not_read
-    .TestTheAmountModelReadsNoClock``.
+    ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``.
 
     **Only a seeded loan grades it, whatever a database holds**: the
     production harness, ``tests/manual/verify_amount_resolver.py``, resolves

@@ -11,7 +11,7 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import calendar_for
-from app.services import income_service
+from app.services import income_service, salary_row_pricing
 from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
@@ -203,8 +203,8 @@ def _net_map(user_id, scenario_id, rows):
     """What the salary derivation answers for each of *rows*, where it answers.
 
     Plan step X-au-c2b split the producer into an owner-scoped DERIVATION
-    (:func:`income_service.salary_pricing`) and a per-row lookup
-    (:func:`income_service.salary_net_for`), so the map these tests grade is
+    (:func:`salary_row_pricing.salary_pricing`) and a per-row lookup
+    (:func:`salary_row_pricing.salary_net_for`), so the map these tests grade is
     something a caller builds rather than something the producer returns.
 
     **It was ``_live_net_map`` and asked the READ-TIME REPAIR until plan step
@@ -215,12 +215,12 @@ def _net_map(user_id, scenario_id, rows):
     filters on neither (finding **N-262**), which is what
     ``test_the_salary_net.TestSalaryNetFor`` now grades.
     """
-    pricing = income_service.salary_pricing(
+    pricing = salary_row_pricing.salary_pricing(
         scenario_id, income_service.derived_paycheck_pricing(user_id),
     )
     answers = {}
     for txn in rows:
-        net = income_service.salary_net_for(txn, pricing)
+        net = salary_row_pricing.salary_net_for(txn, pricing)
         if net is not None:
             answers[txn.id] = net
     return answers

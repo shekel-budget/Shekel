@@ -33,6 +33,16 @@ extend-exclude = [
   # (tools/quill/_recorded.py): GitHub's machine text -- node ids, commit
   # signatures -- not ours to spell.
   "tools/quill/recorded/**",
+  # Recorded scanner output the image scan's tests read (tools/update/
+  # test_scan.py, test_scan_seen.py): Grype's machine text -- package ids,
+  # digests, CPEs -- not ours to spell (a catalog's id `df023aded3c8f9cf`
+  # read as "aded", 2026-11-13).
+  "tools/update/recorded/**",
+  # gitleaks's own rules, copied word for word below the file's header
+  # (plan#4627): its rule ids, regexes and stopwords are gitleaks's text,
+  # and a stopword "corrected" (`acces`, `progres`) would change what the
+  # forge's secret check calls a secret.
+  "forge/gitea/secret-check/gitleaks.toml",
 ]
 
 # A git SHORT HASH is never a typo, and this is the STRUCTURAL form of that
@@ -62,6 +72,7 @@ hsa = "hsa"
 astroid = "astroid"    # the pylint AST library (tools/pylint/)
 selectin = "selectin"   # SQLAlchemy's lazy="selectin" loader strategy (app/models/pay_stub.py)
 froms = "froms"         # SQLAlchemy's Select.get_final_froms(), a statement's FROM list (test_no_path_reads_a_sides_record_alone.py)
+oif = "oif"             # nftables' output-interface keyword: `fib saddr . iif oif exists` (forge/ci-runner/network.sh)
 # Jinja/loop-variable abbreviations used as template conventions.
 ded = "ded"            # {% for ded in pretax_deductions %}
 ect = "ect"            # {% for ect in employer_contribution_types %}

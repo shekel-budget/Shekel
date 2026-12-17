@@ -1,9 +1,12 @@
-"""A failed deploy: the re-pin a migration-bearing release refuses and a pure revert keeps, a
-step-3 refusal rolled back with its log saved, the stamp read once the target is stopped, and
-the refusal saying only what the stamp shows.
+"""A failed deploy: the stamp is read once the target is stopped, the previous image is re-pinned
+only when it resolves that stamp, and a refusal says only what the stamp shows.
 """
 
 from __future__ import annotations
+
+import subprocess
+
+import pytest
 
 from ._helpers import (
     _DEPLOY_SCRIPT,
@@ -17,9 +20,6 @@ from ._helpers import (
     _NO_MIGRATIONS,
     _STEP_3_ROLLED_BACK,
     _REFUSAL_LINE,
-    _last_stamp_read,
-    _compose_ups,
-    _FAILURE_PATHS,
     _refusal,
     _NEW_SHORT,
 )
@@ -193,6 +193,50 @@ class TestAStep3RefusalRollsBack:
         assert list(stack.backup_dir.glob("*.failed-container.log")) == []
 
 
+def _last_stamp_read(
+    calls: list[str], result: subprocess.CompletedProcess,
+) -> int:
+    """Return the index of the last ``alembic_version`` read among *calls*.
+
+    Args:
+        calls: The stub's invocation log, in order.
+        result: The completed run, rendered if no read was made.
+
+    Returns:
+        The position of the latest stamp read: after a failure, the re-read.
+    """
+    reads = [i for i, call in enumerate(calls) if "alembic_version" in call]
+    assert reads, f"the stamp was never read.  {_said(result, calls)}"
+    return reads[-1]
+
+
+def _compose_ups(
+    calls: list[str], result: subprocess.CompletedProcess,
+) -> list[int]:
+    """Return the positions of every ``docker compose up`` among *calls*.
+
+    Every caller expects at least the deploy's own, so an empty list fails
+    here with the run's diagnosis rather than as an ``IndexError`` at the
+    caller's subscript.
+
+    Args:
+        calls: The stub's invocation log, in order.
+        result: The completed run, rendered if compose never ran.
+
+    Returns:
+        The deploy's own ``compose up`` first, then any re-pin's.
+    """
+    ups = [i for i, call in enumerate(calls) if call.startswith("compose up")]
+    assert ups, f"docker compose up never ran.  {_said(result, calls)}"
+    return ups
+
+
+_FAILURE_PATHS = pytest.mark.parametrize(
+    "failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    ids=["health-check", "compose"],
+)
+
+
 class TestTheStampIsReadOnceTheTargetIsStopped:
     """Plan step balance:X-cv, rulings R-BAL115 and R-BAL119: the re-read is final.
 
@@ -286,7 +330,7 @@ class TestTheStampIsReadOnceTheTargetIsStopped:
             < _position(calls, "stop probe-app", result)
         ), _said(result, calls)
         assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
-        assert f"{_DEPLOY_SCRIPT} {_OLD}" in _flat(output)
+        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(output)
 
 
 class TestTheRefusalSaysOnlyWhatTheStampShows:
@@ -321,7 +365,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert "UNKNOWN" in refusal
         assert "COMMITTED" not in refusal
         assert "stamped at" not in refusal
-        assert f"{_DEPLOY_SCRIPT} {_OLD}" in _flat(refusal)
+        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(refusal)
 
     def test_a_stamp_the_target_resolves_names_starting_it_again(self, stack):
         """Step 3 committed a stamp the new image wrote: restart first, restore second."""

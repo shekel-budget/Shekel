@@ -146,7 +146,7 @@ def _apply_own_column(records):
     the mapped column would report every derived row as held and exit 0: N-445's
     outcome through a new door.  The suite proves that helper reaches the real
     column (``test_a_declared_row_cannot_carry_a_rival_figure_at_all``, in
-    ``test_amount_source/test_what_the_rules_do_not_read.py``, flushes one and
+    ``test_amount_source/test_what_pricing_reads.py``, flushes one and
     catches the ``IntegrityError``), but that is out of band from the run whose
     report quotes the number.
 

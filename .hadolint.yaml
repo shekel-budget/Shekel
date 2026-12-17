@@ -1,4 +1,5 @@
-# hadolint configuration for the Shekel Dockerfile
+# hadolint configuration for Shekel's Dockerfiles: production's image, and
+# forge/ci-runner's CI job machines
 # (polyglot-cleanup Phase 5, docs/audits/polyglot-cleanup/tooling.md).
 #
 # DL3008 (pin versions in apt-get install) is IGNORED with rationale: it
@@ -6,7 +7,9 @@
 # -- the base image is digest-pinned for reproducibility AND both stages
 # run `apt-get upgrade` so a CVE landing in Debian's repos between digest
 # refreshes is picked up on the next build. Pinning individual apt
-# package versions would defeat that currency mechanism.
+# package versions would defeat that currency mechanism. forge/ci-runner's
+# Dockerfile takes Ubuntu's packages the same way, on a digest-pinned base,
+# and pins by sha256 every package it fetches from elsewhere.
 #
 # The other two audit-class findings are FIXED in the Dockerfile, not
 # ignored: DL3013 (unpinned pip) by the pinned `gunicorn==` line (CI/DF-01), and

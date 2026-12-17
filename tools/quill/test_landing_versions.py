@@ -16,8 +16,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main
 from tools.quill._git import task_file
-from tools.quill._histories import MON, Lookup, card_node, claim, judging, never, reader, start
-from tools.quill._histories import tracker, verdict
+from tools.quill._histories import MON, Door, claim, judging, never, start, verdict
 
 #: What the base's image leaves out, as the repository's own ignore file does: the lock,
 #: ``pyproject.toml`` and the app are in it.
@@ -84,13 +83,13 @@ def _pinned(tmp_path, tags):
 @pytest.fixture(name="check")
 def _check(capsys, pinned):
     """The check over pull request #600 of branch ``head`` at ``head_sha`` into ``dev``,
-    whose tip is ``onto`` (:func:`_histories.judging`), reading the tracker through
-    ``github`` (no read allowed when None); its exit status, output and error."""
+    whose tip is ``onto`` (:func:`_histories.judging`), asking ``door`` for rule 7 (none may
+    be asked when None); its exit status, output and error."""
     judged = judging(capsys, pinned[0])
 
-    def _run(onto, head_sha, head, *, github=None):
+    def _run(onto, head_sha, head, *, door=None):
         """Judge pull request #600 of ``head`` into ``dev`` (the fixture)."""
-        return judged(onto, head_sha, head, "dev", reader(github) if github else never)
+        return judged(onto, head_sha, head, "dev", door or never)
 
     return _run
 
@@ -101,7 +100,7 @@ def _check(capsys, pinned):
 ], ids=["the lock", "a FROM line", "a compose image line", "a publish uses line", "all four"])
 def test_a_change_moving_pinned_versions_alone_lands_with_no_card(check, pinned, paths):
     """dependabot/... or the Monday refresh moves versions within their majors, in one file
-    or all four: it changes production, writes no marker, and lands, the tracker unread."""
+    or all four: it changes production, writes no marker, and lands, the door never asked."""
     root, base = pinned
     head = commit_files(root, base, "chore(deps): versions",
                         {path: _MOVED[path] for path in paths})
@@ -157,7 +156,7 @@ def test_a_change_moving_more_than_versions_is_refused_saying_what_more(check, p
     the lock, a version line with another edit to its file, a digest moved with its image's
     name, an app edit, a plan record changed beside the versions, or an action's commit its
     release does not tag (ruling plan#2474): each still needs a card, and the refusal says
-    what more the change does.  The tracker is not read."""
+    what more the change does.  The door is not asked."""
     root, base = pinned
     head = commit_files(root, base, "chore(deps): versions", change)
     status, out, _ = check(base, head, "dependabot/versions")
@@ -191,6 +190,5 @@ def test_a_cards_claim_carrying_a_version_move_lands_by_its_marker(check, pinned
     root, base = pinned
     _, tip = claim(root, base, 212)
     work = commit_files(root, tip, "the move", {"uv.lock": lock})
-    github = Lookup(tracker(card_node(212)))
-    assert check(base, work, "card/212", github=github)[:2] == (
+    assert check(base, work, "card/212", door=Door())[:2] == (
         0, verdict("card/212", 1, 0) + "\n")

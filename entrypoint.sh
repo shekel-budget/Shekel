@@ -24,7 +24,7 @@ entrypoint_failed() {
     echo "  - Audit triggers absent or short of the expected count"
     echo ""
     echo "To view full logs:  docker logs shekel-prod-app"
-    echo "Troubleshooting:    https://github.com/saltyreformed-labs/Shekel#troubleshooting"
+    echo "Troubleshooting:    https://github.com/shekel-budget/Shekel#troubleshooting"
     echo ""
 }
 trap entrypoint_failed ERR
@@ -362,7 +362,7 @@ unset SEED_USER_PASSWORD SEED_USER_EMAIL SEED_USER_DISPLAY_NAME
 # dev container's boot).
 if grep -qs ' /var/www/static ' /proc/mounts; then
     echo "Copying static files to shared volume..."
-    if ! cp -r /home/shekel/app/app/static/* /var/www/static/; then
+    if ! cp -R /home/shekel/app/app/static/* /var/www/static/; then
         echo "ERROR: static file copy to /var/www/static failed" >&2
         echo "       (volume read-only? disk full?). Refusing to start with" >&2
         echo "       potentially stale static assets." >&2

@@ -1,0 +1,10 @@
+---
+# Gitea's runner in a job machine, installed as /etc/gitea-runner/config.yaml
+# (forge/ci-runner/README.md, "The slots").  Every key not here keeps its
+# default: `gitea-runner config generate` prints them all.
+runner:
+  # init.sh puts the slot's registration here, from its read-only drive.
+  file: /home/runner/.runner
+  # A machine reaches no internet (ruling plan#4457), so JavaScript actions
+  # run the image's Node on PATH, not one downloaded for each job.
+  node_download: false

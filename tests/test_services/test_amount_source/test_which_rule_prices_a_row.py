@@ -1,5 +1,7 @@
-"""Which rule prices a row: the dispatch's two answer tables, the classification and the order two
-of its arms depend on, and the declared column that alone decides (finding N-262).
+"""Which of ruling R-FI's rules prices a row: the total dispatch graded against the enum, the
+classification and the refinement order two of its arms depend on, the declaration as the only
+statement of ownership (finding N-262), the scenario pin that replaced the membership check, a
+price that reads no status, and an amount model that asks no clock.
 """
 
 from decimal import Decimal
@@ -8,21 +10,33 @@ import pytest
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.exceptions import AmountUnresolvable
 from app.models.transaction import Transaction
 from app.services import status_seam
-from app.services.cash_ledger import AmountRule, amount_rule
+from app.services.cash_ledger import (
+    AmountRule,
+    derived_amount_basis,
+    amount_rule,
+    amounts_by_key,
+    contribution_of,
+    resolve_transaction_amount,
+    resolve_transfer_amount,
+)
 from app.services.cash_ledger import transfer_amount_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
 from app.services.cash_ledger._amount_source import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
 from tests._test_helpers import add_txn, one_off_row_of, payback_row_of, settlement_if_settling
+from app.services.transfer_legs import parent_of
 
 from ._helpers import (
     _OLD_PRICE,
     _NOT_AN_ANSWER,
+    _basis_for,
     _resolve,
     _priced_template,
     _salary_template,
     _template_row,
+    _legs_of,
     _loan_payment,
 )
 
@@ -299,3 +313,298 @@ class TestTheDeclarationDecides:
         db.session.flush()
         assert amount_rule(txn) is AmountRule.TEMPLATE
         assert _resolve(seed_user, txn) == _OLD_PRICE
+
+
+class TestThePinsAreTheContractNow:
+    """The guard that replaced ``priced_ids``, and the axis it protects.
+
+    Deleting the membership set removed a refusal, and an adversarial review of
+    this step's own build pointed out that its replacement control proved the
+    SAFE direction -- a basis answers for a row it was not built over -- while
+    the unsafe one had nothing asserting it.  The unsafe direction is not a
+    miss, it is a silently different number: ``LoanPricing`` resolves a loan
+    against ITS scenario's payment history, so a foreign basis answers a
+    different ``monthly_payment`` and says nothing.
+
+    ``scenario_id`` is a NOT NULL column on every row, so the check is total
+    where the membership set was only ever as good as the caller's row list.
+    """
+
+    def test_a_row_from_another_scenario_is_REFUSED(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The pins are checked, and the refusal names both scenarios."""
+        txn = add_txn(
+            db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+        )
+        db.session.flush()
+        foreign = derived_amount_basis(
+            seed_user["user"].id, seed_user["scenario"].id + 1,
+        )
+
+        with pytest.raises(AmountUnresolvable, match="prices scenario"):
+            resolve_transaction_amount(txn, foreign)
+
+    def test_the_batch_refuses_the_same_way(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """``amounts_by_key`` inherits it: no row is priced past the pins.
+
+        The batch has no status gate above the resolve, so it is the surface a
+        cross-scenario row reaches first on a page that loads every status.
+        """
+        txn = add_txn(db.session, seed_user, seed_periods[0], "Fuel", "60.00")
+        db.session.flush()
+        foreign = derived_amount_basis(
+            seed_user["user"].id, seed_user["scenario"].id + 1,
+        )
+
+        with pytest.raises(AmountUnresolvable, match="prices scenario"):
+            amounts_by_key([txn], foreign)
+
+
+class TestPricingReadsNoSTATUS:
+    """Rules 2 and 4 answer whatever a row's status is, and that is the point.
+
+    Plan step X-au-c2b's headline behaviour change, and an adversarial review of
+    this package found it graded by NO case: every salary and loan fixture here is
+    Projected, so planting ``if not is_projected(txn): return None`` at the top
+    of either rule failed nothing.  The maps those rules used to index were
+    built by the read-time REPAIR, which filters to Projected non-overridden
+    rows -- so a Cancelled paycheck was refused for a reason that has nothing to
+    do with what a paycheck is worth, and a Cancelled loan payment was refused
+    as though its LOAN would not resolve, which is a different and alarming
+    statement.
+
+    Finding **N-262**'s rule one tier down: status says whether a row COUNTS,
+    never what prices it.  ``routes/grid/page.py`` prices every loaded row with
+    no status predicate, and ``test_which_rule_prices_a_row.py`` records that
+    production carries 7
+    Cancelled and 2 Credit template-linked rows, so the arm is reachable the day
+    a cutover declares that bucket derived.
+    """
+
+    @pytest.mark.parametrize(
+        "status_enum",
+        [StatusEnum.CANCELLED, StatusEnum.CREDIT, StatusEnum.RECEIVED],
+    )
+    def test_a_paycheck_prices_the_same_whatever_its_status(
+        self, app, db, seed_user, seed_periods, status_enum,
+    ):
+        """Rule 2 answers the live net for a row no repair would touch."""
+        template, _profile = _salary_template(seed_user)
+        projected = _template_row(
+            seed_periods[0], template,
+        )
+        moved = _template_row(
+            seed_periods[1], template,
+        )
+        moved.status_id = ref_cache.status_id(status_enum)
+        db.session.flush()
+        basis = _basis_for(seed_user)
+
+        # Same template, two periods, so the figures are each period's own --
+        # what is asserted is that BOTH answer rather than that they are equal.
+        assert resolve_transaction_amount(projected, basis) != Decimal(
+            _NOT_AN_ANSWER,
+        )
+        assert resolve_transaction_amount(moved, basis) != Decimal(
+            _NOT_AN_ANSWER,
+        )
+
+    @pytest.mark.parametrize(
+        "status_enum", [StatusEnum.CANCELLED, StatusEnum.CREDIT],
+    )
+    def test_a_loan_payment_prices_the_same_whatever_its_status(
+        self, app, db, seed_user, seed_periods, status_enum,
+    ):
+        """Rule 4 resolves the loan for a transfer no balance is counting.
+
+        The repair (``LoanPricing.live_cash``) answered ``None`` for a
+        Cancelled or Credit shadow, which was correct -- there is no stored
+        figure to supersede on a row nobody is counting -- while the RULE still
+        priced it.  Those being different questions is the whole split, and it
+        outlived the repair: plan step X-au-g-2c-2 deleted the producer, and
+        what remains is that the row's BUDGET is its budget whatever its status
+        (ruling E-21), while its CONTRIBUTION is ``$0.00``.  Both are asserted,
+        because either alone would pass on a rule that had started reading
+        status.
+
+        **Asked of the TRANSFER and its checking-side LEG since plan step
+        balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
+        transfer's, its price is ``resolve_transfer_amount``'s and the leg's
+        contribution is ``contribution_of``'s, where all three were the
+        checking-side shadow's.  No door moves a transfer to Credit -- the
+        state machine's transfer workflow has no Credit edge -- so, as on the
+        shadow, the status is written directly; the database holds it, since
+        no CHECK constrains a transfer's status.
+        """
+        xfer = _loan_payment(seed_user, derive=True)
+        xfer.status_id = ref_cache.status_id(status_enum)
+        db.session.flush()
+        # The status RELATIONSHIP, not just the column: the leg's contribution
+        # reads the transfer's ``status`` and the assignment above moves only
+        # the id, so an unexpired row would answer the contribution of the
+        # status it had.
+        db.session.refresh(xfer)
+        basis = _basis_for(seed_user)
+        expense_leg, _income_leg = _legs_of(xfer)
+
+        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
+        assert contribution_of(parent_of(expense_leg), basis) == Decimal("0")
+
+
+#: Every producer that answers "what day is it" without being told.  Matched by
+#: the CALLED name, so ``date.today()``, ``datetime.now(...)``,
+#: ``dt.datetime.utcnow()`` and a bare ``display_today()`` all count however the
+#: module spelled its import.
+#:
+#: **A CONVERTER is not a clock**, and an early draft of this set said otherwise:
+#: ``utc_instant(row.created_at)`` normalises a STORED instant the caller
+#: already has, so listing it made ``cash_ledger._events`` read as a clock
+#: reader twice over.  The distinction is whether the call takes the moment as
+#: an argument or invents it.
+#:
+#: **What this does NOT catch, enumerated rather than claimed away.**  It
+#: matches the CALLED NAME in this package's own source, so four shapes pass:
+#: an alias (``from app.utils.dates import display_today as d`` then ``d()``);
+#: a bound reference (``_CLOCK = date.today`` then ``_CLOCK()``); a SQL clock
+#: (``func.current_date()``, ``text("CURRENT_DATE")``); and -- the widest hole
+#: -- a TRANSITIVE read, where a module here calls a helper that reads the
+#: clock somewhere else.  An adversarial review demonstrated the last one:
+#: adding a ``status_seam.day_is_in_the_future(due)`` branch to
+#: ``_loan_installment`` left this green while pricing every future installment
+#: with no escrow.
+#:
+#: Closing it would need a call graph, and a name-keyed call graph
+#: OVER-connects -- it can establish "something reaches X", never "nothing
+#: does", which is the direction this claim needs.  So the scope is stated
+#: instead: **this grades the shapes this package writes today**, and it is the
+#: reason the module docstrings say the package makes no clock CALL rather than
+#: that it cannot read a clock.
+_CLOCK_PRODUCERS = frozenset({
+    "today", "now", "utcnow", "display_today",
+})
+
+
+def _clock_calls_in(root):
+    """Return ``["<path>:<line>: <expression>", ...]`` for every clock call under it.
+
+    An AST walk rather than a grep: a grep for ``date.today`` matches the word
+    inside a docstring, and this package's docstrings discuss the clock read it
+    no longer makes at length.  Only a ``Call`` node whose called NAME is a
+    clock producer counts.
+
+    Args:
+        root: A :class:`pathlib.Path`, a module read alone or a directory walked.
+
+    Returns:
+        One human-readable location string per clock call found, in path order.
+    """
+    # Pylint: import-outside-toplevel -- the file-wide test convention.
+    import ast  # pylint: disable=import-outside-toplevel
+
+    found = []
+    for path in [root] if root.is_file() else sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                name = func.attr
+            elif isinstance(func, ast.Name):
+                name = func.id
+            else:
+                continue
+            if name in _CLOCK_PRODUCERS:
+                found.append(f"{path}:{node.lineno}: {ast.unparse(node)}")
+    return found
+
+
+class TestTheAmountModelReadsNoClock:
+    """No module of ``cash_ledger`` asks what day it is.
+
+    **Ruling R-IJ's structural consequence** (plan step X-au-g-2b).  The amount
+    model's whole job is *what is this row's amount*, and that is a question
+    about the ROW: its rules read the row's own dates -- a definition's series
+    ``as of`` the row's due date, a loan installment's P&I and escrow on the
+    installment's own day.  A clock read inside it means some row is priced by
+    when the page was opened rather than by what it is.
+
+    ``_amount_basis.amount_basis`` held the last one, building the loan
+    derivation as ``loan_pricing(scenario_id, date.today())`` -- finding
+    **N-40**.  The salary half lost its own at plan step X-as.  With both gone
+    the package makes NO clock call at all, and that is worth pinning as a
+    property rather than leaving as a paragraph: it is the difference between a
+    fact and a habit, and the next derivation added here is the one that would
+    reintroduce it.
+
+    Stated as an ABSENCE, so it needs TWO controls that the answer is not
+    empty for the wrong reason -- a broken walker and a clock-free package
+    return the same thing.  ``test_the_walker_can_see_a_clock_call`` shows the
+    walker firing; ``test_the_scan_reaches_this_package`` shows it reading THIS
+    directory, which the first cannot, since it reads one module outside it.
+
+    The shapes this does not catch are enumerated on :data:`_CLOCK_PRODUCERS`,
+    including the transitive one an adversarial review used to slip a wall-clock
+    branch past it.
+    """
+
+    @staticmethod
+    def _cash_ledger_dir():
+        """Return the ``app/services/cash_ledger`` package directory."""
+        # Pylint: import-outside-toplevel -- the file-wide test convention.
+        import pathlib  # pylint: disable=import-outside-toplevel
+
+        # Pylint: import-outside-toplevel -- the file-wide test convention.
+        import app.services.cash_ledger as package  # pylint: disable=import-outside-toplevel
+
+        return pathlib.Path(package.__file__).parent
+
+    def test_the_walker_can_see_a_clock_call(self):
+        """The walker finds a clock call where one is known to be.
+
+        Without this the assertion below is satisfied by a walker that parses
+        nothing: an empty list is what "no clock" and "measured nothing" both
+        look like.  ``loan_payment_service.load_loan_context`` resolves the
+        loan CARD's escrow at ``date.today()`` -- legitimately: the card answers
+        what the owner pays THIS month -- a stable positive, read as the module
+        file alone, since its parent ``app/services`` holds other clock calls.
+        """
+        # Pylint: import-outside-toplevel -- the file-wide test convention.
+        import pathlib  # pylint: disable=import-outside-toplevel
+
+        # Pylint: import-outside-toplevel -- the file-wide test convention.
+        import app.services.loan_payment_service as module  # pylint: disable=import-outside-toplevel
+
+        found = _clock_calls_in(pathlib.Path(module.__file__))
+        assert found, (
+            "no clock call found in loan_payment_service.py, where the card's "
+            "escrow is resolved at date.today(): the walker measures nothing"
+        )
+
+    def test_the_scan_reaches_this_package(self):
+        """The cash_ledger scan reads real files, and enough of them.
+
+        The positive control above reads ``loan_payment_service.py`` -- one
+        module OUTSIDE this package -- so it cannot tell whether the scan of
+        THIS one read anything.  Without this, "no clock in the amount model" and
+        "resolved a path with no ``.py`` in it" are the same empty list.
+        """
+        scanned = sorted(
+            path.name for path in self._cash_ledger_dir().rglob("*.py")
+        )
+        assert "_amount_basis.py" in scanned and "_loan_installment.py" in scanned
+        assert len(scanned) >= 12, (
+            f"the scan found only {len(scanned)} module(s) in the amount "
+            f"model, so its clock census covers almost nothing: {scanned}"
+        )
+
+    def test_no_module_of_the_amount_model_reads_a_clock(self):
+        """``app/services/cash_ledger`` makes no clock call."""
+        found = _clock_calls_in(self._cash_ledger_dir())
+        assert found == [], (
+            "the amount model read the clock; a row's amount is a question "
+            "about the ROW, and its own dates are what price it (ruling "
+            f"R-IJ): {found}"
+        )

@@ -768,29 +768,28 @@ class TestLoanSetup:
             for anchor_date, balance, _ in self._stored_anchors(db, account)
         ] == [(date(2026, 3, 16), Decimal("25000.00"))]
 
-    @pytest.mark.parametrize(("paid_on", "period_index"), [
-        (date(2026, 2, 19), 3),  # before the Feb 27 origination
-        (date(2026, 2, 27), 4),  # ON the origination day
-        (date(2026, 2, 28), 4),  # the day after: no day falls between them
-    ])
     def test_setup_asks_for_the_origination_day_when_no_later_day_comes_before_the_payment(
-        self, auth_client, seed_user, db, seed_periods, paid_on, period_index,
+        self, auth_client, seed_user, db, seed_periods,
     ):
-        """A payment before, on, or the day after the origination leaves the origination day.
+        """A payment the day after the origination leaves the origination day.
 
-        $500 moves into the account before its loan is set up with an
-        origination of Feb 27 (the payment guard, ruling R-C, has no loan
-        terms to compare against until then): on Feb 19, on Feb 27 itself, or
-        on Feb 28.  In each case no day falls strictly between the
-        origination and the payment, so every stated day that would record a
-        tracking start is on or after the payment, and one before the
-        origination is refused as pre-origination: the sentence asks for the
-        origination day itself -- which states nothing beyond the original
+        $500 moves into the account on Feb 28, before its loan is set up with
+        an origination of Feb 27 (the payment guard, ruling R-C, has no loan
+        terms to compare against until then).  No day falls strictly between
+        the origination and the payment, so every stated day that would
+        record a tracking start is on or after the payment, and one before
+        the origination is refused as pre-origination: the sentence asks for
+        the origination day itself -- which states nothing beyond the original
         amount -- and names Record balance for the correction, rather than
         asking for "a date before" the payment, which would send the owner
         to the origination day without saying the stated balance is then
         dropped.  Following it configures the loan with no tracking start.
+        A payment ON or before the origination is refused at setup instead
+        (ruling plan#4040; ``test_a_loans_start_is_refused_on_its_records.py``):
+        the loan's books open on its origination, so that money is already
+        inside its opening.
         """
+        paid_on, period_index = date(2026, 2, 28), 4
         account = self._unconfigured_auto_loan(
             seed_user, db, "Paid Around Its Origination", opened_on=date(2026, 1, 2),
         )
@@ -908,20 +907,27 @@ class TestLoanSetup:
         parser.feed(page.decode())
         return parser.values, parser.checked
 
-    @pytest.mark.parametrize(("stated_on", "term", "refusal"), [
+    @pytest.mark.parametrize(("stated_on", "term", "originated", "refusal"), [
         # The schema's: a stated day after today (2026-03-20).
-        ("2026-03-21", "60", b"Please correct the highlighted errors"),
+        ("2026-03-21", "60", "2025-01-01",
+         b"Please correct the highlighted errors"),
         # The term cap's: over the Auto Loan type's 120 months.
-        ("2026-03-01", "121", b"Term cannot exceed 120 months"),
+        ("2026-03-01", "121", "2025-01-01", b"Term cannot exceed 120 months"),
         # The pre-origination one: a stated day before the origination.
-        ("2024-12-31", "60", b"Balance date cannot be before the loan"),
+        ("2024-12-31", "60", "2025-01-01",
+         b"Balance date cannot be before the loan"),
         # The tracking-start one (ruling R-R115): on or after the Feb 27
         # payment.
-        ("2026-03-01", "60",
+        ("2026-03-01", "60", "2025-01-01",
          b"A payment into this loan already moved money on Feb 27"),
+        # The loan's start one (card plan#2436, ruling plan#4040): an
+        # origination on the Feb 27 payment's own day.
+        ("2026-03-01", "60", "2026-02-27",
+         b"This loan cannot start on 2026-02-27"),
     ])
     def test_a_refused_setup_comes_back_as_typed(
-        self, auth_client, seed_user, db, seed_periods, stated_on, term, refusal,
+        self, auth_client, seed_user, db, seed_periods, stated_on, term,
+        originated, refusal,
     ):
         """Every refusal the form itself can remedy re-renders every field as typed.
 
@@ -946,7 +952,8 @@ class TestLoanSetup:
         )
         db.session.commit()
         typed = {
-            **self._setup_form(stated_on), "term_months": term, "is_arm": "true",
+            **self._setup_form(stated_on, origination_date=originated),
+            "term_months": term, "is_arm": "true",
         }
 
         resp = auth_client.post(

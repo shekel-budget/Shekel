@@ -1,7 +1,7 @@
 """The stored ledger's tables are emptied: every row of its three tables is deleted
 
 Revision ID: d913d743c78c
-Revises: c3a7e5d91f42
+Revises: e5b2c8a41f73
 Create Date: 2026-11-09 20:06:09
 
 Plan step **balance:X-ew**'s second leaf (plan#2914, task plan#3078), ruling
@@ -98,7 +98,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d913d743c78c"
-down_revision = "c3a7e5d91f42"
+down_revision = "e5b2c8a41f73"
 branch_labels = None
 depends_on = None
 

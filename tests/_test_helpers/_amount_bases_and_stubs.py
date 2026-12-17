@@ -96,7 +96,7 @@ def count_amount_bases(monkeypatch):
     patching a name in one module says nothing about the copy another module
     already holds -- and the arm rebuilding its caller's basis was invisible.
 
-    ``amount_basis`` calls ``income_service.salary_pricing`` unconditionally on
+    ``amount_basis`` calls ``salary_row_pricing.salary_pricing`` unconditionally on
     every construction, through a module ATTRIBUTE resolved at call time, so a
     patch here is seen no matter which module reached the factory -- and
     ``derived_amount_basis``, the pass-less constructor since plan step
@@ -113,16 +113,16 @@ def count_amount_bases(monkeypatch):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services import income_service
+    from app.services import salary_row_pricing
 
     built = []
-    real = income_service.salary_pricing
+    real = salary_row_pricing.salary_pricing
 
     def _counted(scenario_id, paychecks):
         built.append((paychecks.user_id, scenario_id))
         return real(scenario_id, paychecks)
 
-    monkeypatch.setattr(income_service, "salary_pricing", _counted)
+    monkeypatch.setattr(salary_row_pricing, "salary_pricing", _counted)
     return built
 
 
@@ -217,8 +217,8 @@ def write_past_the_amount_seam(row, value):
     typo in application code and the wrong one for a control that means to
     write.
 
-    Its callers (read 2026-11-13): in
-    ``test_amount_source/test_what_the_rules_do_not_read.py``'s
+    Its callers (read 2026-12-16): in
+    ``test_amount_source/test_what_pricing_reads.py``'s
     ``TestTheRulesDoNotReadTheColumnTheyReplace``, the two cases that prove a
     derived answer is invariant under a rival figure (a definition's row
     under its own column, a generated transfer's leg under its parent's) and

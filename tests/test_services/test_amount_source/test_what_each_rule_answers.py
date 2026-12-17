@@ -1,29 +1,35 @@
-"""The figure each rule answers, hand-computed: a row's rules, the transfer rule ruling R-FI's
-CHECK covers, the loan payment rule the production oracle never prices, and a definition's price
-as its rows' own rule (plan step R16-b-2).
+"""The figure each rule answers, hand-computed: a row's own figure, a paycheck's profile, a
+definition's dated series, a transfer's three rules and a loan payment's cash in both modes; and
+every refusal, each reached by a control and shown to raise, since no production row takes one.
 """
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transfer_template import TransferTemplate
 from app.services import pay_list_service, template_amount_service
+from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import (
     AmountRule,
-    DefinitionRow,
+    amount_rule,
     amounts_by_key,
-    definition_cash,
-    is_loan_payment_definition,
+    resolve_transaction_amount,
     resolve_transfer_amount,
 )
 from app.services.cash_ledger import transfer_amount_rule
 from tests._test_helpers import NO_TAX_LAW
-from tests._test_helpers import add_txn, create_savings_account, create_transfer, rebuild_calendar
+from tests._test_helpers import (
+    add_txn,
+    create_savings_account,
+    create_transfer,
+    generate_transfer_of,
+    make_every_period_rule,
+    rebuild_calendar,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_contribution
@@ -41,6 +47,7 @@ from ._helpers import (
     _basis_for,
     _resolve,
     _priced_template,
+    _seriesless_template,
     _salary_template,
     _template_row,
     _legs_of,
@@ -162,7 +169,7 @@ class TestWhatEachRuleAnswers:
         """The SALARY rule routes to the profile, and the row holds nothing.
 
         **There is no second producer of a net paycheck since plan step
-        X-au-d**, so an equality against ``income_service.salary_net_for``
+        X-au-d**, so an equality against ``salary_row_pricing.salary_net_for``
         would be one producer graded against itself -- the shape
         ``X-au-g-2c-3c`` measured false after 200,000 agreeing draws.  What is
         gradeable is that the answer TRACKS THE PROFILE and comes from nowhere
@@ -384,6 +391,132 @@ class TestTheTransferRule:
         assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == _OLD_PRICE
 
 
+class TestEveryRefusalFires:
+    """Each guard, reached and shown to raise.  None of them fires on production."""
+
+    def test_a_template_row_whose_series_is_empty_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Nobody ever stated a price, so no scalar copy is an answer.
+
+        The scalar carries no time dimension, which is why the refusal is a
+        refusal: reading it would price a February row at whatever the template
+        says today.
+        """
+        template = _seriesless_template(seed_user)
+        txn = _template_row(seed_periods[0], template)
+        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+            _resolve(seed_user, txn)
+
+    def test_a_row_whose_template_was_deleted_in_session_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A row still naming a definition that is gone gets the arc's refusal.
+
+        The FK is ``ON DELETE SET NULL``, so the database cannot hold this
+        pairing -- but a hard template delete leaves identity-mapped rows
+        carrying the stale id until the flush, and a review found that state
+        raising a bare ``AttributeError`` out of the salary predicate instead.
+        """
+        template = _priced_template(seed_user)
+        txn = _template_row(seed_periods[0], template)
+        basis = _basis_for(seed_user)
+        txn.template = None
+        with pytest.raises(AmountUnresolvable, match="could not be loaded"):
+            resolve_transaction_amount(txn, basis)
+
+    def test_an_expense_row_on_a_salary_template_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The classifier and its producer disagree, so no rule answers.
+
+        A REAL data state rather than a hand-emptied basis: the classifier calls
+        a template salary-linked whatever its transaction type
+        (``is_salary_linked_template`` reads only the profiles), while
+        ``salary_row_pricing.salary_net_for`` takes INCOME rows only.  Such a row is
+        claimed by the SALARY rule and answered by nothing -- which is the
+        refusal.
+        """
+        template, _profile = _salary_template(
+            seed_user, txn_type=TxnTypeEnum.EXPENSE,
+        )
+        txn = _template_row(seed_periods[0], template)
+        assert amount_rule(txn) is AmountRule.SALARY
+        with pytest.raises(AmountUnresolvable, match="live recompute answered nothing"):
+            _resolve(seed_user, txn)
+
+    def test_a_generated_transfer_with_no_stated_price_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The transfer-level twin of the empty-series refusal."""
+        savings = create_savings_account(
+            seed_user, db.session, "Money Market", Decimal("5000.00"),
+        )
+        template = TransferTemplate(
+            user_id=seed_user["user"].id,
+            from_account_id=seed_user["account"].id,
+            to_account_id=savings.id,
+            name="Unstated Contribution",
+        )
+        db.session.add(template)
+        db.session.flush()
+        # A cadence and no price: the engine's transfer is derived and dated,
+        # and nothing can then answer for it.
+        make_every_period_rule(db.session, template)
+        xfer = generate_transfer_of(template, seed_periods[0])
+        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+            resolve_transfer_amount(xfer, _basis_for(seed_user))
+
+    def test_an_own_row_carrying_no_figure_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The resolver's own totality contract: it answers a Decimal or raises.
+
+        Unreachable through the database: ``ck_transactions_amount_ownership``
+        is what keeps an OWN row's figure present, so the state below is a row
+        written AROUND the CHECK.  ``no_autoflush`` is what makes the RAISE the
+        failure and not the constraint: a review found the un-flushed ``None``
+        reaching PostgreSQL first and the test passing on an ``IntegrityError``
+        instead of on its own assertion.
+        """
+        txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
+        basis = _basis_for(seed_user)
+        with db.session.no_autoflush:
+            # The FOURTH shape: ownership stated as neither a figure nor a
+            # relation.  Since plan step X-au-k the acts refuse it -- a caller
+            # meaning "derived" says so -- so the state is named directly by
+            # the bare value object, which is exactly what SQLAlchemy hands a
+            # half-built row and what the CHECK refuses to persist.
+            txn.amount_ownership = None
+            with pytest.raises(
+                AmountUnresolvable, match="owns its amount and carries none",
+            ):
+                resolve_transaction_amount(txn, basis)
+            state_own_amount(txn, Decimal("35.00"))
+
+    def test_a_transfer_carrying_no_figure_is_refused(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The same totality contract on the second column the model covers."""
+        savings = create_savings_account(
+            seed_user, db.session, "Money Market", Decimal("5000.00"),
+        )
+        xfer = create_transfer(
+            seed_user, seed_user["account"], savings,
+            seed_periods[0], amount=Decimal("75.00"),
+        )
+        with db.session.no_autoflush:
+            # The FOURTH shape, on the transfer side: ownership stated as
+            # neither a figure nor a relation.  See the transaction twin above
+            # for why the bare value object names it since plan step X-au-k.
+            xfer.amount_ownership = None
+            with pytest.raises(
+                AmountUnresolvable, match="owns its amount and carries none",
+            ):
+                resolve_transfer_amount(xfer, _basis_for(seed_user))
+            state_own_amount(xfer, Decimal("75.00"))
+
+
 class TestTheLoanPaymentRule:
     """The one rule the production oracle never prices: a loan payment is a TRANSFER."""
 
@@ -507,118 +640,3 @@ class TestTheLoanPaymentRule:
         # step balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
         with pytest.raises(AmountUnresolvable, match="would not resolve"):
             resolve_transfer_amount(xfer, basis)
-
-
-def _row_of(xfer) -> DefinitionRow:
-    """The four pricing columns a written transfer carries, as the estimate sees them."""
-    return DefinitionRow(
-        template=xfer.template,
-        due_date=xfer.due_date,
-        period_start=xfer.pay_period.start_date,
-        to_account_id=xfer.to_account_id,
-    )
-
-
-class TestTheDefinitionPriceIsTheRowsOwnRule:
-    """:func:`~app.services.cash_ledger.definition_cash`, plan step **R16-b-2** (R-R67).
-
-    The balance seam's ESTIMATED loan tier prices an occurrence no row answers
-    yet, and the estimate must be what the row would resolve to -- or the
-    loan's payoff moves the moment generation writes the row.  Each test
-    prices a WRITTEN transfer twice: through the row's own rule and through
-    :func:`definition_cash` over the same four columns, and asserts the two
-    equal.  The equality is the property; the arithmetic each case pins is
-    the sibling class's, restated so a wrong shared arm cannot pass by
-    agreeing with itself.
-    """
-
-    def test_a_series_priced_definition_answers_the_rows_rule_3_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Rule 3: the definition's series as of the row's due date, $178.00."""
-        template = _priced_transfer_template(seed_user)
-        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
-        basis = _basis_for(seed_user)
-        row = _row_of(xfer)
-
-        estimate = definition_cash(row, basis, subject="the estimate")
-
-        assert estimate == resolve_transfer_amount(xfer, basis)
-        assert estimate == _OLD_PRICE
-        assert not is_loan_payment_definition(xfer.template)
-
-    def test_a_derive_mode_loan_payment_answers_the_rows_rule_4_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Rule 4, derive arm: P&I $1,199.10 + escrow $300.00 = $1,499.10."""
-        xfer = _loan_payment(seed_user, derive=True)
-        basis = _basis_for(seed_user)
-        row = _row_of(xfer)
-
-        estimate = definition_cash(row, basis, subject="the estimate")
-
-        assert estimate == resolve_transfer_amount(xfer, basis)
-        assert estimate == Decimal("1499.10")
-        assert is_loan_payment_definition(xfer.template)
-
-    def test_a_manual_loan_payment_with_an_extra_answers_the_rows_rule_4_figure(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Rule 4, manual arm: the stated $1,300.00 plus the standing $150.00."""
-        xfer = _loan_payment(
-            seed_user, derive=False, extra=Decimal("150.00"),
-        )
-        basis = _basis_for(seed_user)
-        row = _row_of(xfer)
-
-        estimate = definition_cash(row, basis, subject="the estimate")
-
-        assert estimate == resolve_transfer_amount(xfer, basis)
-        assert estimate == Decimal("1450.00")
-
-    def test_an_empty_series_refuses_and_names_the_subject(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """No contract fallback: the estimate refuses exactly where the row would.
-
-        ``standing_installment_cash`` answered the CONTRACT for a definition
-        whose series was empty, which this replaces; a figure nobody stated is
-        refused, and the message names what was being priced rather than a
-        row id it does not have.
-        """
-        savings = create_savings_account(
-            seed_user, db.session, "Never Priced", Decimal("5000.00"),
-        )
-        template = TransferTemplate(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            name="Never Stated",
-        )
-        db.session.add(template)
-        db.session.flush()
-        basis = _basis_for(seed_user)
-        row = DefinitionRow(
-            template=template, due_date=date(2026, 2, 1),
-            period_start=seed_periods[0].start_date,
-            to_account_id=savings.id,
-        )
-
-        with pytest.raises(AmountUnresolvable, match="price series is EMPTY") as caught:
-            definition_cash(row, basis, subject="template 7's occurrence 2026-02-01")
-        assert "template 7's occurrence 2026-02-01" in str(caught.value)
-
-    def test_a_derive_mode_definition_with_no_loan_behind_it_refuses(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The derive arm's refusal fires for an occurrence exactly as for a row."""
-        savings = create_savings_account(
-            seed_user, db.session, "Not A Loan", Decimal("5000.00"),
-        )
-        xfer = _loan_payment(
-            seed_user, derive=True, to_account=savings,
-        )
-        basis = _basis_for(seed_user)
-
-        with pytest.raises(AmountUnresolvable, match="would not resolve"):
-            definition_cash(_row_of(xfer), basis, subject="the estimate")

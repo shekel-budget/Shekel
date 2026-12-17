@@ -3,7 +3,9 @@
 #
 # Usage:
 #   shekel-deploy.sh                   # pull :latest and deploy if new
-#   shekel-deploy.sh sha256:abc...     # deploy that specific digest
+#   shekel-deploy.sh sha256:abc...     # deploy that digest, from the image's address
+#   shekel-deploy.sh --rollback <address>@sha256:abc...
+#                                      # return to an image this machine holds
 #   shekel-deploy.sh --no-verify       # skip cosign (emergencies only)
 #   shekel-deploy.sh --dry-run         # show the plan, change nothing
 #   shekel-deploy.sh --dump-only       # dump the database, print the dump's path
@@ -12,6 +14,16 @@
 # Every run dumps the database before it touches the pin, and refuses to
 # re-pin when the previous image cannot resolve the schema revision the
 # database has been left at.  The notes below say why.
+#
+# --rollback takes the full reference of an image this machine's docker holds,
+# the previous pin, as a refusal prints it whole or a deploy printed it as its
+# `current pin:`, and does by hand what the automatic rollback does: it runs
+# the copy held here, pulls nothing and checks no signature.  The image's
+# address may serve it no longer, and after a move its signature names the
+# repository's earlier home, which the signature check refuses.  A reference
+# the daemon does not hold is refused before anything is touched.  The rest is
+# a deploy's: the stamp pre-flight, the dump, the rewrite, the health wait and
+# the automatic rollback of a failure.  It takes --dry-run, and no digest.
 #
 # --dump-only takes no other argument (-h aside).  It takes the same dump a
 # deploy takes, through the same function, and prints the dump's path as its
@@ -37,11 +49,11 @@
 # (`report_installed_copy`) and says so in its own output, because a comment
 # claiming "these are the same file" is exactly the claim that goes stale.
 # Since plan step balance:X-dm a working copy also needs
-# scripts/_container_lib.sh at ../scripts/ beside it (ruling R-BAL254), and
-# since ruling plan#3544 its own two parts, deploy/_deploy_lib.sh and
-# deploy/_deploy_refusals.sh, beside it in deploy/, all of which the symlink
-# has by construction: a bare hand-copy refuses to start, naming itself and
-# the file it lacks, before this measurement could run.
+# scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and since
+# plan#4352 deploy/_shekel_deploy_lib.sh beside it, holding the run's helpers
+# but three (where it is loaded says which; ruling plan#3544), which the
+# symlink has by construction: a bare hand-copy refuses to start, naming
+# itself and the file it lacks, before this measurement could run.
 #
 # Accepted cost of the symlink, ruled: the CHECKED-OUT WORKING TREE becomes
 # the live deploy path.  A half-finished edit or a feature branch is live the
@@ -90,9 +102,17 @@
 # re-pinning recreates the container and `docker logs` then shows the previous
 # image instead (`save_failed_container_log`).
 #
-# Shekel's prod image is pinned in /opt/docker/shekel/.env via
-# SHEKEL_IMAGE_DIGEST (the compose override consumes it as
-# `ghcr.io/saltyreformed-labs/shekel@${SHEKEL_IMAGE_DIGEST:?...}`).
+# ── The pin ────────────────────────────────────────────────────────
+# Shekel's prod image is pinned in /opt/docker/shekel/.env by its full
+# reference, SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352),
+# which the compose override's app image line consumes
+# (`deploy/docker-compose.prod.yml`).  The pin carries its own address, so every
+# reference this script makes to the image production runs -- the pre-flight's
+# listing, the rewrite, the rollback, the printed restore -- is the pin's own,
+# never rebuilt from IMAGE_REPO: once the image's address moves, the running
+# image is at the old address, which may serve it no longer, and is held only
+# on this machine.  A .env in the layout before, the digest alone in
+# SHEKEL_IMAGE_DIGEST, is refused, naming the host steps that convert it.
 # bump-digest.sh can't touch this because it rejects env-var-templated
 # images on purpose -- this script is the canonical path for shekel.
 
@@ -103,37 +123,49 @@ set -euo pipefail
 # `report_installed_copy` reports it.
 _self=$(readlink -f "${BASH_SOURCE[0]}")
 
-# A file this script loads from its checkout, missing or unreadable, stops it
-# here, before it touches anything, naming this copy and that file: the
-# startup report below has not run, so this is the one line that says which
-# copy stopped.
-cannot_load() {
-    printf '[shekel-deploy] ERROR: %s cannot load %s,\n   %s\n' "$_self" "$1" "$2" >&2
+# The two files this script loads from its own checkout, first, so a copy
+# without either refuses to start, before it touches anything (ruling
+# R-BAL254's words) -- and names itself, since the startup report below does
+# not run.  `_cannot_load` is that refusal, one wording for both.
+_cannot_load() {
+    # _cannot_load <file> <what the script reads from it> <where a copy needs it>
+    printf '[shekel-deploy] ERROR: %s cannot load %s,\n   %s.  Run the repository copy\n   (see its header): a copy needs %s.\n' \
+        "$_self" "$1" "$2" "$3" >&2
     exit 1
 }
 
 # "Is this container running?" has one home in the shell scripts, shared
-# with the backup scripts (plan step balance:X-dm, ruling R-BAL254), loaded
-# from THIS script's checkout, where scripts/_container_lib.sh sits beside
-# deploy/.  First, so a copy without it refuses to start, before it touches
-# anything (the ruling's words) -- and names itself, since the startup report
-# below does not run.
+# with the backup scripts (plan step balance:X-dm, ruling R-BAL254), where
+# scripts/_container_lib.sh sits beside deploy/.
 _container_lib="${_self%/*}/../scripts/_container_lib.sh"
 # shellcheck source=../scripts/_container_lib.sh
-source "$_container_lib" || cannot_load "$_container_lib" "the running-check it reads from its own checkout.  Run the repository copy
-   (see its header): a copy needs scripts/_container_lib.sh at ../scripts/."
+source "$_container_lib" \
+    || _cannot_load "$_container_lib" "the running-check it reads from its own checkout" \
+        "scripts/_container_lib.sh at ../scripts/"
 
-# This script's own functions, in the two files beside it (ruling plan#3544:
-# no file over 1,000 lines), loaded from its checkout as the running-check
-# is, so a copy without one refuses the same way.
-_part_needed="a part of this script.  Run the repository copy (see its header): a
-   copy needs deploy/_deploy_lib.sh and deploy/_deploy_refusals.sh beside it."
-_deploy_lib="${_self%/*}/_deploy_lib.sh"
-# shellcheck source=_deploy_lib.sh
-source "$_deploy_lib" || cannot_load "$_deploy_lib" "$_part_needed"
-_deploy_refusals="${_self%/*}/_deploy_refusals.sh"
-# shellcheck source=_deploy_refusals.sh
-source "$_deploy_refusals" || cannot_load "$_deploy_refusals" "$_part_needed"
+# The helpers the run below calls, beside this file in deploy/: moved out
+# whole so neither file passes the 1,000-line rule (ruling plan#3544).  Three
+# stay here, each beside what it serves: `_cannot_load` above, needed before
+# this load; `usage`, with the arguments; and `sweep_part_file`, with the
+# `trap ... EXIT` that runs it.
+_deploy_lib="${_self%/*}/_shekel_deploy_lib.sh"
+# shellcheck source=_shekel_deploy_lib.sh
+source "$_deploy_lib" \
+    || _cannot_load "$_deploy_lib" "the helpers its run calls" \
+        "_shekel_deploy_lib.sh beside it, in deploy/"
+
+# ── The repository, named once ─────────────────────────────────────
+# Shekel's home, and the one place this script names it (ruling D12, plan#4384
+# point 2): the address a new target is pulled from and the identity its
+# signature must carry are both built from it below, so a move of the code is
+# this one line.  tests/test_deploy/test_image_supply_chain/test_image_signing.py
+# fails CI while it is not the repository the checkout's `origin` names.  Read
+# from no variable, since the identity built from it is overridable by nothing.
+# Spelled as GitHub's API spells the repository's full name, its case included:
+# the earlier home's signatures name `saltyreformed-labs/Shekel` as its API
+# does, and cosign compares the case, refusing them for
+# `SaltyReformed-labs/Shekel` (measured 2026-12-14, plan#4393).
+REPOSITORY="shekel-budget/Shekel"
 
 # ── Configuration ──────────────────────────────────────────────────
 # Every value is overridable from the environment, defaulting to production.
@@ -146,8 +178,21 @@ SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
 CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-shekel-prod-app}"
-IMAGE_REPO="${SHEKEL_IMAGE_REPO:-ghcr.io/saltyreformed-labs/shekel}"
+# Where a NEW target is pulled from: a bare `sha256:` argument's image, or
+# MOVING_TAG's.  Nothing else is named from it, since the image production
+# runs is the pin's own reference (the header's "The pin").  GHCR names a
+# package in lowercase only.
+IMAGE_REPO="${SHEKEL_IMAGE_REPO:-ghcr.io/${REPOSITORY,,}}"
 MOVING_TAG="${SHEKEL_MOVING_TAG:-latest}"
+
+# What a pin and a target must look like, checked where each is read or
+# built: an address of lowercase letters, digits and `._:/-` (docker refuses
+# a repository name with a capital), then `@sha256:` and the 64 hex digits of
+# a whole digest.  Every character a reference may hold is one sed's
+# replacement reads literally, so the rewrite (`write_env_pin`) can put it in
+# place verbatim, and a dump-only run names its file for a digest no later
+# call would have refused.
+REFERENCE_SHAPE='^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$'
 
 # Pre-deploy dump target.  The directory and naming match the predeploy dumps
 # the operator has been taking by hand before each migration-bearing release
@@ -165,14 +210,18 @@ BACKUP_DIR="${SHEKEL_BACKUP_DIR:-${HOME}/shekel-backups}"
 IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
 
 # cosign keyless verification -- must match the workflow that signed the image.
-# ONE identity: the image-build workflow of saltyreformed-labs/Shekel, on main.
-# Anchored at both ends and case exact, because cosign matches the regexp
-# anywhere in the certificate's SAN: the unanchored form this replaced accepted
-# a build of ANY ref.  No alternation, so a build signed before the move to
-# saltyreformed-labs (ruling R-BAL173) is refused too, as is an explicit
-# `shekel-deploy sha256:<pre-move digest>`.  The automatic rollback re-pins
-# without verifying, so this check never refuses it.
-COSIGN_IDENTITY_REGEXP='^https://github\.com/saltyreformed-labs/Shekel/\.github/workflows/docker-publish\.yml@refs/heads/main$'
+# ONE identity: the image-build workflow of REPOSITORY, on main, which cosign
+# compares with the whole of the certificate's SAN (`--certificate-identity`,
+# an exact string, ruling D12).  The regexp it replaced had to be escaped by
+# hand and anchored at both ends, since cosign searches a regexp anywhere in
+# the SAN: an unanchored one once accepted a build of ANY ref.  So a build of
+# another ref, another workflow or another repository is refused, the
+# repository's earlier homes among them, as is an explicit
+# `shekel-deploy sha256:<digest signed before the move>`.  Built from
+# REPOSITORY and read from no variable, so nothing overrides it: `--no-verify`
+# skips the check, never widens it.  The automatic rollback and --rollback
+# re-pin without verifying, so this check never refuses either.
+COSIGN_IDENTITY="https://github.com/${REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
@@ -196,12 +245,31 @@ verify=true
 dryrun=false
 dumponly=false
 explicit_digest=""
+# --rollback and its reference, the argument after it.  A flag of its own, so
+# an empty reference is refused below rather than read as no --rollback, which
+# would deploy :latest.
+rollback=false
+rollback_ref=""
+rollback_ref_next=false
 for a in "$@"; do
+    if $rollback_ref_next; then
+        rollback_ref="$a"
+        rollback_ref_next=false
+        continue
+    fi
     case "$a" in
         -h | --help) usage 0 ;;
         --no-verify) verify=false ;;
         --dry-run) dryrun=true ;;
         --dump-only) dumponly=true ;;
+        --rollback)
+            if $rollback; then
+                echo "ERROR: --rollback given more than once." >&2
+                exit 2
+            fi
+            rollback=true
+            rollback_ref_next=true
+            ;;
         sha256:*)
             if [ -n "$explicit_digest" ]; then
                 echo "ERROR: more than one digest argument given." >&2
@@ -221,10 +289,28 @@ if $dumponly && [ "$#" -ne 1 ]; then
     echo "ERROR: --dump-only takes no other argument." >&2
     exit 2
 fi
+if $rollback; then
+    if $rollback_ref_next; then
+        echo "ERROR: --rollback takes the full reference of the image to return to." >&2
+        exit 2
+    fi
+    # One target a run: a digest is pulled from IMAGE_REPO, and a rollback
+    # pulls nothing.
+    if [ -n "$explicit_digest" ]; then
+        echo "ERROR: --rollback names its target whole; a digest argument beside it is a second." >&2
+        exit 2
+    fi
+    if ! [[ "$rollback_ref" =~ $REFERENCE_SHAPE ]]; then
+        echo "ERROR: --rollback takes <address>@sha256:<64 hex digits>, its address in
+   lowercase, as a refusal prints it (got '${rollback_ref}')." >&2
+        exit 2
+    fi
+fi
 
 # ── Pre-flight ─────────────────────────────────────────────────────
-# Globals the helpers above set and read.  Declared here so `set -u` cannot be
-# tripped by a path that reaches a failure branch before the pre-flight ran.
+# Globals the helpers in _shekel_deploy_lib.sh set and read.  Declared here so
+# `set -u` cannot be tripped by a path that reaches a failure branch before the
+# pre-flight ran.
 OLD_MIGRATIONS=""
 NEW_MIGRATIONS=""
 ADDED_REVISIONS=""
@@ -257,15 +343,46 @@ whoami_name=$(id -un)
 $dumponly || [ -w "$ENV_FILE" ] || die "$ENV_FILE not writable by ${whoami_name}."
 docker info >/dev/null 2>&1 || die "docker daemon unreachable for ${whoami_name}."
 
-old_digest=$(read_env_digest)
-[ -n "$old_digest" ] || die "no SHEKEL_IMAGE_DIGEST in $ENV_FILE."
-# The whole digest, not its prefix: a dump-only run names its file for it
-# and makes no later call that would refuse a malformed one.
-[[ "$old_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
-    || die "current SHEKEL_IMAGE_DIGEST is not sha256:<64 hex digits> (got '$old_digest')."
+# The layout before the pin was a full reference: the digest alone, in
+# SHEKEL_IMAGE_DIGEST.  Read once; both refusals below turn on it.
+if grep -q '^SHEKEL_IMAGE_DIGEST=' "$ENV_FILE"; then
+    holds_digest_pin=true
+else
+    holds_digest_pin=false
+fi
+
+# shellcheck disable=SC2311 ## one awk, whose status the assignment carries
+# to set -e; an empty answer is refused on the next lines.
+old_ref=$(read_env_pin)
+if [ -z "$old_ref" ]; then
+    if $holds_digest_pin; then
+        die "$ENV_FILE pins the image by SHEKEL_IMAGE_DIGEST, the layout before
+   plan#4352, and holds no SHEKEL_IMAGE.  The pin is the image's full reference
+   now: run plan#4352's host steps in docs/runbook/2_deployment.md 2.6 first,
+   which add SHEKEL_IMAGE=<address>@<digest> for the image production runs."
+    fi
+    die "no SHEKEL_IMAGE in $ENV_FILE."
+fi
+[[ "$old_ref" =~ $REFERENCE_SHAPE ]] \
+    || die "current SHEKEL_IMAGE is not <address>@sha256:<64 hex digits>, its address
+   in lowercase (got '$old_ref')."
+# A deploy beside the old line is refused, since the compose override before
+# plan#4352 starts the image that line names: compose would leave the running
+# image up, healthy, and this run would report a target it never started.  A
+# dry run and a dump read the pin alone, and the release's dry run runs while
+# both lines are there (plan#4384 point 6).
+if $holds_digest_pin && ! $dryrun && ! $dumponly; then
+    die "$ENV_FILE still holds SHEKEL_IMAGE_DIGEST beside SHEKEL_IMAGE.  The
+   compose override before plan#4352 starts the image that line names, so this
+   deploy would report a target it never started.  Finish plan#4352's host
+   steps in docs/runbook/2_deployment.md 2.6 first: copy both compose files in,
+   then remove SHEKEL_IMAGE_DIGEST."
+fi
 # Captured once rather than substituted inside each message, for the same
 # reason as ``whoami_name`` above.
-old_short=$(short "$old_digest")
+# shellcheck disable=SC2311 ## one printf | cut on a reference already
+# checked, whose status pipefail gives the assignment.
+old_short=$(short "$old_ref")
 
 # ── Dump only ──────────────────────────────────────────────────────
 # Before the pull: a dump-only run reads the pin and the database, nothing
@@ -277,40 +394,67 @@ if $dumponly; then
     exit 0
 fi
 
-# ── Resolve target digest ──────────────────────────────────────────
-if [ -n "$explicit_digest" ]; then
-    new_digest="$explicit_digest"
-    log "explicit target: $new_digest"
-    if ! docker pull -q "${IMAGE_REPO}@${new_digest}" >/dev/null; then
-        die "docker pull ${IMAGE_REPO}@${new_digest} failed."
+# ── Resolve the target ─────────────────────────────────────────────
+# A rollback's target is its argument, held here; any other target's full
+# reference is at IMAGE_REPO, the one place a reference is built from it.
+if $rollback; then
+    new_ref="$rollback_ref"
+    log "rollback target: $new_ref, the copy this machine holds"
+    # Held, or refused here: the pre-flight's `docker run` and compose would
+    # each try to pull an image the daemon does not hold.
+    if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
+        die "this machine's docker holds no image ${new_ref}.  --rollback runs
+   the copy held here and pulls nothing: give the previous pin's full
+   reference, as a refusal printed it or a deploy printed its 'current pin:'."
+    fi
+elif [ -n "$explicit_digest" ]; then
+    new_ref="${IMAGE_REPO}@${explicit_digest}"
+    log "explicit target: $new_ref"
+    if ! docker pull -q "$new_ref" >/dev/null; then
+        die "docker pull ${new_ref} failed."
     fi
 else
     log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
     if ! docker pull -q "${IMAGE_REPO}:${MOVING_TAG}" >/dev/null; then
         die "docker pull ${IMAGE_REPO}:${MOVING_TAG} failed."
     fi
-    # Resolve the just-pulled tag's index/manifest digest: the first digest
-    # among its RepoDigests.  Captured, then matched in bash, with no pipe
-    # (plan step balance:X-dm).  `| grep -oE ... | head -1` under pipefail
-    # could kill grep once head had its line, and set -e then ended the run
-    # with no message of its own -- as it did for a failed inspect, and for
-    # an answer holding no digest, whose refusal below never ran.
+    # Resolve the just-pulled tag to its index/manifest digest: the
+    # RepoDigests line listed for IMAGE_REPO.  Not the first line, since the
+    # image may also be held at another address, the old one among them after
+    # a move, and a reference at that address is not the target.  Captured,
+    # then matched in bash, with no pipe (plan step balance:X-dm).
+    # `| grep -oE ... | head -1` under pipefail could kill grep once head had
+    # its line, and set -e then ended the run with no message of its own -- as
+    # it did for a failed inspect, and for an answer holding no digest, whose
+    # refusal below never ran.
     if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
         --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
         die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
     fi
-    [[ "$repo_digests" =~ sha256:[a-f0-9]{64} ]] \
+    new_ref=""
+    while IFS= read -r listed; do
+        if [[ "$listed" == "${IMAGE_REPO}@"* ]]; then
+            new_ref="$listed"
+            break
+        fi
+    done <<<"$repo_digests"
+    [ -n "$new_ref" ] \
         || die "could not resolve digest for ${IMAGE_REPO}:${MOVING_TAG}."
-    new_digest=${BASH_REMATCH[0]}
 fi
+[[ "$new_ref" =~ $REFERENCE_SHAPE ]] \
+    || die "the target is not <address>@sha256:<64 hex digits>, its address in
+   lowercase (got '$new_ref')."
 
 # Captured once, as ``old_short`` is above.
-new_short=$(short "$new_digest")
+# shellcheck disable=SC2311 ## as old_short above.
+new_short=$(short "$new_ref")
 
-log "current pin: $old_digest"
-log "target pin:  $new_digest"
+log "current pin: $old_ref"
+log "target pin:  $new_ref"
 
-if [ "$old_digest" = "$new_digest" ]; then
+# The whole references, address and digest: the same image at another
+# address is a pin to move, not nothing to do.
+if [ "$old_ref" = "$new_ref" ]; then
     # "Nothing to do" is a claim about the PIN.  After a refused rollback the
     # pin deliberately equals the target while the app is down, and re-running
     # this script is the operator's most natural next move -- so exiting 0
@@ -319,10 +463,10 @@ if [ "$old_digest" = "$new_digest" ]; then
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
         2>/dev/null || echo missing)
     if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
-        log "already at target digest; nothing to do."
+        log "already at target; nothing to do."
         exit 0
     fi
-    log "already at target digest, but $CONTAINER_NAME is '${health}'."
+    log "already at target, but $CONTAINER_NAME is '${health}'."
     log "  The pin is not the problem, so re-running a deploy will not fix it."
     log "  If a previous run REFUSED a rollback, the database still needs"
     log "  restoring -- that run named the dump and the exact sequence."
@@ -333,7 +477,10 @@ if [ "$old_digest" = "$new_digest" ]; then
 fi
 
 # ── cosign verify ──────────────────────────────────────────────────
-if $verify; then
+# Not for a rollback, which runs the copy held here (the header's --rollback).
+if $rollback; then
+    log "no signature check: a rollback runs the copy held here, as the automatic rollback does."
+elif $verify; then
     if ! command -v cosign >/dev/null 2>&1; then
         cat >&2 <<EOF
 [shekel-deploy] ERROR: cosign is not installed.
@@ -352,12 +499,19 @@ if $verify; then
 EOF
         exit 1
     fi
-    log "cosign verify ${IMAGE_REPO}@${new_digest} ..."
-    if ! cosign verify \
-        --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+    log "cosign verify ${new_ref},"
+    log "  signed by ${COSIGN_IDENTITY} ..."
+    # Its stdout, the verified payload, is dropped and its stderr kept: on a
+    # refusal it names the identity the signature does carry.  After a move
+    # the release's dry run is that identity's first read (plan#4384 point 6),
+    # and a bare "FAILED" would leave the operator to run cosign again by hand.
+    if ! cosign_said=$(cosign verify \
+        --certificate-identity "$COSIGN_IDENTITY" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
-        "${IMAGE_REPO}@${new_digest}" >/dev/null 2>&1; then
-        die "cosign verify FAILED for ${IMAGE_REPO}@${new_digest}. Aborting."
+        "$new_ref" 2>&1 >/dev/null); then
+        die "cosign verify FAILED for ${new_ref}. Aborting.
+   cosign said:
+${cosign_said}"
     fi
     log "cosign verify OK."
 else
@@ -369,7 +523,7 @@ fi
 # this database, and says whether a failure would be recoverable by
 # re-pinning -- the dry-run reports it, so that is answerable without
 # deploying.
-preflight_migrations "$old_digest" "$new_digest"
+preflight_migrations "$old_ref" "$new_ref"
 
 if [ -n "$ADDED_REVISIONS" ]; then
     log "MIGRATION-BEARING release: the target adds these revisions --"
@@ -388,8 +542,8 @@ fi
 # ── Dry-run exit ───────────────────────────────────────────────────
 if $dryrun; then
     log "dry-run: would dump the database, rewrite .env, and recreate $CONTAINER_NAME."
-    log "         $old_digest"
-    log "      -> $new_digest"
+    log "         $old_ref"
+    log "      -> $new_ref"
     exit 0
 fi
 
@@ -401,8 +555,8 @@ fi
 take_dump "predeploy_${new_short}"
 
 # ── Deploy ─────────────────────────────────────────────────────────
-log "rewriting SHEKEL_IMAGE_DIGEST in $ENV_FILE ..."
-write_env_digest "$new_digest"
+log "rewriting SHEKEL_IMAGE in $ENV_FILE ..."
+write_env_pin "$new_ref"
 
 log "docker compose up -d $COMPOSE_SERVICE ..."
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
@@ -422,9 +576,9 @@ if ! compose_up; then
     if ! repin_is_safe; then
         refuse_to_repin "docker compose up rejected ${new_short}."
     fi
-    log "compose up failed; reverting .env to $old_digest."
+    log "compose up failed; reverting .env to $old_ref."
     save_failed_container_log
-    write_env_digest "$old_digest"
+    write_env_pin "$old_ref"
     # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
     compose_up || log "WARN: revert compose up also failed; container state unknown."
     ntfy_notify 5 "Shekel deploy FAILED (compose)" \
@@ -460,13 +614,13 @@ if ! repin_is_safe; then
     refuse_to_repin "${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
 fi
 
-log "rolling back to $old_digest ..."
+log "rolling back to $old_ref ..."
 save_failed_container_log
-write_env_digest "$old_digest"
+write_env_pin "$old_ref"
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
 # own failure is the branch being taken -- not an error to propagate.
 if compose_up && wait_healthy; then
-    log "rollback healthy. Failed digest: $new_digest"
+    log "rollback healthy. Failed target: $new_ref"
     log "pre-deploy dump kept at: ${DUMP_PATH}"
     log "failed container's log: ${FAILED_LOG_PATH:-in Loki only}"
     ntfy_notify 5 "Shekel deploy FAILED, rolled back" \

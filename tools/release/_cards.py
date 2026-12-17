@@ -1,7 +1,8 @@
 """Which cards a release carries, whether each moves money, and which deploy-together
 groups each is under: the release tool's card reader (step X-cx's
 L9a-1b, T-a a1; rulings ``balance:R-BAL287`` - ``R-BAL289``), read from the ship markers
-since step X-cx's M3 (ruling ``R-BAL359``).
+since step X-cx's M3 (ruling ``R-BAL359``), and from the plan through the plan server's
+``release-cards`` read since plan#4309 (ruling plan#4303).
 
 **What a release carries is git's answer, read from the ship markers**: card N shipped
 when its marker ``plan/ships/N`` is in the tree (``tools/quill/_git.py``).  A release of
@@ -20,79 +21,57 @@ which also says which changed entries are markers at all; a
 card's commits are those of ``<base>..<cut>`` that changed its marker, by quill's one walk
 (:func:`tools.quill.door.marker_changes`): its claim and the merge that landed it.
 
-**A card moves money when it carries the moves-money label** (quill's one reading,
-:func:`tools.quill.door.moves_money`): its OWN label, as the
-tracker holds it when the release is judged, split or not (the coordinator, under
-R-BAL207, 2026-10-14).  A label is no sentence a tick rewrites, so a card keeps its flag
-after it ships.  A step split into leaves since its marker
-landed is judged as the work it was, by its own label: a split writes the step only its
-sub-issue link, so its labels stay (``tools/quill/test_quill_file.py``), and each leaf is
-judged by its own when the window names it.  No card inherits a leaf's label: a label a
-person moves by hand is an edit any card can take, split or not, and a step undone and
-re-planned into a money leaf would count as a second money change beside that leaf,
-refusing every release from then on (the full-leaf review of 2026-10-14, its E2).
+**What the plan says of those cards is the plan server's answer** (ruling plan#4303): its
+``release-cards`` read (the tracker's ``server/release_cards.py``), run as the installed
+client runs it (:func:`ask`), takes the cards the release names and the cards production holds
+after its cut, git's facts sent with the read, and answers by the plan's own rules
+(``server/state.py``), so each rule has one home and this reader keeps no copy of one.  It
+answers each card's kind; for a step or a finding, whether its own moves-money label marks
+it (R-BAL287: split or not, never a leaf's or a parent's, a label no tick rewrites, so a card
+keeps its flag after it ships) and its line up, the card and each step above it, nearest
+first, for a finding from its owner, the one step it belongs to (ruling ``R-BAL395``), so one
+with no owner is under no step; each deploy-together group on those lines with a step below
+it, with every step below it, read down the steps each splits into, and its leaves, the
+steps below it that are work; and which of those steps and named cards will never ship
+(dropped, or under a step that was, R-BAL185), read with git's answer of what shipped.  An
+answer not of the read's shape judges nothing (:func:`answered`); one of that shape is the
+plan's word, so this reader takes a card as work by its money flag and its line as given,
+and checks neither against its kind: knowing which kinds ship would be a second home of the
+server's rule (ruling plan#4347; step plan#4348 makes the answer say each fact once).
 
 **A group is a card labelled deploy-together**, and **after a release that touches a
 group, production holds it wholly or not at all** (R-BAL288; the coordinator's C', under
 R-BAL207, 2026-10-14; only a group the release touches gets a verdict on its members, so
 a leaf filed under a group after it was released whole holds back only a release that
-touches it; the read's two checks below run over every group it holds).  Its MEMBERS,
-judged per cut (:func:`_member`), are the steps below it that production must
-hold together: each leaf below it that can still ship, by quill's one leaf rule
-(``leaves_below``: a leaf split again counting as its own leaves); each step below it
-that production holds at the cut, whatever the plan now says of it, since its code is
-in production and its siblings must not be there without it; and each step below
-it that will never ship that production holds at the base, which the release keeps or
-takes out.  A step that will never ship is dropped (quill's ``dropped``: a leaf closed as
-dropped; a step re-planned into leaves that were all dropped; a split step a person
-closed; a step left out of quill's leaves, closed while still being filed) or under a
-step that was (``dropped_above``; R-BAL185: a person's close of a split step is a drop
-its leaves inherit, never copied onto them).  So a step re-planned into leaves that can
-still ship is a member only while production holds it at the cut (its leaves are members
-throughout), and a finding is never one: a fix the group cannot ship without is a leaf.
+touches it).  Its MEMBERS, judged per cut here (:func:`_member`), since each cut holds its
+own markers, are the steps below it that production must hold together: each leaf of it
+that can still ship (a leaf split again counting as its own leaves); each step below it
+that production holds at the cut, whatever the plan now says of it, since its code is in
+production and its siblings must not be there without it; and each step below it that
+will never ship that production holds at the base, which the release keeps or takes out.
+So a step re-planned into leaves that can still ship is a member only while production
+holds it at the cut (its leaves are members throughout), and a finding is never one: a fix
+the group cannot ship without is a leaf.  A release TOUCHES each group on the line up of a
+card it names: the card itself, a step above it, or a finding's owner or a step above that.
+A card the release names under a group is a leaf, a step re-planned into leaves since its
+marker landed, a step that will never ship, a finding, or the group's own card (the
+coordinator, under R-BAL207, 2026-10-14).  A card the release names that will never
+ship touches nothing unless production holds it, at the base or at the cut.  A release
+touching a group must leave production holding every member or none: a release taking a
+whole group out is whole too.
 
-"Below" is the group's links read DOWN, each step linked under it, under those, ...
-(quill's closure, :func:`tools.quill.door.with_closure`, holds every one): the walk
-quill's leaf rule reads, so a group's leaves are always among its steps.  Which groups a
-release TOUCHES reads the same links UP (:func:`tools.quill.door.above`, quill's one
-walk up the steps a card splits): each group a card it names is under, the card itself
-or a step above it -- for a finding, its owner, the one step it is blocked by and never a
-parent (ruling ``R-BAL395``, :func:`tools.quill.door.owner`), or a step above that, so a
-finding is under the groups its owner is under, and one blocked by no card is under none
-(:func:`_line_up`; one blocked by cards that name no one owner refuses the release, below).
-**Under every read this reader judges, the two walks give a group the same steps, and no
-step hangs below it unread**: the read takes every card below each group, of any kind (a
-finding or a ruling below the step that owns it, by that step's blocking read), and
-judges nothing when a step hangs under a card that is no
-step (:func:`_none_hung`: only a person's link or retype puts one there, since quill
-links a step only under the step it splits), and then compares the two walks for each
-group and judges nothing when they part (:func:`_one_walk`: only a link or a card's
-type changed between the tracker's rounds of the read parts them), so no member is
-dropped because a walk missed it (the coordinator, under R-BAL207, 2026-10-14).  **Both
-checks run over every group the read holds, whether the release touches it or not**: a
-group quill's closure holds for any other reason (for example one blocking a card the
-closure reads, one above such a blocker, or one above a named card that touches
-nothing) is read below too, and a step hung or a walk parted there refuses the release
-(``release plan`` exits 2, nothing judged), naming the cards and the way to mend them,
-although no verdict on members reads that group (the coordinator, under R-BAL207,
-2026-10-14: kept strict, the PR #565 delta review's M-1).  A card the release names
-under a group is a leaf, a step re-planned into leaves since its
-marker landed (quill splits no step git says shipped, so it was undone first, or
-split before its ship merged; a person can split one on the web), a step that will never
-ship, a finding, or the group's own card (the coordinator, under R-BAL207, 2026-10-14).
-A card the release names that will never ship touches nothing unless production holds
-it, at the base or at the cut.  A release touching a group must leave production holding
-every member or none: a release taking a whole group out is whole too.
-
-**A step closed while still being filed is no member once quill's ``sync`` runs**:
-``sync`` unlinks it (R-BAL205: it was never part of the split), so it is below no group,
-and a release keeping its siblings without it would pass.  No card production holds
-carries that mark by any tool's write: quill marks a card only when it creates it, and
-CI's landing check refuses a marker a claim writes for a card that still carries the mark
-("still being filed: finish it with quill file, then land"; ``tools/quill/landing.py``,
-its rule 7), and neither ``dev`` nor ``main`` held a marker before that check existed
-(measured 2026-10-23).  So this reader reads the links as the tracker holds them, and no
-history of them.
+**Nothing hangs below a group unread**: the plan reads every card in one statement
+(``server/plan.py``), so a group's steps read down and its cards' lines read up come from
+one moment, and a step's parent is always a step (``server/check.py``, the import's
+``server/import_rules.py``; ruling plan#4341 asks the plan's schema to hold it too), so no
+step sits below a group under a card the walk down does not read.  The plan has no filing
+state either (a card is filed in one write), so no step is left out of a group's leaves
+while it is filed (finding plan#4294).  The two checks that refused a torn read and a step
+hung under a card that is no step guarded GitHub's tracker, and went with it (plan#4309);
+so did the two that refused a finding with no one owner (two blockers, or one outside the
+tracker) and a card of no type, since the plan keys a finding's ``owner`` row on its card,
+its owner a card the plan holds, and holds every card's ``kind`` NOT NULL, checked against
+its five kinds (the tracker's ``server/migrations/0001_plan.sql``).
 
 **No refusal of a group is permanent.**  A refusal names each member the release lacks
 (missing, or taken out by it) and, when a member will never ship, every member it would
@@ -106,12 +85,12 @@ and undone.  Two ways out stand:
   marker" (M3's review, its 4).  That leaves production holding none of the
   group, in ONE round by construction: every step below the group that production holds
   at a cut is a member, so with those markers deleted production holds no step below it
-  at the new cut.  quill's ``dropped`` and ``leaves`` read git's shipped set, so a deleted
-  marker can turn a live step dead or a container back into a leaf; the new cut is judged
-  with its own read, and no such change makes production hold a step below the group.
-  Where groups nest, the outer group's way out takes the inner one out too.  CI's landing
-  check passes a marker's delete from any branch (``tools/quill/landing.py``, its rule 2),
-  so a step production holds, a split one included, may be undone and this way out lands.
+  at the new cut.  The plan's drop rules read git's shipped set, so a deleted marker can
+  turn a live step dead; the new cut is judged with its own read, and no such change makes
+  production hold a step below the group.  Where groups nest, the outer group's way out
+  takes the inner one out too.  CI's landing check passes a marker's delete from any
+  branch (``tools/quill/landing.py``, its rule 2), so a step production holds, a split one
+  included, may be undone and this way out lands.
 - **Ship it whole**: a member named as missing or undone that can still ship can ship,
   or ship back.
 
@@ -134,16 +113,13 @@ and how a commit made before it reaches a later release, is stated once, in
 **What it cannot read refuses the release**, and nothing is declared (R-BAL287,
 R-BAL289):
 
-- a marker naming a card the tracker does not hold: CI's landing check refuses one before
-  it lands (R-BAL289; ``tools/quill/landing.py``, its rule 7), so what reaches here is a
-  card deleted after its marker landed;
-- a marker naming a card of a kind no commit ships (a ruling, a question, a card of no
-  type; quill's ``SHIPPABLE``): read as work it would pass as moving no money.  The landing
-  check refuses one when it lands, so what reaches here was retyped since;
-- a marker naming a finding blocked by cards that name no one owner (two cards or more, or
-  an issue outside the tracker beside one or alone; :func:`tools.quill.door.owner`,
-  R-BAL395): which groups it is under cannot be read, so the release is refused, and
-  quill's ``sync`` reports the finding (R395's review, its F3);
+- a marker naming a card the plan does not hold, or a card of a kind no commit ships (a
+  ruling, a question, a task): read as work it would pass as moving no money.  No command
+  of the plan deletes a card, or changes a step's or a finding's kind (a question becoming
+  its ruling is its one change of kind), and CI's landing check refuses either marker
+  before it lands (its rule 7, the plan server's ``server/landing.py``), so one reaching
+  here landed under the GitHub tracker, whose cards a person could delete or retype
+  (none of the cards the markers of ``dev`` and ``main`` named on 2026-12-14 was either);
 - an entry under ``plan/ships/`` that is no card's marker (a name that is no card number,
   a file in a directory below it, an entry that is no file), which the landing check
   refuses before it lands (its rule 1);
@@ -153,19 +129,19 @@ R-BAL289):
   merge of the release's own cut and ``base`` judges nothing (exit 2), since nothing
   about that card can be read.
 
-**The tracker is read once, at the release's cut** (:func:`read`), and every earlier cut
+**The plan is read once, at the release's cut** (:func:`read`), and every earlier cut
 offered in its place is judged with that read (:func:`carried`).  The read names every
 card the window of ANY cut on the cut's first-parent line names: the cuts the release can
 offer (:func:`tools.release._model.first_parent_line`, the one list of them), so no
 offered cut names a card the read does not hold, by construction.  So it holds a card an
 earlier cut shipped and the cut undid, and one a merge's resolution alone put in an
-earlier cut's window.  The plan's
-shapes (which steps are leaves, which will never ship) are read with what production
-holds after the cut too, so an earlier cut is judged by the shapes the release's cut gives
-its steps.
+earlier cut's window.  What will never ship is read with what production holds after the
+cut, so an earlier cut is judged by the shapes the release's cut gives its steps.
 """
 from __future__ import annotations
 
+import json
+import subprocess
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -173,41 +149,36 @@ from pathlib import Path
 
 from tools.quill.door import (
     MARKERS,
-    OWNED,
-    SHIPPABLE,
-    Card,
     MarkerConflict,
-    Tracker,
-    above,
     card_of,
     changes,
-    dropped,
-    dropped_above,
-    leaves_below,
     marker_changes,
     markers_in,
     merged_tree,
-    moves_money,
-    owner,
-    with_closure,
 )
-from tools.quill.setup_tracker import DEPLOY_TOGETHER_LABEL
 from tools.release._model import Carried, Group, ReleaseError, Step, first_parent_line
+
+#: The plan server's read of the cards a release names, as the installed client runs it: its
+#: inputs read from its standard input, a pipe :func:`ask` writes them to, so they are written
+#: to no file (as plan#4280's image scan runs ``quill alert``).
+ASK = ("quill", "release-cards", "--inputs-file", "/dev/stdin")
+#: The kind of a card whose line up starts at its owner, the step it belongs to (R-BAL395),
+#: among the kinds a commit ships, as the read names it.
+FINDING = "finding"
+#: The members of the read's answer, and of each card's and each group's entry in it.
+_ANSWER = frozenset({"cards", "groups", "never_ships"})
+_CARD = frozenset({"card", "kind", "money", "line"})
+_GROUP = frozenset({"card", "steps", "leaves"})
 
 
 @dataclass(frozen=True)
 class Cards:
-    """What the release's cut knows of the cards its window names, read from the tracker
-    once: whether each one that is work moves money; each one's line up (itself, the step
-    it splits or, for a finding, its owner, that step's, ...); each deploy-together group
-    the read holds that has a
-    step below it, with every such step (those that can be its members, :func:`_member`),
-    in card order; each such group's leaves by quill's rule, in any state; which of those
-    steps and named cards will never ship (dropped, or under a step that was); each named
-    card's kind, as the tracker holds it (one that is not there has none: a named card
-    that is no work is a kind no commit ships, and a finding's line up starts at its owner,
-    R-BAL395); and what blocks each named finding that names no one owner
-    (:func:`_unowned`)."""
+    """What the release's cut knows of the cards its window names, read from the plan once
+    (:func:`read`): whether each one that is work, a step or a finding, moves money; each such
+    card's line up (itself, the step it splits or, for a finding, its owner, that step's, ...);
+    each deploy-together group on those lines with a step below it, with every such step, in
+    card order; each such group's leaves, in any state; which of those steps and named cards
+    will never ship; and each named card's kind, None for one the plan does not hold."""
 
     money: Mapping[int, bool]
     lines: Mapping[int, tuple[int, ...]]
@@ -215,7 +186,6 @@ class Cards:
     leaves: Mapping[int, frozenset[int]]
     dropped: frozenset[int]
     kinds: Mapping[int, str | None]
-    unowned: Mapping[int, str]
 
 
 @dataclass(frozen=True)
@@ -232,11 +202,6 @@ class _Window:
     after: frozenset[int]
     named: Mapping[int, tuple[str, ...]]
     strays: tuple[str, ...]
-
-
-def _what(kind: str | None) -> str:
-    """What a card of ``kind``, a kind no commit ships, is, for a refusal."""
-    return f"a {kind}" if kind else "a card of no type"
 
 
 @cache
@@ -292,199 +257,136 @@ def _offered(root: Path, base: str, cut: str) -> tuple[_Window, frozenset[int]]:
     return window, frozenset(named)
 
 
-def read(root: Path, base: str, cut: str, tracker: Tracker) -> Cards:
-    """What ``cut`` knows of the release ``<base>..<cut>``: every card the window of any cut
-    on its first-parent line names (the cuts the release can offer), read by number, and
-    every card a decision over them reads, read once.  ``base`` and ``cut`` are resolved
-    shas: the windows and the shipped sets are cached by them.
+def ask(inputs: Mapping[str, object]) -> str:
+    """The plan server's answer to its ``release-cards`` read with ``inputs``, run on this host
+    by the installed client (:data:`ASK`), which waits at most a minute on each step of its call
+    (the tracker's ``client/door.py``, ``ANSWER_SECONDS``).  A read takes no label, so it runs in
+    a Claude Code session or not (the tracker's ``client/cli.py``).
 
     Raises:
-        ReleaseError: when a step hangs below a deploy-together group under a card that
-            is no step (:func:`_none_hung`), or the group's links read down and its cards'
-            lines read up give it different steps (:func:`_one_walk`): for any group the
-            read holds, whether the release touches it or not.
-        tools.quill.door.TrackerError: when a card one of them links to is not there.
-        tools.quill.door.GitHubError: when GitHub answers a read with an error.
-        requests.RequestException, OSError: when the tracker cannot be reached.
+        ReleaseError: when the client exits other than 0 (1, the read refused; 2, it failed),
+            naming its exit status and what it wrote on standard error.
+        OSError: when it cannot be run.
+        UnicodeDecodeError: when what it wrote is no UTF-8.
+    """
+    done = subprocess.run(ASK, input=json.dumps(inputs), capture_output=True, text=True,
+                          encoding="utf-8", check=False)
+    if done.returncode:
+        raise ReleaseError(f"quill release-cards exited {done.returncode}: "
+                           f"{done.stderr.strip() or 'it wrote nothing on standard error'}")
+    return done.stdout
+
+
+def _shaped(value: object, members: frozenset[str], what: str) -> dict[str, object]:
+    """``value``, a JSON object holding exactly ``members``, named ``what`` for a refusal.
+
+    Raises:
+        ReleaseError: when it is no such object.
+    """
+    if not isinstance(value, dict) or set(value) != members:
+        raise ReleaseError(f"{what} in the plan's answer is not the read's: "
+                           f"{json.dumps(value)[:200]}")
+    return value
+
+
+def _is_number(value: object) -> bool:
+    """Whether ``value`` is a card number as JSON writes one: a whole number, never a JSON
+    ``true``, which Python reads as one."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _numbers(value: object, what: str) -> tuple[int, ...]:
+    """``value``, a JSON list of card numbers, named ``what`` for a refusal.
+
+    Raises:
+        ReleaseError: when it is no such list.
+    """
+    if not isinstance(value, list) or not all(map(_is_number, value)):
+        raise ReleaseError(f"{what} in the plan's answer is no list of card numbers: "
+                           f"{json.dumps(value)[:200]}")
+    return tuple(value)
+
+
+def _card(value: object) -> dict[str, object]:
+    """``value``, one card's entry in the plan's answer: its ``card`` a card number, its
+    ``kind`` text or null, and its ``money`` flag and its ``line`` up both null or neither, and
+    null for a card of no kind; its line read as a tuple.
+
+    Raises:
+        ReleaseError: when it is no such entry.
+    """
+    entry = _shaped(value, _CARD, "a card")
+    kind, money, line = entry["kind"], entry["money"], entry["line"]
+    typed = (_is_number(entry["card"]) and isinstance(kind, str | None)
+             and isinstance(money, bool | None))
+    if not typed or (money is None) != (line is None) or (kind is None and money is not None):
+        raise ReleaseError(f"a card in the plan's answer is not the read's: "
+                           f"{json.dumps(entry)[:200]}")
+    if line is not None:
+        entry["line"] = _numbers(line, f"plan#{entry['card']}'s line")
+    return entry
+
+
+def answered(text: str, named: Collection[int]) -> Cards:
+    """What the plan says of the cards ``named``, read from ``text``, its answer to the read of
+    them (the tracker's ``server/release_cards.py``): a JSON object holding ``cards``, one entry
+    for each named card, its ``kind`` (null for a card the plan does not hold) and, for a step or
+    a finding, its ``money`` flag and its ``line`` up (each null for any other card);
+    ``groups``, each group's ``card``, ``steps`` and ``leaves``; and ``never_ships``.
+
+    Raises:
+        ReleaseError: when ``text`` is not of that document's shape (its members, their
+            types, ``money`` and ``line`` null together, both null for a card of no kind), or
+            answers for other cards than ``named``: misread, it would judge a release by facts
+            the plan never stated.  What an answer of that shape says is the plan's word
+            (ruling plan#4347).
+    """
+    try:
+        document = _shaped(json.loads(text), _ANSWER, "the document")
+    except json.JSONDecodeError as error:
+        raise ReleaseError(f"the plan's answer is no JSON ({error}): {text[:200]!r}") from error
+    if not isinstance(document["cards"], list) or not isinstance(document["groups"], list):
+        raise ReleaseError("the plan's answer holds its cards or its groups as no list")
+    cards = [_card(entry) for entry in document["cards"]]
+    if sorted(entry["card"] for entry in cards) != sorted(named):
+        raise ReleaseError(f"the plan answered for {_keys(sorted(e['card'] for e in cards))}, "
+                           f"and the release names {_keys(sorted(named))}")
+    groups = [_shaped(entry, _GROUP, "a group") for entry in document["groups"]]
+    if not all(_is_number(group["card"]) for group in groups):
+        raise ReleaseError("a group in the plan's answer names no card number")
+    return Cards(
+        {entry["card"]: entry["money"] for entry in cards if entry["money"] is not None},
+        {entry["card"]: entry["line"] for entry in cards if entry["line"] is not None},
+        {group["card"]: _numbers(group["steps"], "a group's steps") for group in groups},
+        {group["card"]: frozenset(_numbers(group["leaves"], "a group's leaves"))
+         for group in groups},
+        frozenset(_numbers(document["never_ships"], "never_ships")),
+        {entry["card"]: entry["kind"] for entry in cards})
+
+
+def read(root: Path, base: str, cut: str, ask_plan: Callable[[Mapping[str, object]], str]
+         ) -> Cards:
+    """What ``cut`` knows of the release ``<base>..<cut>``: the plan's answer, by
+    ``ask_plan`` (:func:`ask`, or a test's), to its read of every card the window of any cut on
+    the cut's first-parent line names (the cuts the release can offer), with the cards
+    production holds after the cut as what shipped.  ``base`` and ``cut`` are resolved shas:
+    the windows and the shipped sets are cached by them.
+
+    Raises:
+        ReleaseError: when the plan's answer is not of the read's shape (:func:`answered`),
+            or ``ask_plan`` refuses (:func:`ask`).
+        OSError, UnicodeDecodeError: when the read cannot be run (:func:`ask`).
         tools.quill.door.MarkerConflict: when a marker conflicts in the merge of ``base``
             and ``cut`` (an earlier cut's conflict refuses that cut alone: :func:`carried`).
         tools.ci.gitcmd.GitError: when git cannot read the range.
     """
     window, named = _offered(root, base, cut)
-    held = tracker.cards(named)
-    closure = with_closure(tracker, dict(held))
-    shipped = set(window.after)
-    work = {number for number, card in held.items() if card.kind in SHIPPABLE}
-    up = {number: _line_up(card, closure) for number, card in closure.items()}
-
-    def never_ships(number: int) -> bool:
-        return (dropped(number, closure, shipped)
-                or dropped_above(closure[number], closure, shipped) is not None)
-
-    def below(group: int) -> tuple[int, ...]:
-        # Every step linked below the group, read down its links as quill's leaf rule is.
-        found, wanted = [], list(closure[group].step_children)
-        while wanted:
-            found += wanted
-            wanted = [number for step in wanted for number in closure[step].step_children]
-        return tuple(sorted(found))
-    groups = {group: below(group) for group, card in closure.items()
-              if DEPLOY_TOGETHER_LABEL in card.labels}
-    kinds = {number: card.kind for number, card in closure.items()}
-    _none_hung(tracker, groups, _below_each(tracker, closure, groups), kinds)
-    _one_walk(groups, up, kinds)
-    groups = {group: steps for group, steps in groups.items() if steps}
-    return Cards(
-        {number: moves_money(held[number]) for number in work},
-        {number: (number, *up[number]) for number in work},
-        groups,
-        {group: frozenset(leaf.number for leaf in leaves_below(closure[group], closure,
-                                                               shipped))
-         for group in groups},
-        frozenset(number for number in {*work, *(step for steps in groups.values()
-                                                 for step in steps)}
-                  if never_ships(number)),
-        {number: card.kind for number, card in held.items()},
-        _unowned(held))
-
-
-def _line_up(card: Card, cards: Mapping[int, Card]) -> tuple[int, ...]:
-    """The steps above ``card``, nearest first, by quill's one walk up
-    (:func:`tools.quill.door.above`): for a finding or a ruling, from its owner, the one
-    step it is blocked by, never from a parent (ruling ``R-BAL395``,
-    :func:`tools.quill.door.owner`), so one with no owner is under no step.  ``cards``
-    holds every card the walk reads (quill's closure holds each blocker and parent)."""
-    if card.kind not in OWNED:
-        return tuple(step.number for step in above(card, cards))
-    held_by = owner(card)
-    return () if held_by is None else (
-        held_by, *(step.number for step in above(cards[held_by], cards)))
-
-
-def _unowned(held: Mapping[int, Card]) -> dict[int, str]:
-    """What blocks each finding of ``held`` whose blockers name no one owner (two cards or
-    more, or an issue outside the tracker; :func:`tools.quill.door.owner`, R-BAL395), for a
-    refusal: which groups it is under cannot be read.  One blocked by nothing is under no
-    group, and is not here."""
-    found = {}
-    for number, card in held.items():
-        blockers = ([f"plan#{blocker}" for blocker in card.blocked_by]
-                    + [link.issue for link in card.outside if link.what == "blocker"])
-        if card.kind in OWNED and card.kind in SHIPPABLE and blockers and owner(card) is None:
-            found[number] = ", ".join(blockers)
-    return found
-
-
-def _below_each(
-        tracker: Tracker, closure: Mapping[int, Card], groups: Mapping[int, Collection[int]],
-) -> dict[int, tuple[tuple[int, str | None], ...]]:
-    """What stands below each card of ``closure``, as ``(number, kind)``, for
-    :func:`_none_hung`: its sub-issues and, for each group's own card and each step below a
-    group that is a step, each finding, ruling and question it blocks, its owner's link
-    (R-BAL395: none is a sub-issue of the step that owns it, so a step hung under one is
-    below the group all the same; R395's review, its F1), by that step's blocking read
-    (``Tracker.blocking``), once each."""
-    below = {number: tuple((child.number, child.kind) for child in card.children)
-             for number, card in closure.items()}
-    for step in {card for group, steps in groups.items() for card in (group, *steps)}:
-        if closure[step].kind == "step":
-            below[step] += tuple((blocked.number, blocked.kind)
-                                 for blocked in tracker.blocking(step)
-                                 if blocked.kind in OWNED)
-    return below
-
-
-def _one_walk(groups: Mapping[int, Collection[int]], lines: Mapping[int, tuple[int, ...]],
-              kinds: Mapping[int, str | None]) -> None:
-    """Refuse to read the release unless, for each group, the steps below it read DOWN its
-    links (``groups``) are the steps whose line UP reaches it (``lines``, each card's steps
-    above it, nearest first; ``kinds``, each card's kind): two reads of the same links,
-    which agree for every link quill writes.  Once no step hangs under a card that is no
-    step (:func:`_none_hung`, run first), they part only when a link or a card's type
-    changed between the read's rounds; a member either walk misses would be dropped
-    unseen, so nothing is judged.
-
-    Raises:
-        ReleaseError: naming each group whose walks part and each step one walk holds and
-            the other does not.
-    """
-    parted = [said for group, down in sorted(groups.items())
-              if (said := _parted(group, down, lines, kinds))]
-    if parted:
-        raise ReleaseError("; and ".join(parted))
-
-
-def _parted(group: int, down: Collection[int], lines: Mapping[int, tuple[int, ...]],
-            kinds: Mapping[int, str | None]) -> str | None:
-    """How ``group``'s two walks part (:func:`_one_walk`); None when they agree."""
-    up = {number for number, line in lines.items()
-          if group in line and kinds[number] == "step"}
-    down_only, up_only = sorted(set(down) - up), sorted(up - set(down))
-    seen = ([f"{_keys(down_only)} below it by its links, which its own read does not place "
-             "under it"] if down_only else [])
-    seen += ([f"{_keys(up_only)} under it by its own read, which its links do not reach"]
-             if up_only else [])
-    return (f"the links under the deploy-together group plan#{group} disagree, so its "
-            f"members cannot be read: {'; '.join(seen)} (the tracker changed while it was "
-            "read: judge again)") if seen else None
-
-
-def _none_hung(tracker: Tracker, groups: Mapping[int, Collection[int]],
-               listed: Mapping[int, tuple[tuple[int, str | None], ...]],
-               kinds: Mapping[int, str | None]) -> None:
-    """Refuse to read the release when a step hangs below a deploy-together group under a
-    card that is no step (a finding, a ruling, a question, a card of no type): quill links
-    a step only under the step it splits, so only a person's link puts one there, or a
-    person's change of a split step's type.  Neither walk of the read sees such a step
-    (quill's closure holds a step's step sub-issues, never a finding's), so a member
-    production holds could be dropped unseen.  Every card below each group in ``groups``
-    (every group the read holds, touched by the release or not), of any kind and in any
-    state, is read for it: ``listed`` holds what stands below each card the read holds, as
-    ``(number, kind)`` (its sub-issues and, for a step below a group, the findings, rulings
-    and questions it owns: :func:`_below_each`), and ``kinds`` each one's kind; the rest are read
-    from ``tracker`` here, in rounds, each card once, by their sub-issues.
-
-    Raises:
-        ReleaseError: naming each card a step hangs under, the steps and the groups above
-            it; or a card listed below a group that the tracker does not hold.
-    """
-    listed, kinds = dict(listed), dict(kinds)
-    hung: dict[int, tuple[set[int], set[int]]] = {}
-    seen = frontier = {(group, card) for group, steps in groups.items()
-                       for card in (group, *steps)}
-    while frontier:
-        for number, card in tracker.cards({card for _, card in frontier} - set(listed)).items():
-            listed[number] = tuple((child.number, child.kind) for child in card.children)
-            kinds[number] = card.kind
-        later = set()
-        for group, card in frontier:
-            if card not in listed:
-                raise ReleaseError(f"plan#{card} is listed below the deploy-together group "
-                                   f"plan#{group} and the tracker does not hold it (the "
-                                   "tracker changed while it was read: judge again)")
-            for child, kind in listed[card]:
-                if kind != "step":
-                    later.add((group, child))
-                elif card != group and kinds[card] != "step":
-                    steps, above_it = hung.setdefault(card, (set(), set()))
-                    steps.add(child)
-                    above_it.add(group)
-        frontier = later - seen
-        seen = seen | later
-    if hung:
-        raise ReleaseError("a step hangs under a card that is no step, so the members of a "
-                           "group above it cannot be read: " + "; ".join(
-                               f"{_keys(sorted(steps))} under plan#{card}, "
-                               f"{_what(kinds[card])}, below the deploy-together group "
-                               f"{_keys(sorted(groups))} (move each under the step it "
-                               f"splits, or give plan#{card} the step type if a person "
-                               "changed it)"
-                               for card, (steps, groups) in sorted(hung.items())))
+    return answered(ask_plan({"cards": sorted(named), "shipped": sorted(window.after)}), named)
 
 
 def _keys(numbers: Collection[int]) -> str:
     """``numbers`` as the cards they are, for a message."""
-    return ", ".join(f"plan#{number}" for number in numbers)
+    return ", ".join(f"plan#{number}" for number in numbers) or "no card"
 
 
 def _at(shas: Collection[str]) -> str:
@@ -494,24 +396,20 @@ def _at(shas: Collection[str]) -> str:
 
 
 def _unreadable(window: _Window, known: Cards) -> list[str]:
-    """Each thing this reader cannot read in ``window``, a release's window: a card the
-    tracker does not hold, or holds as no work; a finding blocked by cards that name no
-    one owner; and an entry under the markers' directory that is no card's marker."""
+    """Each thing this reader cannot read in ``window``, a release's window: a card the plan
+    does not hold, or holds as no work; and an entry under the markers' directory that is no
+    card's marker."""
     lines: list[str] = []
     for number, shas in sorted(window.named.items()):
-        if number in known.unowned:
-            lines.append(f"plan#{number}{_at(shas)} is a finding blocked by "
-                         f"{known.unowned[number]}, so it names no one owner (the one step it "
-                         "is blocked by, R-BAL395) and which groups it is under cannot be "
-                         "read: leave it blocked by its owner alone")
         if number in known.money:
             continue
-        if number not in known.kinds:
-            lines.append(f"plan#{number}{_at(shas)} is a card the tracker does not hold, so "
-                         "whether it moves money cannot be read (R-BAL289)")
-        else:
-            lines.append(f"plan#{number}{_at(shas)} is {_what(known.kinds[number])}, which no "
-                         "commit ships, so it names no work whose flag can be read")
+        kind = known.kinds[number]
+        what = ("a card the plan does not hold, so whether it moves money cannot be read "
+                "(R-BAL289); no command of the plan deletes a card" if kind is None else
+                f"a {kind}, which no commit ships, so it names no work whose flag can be read; "
+                "no command of the plan makes a step or a finding another kind")
+        lines.append(f"plan#{number}{_at(shas)} is {what}, and the landing check refuses such a "
+                     "marker, so it landed under the GitHub tracker")
     return lines + [f"{path} is no card's marker (a marker is the file {MARKERS}/<card "
                     "number>), so what this release changes there cannot be read"
                     for path in window.strays]
@@ -567,12 +465,12 @@ def _group(group: int, known: Cards, touching: Mapping[int, tuple[int, ...]],
 def _route(walk: tuple[int, ...], kinds: Mapping[int, str | None]) -> str:
     """A named card's way up to a group, for the report: ``walk``, the card and each card
     above it short of the group, each joined to the next by its link -- a finding (by its
-    kind in ``kinds``) to its owner, the step it is blocked by (R-BAL395), and each other
-    card to the step it is under."""
+    kind in ``kinds``) to its owner, the step it belongs to (R-BAL395), and each other card
+    to the step it is under."""
     first, *rest = walk
     text = f"plan#{first}"
     for index, step in enumerate(rest):
-        text += f" {'owned by' if not index and kinds[first] in OWNED else 'under'} plan#{step}"
+        text += f" {'owned by' if not index and kinds[first] == FINDING else 'under'} plan#{step}"
     return text
 
 

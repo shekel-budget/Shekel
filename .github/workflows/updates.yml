@@ -27,13 +27,12 @@
 #            Dependabot or the App is judged on its trial merge by the landing
 #            check's own walk, and put in dev's merge queue at the head it
 #            judged when it moves pinned versions alone and its checks passed.
-#            Each that waits for a card (once for each major it enters), that
-#            is red at its head, or that GitHub removed from the merge queue at
-#            its head, which waits for a new head, is told so once in a comment
-#            of the App's, which mentions no one (rulings plan#2450, plan#2467,
-#            plan#2468, plan#3622); the developer's `quill sync` timer files a
-#            card for each pull request so told, and puts each later comment on
-#            it while it is open (rulings plan#3619, plan#3722).
+#            Each that waits for a card (for each major it enters), that is red
+#            at its head, or that GitHub removed from the merge queue at its
+#            head, which waits for a new head, is told to the plan tracker
+#            (THE PLAN TRACKER, below), which files a card for the pull request
+#            once for each thing told, or puts what is new on the card open for
+#            it (rulings plan#2450, plan#2467, plan#2468, plan#3619, plan#3722).
 #   due      every day: says a release is due (rulings plan#2829, plan#2876, which
 #            deliver balance:R-BAL296's weekly release).  One issue, found by its
 #            exact title each run, mentions the developer and lists what a release
@@ -44,19 +43,20 @@
 #            main's own code with the landing group, which quill's door imports.  It
 #            fetches the tips of main and dev itself: its checkout holds the run's own
 #            commit of main, an old one on a re-run, and no dev.
-#   alert    when the refresh, the publish, the queue or the due job failed: opens an
-#            issue in this repository mentioning the developer, linking the run and naming
-#            each job's result (tools/update/alert.py; ruling plan#2466).  It
-#            holds only the workflow's own token, widened to issues for this job
-#            alone, and installs nothing: main's own code on the runner's Python
-#            with the standard library alone, the issue sent by the runner's gh,
-#            so the install the other jobs share cannot stop the job that reports
-#            its failure (plan#2481).  A run cancelled opens none; the release
-#            tool's refusal of an update older than 8 days is the backstop for a
-#            run that never failed loudly.
+#   alert    when the refresh, the publish, the queue or the due job failed: tells
+#            the plan tracker (THE PLAN TRACKER, below), which files a card linking
+#            the run and naming each job's result, its one record, or files nothing
+#            while the card an earlier failure filed is open (tools/update/alert.py;
+#            rulings plan#2466, plan#4318, plan#4319).  It holds the workflow's
+#            read-only token and the tracker's door's secrets alone, and installs
+#            nothing: main's own code on the runner's Python with the standard
+#            library alone, so the install the other jobs share cannot stop the job
+#            that reports its failure (plan#2481).  A run cancelled tells nothing;
+#            the release tool's refusal of an update older than 8 days is the
+#            backstop for a run that never failed loudly.
 #
-# THE KEY.  The App "Shekel updates" (Contents, Pull requests and Workflows
-# read and write, installed on Shekel alone; rulings plan#2448, plan#2807),
+# THE KEY.  The update App (Contents, Pull requests and Workflows read and
+# write, installed on Shekel alone; rulings plan#2448, plan#2807),
 # its private key the UPDATE_APP_KEY secret of the deployment environment
 # ``update``, whose deployment branches are main alone (ruling plan#2472),
 # and its Client ID the UPDATE_APP_CLIENT_ID repository variable.  GitHub
@@ -64,11 +64,14 @@
 # main reaches the key, whatever a branch's copy of this file says; each keyed
 # run leaves a deployment record.  GitHub's own action mints an installation
 # token for one job, scoped to this repository and to Contents and Pull
-# requests alone, and revokes it when the job ends, as CI's landing job mints
-# the tracker's (ruling balance:R-BAL311).  Only the mint is handed the key
-# and only the step that uses it the token.  The workflow's own GITHUB_TOKEN
-# could not do this: a pull request it opens or a queue entry it makes starts
-# no workflow run.
+# requests alone, and revokes it when the job ends, as CI's landing job minted
+# the GitHub tracker's until step 9.1 (ruling balance:R-BAL311).  Only the
+# mint is handed the key and only the step that uses it the token.  The
+# workflow's own GITHUB_TOKEN could not do this: a pull request it opens or a
+# queue entry it makes starts no workflow run.  The queue's step is handed
+# the App's slug from the mint too (``app-slug``), by which it knows the App's
+# pull requests, so the App may be called anything and no copy of its name is
+# kept (ruling plan#4394).
 #
 # Those two permissions are what each job was measured to need, act by act,
 # on a public probe repository whose dev carried a copy of dev's ruleset
@@ -79,8 +82,9 @@
 # the App.  The queue's ``enqueuePullRequest`` was refused under every set
 # tried without Contents write, Merge queues write among them, and accepted
 # under Contents write, with or without Pull requests write, after which
-# GitHub's merge queue merged each pull request so queued.  Its comments and
-# retargets were refused under every set tried without Pull requests write.
+# GitHub's merge queue merged each pull request so queued.  Its retargets, and
+# the comments it wrote until plan#4324, were refused under every set tried
+# without Pull requests write.
 # No read either job makes needs a permission, the repository being public:
 # under the metadata alone, each read what the developer's own token read in
 # every field the job uses, check results and commit statuses included.
@@ -98,6 +102,20 @@
 # That GitHub reads the App here is measured, not documented; were it to read
 # the token instead, the queue would fail on such a pull request, which the
 # alert reports, and queue nothing it should not.
+#
+# THE PLAN TRACKER (plan#4280).  What the queue and the alert tell goes to the
+# plan tracker's /ci/alert, through its door's client (tools/ci/plan_door.py),
+# with the three secrets it reads by these names: PLAN_CI_ACCESS_ID and
+# PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
+# repository secrets CI's landing job is handed too; and PLAN_ALERT_KEY, the
+# tracker's alerts' key, which its /ci/alert alone admits (never the landing
+# key: the tracker keeps two, its Q119 2A), a secret of the environment
+# ``update``, so only a run on main reaches it (ruling plan#2472).  The three
+# go to the one step of each job that tells, and no other: the queue's, which
+# runs main's code with the landing group as it holds the App's token, and the
+# alert's, which names the environment for the alerts' key alone and is handed
+# none of its other secrets.  The tracker takes nothing twice, so a re-run
+# tells again safely.
 #
 # WHOSE CODE.  GitHub runs a schedule only from main, so this workflow runs
 # from the release that brings it: refresh runs dev's refresh, publish,
@@ -120,8 +138,8 @@
 # THE TIME LIMITS (rulings plan#2761, plan#2762, plan#2765).  Every step of
 # the refresh, the publish, the queue and the due job carries a
 # ``timeout-minutes`` of its own.  A step cut off by its own limit is marked failed (actions/runner's
-# StepsRunner.cs, read 2026-11-03), so its job fails and the alert opens its
-# issue.  A job cut off by its own limit is cancelled (GitHub's workflow
+# StepsRunner.cs, read 2026-11-03), so its job fails and the alert tells the
+# plan tracker.  A job cut off by its own limit is cancelled (GitHub's workflow
 # syntax: the limit is how long GitHub lets a job run "before GitHub
 # automatically cancels it"), and the alert's ``failure()`` is true only when
 # a job it needs failed (GitHub's expressions documentation; WordPress's
@@ -137,16 +155,21 @@
 # after its mint whatever the job does.  Each step's 5 minutes is the least of
 # CI's rule, twice the longest run rounded up to a whole five minutes (rulings
 # plan#2328, plan#2330), as this workflow has no run to size one from.  The
-# nearest figures: CI's landing job, which checks out, installs the landing
-# check's packages, mints a token and runs one short program (ci.yml's figure:
-# longest of 114 runs, 2026-10-01 to 10-30 on ubuntu-24.04, 0.52 min), and,
-# on the development host 2026-11-03 with no uv cache and no Python, the uv
-# export with BuildKit's cache warm (0.97 s), the landing install (1.47 s)
-# and ``uv lock --upgrade`` (1.04 s).  The queue's own wait is not among
-# them: for the trial merges GitHub has not made, tools/update/queue.py
+# nearest figures: CI's landing job, which then checked out, installed the
+# landing check's packages, minted a token and ran one short program
+# (ci.yml's figure: longest of 114 runs, 2026-10-01 to 10-30 on ubuntu-24.04,
+# 0.52 min), and, on the development host 2026-11-03 with no uv cache and no
+# Python, the uv export with BuildKit's cache warm (0.97 s), the landing
+# install (1.47 s) and ``uv lock --upgrade`` (1.04 s).  The queue's own wait
+# is not among them: for the trial merges GitHub has not made, tools/update/queue.py
 # sleeps ``REREADS`` times ``REREAD_SECONDS`` a run at most, however many pull
 # requests it judges, beside one read a round of each still unmade (ruling
-# plan#2764).  The workflow's own runs re-size each limit (plan#2763).
+# plan#2764).  Nor is the door's: its client waits up to 210 s on a tracker
+# that hangs, for each request (tools/ci/plan_door.py, TIMEOUT_SECONDS), so a
+# queue telling two pull requests while it hangs is cut off at its step's
+# limit, which fails it, and the alert, whose one request fits its job's
+# limit, reports what it can.  The workflow's own runs re-size each limit
+# (plan#2763).
 
 name: Updates
 
@@ -241,7 +264,7 @@ jobs:
       - name: Mint the update token
         id: token
         timeout-minutes: 5
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.UPDATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.UPDATE_APP_KEY }}
@@ -278,7 +301,7 @@ jobs:
       - name: Mint the update token
         id: token
         timeout-minutes: 5
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.UPDATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.UPDATE_APP_KEY }}
@@ -289,6 +312,10 @@ jobs:
         timeout-minutes: 5
         env:
           UPDATE_TOKEN: ${{ steps.token.outputs.token }}
+          UPDATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
+          PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
+          PLAN_ALERT_KEY: ${{ secrets.PLAN_ALERT_KEY }}
         run: python -m tools.update.queue
 
   due:
@@ -322,23 +349,23 @@ jobs:
     if: failure()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
+    environment: update
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Open an issue naming the failed run
+      - name: Tell the plan tracker the run failed
         env:
-          GH_TOKEN: ${{ github.token }}
+          PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
+          PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
+          PLAN_ALERT_KEY: ${{ secrets.PLAN_ALERT_KEY }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REFRESH: ${{ needs.refresh.result }}
           PUBLISH: ${{ needs.publish.result }}
           QUEUE: ${{ needs.queue.result }}
           DUE: ${{ needs.due.result }}
         run: >-
-          python3 -S -m tools.update.alert "${RUN}"
+          python3 -S -m tools.update.alert update "${RUN}"
           "refresh=${REFRESH}" "publish=${PUBLISH}" "queue=${QUEUE}" "due=${DUE}"

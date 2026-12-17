@@ -345,7 +345,7 @@ def _todays_paycheck(
     month has to guess the count, and guessed the LATEST era's.  That was
     right only while the engine divided every payday by that count too.  The
     definition's figure is read from the pricer instead: the pass's
-    :class:`~app.services.income_service.SalaryPricing`, which knows which
+    :class:`~app.services.salary_row_pricing.SalaryPricing`, which knows which
     profile drives the template in this scenario, prices the paycheck of the
     span containing the pass's day.
 

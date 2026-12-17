@@ -95,7 +95,9 @@ def transaction_type_is_income(transaction_type_id):
     other call sites can ask "is this an income type?" without importing
     ``TxnTypeEnum`` themselves.  Used by the template Marshmallow schemas
     to enforce that ``is_envelope`` (envelope rollover semantics) is
-    only set on expense templates.
+    only set on expense templates, and the ONE body of the comparison
+    ``Transaction.is_income`` and ``TransactionTemplate.is_income`` ask of a
+    row and of a definition (task plan#4154).
 
     Args:
         transaction_type_id: Integer primary key of a

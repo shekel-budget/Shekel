@@ -1,4 +1,6 @@
-"""The generate pass takes the read pass, one schedule read per request, no ORM pay period."""
+"""R4b-1: a generate pass takes the read pass, one schedule read serves a request, and no ORM pay
+period enters the seam.
+"""
 
 from __future__ import annotations
 

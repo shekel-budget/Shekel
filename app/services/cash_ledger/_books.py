@@ -32,16 +32,22 @@ either side:
   unbounded by the rule above, which is every investment, retirement and
   property account in production.  Reproduced on the developer's own Roth IRA,
   it fabricated ``$22,809.02`` of investment return and discarded the opening
-  the owner had just stated.
+  the owner had just stated;
+* a LOAN may not be set up as starting on or after a day its account already
+  records money moving or has matched a bank line on --
+  :func:`reject_loan_start_on_or_after_records`, the sentence the loan setup
+  door gets (card plan#2436, rulings **plan#3954** and **plan#4040**).  The
+  terms move the account's books start to the loan's origination, so that
+  money would be inside the loan's original amount.
 
-**They are five questions about one COMPARISON, and the comparison is stated
+**They are six questions about one COMPARISON, and the comparison is stated
 once** -- :func:`~app.utils.books_boundary.books_hold`, which every refusal
 here asks and nothing here re-spells.  It is defined in that pure leaf since
 plan step ``pay_calendar:C18-a`` (ruling **R-PC85**), because the recurrence
 walk asks it too and may not import this package; it is imported here and
-re-exported through ``cash_ledger`` under its old name.  Each reads a
+re-exported through ``cash_ledger`` under its old name.  Each bound reads a
 different table to answer it, so the QUERIES cannot be collapsed; the test
-that decides them can, and leaving it open-coded five times
+that decides them can, and leaving it open-coded six times
 is how the ``<`` / ``<=`` distinction ruling **R-HG** turns on comes to differ
 between two of them.  That is why they are read together: "two statements of
 one rule that differ silently is the failure this arc names as its own root
@@ -54,9 +60,12 @@ event stream.
 **The DATABASE is the structural half, and none of these is.**
 :mod:`app.opening_infrastructure` installs deferrable constraint triggers over
 ``budget.transactions``, ``budget.transaction_entries``,
-``budget.statement_match_members``, ``budget.bank_statement_lines`` AND
-``budget.account_openings``, so the state is unstorable by any single
-transaction from any client -- a bulk ``UPDATE``, a raw statement, a psql
+``budget.statement_match_members``, ``budget.bank_statement_lines`` and
+``budget.account_openings``, AND, for its loan-origination arm, over the three
+writes that decide whether an account is a configured loan
+(``budget.loan_params``, ``budget.accounts.account_type_id`` and
+``ref.account_types.has_amortization``), so the state is unstorable by any
+single transaction from any client -- a bulk ``UPDATE``, a raw statement, a psql
 session, a writer nobody enumerated.  These functions exist so an ordinary
 date box gets a sentence instead of a database driver's exception at COMMIT: the
 same pairing ``ck_transaction_entries_positive_amount`` has with
@@ -75,7 +84,7 @@ makes "the service refuses what the database refuses" true by construction
 rather than by two authors agreeing.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
-values out; no Flask symbol, no writes, no clock read.  The five REFUSALS
+values out; no Flask symbol, no writes, no clock read.  The six REFUSALS
 raise :class:`~app.exceptions.ValidationError` and do nothing else; the three
 day readers and the one predicate beside them return a value and raise nothing.
 """
@@ -83,7 +92,6 @@ day readers and the one predicate beside them return a value and raise nothing.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
 
 from sqlalchemy import func, text
 
@@ -99,20 +107,31 @@ from app.opening_infrastructure import (
     MATCHED_LINE_DAYS_SQL, SETTLED_MOVEMENTS_SQL,
 )
 
-from ._openings import account_opening_fact
-
-if TYPE_CHECKING:  # pragma: no cover -- annotation only
-    from ._openings import CashOpeningFact
+from ._openings import BooksStart, BooksStartKind, required_books_start
 
 
 def reject_movement_before_books_open(account_id: int, day: date) -> None:
-    """Refuse a cash movement dated on or before *account_id*'s opening day.
+    """Refuse a cash movement dated on or before the day *account_id*'s books start.
 
     The MOVEMENT side of the boundary (plan step X-f3c-2b, finding **N-378**).
     An account's opening equity is what it held at the CLOSE of
     :attr:`~._openings.CashOpeningFact.opened_on`, so a movement dated on or
     before that day is ALREADY INSIDE the figure, and recording it counts the
     money twice.
+
+    **The day is the books START, which for a configured loan is its
+    origination** (card plan#2436, ruling **plan#3954**;
+    :func:`~._openings.required_books_start`).  A loan's full amount is what
+    it owed at the close of the day it started (ruling **plan#4040**), so a
+    payment dated by then is refused, with a sentence naming the loan's start
+    and amount, and a payment after it is accepted whatever the loan's
+    opening RECORD says.  The record's day is one no loan door writes or
+    corrects: the Van Loan's, 2026-04-22, refused its own April payment on
+    the bank's day until this read the loan's terms instead.  The database
+    tier judges a loan by the same day (``budget.account_books_opened_on``),
+    so what passes here passes at COMMIT.  A loan not yet set up starts on
+    its opening record, and its refusal sends the owner to the loan's setup
+    (task plan#4207, :func:`_movement_refusal`).
 
     **What the double count costs, and why the balance healing is not a
     defence.**  The fold seeds at the opening equity and
@@ -148,12 +167,13 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
         day: The civil day the movement's cash moved.
 
     Raises:
-        ValidationError: When *day* is on or before the account's opening day.
-            A 400 rather than a programming error: the day arrives from a date
-            box, and the message names both the offending value and the bound
-            it broke so a surface can render it verbatim.
-        RuntimeError: When the account carries no opening record, propagated
-            from :func:`~._openings.account_opening_fact` -- a broken invariant,
+        ValidationError: When *day* is on or before the day the account's
+            books start.  A 400 rather than a programming error: the day
+            arrives from a date box, and the message names both the offending
+            value and the bound it broke so a surface can render it verbatim.
+        RuntimeError: When the account is no configured loan and carries no
+            opening record, propagated from
+            :func:`~._openings.required_books_start` -- a broken invariant,
             and deliberately not softened here into "then anything is allowed".
     """
     # **Under ``no_autoflush``, and that is a defect plan step X-f3c-2b's own
@@ -186,15 +206,65 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     # statement, which sent it before (measured 2026-08-31 at statement 6).*
     # Neither leaves an unflushed opening for a settle in the same transaction
     # to race, and the migration writes through ``op.execute`` outside the ORM
-    # entirely.
+    # entirely.  The loan half of the read (the account, its type and its
+    # terms) is under the same suppression, and the same argument covers it:
+    # the one writer of a loan's terms, the setup door
+    # (``routes/loan/params.create_params``), flushes the row as it adds it,
+    # so no pending terms row can hide from this read.
     with db.session.no_autoflush:
-        opening = account_opening_fact(account_id)
-    if books_hold(opening.opened_on, day):
+        start = required_books_start(account_id)
+    if books_hold(start.opened_on, day):
         return
-    raise ValidationError(
+    raise ValidationError(_movement_refusal(start, day))
+
+
+def _movement_refusal(start: BooksStart, day: date) -> str:
+    """Return the sentence refusing money moved on *day*, before *start* holds it.
+
+    Three sentences because the three starts (:class:`BooksStartKind`) have
+    three remedies, and each sentence names the one door that can act on it.
+    An opening record of an account that is no loan can be restated to an
+    earlier day.  A loan's start is part of its terms, so the owner is asked
+    to date the money after it instead.  A loan not yet set up starts on an
+    opening record the restatement door refuses to move (task plan#4207), so
+    the owner is sent to the loan's setup: its terms move the books start to the
+    day the loan began (ruling **plan#3954**), and the setup door refuses an
+    origination on or after money already recorded
+    (:func:`reject_loan_start_on_or_after_records`).  That sentence names no
+    figure, because no page shows a loan's opening record: the opening card
+    is not built for an amortizing account (``routes/accounts/opening.py``),
+    and the balance history that lists an opening is on the cash detail
+    page, which refuses one (``account_resolver.serves_cash_detail``).
+
+    Args:
+        start: Where the account's books start, which does not hold *day*.
+        day: The refused day.
+
+    Returns:
+        The refusal, naming both days, and the figure the start holds for an
+        opening the owner can restate and for a loan's terms.
+    """
+    if start.kind is BooksStartKind.LOAN_TERMS:
+        return (
+            f"Money cannot have moved on {day.isoformat()}: this loan started "
+            f"on {start.opened_on.isoformat()} owing ${start.figure:,.2f}, and "
+            "that is what it owed at the end of its first day -- so anything "
+            "that moved by then is already inside it.  Date it after "
+            f"{start.opened_on.isoformat()}."
+        )
+    if start.kind is BooksStartKind.LOAN_NOT_SET_UP:
+        return (
+            f"Money cannot have moved on {day.isoformat()}: this loan is not "
+            f"set up yet, so its books open on {start.opened_on.isoformat()}, "
+            "and the balance they open with is the closing balance for that "
+            "day -- so anything that moved by then is already inside it.  Set "
+            "up the loan on its own page, entering the day it started as its "
+            "origination date: its books then start on that day."
+        )
+    return (
         f"Money cannot have moved on {day.isoformat()}: this account's books "
-        f"open on {opening.opened_on.isoformat()} holding "
-        f"${opening.opening_equity:,.2f}, and that figure is the closing balance "
+        f"open on {start.opened_on.isoformat()} holding "
+        f"${start.figure:,.2f}, and that figure is the closing balance "
         "for its own day -- so anything that moved by then is already inside "
         "it.  Restate the account's opening to an earlier day if the records "
         "really do start before it."
@@ -202,16 +272,26 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
 
 
 def reject_line_before_books_open(
-    opening: "CashOpeningFact", posted_on: date, subject: str,
+    start: BooksStart, posted_on: date, subject: str,
 ) -> None:
     """Refuse an act over a bank line the account's books cannot hold.
 
     The EVIDENCE side of the boundary (plan step **X-f3c-2b-2b**, finding
     **N-383**).  A bank line is the bank's record of money moving on the day
-    it POSTED, so a line posted on or before ``opened_on`` is already inside
-    the opening equity -- and an act that turns it into a purchase, into an
-    income row, or into the evidence for settling one, records that money a
-    second time.
+    it POSTED, so a line posted on or before the day the books start is
+    already inside what they start with -- and an act that turns it into a
+    purchase, into an income row, or into the evidence for settling one,
+    records that money a second time.
+
+    **The day is the books START** (card plan#2436, ruling **plan#3954**;
+    :func:`~._openings.required_books_start`), the one
+    :func:`reject_movement_before_books_open` judges a movement by, so a
+    configured loan's line is judged by its origination and its opening
+    record bounds nothing.  **The sentence is a cash account's, and only a
+    cash account's is read**: every door that builds the pass this start
+    comes from gates on a cash-detail account (``load_cash_account_or_404``),
+    so no owner reaches this for a loan, and the sentence names the start's
+    day and figure with no loan wording of its own.
 
     **It is NOT implied by** :func:`reject_movement_before_books_open`, and
     that gap is the reason this exists rather than a second guard on the same
@@ -227,20 +307,20 @@ def reject_line_before_books_open(
     that line's own day, which is an accident of the derivation rather than a
     rule anything states.
 
-    **The OPENING is passed in rather than loaded**, which is the opposite of
+    **The START is passed in rather than loaded**, which is the opposite of
     its twin above and is the review pass's own rule: a pass over one account
     holds what it cannot change (:class:`~app.services.statement_match
-    .ReviewScope`), and re-loading the governing opening here would be the
-    redundant producer call that package treats as a DRY violation rather than
-    a cost.  **What the pass's field buys is SHARING and not a saved read** --
-    the same correction ``ReviewScope.opening`` records against its own first
+    .ReviewScope`), and re-loading the start here would be the redundant
+    producer call that package treats as a DRY violation rather than a cost.
+    **What the pass's field buys is SHARING and not a saved read** -- the
+    same correction ``ReviewScope.books_start`` records against its own first
     draft, which claimed 378 reads that no design would have made.  What it
     makes true is that the SCREEN and the DOOR are provably one answer: both
-    read the opening the pass resolved.
+    read the start the pass resolved.
 
     Args:
-        opening: The account's governing
-            :class:`~._openings.CashOpeningFact`.  The caller proved ownership
+        start: Where the account's books start
+            (:class:`~._openings.BooksStart`).  The caller proved ownership
             when it built the pass this came from; nothing is re-scoped here.
         posted_on: The day the bank posted the line.  **The posting day and
             never the transaction day**: a swipe MADE before the books opened
@@ -255,17 +335,17 @@ def reject_line_before_books_open(
             performed.
 
     Raises:
-        ValidationError: When the line posted on or before the books opened.
+        ValidationError: When the line posted on or before the books started.
             A 400 rather than a programming error: it is reachable by an
             ordinary owner working from a page rendered before the books were
             restated forward.
     """
-    if books_hold(opening.opened_on, posted_on):
+    if books_hold(start.opened_on, posted_on):
         return
     raise ValidationError(
         f"Your bank posted this line on {posted_on.isoformat()}, and this "
-        f"account's books open on {opening.opened_on.isoformat()} holding "
-        f"${opening.opening_equity:,.2f} -- an opening equity is the closing "
+        f"account's books open on {start.opened_on.isoformat()} holding "
+        f"${start.figure:,.2f} -- an opening equity is the closing "
         "balance for its own day, so that money is already inside it.  "
         f"Recording {subject} would count it twice.  Restate the account's "
         "opening to an earlier day if your records really do start before "
@@ -467,6 +547,73 @@ def reject_books_open_on_or_after_matched_lines(
         "row that explains the line.  Open the books on a day before it, or "
         "undo that match first."
     )
+
+
+def reject_loan_start_on_or_after_records(account_id: int, day: date) -> None:
+    """Refuse setting up *account_id*'s loan as starting on or after its records.
+
+    The OPENING side of the boundary at the loan setup door
+    (``routes/loan/params.create_params``; card plan#2436, ruling
+    **plan#3954**).  Setting up a loan's terms moves its books start to the
+    loan's origination (:func:`~._openings.books_start`), and a loan's full
+    amount is what it owed at the CLOSE of that day (ruling **plan#4040**), so
+    money recorded on or before it is already inside that amount.  Payments
+    can be recorded into an account before its loan is set up, which is why
+    the door asks this before it writes anything.
+
+    **The same two bounds the restatement door asks, read the same way**:
+    :func:`earliest_recorded_movement_day` and
+    :func:`earliest_matched_line_day`, the database constraint's own row sets,
+    compared by :func:`books_hold`.  The database refuses the same state when
+    the terms are inserted (``ck_books_open_after_loan_terms``), so this is
+    what stops an owner meeting that refusal at COMMIT with no sentence.  It
+    is not the restatement twins asked again because their sentences say "open
+    the books", and a loan has no books an owner opens: its start is the
+    origination date on the form.
+
+    **Movements first, then matched lines**, the order the database reports
+    them in (``opening_infrastructure._openings._openings_predicates_for``):
+    only the first failure is named, so which is asked first decides which
+    repair the owner is sent to.
+
+    It is asked under ``no_autoflush`` for the reason its twins are: the
+    caller has staged nothing yet, and a flush here could only emit some
+    other half-written row of the caller's.
+
+    Args:
+        account_id: The account being set up as a loan.  Assumed already
+            scoped to the acting user by the caller: the message names the
+            account's own earliest recorded day.
+        day: The loan's origination date, as submitted.
+
+    Raises:
+        ValidationError: When the account records money moving, or has
+            matched a bank line, on or before *day*.  A 400: the day arrives
+            from a date box, and the message names both the offending value
+            and the bound it broke.
+    """
+    with db.session.no_autoflush:
+        moved_on = earliest_recorded_movement_day(account_id)
+        matched_on = earliest_matched_line_day(account_id)
+    if moved_on is not None and not books_hold(day, moved_on):
+        raise ValidationError(
+            f"This loan cannot start on {day.isoformat()}: this account "
+            f"already records money moving on {moved_on.isoformat()}, and a "
+            "loan's original amount is what it owed at the end of its first "
+            "day -- so that money would be counted twice.  Enter an "
+            f"origination date before {moved_on.isoformat()}, or re-date the "
+            "movement first."
+        )
+    if matched_on is not None and not books_hold(day, matched_on):
+        raise ValidationError(
+            f"This loan cannot start on {day.isoformat()}: you have matched a "
+            f"bank line your bank posted on {matched_on.isoformat()} in this "
+            "account, and a loan's original amount is what it owed at the end "
+            "of its first day -- so that money would be counted twice, once "
+            "in the loan's amount and once in the row that explains the "
+            f"line.  Enter an origination date before {matched_on.isoformat()}, "
+            "or undo that match first."
+        )
 
 
 def earliest_assertion_day(account_id: int) -> "date | None":

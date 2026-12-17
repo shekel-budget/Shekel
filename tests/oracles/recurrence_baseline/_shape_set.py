@@ -55,11 +55,12 @@ def _cycle_start(
     length, and keeping the sweep keyed on the cycle month is what keeps each
     shape's label naming the shape it always named.
 
-    The schedule opens in JANUARY of a year, so its month ordinal is divisible
-    by 12 and therefore by 3, 6 and 12 -- which is what makes the aligned
-    ordinal simply ``opening + (cycle_month - 1) % months_per_cycle``, with no
-    walk.  That is checked rather than assumed: :func:`build_shapes`' own
-    assertion below would fail on a schedule opening in any other month.
+    That month's ordinal is the first at or after the opening's to leave the
+    remainder ``cycle_month - 1`` leaves on dividing by *months_per_cycle*, so
+    it is ``opening + (cycle_month - 1 - opening) % months_per_cycle``, with no
+    walk and whatever month the schedule opens in: a month ordinal is
+    ``year * 12 + month - 1`` (:func:`~app.utils.dates.month_ordinal`) and
+    every cycle length here divides 12, so the year drops out.
 
     Args:
         cycle_month: The cycle's start month, 1-12.
@@ -70,10 +71,8 @@ def _cycle_start(
         ``(starts_on, nominal_day)`` -- the clamped first occurrence, and the
         day it MEANT when that month was too short to hold it.
     """
-    ordinal = (
-        month_ordinal(SCHEDULE_START)
-        + (cycle_month - 1) % months_per_cycle
-    )
+    opening = month_ordinal(SCHEDULE_START)
+    ordinal = opening + (cycle_month - 1 - opening) % months_per_cycle
     starts_on = clamped_day(ordinal, day)
     return starts_on, (day if day > starts_on.day else None)
 

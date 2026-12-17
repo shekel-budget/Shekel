@@ -125,7 +125,8 @@ def _rotate_one_config(config, primary_only, multi, logger) -> str:
 
     # The row is encrypted under a non-primary key.  MultiFernet
     # tries primary first and then each retired key; on success it
-    # re-encrypts under the primary with a fresh IV and timestamp.
+    # re-encrypts under the primary with a fresh IV, keeping the
+    # token's own timestamp.
     try:
         config.totp_secret_encrypted = multi.rotate(ciphertext)
     except InvalidToken:
@@ -196,8 +197,9 @@ def execute_rotation(db_session) -> tuple[int, int, int]:
     logger = logging.getLogger(__name__)
 
     # The primary-only Fernet is the idempotency probe.  We deliberately
-    # re-read the env var here rather than poking at MultiFernet's
-    # private ``_fernets`` list -- the env var is the contract.
+    # re-read the env var here rather than take the primary back out of
+    # the MultiFernet, which offers no way to -- the env var is the
+    # contract.
     primary_key = os.getenv("TOTP_ENCRYPTION_KEY")
     if not primary_key:
         raise RuntimeError(

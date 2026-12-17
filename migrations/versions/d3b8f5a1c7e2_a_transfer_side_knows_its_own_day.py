@@ -13,7 +13,7 @@ metadata ABOUT a day, and every balance, fold and posting reads the day itself.
      ``ref_cache.init()`` resolves ``SettledDayBasisEnum.BORROWED`` straight after
      a bare ``flask db upgrade`` (the dual seed ``c7d31f9a45e8`` states);
      ``ON CONFLICT (name) DO NOTHING`` keeps it idempotent against the
-     entrypoint's reseed from ``app/ref_seeds.py``.
+     deploy's reseed from ``app/ref_seeds.py``.
   2. **The relabel**, on the transfer side's SHADOW (``budget.transactions``) and
      its covering movement (``budget.transaction_entries``) together, over every
      transfer side carrying a day, live or soft-deleted (a restore re-exposes

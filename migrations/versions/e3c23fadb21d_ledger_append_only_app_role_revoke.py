@@ -36,16 +36,16 @@ before the template is built (plan#2954).  The SQL lives in
 ``app.posting_infrastructure.apply_ledger_append_only_privileges`` -- shared
 with ``scripts/init_database.py`` (the fresh-DB path stamps past this
 migration) and ``scripts/build_test_template.py``.  ``scripts/init_db_role.sql``
-carries the same REVOKE in psql form because ``entrypoint.sh`` re-runs its
-blanket ``GRANT ... ON ALL TABLES`` on every container start, which would
+carries the same REVOKE in psql form because ``scripts/deploy.sh`` step 2 re-runs
+its blanket ``GRANT ... ON ALL TABLES`` on every deploy, which would
 otherwise silently re-open the hole this migration closes.
 
 **Downgrade** re-grants ``UPDATE, DELETE`` on both tables (role-guarded),
 restoring the exact pre-R4 blanket-DML posture.  NOTE: on a running
-deployment the next container start re-runs ``init_db_role.sql``, whose
+deployment the next deploy re-runs ``init_db_role.sql``, whose
 version determines the steady-state posture -- downgrading this migration
 without also reverting that file leaves the revoke re-applied at the next
-boot, by design (the file is the every-start source of truth).
+deploy, by design (the file is the every-deploy source of truth).
 """
 
 from alembic import op

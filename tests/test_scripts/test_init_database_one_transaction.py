@@ -1,4 +1,4 @@
-"""Entrypoint step 3 is ONE transaction, committed once (plan step balance:X-cv).
+"""The deploy's step 3 is ONE transaction, committed once (plan step balance:X-cv).
 
 ``scripts/init_database.py`` used to commit the migrations in
 ``migrations/env.py``'s own transaction BEFORE the deploy's three ledger hooks
@@ -268,7 +268,7 @@ class TestACleanRunCommitsOnce:
 
 
 class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
-    """Entrypoint steps 4, 6 and 7 run inside step 3 (ruling R-BAL122).
+    """The old entrypoint's steps 4, 6 and 7 run inside the deploy's step 3 (ruling R-BAL122).
 
     The reference seed, the tax seed and the audit-trigger check used to run
     after ``init_database.py`` had committed, so a failure in one of them left
@@ -314,7 +314,7 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
         """One audit trigger is gone: the check refuses and nothing commits.
 
         Not the migration and not the seed's rows: before X-cv's leaf 2 this
-        check was entrypoint step 7, run after step 3 had committed both.
+        check was the old entrypoint's step 7, run after step 3 had committed both.
         """
         db.session.execute(text(
             "DROP TRIGGER audit_transactions ON budget.transactions"
@@ -338,7 +338,7 @@ class TestTheSeedsAndTheCheckAreInsideTheOneTransaction:
     def test_a_surplus_audit_trigger_is_not_refused(
         self, app, db, pending_migration, unseeded_ref_row,
     ):
-        """AT LEAST the expected count, as step 7 asked: an extra trigger passes.
+        """AT LEAST the expected count, as the old step 7 asked: an extra trigger passes.
 
         A missing trigger means writes that leave no audit row; a surplus one
         (a trigger this image's list does not name) is not what the check is
@@ -654,7 +654,7 @@ def _empty_the_database(db) -> None:
     """Make the per-test database FRESH: no application schema, no stamp.
 
     Drops the five application schemas and the stamp, then replays
-    ``scripts/init_db.sql`` -- entrypoint step 2, which re-creates the empty
+    ``scripts/init_db.sql`` -- ``scripts/deploy.sh`` step 1, which re-creates the empty
     schemas and an empty ``public.alembic_version`` -- so the database is
     exactly what step 3 meets on a first boot.  The per-test database is
     dropped after every test, so nothing outlives this.

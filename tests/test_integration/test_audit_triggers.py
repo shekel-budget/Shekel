@@ -373,8 +373,8 @@ class TestAuditTriggerAllTables:
         """Total ``audit_*`` trigger count equals EXPECTED_TRIGGER_COUNT.
 
         Mirrors the count the deploy's check
-        (``app.audit_infrastructure.require_audit_triggers``, entrypoint
-        step 3) asks for, spelled independently of it.  A miscount here
+        (``app.audit_infrastructure.require_audit_triggers``,
+        ``scripts/deploy.sh`` step 3) asks for, spelled independently of it.  A miscount here
         means the test environment and the production check would
         diverge -- either an
         extra trigger was attached to an un-audited table or the

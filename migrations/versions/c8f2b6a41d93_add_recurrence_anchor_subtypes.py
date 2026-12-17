@@ -194,7 +194,7 @@ def upgrade():
     # AUDITED_TABLES.  The shared trigger function is already in place from
     # the rebuild migration (a5be2a99ea14); the DROP IF EXISTS pair makes the
     # step idempotent against a re-run.  Trigger name ``audit_<table>``
-    # matches the convention the entrypoint health check counts.
+    # matches the convention the deploy's health check counts.
     for table in _SUBTYPE_TABLES:
         op.execute(f"DROP TRIGGER IF EXISTS audit_{table} ON budget.{table}")
         op.execute(

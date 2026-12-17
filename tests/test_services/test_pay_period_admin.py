@@ -446,8 +446,8 @@ class TestTheDoorsDecideOnTheOwnersDay:
     sites deciding something against the user's CALENDAR on ``date.today()``,
     and said each needed its own ruling; the developer ruled the owner's civil
     day on 2026-08-19, at plan step C2-f3b, which is the step that made the
-    argument required.  Both compose files pin ``TZ: America/New_York``, so the
-    two clocks agree in the deployed container -- this grades the rule where the
+    argument required.  The image pins ``TZ=America/New_York``, so the two
+    clocks agree in the deployed container -- this grades the rule where the
     pin does not reach (CI, a script, a bare ``flask run``).
     """
 

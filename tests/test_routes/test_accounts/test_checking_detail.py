@@ -327,8 +327,9 @@ class TestCheckingDetail:
         civil day for a late-evening-Eastern event).  The expected string is
         computed from the anchor's ``created_at`` via ``to_display_date`` --
         NOT ``date.today()``, which reads the PROCESS timezone and would
-        diverge from the Eastern caption in a UTC CI runner during the
-        late-evening-Eastern window.  Deriving both sides from the same
+        diverge from the Eastern caption in CI, which runs
+        ``TZ=Pacific/Kiritimati``, for eighteen hours out of every
+        twenty-four.  Deriving both sides from the same
         ``created_at`` also makes the assertion immune to a midnight race.
         The distinct-date (event vs period start) case is pinned in
         ``TestCashDetailContext.test_anchor_as_of_is_event_date_not_period_start``.

@@ -1,7 +1,8 @@
-"""Shekel Budget App -- The stub upstream the shared nginx runtime tests put where Gunicorn is.
+"""Shekel Budget App -- The stub upstream the nginx runtime tests put where Gunicorn is.
 
-Run inside the stub container (``python /upstream.py``); the runtime test
-imports only its names, so the header it reads is spelled once.  It answers
+Run inside the stub container (``python /upstream.py``); the runtime tests,
+the shared nginx's and the bundled one's (``test_bundled_nginx.py``),
+import only its names, so the header they read is spelled once.  It answers
 every GET and HEAD with 200 and reports what nginx forwarded:
 each ``X-Forwarded-For`` it received comes back joined in the response header
 :data:`SAW_FORWARDED_FOR`, so a test reads what the app would have read.
@@ -9,7 +10,8 @@ each ``X-Forwarded-For`` it received comes back joined in the response header
 
 import http.server
 
-# The port shekel.conf's ``set $upstream_shekel shekel-prod-app:8000;`` names.
+# The port shekel.conf's ``set $upstream_shekel shekel-prod-app:8000;`` names,
+# and the bundled nginx.conf's ``server app:8000;``.
 PORT = 8000
 
 # The response header that carries the X-Forwarded-For nginx sent upstream.

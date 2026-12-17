@@ -15,8 +15,8 @@ class TestAuditTableRegistration:
 
     Per the coding standard "Every new table in auth, budget, or salary
     MUST be added to AUDITED_TABLES."  ``EXPECTED_TRIGGER_COUNT =
-    len(AUDITED_TABLES)`` drives the entrypoint health check, so a missing
-    entry would also fail the container start gate.
+    len(AUDITED_TABLES)`` drives the deploy's audit-trigger check, so a missing
+    entry would also fail the deploy's gate.
     """
 
     def test_table_registered(self):
@@ -35,8 +35,8 @@ class TestAuditTableRegistration:
             "  AND NOT t.tgisinternal"
         )).scalar()
         assert count == 1, (
-            "audit_ledger_accounts trigger missing -- the entrypoint "
-            "trigger-count health check would refuse to start the container."
+            "audit_ledger_accounts trigger missing -- the deploy's "
+            "trigger-count check would refuse the deploy."
         )
 
     def test_audit_log_captures_inserts(self, app, db, seed_user):

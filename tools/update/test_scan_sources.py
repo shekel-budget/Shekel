@@ -5,7 +5,7 @@ before the scan than the age Grype was run allowing its database, read back from
 record of how Grype ran.  Each case is the recorded scan (``recorded/scan.json``, Grype v0.121.2
 on dev's image 2026-11-13) with its descriptor's instants or age changed; Grype writes the
 scan's instant in Go's RFC 3339 to the nanosecond, trailing zeros dropped, and each capture's to
-the second (read 2026-11-14 at v0.121.2)."""
+the second (read 2026-12-16 at v0.122.1)."""
 from __future__ import annotations
 
 import json

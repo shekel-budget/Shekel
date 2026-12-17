@@ -18,6 +18,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ import pytest
 
 from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
 from server import InputsServer
-from store import Store
+from store import GIT_ENVIRONMENT, Store, pinned_ref
 
 HERE = Path(__file__).resolve().parent
 WHEEL_NAME = "demo-1.0-py3-none-any.whl"
@@ -66,6 +67,12 @@ class Inputs:
         new.write_text(json.dumps(entries), encoding="utf-8")
         new.rename(path)
 
+    def pass_began(self, seconds_from_now: float) -> None:
+        """Say that the filler's last finished pass began then."""
+        (self.store / "passed").touch()
+        began = time.time() + seconds_from_now
+        os.utime(self.store / "passed", (began, began))
+
     def site(self, host: str) -> http.client.HTTPSConnection:
         """A connection to ``host`` by way of the server, trusting its authority alone."""
         trust = ssl.create_default_context(cafile=str(self.authority))
@@ -94,14 +101,19 @@ def _authority(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(name="inputs")
 def _inputs(tmp_path: Path, authority: Path) -> Iterator[Inputs]:
-    """An empty store and a server answering from it until the test ends."""
+    """An empty store and a server answering from it until the test ends.
+
+    The filler's last pass began an hour from now, so nothing asked for here is waited for.
+    """
     store = tmp_path / "store"
     (store / "maps").mkdir(parents=True)
     listening = socket.create_server(("127.0.0.1", 0))
     server = InputsServer(listening, Store(store), authority / "server.pem")
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
-    yield Inputs(store, listening.getsockname()[1], authority / "ca.crt")
+    running = Inputs(store, listening.getsockname()[1], authority / "ca.crt")
+    running.pass_began(3600)
+    yield running
     server.shutdown()
     thread.join()
     server.server_close()
@@ -227,6 +239,13 @@ class TestMaps:
         (inputs.store / "maps" / "test.json").unlink()
         assert inputs.get("pypi.org", "/b")[0] == 404
 
+    def test_of_two_maps_naming_an_address_the_newer_answers(self, inputs: Inputs) -> None:
+        """Whatever their names: PyPI's newest page lists every file an older one did."""
+        address = "https://pypi.org/simple/demo/"
+        for name, page in (("b", b"older"), ("a", b"newer")):
+            inputs.add(address, page, "text/html", name)
+        assert inputs.get("pypi.org", "/simple/demo/")[2] == b"newer"
+
     def test_a_map_cannot_name_a_path(self, tmp_path: Path) -> None:
         """What a map names becomes a path only when it is a sha256."""
         (tmp_path / "maps").mkdir()
@@ -234,6 +253,47 @@ class TestMaps:
         (tmp_path / "maps" / "bad.json").write_text(json.dumps({"https://pypi.org/a": entry}))
         with pytest.raises(ValueError, match="names no sha256"):
             Store(tmp_path).file_for("https://pypi.org/a")
+
+
+class TestWaiting:
+    """A job that asks before the filler has looked at its commit."""
+
+    ADDRESS = "https://pypi.org/late"
+
+    def test_a_file_stored_while_it_is_waited_for_is_served(self, inputs: Inputs) -> None:
+        """The answer comes with the file, and not with the end of the filler's pass."""
+        inputs.pass_began(-3600)
+        late = threading.Timer(1, inputs.add, (self.ADDRESS, b"here", "text/plain"))
+        late.start()
+        assert inputs.get("pypi.org", "/late")[::2] == (200, b"here")
+        late.join()
+
+    def test_a_pass_begun_before_the_request_does_not_end_the_wait(self, inputs: Inputs) -> None:
+        """It may have looked before the commit was pushed; one begun after it has looked."""
+        inputs.pass_began(-3600)
+        earlier = threading.Timer(0.5, inputs.pass_began, (-5,))
+        later = threading.Timer(2, inputs.pass_began, (0,))
+        asked = time.monotonic()
+        earlier.start()
+        later.start()
+        assert inputs.get("pypi.org", "/late")[0] == 404
+        assert 2 <= time.monotonic() - asked < 10
+        later.join()
+
+    def test_a_filler_that_never_ran_is_waited_for_no_longer_than_the_limit(
+        self, inputs: Inputs, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The store then holds no time of a pass at all."""
+        monkeypatch.setattr("server._WAIT_SECONDS", 1)
+        (inputs.store / "passed").unlink()
+        assert inputs.get("pypi.org", "/late")[0] == 404
+
+    def test_an_actions_archive_is_not_waited_for(self, inputs: Inputs) -> None:
+        """None is ever stored, and the runner asks for one before each action's git fetch."""
+        inputs.pass_began(-3600)
+        asked = time.monotonic()
+        assert inputs.get("codeload.github.com", "/actions/checkout/tar.gz/abc")[0] == 404
+        assert time.monotonic() - asked < 2
 
 
 class TestUv:
@@ -308,7 +368,7 @@ class TestGit:
         ).stdout.strip()
 
     def _stored_action(self, inputs: Inputs, tmp_path: Path) -> str:
-        """Store a repository ``acme/action`` of two commits; the first one's id."""
+        """Store a repository ``acme/action`` pinned at the first of its two commits; its id."""
         source = tmp_path / "source"
         source.mkdir()
         self._git("init", "--quiet", cwd=source)
@@ -318,7 +378,9 @@ class TestGit:
             self._git("commit", "--quiet", "--message", text, cwd=source)
         bare = inputs.store / "git" / "github.com" / "acme" / "action.git"
         self._git("clone", "--quiet", "--bare", source, bare, cwd=source)
-        return self._git("rev-parse", "HEAD~1", cwd=source)
+        commit = self._git("rev-parse", "HEAD~1", cwd=source)
+        self._git("update-ref", pinned_ref(commit), commit, cwd=bare)
+        return commit
 
     def _fetch(self, inputs: Inputs, clone: Path, url: str, commit: str, check: bool) -> None:
         """Fetch ``commit`` alone, with the arguments of the runner's own fetch (git.go:361)."""
@@ -345,8 +407,38 @@ class TestGit:
         self._fetch(inputs, tmp_path / "clone", "https://github.com/acme/other", "a" * 40,
                     check=False)
         assert not list((tmp_path / "clone" / ".git" / "refs").rglob("a" * 40))
-        assert ("refused (no such repository stored) GET https://github.com/acme/other/info/refs"
-                in capsys.readouterr().out)
+        assert ("refused (no such repository or commit stored) GET "
+                "https://github.com/acme/other/info/refs" in capsys.readouterr().out)
+
+    def test_a_commit_not_pinned_is_waited_for_then_refused(
+        self, inputs: Inputs, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """An action moved to a new commit is stored already, at the old one alone."""
+        self._stored_action(inputs, tmp_path)
+        newer = self._git("rev-parse", "HEAD", cwd=tmp_path / "source")
+        bare = inputs.store / "git" / "github.com" / "acme" / "action.git"
+        url = "https://github.com/acme/action"
+        self._fetch(inputs, tmp_path / "refused", url, newer, check=False)
+        assert ("refused (no such repository or commit stored) POST "
+                f"{url}/git-upload-pack" in capsys.readouterr().out)
+        inputs.pass_began(-3600)
+        pinned = threading.Timer(
+            1, self._git, ("update-ref", pinned_ref(newer), newer), {"cwd": bare})
+        pinned.start()
+        self._fetch(inputs, tmp_path / "waited", url, newer, check=True)
+        pinned.join()
+
+    def test_a_repository_of_another_account_is_served(
+        self, inputs: Inputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The filler's account owns the store, and git tells another's of it only if told to."""
+        commit = self._stored_action(inputs, tmp_path)
+        bare = inputs.store / "git" / "github.com" / "acme" / "action.git"
+        monkeypatch.setitem(GIT_ENVIRONMENT, "GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+        untold = subprocess.run(["git", "-C", bare, "show-ref"], env=GIT_ENVIRONMENT, check=False,
+                                capture_output=True, text=True)
+        assert "dubious ownership" in untold.stderr, "the case is not the one it names"
+        self._fetch(inputs, tmp_path / "clone", "https://github.com/acme/action", commit, True)
 
     def test_a_push_is_refused(self, inputs: Inputs, tmp_path: Path) -> None:
         """The refs a push asks for are no file and no fetch; the push itself is no fetch."""
@@ -421,6 +513,8 @@ class TestStart:
         (tmp_path / "maps").mkdir()
         with socket.create_server(("127.0.0.1", 0)) as listening:
             port = listening.getsockname()[1]
+            asked = Inputs(tmp_path, port, authority / "ca.crt")
+            asked.pass_began(3600)
             command = (f'exec 3<&{listening.fileno()}; LISTEN_PID=$$ LISTEN_FDS=1 '
                        'exec "$0" -EsB "$@"')
             with subprocess.Popen(
@@ -429,7 +523,6 @@ class TestStart:
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             ) as server:
                 try:
-                    asked = Inputs(tmp_path, port, authority / "ca.crt")
                     status, _, _ = asked.get("pypi.org", "/")
                 finally:
                     server.terminate()

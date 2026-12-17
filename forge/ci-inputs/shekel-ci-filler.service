@@ -1,0 +1,59 @@
+# Shekel CI: fetches what each pushed commit's jobs download, before a job asks for it
+# (forge/ci-inputs/filler.py; task plan#4718).
+#
+# It reaches the internet, so it runs under an account of its own that can write the store, its own
+# folder and nothing else.  It holds none of CI's secrets: only a token that reads the repository
+# in Gitea, which git gives Gitea's address alone.
+#
+# /etc/shekel-ci-inputs/filler.env says which repository:
+#   REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git
+# /etc/shekel-ci-inputs/gitea is the account it reads it as, in the two lines git's credential
+# helpers print: username=NAME and password=TOKEN.
+[Unit]
+Description=Shekel CI: fetches each pushed commit's inputs beforehand
+Wants=network-online.target
+After=network-online.target docker.service
+RequiresMountsFor=/var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+OnFailure=notify-failure@%n.service
+# Alerts once, when it has failed five times in ten minutes and stays down.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+EnvironmentFile=/etc/shekel-ci-inputs/filler.env
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/filler.py ${REPOSITORY} /var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+Restart=on-failure
+RestartSec=10s
+RestartMode=direct
+User=shekel-ci-filler
+Group=shekel-ci-filler
+# The server's account reads what it writes.
+UMask=0022
+LoadCredential=gitea:/etc/shekel-ci-inputs/gitea
+Environment=GIT_CONFIG_COUNT=1
+Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
+Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
+ProtectSystem=strict
+ReadWritePaths=/var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

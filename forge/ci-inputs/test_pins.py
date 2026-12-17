@@ -116,7 +116,7 @@ SMALL_PINS = [
 ]
 
 
-def _commit(repository: Path) -> None:
+def commit_all(repository: Path) -> None:
     """Commit everything in the folder ``repository``, made a repository if it is none."""
     for command in (["init", "--quiet"], ["add", "--all", "--force"],
                     ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c",
@@ -138,19 +138,19 @@ class TestASmallCommit:
 
     def test_each_input_is_read_once_with_its_address_and_fingerprint(self, small: Path) -> None:
         """The whole list: files for this platform, no comment, nothing of the commit's own."""
-        _commit(small)
+        commit_all(small)
         assert read_pins(small, "HEAD") == SMALL_PINS
 
     def test_the_commit_is_read_and_not_the_folder(self, small: Path) -> None:
         """A bare repository, as the filler holds it, has no folder of files at all."""
-        _commit(small)
+        commit_all(small)
         for name in SMALL:
             (small / name).write_text("changed since", encoding="utf-8")
         assert read_pins(small / ".git", "HEAD") == SMALL_PINS
 
     def test_the_command_prints_a_line_for_each(self, small: Path) -> None:
         """Kind, address and fingerprint, by the Python and the flags a unit runs it with."""
-        _commit(small)
+        commit_all(small)
         ran = self._run(small, "HEAD")
         assert (ran.returncode, ran.stderr) == (0, "")
         assert ran.stdout.splitlines() == [
@@ -159,7 +159,7 @@ class TestASmallCommit:
     def test_the_command_says_why_and_prints_nothing_when_it_refuses(self, small: Path) -> None:
         """A commit that is not there, and one whose list would be short."""
         (small / ".python-version").unlink()
-        _commit(small)
+        commit_all(small)
         for commit, why in (("--nowhere", "Needed a single revision"),
                             ("HEAD", "'.python-version' does not exist")):
             ran = self._run(small, commit)
@@ -208,7 +208,7 @@ class TestWhatIsRefused:
         text = (small / path).read_text(encoding="utf-8")
         assert text.count(pinned) == 1, "the case spoils the one place it means to"
         (small / path).write_text(text.replace(pinned, spoiled), encoding="utf-8")
-        _commit(small)
+        commit_all(small)
         with pytest.raises(PinError, match=re.escape(why)) as refused:
             read_pins(small, "HEAD")
         assert str(refused.value).startswith((f"{path}: ", "Dockerfile: "))
@@ -227,7 +227,7 @@ class TestThisTree:
             if not name.startswith(".github/"):
                 shutil.copy(ROOT / name, copy / name)
         shutil.copytree(ROOT / ".github", copy / ".github", dirs_exist_ok=True)
-        _commit(copy)
+        commit_all(copy)
         return read_pins(copy, "HEAD")
 
     @staticmethod

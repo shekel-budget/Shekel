@@ -1,0 +1,195 @@
+"""The filler's side of the store: writes what ``store.py`` reads, whose docstring is its layout.
+
+Each input has a map of its own, named for its pin, so an input is in the store whole or not at
+all: its map is written once every file it names is there.  An action is there once its commit has
+its ref.  A file no map names is never served, and the next ``tidy`` deletes it.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from pins import Pin
+from store import GIT_ENVIRONMENT, Store, StoredFile, pinned_ref
+from web import ANYTHING, FetchError, Web
+
+# What a wheel, an image's layer or a tool is served as: its client reads the bytes alone.
+BYTES = "application/octet-stream"
+
+
+class Stock:
+    """Adds inputs to a store folder and deletes them; one program at a time may hold one."""
+
+    def __init__(self, root: Path, size_limit: int) -> None:
+        """The store at ``root``, made if it is not there, to hold ``size_limit`` bytes at most."""
+        self._root = root
+        self._size_limit = size_limit
+        self._store = Store(root)
+        self._web = Web()
+        self.parts = root / "parts"
+        if self.parts.is_dir():
+            shutil.rmtree(self.parts)  # Whatever a filler that was stopped was fetching.
+        for folder in ("files", "maps", "git", "parts"):
+            (root / folder).mkdir(parents=True, exist_ok=True)
+
+    # -- what is there ---------------------------------------------------------
+
+    def holds(self, pin: Pin) -> bool:
+        """Whether the input ``pin`` names is in the store."""
+        if pin.kind != "git":
+            return self._map(pin).exists()
+        repository = self._repository(pin)
+        return repository.is_dir() and self._store.holds_commits(repository, [pin.fingerprint])
+
+    def answers(self, pin: Pin) -> dict[str, StoredFile]:
+        """The stored files the input ``pin`` names is made of, by address; FetchError if none."""
+        if not self._map(pin).exists():
+            raise FetchError(f"{pin.address}@{pin.fingerprint} is not in the store")
+        entries = json.loads(self._map(pin).read_text(encoding="utf-8"))
+        return {address: StoredFile(self._file(entry["sha256"]), entry["sha256"], entry["type"])
+                for address, entry in entries.items()}
+
+    def size(self) -> int:
+        """How many bytes the store's files take."""
+        return sum(path.stat().st_size for path in self._root.rglob("*") if path.is_file())
+
+    # -- adding ----------------------------------------------------------------
+
+    def fetch(self, address: str, sha256: str, content_type: str = BYTES,
+              accept: str = ANYTHING) -> StoredFile:
+        """The file at ``address``, downloaded unless it is here; FetchError if not ``sha256``."""
+        if not self._file(sha256).exists():
+            part = self.download(address, accept)
+            found = _sha256(part)
+            if found != sha256:
+                part.unlink()
+                raise FetchError(f"{address} is not the file pinned: its sha256 is {found}, "
+                                 f"not {sha256}")
+            self._place(part, found)
+        return StoredFile(self._file(sha256), sha256, content_type)
+
+    def download(self, address: str, accept: str = ANYTHING) -> Path:
+        """Whatever is at ``address``, checked by nothing yet, as a file in ``parts``."""
+        part = self.parts / "download"
+        self._web.save(address, part, self._size_limit - self.size(), accept)
+        return part
+
+    def take(self, part: Path, content_type: str) -> StoredFile:
+        """Move ``part``, which its caller has checked, into the store."""
+        sha256 = _sha256(part)
+        self._place(part, sha256)
+        return StoredFile(self._file(sha256), sha256, content_type)
+
+    def _place(self, part: Path, sha256: str) -> None:
+        """Move ``part`` to where the file of that sha256 is."""
+        file = self._file(sha256)
+        file.parent.mkdir(exist_ok=True)
+        _finish(part, file)
+
+    def add(self, pin: Pin, answers: dict[str, StoredFile]) -> None:
+        """Put the input ``pin`` names in the store, made of ``answers``, all of them in it."""
+        entries = {address: {"sha256": file.sha256, "type": file.content_type}
+                   for address, file in answers.items()}
+        part = self.parts / "map"
+        part.write_text(json.dumps(entries, indent=1), encoding="utf-8")
+        _finish(part, self._map(pin))
+
+    def add_commit(self, pin: Pin) -> None:
+        """Fetch the commit ``pin`` names from its repository, which git checks by the commit."""
+        repository = self._repository(pin)
+        if not repository.is_dir():
+            made = self.parts / "repository"
+            git("init", "--quiet", "--bare", "--template=", made)
+            repository.parent.mkdir(parents=True, exist_ok=True)
+            made.rename(repository)
+        git("-C", repository, "-c", "http.followRedirects=false", "-c", "maintenance.auto=false",
+            "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+            "fetch", "--quiet", "--depth", "1", "--no-tags", "--", pin.address,
+            f"+{pin.fingerprint}:{pinned_ref(pin.fingerprint)}")
+
+    # -- deleting --------------------------------------------------------------
+
+    def tidy(self, kept: set[Pin]) -> None:
+        """Delete every input but those in ``kept``, and every file none of those is made of."""
+        maps = {self._map(pin) for pin in kept if pin.kind != "git"}
+        named = set()
+        for path in (self._root / "maps").iterdir():
+            if path not in maps:
+                path.unlink()
+                continue
+            entries = json.loads(path.read_text(encoding="utf-8"))
+            named |= {entry["sha256"] for entry in entries.values()}
+        for path in (self._root / "files").glob("*/*"):
+            if path.name not in named:
+                path.unlink()
+        commits: dict[Path, set[str]] = {}
+        for pin in kept:
+            if pin.kind == "git":
+                commits.setdefault(self._repository(pin), set()).add(pinned_ref(pin.fingerprint))
+        for repository in (self._root / "git").glob("*/*/*.git"):
+            if repository in commits:
+                _tidy_repository(repository, commits[repository])
+            else:
+                shutil.rmtree(repository)
+
+    def mark_pass(self, began: int) -> None:
+        """Record that a pass which began at ``began``, in nanoseconds, is finished."""
+        passed = self._root / "passed"
+        passed.touch()
+        os.utime(passed, ns=(began, began))
+
+    # -- where things are ------------------------------------------------------
+
+    def _file(self, sha256: str) -> Path:
+        """Where the file of that sha256 is."""
+        return self._root / "files" / sha256[:2] / sha256
+
+    def _map(self, pin: Pin) -> Path:
+        """The map of the input ``pin`` names."""
+        name = hashlib.sha256(f"{pin.address} {pin.fingerprint}".encode()).hexdigest()
+        return self._root / "maps" / f"{pin.kind}-{name}.json"
+
+    def _repository(self, pin: Pin) -> Path:
+        """The stored repository of the action ``pin`` names."""
+        asked = urlsplit(pin.address)
+        return self._root / "git" / asked.netloc / f"{asked.path.removeprefix('/')}.git"
+
+
+def git(*arguments: str | Path) -> str:
+    """What git prints for ``arguments``; FetchError, quoting git, when it fails.
+
+    It asks nobody anything, and reads no settings but those its unit gives it by environment:
+    Gitea's credential (``shekel-ci-filler.service``).
+    """
+    ran = subprocess.run(["git", *arguments], check=False, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace",
+                         env=os.environ | GIT_ENVIRONMENT | {"GIT_TERMINAL_PROMPT": "0"})
+    if ran.returncode != 0:
+        raise FetchError(f"git {' '.join(map(str, arguments))}: {ran.stderr.strip()}")
+    return ran.stdout
+
+
+def _finish(part: Path, place: Path) -> None:
+    """Give ``part`` its name, once it is on the disk: a power cut then leaves it whole or gone."""
+    with part.open("rb") as written:
+        os.fsync(written.fileno())
+    part.rename(place)
+
+
+def _sha256(path: Path) -> str:
+    """The sha256 of the file at ``path``."""
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _tidy_repository(repository: Path, kept: set[str]) -> None:
+    """Delete from ``repository`` every commit but those whose refs are in ``kept``."""
+    dropped = set(git("-C", repository, "for-each-ref", "--format=%(refname)").split()) - kept
+    for ref in dropped:
+        git("-C", repository, "update-ref", "-d", ref)
+    if dropped:
+        git("-C", repository, "gc", "--quiet", "--prune=now")

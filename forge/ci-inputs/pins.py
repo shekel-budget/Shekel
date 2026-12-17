@@ -44,7 +44,7 @@ _TOOLS = "forge/ci-inputs/tools.txt"
 _APP_SERVICE = "app"
 # Astral's own image of uv.  The filler runs the uv in it to learn which Python that uv installs,
 # so the Dockerfile may take its uv from no other.
-_UV_IMAGE = "https://ghcr.io/v2/astral-sh/uv/manifests/"
+UV_IMAGE = "https://ghcr.io/v2/astral-sh/uv/manifests/"
 
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 _IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-9a-f]{64})")
@@ -200,7 +200,7 @@ def _dockerfile_images(text: str) -> Iterator[Pin]:
 
 def _python(version: str, built: list[Pin]) -> Pin:
     """The Python that the uv among the images ``built`` from installs for ``version``."""
-    uvs = [pin.fingerprint for pin in built if pin.address.startswith(_UV_IMAGE)]
+    uvs = [pin.fingerprint for pin in built if pin.address.startswith(UV_IMAGE)]
     if len(uvs) != 1:
         raise PinError(f"{_DOCKERFILE}: takes uv from ghcr.io/astral-sh/uv {len(uvs)} times, not "
                        "once, so which Python a job installs is not known")

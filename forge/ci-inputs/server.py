@@ -8,9 +8,13 @@ the filler stored beforehand (``store.py``).  It ends the TLS itself, with a cer
 machine trusts (``certificate.sh``).
 
 It never asks a publisher for anything: an address it holds no file for is refused and logged, so
-no request of a job's reaches the internet (ruling plan#4715).  That does not rest on this code.
-Its unit (``shekel-ci-inputs.service``) gives it no network, and it is handed the socket it listens
-on.
+no request of a job's reaches the internet (ruling plan#4715).  A job can start before the filler
+has looked at its commit, so the refusal waits until the filler has finished a pass that began
+after the request; a file that comes in meanwhile is answered with.  The wait tells the filler
+nothing: it passes over the branches every few seconds, asked or not.
+
+That no request leaves does not rest on this code.  Its unit (``shekel-ci-inputs.service``) gives
+it no network, and it is handed the socket it listens on.
 
 Nothing here says a file is the right one: the job's client checks each against its own pin, the
 lock's sha256, an image's digest or an action's commit (ruling plan#2471).  An action's archive is
@@ -20,30 +24,40 @@ Usage, from its unit: server.py STORE CERTIFICATE, with its listening socket as 
 """
 
 import os
+import re
 import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import time
 import zlib
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import BaseServer, ThreadingMixIn
 from urllib.parse import urlsplit
 
-from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
-from store import Store
+from publishers import ARCHIVES, PLAIN_PUBLISHERS, TLS_PUBLISHERS
+from store import Store, StoredFile
 
 # The first socket systemd passes (sd_listen_fds(3)).
 _LISTEN_FD = 3
 # How long a connection may say nothing before it is closed, in seconds.
 _IDLE_SECONDS = 60
+# The longest a request waits for the filler, in seconds: longer than it takes over a new image.  A
+# client with less patience asks again (uv does, after 30 seconds).
+_WAIT_SECONDS = 600
+# How often a waiting request looks at the store, in seconds.
+_LOOK_SECONDS = 0.5
 # The most a git fetch may ask with.  A fetch of one pinned commit asks with under a kilobyte.
 _MAX_GIT_REQUEST = 64 * 1024
 # The two halves of a fetch, as git's smart HTTP protocol names them.
 _GIT_REFS = "info/refs"
 _GIT_FETCH = "git-upload-pack"
+# A commit a fetch asks for, in either version of that protocol.
+_GIT_WANT = re.compile(rb"want ([0-9a-f]{40})")
 # The image registries, whose clients are told a manifest's digest in a header.
 _REGISTRIES = ("https://registry-1.docker.io/", "https://ghcr.io/")
 
@@ -94,7 +108,7 @@ class InputsHandler(BaseHTTPRequestHandler):
         if self.command == "GET" and urlsplit(address).query == f"service={_GIT_FETCH}":
             self._answer_git(address, _GIT_REFS, b"")
             return
-        stored = self.server.store.file_for(address)
+        stored = self._once_filled(address, lambda: self.server.store.file_for(address))
         if stored is None:
             self._refuse(HTTPStatus.NOT_FOUND, address, "not stored")
             return
@@ -140,9 +154,10 @@ class InputsHandler(BaseHTTPRequestHandler):
 
     def _answer_git(self, address: str, half: str, asked: bytes) -> None:
         """Answer one half of a fetch from the stored repository the address names."""
-        repository = self._repository(address, half)
+        commits = [commit.decode() for commit in _GIT_WANT.findall(asked)]
+        repository = self._once_filled(address, lambda: self._repository(address, half, commits))
         if repository is None:
-            self._refuse(HTTPStatus.NOT_FOUND, address, "no such repository stored")
+            self._refuse(HTTPStatus.NOT_FOUND, address, "no such repository or commit stored")
             return
         advertise = half == _GIT_REFS
         answer = self._upload_pack(repository, advertise, asked)
@@ -161,14 +176,38 @@ class InputsHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
         self._say("served", address)
 
-    def _repository(self, address: str, half: str) -> Path | None:
-        """The stored repository of ``https://HOST/OWNER/NAME/HALF``; None when there is none."""
+    def _once_filled[Found: (StoredFile, Path)](
+        self, address: str, look: Callable[[], Found | None],
+    ) -> Found | None:
+        """What ``look`` finds stored for ``address``, waiting for the filler to have looked too.
+
+        None once the filler has finished a pass that began after this was asked, or after the
+        longest wait; at once for an archive, of which none is ever stored.
+        """
+        asked = time.time_ns()
+        latest = time.monotonic() + _WAIT_SECONDS
+        while True:
+            # Read before looking, so what that pass stored last is not missed.
+            over = (self.server.store.passed() > asked or time.monotonic() > latest
+                    or address.startswith(f"https://{ARCHIVES}/"))
+            found = look()
+            if found is not None or over:
+                return found
+            time.sleep(_LOOK_SECONDS)
+
+    def _repository(self, address: str, half: str, commits: list[str]) -> Path | None:
+        """The stored repository of ``https://HOST/OWNER/NAME/HALF``; None unless it is stored
+        for every one of ``commits``.
+        """
         asked = urlsplit(address)
         owner, _, rest = asked.path.removeprefix("/").partition("/")
         name, _, named_half = rest.partition("/")
         if named_half != half or asked.hostname is None:
             return None
-        return self.server.store.repository_for(asked.hostname, owner, name)
+        repository = self.server.store.repository_for(asked.hostname, owner, name)
+        if repository is None or not self.server.store.holds_commits(repository, commits):
+            return None
+        return repository
 
     def _upload_pack(
         self, repository: Path, advertise: bool, asked: bytes,

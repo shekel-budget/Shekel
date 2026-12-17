@@ -5,12 +5,18 @@ A folder, written by the filler and only ever read here:
 - ``files/AA/SHA256``: a file, named by its own sha256, AA its first two digits;
 - ``maps/NAME.json``: the public addresses that files answer for, as ``{address: {"sha256": ...,
   "type": ...}}``, the type its Content-Type.  A map is replaced whole, by a rename, so a reader
-  sees the old one or the new one and never half of each;
-- ``git/HOST/OWNER/NAME.git``: a bare repository, for an address a client reaches by git.
+  sees the old one or the new one and never half of each.  Where two name one address, the one
+  written last answers: PyPI's newest page of a tool lists every file an older one did;
+- ``git/HOST/OWNER/NAME.git``: a bare repository, for an address a client reaches by git, each
+  commit it is wanted for under ``refs/pinned/COMMIT``;
+- ``passed``: an empty file whose time is when the filler's last finished pass began.  A commit
+  pushed before then has had its inputs looked for;
+- ``parts/``: what the filler is still fetching, which nothing here reads.
 """
 
 import json
 import re
+import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +24,15 @@ from pathlib import Path
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 # One part of a repository's address: no slash, and no leading dot, so neither "." nor "..".
 _NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+# git run over a stored repository, with no settings of its host's.
+GIT_ENVIRONMENT = {"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_CONFIG_GLOBAL": "/dev/null"}
+
+
+def pinned_ref(commit: str) -> str:
+    """The name a stored repository keeps ``commit`` under."""
+    return f"refs/pinned/{commit}"
 
 
 @dataclass(frozen=True)
@@ -63,6 +78,24 @@ class Store:
         repository = self._root / "git" / host / owner / f"{name}.git"
         return repository if repository.is_dir() else None
 
+    def holds_commits(self, repository: Path, commits: list[str]) -> bool:
+        """Whether ``repository`` is stored for every one of ``commits``.
+
+        The repositories are the filler's account's, and git answers the server's account about
+        them only when told it may (measured 2026-12-16, git 2.56).
+        """
+        names = [pinned_ref(commit) for commit in commits]
+        asked = ["git", "-c", "safe.directory=*", "-C", repository,
+                 "show-ref", "--verify", "--quiet", "--", *names]
+        return not names or subprocess.run(asked, env=GIT_ENVIRONMENT, check=False).returncode == 0
+
+    def passed(self) -> int:
+        """When the filler's last finished pass began, in nanoseconds; 0 before the first."""
+        try:
+            return (self._root / "passed").stat().st_mtime_ns
+        except FileNotFoundError:
+            return 0
+
     def _maps_on_disk(self) -> dict[str, tuple[int, int]]:
         """Each map's name, with the inode and time that change when it is replaced."""
         found = {}
@@ -77,7 +110,7 @@ class Store:
     def _load(self, names: dict[str, tuple[int, int]]) -> dict[str, StoredFile]:
         """Every address the maps ``names`` hold, with its file."""
         files = {}
-        for name in sorted(names):
+        for name in sorted(names, key=lambda name: names[name][1]):
             entries = json.loads((self._root / "maps" / name).read_text(encoding="utf-8"))
             for address, entry in entries.items():
                 sha256 = entry["sha256"]

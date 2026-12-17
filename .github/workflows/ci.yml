@@ -57,8 +57,8 @@
 # from GitHub's jobs API; a job GitHub lists again, unchanged, under a re-run
 # attempt counts once), each job's figure on its own limit's line.  Re-checked
 # on ubuntu-26.04 with every install uncached (run 41845380601, 2026-11-04):
-# each job took under half its limit.  The image job has no run yet that makes
-# its deploys (step 8), so its limit is an estimate its own line states.
+# each job took under half its limit.  The image job's limit is from its first
+# run that makes its deploys (step 8; run 49966392636, 2026-12-16).
 
 name: CI
 
@@ -563,12 +563,9 @@ jobs:
   # the two share and why, and which of its refusals is read rather than
   # measured.  This job runs on the release's runner label.
   #
-  # Its time limit has no run of its own to be sized from yet (rulings
-  # plan#2328, plan#2330), so it is twice an estimate, rounded up to a whole
-  # five minutes, until this job's own runs re-size it.  The estimate: the
-  # 1.35 min it took without the deploys (run 41845380601), and the deploys'
-  # 1.65 min on the developer's host (2026-12-16, every image held) three
-  # times over, for this runner's slower cores and its pulls.
+  # Its time limit is sized from one run (rulings plan#2328, plan#2330), the
+  # first to make the deploys: 3.43 min, 2.08 of them the deploys' (run
+  # 49966392636, 2026-12-16).
   #
   # Each check's refusal is measured against real images, dated where it is
   # written.  Measured 2026-10-30, the checks' texts run on the rootless
@@ -576,7 +573,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15  # an estimate: see above
+    timeout-minutes: 10  # longest of 1 run: 3.43 min
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci

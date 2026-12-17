@@ -32,13 +32,13 @@ transaction delete still SET-NULLs the entry back-link.
 (the ``a5be2a99ea14`` pattern) so the migration succeeds on a cluster where
 the production app role is not provisioned, such as a developer's own.  The
 test cluster is not one: ``scripts/build_test_db_image.py`` creates the role
-before the template is built (plan#2954).  The SQL lives in
-``app.posting_infrastructure.apply_ledger_append_only_privileges`` -- shared
-with ``scripts/init_database.py`` (the fresh-DB path stamps past this
-migration) and ``scripts/build_test_template.py``.  ``scripts/init_db_role.sql``
-carries the same REVOKE in psql form because ``entrypoint.sh`` re-runs its
-blanket ``GRANT ... ON ALL TABLES`` on every container start, which would
-otherwise silently re-open the hole this migration closes.
+before the template is built (plan#2954).  The SQL is frozen below; it was
+``app.posting_infrastructure``'s until plan task plan#4782, which froze it so
+that module could be deleted with the tables it guarded.
+``scripts/init_db_role.sql`` carried the same REVOKE in psql form because
+``entrypoint.sh`` re-runs its blanket ``GRANT ... ON ALL TABLES`` on every
+container start, which would otherwise silently re-open the hole this migration
+closes.
 
 **Downgrade** re-grants ``UPDATE, DELETE`` on both tables (role-guarded),
 restoring the exact pre-R4 blanket-DML posture.  NOTE: on a running
@@ -50,11 +50,6 @@ boot, by design (the file is the every-start source of truth).
 
 from alembic import op
 
-from app.posting_infrastructure import (
-    apply_ledger_append_only_privileges,
-    remove_ledger_append_only_privileges,
-)
-
 # revision identifiers, used by Alembic.
 revision = "e3c23fadb21d"
 down_revision = "f3d6b1a8c2e4"
@@ -62,13 +57,32 @@ branch_labels = None
 depends_on = None
 
 
+_REVOKE_LEDGER_WRITE_SQL = """
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'shekel_app') THEN
+        REVOKE UPDATE, DELETE ON budget.journal_entries, budget.account_postings FROM shekel_app;
+    END IF;
+END$$
+"""
+
+_GRANT_LEDGER_WRITE_SQL = """
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'shekel_app') THEN
+        GRANT UPDATE, DELETE ON budget.journal_entries, budget.account_postings TO shekel_app;
+    END IF;
+END$$
+"""
+
+
 def upgrade():
     """Revoke UPDATE/DELETE on the two ledger tables from ``shekel_app``.
 
     Idempotent and a no-op when the role does not exist; see the module
-    docstring and :func:`app.posting_infrastructure.apply_ledger_append_only_privileges`.
+    docstring.
     """
-    apply_ledger_append_only_privileges(op.execute)
+    op.execute(_REVOKE_LEDGER_WRITE_SQL)
 
 
 def downgrade():
@@ -77,4 +91,4 @@ def downgrade():
     Restores the blanket-DML posture ``init_db_role.sql`` grants on every
     ``budget`` table; role-guarded and idempotent like the upgrade.
     """
-    remove_ledger_append_only_privileges(op.execute)
+    op.execute(_GRANT_LEDGER_WRITE_SQL)

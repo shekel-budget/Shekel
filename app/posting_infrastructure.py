@@ -30,9 +30,10 @@ Three callers must produce identical trigger infrastructure, exactly as
 :mod:`app.audit_infrastructure` keeps the audit trigger in lock-step across
 its three callers:
 
-1. The Alembic migration that creates ``budget.account_postings`` (Commit 3
-   of the posting-ledger plan) -- ``apply_posting_infrastructure(op.execute)``
-   after the table is created.
+1. The Alembic migration that creates ``budget.account_postings``
+   (``db239773c2fd``), which holds a frozen copy of this SQL, as
+   ``e3c23fadb21d`` does of the privileges, since plan task plan#4782: this
+   module is deleted with the tables (plan#4783).
 2. ``scripts/init_database.py``, which initialises a fresh database via
    ``db.create_all()`` + an Alembic ``stamp`` -- a path that bypasses the
    migration chain.  ``create_all`` materialises the ``account_postings``

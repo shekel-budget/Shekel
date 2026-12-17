@@ -39,9 +39,8 @@ its chart row, so the legs go first and each later DELETE meets no row still
 naming one of its own.  Both of a leg's keys are ON DELETE CASCADE, so another
 order would delete the same rows, but the legs would then go as a side effect
 of another table's statement.  No table outside these three holds a key onto
-any of them.  The deferred balanced-journal trigger
-(``app.posting_infrastructure``) has no DELETE arm, so removing legs fires
-nothing there.
+any of them.  The deferred balanced-journal trigger (``db239773c2fd`` creates
+it) has no DELETE arm, so removing legs fires nothing there.
 
 **It needs the owner role, which is the role every migration runs as.**
 ``shekel_app`` holds no UPDATE or DELETE on ``budget.journal_entries`` and

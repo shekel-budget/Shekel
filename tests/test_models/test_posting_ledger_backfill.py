@@ -114,9 +114,15 @@ class TestDowngradeReversible:
     """
 
     def test_downgrade_source_removes_infra_and_drops_tables(self):
-        """The downgrade source removes posting infra and drops both tables."""
+        """The downgrade source drops the trigger, its function and both tables.
+
+        The statements are the migration's own since plan task plan#4782; they
+        were ``app.posting_infrastructure``'s.
+        """
         source = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
-        assert "remove_posting_infrastructure(op.execute)" in source
+        downgrade = source[source.index("def downgrade():"):]
+        assert "op.execute(_DROP_BALANCE_TRIGGER_SQL)" in downgrade
+        assert "op.execute(_DROP_BALANCE_FUNCTION_SQL)" in downgrade
         assert (
             'drop_table("account_postings"' in source
             or "drop_table('account_postings'" in source

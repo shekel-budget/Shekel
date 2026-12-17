@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Answers CI's job machines in the place of the public sites their inputs come from.
+
+A job machine reaches no internet (ruling plan#4457), yet ``uv.lock``, the Dockerfile and the
+workflows name each input by its publisher's public address.  So the machine's clients take this
+server as their HTTP proxy, and it answers for those addresses (``publishers.py``) from the files
+the filler stored beforehand (``store.py``).  It ends the TLS itself, with a certificate only a job
+machine trusts (``certificate.sh``).
+
+It never asks a publisher for anything: an address it holds no file for is refused and logged, so
+no request of a job's reaches the internet (ruling plan#4715).  That does not rest on this code.
+Its unit (``shekel-ci-inputs.service``) gives it no network, and it is handed the socket it listens
+on.
+
+Nothing here says a file is the right one: the job's client checks each against its own pin, the
+lock's sha256, an image's digest or an action's commit (ruling plan#2471).  An action's archive is
+checked by no one, so none is stored and the runner fetches the action by git (plan#4710).
+
+Usage, from its unit: server.py STORE CERTIFICATE, with its listening socket as systemd passes it.
+"""
+
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import zlib
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from socketserver import BaseServer, ThreadingMixIn
+from urllib.parse import urlsplit
+
+from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
+from store import Store
+
+# The first socket systemd passes (sd_listen_fds(3)).
+_LISTEN_FD = 3
+# How long a connection may say nothing before it is closed, in seconds.
+_IDLE_SECONDS = 60
+# The most a git fetch may ask with.  A fetch of one pinned commit asks with under a kilobyte.
+_MAX_GIT_REQUEST = 64 * 1024
+# The two halves of a fetch, as git's smart HTTP protocol names them.
+_GIT_REFS = "info/refs"
+_GIT_FETCH = "git-upload-pack"
+# The image registries, whose clients are told a manifest's digest in a header.
+_REGISTRIES = ("https://registry-1.docker.io/", "https://ghcr.io/")
+
+
+class _BadRequest(Exception):
+    """A request body that cannot be read: what is wrong with it, for the answer and the log."""
+
+
+class InputsHandler(BaseHTTPRequestHandler):
+    """One client's connection: proxy requests, then, after a CONNECT, requests to one site."""
+
+    protocol_version = "HTTP/1.1"
+    server_version = "shekel-ci-inputs"
+    sys_version = ""
+    timeout = _IDLE_SECONDS
+    # The site a CONNECT named, "https://HOST"; None while requests are the proxy's own.
+    _site: str | None = None
+
+    # -- the requests ----------------------------------------------------------
+
+    def do_CONNECT(self) -> None:  # pylint: disable=invalid-name
+        """Take the connection over as the TLS site it names, when that is a publisher.
+
+        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
+        """
+        host, _, port = self.path.partition(":")
+        if self._site is not None or host not in TLS_PUBLISHERS or port != "443":
+            self._refuse(HTTPStatus.FORBIDDEN, self.path, "not a publisher of CI's inputs")
+            return
+        self.send_response_only(HTTPStatus.OK)
+        self.end_headers()
+        secured = self.server.certificate.wrap_socket(self.connection, server_side=True)
+        self.connection = secured
+        self.rfile = secured.makefile("rb")
+        self.wfile = secured.makefile("wb", buffering=0)
+        self._site = f"https://{host}"
+        self.close_connection = False
+
+    def do_GET(self) -> None:  # pylint: disable=invalid-name
+        """Answer with the file stored for the address, or the refs of a stored repository.
+
+        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
+        """
+        address = self._address()
+        if address is None:
+            self._refuse(HTTPStatus.FORBIDDEN, self.path, "not a publisher of CI's inputs")
+            return
+        if self.command == "GET" and urlsplit(address).query == f"service={_GIT_FETCH}":
+            self._answer_git(address, _GIT_REFS, b"")
+            return
+        stored = self.server.store.file_for(address)
+        if stored is None:
+            self._refuse(HTTPStatus.NOT_FOUND, address, "not stored")
+            return
+        with stored.path.open("rb") as content:
+            self.send_response_only(HTTPStatus.OK)
+            self.send_header("Content-Type", stored.content_type)
+            self.send_header("Content-Length", str(os.fstat(content.fileno()).st_size))
+            if address.startswith(_REGISTRIES):
+                self.send_header("Docker-Content-Digest", f"sha256:{stored.sha256}")
+            self.end_headers()
+            if self.command == "GET":
+                shutil.copyfileobj(content, self.wfile)
+        self._say("served", address)
+
+    do_HEAD = do_GET
+
+    def do_POST(self) -> None:  # pylint: disable=invalid-name
+        """Answer a git fetch, the one thing a client may send; anything else is refused.
+
+        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
+        """
+        address = self._address()
+        if address is None or not address.endswith(f"/{_GIT_FETCH}"):
+            self._refuse(HTTPStatus.FORBIDDEN, address or self.path, "nothing is written here")
+            return
+        try:
+            asked = self._body()
+        except _BadRequest as error:
+            self._refuse(HTTPStatus.BAD_REQUEST, address, str(error))
+            return
+        self._answer_git(address, _GIT_FETCH, asked)
+
+    # -- the answers -----------------------------------------------------------
+
+    def _address(self) -> str | None:
+        """The public address asked for, spelled as the client spells it; None when refused."""
+        if self._site is not None:
+            return f"{self._site}{self.path}" if self.path.startswith("/") else None
+        asked = urlsplit(self.path)
+        if asked.scheme == "http" and asked.netloc in PLAIN_PUBLISHERS:
+            return self.path
+        return None
+
+    def _answer_git(self, address: str, half: str, asked: bytes) -> None:
+        """Answer one half of a fetch from the stored repository the address names."""
+        repository = self._repository(address, half)
+        if repository is None:
+            self._refuse(HTTPStatus.NOT_FOUND, address, "no such repository stored")
+            return
+        advertise = half == _GIT_REFS
+        answer = self._upload_pack(repository, advertise, asked)
+        if answer.returncode != 0:
+            said = answer.stderr.decode(errors="replace").strip()
+            self._refuse(HTTPStatus.INTERNAL_SERVER_ERROR, address, f"git: {said}")
+            return
+        content = answer.stdout
+        if advertise:
+            content = b"001e# service=git-upload-pack\n0000" + content
+        kind = "advertisement" if advertise else "result"
+        self.send_response_only(HTTPStatus.OK)
+        self.send_header("Content-Type", f"application/x-{_GIT_FETCH}-{kind}")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+        self._say("served", address)
+
+    def _repository(self, address: str, half: str) -> Path | None:
+        """The stored repository of ``https://HOST/OWNER/NAME/HALF``; None when there is none."""
+        asked = urlsplit(address)
+        owner, _, rest = asked.path.removeprefix("/").partition("/")
+        name, _, named_half = rest.partition("/")
+        if named_half != half or asked.hostname is None:
+            return None
+        return self.server.store.repository_for(asked.hostname, owner, name)
+
+    def _upload_pack(
+        self, repository: Path, advertise: bool, asked: bytes,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run git's own ``upload-pack``, which can only answer a fetch, over ``asked``."""
+        protocol = "version=2" if self.headers.get("Git-Protocol") == "version=2" else ""
+        return subprocess.run(
+            ["git", "upload-pack", "--stateless-rpc",
+             *(["--advertise-refs"] if advertise else []), str(repository)],
+            input=asked, capture_output=True, check=False,
+            env={"PATH": "/usr/bin", "GIT_PROTOCOL": protocol},
+        )
+
+    def _body(self) -> bytes:
+        """The request's body, whole: sent by length or in chunks, gzipped or not.
+
+        Raises _BadRequest when it is malformed, or longer than a fetch has any need to be.
+        """
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            body = self._chunks()
+        else:
+            body = self._read_exactly(self.headers.get("Content-Length", ""), 10)
+        if self.headers.get("Content-Encoding", "").lower() != "gzip":
+            return body
+        try:
+            unpacked = zlib.decompressobj(wbits=zlib.MAX_WBITS | 16)
+            body = unpacked.decompress(body, _MAX_GIT_REQUEST)
+        except zlib.error as error:
+            raise _BadRequest(f"a gzipped body that does not unpack: {error}") from error
+        if not unpacked.eof:
+            raise _BadRequest("a gzipped body cut short, or too long")
+        return body
+
+    def _chunks(self) -> bytes:
+        """A chunked body, joined."""
+        body = b""
+        while chunk := self._read_exactly(self._line().partition(b";")[0].decode("latin-1"), 16):
+            body += chunk
+            if len(body) > _MAX_GIT_REQUEST:
+                raise _BadRequest("a longer body than a fetch sends")
+            self._line()
+        while self._line():
+            pass  # Trailers, which say nothing a fetch needs.
+        return body
+
+    def _line(self) -> bytes:
+        """One line of a chunked body, without its end."""
+        line = self.rfile.readline(_MAX_GIT_REQUEST)
+        if not line.endswith(b"\n"):
+            raise _BadRequest("a body cut short")
+        return line.strip()
+
+    def _read_exactly(self, length: str, base: int) -> bytes:
+        """Read as many bytes as ``length`` says, a number written in ``base``."""
+        try:
+            count = int(length.strip(), base)
+        except ValueError as error:
+            raise _BadRequest(f"a body of no length: {length!r}") from error
+        if not 0 <= count <= _MAX_GIT_REQUEST:
+            raise _BadRequest(f"a body of {count} bytes")
+        read = self.rfile.read(count)
+        if len(read) != count:
+            raise _BadRequest("a body cut short")
+        return read
+
+    def _refuse(self, status: HTTPStatus, address: str, why: str) -> None:
+        """Refuse a request, saying why to the client and in the log, and end the connection.
+
+        It ends because a refused request's body, if it has one, is left unread.
+        """
+        content = f"{why}: {address}\n".encode()
+        self.send_response_only(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(content)
+        self._say(f"refused ({why})", address)
+
+    def _say(self, what: str, address: str) -> None:
+        """Log what was done with an address, its odd characters escaped: a job chose them."""
+        shown = address.encode("unicode_escape").decode("ascii")
+        print(f"{what} {self.command} {shown}", flush=True)
+
+    # -- http.server's own -----------------------------------------------------
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Log what http.server itself says: a malformed request, a connection gone quiet."""
+        shown = (format % args).encode("unicode_escape").decode("ascii")
+        print(f"http: {shown}", flush=True)
+
+    def finish(self) -> None:
+        """Close the TLS connection a CONNECT opened: http.server closes only the plain one."""
+        super().finish()
+        if self._site is not None:
+            self.connection.close()
+
+
+class InputsServer(ThreadingMixIn, BaseServer):
+    """Answers each connection on a thread of its own, on a socket already listening.
+
+    Not http.server's own class, which opens an internet socket as it is made, whatever it is told
+    to listen on: the unit refuses this process any (measured 2026-12-16, it never started).
+    """
+
+    daemon_threads = True
+
+    def __init__(self, listening: socket.socket, store: Store, certificate: Path) -> None:
+        """Serve ``store`` on ``listening``, as the TLS names of the PEM file ``certificate``."""
+        super().__init__(listening.getsockname(), InputsHandler)
+        self.socket = listening
+        self.store = store
+        self.certificate = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.certificate.load_cert_chain(certificate)
+
+    def fileno(self) -> int:
+        """The socket serve_forever waits on."""
+        return self.socket.fileno()
+
+    def get_request(self) -> tuple[socket.socket, object]:
+        """The next connection, and the address it comes from."""
+        return self.socket.accept()
+
+    def close_request(self, request: socket.socket) -> None:
+        """Close a connection once it is answered."""
+        request.close()
+
+    def server_close(self) -> None:
+        """Stop listening."""
+        super().server_close()
+        self.socket.close()
+
+    def handle_error(self, request: socket.socket, client_address: object) -> None:
+        """Log a connection that ended early in a line, and any other fault with its trace."""
+        error = sys.exception()
+        if isinstance(error, OSError):
+            print(f"http: a connection ended early: {error}", flush=True)
+            return
+        super().handle_error(request, client_address)
+
+
+def main() -> None:
+    """Serve the store and certificate the command line names, on the socket systemd passed."""
+    if len(sys.argv) != 3:
+        sys.exit(f"usage: {sys.argv[0]} STORE CERTIFICATE")
+    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        sys.exit("started without the one listening socket its socket unit passes")
+    listening = socket.socket(fileno=_LISTEN_FD)
+    InputsServer(listening, Store(Path(sys.argv[1])), Path(sys.argv[2])).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

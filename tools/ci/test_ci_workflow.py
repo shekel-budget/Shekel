@@ -310,6 +310,13 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint tools/update/ --fail-under=10 --fail-on=E,F" in run
         assert "pytest tools/update -c /dev/null -q" in run
 
+    def test_the_server_of_ci_s_inputs_is_linted_and_tested(self):
+        """``forge/ci-inputs`` (plan#4458), the one Python the forge runs on its host, holds the
+        same floor in the same step."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest forge/ci-inputs -c /dev/null -q" in run
+
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE
         shard, which must be one the matrix still has: a shard index past its end would skip

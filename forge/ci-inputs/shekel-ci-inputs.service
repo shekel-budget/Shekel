@@ -1,0 +1,41 @@
+# Shekel CI: answers CI's job machines in the place of the publishers of CI's inputs
+# (forge/ci-inputs/server.py; task plan#4716).
+#
+# It can open no connection, so nothing a job asks of it reaches the internet, this host's other
+# services or the LAN (ruling plan#4715): PrivateNetwork gives it a network of its own holding
+# nothing, and RestrictAddressFamilies refuses it any internet socket.  The one it answers on is
+# systemd's, made outside and handed over.
+[Unit]
+Description=Shekel CI: answers for the publishers of CI's inputs
+Requires=shekel-ci-inputs.socket
+After=shekel-ci-inputs.socket
+RequiresMountsFor=/var/lib/shekel-ci/inputs
+
+[Service]
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/server.py /var/lib/shekel-ci/inputs %d/server.pem
+Restart=on-failure
+# An account that exists while it runs, and may write nothing.  systemd reads the key for it.
+DynamicUser=yes
+LoadCredential=server.pem:/etc/shekel-ci-inputs/server.pem
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+# Jobs choose the addresses it logs, so its log is CI's own journal and not this host's
+# (forge/ci-runner/slot.sh, LOG_NAMESPACE).
+LogNamespace=shekel-ci

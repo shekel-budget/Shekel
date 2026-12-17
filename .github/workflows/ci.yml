@@ -231,8 +231,9 @@ jobs:
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
       # dependency update: the Monday lock refresh, its publish, the daily
       # queue and the daily issue saying a release is due, which updates.yml
-      # runs; rulings plan#2351, plan#2449, plan#2829).  A job
-      # of its own, beside
+      # runs; rulings plan#2351, plan#2449, plan#2829).  Beside them, the
+      # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
+      # sealed machines; plan#4458).  A job of its own, beside
       # lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in
       # the lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads
       # THIS file with, which is why the step follows the install.
@@ -254,6 +255,8 @@ jobs:
           pytest tools/rehearsal -c /dev/null -q -m "not cluster"
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/update -c /dev/null -q
+          pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/ci-inputs -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04

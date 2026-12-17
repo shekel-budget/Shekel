@@ -319,11 +319,11 @@ cluster-wide settings) is shared by every database on the cluster, so by every w
 object, and every test creates one and drops it when it ends, but only under its own worker's names:
 `shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
-image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as the entrypoint
-creates it before it migrates. It exists for the whole run, and a test grants to it only inside its
-own clone, which goes with that clone. A test that needs other cluster state gets it from the image
-the same way: changed mid-run, it races every other worker, and there is no way to keep it on one
-worker.
+image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as production's
+database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
+exists for the whole run, and a test grants to it only inside its own clone, which goes with that
+clone. A test that needs other cluster state gets it from the image the same way: changed mid-run,
+it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
 (ruling plan#3870). No one can connect to a seed: the template and each world snapshot are created
@@ -425,9 +425,10 @@ expensive to find.
 ### 1. Use the APPLICATION's clock, never the process's
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
-`app.utils.dates.display_today()` (`America/New_York`). Production and `docker-compose.dev.yml` both
-pin `TZ: America/New_York`, so the two agree there -- **CI does not pin it and runs UTC**, so for
-the four hours a day the calendars disagree, a test that mixes them fails.
+`app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
+`Dockerfile`), so production and the dev stack run it and the two agree there.
+**CI runs `TZ: Pacific/Kiritimati`, in every job**, where the process date is a day ahead of the
+app's for eighteen hours out of every twenty-four, and a test that mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**
@@ -445,8 +446,8 @@ reproducible in a dev shell:
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 
-**Do not "fix" this class by pinning CI's timezone.** That hides the coupling instead of removing
-it, and the coupling is what breaks the moment any environment differs.
+**Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
+instead of removing it, and the coupling is what breaks the moment any environment differs.
 
 **How to check your work:** run the suite with the process clock shifted off the display clock. The
 whole suite must pass unchanged.
@@ -455,7 +456,7 @@ whole suite must pass unchanged.
 TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
 ```
 
-**This is a gate, not a suggestion.** `ci.yml`'s `lint-and-test` job sets `TZ: Pacific/Kiritimati`
+**This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job
 deliberately, so the process date runs a day ahead of the app's for eighteen hours out of every
 twenty-four and the coupling fails on most runs rather than on the four-hour window that let three
 of these reach `main`. Never "fix" a failure there by setting CI's zone to `America/New_York`.

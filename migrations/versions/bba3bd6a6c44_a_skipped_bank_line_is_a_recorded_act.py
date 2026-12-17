@@ -60,7 +60,7 @@ stops asking.
   ask for one account's skipped lines.
 
 **Audit.**  ``budget.statement_line_skips`` joins ``AUDITED_TABLES``, so
-``EXPECTED_TRIGGER_COUNT`` moves with ``len(AUDITED_TABLES)`` and the entrypoint
+``EXPECTED_TRIGGER_COUNT`` moves with ``len(AUDITED_TABLES)`` and the deploy's
 health check enumerates one more trigger.  It is audited because it records a
 DECISION the owner made about money the bank moved: undoing one is a delete, and
 the audit row is what preserves that it was ever taken.
@@ -166,7 +166,7 @@ def upgrade():
 
     # ── Attach the audit trigger ─────────────────────────────────────────
     #
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).  The
     # shared ``system.audit_trigger_func`` already exists from the rebuild
     # migration; DROP IF EXISTS first so a re-run is idempotent.

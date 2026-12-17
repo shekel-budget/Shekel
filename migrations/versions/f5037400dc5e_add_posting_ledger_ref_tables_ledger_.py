@@ -25,14 +25,14 @@ Creates the three ``ref`` lookup tables the later commits depend on:
      ``transaction``, ``loan_payment``, ``paycheck``, ``credit_payback``.
 
 **Inline seed rationale.**  Each table is seeded in this same migration
-(not deferred to the entrypoint's ``seed_reference_data`` pass) so that
+(not deferred to the deploy's ``seed_reference_data`` pass) so that
 ``ref_cache.init()`` resolves the new ``LedgerAccountClassEnum`` /
 ``PostingKindEnum`` / ``PostingSourceEnum`` members immediately after a
 bare ``flask db upgrade`` -- an enum member with no matching row is a
 fatal ``RuntimeError`` at app start, and a freshly-upgraded-but-not-yet-
 seeded database would otherwise trip it.  ``ON CONFLICT (name) DO
 NOTHING`` keeps the seed idempotent against a re-run and against the
-entrypoint's later idempotent reseed (which carries the identical rows
+deploy's later idempotent reseed (which carries the identical rows
 via ``app/ref_seeds.py``).  The duplication between the two seed sites is
 the established project pattern (see ``d3d25212504b`` /
 ``ref.loan_anchor_sources``): migrations run below the app layer and must
@@ -76,7 +76,7 @@ depends_on = None
 # raises at app start; the ``is_debit_normal`` flags MUST match
 # ``app/ref_seeds.py``.  ``ON CONFLICT (name) DO NOTHING`` makes each
 # statement idempotent against a partial re-run and against the
-# entrypoint's later idempotent reseed.  Asset and Expense are
+# deploy's later idempotent reseed.  Asset and Expense are
 # debit-normal; Liability, Income, and Equity are credit-normal.
 _SEED_LEDGER_ACCOUNT_CLASSES_SQL = (
     "INSERT INTO ref.ledger_account_classes (name, is_debit_normal) VALUES "

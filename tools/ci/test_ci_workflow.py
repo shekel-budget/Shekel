@@ -65,16 +65,17 @@ INSTALL_LOCK = "$/.github/actions/install-lock"
 #: The step that calls it, named alike in every job.
 INSTALL_STEP = "Install the lock"
 
-#: What each job installs from the lock: every job but the two that build the app image
-#: (ci.yml's ``image`` and the release's), which run no Python on the runner, and the update
-#: alerts (:data:`RUNNER_PYTHON`), which install nothing so a failed install cannot stop them
-#: (plan#2481).  None restores a cache, as no workflow does (ruling plan#2471).
+#: What each job installs from the lock: every job but the release's build of the app image,
+#: which runs no Python on the runner, and the update alerts (:data:`RUNNER_PYTHON`), which
+#: install nothing so a failed install cannot stop them (plan#2481).  None restores a cache, as
+#: no workflow does (ruling plan#2471).
 INSTALLS = {
     ("ci.yml", "landing"): {"install": "landing"},
     ("ci.yml", "tools"): {"install": "all"},
     ("ci.yml", "tax-law"): {"install": "runtime"},
     ("ci.yml", "lint"): {"install": "all"},
     ("ci.yml", "test"): {"install": "all"},
+    ("ci.yml", "image"): {"install": "python"},
     ("ci.yml", "lint-and-test"): {"install": "python"},
     ("ci.yml", "polyglot-lint"): {"install": "all"},
     ("calendar-sweep.yml", "sweep"): {"install": "all"},

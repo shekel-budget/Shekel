@@ -351,8 +351,8 @@ class TestAuditTableRegistration:
 
     Per the coding standard "Every new table in auth, budget, or salary MUST
     be added to AUDITED_TABLES."  ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``
-    drives the entrypoint health check, so a missing entry would also fail
-    the container start gate.
+    is what the deploy's trigger check asks for, so a listed table without
+    its trigger refuses the deploy.
     """
 
     def test_tables_registered(self):
@@ -372,8 +372,8 @@ class TestAuditTableRegistration:
             "  AND NOT t.tgisinternal"
         )).scalar()
         assert count == 2, (
-            "an audit trigger is missing -- the entrypoint trigger-count "
-            "health check would refuse to start the container."
+            "an audit trigger is missing -- the deploy's trigger-count "
+            "check would refuse the deploy."
         )
 
     def test_audit_log_captures_posting_insert(

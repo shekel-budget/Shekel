@@ -109,11 +109,12 @@ prints only what a pass creates.  The sum R16-b-2 folds reaches the ROWS only
 through this step.  DOOR 5: 34 against 35.  Outputs diffed from line 2: 104
 lines, every one in doors 3, 4 and 5.
 
-**The clone must be STAMPED.**  ``occurs_on`` is filled by
-``scripts/stamp_occurrences.py``, which ``entrypoint.sh`` runs after migrations
--- a clone brought up with ``flask db upgrade`` alone has it NULL on rows that
-predate plan step R17, and a maintain pass then retires and recreates every
-row it touches, which swamps the signal this file is looking for.
+**The clone must be STAMPED.**  ``occurs_on`` was filled by
+``scripts/stamp_occurrences.py``, which the deploy ran after migrations until
+its retirement on 2026-09-06 (``8e5c3ea5d``) -- a clone brought up with
+``flask db upgrade`` alone has it NULL on rows that predate plan step
+R17, and a maintain pass then retires and recreates every row it touches,
+which swamps the signal this file is looking for.
 
 Usage::
 

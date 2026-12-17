@@ -29,8 +29,10 @@ compression, tiered retention, optional NAS replication, and optional GPG encryp
 ## 2. Prerequisites
 
 - **Host**: Arch Linux with Docker and Docker Compose installed
-- **Containers**: `shekel-prod-db` (PostgreSQL 16) running via `docker-compose.yml`
-- **App container** (production only): `shekel-prod-app` running via `docker-compose.yml`
+- **Containers**: `shekel-prod-db` (PostgreSQL 18) running via `docker-compose.yml`
+- **App and migrate services** (production only): the integrity check runs in a one-shot container
+  of the app service, and the backup verification's in one of the migrate service, both from
+  `docker-compose.yml`
 - **Disk space**: sufficient local storage for 7+ days of backups
 - **NAS** (optional): network share mounted on the host
 
@@ -54,14 +56,16 @@ Add these entries to the host's crontab (`crontab -e`):
 # Weekly backup verification (Sunday 3:00 AM).
 0 3 * * 0 /path/to/shekel/scripts/verify_backup.sh $(ls -t /var/backups/shekel/shekel_backup_*.sql.gz* | head -1) >> /var/log/shekel_backup.log 2>&1
 
-# Weekly integrity check on production database (Sunday 3:30 AM).
-30 3 * * 0 docker exec shekel-prod-app python scripts/integrity_check.py >> /var/log/shekel_backup.log 2>&1
-
-# Daily audit log retention cleanup at 3:00 AM.
-0 3 * * * docker exec shekel-prod-app python scripts/audit_cleanup.py >> /var/log/shekel_backup.log 2>&1
+# Weekly integrity check on production database (Sunday 3:30 AM), as the
+# web login, from the directory that holds the compose files.
+30 3 * * 0 cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py >> /var/log/shekel_backup.log 2>&1
 ```
 
 Replace `/path/to/shekel/` with the actual path to the Shekel project directory on the host.
+
+The audit log's retention cleanup is not a crontab line: it is the systemd timer
+`shekel-audit-cleanup.timer`, daily at 03:30, after this window, and it runs in the migrate service,
+as the database owner (`docs/runbook.md` 1, Cron Schedule).
 
 ### 3.2 NAS Mount Configuration
 
@@ -190,8 +194,10 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 ### 6.2 Run the Restore
 
 ```bash
-# Restore from a local backup.
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# Restore from a local backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
+# default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # The script will display a confirmation prompt:
 #   WARNING: This will REPLACE ALL DATA in the Shekel database
@@ -200,16 +206,38 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+
+# A pre-deploy dump shekel-deploy took (.dump), a failed release's way back:
+# docs/runbook/2_deployment.md, 2.3, says when, and puts the pin back first.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump
 ```
 
 The restore script will:
 
-1. Stop the application container (if it exists)
-2. Drop and recreate the database
-3. Restore from the backup file
-4. Start the application container (which runs Alembic migrations via the entrypoint)
-5. Run basic verification checks
+1. Check, before it changes anything, that the database container holds its provisioning script,
+   that the compose project the app container was made from still parses, read from the container's
+   own labels, and that it can write the safety dump's directory, `BACKUP_LOCAL_DIR`
+2. Validate the backup file (a pre-deploy dump: it decodes end to end in the database container's
+   `pg_restore`), then take a safety dump of the current database
+3. Stop the application container (if it exists)
+4. Restore. A nightly backup: drop and recreate the database, then restore the backup into it. A
+   pre-deploy dump: in ONE transaction, drop the app's schemas and restore the dump into them, so
+   nothing the dump lacks survives there, and a restore that fails part way changes nothing
+5. Hand every restored object to the owner login, `shekel_owner`, with the database container's
+   provisioning script: the backup is taken `--no-owner --no-privileges`, so the restore makes every
+   object the superuser's, and a pre-deploy dump from before the cutover names the superuser as each
+   one's owner
+6. Start the application the way docker compose made it, which runs the deploy in the migrate
+   service first (the migrations, then the web login's grants). With no application container, it
+   says to run `flask db upgrade` on the host instead, with `.env`'s `DATABASE_URL` naming the owner
+   login
+7. Run basic verification checks
+
+If a step fails once the restore has begun, the script prints the state it left and what to run
+next.
 
 ### 6.3 Verify the Restore
 
@@ -221,8 +249,9 @@ curl -s http://localhost:5000/login | head -5
 docker exec shekel-prod-db psql -U shekel_user -d shekel -c "SELECT COUNT(*) FROM auth.users;"
 docker exec shekel-prod-db psql -U shekel_user -d shekel -c "SELECT COUNT(*) FROM budget.pay_periods;"
 
-# Run integrity checks.
-docker exec shekel-prod-app python scripts/integrity_check.py --verbose
+# Run integrity checks, as the web login.
+cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app \
+    python scripts/integrity_check.py --verbose
 ```
 
 ### 6.4 Restoring from NAS
@@ -231,7 +260,8 @@ If local backups are unavailable, copy from the NAS first:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 
@@ -239,9 +269,12 @@ rm /tmp/shekel_backup_20260315_020000.sql.gz
 
 ## 7. Backup Verification
 
-The verification script restores a backup to a temporary database (`shekel_verify`), runs sanity
-queries and integrity checks, then drops the temporary database. The production database is never
-touched.
+The verification script restores a backup to a temporary database (`shekel_verify_<pid>`, a name per
+run), runs sanity queries and integrity checks, then drops the temporary database. The production
+database is never touched, and no password leaves any container: the copy is made, restored into and
+owned by the owner login, `shekel_owner`, over the database container's own socket, and the
+integrity check runs in the migrate service of the stack the database container belongs to, read
+from its compose labels, as the owner, pointed at the copy.
 
 ```bash
 # Verify the most recent backup.
@@ -260,7 +293,8 @@ touched.
 - `system.audit_log` table exists
 - `public.alembic_version` has a value
 
-**Integrity checks** (via `integrity_check.py`):
+**Integrity checks** (via `integrity_check.py`, run as
+`docker compose run --rm --no-deps --pull never --env DB_NAME=<copy> migrate`):
 
 - 15 referential integrity checks (FK violations)
 - 5 orphan detection checks
@@ -283,19 +317,26 @@ touched.
 
 The integrity check script validates the database without modifying any data.
 
+In production it runs as the web login, which can read every table it checks, in a one-shot
+container of the app service: `docker exec shekel-prod-app` gets the container's stored environment,
+which holds the secrets' placeholders, not the web login's password.
+
 ```bash
-# Run all checks (inside the app container in production).
-docker exec shekel-prod-app python scripts/integrity_check.py
+cd /opt/docker/shekel
+
+# Run all checks.
+docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py
 
 # Run all checks with verbose output.
-docker exec shekel-prod-app python scripts/integrity_check.py --verbose
+docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py --verbose
 
 # Run only referential integrity checks.
-docker exec shekel-prod-app python scripts/integrity_check.py --category referential
+docker compose run --rm --no-deps --pull never app \
+    python scripts/integrity_check.py --category referential
 
-# Run locally in development.
-DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5432/shekel \
-    python scripts/integrity_check.py --verbose
+# Run locally in development, as the login .env's DATABASE_URL names:
+# the database owner, shekel_owner (ruling plan#3608).
+python scripts/integrity_check.py --verbose
 ```
 
 ### Check Categories
@@ -337,9 +378,9 @@ DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5432/shekel \
 | "NAS directory does not exist" | NAS not mounted | `sudo mount -a` and verify with `mount \| grep nas` |
 | "Backup file is empty" | Disk full or pg_dump failure | Check `df -h` and `docker logs shekel-prod-db` |
 | "Encrypted backup but no passphrase" | `BACKUP_ENCRYPTION_PASSPHRASE` not set | `export BACKUP_ENCRYPTION_PASSPHRASE="..."` |
-| "Restore failed: permission denied" | `PGUSER` lacks CREATEDB privilege | Run: `docker exec shekel-prod-db psql -U postgres -c "ALTER USER shekel_user CREATEDB;"` |
+| "Restore failed: permission denied" | `PGUSER` names a login that is not the database container's superuser: the restore drops and makes the database and hands every object to the owner | Leave `PGUSER` unset: its default, `shekel_user`, is the image's `POSTGRES_USER`, the superuser, which reaches the container's socket with no password. The image makes no `postgres` role |
 | "Integrity CRITICAL failures after restore" | Corrupt or partial backup | Try restoring from an older backup |
-| "verify_backup.sh: shekel_verify not cleaned up" | Previous run crashed before trap | Script auto-cleans on next run; or manually: `docker exec shekel-prod-db psql -U shekel_user -d postgres -c "DROP DATABASE IF EXISTS shekel_verify;"` |
+| "verify_backup.sh: a `shekel_verify_<pid>` database left behind" | A run killed before its exit trap dropped its copy (each run names its own, so the next run does not drop it) | List them: `docker exec shekel-prod-db psql -U shekel_user -d postgres -c '\l shekel_verify_*'`, then drop each: `docker exec shekel-prod-db psql -U shekel_user -d postgres -c "DROP DATABASE shekel_verify_<pid>;"` |
 
 ### Log Files
 
@@ -347,6 +388,8 @@ DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5432/shekel \
 |-----|----------|----------|
 | Backup/retention/verify logs | `/var/log/shekel_backup.log` | Cron job output (if redirected) |
 | Application structured logs | `docker logs shekel-prod-app` | JSON-formatted request and event logs |
+| The deploy | `docker logs shekel-prod-migrate --tail 100` | The deploy's steps, the newest last, among them the one `restore.sh`'s start runs after a restore |
+| Audit cleanup | `journalctl -u shekel-audit-cleanup.service` | The nightly retention cleanup's output |
 | PostgreSQL logs | `docker logs shekel-prod-db` | Database server logs |
 
 ---
@@ -355,14 +398,14 @@ DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5432/shekel \
 
 | Variable | Default | Used By | Description |
 |----------|---------|---------|-------------|
-| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh | Local backup storage directory |
+| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh, restore.sh | Local backup storage directory; restore.sh writes its safety dump there, and refuses a directory it cannot write before it asks to confirm |
 | `BACKUP_NAS_DIR` | `/mnt/nas/backups/shekel` | backup.sh, retention.sh | NAS backup storage directory |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | *(none)* | backup.sh, restore.sh, verify.sh | GPG encryption passphrase (optional) |
-| `DB_CONTAINER` | `shekel-prod-db` | backup.sh, restore.sh, verify_backup.sh | PostgreSQL Docker container name. No other script reads this name: `deploy/shekel-deploy.sh` reads `SHEKEL_DB_CONTAINER` and `scripts/test.sh` reads `TEST_DB_CONTAINER`. Pointing it at a non-production container is still the documented purpose of the override -- what it can no longer do is reach the deploy pipeline or the test runner |
-| `APP_CONTAINER` | `shekel-prod-app` | restore.sh, verify.sh | Application Docker container name |
+| `DB_CONTAINER` | `shekel-prod-db` | backup.sh, restore.sh, verify_backup.sh | PostgreSQL Docker container name. No other script reads this name: `deploy/shekel-deploy.sh` reads `SHEKEL_DB_CONTAINER`, and `scripts/test.sh` takes no container name, naming its own throwaway cluster. Pointing it at a non-production container is still the documented purpose of the override -- what it can no longer do is reach the deploy pipeline or the test runner |
+| `APP_CONTAINER` | `shekel-prod-app` | restore.sh | Application Docker container name. restore.sh starts it again with the compose project, directory, files and service the container's own labels name, so no setting names the stack |
 | `PGUSER` | `shekel_user` | all scripts | PostgreSQL user |
 | `PGDATABASE` | `shekel` | all scripts | PostgreSQL database name |
-| `VERIFY_DB` | `shekel_verify` | verify.sh | Temporary database name for verification |
+| `VERIFY_DB` | `shekel_verify_<pid>` | verify.sh | Temporary database name for verification; the default holds the run's process id, so two runs never share one |
 | `RETENTION_DAILY_DAYS` | `7` | retention.sh | Days to keep daily backups |
 | `RETENTION_WEEKLY_WEEKS` | `4` | retention.sh | Weeks to keep Sunday backups |
 | `RETENTION_MONTHLY_MONTHS` | `6` | retention.sh | Months to keep 1st-of-month backups |

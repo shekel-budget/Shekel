@@ -135,7 +135,7 @@ def _rename(old_table: str, new_table: str, forward: bool) -> None:
         f"ALTER SEQUENCE budget.{old_table}_id_seq "
         f"RENAME TO {new_table}_id_seq"
     )
-    # The trigger name is what the entrypoint's health check enumerates
+    # The trigger name is what the deploy's health check enumerates
     # (``tgname LIKE 'audit_%'``) and what
     # ``app.audit_infrastructure.AUDITED_TABLES`` derives, so it moves with the
     # table or the rebuild migration would create a SECOND trigger beside it.

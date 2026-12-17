@@ -45,14 +45,18 @@ it) has no DELETE arm, so removing legs fires nothing there.
 **It needs the owner role, which is the role every migration runs as.**
 ``shekel_app`` holds no UPDATE or DELETE on ``budget.journal_entries`` and
 ``budget.account_postings`` (``e3c23fadb21d``, and ``scripts/init_db_role.sql``
-at every container start), so this migration is refused under it: on that
-copy, with production's grants given ``shekel_app``, its first DELETE failed
-``permission denied for table account_postings``.  ``entrypoint.sh`` runs
+at every deploy), so this migration is refused under it: on that copy, with
+production's grants given ``shekel_app``, its first DELETE failed
+``permission denied for table account_postings``.  The deploy
+(``scripts/deploy.sh``, in the migrate service) runs
 ``scripts/init_database.py``, which runs the migrations, on ``DATABASE_URL``,
-the owner's connection; the app runs as ``shekel_app`` only from the gunicorn
-handoff on.  That deploy step, run on the copy, emptied the three tables in
-its one transaction, and ``system.audit_log`` gained one DELETE row for each
-row it deleted.
+the database owner's connection, and the web server's container holds
+``shekel_app``'s alone.  That deploy step, run on the copy, emptied the three
+tables in its one transaction, and ``system.audit_log`` gained one DELETE row
+for each row it deleted.  The owner was the superuser then and is
+``shekel_owner``, which is none, since card plan#2166: on a copy of production
+made 2026-12-16 the same step did the same as ``shekel_owner``, and the
+downgrade and a second upgrade ran as that login too.
 
 **The downgrade restores one chart row per account, an account's own.**  A
 downgrade comes before an earlier release's image boots, and that release's

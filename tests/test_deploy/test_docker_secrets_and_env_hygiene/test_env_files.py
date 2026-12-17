@@ -5,6 +5,7 @@ and connection URIs are empty placeholders (audit findings F-108, F-109).
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -286,6 +287,25 @@ class TestEnvExampleUriTemplatesSanitized:
             "copy-paste-without-substitution failure mode the C-38 "
             "follow-up Issue 3 work introduces."
         )
+
+    def test_database_url_logs_in_as_the_owner(
+        self, env_example_text: str,
+    ) -> None:
+        """A host run logs in as ``shekel_owner``, the deploy's login (ruling plan#3608).
+
+        ``flask db upgrade`` and the host scripts connect by this URL.  A
+        migration run as any other login makes tables that login owns, and
+        the next deploy, as the owner, cannot alter them until the
+        provisioning script runs again.  The URL names the dev database the
+        dev stack publishes, ``localhost:5432/shekel``.
+        """
+        match = re.search(r"^DATABASE_URL=([^\n]*)$", env_example_text, re.MULTILINE)
+        assert match is not None
+        url = urlsplit(match.group(1))
+        assert (url.scheme, url.username, url.hostname, url.port, url.path) == (
+            "postgresql", "shekel_owner", "localhost", 5432, "/shekel",
+        ), match.group(1)
+        assert url.password == ENV_EXAMPLE_DB_URL_SENTINEL, match.group(1)
 
     def test_database_section_documents_substitution(
         self, env_example_text: str,

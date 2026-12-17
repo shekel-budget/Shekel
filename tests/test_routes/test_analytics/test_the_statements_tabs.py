@@ -279,8 +279,8 @@ class TestTheWindowIsAnsweredByTheDerivation:
         The owner is still in period 5, so that is what the page must default
         to.  On the merge base ``date.today()`` answered 2026-03-27 and the
         page opened on period 6.  In the deployed container the two agree --
-        both compose files pin ``TZ: America/New_York`` (the 2026-06-12 parity
-        audit's finding M01) -- so this grades the code rather than the
+        the image pins ``TZ=America/New_York`` (the 2026-06-12 parity audit's
+        finding M01) -- so this grades the code rather than the
         deployment, which is the whole point of the row.
         """
         freeze_today(monkeypatch, date(2026, 3, 27), at_time=time.min)

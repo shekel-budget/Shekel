@@ -137,10 +137,10 @@ def _refuse_wholesale_orphaning(bind):
     """Refuse to delete the orphans when they outnumber the owned rules.
 
     **The DELETE below is unbounded and this migration runs UNATTENDED** --
-    ``entrypoint.sh`` upgrades to head on every production boot -- so the one
-    question worth asking first is whether the rows about to go are the residue
-    finding **F-6** describes or a database that has lost its links.  Those two
-    look identical to a query counting orphans and completely different in
+    ``scripts/deploy.sh`` step 3 upgrades to head on every production deploy --
+    so the one question worth asking first is whether the rows about to go are
+    the residue finding **F-6** describes or a database that has lost its
+    links.  Those two look identical to a query counting orphans and completely different in
     shape: a leak accumulates one row per hard-deleted definition beside a
     table of owned ones, while a botched restore or a half-applied schema
     leaves nothing owned at all.
@@ -283,7 +283,7 @@ def upgrade():
     # :func:`downgrade`.
     #
     # BOUNDED first: this is the one irreversible statement in the migration
-    # and it runs unattended on every production boot.
+    # and it runs unattended, in the production deploy.
     _refuse_wholesale_orphaning(bind)
     orphans = bind.execute(sa.text("""
         DELETE FROM budget.recurrence_rules

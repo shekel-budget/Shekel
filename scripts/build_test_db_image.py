@@ -17,9 +17,10 @@ takes only the finished cluster, copied into the image as it is saved.
 
 The cluster holds one thing beside the template: the ``shekel_app`` role,
 created BEFORE the template is built (:data:`_APP_ROLE`, plan#3636), as
-production's entrypoint creates it before it migrates.  A role belongs to the
-cluster rather than to a database, so every run's cluster holds it from its
-start and no test creates or drops it.
+production's database container creates it
+(``deploy/postgres/provision_roles.sh``) before the deploy migrates.  A role
+belongs to the cluster rather than to a database, so every run's cluster
+holds it from its start and no test creates or drops it.
 
 THREE THINGS HERE WERE MEASURED, NOT ASSUMED, and each would have produced a
 silently wrong image:
@@ -221,13 +222,14 @@ KEY_INPUTS = key_inputs()
 _READY_TIMEOUT_SECONDS = 60
 
 # The least-privilege runtime role, created in the bake cluster before the
-# template exists (:func:`build`), as ``entrypoint.sh`` creates it at step 2b
-# (``scripts/init_db_role.sql``) before step 3 migrates.  Created first, the
-# migration replay and the template's re-applied grants take their
-# role-present branch as a deploy's do, so the template ships the audit log's
-# grants to it.  Each test grants it anything more only inside its own clone,
-# which goes with that clone.  ``WITH LOGIN PASSWORD`` is ``init_db_role.sql``'s
-# form; no test signs in with it, as each reaches the role by ``SET ROLE``.
+# template exists (:func:`build`), as production's database container
+# creates it (``deploy/postgres/provision_roles.sh``) before the deploy
+# migrates (``scripts/deploy.sh`` step 3).  Created first, the migration
+# replay and the template's re-applied grants take their role-present branch
+# as a deploy's do, so the template ships the audit log's grants to it.  Each
+# test grants it anything more only inside its own clone, which goes with
+# that clone.  It is a login with a password, as production's is; no test
+# signs in with it, as each reaches the role by ``SET ROLE``.
 _APP_ROLE = "shekel_app"
 _CREATE_APP_ROLE_SQL = (
     f"CREATE ROLE {_APP_ROLE} WITH LOGIN PASSWORD 'test-shekel-app-password'"

@@ -34,7 +34,7 @@ Asset whose market value appreciates and nets against its mortgage:
      replay (the earlier rebuild migration runs it against the CURRENT
      ``AUDITED_TABLES``, which now references a table that does not yet
      exist at that point).  ``budget.asset_appreciation_params`` is
-     registered in ``AUDITED_TABLES`` so the entrypoint trigger-count
+     registered in ``AUDITED_TABLES`` so the deploy's trigger-count
      health check picks up the new total automatically.
 
   4. **Seed the Property type** -- idempotent INSERT into

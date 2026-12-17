@@ -320,10 +320,9 @@ SPELLING_FILES = (
     "README.md",
     "docker-compose.yml",
     ".env.example",
-    "entrypoint.sh",
+    "scripts/deploy.sh",
     "observability.md",
     "deploy/README.md",
-    "docs/runbook/2_deployment.md",
     "docs/runbook/4_security_operations.md",
 )
 

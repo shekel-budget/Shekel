@@ -86,8 +86,8 @@ FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b70
 # runtime image carries libssl3t64 (pulled in transitively by
 # postgresql-client below); without this upgrade the CVE-fixed
 # package would live only in the builder stage.  Runtime-only deps:
-# libpq5 (the libpq psycopg-c links) and postgresql-client (psql in
-# entrypoint.sh).
+# libpq5 (the libpq psycopg-c links) and postgresql-client (pg_isready
+# in both entrypoints' wait, psql in scripts/deploy.sh).
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
         openssl libssl3t64 openssl-provider-legacy \
@@ -161,11 +161,10 @@ ENV LC_ALL=C.UTF-8
 # tests/test_deploy/test_image_supply_chain/test_dockerfile.py holds this line
 # to; tzdata ships in python:3.14-slim (/usr/share/zoneinfo/America/New_York),
 # and ci.yml's ``image`` job reads the built image's clock against the zone
-# (ruling plan#3852).
-# deploy/docker-compose.prod.yml and docker-compose.dev.yml pin the same value
-# until plan#2166 deletes them.  The clock rework, plan#1068, deletes this
-# line once each user's own zone answers every civil-day read (ruling
-# plan#3857).
+# (ruling plan#3852).  No compose file sets TZ: this line is the zone's one
+# home, and the rehearsal kit reads it from here (tools/rehearsal/sides.py).
+# The clock rework, plan#1068, deletes this line once each user's own zone
+# answers every civil-day read (ruling plan#3857).
 ENV TZ=America/New_York
 
 # Copy application code.  entrypoint.sh ships in the build context (see
@@ -185,7 +184,7 @@ COPY --chown=shekel:shekel . .
 # seed sentinel lives under.  Pre-creating the directory in the image
 # guarantees it is shekel-owned when Docker first creates the volume
 # (the volume inherits the contents and ownership of the underlying
-# image path on first creation) so entrypoint.sh's ``touch`` runs as
+# image path on first creation) so scripts/deploy.sh's sentinel write runs as
 # the unprivileged shekel user without an in-line chown step.  See
 # audit finding F-022 and remediation Commit C-34.
 RUN mkdir -p /var/www/static /home/shekel/app/state \
@@ -198,9 +197,10 @@ EXPOSE 8000
 
 # Health check: verify the app is responding and database is reachable.
 # Uses Python's built-in urllib (curl/wget are not in the slim image).
-# --start-period gives entrypoint.sh time to run migrations and seeding
-# (schema creation + Alembic + ref data + user + tax brackets can take
-# well over 30 seconds on a fresh database).  Exec (JSON) form, hadolint
+# --start-period covers the web server's start: entrypoint.sh's wait for
+# PostgreSQL (up to a minute) and gunicorn's boot.  The deploy (schema
+# creation + Alembic + ref data + user) is not in it: it runs in the
+# migrate service, before this container starts.  Exec (JSON) form, hadolint
 # DL3025: no shell is spawned, and a non-zero exit -- urlopen raising on
 # a refused connection or a non-2xx status -- is what marks the container
 # unhealthy, so the shell form's trailing ``|| exit 1`` added nothing.

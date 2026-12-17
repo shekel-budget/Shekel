@@ -370,12 +370,13 @@ def upgrade():
 
     # **The audit trigger is attached HERE, and the deploy depends on it.**
     # ``app.audit_infrastructure`` lists this table, so
-    # ``EXPECTED_TRIGGER_COUNT`` becomes 51; ``entrypoint.sh`` compares that
-    # against the live count AFTER migrations and exits 1 when it is short, so
-    # a table registered but never triggered stops the container from starting
-    # at all.  The rebuild migration ``a5be2a99ea14`` cannot do it -- its CREATE
-    # is guarded on the table already existing -- which is why every migration
-    # that creates an audited table attaches its own pair
+    # ``EXPECTED_TRIGGER_COUNT`` becomes 51; ``scripts/deploy.sh`` step 3
+    # compares that against the live count AFTER migrations and refuses the
+    # deploy when it is short, so a table registered but never triggered stops
+    # the web server from starting at all.  The rebuild migration
+    # ``a5be2a99ea14`` cannot do it -- its CREATE is guarded on the table
+    # already existing -- which is why every migration that creates an audited
+    # table attaches its own pair
     # (``3f408018a71c`` is the precedent).
     #
     # It comes BEFORE the seeding INSERTs below so the backfill itself is

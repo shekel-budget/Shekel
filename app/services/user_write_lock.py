@@ -22,9 +22,10 @@ takes it for itself, and
 tries.  **The writers that take none, each named so it is not mistaken for
 covered**: registration (``/register`` and ``scripts/seed_user.py``) writes a
 user that is not committed, so no other transaction can reach it; the deploy
-(``scripts/init_database.py``) runs before ``entrypoint.sh`` hands over to
-gunicorn, so no request is there to race it; and every script that writes an
-EXISTING user's rows holds no request, so nothing takes the lock for it.
+(``scripts/init_database.py``), whose migrations may write any owner's rows,
+migrates only while no web server serves (the order stated below); and every
+script that writes an EXISTING user's rows holds no request, so nothing takes
+the lock for it.
 ``scripts/reset_mfa.py`` takes every owner's at its own start
 (``mfa_configs``, ruling plan#3823): unlocked, a reset landing between the
 login gate's read of the two-factor row and Regenerate's write left new
@@ -108,14 +109,30 @@ opens begins (:mod:`app.db_transaction`), so the only earlier statement is
 the signed-in user's own row, and no row lock rides on it.  *The deploy was
 the one place it was not first until plan task plan#3077*: its ledger
 reconciles took every owner's lock in the transaction that had already run
-the migrations and the infrastructure DDL, with their table locks, safe only
-because ``entrypoint.sh`` runs ``init_database.py`` before gunicorn serves.
-The deploy takes no owner's lock since that task deleted those reconciles.
+the migrations, with their table locks, safe only because no web server was
+serving while a deploy migrated.  The deploy takes no owner's lock since that
+task deleted those reconciles.
 
 Shipping the lock with a detected-and-rolled-back deadlock was strictly better
 than shipping the silent ledger divergence it replaced; shipping it with a
 docstring claiming the deadlock impossible was not, which is why this
 paragraph said so until the step that made it so.
+
+**Why the deploy needs no lock: an ORDER keeps a migration from meeting a
+request** (ruling plan#3534; measured 2026-11-11 on Docker Compose 5.7.0).
+The deploy runs in the migrate service, which the web server's service waits
+on, and a migration arrives only with a new image, which both services run.
+An ``up`` that moves the image makes every container it changes before it
+starts any, stopping the web server's old container as it replaces it, so no
+old server is serving when the deploy starts, and the new one starts only once
+the deploy exits 0.  An ``up`` that leaves the web server's container in place
+runs the deploy again beside live requests, but the database is then already
+at the image's head and nothing migrates: what is left for that deploy to
+write is the grants, the built-in reference rows and a first user's seed, none
+of them a row this lock covers.  What would break the order is a database
+behind the image its web server runs, so a restore must bring the server back
+through ``up``, which deploys before it starts it, and a new image is deployed
+through an ``up`` of the web server, never through the migrate service alone.
 
 **Why a lock at all, rather than a constraint.**  A transport retry and a
 deliberate re-assertion are byte-identical by construction, so no unique index

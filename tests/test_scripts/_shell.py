@@ -1,7 +1,7 @@
 """What the shell-script tests share: a script's text, read in pieces, run under its own flags.
 
 The operations scripts (``scripts/restore.sh``, ``scripts/verify_backup.sh`` and the
-others ``test_ops_shell_readers.py`` grades) drop or write real state, so their tests
+others ``test_ops_shell_readers/`` grades) drop or write real state, so their tests
 never run a script whole: each reads a function, a configuration block or a ``trap``
 statement out of the script's text and runs that, against a stub ``docker``
 (:func:`docker_stub`) whose ``DOCKER_HOST`` names no daemon.

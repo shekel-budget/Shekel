@@ -29,6 +29,8 @@ dump too, validated before anything is changed and restored in one
 transaction that drops the app's schemas first.  What that transaction does
 to a real database, a table the dump lacks and a dump cut short, is graded
 in ``tests/test_deploy/test_provision_roles.py``, which starts a cluster.
+And for task plan#4713 (finding plan#4251): it refuses a safety dump
+directory it cannot write by name, before it asks to confirm.
 
 **Neither the reconcile script nor the restore script is run here.**  One
 writes production's ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``), the

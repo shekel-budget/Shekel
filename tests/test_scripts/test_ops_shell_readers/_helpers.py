@@ -142,8 +142,9 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
     The app container is *app*.  Each step named in *failing* exits 1:
     ``hook-check`` (the provisioning script's prerequisite check),
     ``config`` (the compose project's parse), ``decode`` (a pre-deploy
-    dump's ``pg_restore -f /dev/null``), ``dump-sql`` (its ``pg_restore``
-    writing the dump as SQL, which prints :data:`_DUMP_SQL` first, as one cut
+    dump's ``pg_restore -f /dev/null``), ``safety-dump`` (the ``pg_dump`` of
+    the current database), ``dump-sql`` (the pre-deploy dump's ``pg_restore``
+    writing it as SQL, which prints :data:`_DUMP_SQL` first, as one cut
     short does), ``restore`` (the restore's ``psql``), ``hand-over`` and
     ``up``.  What the restore's ``psql`` reads is kept in ``psql.in`` beside
     *bin_dir*.  Every other call exits 0 and prints nothing.  ``sleep``
@@ -176,6 +177,7 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         "inspect probe-app") {"exit 0" if app.exists else "exit 1"} ;;
         "exec probe-db sh -c "*) {outcome("hook-check")} ;;
         "exec --env "*) {outcome("hand-over")} ;;
+        "exec probe-db pg_dump "*) {outcome("safety-dump")} ;;
         "exec -i probe-db pg_restore -f /dev/null") cat >/dev/null; {outcome("decode")} ;;
         "exec -i probe-db pg_restore "*)
             cat >/dev/null; cat '{bin_dir.parent}/dump.sql'; {outcome("dump-sql")} ;;
@@ -226,20 +228,25 @@ _PREDEPLOY_DUMP = "shekel_prod_predeploy_bbbbbbbbbbbb_20261114_120000.dump"
 
 
 def _restore_main(tmp_path: Path, *, safety_dump: bool = False,
-                  predeploy: bool = False, **stub,
+                  predeploy: bool = False, skip_confirm: bool = True,
+                  dump_dir: Path | None = None, **stub,
                   ) -> tuple[subprocess.CompletedProcess, list[str]]:
     """Run the restore's ``main`` from its text, with its exit trap armed.
 
     The backup is a real ``.sql.gz``, so the artifact's validation runs for
     real; or, for *predeploy*, a pre-deploy dump named as ``shekel-deploy``
     names one (:data:`_PREDEPLOY_DUMP`), whose decode is the stub's.
-    ``--skip-confirm`` answers the prompt.  The safety dump is skipped unless
-    *safety_dump*, and is then written under *tmp_path*.
+    ``--skip-confirm`` answers the prompt, unless *skip_confirm* is false: the
+    prompt is then printed and reads no answer.  The safety dump is skipped
+    unless *safety_dump*, and is then written in *dump_dir*.
 
     Args:
         tmp_path: pytest's per-test temporary directory.
         safety_dump: Whether the safety dump is taken.
         predeploy: Whether the artifact is a pre-deploy dump.
+        skip_confirm: Whether ``--skip-confirm`` is passed.
+        dump_dir: ``BACKUP_LOCAL_DIR``; ``dumps`` under *tmp_path*, which
+            does not exist yet, when not given.
         **stub: :func:`_restore_stub`'s keyword arguments.
 
     Returns:
@@ -251,10 +258,11 @@ def _restore_main(tmp_path: Path, *, safety_dump: bool = False,
     else:
         backup = tmp_path / "shekel_backup_20261112_020000.sql.gz"
         backup.write_bytes(gzip.compress(b"SELECT 1;\n"))
-    flags = ["--skip-confirm"] + ([] if safety_dump else ["--skip-safety-dump"])
+    flags = (["--skip-confirm"] if skip_confirm else []) + (
+        [] if safety_dump else ["--skip-safety-dump"])
     return _restore_functions(
         tmp_path, 'BACKUP_LOCAL_DIR="$1"; eval "$2"; shift 2; main "$@"',
-        str(tmp_path / "dumps"), trap_line(_RESTORE), *flags, str(backup),
+        str(dump_dir or tmp_path / "dumps"), trap_line(_RESTORE), *flags, str(backup),
         **stub,
     )
 

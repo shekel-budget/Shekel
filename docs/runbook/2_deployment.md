@@ -254,7 +254,8 @@ with `Application container is healthy` ends the rollback; exit 0 with
 `docker logs shekel-prod-app` says which. Any other exit prints the state it left and what to run
 next: after a transaction that rolled back, the same command again once its error is put right.
 `BACKUP_LOCAL_DIR` names where the safety dump goes; the script's own default,
-`/var/backups/shekel`, is root's (finding plan#4251).
+`/var/backups/shekel`, is root's, and a directory it cannot write is refused by name before it asks
+(finding plan#4251).
 
 ### 2.4 First-Time Setup
 

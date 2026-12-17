@@ -49,9 +49,10 @@ The script tells the two apart by name: a pre-deploy dump ends `.dump`, and is `
 whole database with its owners and grants; a nightly backup is plain SQL of the app's schemas, taken
 with neither. The restore script will:
 
-1. Check, before it changes anything, that the database container holds its provisioning script and
+1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
-   own labels
+   own labels, and that it can write the safety dump's directory: `BACKUP_LOCAL_DIR`, or
+   `/var/backups/shekel` when that is not set
 2. Validate the backup file: a nightly backup decrypts, its gzip stream is whole, and it is not
    empty; a pre-deploy dump decodes end to end in the database container's `pg_restore`
 3. Display a confirmation prompt (skip with `--skip-confirm`)

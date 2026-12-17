@@ -18,7 +18,7 @@ operator's run reaches it with no password.
 same file.  One class runs that script whole on a pre-deploy dump, as a failed release's rollback
 does (ruling plan#3675), against the cluster and no app container, which only a real database can
 grade: the one transaction that drops the app's schemas before the dump goes in, and its rollback
-when the dump is cut short.  ``tests/test_scripts/test_ops_shell_readers.py`` grades the rest of
+when the dump is cut short.  ``tests/test_scripts/test_ops_shell_readers/`` grades the rest of
 the script against a stub ``docker``.
 
 The last two classes run what the deploy then runs as the owner, ``scripts/init_db.sql`` and

@@ -214,9 +214,9 @@ BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
 
 The restore script will:
 
-1. Check, before it changes anything, that the database container holds its provisioning script and
+1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
-   own labels
+   own labels, and that it can write the safety dump's directory, `BACKUP_LOCAL_DIR`
 2. Validate the backup file (a pre-deploy dump: it decodes end to end in the database container's
    `pg_restore`), then take a safety dump of the current database
 3. Stop the application container (if it exists)
@@ -394,7 +394,7 @@ python scripts/integrity_check.py --verbose
 
 | Variable | Default | Used By | Description |
 |----------|---------|---------|-------------|
-| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh | Local backup storage directory |
+| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh, restore.sh | Local backup storage directory; restore.sh writes its safety dump there, and refuses a directory it cannot write before it asks to confirm |
 | `BACKUP_NAS_DIR` | `/mnt/nas/backups/shekel` | backup.sh, retention.sh | NAS backup storage directory |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | *(none)* | backup.sh, restore.sh, verify.sh | GPG encryption passphrase (optional) |
 | `DB_CONTAINER` | `shekel-prod-db` | backup.sh, restore.sh, verify_backup.sh | PostgreSQL Docker container name. No other script reads this name: `deploy/shekel-deploy.sh` reads `SHEKEL_DB_CONTAINER`, and `scripts/test.sh` takes no container name, naming its own throwaway cluster. Pointing it at a non-production container is still the documented purpose of the override -- what it can no longer do is reach the deploy pipeline or the test runner |

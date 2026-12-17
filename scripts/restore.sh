@@ -42,8 +42,9 @@
 #        app is still stopped (ruling plan#3534)
 #     9. Verify the restore with basic sanity checks
 #
-# The app's compose project and the provisioning script are both checked
-# before anything is changed.  If anything fails once the restore has begun,
+# The app's compose project, the provisioning script and the safety dump's
+# directory (BACKUP_LOCAL_DIR) are checked before the confirmation, so before
+# anything is changed.  If anything fails once the restore has begun,
 # the script prints the state it left and how to recover from it or finish:
 # the safety dump while a nightly restore is incomplete, the restore again
 # when a pre-deploy dump's transaction rolled back, the step to run once it
@@ -151,7 +152,9 @@ Environment Variables:
     PGUSER                        PostgreSQL user
     PGDATABASE                    PostgreSQL database name
     BACKUP_ENCRYPTION_PASSPHRASE  GPG passphrase (required for .gpg files)
-    BACKUP_LOCAL_DIR              Where the safety dump is written
+    BACKUP_LOCAL_DIR              Where the safety dump is written (default:
+                                  /var/backups/shekel); a directory this
+                                  user cannot write is refused first
 EOF
 }
 
@@ -315,16 +318,38 @@ confirm_restore() {
     esac
 }
 
+check_safety_dump_dir() {
+    # The safety dump's directory, made when it is missing and refused when
+    # this user cannot write it, before the operator is asked to confirm
+    # anything (finding plan#4251).  The default is the one backup.sh writes,
+    # root's on a host where root runs the backups, so a restore typed there
+    # as another user without BACKUP_LOCAL_DIR meets this.
+    if mkdir -p "${BACKUP_LOCAL_DIR}" && [[ -w "${BACKUP_LOCAL_DIR}" && -x "${BACKUP_LOCAL_DIR}" ]]; then
+        return 0
+    fi
+    refuse_safety_dump_dir
+}
+
+refuse_safety_dump_dir() {
+    # The fault is the directory, so the way on is another directory, never
+    # --skip-safety-dump: that flag is for a database that is already lost.
+    # Both callers run before stop_app, so nothing has been changed.
+    log "ERROR" "The safety dump cannot be written in ${BACKUP_LOCAL_DIR}."
+    log "ERROR" "Set BACKUP_LOCAL_DIR to a directory this user can write, with room for a dump"
+    log "ERROR" "of the database, and run this again.  Nothing has been changed."
+    exit 1
+}
+
 take_safety_dump() {
-    # Dump the CURRENT database before destroying it. Temp-file + rename, same
-    # partial-file discipline as backup.sh.
+    # Dump the CURRENT database before destroying it, into the directory
+    # check_safety_dump_dir passed. Temp-file + rename, same partial-file
+    # discipline as backup.sh.
     local ts
     ts="$(date +%Y%m%d_%H%M%S)"
     local dump_path="${BACKUP_LOCAL_DIR}/pre_restore_safety_${ts}.sql.gz"
     local tmp_path="${dump_path}.tmp"
 
     log "INFO" "Taking pre-restore safety dump: ${dump_path}"
-    mkdir -p "${BACKUP_LOCAL_DIR}"
     # shellcheck disable=SC2046 # word splitting of the --schema flags is intended
     # shellcheck disable=SC2310,SC2311,SC2312 # shekel_pg_dump_schema_flags only printfs a static schema array, so it cannot meaningfully fail; its return value carries no error to mask in this if-condition
     if ! docker exec "${DB_CONTAINER}" pg_dump \
@@ -332,7 +357,13 @@ take_safety_dump() {
         --clean --if-exists --no-owner --no-privileges \
         $(shekel_pg_dump_schema_flags) \
         | gzip >"${tmp_path}"; then
+        # gzip's end failed: the file could not be written (a full disk), and
+        # its error is above.  pg_dump's end may have failed with it, cut off.
+        local write_status="${PIPESTATUS[1]}"
         rm -f "${tmp_path}"
+        if [[ "${write_status}" -ne 0 ]]; then
+            refuse_safety_dump_dir
+        fi
         log "ERROR" "Pre-restore safety dump FAILED. If the current database is"
         log "ERROR" "already lost (the disaster-recovery case), re-run with"
         log "ERROR" "--skip-safety-dump. Refusing to drop the database otherwise."
@@ -628,6 +659,9 @@ main() {
     esac
 
     check_prerequisites
+    if [[ "${skip_safety_dump}" == false ]]; then
+        check_safety_dump_dir
+    fi
     # The OPS/SH-01 gate: prove the artifact restorable BEFORE anything
     # destructive runs.
     if [[ "${BACKUP_KIND}" == predeploy ]]; then

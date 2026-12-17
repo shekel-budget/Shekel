@@ -55,6 +55,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests._repo_root import REPO_ROOT
 from tests.test_scripts._shell import (
     docker_stub,
     every_function_text,
@@ -64,16 +65,15 @@ from tests.test_scripts._shell import (
     trap_line,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_CONTAINER_LIB = _REPO_ROOT / "scripts" / "_container_lib.sh"
-_BACKUP_LIB = _REPO_ROOT / "scripts" / "_backup_lib.sh"
-_RECONCILE = _REPO_ROOT / "scripts" / "reconcile_prod_to_canonical.sh"
-_RESTORE = _REPO_ROOT / "scripts" / "restore.sh"
+_CONTAINER_LIB = REPO_ROOT / "scripts" / "_container_lib.sh"
+_BACKUP_LIB = REPO_ROOT / "scripts" / "_backup_lib.sh"
+_RECONCILE = REPO_ROOT / "scripts" / "reconcile_prod_to_canonical.sh"
+_RESTORE = REPO_ROOT / "scripts" / "restore.sh"
 
 #: The compose files the reconcile copies into production (its step 7).
 _RECONCILED_COMPOSE = (
-    _REPO_ROOT / "docker-compose.yml",
-    _REPO_ROOT / "deploy" / "docker-compose.prod.yml",
+    REPO_ROOT / "docker-compose.yml",
+    REPO_ROOT / "deploy" / "docker-compose.prod.yml",
 )
 
 

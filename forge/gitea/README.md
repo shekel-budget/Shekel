@@ -59,7 +59,7 @@ secrets, and a new `SECRET_KEY` loses every second factor.
    The secret check's `gitleaks`, which the compose file mounts read-only into Gitea:
 
    ```bash
-   /opt/docker/gitea/shekel/forge/gitea/secret-check/install-gitleaks.sh /opt/docker/gitea/gitleaks
+   /opt/docker/gitea/shekel/forge/ci-inputs/install-tools.sh /opt/docker/gitea/gitleaks gitleaks
    ```
 
 2. Josh, with `sudo`: the folders Gitea owns, and the marker that keeps the live folder out of the
@@ -334,13 +334,13 @@ with a note by a pull request into `dev`; once this clone takes it (below), the 
 until it exits 0. It reads `origin`'s branches and tags alone: a branch that never reached GitHub is
 checked when it is pushed into Gitea, as every push is.
 
-**gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
-publishes, and CI installs the same build. A new one is a pull request moving both. It also replaces
-everything below the header of `secret-check/gitleaks.toml` with that release's
-`config/gitleaks.toml`, less the allowlists the header names, and lists in `known-findings` each
-finding the check makes of the file's own new lines, by the commit that adds them, as it lists the
-one 8.30.1's rules make of themselves. Then run the installer as in step 1 of the setup. Nothing
-watches for gitleaks's releases.
+**gitleaks's version** is pinned in `forge/ci-inputs/tools.txt`, by its address and the sha256 its
+release publishes, and CI installs the same build. A new one is a pull request moving its line
+there. It also replaces everything below the header of `secret-check/gitleaks.toml` with that
+release's `config/gitleaks.toml`, less the allowlists the header names, and lists in
+`known-findings` each finding the check makes of the file's own new lines, by the commit that adds
+them, as it lists the one 8.30.1's rules make of themselves. Then run the installer as in step 1 of
+the setup. Nothing watches for gitleaks's releases.
 
 ## Backups
 

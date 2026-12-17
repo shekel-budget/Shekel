@@ -235,10 +235,12 @@ class InputsHandler(BaseHTTPRequestHandler):
         return read
 
     def _refuse(self, status: HTTPStatus, address: str, why: str) -> None:
-        """Refuse a request, saying why to the client and in the log, and end the connection.
+        """Refuse a request, saying why in the log and then to the client, and end the connection.
 
-        It ends because a refused request's body, if it has one, is left unread.
+        The log comes first, so a client that hangs up before its answer is in it all the same.
+        The connection ends because a refused request's body, if it has one, is left unread.
         """
+        self._say(f"refused ({why})", address)
         content = f"{why}: {address}\n".encode()
         self.send_response_only(status)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -247,7 +249,6 @@ class InputsHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(content)
-        self._say(f"refused ({why})", address)
 
     def _say(self, what: str, address: str) -> None:
         """Log what was done with an address, its odd characters escaped: a job chose them."""

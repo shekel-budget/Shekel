@@ -59,8 +59,8 @@ self=$(readlink -f "$0")
 here=${self%/*}
 rules=$here/gitleaks.toml
 known=$here/known-findings
-# Gitea's container mounts the pinned build here (docker-compose.yml), which install-gitleaks.sh
-# installed on the host.
+# Gitea's container mounts the pinned build here (docker-compose.yml), which
+# forge/ci-inputs/install-tools.sh installed on the host.
 PATH=/srv/gitleaks:$PATH
 
 refuse() {

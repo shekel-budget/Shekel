@@ -9,8 +9,8 @@
 #   shekel/        a depth-1 clone of the commit, as CI's checkout makes, its
 #                  origin the repository this checkout's names
 #   bin/           the uv the commit's Dockerfile pins, which install-lock runs,
-#                  and the gitleaks the forge's secret check pins, whose tests
-#                  run it
+#                  and the gitleaks the commit pins, which the forge's secret
+#                  check's tests run
 #   python/        uv's Python for the commit's .python-version
 #   uv-cache/      uv's cache once `uv sync --locked` has run: every package the
 #                  lock pins, psycopg-c (its source-only C driver) built
@@ -41,9 +41,6 @@ readonly here
 source "${here}/build.sh"
 
 readonly NAMESPACE=shekel-ci-inputs
-# The images that no code of the commit names in one place: the stub upstream
-# test_shared_nginx_runtime.py runs, by tag.  The rest are read from the commit.
-readonly LITERAL_IMAGES=(python:3.14-alpine)
 
 die() {
     printf 'suite-inputs: %s\n' "$*" >&2
@@ -127,14 +124,15 @@ rootless_docker buildx build --quiet --target uv --output "type=local,dest=${wor
 mv "${work}/uv-stage/uv" "${disk}/bin/uv"
 
 echo "the forge's gitleaks ..."
-"${disk}/shekel/forge/gitea/secret-check/install-gitleaks.sh" "${disk}/bin"
+"${disk}/shekel/forge/ci-inputs/install-tools.sh" "${disk}/bin" gitleaks
 
 echo "the commit's root disk, as a container, syncs the lock ..."
 guest_tag=shekel-ci-guest-root:${commit}
 rootless_docker buildx build --quiet --target guest-root --load --tag "${guest_tag}" \
     "${disk}/shekel/forge/ci-runner" >/dev/null
 # The sync's output goes to stderr; stdout carries the commit's own images: the
-# test database's base, and the services of docker-compose.yml the tests run.
+# test database's base, the services of docker-compose.yml the tests run, and
+# the app's base, which their stub upstream runs.
 # shellcheck disable=SC2016 # expanded by the container's bash, from its arguments
 images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \
     --mount "type=bind,src=${disk}/shekel,dst=${WORK_DIR}" \
@@ -149,7 +147,9 @@ images="$(rootless_docker run --rm --user 0 --workdir "${WORK_DIR}" \
         .venv/bin/python - <<EOF
 from scripts.build_test_db_image import _BASE_IMAGE
 from tests.test_deploy._compose import service
+from tests.test_deploy._dockerfile import python_base_image
 print(_BASE_IMAGE)
+print(python_base_image())
 for name in ("db", "valkey", "nginx"):
     print(service(name)["image"])
 EOF
@@ -171,7 +171,7 @@ while read -r image; do
     ctr_images export --platform linux/amd64 "${disk}/images/${n}.tar" "${ref}"
     printf 'image %s images/%s.tar\n' "${ref}" "${n}" >>"${disk}/inputs.txt"
     n=$((n + 1))
-done < <(printf '%s\n' "${images}" "${LITERAL_IMAGES[@]}")
+done <<<"${images}"
 
 cp "${job}" "${disk}/suite-job.sh"
 cat "${disk}/inputs.txt"

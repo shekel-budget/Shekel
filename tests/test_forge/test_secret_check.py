@@ -12,7 +12,7 @@ measured on the running Gitea (its hook regeneration, a push over HTTP, a commit
 API) is the runbook's, in ``forge/gitea/README.md``.
 
 gitleaks is the one on ``PATH``: CI's test job installs the pinned build with
-``install-gitleaks.sh``, and a run without one fails here rather than skipping.
+``forge/ci-inputs/install-tools.sh``, and a run without one fails here rather than skipping.
 
 Every secret is made at run time from a seed, so no string shaped like one sits in this file
 for the tree's own gitleaks scan to find.
@@ -165,7 +165,7 @@ def _forge(tmp_path):
     if shutil.which("gitleaks") is None:
         pytest.fail("gitleaks is not on PATH: the secret check cannot run, so these tests "
                     "cannot either. Install the pinned build with "
-                    "forge/gitea/secret-check/install-gitleaks.sh DIR, DIR on PATH.")
+                    "forge/ci-inputs/install-tools.sh DIR gitleaks, DIR on PATH.")
     forge = Forge(tmp_path)
     forge.install()
     return forge

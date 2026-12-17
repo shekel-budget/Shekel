@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Reads what one commit's CI jobs download, each with the fingerprint the commit pins it by.
+
+CI's job machines reach no internet, so the filler fetches each pushed commit's inputs beforehand
+(ruling plan#4715), and this is how it learns what they are.  The commit's files are read from git
+as data: none is checked out and none of its code runs.
+
+- ``uv.lock``: each package's files that can suit a job, and the build tools it lets a source
+  build use;
+- ``.python-version`` and the Dockerfile's uv, which together say which Python a job installs;
+- the images the Dockerfile builds from, the ones ``docker-compose.yml`` runs, which the tests run
+  too, and the one ``scripts/build_test_db_image.py`` bakes the tests' database into;
+- each action the workflows and this repository's own actions use;
+- ``forge/ci-inputs/tools.txt``, the tools installed as downloaded binaries.
+
+An input with no fingerprint, or from a site that is none of ``publishers.py``'s, is refused, and
+so is a line that cannot be read: one passed over would surface as a job refused its input.
+
+Usage: pins.py REPOSITORY COMMIT, which prints each input's kind, address and fingerprint.
+"""
+
+import ast
+import re
+import subprocess
+import sys
+import tomllib
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from publishers import TLS_PUBLISHERS
+
+_LOCK = "uv.lock"
+_PYTHON_VERSION = ".python-version"
+_DOCKERFILE = "Dockerfile"
+_COMPOSE = "docker-compose.yml"
+_TEST_DATABASE = "scripts/build_test_db_image.py"
+_TEST_DATABASE_BASE = "_BASE_IMAGE"
+_WORKFLOWS = ".github"
+_TOOLS = "forge/ci-inputs/tools.txt"
+
+# The compose service that runs the app's own image, which CI builds and never pulls.
+_APP_SERVICE = "app"
+# Astral's own image of uv.  The filler runs the uv in it to learn which Python that uv installs,
+# so the Dockerfile may take its uv from no other.
+_UV_IMAGE = "https://ghcr.io/v2/astral-sh/uv/manifests/"
+
+_SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
+_IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-9a-f]{64})")
+_ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>[0-9a-f]{40})")
+_SERVICE = re.compile(r"  (?P<name>[\w-]+):")
+
+
+class PinError(ValueError):
+    """An input that cannot be fetched by its pin: which file names it, and what is wrong."""
+
+
+@dataclass(frozen=True, order=True)
+class Pin:
+    """One input: its kind, its public address and the fingerprint the commit pins it by.
+
+    - ``file``: the address's own bytes, by their sha256;
+    - ``index``: a package's page on PyPI, which lists the one file wanted, by that file's sha256;
+    - ``image``: an image's manifest at its registry, by its digest;
+    - ``git``: a repository, by the commit wanted of it;
+    - ``python``: the Python a job's uv installs.  Only that uv knows its address and its sha256,
+      so the address here is the version asked for, and the fingerprint is the digest of the image
+      that uv comes from.
+    """
+
+    kind: str
+    address: str
+    fingerprint: str
+
+
+class Commit:
+    """One commit of a git repository, whose files are read and never checked out."""
+
+    def __init__(self, repository: Path, name: str) -> None:
+        """The commit ``name`` names in ``repository``; PinError when it names none."""
+        self._repository = repository
+        self._id = self._git("rev-parse", "--verify", "--end-of-options", f"{name}^{{commit}}")
+
+    def text(self, path: str) -> str:
+        """The file at ``path``."""
+        return self._git("cat-file", "blob", f"{self._id}:{path}")
+
+    def yaml_files(self, folder: str) -> list[str]:
+        """The path of each YAML file under ``folder``."""
+        listed = self._git("ls-tree", "-r", "--name-only", self._id, "--", f"{folder}/")
+        return [path for path in listed.splitlines() if path.endswith((".yml", ".yaml"))]
+
+    def _git(self, *arguments: str) -> str:
+        """What git prints for ``arguments``; PinError, quoting git, when it fails."""
+        ran = subprocess.run(["git", "-C", self._repository, *arguments], check=False,
+                             capture_output=True, text=True, encoding="utf-8")
+        if ran.returncode != 0:
+            raise PinError(f"git {' '.join(arguments)}: {ran.stderr.strip()}")
+        return ran.stdout.strip()
+
+
+def read_pins(repository: Path, commit: str) -> list[Pin]:
+    """Every input ``commit``'s CI jobs download, each once, in order.
+
+    Raises PinError when one has no fingerprint, comes from a site that is no publisher of CI's
+    inputs, or cannot be read.
+    """
+    tree = Commit(repository, commit)
+    built = list(_dockerfile_images(tree.text(_DOCKERFILE)))
+    pins = [
+        *_locked(tree.text(_LOCK)),
+        *built,
+        _python(tree.text(_PYTHON_VERSION), built),
+        *_compose_images(tree.text(_COMPOSE)),
+        _test_database_image(tree.text(_TEST_DATABASE)),
+        *_tools(tree.text(_TOOLS)),
+    ]
+    for path in tree.yaml_files(_WORKFLOWS):
+        pins += _actions(path, tree.text(path))
+    return sorted(set(pins))
+
+
+def _pin(where: str, kind: str, address: str, fingerprint: str) -> Pin:
+    """The input at ``address``, which the file ``where`` names; PinError when no publisher's."""
+    asked = urlsplit(address)
+    if asked.scheme != "https" or asked.netloc not in TLS_PUBLISHERS:
+        raise PinError(f"{where}: {address} is at no publisher of CI's inputs (publishers.py)")
+    if kind != "git" and _SHA256.fullmatch(fingerprint) is None:
+        raise PinError(f"{where}: {address} has no sha256: {fingerprint!r}")
+    return Pin(kind, address, fingerprint)
+
+
+# -- the lock -----------------------------------------------------------------
+
+
+def _locked(text: str) -> Iterator[Pin]:
+    """The files of ``uv.lock`` a job or an image build may install, and its build tools.
+
+    The lock copies the build tools from pyproject.toml's ``build-constraint-dependencies``, and
+    ``uv sync --locked`` refuses a lock whose copy is out of date.  It names each by the sha256 of
+    its file, whose address only the tool's page on PyPI gives.
+    """
+    lock = tomllib.loads(text)
+    for tool in lock["manifest"]["build-constraints"]:
+        for sha256 in tool["hashes"]:
+            yield _pin(_LOCK, "index", f"https://pypi.org/simple/{tool['name']}/", sha256)
+    for package in lock["package"]:
+        if "virtual" in package["source"]:
+            continue  # This project, which is never built or fetched.
+        files = [wheel for wheel in package.get("wheels", []) if _suits(wheel["url"])]
+        if not files and "sdist" in package:
+            files = [package["sdist"]]
+        if not files:
+            raise PinError(f"{_LOCK}: {package['name']} has no file for 64-bit Linux")
+        for file in files:
+            yield _pin(_LOCK, "file", file["url"], file.get("hash", ""))
+
+
+def _suits(address: str) -> bool:
+    """Whether the wheel at ``address`` runs on a job's platform, 64-bit Linux with glibc.
+
+    Read from the last of the parts its name ends with, which lists its platforms.  The part naming
+    Python's version is not read: uv picks among these, and a few it passes over cost little.
+    """
+    platforms = address.removesuffix(".whl").rpartition("-")[2].split(".")
+    return any(platform == "any" or (platform.startswith(("manylinux", "linux"))
+                                     and platform.endswith("_x86_64")) for platform in platforms)
+
+
+# -- the images, and the Python of uv's -----------------------------------------
+
+
+def _image(where: str, reference: str) -> Pin:
+    """The image ``reference`` names, as Docker finds it; PinError when it has no digest."""
+    named = _IMAGE.fullmatch(reference)
+    if named is None:
+        raise PinError(f"{where}: the image {reference} is not pinned by digest")
+    host, _, repository = named["name"].partition("/")
+    if "." not in host:  # Docker Hub's, whose own images are under library/.
+        host, repository = "registry-1.docker.io", named["name"]
+        if "/" not in repository:
+            repository = f"library/{repository}"
+    digest = named["digest"]
+    return _pin(where, "image", f"https://{host}/v2/{repository}/manifests/{digest}", digest)
+
+
+def _dockerfile_images(text: str) -> Iterator[Pin]:
+    """The images the Dockerfile's stages are built from, its own earlier stages left out."""
+    stages = {"scratch"}
+    for line in text.splitlines():
+        words = line.split()
+        if not words or words[0].upper() != "FROM":
+            continue
+        if words[1] not in stages:
+            yield _image(_DOCKERFILE, words[1])
+        if len(words) == 4:
+            stages.add(words[3])
+
+
+def _python(version: str, built: list[Pin]) -> Pin:
+    """The Python that the uv among the images ``built`` from installs for ``version``."""
+    uvs = [pin.fingerprint for pin in built if pin.address.startswith(_UV_IMAGE)]
+    if len(uvs) != 1:
+        raise PinError(f"{_DOCKERFILE}: takes uv from ghcr.io/astral-sh/uv {len(uvs)} times, not "
+                       "once, so which Python a job installs is not known")
+    if re.fullmatch(r"\d+\.\d+(\.\d+)?", version) is None:
+        raise PinError(f"{_PYTHON_VERSION}: {version!r} is no version of Python")
+    return Pin("python", version, uvs[0])
+
+
+def _compose_images(text: str) -> Iterator[Pin]:
+    """The images docker-compose.yml's services run, less the app's own."""
+    service = ""
+    for line in text.splitlines():
+        if named := _SERVICE.fullmatch(line):
+            service = named["name"]
+        elif line.strip().startswith("image:") and service != _APP_SERVICE:
+            yield _image(_COMPOSE, line.partition(":")[2].strip())
+
+
+def _test_database_image(text: str) -> Pin:
+    """The image the tests' database is baked from: the script's one constant of that name."""
+    try:
+        statements = ast.parse(text).body
+    except SyntaxError as error:
+        raise PinError(f"{_TEST_DATABASE}: not Python: {error}") from error
+    for statement in statements:
+        if (isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant)
+                and ast.unparse(statement.targets[0]) == _TEST_DATABASE_BASE):
+            return _image(_TEST_DATABASE, str(statement.value.value))
+    raise PinError(f"{_TEST_DATABASE}: assigns no constant to {_TEST_DATABASE_BASE}")
+
+
+# -- the actions and the tools --------------------------------------------------
+
+
+def _actions(path: str, text: str) -> Iterator[Pin]:
+    """The actions the YAML file at ``path`` uses, this repository's own left out."""
+    for line in text.splitlines():
+        key, _, value = line.strip().removeprefix("- ").partition(":")
+        if key != "uses":
+            continue
+        used = value.partition(" #")[0].strip()
+        if used.startswith(("$/", "./")):
+            continue
+        named = _ACTION.fullmatch(used)
+        if named is None:
+            raise PinError(f"{path}: the action {used} is not pinned by commit")
+        yield _pin(path, "git", f"https://github.com/{named['repository']}", named["commit"])
+
+
+def _tools(text: str) -> Iterator[Pin]:
+    """The tools ``tools.txt`` lists; ``install-tools.sh`` reads the same lines."""
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        words = line.split()
+        if len(words) != 3:
+            raise PinError(f"{_TOOLS}: not a tool's name, sha256 and address: {line}")
+        _, sha256, address = words
+        yield _pin(_TOOLS, "file", address, f"sha256:{sha256}")
+
+
+def main() -> None:
+    """Print the pins of the commit the command line names."""
+    if len(sys.argv) != 3:
+        sys.exit(f"usage: {sys.argv[0]} REPOSITORY COMMIT")
+    try:
+        pins = read_pins(Path(sys.argv[1]), sys.argv[2])
+    except PinError as error:
+        sys.exit(f"pins: {error}")
+    for pin in pins:
+        print(pin.kind, pin.address, pin.fingerprint)
+
+
+if __name__ == "__main__":
+    main()

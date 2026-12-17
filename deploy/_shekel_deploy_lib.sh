@@ -208,8 +208,6 @@ image_resolves_revisions() {
     return 0
 }
 
-# shellcheck disable=SC2034 ## OLD_RUNS_HERE is read by
-# deploy/shekel-deploy.sh, where it is declared.
 preflight_migrations() {
     # Establish OLD_MIGRATIONS, NEW_MIGRATIONS, STAMPED_REVISIONS and the
     # informational ADDED_REVISIONS, then refuse a target that could not boot
@@ -255,6 +253,40 @@ preflight_migrations() {
    restoring a dump taken at or before that revision FIRST, then deploying
    this target."
     fi
+}
+
+# shellcheck disable=SC2034 ## OLD_RUNS_HERE is read by
+# deploy/shekel-deploy.sh, where it is declared.
+preflight_layout() {
+    # Whether the compose files in place, the target and the previous image
+    # belong together.  Refuses, with nothing changed, files that hold no
+    # migrate service and a target those files cannot run, and establishes
+    # OLD_RUNS_HERE.  The files are asked first: what is said of either image
+    # below is said of their migrate service.
+    local old="$1" new="$2" services
+
+    # The image and the compose files reach this host separately (card
+    # plan#2166): the files of a release by its host steps, the image by this
+    # script.  Files from before the migrate service have nothing that runs the
+    # target's deploy, and hand its web container the superuser's password,
+    # which its entrypoint refuses, so its `up` would replace the app serving
+    # now with one that never starts.  `config` renders the files as `up`
+    # would and starts nothing; its own error, on stderr, reaches the terminal.
+    if ! services=$(cd "$SHEKEL_DIR" && docker compose config --services); then
+        die "docker compose could not read the compose files in ${SHEKEL_DIR}
+   (its error is above).  Nothing has been changed."
+    fi
+    case $'\n'"${services}"$'\n' in
+        *$'\n'"${MIGRATE_SERVICE}"$'\n'*) : ;;
+        *)
+            die "the compose files in ${SHEKEL_DIR} hold no ${MIGRATE_SERVICE} service: they
+   are from before card plan#2166, which moved the deploy out of the web
+   container.  Under them nothing would run the target's deploy, and its web
+   server refuses to start.  Bring the files to the release's first, by its
+   host steps: docs/runbook/2_deployment.md 2.5 and 2.6.  Nothing has been
+   changed."
+            ;;
+    esac
 
     # Whether the target can run under the compose files in place.  --rollback
     # takes any image this machine holds, one built before card plan#2166 among

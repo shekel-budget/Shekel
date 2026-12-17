@@ -38,6 +38,7 @@ WEB_ENTRYPOINT = "entrypoint.sh"
 LIBRARY = "scripts/_entrypoint_lib.sh"
 OWNER_ENTRYPOINT = "scripts/owner_entrypoint.sh"
 DEPLOY = "scripts/deploy.sh"
+DEPLOY_CHECK = "deploy/verify_prod_deploy.sh"
 ROLE_GRANTS = REPO_ROOT / "scripts" / "init_db_role.sql"
 _SCRIPTS = (WEB_ENTRYPOINT, LIBRARY, OWNER_ENTRYPOINT, DEPLOY)
 
@@ -95,6 +96,15 @@ def _password() -> str:
 def _url(role: str, password: str, *, host: str = "db", query: str = "") -> str:
     """The URL the library builds for ``role`` on the default port and database."""
     return f"postgresql://{role}:{password}@{host}:5432/shekel{query}"
+
+
+def _credentials(listed: str) -> list[str]:
+    """The names the deploy's check holds in its array ``listed``, which gunicorn must not hold."""
+    arrays = re.findall(rf"^{listed}=\(([^)]*)\)", _text(DEPLOY_CHECK), re.MULTILINE)
+    assert len(arrays) == 1, f"{DEPLOY_CHECK} defines {listed} {len(arrays)} times"
+    names = arrays[0].split()
+    assert names, f"{DEPLOY_CHECK}'s {listed} is empty"
+    return names
 
 
 @dataclass(frozen=True)
@@ -529,6 +539,85 @@ class TestWebEntrypointRun:
 
         assert result.returncode == 0, result.stderr
         assert image.calls()[-1]["env"]["DATABASE_URL_APP"] == _url("shekel_app", mounted)
+
+
+class TestWebEntrypointRefusesADatabaseCredential:
+    """Compose files reach a host apart from the image, and those from before card plan#2166
+    hand the web container the superuser's password and run no deploy: started by them, or by
+    an override that names one, the web server's entrypoint refuses, before it reads a secret
+    or asks for the database."""
+
+    #: A value that must reach neither stream.
+    VALUE = "value-never-printed"
+
+    def _refused(self, image: _Image, handed: list[str], env: dict[str, str]) -> None:
+        """Run the entrypoint with ``env`` beside a valid web environment: it exits 1 naming
+        exactly ``handed``, prints no value, starts nothing and says what to update."""
+        result = image.run(WEB_ENTRYPOINT, "record", env={
+            "SECRET_KEY": secrets.token_hex(32), "APP_ROLE_PASSWORD": _password(), **env})
+
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert image.calls() == []
+        assert re.findall(r"^ {9}(\S+)$", result.stderr, re.MULTILINE) == handed, result.stderr
+        assert self.VALUE not in result.stdout + result.stderr
+        assert "Loaded " not in result.stdout, result.stdout
+        assert 'compose files with the image: README.md, "Updating"' in " ".join(
+            result.stderr.split()), result.stderr
+
+    @pytest.mark.parametrize("variable", _credentials("CREDENTIAL_VARIABLES"))
+    @pytest.mark.parametrize("value", [VALUE, ""])
+    def test_each_variable_alone_is_refused(self, image: _Image, variable: str,
+                                            value: str) -> None:
+        """Each variable that carries the superuser's or the owner's password, blank too: the
+        new compose files name none of them for the web server."""
+        self._refused(image, [variable], {variable: value})
+
+    @pytest.mark.parametrize("name", _credentials("CREDENTIAL_FILES"))
+    def test_each_secret_file_alone_is_refused(self, image: _Image, name: str) -> None:
+        """Either password's secret file mounted, with no variable named."""
+        image.secret(name, self.VALUE)
+        self._refused(image, [f"{image.secrets_dir}/{name}"], {})
+
+    def test_the_bundled_files_before_the_migrate_service_are_refused(
+            self, image: _Image) -> None:
+        """What ``main``'s ``docker-compose.yml`` of release 2026-12-15-3 (``d84cc234d``) hands
+        the web container of these: the superuser's URL and password."""
+        self._refused(image, ["DB_PASSWORD", "DATABASE_URL"], {
+            "DATABASE_URL": f"postgresql://shekel_user:{self.VALUE}@db:5432/shekel",
+            "DB_HOST": "db", "DB_PORT": "5432", "DB_USER": "shekel_user",
+            "DB_PASSWORD": self.VALUE, "DB_NAME": "shekel",
+            "SEED_USER_EMAIL": "", "SEED_USER_PASSWORD": ""})
+
+    def test_productions_files_before_the_migrate_service_are_refused(
+            self, image: _Image) -> None:
+        """What the same release's two files hand production's web container: the superuser's
+        password file beside the two variables, which hold ``.env``'s placeholder."""
+        image.secret("postgres_password", self.VALUE)
+        placeholder = "replaced_by_docker_secret"
+        self._refused(
+            image, ["DB_PASSWORD", "DATABASE_URL", f"{image.secrets_dir}/postgres_password"], {
+                "DATABASE_URL":
+                    f"postgresql://shekel_user:{placeholder}@db:5432/shekel?sslmode=require",
+                "DB_PASSWORD": placeholder, "DB_SSLMODE": "require"})
+
+    def test_the_web_logins_own_url_is_not_one_of_them(self, image: _Image) -> None:
+        """``DATABASE_URL_APP`` and the web login's own password are the web server's: names
+        that only begin like a refused one start the server."""
+        result = image.run(WEB_ENTRYPOINT, "record", env={
+            "SECRET_KEY": secrets.token_hex(32), "APP_ROLE_PASSWORD": _password(),
+            "DATABASE_URL_APP": "postgresql://elsewhere", "PGPASSWORD_NOTE": "x"})
+
+        assert result.returncode == 0, result.stderr
+        assert image.steps() == ["pg_isready", "record"]
+
+    def test_the_library_and_the_deploys_check_name_the_same_credentials(
+            self, image: _Image) -> None:
+        """``deploy/verify_prod_deploy.sh`` reads the running gunicorn for the names the
+        entrypoint refuses: each list holds what the other does, in its order."""
+        for listed in ("CREDENTIAL_VARIABLES", "CREDENTIAL_FILES"):
+            refused = image.bash(f'echo "${{DATABASE_{listed}[*]}}"')
+            assert refused.returncode == 0, refused.stderr
+            assert refused.stdout.split() == _credentials(listed), listed
 
 
 # ──────────────────────────────────────────────────────────────────

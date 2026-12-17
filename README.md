@@ -196,6 +196,7 @@ docker volume rm shekel-prod-pgdata
 | `curl` not found inside the container | The slim image does not include curl. Use Python instead: `docker compose exec app python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health').read().decode())"` |
 | `Can't locate revision identified by ...` in `docker compose logs migrate` | The GHCR image may be older than your database. Update to the latest release ([Updating](#updating)). |
 | `VALKEY_PASSWORD is not set` in `docker compose logs app` | Your `docker-compose.yml` is older than the image, so it does not hand the app the rate limiter's password. Follow [Updating](#updating) from step 1. |
+| `the web server was handed a database credential it must not hold` in `docker compose logs app` | Your `docker-compose.yml` is older than the image: it hands the app the database superuser's password, and has no `migrate` service to run the deploy. Follow [Updating](#updating) from step 1. If the two are from the same release, your `docker-compose.override.yml` gives the app a variable the message lists: remove it there. |
 | Signing in fails, and `docker compose logs app` names `redis:6379` | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the switch to Valkey looks for a Redis the files no longer start. Follow [Updating](#updating) from step 1. |
 
 ### Deployment Architecture

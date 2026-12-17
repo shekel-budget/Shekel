@@ -43,11 +43,14 @@ dump is never mistaken for a deploy's restore point.
    Aborts if `cosign` is missing; `--no-verify` is for emergencies only. Not for `--rollback`.
 3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
-   database). It reports the revisions the target adds: a **migration-bearing** release. It also
-   asks both images for `scripts/owner_entrypoint.sh`, which the migrate service runs: an image
-   built before card plan#2166 has none, so it cannot run under these compose files. A target
+   database). It reports the revisions the target adds: a **migration-bearing** release. Then it
+   asks the compose files in place for the migrate service, which runs the deploy, and refuses files
+   that hold none: they are from before card plan#2166, and the release's host steps (2.6) bring its
+   own. It also asks both images for `scripts/owner_entrypoint.sh`, which that service runs: an
+   image built before the card has none, so it cannot run under these compose files. A target
    without it is refused up front; where the previous image is the one without it, a failure is not
-   rolled back by a re-pin (2.3). `--dry-run` reports all of this without deploying.
+   rolled back by a re-pin (2.3). `--dry-run` reports all of this without deploying, and is refused
+   where a deploy would be.
 4. **`pg_dump -Fc` of the whole database** into `~/shekel-backups/` (override with
    `SHEKEL_BACKUP_DIR`), written to a `.part` file and renamed only after `pg_restore -f /dev/null`
    decodes every data block of it (a table-of-contents read passes a truncated archive).
@@ -537,16 +540,24 @@ superuser, the database owner `shekel_owner`; the web server is left the web log
 other database credential. The host files and the image move together, in this order:
 
 - **The files before the image.** The new image's web entrypoint runs no deploy, and only the new
-  compose files have the migrate service that runs one.
+  compose files have the migrate service that runs one. Under today's files `shekel-deploy` refuses
+  the new image with nothing changed, and that image, started by hand, refuses the superuser's
+  password they hand its web server.
 - **Today's image cannot run under the new files.** Their migrate service runs
   `scripts/owner_entrypoint.sh`, which today's image does not hold. `shekel-deploy`'s pre-flight
-  asks, and its dry run prints `CANNOT run under the compose files in place`: expected here, and the
+  asks, and step 3 prints `CANNOT run under the compose files in place`: expected there, and the
   reason a failed deploy is not re-pinned. The script refuses instead, leaves the pin at the new
   image and names the way back, step 4.
 - **The database moves once, and needs nothing to go back.** The provisioning script makes
   `shekel_owner` and hands it every object outside the system catalogs. It changes no row and keeps
   each grant, re-made in the owner's name, so today's app goes on serving through it; and today's
   image, which deploys as the superuser, still reaches every table, whoever owns it.
+
+**The dry run** (`/release` step 9) comes before step 1, so it meets today's files and ends in a
+refusal, exit 1: `the compose files in /opt/docker/shekel hold no migrate service`. That refusal is
+this release's expected one, not a STOP, and it comes last: every line `/release` reads there, the
+two pins, the stamp and the migrations, is above it. Any other refusal is a STOP. Step 3 asks again,
+of the files step 1 brought.
 
 **1. Host steps**, before `shekel-deploy`, from the main checkout at `main`:
 

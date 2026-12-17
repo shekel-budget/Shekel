@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -20,12 +22,15 @@ import pytest
 
 from tools.ci import arcs, deploy_runs
 from tools.ci.deploy_runs import (
+    FIND_PASSWORDS,
+    GUNICORNS_ENVIRONMENT,
     NOT_THE_OWNERS,
     RELEASED,
     DeployFailed,
     Install,
     Release,
     _check_deployed,
+    _check_web_credentials,
     _own_stack,
     block,
     restore,
@@ -270,6 +275,79 @@ def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer):
     install.owner.refused = True
     with pytest.raises(SignInFailed, match="led to /login"):
         _check_deployed(install)
+
+
+#: What the search of a web server that holds its own login's password alone prints.
+HELD_WELL = {"APP_ROLE_PASSWORD": [GUNICORNS_ENVIRONMENT], "POSTGRES_PASSWORD": [],
+             "OWNER_ROLE_PASSWORD": []}
+#: The command that runs the search, its program aside.
+SEARCH = "exec --interactive shekel-prod-app python -c"
+
+
+def test_a_web_server_that_holds_its_own_password_alone_passes(install, tmp_path, answer):
+    """The control of the two cases below; and no password is in a command's arguments, which any
+    process of the host could read."""
+    answer({SEARCH: json.dumps(HELD_WELL)})
+    install.lay_out(install.under_test)
+    _check_web_credentials(install)
+    asked = (tmp_path / "docker.log").read_text("utf-8")
+    assert SEARCH in asked
+    for name in HELD_WELL:
+        assert _settings(install)[name] not in asked, name
+
+
+@pytest.mark.parametrize(("wrong", "said"), [
+    ({"POSTGRES_PASSWORD": [GUNICORNS_ENVIRONMENT, "/home/shekel/app/.env"]},
+     "holds POSTGRES_PASSWORD in /proc/1/environ, /home/shekel/app/.env"),
+    ({"OWNER_ROLE_PASSWORD": ["/run/secrets/anything"]},
+     "holds OWNER_ROLE_PASSWORD in /run/secrets/anything"),
+    ({"APP_ROLE_PASSWORD": []}, "did not find the web server's own APP_ROLE_PASSWORD"),
+])
+def test_a_web_server_that_holds_another_password_or_was_not_read_is_refused(
+        install, answer, wrong, said):
+    """Either password in any place, named with each; and a search that did not find even the web
+    server's own, which would otherwise pass having read nothing."""
+    answer({SEARCH: json.dumps({**HELD_WELL, **wrong})})
+    install.lay_out(install.under_test)
+    with pytest.raises(DeployFailed, match=re.escape(said)):
+        _check_web_credentials(install)
+
+
+def test_an_install_that_gives_no_password_to_search_for_is_refused(install, answer):
+    """A setting left blank would be found in every file, and one absent in none."""
+    answer({SEARCH: json.dumps(HELD_WELL)})
+    install.lay_out(install.under_test)
+    install.set("OWNER_ROLE_PASSWORD", "")
+    with pytest.raises(DeployFailed, match="gives no OWNER_ROLE_PASSWORD to search for"):
+        _check_web_credentials(install)
+
+
+def test_the_search_finds_a_password_by_its_value_wherever_it_is(tmp_path):
+    """The program itself, on a process environment and a file tree of the test's: a password is
+    found under a variable of any name, inside a URL, and in a file of any name in any folder; the
+    kernel's trees, a link, a pipe and a file it may not read are passed over."""
+    superuser, owner, own = "5" * 48, "6" * 48, "7" * 48
+    environ, root = tmp_path / "environ", tmp_path / "root"
+    environ.write_bytes(f"NOTE=postgresql://a:{superuser}@db/x\0OWN={own}\0".encode())
+    for folder in ("app", "run/secrets", "proc/1", "opt/proc"):
+        (root / folder).mkdir(parents=True)
+    (root / "app/.env").write_text(f"X=1\nANY='{owner}'\n", encoding="utf-8")
+    (root / "run/secrets/any_name").write_bytes(b"\xff" + superuser.encode())
+    (root / "opt/proc/deep").write_text(owner, encoding="utf-8")
+    (root / "proc/1/environ").write_text(owner, encoding="utf-8")
+    (root / "app/link").symlink_to(root / "app/.env")
+    os.mkfifo(root / "app/pipe")
+    (root / "app/refused").write_text(owner, encoding="utf-8")
+    (root / "app/refused").chmod(0)
+    ran = subprocess.run(
+        [sys.executable, "-c", FIND_PASSWORDS, str(root), str(environ)], check=True,
+        input=json.dumps({"SUPERUSER": superuser, "OWNER": owner, "OWN": own}),
+        capture_output=True, text=True, timeout=30)
+    found = {name: sorted(places) for name, places in json.loads(ran.stdout).items()}
+    assert found == {
+        "SUPERUSER": sorted([str(environ), str(root / "run/secrets/any_name")]),
+        "OWNER": [str(root / "app/.env"), str(root / "opt/proc/deep")],
+        "OWN": [str(environ)]}
 
 
 BACKUP = """#!/bin/sh

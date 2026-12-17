@@ -630,6 +630,9 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
   `down_revision`. The lines under `MIGRATION-BEARING release` are FILE NAMES: they must be exactly
   the file names of `plan.txt`'s `ADDED` paths. With none, it must read `the target adds no
   migrations`. Any mismatch is a STOP.
+- A non-zero exit is a STOP, but for a refusal 2.6 names as the dry run's expected one for a card
+  the release carries, in 2.6's own words and with every line above read as here: that card's host
+  steps, at step 11, are what the deploy then needs.
 
 ## 10. Ask Josh to log out
 

@@ -121,6 +121,10 @@
 # rather than re-pins (`image_runs_this_layout`, `refuse_layout`).  It asks
 # the TARGET the same question, since --rollback can name such an image: its
 # `up` would fail with production already down, so it is refused up front.
+# First it asks the compose files themselves for the migrate service: files
+# from before that card have none, so no deploy would run and the target's web
+# server would refuse to start, and the run is refused up front
+# (`preflight_layout`).
 #
 # ── The pin ────────────────────────────────────────────────────────
 # Shekel's prod image is pinned in /opt/docker/shekel/.env by its full
@@ -199,9 +203,11 @@ SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
 CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-shekel-prod-app}"
-# The migrate service's container (its container_name in docker-compose.yml),
-# where the deploy runs, and the entrypoint that service runs, read from the
-# image by the pre-flight.
+# The migrate service, which the pre-flight asks the compose files in place
+# for; its container (its container_name in docker-compose.yml), where the
+# deploy runs; and the entrypoint that service runs, read from the image by
+# the pre-flight.
+MIGRATE_SERVICE="${SHEKEL_MIGRATE_SERVICE:-migrate}"
 MIGRATE_CONTAINER="${SHEKEL_MIGRATE_CONTAINER:-shekel-prod-migrate}"
 MIGRATE_ENTRYPOINT="${SHEKEL_MIGRATE_ENTRYPOINT:-/home/shekel/app/scripts/owner_entrypoint.sh}"
 # Where a NEW target is pulled from: a bare `sha256:` argument's image, or
@@ -567,6 +573,12 @@ else
     log "the target adds no migrations, so a failure leaves the schema where"
     log "${old_short} can still resolve it."
 fi
+
+# ── Layout pre-flight ──────────────────────────────────────────────
+# Still before anything is written, and after the report above, so a dry run
+# that these questions refuse has already said what it found of the stamp and
+# the migrations.
+preflight_layout "$old_ref" "$new_ref"
 if $OLD_RUNS_HERE; then
     log "${old_short} runs under the compose files in place, so the rollback"
     log "applies as usual."

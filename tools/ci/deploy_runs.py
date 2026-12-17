@@ -9,6 +9,10 @@ healthy app and a sign-in as the seeded owner:
 3. **Restore**, on the upgraded stack: ``scripts/backup.sh``, then ``scripts/restore.sh`` of that
    backup.
 
+The first two, which install the checkout's compose file, also end with the web server searched for
+the database superuser's password and the owner's, which it must not hold
+(:func:`_check_web_credentials`).
+
 **The README is what runs.**  Each command block is taken from ``README.md`` (:func:`block`) and
 run by bash in the install's folder, so a step the README lacks fails here as it would for
 whoever follows it.  A pull request's image and files are published nowhere yet, and
@@ -23,6 +27,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import json
 import os
 import re
 import secrets
@@ -80,6 +85,44 @@ SELECT (SELECT count(*) FROM pg_namespace
 _PUBLIC = ("SELECT pg_get_userbyid(nspowner), nspacl FROM pg_namespace "
            "WHERE nspname = 'public'")
 
+#: The two passwords the web server must not hold (rulings plan#3412, plan#3413), by the setting
+#: each install gives it in, and the one it must: its own login's, whose finding shows the search
+#: below read gunicorn.
+_KEPT_FROM_THE_WEB_SERVER = ("POSTGRES_PASSWORD", "OWNER_ROLE_PASSWORD")
+_THE_WEB_SERVERS_OWN = "APP_ROLE_PASSWORD"
+#: Run in the app's container as its own user, handed ``{setting: password}`` on its input, never
+#: in an argument: prints ``{setting: [each place the password is in]}``.  It searches by VALUE,
+#: so a password is found under any variable's name, inside a URL (each is hex digits, which a URL
+#: holds unchanged), and in any file the web server can read, wherever it is mounted.  The places
+#: are gunicorn's environment (process 1, which the entrypoint execs) and every readable file under
+#: the folder it is given, the kernel's own trees aside.  A file gone since it was listed, as
+#: gunicorn's own temporary ones go, is passed over.
+FIND_PASSWORDS = r"""
+import json, os, stat, sys
+root, environ = sys.argv[1], sys.argv[2]
+wanted = {name: value.encode() for name, value in json.load(sys.stdin).items()}
+places = {name: [] for name in wanted}
+def search(path):
+    with open(path, "rb") as file:
+        held = file.read()
+    for name, value in wanted.items():
+        if value in held:
+            places[name].append(path)
+search(environ)
+kernel = {os.path.join(root, tree) for tree in ("proc", "sys", "dev")}
+for folder, folders, files in os.walk(root):
+    folders[:] = [name for name in folders if os.path.join(folder, name) not in kernel]
+    for path in (os.path.join(folder, name) for name in files):
+        try:
+            if stat.S_ISREG(os.lstat(path).st_mode):
+                search(path)
+        except (FileNotFoundError, PermissionError):
+            continue
+print(json.dumps(places))
+"""
+#: Gunicorn's environment, as the kernel shows it to the container's own user.
+GUNICORNS_ENVIRONMENT = "/proc/1/environ"
+
 
 class DeployFailed(Exception):
     """A deploy did not end as it must; the message says which check refused it."""
@@ -103,13 +146,14 @@ def _run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
     return done.stdout
 
 
-def _docker(*args: str) -> str:
-    """One docker command's output, stripped.
+def _docker(*args: str, given: str | None = None) -> str:
+    """One docker command's output, stripped; ``given`` is what it reads on its input.
 
     Raises:
         DeployFailed: when it fails, with its error.
     """
-    done = subprocess.run(["docker", *args], check=False, capture_output=True, text=True)
+    done = subprocess.run(["docker", *args], check=False, capture_output=True, text=True,
+                          input=given)
     if done.returncode:
         raise DeployFailed(f"docker {' '.join(args[:2])}: {done.stderr.strip()}")
     return done.stdout.strip()
@@ -200,9 +244,14 @@ class Install:
         """The install's settings, which compose reads beside its file."""
         return self.folder / ".env"
 
+    def value(self, name: str) -> str | None:
+        """What ``.env`` gives ``name``, or ``None`` when it has no line for it."""
+        line = re.search(rf"^{name}=(.*)$", self._env_file.read_text("utf-8"), re.MULTILINE)
+        return None if line is None else line.group(1)
+
     def names(self, name: str) -> bool:
         """Whether ``.env`` has a line for ``name``."""
-        return re.search(rf"^{name}=", self._env_file.read_text("utf-8"), re.MULTILINE) is not None
+        return self.value(name) is not None
 
     def set(self, name: str, value: str) -> None:
         """Give ``name`` the value ``value`` in ``.env``, on the line it has, else on a new one."""
@@ -319,6 +368,36 @@ def _check_verified(checkout: Path) -> None:
     _run(["bash", str(checkout / "deploy" / "verify_prod_deploy.sh")], checkout)
 
 
+def _check_web_credentials(install: Install) -> None:
+    """The web server holds its own login's password and neither the superuser's nor the owner's,
+    under any name: not in gunicorn's environment, nor in a file it can read.
+
+    ``deploy/verify_prod_deploy.sh`` asks the same by name, since it knows no password of
+    production's; here the install's ``.env`` holds each, so the passwords themselves are searched
+    for.
+
+    Raises:
+        DeployFailed: when it holds either, naming the setting and each place, or when the search
+            did not find the web server's own, and so read nothing.
+    """
+    passwords = {name: install.value(name)
+                 for name in (_THE_WEB_SERVERS_OWN, *_KEPT_FROM_THE_WEB_SERVER)}
+    # An empty password is in every file, and one the install never gave is nothing to search for.
+    if blank := [name for name, password in passwords.items() if not password]:
+        raise DeployFailed(f"the install's .env gives no {', '.join(blank)} to search for")
+    places = json.loads(_docker("exec", "--interactive", f"{PROJECT}-app", "python", "-c",
+                                FIND_PASSWORDS, "/", GUNICORNS_ENVIRONMENT,
+                                given=json.dumps(passwords)))
+    if GUNICORNS_ENVIRONMENT not in places[_THE_WEB_SERVERS_OWN]:
+        raise DeployFailed(f"the search did not find the web server's own {_THE_WEB_SERVERS_OWN} "
+                           f"in {GUNICORNS_ENVIRONMENT}, so it read nothing")
+    if held := [f"{name} in {', '.join(places[name])}" for name in _KEPT_FROM_THE_WEB_SERVER
+                if places[name]]:
+        raise DeployFailed(f"the web server holds {'; '.join(held)}")
+    print("   gunicorn's environment and no file the app can read holds the superuser's or the "
+          "owner's password", flush=True)
+
+
 # ------------------------------------------------------------------------ the three runs
 
 
@@ -332,6 +411,7 @@ def from_scratch(install: Install) -> None:
     install.follow(install.under_test, _START, "docker volume create")
     _check_deployed(install)
     _check_verified(install.checkout)
+    _check_web_credentials(install)
 
 
 def upgrade(install: Install) -> None:
@@ -352,6 +432,7 @@ def upgrade(install: Install) -> None:
     install.update_to(install.under_test)
     _check_deployed(install)
     _check_verified(install.checkout)
+    _check_web_credentials(install)
 
 
 def restore(install: Install) -> None:

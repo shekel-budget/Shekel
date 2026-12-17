@@ -191,9 +191,24 @@ decide.
 ## The secret check
 
 A push whose new commits or tags hold a secret is refused, and so is one whose ref names or push
-options hold one (rulings plan#4437, plan#4461, plan#4621). `secret-check/pre-receive.sh` says how
-in its header; in short:
+options hold one (rulings plan#4437, plan#4461, plan#4621). So is every push a CI job makes (ruling
+plan#4773). `secret-check/pre-receive.sh` says how in its header; in short:
 
+- **Who may push:** an account, and nothing else. This computer fetches from the internet what the
+  branches here name (`forge/ci-inputs/`), so a CI job that could push could make it fetch, and a
+  workflow's `permissions` alone would be one edit from allowing it. Gitea names each push's pusher
+  to the check by an id: above 0 for an account, below it for Gitea's own users, a CI job's `-2`
+  among them. Any other answer, or none, refuses the push. A job that must push one day needs an
+  account of its own, by Josh's decision.
+- **What a job was refused,** measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings
+  (on SQLite) and the pinned runner, the job's workflow giving it `contents: write`: a push to a new
+  branch, to an existing one, for review and to delete one; a file and a patch through the API; a
+  branch made or moved through it; and a pull request's update and merge. Each went through before
+  the rule, and still does for the sessions' account. Gitea answers the branch made and the update
+  with a bare 500, its log holding the reason. A merge the job told to wait for its checks was not
+  made; one the sessions' account told to was, as that account, though a job's status set it off. A
+  job can still rename a branch and delete one through the API, which run no push and bring no
+  commit.
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
   changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
   itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
@@ -307,7 +322,7 @@ out=$(mktemp)
 docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec \
     --security-opt no-new-privileges:true --cap-drop ALL --user "$(id -u):$(id -g)" \
     --volume "$repo:/repo:ro" --volume "$clone:/srv/shekel:ro" \
-    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro \
+    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro --env GITEA_PUSHER_ID=1 \
     --entrypoint bash "$(docker inspect --format '{{.Config.Image}}' gitea)" -c '
         mkdir -p "$TMPDIR"
         git init -q --bare /tmp/server.git
@@ -321,10 +336,11 @@ sed -n -e 's/[[:space:]]*$//' -e 's/^remote: Fingerprint: *//p' "$out" | sort -u
 ```
 
 The image's `TMPDIR`, `/tmp/gitea`, is a folder Gitea makes as it starts, and without it the check
-refuses the push before reading anything (measured 2026-12-15). `^refs/heads/HEAD` keeps out
-`origin/HEAD`, which names `main`'s commit: git matches a push's `^` against the name pushed to, and
-`^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15, git 2.54 in Gitea's image and
-2.56 on this host).
+refuses the push before reading anything (measured 2026-12-15). `GITEA_PUSHER_ID=1` names an account
+as the pusher, as Gitea would: without it the check refuses every ref (measured 2026-12-16).
+`^refs/heads/HEAD` keeps out `origin/HEAD`, which names `main`'s commit: git matches a push's `^`
+against the name pushed to, and `^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15,
+git 2.54 in Gitea's image and 2.56 on this host).
 
 `exit 0` is a push the check passed: the list holds every finding (so it did on 2026-12-16, once the
 check read ref names too). Otherwise each line printed is a finding the list lacks, and `$out` holds
@@ -451,7 +467,9 @@ applies one (its `EXTERNAL` list).
 
 **The pull request** moves one image's pin, its tag and its digest, and reads the release notes from
 the running version on: a setting a release renames or drops is changed in `config/app.ini` in the
-same pull request.
+same pull request. For Gitea it also reads `models/user/user_system.go` at the new version:
+`ActionsUserID` must still be below 0, or the secret check takes a CI job for an account, and no
+check here runs a job to show it.
 
 **On the host**, once it has landed in `dev`, as `josh`. The `sudo` lines are Josh's; the rest needs
 Docker alone. Gitea is down from step 2 to step 4, a minute or two.

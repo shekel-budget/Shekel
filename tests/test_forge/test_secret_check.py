@@ -1,6 +1,7 @@
 """The forge's secret check refuses a push whose new commits or tags hold a secret, in what a
-commit changes (plan#4444) or in a commit's or tag's own message (plan#4463), and one whose ref
-names or push options hold one (plan#4628).
+commit changes (plan#4444) or in a commit's or tag's own message (plan#4463), one whose ref
+names or push options hold one (plan#4628), and any push no account made, a CI job's above all
+(plan#4772).
 
 Each test pushes into a throwaway bare repository that holds the check as Gitea's repositories
 hold it: ``install-hook.sh``'s shim in ``hooks/pre-receive.d/``, run by a ``hooks/pre-receive``
@@ -9,7 +10,7 @@ runs from a copy of what the server's clone of Shekel holds of it, ``forge/gitea
 and Shekel's ``.gitleaks.toml`` at the root, which the check must never read (ruling plan#4620),
 so a test can write the list of known findings without touching this tree. What can only be
 measured on the running Gitea (its hook regeneration, a push over HTTP, a commit made through its
-API) is the runbook's, in ``forge/gitea/README.md``.
+API, a CI job's push) is the runbook's, in ``forge/gitea/README.md``.
 
 gitleaks is the one on ``PATH``: CI's test job installs the pinned build with
 ``forge/ci-inputs/install-tools.sh``, and a run without one fails here rather than skipping.
@@ -64,6 +65,11 @@ _AWS_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 _ENTRY = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?(?::[^:]+|\.msg):[a-z0-9-]+:[0-9]+")
 
 
+#: The pusher Gitea names to its hooks, by an account's id: the sessions' account's is above 0, as
+#: every account's is.
+_ACCOUNT = {"GITEA_PUSHER_ID": "2"}
+
+
 def _drawn(seed: int, alphabet: str, count: int) -> str:
     """``count`` characters of ``alphabet``, drawn from ``seed``."""
     draw = random.Random(seed)
@@ -80,9 +86,11 @@ def _environment(**extra: str) -> dict[str, str]:
     """This process's environment less every ``GIT_`` variable, so no binding a test run
     inherits points a git call at another repository, and with no global or system git
     configuration, so none of the developer's (a ``core.hooksPath`` above all, which would move
-    the server's hooks) reaches the server either; ``extra`` beside it."""
+    the server's hooks) reaches the server either; an account as the pusher, as Gitea names one to
+    its hooks; and ``extra`` beside it."""
     kept = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    return {**kept, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **extra}
+    return {**kept, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **_ACCOUNT,
+            **extra}
 
 
 def _git(cwd: pathlib.Path, *args: str) -> str:
@@ -195,6 +203,30 @@ def test_a_clean_push_passes(forge):
     done = forge.push("main")
     assert done.returncode == 0, done.stderr
     assert forge.tip() == pushed
+
+
+@pytest.mark.parametrize("pusher", [
+    pytest.param("-2", id="a-ci-job"),
+    pytest.param("-1", id="a-deleted-account"),
+    pytest.param("-3", id="a-deploy-key"),
+    pytest.param("0", id="zero"),
+    pytest.param("", id="none-named"),
+])
+def test_a_push_no_account_made_is_refused(forge, pusher):
+    """A clean push whose pusher Gitea does not name as an account is refused, a CI job's
+    (``ActionsUserID``, -2) above all (ruling plan#4773), and so is one that only deletes a
+    branch, which brings nothing to scan. The same push by an account passes."""
+    assert forge.push("main:refs/heads/doomed").returncode == 0
+    before = forge.tip()
+    pushed = _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "clean")
+    said = ("secret check: only an account may push, never a CI job, and Gitea names this push's "
+            f'pusher "{pusher}", no account\'s id, so the push is refused.')
+    for refspec, ref in (("main", "refs/heads/main"), (":doomed", "refs/heads/doomed")):
+        done = forge.push(refspec, GITEA_PUSHER_ID=pusher)
+        _refused(done, forge, before, ref)
+        assert said in done.stderr, done.stderr
+    assert forge.push("main", ":doomed").returncode == 0
+    assert (forge.tip(), forge.tip("refs/heads/doomed")) == (pushed, "")
 
 
 def test_a_secret_at_the_tip_is_refused_and_not_echoed(forge):

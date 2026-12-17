@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import (
-    LedgerAccountKindEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
-    StatusEnum,
-)
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
-from app.models.account import AccountAnchorHistory
+from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import walk_cash_ledger
-from app.services.ledger_lines import account_counter_key
+from app.services.ledger_lines import (
+    account_counter_key,
+    chart_record_type,
+    loan_key,
+)
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (plan task plan#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
@@ -30,28 +30,30 @@ from tests._ledger_reads import (
     account_net,
     filed_period_id,
     ledger_net,
+    lines_net,
     linked_key_of,
+    opening_lines,
     scenario_lines,
-    source_lines,
-    source_net,
+    trueup_lines,
 )
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     create_settled_cash_transaction,
+    loan_params_for,
     settle_instant_on,
 )
 
 from ._helpers import (
     _ONE_HOUR,
     _add_assertion,
-    _correction_net_in_period,
-    _linked_source_net,
+    _linked_net,
     _make_account,
     _make_account_as_created,
     _origin_day,
     _period_containing,
     _settle_expense,
+    _trueup_net_in_period,
 )
 
 
@@ -66,9 +68,9 @@ class TestTheCorrectionsBookTheAssertedBalance:
     def test_the_opening_books_the_anchor_against_equity(self, app, seed_user):
         """The opening books own +anchor / equity -anchor, on its day, in its paycheck.
 
-        Savings anchored $500.00: ONE ``account_opening`` line on each side --
+        Savings anchored $500.00: ONE opening line on each side --
         ``+500.00`` on the account's own line and ``-500.00`` on its
-        anchor-equity counter, both of kind ``opening`` -- dated the day the
+        anchor-equity counter -- dated the day the
         assertion is the CLOSING BALANCE for (its stored ``observed_on``, never
         re-derived from ``created_at``: ruling R-DH, plan step 2) and filed in
         the paycheck that day files in.  The two days are independent since the
@@ -86,7 +88,6 @@ class TestTheCorrectionsBookTheAssertedBalance:
             assert history_row.observed_on != to_display_date(
                 history_row.created_at,
             )
-            opening_kind = ref_cache.posting_kind_id(PostingKindEnum.OPENING)
             filed_in = _period_containing(account.user_id, history_row.observed_on)
 
             own = linked_key_of(_db.session, account.id)
@@ -95,19 +96,14 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 (_equity_key(account), Decimal("-500.00")),
             ):
                 assert [
-                    (line.amount, line.posting_kind_id, line.entry_date,
+                    (line.amount, line.entry_date,
                      filed_period_id(line, account.user_id))
-                    for line in source_lines(
-                        _db.session, key, scenario_id,
-                        PostingSourceEnum.ACCOUNT_OPENING,
-                    )
-                ] == [(amount, opening_kind, history_row.observed_on, filed_in)]
+                    for line in opening_lines(_db.session, key, scenario_id)
+                ] == [(amount, history_row.observed_on, filed_in)]
             assert account_net(
                 _db.session, account.id, scenario_id,
             ) == Decimal("500.00")
-            assert source_lines(
-                _db.session, own, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == []
+            assert trueup_lines(_db.session, own, scenario_id) == []
 
     def test_zero_anchor_books_nothing(self, app, db, seed_user):
         """A $0.00 opening books no line, on the account's own line or on its equity."""
@@ -115,9 +111,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
             scenario_id = seed_user["scenario"].id
             account = _make_account(seed_user, "0.00")
 
-            assert source_lines(
+            assert opening_lines(
                 _db.session, linked_key_of(_db.session, account.id), scenario_id,
-                PostingSourceEnum.ACCOUNT_OPENING,
             ) == []
             assert [
                 line for line in scenario_lines(_db.session, scenario_id)
@@ -156,13 +151,10 @@ class TestTheCorrectionsBookTheAssertedBalance:
             assert ledger_net(
                 _db.session, _equity_key(account), scenario_id,
             ) == Decimal("-550.00")
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("50.00")
-            assert source_net(
+            assert _linked_net(trueup_lines, account, scenario_id) == Decimal("50.00")
+            assert lines_net(trueup_lines(
                 _db.session, _equity_key(account), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("-50.00")
+            )) == Decimal("-50.00")
 
     def test_a_pre_trueup_revert_re_bases_the_trueup(
         self, app, seed_user,
@@ -192,8 +184,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 seed_user, account, "100.00", origin + timedelta(days=3),
             )
             _db.session.commit()
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
+            assert _linked_net(
+                trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
 
             # The revert goes through the ONE status door (plan step X-bi-3a):
@@ -207,9 +199,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             assert account_net(
                 _db.session, account.id, scenario_id,
             ) == Decimal("250.00")
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("-150.00")
+            assert _linked_net(trueup_lines, account, scenario_id) == Decimal("-150.00")
 
     def test_a_trueup_the_records_come_to_match_books_nothing(
         self, app, seed_user,
@@ -240,8 +230,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 account, "350.00", settle_instant_on(origin + timedelta(days=2)),
             )
             _db.session.commit()
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
+            assert _linked_net(
+                trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
 
             # The revert goes through the ONE status door (plan step X-bi-3a).
@@ -257,9 +247,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
             assert account_net(
                 _db.session, account.id, scenario_id,
             ) == Decimal("350.00")
-            assert source_lines(
+            assert trueup_lines(
                 _db.session, linked_key_of(_db.session, account.id), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
             ) == []
 
     def test_same_day_trueups_book_one_line_landing_later(
@@ -290,9 +279,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 _db.session, account.id, scenario_id,
             ) == Decimal("550.00")
             assert [
-                line.amount for line in source_lines(
-                    _db.session, linked_key_of(_db.session, account.id),
-                    scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                line.amount for line in trueup_lines(
+                    _db.session, linked_key_of(_db.session, account.id), scenario_id,
                 )
             ] == [Decimal("50.00")]
 
@@ -376,10 +364,7 @@ class TestASettleDayMoveAcrossAnAssertion:
                 )
                 return (
                     [correction.ledger_before for correction in walked[1:]],
-                    _correction_net_in_period(
-                        account.id, scenario_id,
-                        PostingSourceEnum.ACCOUNT_TRUEUP, trueup_period,
-                    ),
+                    _trueup_net_in_period(account, scenario_id, trueup_period),
                     account_net(
                         _db.session, account.id, scenario_id,
                     ),
@@ -451,41 +436,37 @@ class TestEachScenarioAndALoan:
                 _db.session, account.id, what_if.id,
             ) == Decimal("460.00")
             for scenario_id in (baseline_id, what_if.id):
-                assert _linked_source_net(
-                    account.id, scenario_id, PostingSourceEnum.ACCOUNT_OPENING,
-                ) == Decimal("500.00")
+                assert _linked_net(opening_lines, account, scenario_id) == Decimal("500.00")
 
     def test_a_loan_books_no_account_correction(self, app, seed_user):
         """A loan's anchors are the loan family's, never an account opening or true-up.
 
         The loan carries an ``AccountAnchorHistory`` row like every account,
-        but its corrections belong to the loan family (``loan_opening`` /
-        ``loan_trueup``); the read books each account's corrections off one
-        walk or the other, a loan's off its loan walk and never off its
-        records (``ledger_lines._worked_out._correction_targets``, by
-        ``_is_loan``), so it books none of the account kinds on it.  The loan's
-        own opening is the control that the read did book the loan, and since
-        plan task plan#3155 deleted the account door's own loan refusal and
-        the case that graded it, the control is what grades the dispatch: a
-        loan read as an account books no loan opening (measured with
-        ``_is_loan`` answering ``False``).
+        but its corrections belong to the loan family; the read books each
+        account's corrections off one walk or the other, a loan's off its loan
+        walk and never off its records (``ledger_lines._worked_out``, by
+        ``_is_loan``).  So its corrections are its own opening's two lines and no
+        other: the principal owed, against the loan's opening equity, on its
+        origination date.  A loan read as an account books against the anchor
+        equity instead.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(seed_user, _db.session)
             _db.session.commit()
-            own = linked_key_of(_db.session, loan.id)
+            terms = loan_params_for(_db.session, loan.id)
 
-            assert len(source_lines(
-                _db.session, own, scenario_id, PostingSourceEnum.LOAN_OPENING,
-            )) == 1, "CONTROL: the loan's own opening books on its line"
-            for source in (
-                PostingSourceEnum.ACCOUNT_OPENING,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            ):
-                assert source_lines(
-                    _db.session, own, scenario_id, source,
-                ) == []
+            assert Counter(
+                (line.key, line.budgeted_period_id, line.entry_date, line.amount)
+                for line in scenario_lines(_db.session, scenario_id)
+                if chart_record_type(line.key) is Account
+                and line.key.record_id == loan.id
+            ) == Counter([
+                (linked_key_of(_db.session, loan.id), None,
+                 terms.origination_date, -terms.original_principal),
+                (loan_key(LedgerAccountKindEnum.EQUITY_OPENING, loan.id), None,
+                 terms.origination_date, terms.original_principal),
+            ])
 
     def test_a_pre_assertion_settle_is_absorbed_by_the_origination(
         self, app, seed_user,
@@ -520,9 +501,5 @@ class TestEachScenarioAndALoan:
             assert account_net(
                 _db.session, account.id, scenario_id,
             ) == Decimal("500.00")
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_OPENING,
-            ) == Decimal("500.00")
-            assert _linked_source_net(
-                account.id, scenario_id, PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("200.00")
+            assert _linked_net(opening_lines, account, scenario_id) == Decimal("500.00")
+            assert _linked_net(trueup_lines, account, scenario_id) == Decimal("200.00")

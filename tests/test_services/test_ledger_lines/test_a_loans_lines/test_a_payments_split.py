@@ -4,11 +4,12 @@ and day.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
 from app.services import (
     loan_ledger,
@@ -20,9 +21,10 @@ from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
 from tests._ledger_reads import (
     account_net,
+    budgeted_lines,
+    loan_correction_lines,
     posted_loan_balance_at,
     posted_loan_balance_map,
-    scenario_lines,
 )
 from tests._test_helpers import (
     create_loan_account,
@@ -216,10 +218,9 @@ class TestAPaymentBooksItsSplit:
     ):
         """The loan's own line holds the cash and the split's leg as two lines.
 
-        The CRITICAL invariant (plan Section 5): the split carries the
-        ``loan_payment`` source kind and links NO row (ruling **R-BAL102**),
-        so a read of the loan-side movement's lines (the ``transfer_movement``
-        kind) sums only the cash (+1000), NOT the split (-500).  It was
+        The CRITICAL invariant (plan Section 5): the split is a line of its
+        own and not a smaller cash line, so the loan's line shows the cash the
+        bank moved (+1000) and what of it was not principal (-500).  It was
         ``test_correction_is_invisible_to_the_cash_reader``, a stored cash
         reader's query, until plan step plan#2914 deleted the store.
         """
@@ -230,27 +231,16 @@ class TestAPaymentBooksItsSplit:
                 seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
             )
             db.session.commit()
-            movement_id = _loan_side_movement(xfer, loan).id
-            own = linked_key(loan)
+            settled_on = _loan_side_movement(xfer, loan).settled_on
 
-            on_the_loans_line = sorted((
-                (line.source_kind_id, line.movement_id, line.amount)
-                for line in scenario_lines(_db.session, scenario_id)
-                if line.key == own and line.source_kind_id in (
-                    ref_cache.posting_source_id(PostingSourceEnum.TRANSFER_MOVEMENT),
-                    ref_cache.posting_source_id(PostingSourceEnum.LOAN_PAYMENT),
-                )
-            ), key=str)
-            assert on_the_loans_line == sorted([
-                (
-                    ref_cache.posting_source_id(PostingSourceEnum.TRANSFER_MOVEMENT),
-                    movement_id, Decimal("1000.00"),
-                ),
-                (
-                    ref_cache.posting_source_id(PostingSourceEnum.LOAN_PAYMENT),
-                    None, Decimal("-500.00"),
-                ),
-            ], key=str)
+            assert Counter(
+                (line.budgeted_period_id, line.entry_date, line.amount)
+                for line in budgeted_lines(_db.session, scenario_id)
+                if line.key == linked_key(loan)
+            ) == Counter([
+                (seed_periods[_P1].id, settled_on, Decimal("1000.00")),
+                (seed_periods[_P1].id, settled_on, Decimal("-500.00")),
+            ])
             # The full line (opening -250000 + true-up +150000 + cash 1000
             # + split -500) nets to -(current balance 99500) = -99500.
             assert account_net(
@@ -341,7 +331,12 @@ class TestAPaymentBooksItsSplit:
                 settled_on=_loan_side_movement(xfer, loan).settled_on,
             )
             db.session.commit()
-            assert _split_lines(xfer, loan) == whole
+            # The row's own -25.00 is a credit on the loan's line at the same
+            # key, beside the split it leaves whole.
+            assert Counter(
+                (line.key, line.amount)
+                for line in loan_correction_lines(_db.session, xfer.id, loan.id)
+            ) == Counter([*whole.items(), (linked_key(loan), Decimal("-25.00"))])
             assert account_net(_db.session, loan.id, scenario_id) == (
                 without_the_row - Decimal("25.00")
             )

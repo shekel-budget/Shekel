@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.pay_stub import PayStub
 from app.models.transaction import Transaction
@@ -21,8 +21,8 @@ from app.services.ledger_lines import linked_key
 from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import (
     filed_period_id,
+    opening_lines,
     owner_worked_out_lines,
-    source_lines,
     worked_out_totals,
 )
 from tests._test_helpers import (
@@ -48,14 +48,14 @@ from ._helpers import (
 )
 
 
-def _source_nets_by_period(scenario_id, account, source):
-    """Return ``{period_id: net}`` of *source*'s lines on *account*'s own line.
+def _opening_nets_by_period(scenario_id, account):
+    """Return ``{period_id: net}`` of the opening on *account*'s own line.
 
-    Nets that are zero are left out: a paycheck holding none of the source's
+    Nets that are zero are left out: a paycheck holding none of the opening's
     money is not an answer.
     """
     nets = {}
-    for line in source_lines(_db.session, linked_key(account), scenario_id, source):
+    for line in opening_lines(_db.session, linked_key(account), scenario_id):
         filed = filed_period_id(line, account.user_id)
         nets[filed] = nets.get(filed, Decimal("0.00")) + line.amount
     return {period_id: net for period_id, net in nets.items() if net != 0}
@@ -373,9 +373,7 @@ class TestAnOpeningIsReFiled:
             head = _added_head(user_id, 2)
             db.session.commit()
             scenario = seed_user["scenario"].id
-            nets = _source_nets_by_period(
-                scenario, seed_user["account"], PostingSourceEnum.ACCOUNT_OPENING,
-            )
+            nets = _opening_nets_by_period(scenario, seed_user["account"])
             added_first = head[0].id
             assert set(nets) == {added_first}, "the opening's money sits in the head"
             totals = worked_out_totals(_db.session, user_id)
@@ -387,9 +385,9 @@ class TestAnOpeningIsReFiled:
 
             # Re-filed INTO THE NEW FIRST PAYCHECK (R-PC114's words), and
             # nowhere else, with every total as it was.
-            assert _source_nets_by_period(
-                scenario, seed_user["account"], PostingSourceEnum.ACCOUNT_OPENING,
-            ) == {seed_periods[0].id: nets[added_first]}
+            assert _opening_nets_by_period(scenario, seed_user["account"]) == {
+                seed_periods[0].id: nets[added_first],
+            }
             assert worked_out_totals(_db.session, user_id) == totals
 
     def test_a_loans_opening_filed_in_an_added_paycheck_goes_back(
@@ -407,7 +405,7 @@ class TestAnOpeningIsReFiled:
             head = _added_head(user_id, 2)
             db.session.commit()
             scenario = seed_user["scenario"].id
-            nets = _source_nets_by_period(scenario, loan, PostingSourceEnum.LOAN_OPENING)
+            nets = _opening_nets_by_period(scenario, loan)
             added_first = head[0].id
             assert set(nets) == {added_first}, "the loan opening's money sits in the head"
             totals = worked_out_totals(_db.session, user_id)
@@ -417,7 +415,7 @@ class TestAnOpeningIsReFiled:
             ) == 2
             db.session.commit()
 
-            assert _source_nets_by_period(scenario, loan, PostingSourceEnum.LOAN_OPENING) == {
+            assert _opening_nets_by_period(scenario, loan) == {
                 seed_periods[0].id: nets[added_first],
             }
             assert worked_out_totals(_db.session, user_id) == totals
@@ -459,19 +457,22 @@ class TestNoWorkedOutTotalMoves:
             assert _db.session.query(Transfer).filter(
                 Transfer.pay_period_id.in_(held),
             ).count() == 2, "the head must hold the loan's planned payments"
+            # The equity an account's opening books against, and a loan's: no
+            # balance check here differs from its books, so neither books a
+            # true-up there.
             openings = {
-                ref_cache.posting_source_id(PostingSourceEnum.ACCOUNT_OPENING),
-                ref_cache.posting_source_id(PostingSourceEnum.LOAN_OPENING),
+                LedgerAccountKindEnum.ANCHOR_EQUITY,
+                LedgerAccountKindEnum.EQUITY_OPENING,
             }
 
             def _filed_openings():
                 """Return the kinds of opening the worked-out ledger files, per paycheck."""
                 filed = {}
                 for _scenario_id, line in owner_worked_out_lines(_db.session, user_id):
-                    if line.source_kind_id in openings:
+                    if line.key.kind in openings:
                         filed.setdefault(
                             filed_period_id(line, user_id), set(),
-                        ).add(line.source_kind_id)
+                        ).add(line.key.kind)
                 return filed
 
             assert _filed_openings() == {head[0].id: openings}

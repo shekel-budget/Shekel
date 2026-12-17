@@ -8,7 +8,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.cash_ledger import contribution_of, resolve_transaction_amount
 from app.utils.dates import display_today
-from tests._ledger_reads import family_movement_ids, linked_key_of, movement_nets_by_key
+from tests._ledger_reads import budgeted_nets_by_period, linked_key_of
 from tests._test_helpers import add_entry, amount_basis_for, create_envelope_txn
 
 
@@ -110,8 +110,14 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
 
 
 def _cash_leg(txn_id, account_id):
-    """Return the net the row's movements book on the account's own line."""
+    """Return the net booked on the account's own line in the row's paycheck.
+
+    The row's own money: a case settling two rows budgets them in two paychecks.
+    """
     txn = db.session.get(Transaction, txn_id)
-    return movement_nets_by_key(
-        db.session, family_movement_ids(txn), txn.scenario_id,
-    ).get(linked_key_of(db.session, account_id), Decimal("0.00"))
+    in_its_paycheck = budgeted_nets_by_period(
+        db.session, txn.scenario_id,
+    ).get(txn.pay_period_id, {})
+    return in_its_paycheck.get(
+        linked_key_of(db.session, account_id), Decimal("0.00"),
+    )

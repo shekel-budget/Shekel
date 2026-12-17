@@ -9,9 +9,10 @@ from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
 from app.services.pay_calendar import calendar_for
 from tests._ledger_reads import (
-    correction_net_in_period,
     linked_key_of,
-    source_net,
+    lines_net,
+    net_filed_in,
+    trueup_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -163,24 +164,29 @@ def _period_containing(user_id, day):
     return calendar_for(user_id).filing_period(day).period_id
 
 
-def _correction_net_in_period(account_id, scenario_id, source_enum, period_id):
-    """Sum an account's correction lines on its own line in ONE pay period.
+def _trueup_net_in_period(account, scenario_id, period_id):
+    """Sum an account's true-up lines on its own line in ONE pay period.
 
-    Defers to the shared ``tests._ledger_reads.correction_net_in_period`` -- the
-    same reading the loan anchor suite makes, so the two halves of the R2 fix are
-    graded by one read rather than two that happen to agree.
+    Through the shared ``tests._ledger_reads.net_filed_in`` -- the same reading
+    the loan anchor suite makes, so the two halves of the R2 fix are graded by
+    one read rather than two that happen to agree.
     """
-    return correction_net_in_period(
-        _db.session, linked_key_of(_db.session, account_id), scenario_id,
-        source_enum, period_id,
+    return net_filed_in(
+        trueup_lines(
+            _db.session, linked_key_of(_db.session, account.id), scenario_id,
+        ),
+        account.user_id, period_id,
     )
 
 
-def _linked_source_net(account_id, scenario_id, source_enum):
-    """Return one correction kind's net on the account's own line, worked out."""
-    return source_net(
-        _db.session, linked_key_of(_db.session, account_id), scenario_id, source_enum,
-    )
+def _linked_net(reader, account, scenario_id):
+    """Return the net of *reader*'s lines on the account's own line.
+
+    *reader* is ``tests._ledger_reads.opening_lines`` or ``trueup_lines``.
+    """
+    return lines_net(reader(
+        _db.session, linked_key_of(_db.session, account.id), scenario_id,
+    ))
 
 
 def _settle_expense(seed_user, account, amount, settled_on):

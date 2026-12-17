@@ -24,10 +24,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import (
-    PostingSourceEnum,
-    StatusEnum,
-)
+from app.enums import StatusEnum
 from app.exceptions import (
     PayPeriodDiscardRequired,
     PayPeriodLocked,
@@ -48,11 +45,7 @@ from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
 )
-from tests._ledger_reads import (
-    filed_period_id,
-    owner_worked_out_lines,
-    worked_out_totals,
-)
+from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
@@ -85,24 +78,6 @@ def _future_periods(db_session, seed_user, count=6, start=date(2026, 7, 3)):
     )
     db_session.commit()
     return periods
-
-
-def _openings_filed_on(db_session, user_id, day):
-    """Return the paychecks the worked-out ledger files the openings dated *day* in.
-
-    Asserts both an account's and a loan's opening are among them, so a case
-    reading it cannot pass on lines it never found.
-    """
-    openings = {
-        ref_cache.posting_source_id(PostingSourceEnum.ACCOUNT_OPENING),
-        ref_cache.posting_source_id(PostingSourceEnum.LOAN_OPENING),
-    }
-    lines = [
-        line for _scenario_id, line in owner_worked_out_lines(db_session, user_id)
-        if line.source_kind_id in openings and line.entry_date == day
-    ]
-    assert {line.source_kind_id for line in lines} == openings
-    return {filed_period_id(line, user_id) for line in lines}
 
 
 def _count_periods(db_session, user_id):
@@ -444,7 +419,7 @@ class TestTruncateHardLocks:
             db.session.commit()
             scenario = seed_user["scenario"].id
             day, last_kept = anchored.start_date, previous.id
-            assert _openings_filed_on(db.session, user_id, day) == {anchored.id}
+            assert openings_filed_in(db.session, user_id, day) == {anchored.id}
             totals = worked_out_totals(db.session, user_id)
             assert totals[(scenario, linked_key(savings))] == Decimal("500.00")
             assert totals[(scenario, linked_key(loan))] == Decimal("-20000.00")
@@ -457,7 +432,7 @@ class TestTruncateHardLocks:
             db.session.commit()
 
             assert _count_periods(db.session, user_id) == before - len(doomed)
-            assert _openings_filed_on(db.session, user_id, day) == {last_kept}
+            assert openings_filed_in(db.session, user_id, day) == {last_kept}
             assert worked_out_totals(db.session, user_id) == totals
             assert_pay_period_invariants(db.session, user_id)
 

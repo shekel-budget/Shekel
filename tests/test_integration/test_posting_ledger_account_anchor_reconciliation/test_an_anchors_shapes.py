@@ -4,12 +4,13 @@ liability, a zero delta, and a back-dated true-up that re-bases the ledger.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.services import anchor_service, cash_ledger
 from app.services.anchor_service import AnchorTrueUpOutcome
@@ -18,10 +19,12 @@ from app.services.ledger_lines import account_counter_key, linked_key
 from tests._ledger_reads import (
     account_net,
     ledger_net,
+    lines_net,
+    opening_lines,
     scenario_lines,
-    source_lines,
-    source_net,
     trial_balance,
+    trueup_lines,
+    unbudgeted_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -93,10 +96,9 @@ class TestPreAnchorAbsorption:
             # which conflated capital brought on with a correction to it -- and
             # that conflation is why a BACK-DATED assertion could re-elect the
             # whole figure.*
-            assert source_net(
+            assert lines_net(opening_lines(
                 db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_OPENING,
-            ) == Decimal("500.00")
+            )) == Decimal("500.00")
             # Nothing rides on top: the spend is pre-assertion.
             latest_asserted_day, _latest = _latest_assertion(savings.id)
             assert _independent_post_assertion_source_effect(
@@ -142,9 +144,8 @@ class TestSameDayAnchorMerge:
                 _db.session, savings.id, scenario_id,
             ) == Decimal("550.00")
             # Exactly ONE true-up line survives the same-day merge.
-            assert len(source_lines(
+            assert len(trueup_lines(
                 db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
             )) == 1
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -394,29 +395,20 @@ class TestBackDatedTrueUpReBasesTheLedger:
             assert trial_balance(_db.session) == Decimal("0.00")
             _assert_account_anchors_reconcile(scenario_id)
 
-            # The source KIND flipped with the flag, graded on the read's
-            # opening line per day.  The store's reconcile reversed the old
-            # opening entry, and a reversal keeps the source kind it reverses, so
-            # there only a SUM per day could say they cancelled.  The read holds
-            # no reversal: which day holds a line is the whole answer.
-            opening_by_day = {
-                line.entry_date: line.amount
-                for line in source_lines(
-                    db.session, linked_key(savings), scenario_id,
-                    PostingSourceEnum.ACCOUNT_OPENING,
-                )
-            }
             # The OPENING stays where the books opened, carrying the stored
-            # opening equity ($1,000.00); the back-dated day gets no opening
-            # entry at all.  Nothing is reversed, because nothing was
-            # re-designated.
-            assert opening_by_day.get(opening_day) == Decimal("1000.00")
-            assert opening_by_day.get(earlier) is None
-            # The two assertions book TRUE-UPS that net to zero: the back-dated
-            # $250.00 corrects the books DOWN by $750.00 and the original
-            # $1,000.00 assertion corrects them back UP by $750.00.  Their sum
-            # is what keeps the account on $1,000.00.
-            assert source_net(
-                db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("0.00")
+            # opening equity ($1,000.00): the back-dated day gets no opening
+            # line, because nothing was re-designated.  The two assertions book
+            # TRUE-UPS that net to zero: the back-dated $250.00 corrects the
+            # books DOWN by $750.00 and the original $1,000.00 assertion corrects
+            # them back UP by $750.00.  The opening and the second share a day
+            # and are told apart by amount.
+            assert Counter(
+                (line.entry_date, line.amount)
+                for line in unbudgeted_lines(
+                    db.session, linked_key(savings), scenario_id,
+                )
+            ) == Counter([
+                (opening_day, Decimal("1000.00")),
+                (earlier, Decimal("-750.00")),
+                (opening_day, Decimal("750.00")),
+            ])

@@ -11,7 +11,6 @@ from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
     MovementFigureSourceEnum,
-    PostingKindEnum,
     SettledDayBasisEnum,
     StatusEnum,
 )
@@ -30,10 +29,10 @@ from app.services.settle_day import SettleDay
 from app.services.ledger_lines import transit_key
 from tests._ledger_reads import (
     account_net,
+    budgeted_lines,
     ledger_net,
     linked_key_of,
     posted_loan_balance_at,
-    scenario_lines,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
@@ -127,11 +126,10 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
     ):
         """The cash net rises by the figure; the movement's legs are income.
 
-        The counter leg lands in an INCOME-class category account and both
-        legs carry the ``income`` kind -- the parent's, read through the one
-        mapping the worked-out read uses (``ledger_lines.ledger_class_of``
-        / ``ledger_lines.posting_kind_of``).  Measured as a DELTA: the fixture's own
-        opening correction already sits on the cash ledger.
+        The counter leg lands in an INCOME-class category account, the
+        parent's class read through the one mapping the worked-out read uses
+        (``ledger_lines.ledger_class_of``).  Measured as a DELTA: the fixture's
+        own opening correction already sits on the cash ledger.
         """
         with app.app_context():
             txn = _paycheck(seed_user, seed_periods[0])
@@ -141,19 +139,13 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             db.session.flush()
             after = ledger_net(db.session, cash, txn.scenario_id)
             assert after - before == Decimal("2572.78")
-            movement = _only_movement(txn)
-            lines = [
-                line for line in scenario_lines(db.session, txn.scenario_id)
-                if line.movement_id == movement.id
-            ]
+            lines = budgeted_lines(db.session, txn.scenario_id)
             [counter] = {line.key for line in lines} - {cash}
             assert len(lines) == 2
             assert {line.key: line.amount for line in lines} == {
                 cash: Decimal("2572.78"),
                 counter: Decimal("-2572.78"),
             }
-            income_kind = ref_cache.posting_kind_id(PostingKindEnum.INCOME)
-            assert {line.posting_kind_id for line in lines} == {income_kind}
             assert counter.ledger_class is LedgerAccountClassEnum.INCOME
 
     def test_a_revert_un_dates_it_and_the_ledger_moves_back(

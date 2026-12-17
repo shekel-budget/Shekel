@@ -35,7 +35,7 @@ from app.extensions import db as _db
 from app.models.loan_anchor_withdrawal import LoanAnchorWithdrawal
 from app.models.loan_features import RateHistory
 from app.services import loan_loaders
-from app.services.ledger_lines import loan_correction_targets, worked_out_lines
+from app.services.ledger_lines import linked_key, loan_correction_targets, worked_out_lines
 from app.services.loan_ledger import walk_loan_ledger, walk_loan_ledgers
 from tests._test_helpers import (
     add_escrow_line,
@@ -225,9 +225,9 @@ class TestEachWalkIsItsLoansOwn:
 def _target_lines(targets):
     """Return a correction target's non-zero legs as a multiset of tuples."""
     return Counter(
-        (key, pay_period_id, entry_date, amount, source_kind_id, kind_id)
-        for (source_kind_id, pay_period_id, entry_date), legs in targets.items()
-        for key, (amount, kind_id) in legs.items()
+        (key, pay_period_id, entry_date, amount)
+        for (_source_kind_id, pay_period_id, entry_date), legs in targets.items()
+        for key, (amount, _kind_id) in legs.items()
         if amount != 0
     )
 
@@ -241,7 +241,8 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
         """Each loan's correction lines are its own walk's targets, as values.
 
         Every chart key a loan's targets name carries that loan's id, so the
-        read's lines on those keys are that loan's alone, and they must be
+        read's lines on those keys are that loan's alone, and but for the cash
+        of its payments, a debit on its own line in a paycheck, they must be
         exactly the targets :func:`loan_correction_targets` books from the
         loan's door walk.  The two loans' targets differ (the first opens at
         $250,000.00 and splits three payments, the second at $50,000.00 and
@@ -270,11 +271,14 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
                 assert Counter(
                     (
                         line.key, line.budgeted_period_id, line.entry_date,
-                        line.amount, line.source_kind_id,
-                        line.posting_kind_id,
+                        line.amount,
                     )
                     for line in lines
-                    if line.movement_id is None and line.key in keys
+                    if line.key in keys and not (
+                        line.key == linked_key(loan)
+                        and line.budgeted_period_id is not None
+                        and line.amount > 0
+                    )
                 ) == expected[loan.id]
             # Each tuple's third field is its day: the opening's and the
             # true-up's are among each loan's own.

@@ -41,10 +41,10 @@ spelled from columns directly is the proof's mapping of a STORED row onto its
 key (plan#2527), which must read
 the row as it stands rather than re-derive it.
 
-**No key names an ``orphan``.**  That kind is a stored row's state after its
-budget category was deleted (the ``category_id`` SET NULL), and app code never
-writes it.  Worked out from the records, the deleted category's rows read
-``category_id`` NULL, so their lines book on the owner's Uncategorized bucket.
+**A deleted category leaves no line of its own.**  Its rows read
+``category_id`` NULL (the key's SET NULL), so their lines book on the owner's
+Uncategorized bucket.  The stored chart kept the deleted category's line as an
+``orphan`` row, a kind that went with its tables (plan task plan#4783).
 
 Pure: reads the records it is handed and the cached reference ids, writes
 nothing, and queries nothing.

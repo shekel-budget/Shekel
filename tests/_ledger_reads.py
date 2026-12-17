@@ -3,11 +3,8 @@ Shekel Budget App -- the suite's reads of the worked-out ledger.
 
 Every figure a test asserts about the ledger is read here, off
 :func:`app.services.ledger_lines.worked_out_lines` (plan step plan#2913): a net,
-a balance, a total, "this account holds no line".  The stored journal is not
-asked; what still reads it grades the store's own machinery, through
-``tests/_stored_ledger.py`` or the store's own models, and goes with the store
-(``posting_service.account_posting_total`` was a third, until plan task
-plan#3133 deleted it).
+a balance, a total, "this account holds no line".  It is the one ledger there
+is: the stored journal went with its tables (plan task plan#4783).
 
 **A chart account is a** :class:`~app.services.ledger_lines.ChartKey`, built by
 its constructor (``linked_key``, ``category_key``, ``account_counter_key``,
@@ -16,9 +13,7 @@ A bucket's key names no owner, so a read is always of one owner's ledger: the
 scenario's, or the movement's.
 
 **Nets are read, never entries.**  The read holds no reversal and no ``$0.00``
-line, so a settle and its revert read as nothing where the store holds a pair
-netting to nothing: an entry's shape or count is the store's and has no answer
-here.
+line, so a settle and its revert read as nothing.
 
 **A line is picked by what it says: its chart account, the paycheck it is
 budgeted in, its day and its amount** (ruling plan#4779).  It does not say which

@@ -35,7 +35,7 @@ NOT compared, each for a stated reason:
   the nullability itself.
 * Triggers, constraint triggers and functions: no model declares one.  The infrastructure
   modules attach them on both paths, and :func:`scripts._template_checks.template_checks`
-  counts every family but the posting and opening triggers (finding BAL-542).
+  counts every family but the opening triggers (finding BAL-542).
 * Sequences as objects of their own, column order, comments, grants and storage parameters: none
   is a rule a row is held to.  A serial's sequence IS compared by name, through its column's
   default (``nextval('<schema>.<sequence>'::regclass)``), so a table renamed while its sequence

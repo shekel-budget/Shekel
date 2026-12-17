@@ -33,13 +33,9 @@ from app.enums import (
     EmployerContributionTypeEnum,
     GoalModeEnum,
     IncomeUnitEnum,
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
     LoanAnchorSourceEnum,
     MovementFigureSourceEnum,
     PeriodPlacementEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     RaiseTypeEnum,
     RecurrenceUnitEnum,
     RoleEnum,
@@ -695,105 +691,6 @@ def interest_accrual_convention_member(convention_id):
     """
     require_init()
     return cache().enum_members[InterestAccrualConventionEnum].get(convention_id)
-
-
-def ledger_account_class_id(member):
-    """Return the integer primary key for a LedgerAccountClassEnum member.
-
-    Nothing in ``app/`` calls it: the chart-of-accounts sync hook went at plan
-    task plan#3133, and the statements read a class's side off the member
-    itself since plan task plan#4781.  It serves the tests of the stored
-    ledger's tables and goes with them (plan#4783).
-
-    Args:
-        member: A ``LedgerAccountClassEnum`` member
-                (e.g. ``LedgerAccountClassEnum.ASSET``).
-
-    Returns:
-        int -- the ``ref.ledger_account_classes.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid LedgerAccountClassEnum member.
-    """
-    require_init()
-    return cache().enum_ids[LedgerAccountClassEnum][member]
-
-
-def ledger_account_kind_id(member):
-    """Return the integer primary key for a LedgerAccountKindEnum member.
-
-    The id of a stored ledger account's explicit row-kind discriminator,
-    ``budget.ledger_accounts.kind_id`` -- always via the integer ID, never
-    the string ``name``, the project-wide IDs-for-logic invariant.  No app
-    code reads it: the chart-of-accounts resolver and the loan-payment
-    posting service (Build-Order Step 4) stamped and read it until plan task
-    plan#3133 deleted them, and the model and migration tests under
-    ``tests/test_models/`` read it now, to plant and grade
-    ``budget.ledger_accounts`` rows.  It stands with the reference table
-    until X-ew's third leaf (plan#2516) deletes the stored ledger.
-
-    Args:
-        member: A ``LedgerAccountKindEnum`` member
-                (e.g. ``LedgerAccountKindEnum.LINKED``).
-
-    Returns:
-        int -- the ``ref.ledger_account_kinds.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid LedgerAccountKindEnum member.
-    """
-    require_init()
-    return cache().enum_ids[LedgerAccountKindEnum][member]
-
-
-def posting_kind_id(member):
-    """Return the integer primary key for a PostingKindEnum member.
-
-    Used by the worked-out ledger (:mod:`app.services.ledger_lines`) to tag
-    each line with its leg kind, as ``posting_service`` (Commit 4) tagged
-    each ``budget.account_postings`` leg until plan task plan#3133 deleted
-    it -- always via the integer ID, never the string ``name``.  Matches the
-    project-wide IDs-for-logic invariant.
-
-    Args:
-        member: A ``PostingKindEnum`` member
-                (e.g. ``PostingKindEnum.TRANSFER``).
-
-    Returns:
-        int -- the ``ref.posting_kinds.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid PostingKindEnum member.
-    """
-    require_init()
-    return cache().enum_ids[PostingKindEnum][member]
-
-
-def posting_source_id(member):
-    """Return the integer primary key for a PostingSourceEnum member.
-
-    Used by the worked-out ledger (:mod:`app.services.ledger_lines`) to tag
-    each line with its source-event kind, as ``posting_service`` (Commit 4)
-    tagged each ``budget.journal_entries`` row until plan task plan#3133
-    deleted it -- always via the integer ID, never the string ``name``.
-    Matches the project-wide IDs-for-logic invariant.
-
-    Args:
-        member: A ``PostingSourceEnum`` member
-                (e.g. ``PostingSourceEnum.TRANSFER_MOVEMENT``).
-
-    Returns:
-        int -- the ``ref.posting_sources.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid PostingSourceEnum member.
-    """
-    require_init()
-    return cache().enum_ids[PostingSourceEnum][member]
 
 
 def amount_source_id(member):

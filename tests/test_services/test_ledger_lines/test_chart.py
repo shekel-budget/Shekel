@@ -398,11 +398,11 @@ class TestTheLabelRefusesARecordTheKeyDoesNotName:
                 )
 
     def test_a_key_no_constructor_builds_has_no_label(self):
-        """An ``orphan`` key, spelled by hand, has no label rule."""
+        """A transit key of the Expense class, spelled by hand, has no label rule."""
         with pytest.raises(ValueError, match="no chart label rule"):
             chart_label(
                 ChartKey(
-                    LedgerAccountKindEnum.ORPHAN,
+                    LedgerAccountKindEnum.TRANSIT,
                     LedgerAccountClassEnum.EXPENSE,
                     None,
                 ),
@@ -443,10 +443,10 @@ class TestEachKeyNamesOneTypeOfRecord:
         assert chart_record_type(key) is expected
 
     def test_a_key_no_constructor_builds_names_no_type(self):
-        """An ``orphan`` key, spelled by hand, is refused as it is labelled."""
+        """A transit key of the Expense class, by hand, is refused as it is labelled."""
         with pytest.raises(ValueError, match="no chart label rule"):
             chart_record_type(ChartKey(
-                LedgerAccountKindEnum.ORPHAN,
+                LedgerAccountKindEnum.TRANSIT,
                 LedgerAccountClassEnum.EXPENSE,
                 None,
             ))

@@ -772,10 +772,9 @@ class TestAFreshBuildIsOneTransaction:
         checks are the image verifier's own
         (:func:`scripts.build_test_db_image.template_checks`): one list, so a
         family added there is graded here with nothing to remember.  NOT
-        counted, here or in the image: the balanced-journal trigger
-        (``apply_posting_infrastructure``) and the books-boundary triggers
-        (``apply_opening_infrastructure``), whose modules export no constant
-        naming their triggers (finding BAL-542).
+        counted, here or in the image: the books-boundary triggers
+        (``apply_opening_infrastructure``), whose module exports no constant
+        naming them (finding BAL-542).
         """
         _empty_the_database(db)
 

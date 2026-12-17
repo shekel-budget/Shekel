@@ -109,7 +109,7 @@ def _inputs(tmp_path: Path, authority: Path) -> Iterator[Inputs]:
     (store / "maps").mkdir(parents=True)
     listening = socket.create_server(("127.0.0.1", 0))
     server = InputsServer(listening, Store(store), authority / "server.pem")
-    thread = threading.Thread(target=server.serve_forever)
+    thread = threading.Thread(target=server.serve_forever, args=[0.01])
     thread.start()
     running = Inputs(store, listening.getsockname()[1], authority / "ca.crt")
     running.pass_began(3600)

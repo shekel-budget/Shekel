@@ -1,0 +1,23 @@
+# Shekel CI: fails, and so tells Josh, when Debian's packages were last fetched over two days ago
+# (forge/ci-inputs/debian.py; task plan#4719).
+#
+# The filler fetches them anew each day, and one that cannot goes on running and trying.  So this
+# looks at what is stored instead, and finds a filler that hangs, or was never started, too.
+[Unit]
+Description=Shekel CI: how old the stored Debian packages are
+OnFailure=notify-failure@%n.service
+RequiresMountsFor=/var/lib/shekel-ci/inputs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/debian.py /var/lib/shekel-ci/inputs
+DynamicUser=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

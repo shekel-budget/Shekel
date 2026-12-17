@@ -7,6 +7,9 @@ A folder, written by the filler and only ever read here:
   "type": ...}}``, the type its Content-Type.  A map is replaced whole, by a rename, so a reader
   sees the old one or the new one and never half of each.  Where two name one address, the one
   written last answers: PyPI's newest page of a tool lists every file an older one did;
+- ``maps/debian.json``: the map of Debian's packages, made anew each day (``debian.py``), and
+  ``maps/debian-before.json``, the one it replaced.  A build that began on the older lists still
+  finds the packages they name;
 - ``git/HOST/OWNER/NAME.git``: a bare repository, for an address a client reaches by git, each
   commit it is wanted for under ``refs/pinned/COMMIT``;
 - ``passed``: an empty file whose time is when the filler's last finished pass began.  A commit
@@ -24,6 +27,10 @@ from pathlib import Path
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 # One part of a repository's address: no slash, and no leading dot, so neither "." nor "..".
 _NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+# The map of Debian's packages, and the one before it.
+DEBIAN_MAP = "debian.json"
+DEBIAN_MAP_BEFORE = "debian-before.json"
 
 # git run over a stored repository, with no settings of its host's.
 GIT_ENVIRONMENT = {"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1",
@@ -93,6 +100,13 @@ class Store:
         """When the filler's last finished pass began, in nanoseconds; 0 before the first."""
         try:
             return (self._root / "passed").stat().st_mtime_ns
+        except FileNotFoundError:
+            return 0
+
+    def debian_made(self) -> float:
+        """When the map of Debian's packages was made, in seconds; 0 before the first."""
+        try:
+            return (self._root / "maps" / DEBIAN_MAP).stat().st_mtime
         except FileNotFoundError:
             return 0
 

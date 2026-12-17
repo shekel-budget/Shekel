@@ -11,7 +11,9 @@ as data: none is checked out and none of its code runs.
 - the images the Dockerfile builds from, the ones ``docker-compose.yml`` runs, which the tests run
   too, and the one ``scripts/build_test_db_image.py`` bakes the tests' database into;
 - each action the workflows and this repository's own actions use;
-- ``forge/ci-inputs/tools.txt``, the tools installed as downloaded binaries.
+- ``forge/ci-inputs/tools.txt``, the tools installed as downloaded binaries;
+- the Dockerfile's ``apt-get`` steps, whose packages no commit pins: Debian signs them, and
+  ``debian.py`` works out which they are.
 
 An input with no fingerprint, or from a site that is none of ``publishers.py``'s, is refused, and
 so is a line that cannot be read: one passed over would surface as a job refused its input.
@@ -45,11 +47,20 @@ _APP_SERVICE = "app"
 # Astral's own image of uv.  The filler runs the uv in it to learn which Python that uv installs,
 # so the Dockerfile may take its uv from no other.
 UV_IMAGE = "https://ghcr.io/v2/astral-sh/uv/manifests/"
+# Docker's own image of Python.  The filler runs the apt and the Python in it to learn what an
+# ``apt-get`` step downloads, so the Dockerfile may run one on no other.
+PYTHON_IMAGE = "https://registry-1.docker.io/v2/library/python/manifests/"
 
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 _IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-9a-f]{64})")
 _ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>[0-9a-f]{40})")
 _SERVICE = re.compile(r"  (?P<name>[\w-]+):")
+# Where one command of a RUN ends and the next begins.
+_NEXT_COMMAND = re.compile(r"[;&|]+")
+_RUNS_APT = re.compile(r"apt-get|(?<![\w./-])apt(?![\w./-])")
+# The forms of it that are read.  Any other option could have the filler's own apt run a program.
+_APT_STEP = re.compile(r"apt-get (?:update|(?P<step>(?:upgrade|install)"
+                       r"(?: -y| --no-install-recommends| [a-z0-9][a-z0-9.+-]*)+))")
 
 
 class PinError(ValueError):
@@ -66,7 +77,9 @@ class Pin:
     - ``git``: a repository, by the commit wanted of it;
     - ``python``: the Python a job's uv installs.  Only that uv knows its address and its sha256,
       so the address here is the version asked for, and the fingerprint is the digest of the image
-      that uv comes from.
+      that uv comes from;
+    - ``debian``: the packages an ``apt-get`` step downloads.  The address is the step as the
+      Dockerfile spells it, and the fingerprint is the digest of the image it runs on.
     """
 
     kind: str
@@ -107,7 +120,7 @@ def read_pins(repository: Path, commit: str) -> list[Pin]:
     inputs, or cannot be read.
     """
     tree = Commit(repository, commit)
-    built = list(_dockerfile_images(tree.text(_DOCKERFILE)))
+    built = list(_dockerfile(tree.text(_DOCKERFILE)))
     pins = [
         *_locked(tree.text(_LOCK)),
         *built,
@@ -185,17 +198,54 @@ def _image(where: str, reference: str) -> Pin:
     return _pin(where, "image", f"https://{host}/v2/{repository}/manifests/{digest}", digest)
 
 
-def _dockerfile_images(text: str) -> Iterator[Pin]:
-    """The images the Dockerfile's stages are built from, its own earlier stages left out."""
-    stages = {"scratch"}
-    for line in text.splitlines():
-        words = line.split()
-        if not words or words[0].upper() != "FROM":
+def _dockerfile(text: str) -> Iterator[Pin]:
+    """The images the Dockerfile's stages are built from, its own earlier stages left out, and the
+    steps in each stage that download Debian's packages.
+    """
+    # What each stage stands on: an image, or nothing.
+    stages: dict[str, Pin | None] = {"scratch": None}
+    base = None
+    for instruction in _instructions(text):
+        words = instruction.split()
+        if words[0].upper() != "FROM":
+            yield from _apt_steps(instruction, base)
             continue
-        if words[1] not in stages:
-            yield _image(_DOCKERFILE, words[1])
+        if words[1] in stages:
+            base = stages[words[1]]
+        else:
+            base = _image(_DOCKERFILE, words[1])
+            yield base
         if len(words) == 4:
-            stages.add(words[3])
+            stages[words[3]] = base
+
+
+def _instructions(text: str) -> list[str]:
+    """Each instruction of a Dockerfile on one line, its comments left out."""
+    lines = [line.strip() for line in text.splitlines()]
+    written = "\n".join(line for line in lines if line and not line.startswith("#"))
+    return written.replace("\\\n", " ").splitlines()
+
+
+def _apt_steps(instruction: str, base: Pin | None) -> Iterator[Pin]:
+    """The steps of one instruction that download Debian's packages onto the image ``base``.
+
+    An ``apt-get update`` is none: the lists it downloads are fetched whatever the steps are.
+    """
+    keyword, _, commands = instruction.partition(" ")
+    runs = keyword.upper() == "RUN"
+    for command in _NEXT_COMMAND.split(commands if runs else instruction):
+        if _RUNS_APT.search(command) is None:
+            continue
+        read = _APT_STEP.fullmatch(" ".join(command.split())) if runs else None
+        if read is None:
+            raise PinError(f"{_DOCKERFILE}: {command.strip()!r} is no form of apt-get that is "
+                           "read: a RUN's update, or its upgrade or install of packages by name, "
+                           "with no option but -y and --no-install-recommends")
+        if base is None or not base.address.startswith(PYTHON_IMAGE):
+            raise PinError(f"{_DOCKERFILE}: {command.strip()!r} runs on an image other than "
+                           "Docker's own of Python, whose apt alone the filler runs")
+        if read["step"]:
+            yield Pin("debian", read["step"], base.fingerprint)
 
 
 def _python(version: str, built: list[Pin]) -> Pin:

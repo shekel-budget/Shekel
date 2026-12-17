@@ -11,6 +11,9 @@ A pass looks at every branch once, and begins every few seconds.  The store is t
 one began, so a job that asks for an input before the filler has looked for it waits for it.  An
 input that cannot be fetched is logged and tried again later, and never stops the others.
 
+Debian's packages are the exception: no commit pins them, so they are fetched anew each day
+(``debian.py``).
+
 An input no branch names is deleted once none has for a month, and sooner when the store is full.
 
 Usage, from its unit (``shekel-ci-filler.service``): filler.py REPOSITORY STORE STATE, with
@@ -23,6 +26,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from debian import DebianPackages
 from inputs import fetch_input
 from pins import Pin, PinError, read_pins
 from stock import Stock, git
@@ -39,6 +43,8 @@ _RETRY_SECONDS = 600
 _KEEP = timedelta(days=30)
 # One commit's inputs took 0.8 GB (measured 2026-12-16), most of them the next commit's too.
 _SIZE_LIMIT = 20 * 1000 ** 3
+# What the log calls Debian's packages, and the key their next try is kept under.
+_DEBIAN = "Debian's packages"
 
 
 class Branches:
@@ -109,10 +115,12 @@ class Filler:
         self._branches = branches
         self._stock = stock
         self._wanted = wanted
+        self._debian = DebianPackages(stock)
         # What each branch's commit pins, so a commit is read, and one that cannot be is logged,
         # once and not every pass.
         self._pins: dict[str, frozenset[Pin]] = {}
-        self._failed: dict[Pin, float] = {}
+        # When each thing that failed is tried again.
+        self._failed: dict[Pin | str, float] = {}
         self._answers = True
 
     def run_pass(self) -> None:
@@ -131,11 +139,15 @@ class Filler:
         self._pins = {commit: self._pins[commit] if commit in self._pins
                       else self._read(commit, branch) for commit, branch in commits.items()}
         named = set().union(*self._pins.values())
+        steps = {pin for pin in named if pin.kind == "debian"}
+        named -= steps
         if self._wanted.name(named, datetime.now(UTC).date()):
             self._tidy()
         for pin in sorted(named):
             if not self._stock.holds(pin) and time.monotonic() >= self._failed.get(pin, 0):
                 self._fetch(pin)
+        if self._debian.due(steps) and time.monotonic() >= self._failed.get(_DEBIAN, 0):
+            self._refresh_debian(steps)
         self._stock.mark_pass(began)
 
     def _read(self, commit: str, branch: str) -> frozenset[Pin]:
@@ -159,6 +171,19 @@ class Filler:
         self._failed.pop(pin, None)
         _say(f"stored {pin.kind} {pin.address} {pin.fingerprint} "
              f"in {time.monotonic() - started:.1f} s")
+
+    def _refresh_debian(self, steps: set[Pin]) -> None:
+        """Fetch Debian's packages anew for ``steps``, or say why not and when it tries again."""
+        started = time.monotonic()
+        try:
+            refused = self._debian.refresh(steps)
+        except FetchError as error:
+            self._failed[_DEBIAN] = time.monotonic() + _RETRY_SECONDS
+            _say(f"{_DEBIAN} not fetched anew, and tried again in {_RETRY_SECONDS} s: {error}")
+            return
+        for step, why in refused.items():
+            _say(f"{_DEBIAN} left out those of a step apt refuses: apt-get {step.address}: {why}")
+        _say(f"{_DEBIAN} fetched anew in {time.monotonic() - started:.1f} s")
 
     def _tidy(self) -> None:
         """Delete what no branch has named for long enough, and more of it while over the limit."""

@@ -25,7 +25,8 @@ TLS_PUBLISHERS = frozenset({
     ARCHIVES,
 })
 
-# Reached over plain HTTP, on port 80: apt checks Debian's signature, not the connection.
+# Reached over plain HTTP, on port 80: apt checks Debian's signature, not the connection.  The
+# filler asks them over TLS all the same.
 PLAIN_PUBLISHERS = frozenset({
     "deb.debian.org",          # the app image's Debian packages
 })
@@ -33,7 +34,7 @@ PLAIN_PUBLISHERS = frozenset({
 # The only sites the filler asks, all over TLS: the publishers, and where each sends a download on
 # to or signs a reader in.  Every one was seen in a fetch of this tree's inputs on 2026-12-16.  A
 # download sent anywhere else is refused, so a publisher that moves its files needs a line here.
-FILLER_SITES = (TLS_PUBLISHERS - {ARCHIVES}) | {
+FILLER_SITES = (TLS_PUBLISHERS - {ARCHIVES}) | PLAIN_PUBLISHERS | {
     "auth.docker.io",                        # Docker Hub's sign-in, which takes anyone
     "production.cloudfront.docker.com",      # its images' layers
     "pkg-containers.githubusercontent.com",  # ghcr.io's images' layers

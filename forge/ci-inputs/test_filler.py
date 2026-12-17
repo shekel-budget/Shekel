@@ -1,304 +1,34 @@
-"""The filler, over a small commit whose every input a stand-in for the publishers serves.
-
-The stand-in is an HTTP proxy that answers for every site, under a certificate only these tests
-trust, so the filler's own program asks for the publishers' real addresses and nothing reaches the
-internet.  The commit is ``test_pins.py``'s, its made-up digests changed for what is served's.
+"""The filler, over a small commit whose every input a stand-in for the publishers serves
+(``stand_in.py``).
 """
 
-import gzip
-import hashlib
-import io
 import json
 import shutil
-import socket
 import subprocess
-import tarfile
-import threading
 import time
-from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from filler import Branches, Filler, Wanted
 from pins import Pin
-from publishers import FILLER_SITES
-from server import InputsHandler, InputsServer
+from stand_in import (
+    DEBIAN,
+    ELSEWHERE,
+    INPUTS,
+    OCI,
+    PYTHON,
+    RELEASE,
+    TOOL,
+    WHEEL,
+    Filling,
+    Said,
+    layer_of,
+    sha256_of,
+)
 from stock import Stock
-from store import Store, pinned_ref
-from test_pins import COMPILED, HUB, PYPI, SMALL, SMALL_PINS, commit_all
-
-TOOL = "https://github.com/acme/tool/releases/download/@1/tool"
-WHEEL = f"{PYPI}/wheel-1-py3-none-any.whl"
-PYTHON = ("https://releases.astral.sh/github/python-build-standalone/releases/download/2026/"
-          "cpython-3.14.1%2B2026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz")
-OCI = "application/vnd.oci.image"
-# A site no filler may ask, which the stand-in would answer for all the same.
-ELSEWHERE = "elsewhere.example"
-# What the stand-in says to a request: a status, headers and a body.
-Said = tuple[int, dict[str, str], bytes]
-
-
-def _hex(content: bytes) -> str:
-    """The sha256 of ``content``."""
-    return hashlib.sha256(content).hexdigest()
-
-
-def _layer(name: str, content: bytes) -> bytes:
-    """An image's layer holding one program."""
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w") as layer:
-        member = tarfile.TarInfo(name)
-        member.size = len(content)
-        layer.addfile(member, io.BytesIO(content))
-    return gzip.compress(packed.getvalue(), 1, mtime=0)
-
-
-def _stub_uv(python: bytes) -> bytes:
-    """A program that answers as uv does, knowing one Python: its address and its sha256."""
-    listed = json.dumps([{"url": PYTHON}])
-    file = PYTHON.rpartition("/releases/download/")[2].replace("%2B", "+")
-    return f"""#!/bin/bash
-set -eu
-[[ $UV_OFFLINE == 1 && $3 == 3.14 ]]
-[[ $2 == list ]] && {{ echo '{listed}'; exit; }}
-[[ $2 == install && $5 == --mirror ]]
-echo "{_hex(python)}  ${{6#file://}}/{file}" | sha256sum --check --quiet
-""".encode()
-
-
-class Publishers(InputsHandler):
-    """Every site at once: what ``served`` says for an address, or a repository git asks for."""
-
-    def do_GET(self) -> None:
-        """Note the request, then answer it."""
-        address = self._address() or self.path
-        signed = self.headers.get("Authorization", "")
-        self.server.asked.append((address, signed))
-        answer = self.server.served.get(address)
-        if answer is None:
-            super().do_GET()
-            return
-        status, headers, body = answer(signed)
-        self.send_response_only(status)
-        for name, value in ({"Content-Length": str(len(body))} | headers).items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(body)
-        self.close_connection = True
-
-
-class Site:
-    """The stand-in and what it serves, whose ``digests`` say what the made-up ones stand for."""
-
-    def __init__(self, server: InputsServer, repositories: Path) -> None:
-        """Serve every input SMALL names."""
-        self._server = server
-        self._repositories = repositories
-        self.asked: list[tuple[str, str]] = []
-        self.served: dict[str, Callable[[str], Said]] = {}
-        server.asked, server.served = self.asked, self.served
-        python = b"a whole Python"
-        self.digests = {
-            "1": self._tool_page(), "2": self.serve(COMPILED, b"compiled"),
-            "3": self.serve(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl", b"pure"),
-            "4": self.serve(f"{PYPI}/source_only.tar.gz", b"source"),
-            "5": self._released(TOOL, b"tool"),
-            "a": self.image("https://ghcr.io/v2/astral-sh/uv", _layer("uv", _stub_uv(python))),
-            "b": self.image(f"{HUB}/library/python", _layer("python", b"shared")),
-            "c": self.image(f"{HUB}/library/postgres", _layer("postgres", b"one")),
-            "d": self.image(f"{HUB}/valkey/valkey", _layer("valkey", b"valkey")),
-            "e": self.image(f"{HUB}/library/postgres", _layer("postgres", b"two")),
-        }
-        self.commits = {"1": self._action("first"), "2": self._action("second")}
-        self.serve(PYTHON, python)
-
-    def serve(self, address: str, body: bytes, status: int = 200, **headers: str) -> str:
-        """Serve ``body`` at ``address``, and return its sha256."""
-        self.served[address] = lambda signed: (status, headers, body)
-        return _hex(body)
-
-    def redirect(self, address: str, target: str) -> None:
-        """Send whoever asks for ``address`` on to ``target``."""
-        self.serve(address, b"", 302, Location=target)
-
-    def _released(self, address: str, body: bytes) -> str:
-        """Serve ``body`` as GitHub does a release's file, from a store of its own."""
-        stored = f"https://release-assets.githubusercontent.com/{_hex(body)}"
-        self.redirect(address, stored)
-        return self.serve(stored, body)
-
-    def _tool_page(self) -> str:
-        """Serve the page of the build tool ``wheel``, and of its two files the one pinned."""
-        sha256 = self.serve(WHEEL, b"the tool")
-        metadata = self.serve(f"{WHEEL}.metadata", b"its metadata")
-        files = [{"url": f"{PYPI}/wheel-0-py3-none-any.whl", "hashes": {"sha256": "0" * 64}},
-                 {"url": WHEEL, "hashes": {"sha256": sha256},
-                  "core-metadata": {"sha256": metadata}}]
-        self.serve("https://pypi.org/simple/wheel/", json.dumps({"files": files}).encode())
-        return sha256
-
-    def image(self, repository: str, layer: bytes) -> str:
-        """Serve an image for two platforms, with a record of how each was built; its digest."""
-        listed = []
-        for platform in ("arm64", "amd64"):
-            image = self._manifest(repository, json.dumps({"for": platform}).encode(), layer)
-            record = self._manifest(repository, b"{}", f"{repository} for {platform}".encode())
-            listed += [
-                {"digest": image, "platform": {"os": "linux", "architecture": platform}},
-                {"digest": record, "platform": {"os": "unknown", "architecture": "unknown"},
-                 "annotations": {"vnd.docker.reference.digest": image}}]
-        body = json.dumps({"mediaType": f"{OCI}.index.v1+json", "manifests": listed}).encode()
-        return self._signed_in(repository, "manifests", body).removeprefix("sha256:")
-
-    def _manifest(self, repository: str, config: bytes, layer: bytes) -> str:
-        """Serve one image's manifest, settings and layer; the manifest's digest."""
-        blobs = [{"digest": self._signed_in(repository, "blobs", blob)}
-                 for blob in (config, layer)]
-        return self._signed_in(repository, "manifests", json.dumps(
-            {"mediaType": f"{OCI}.manifest.v1+json", "config": blobs[0], "layers": blobs[1:]},
-        ).encode())
-
-    def _signed_in(self, repository: str, kind: str, body: bytes) -> str:
-        """Serve ``body`` by its digest to whoever has signed in, a layer from another site."""
-        host, _, name = repository.removeprefix("https://").partition("/v2/")
-        realm = "https://ghcr.io/token" if host == "ghcr.io" else "https://auth.docker.io/token"
-        self.serve(f"{realm}?service=images&scope=repository%3A{name.replace('/', '%2F')}%3Apull",
-                   json.dumps({"token": f"for {name}"}).encode())
-        ask = f'Bearer realm="{realm}",service="images",scope="repository:{name}:pull"'
-        digest = f"sha256:{_hex(body)}"
-        store = f"https://production.cloudfront.docker.com/{name}/{digest}"
-        self.serve(store, body)
-
-        def answer(signed: str) -> Said:
-            if signed != f"Bearer for {name}":
-                return 401, {"WWW-Authenticate": ask}, b"{}"
-            return (307, {"Location": store}, b"") if kind == "blobs" else (200, {}, body)
-
-        self.served[f"{repository}/{kind}/{digest}"] = answer
-        return digest
-
-    def _action(self, name: str) -> str:
-        """Serve the repository ``acme/NAME`` of one commit, which is returned."""
-        source = self._repositories.parent / name
-        source.mkdir()
-        (source / "action.yml").write_text(name, encoding="utf-8")
-        commit_all(source)
-        subprocess.run(["git", "clone", "--quiet", "--bare", source, self._published(name)],
-                       check=True)
-        return self.publish(name)
-
-    def publish(self, name: str) -> str:
-        """Serve the newest commit of the repository ``acme/NAME``'s source, and return it."""
-        source = self._repositories.parent / name
-        commit = subprocess.run(["git", "-C", source, "rev-parse", "HEAD"], check=True,
-                                capture_output=True, text=True).stdout.strip()
-        subprocess.run(["git", "-C", self._published(name), "fetch", "--quiet", source,
-                        f"HEAD:{pinned_ref(commit)}"], check=True)
-        return commit
-
-    def _published(self, name: str) -> Path:
-        """Where the repository ``acme/NAME`` is served from."""
-        return self._repositories / "git" / "github.com" / "acme" / f"{name}.git"
-
-    def real(self, text: str) -> str:
-        """``text`` with each made-up digest and commit changed for the one it stands for."""
-        for digit, sha256 in self.digests.items():
-            text = text.replace(digit * 64, sha256)
-        for digit, commit in self.commits.items():
-            text = text.replace(digit * 40, commit)
-        return text
-
-    def pin(self, made_up: Pin) -> Pin:
-        """The pin of ``made_up``'s input as it is served."""
-        return Pin(made_up.kind, self.real(made_up.address), self.real(made_up.fingerprint))
-
-    def pin_at(self, address: str) -> Pin:
-        """The one pin whose address starts with ``address``."""
-        pin, = (pin for pin in map(self.pin, SMALL_PINS) if pin.address.startswith(address))
-        return pin
-
-
-@pytest.fixture(name="site")
-def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
-    """The stand-in, as the one way the filler's program and git reach any site."""
-    names = ",".join(f"DNS:{name}" for name in sorted(FILLER_SITES | {ELSEWHERE}))
-    pem = tmp_path / "site.pem"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
-                    "ec_paramgen_curve:P-256", "-noenc", "-subj", "/CN=site", "-addext",
-                    f"subjectAltName={names}", "-keyout", pem, "-out", tmp_path / "site.crt"],
-                   check=True, capture_output=True)
-    with pem.open("a", encoding="utf-8") as both:
-        both.write((tmp_path / "site.crt").read_text(encoding="utf-8"))
-    monkeypatch.setattr("server.TLS_PUBLISHERS", FILLER_SITES | {ELSEWHERE})
-    monkeypatch.setattr("server._WAIT_SECONDS", 0)
-    monkeypatch.setattr("web._PAUSE_SECONDS", 0)
-    repositories = tmp_path / "publishers"
-    (repositories / "maps").mkdir(parents=True)
-    listening = socket.create_server(("127.0.0.1", 0))
-    server = InputsServer(listening, Store(repositories), pem)
-    server.RequestHandlerClass = Publishers
-    thread = threading.Thread(target=server.serve_forever)
-    thread.start()
-    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{listening.getsockname()[1]}")
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "site.crt"))
-    monkeypatch.setenv("GIT_SSL_CAINFO", str(tmp_path / "site.crt"))
-    yield Site(server, repositories)
-    server.shutdown()
-    thread.join()
-    server.server_close()
-
-
-class Filling:
-    """A filler, the repository it follows and the store it fills."""
-
-    def __init__(self, folder: Path, site: Site) -> None:
-        """Follow a repository whose one branch holds SMALL, its digests those ``site`` serves."""
-        self.site = site
-        self.folder = folder
-        self.gitea = folder / "gitea"
-        self.store = folder / "store"
-        (folder / "state").mkdir()
-        self.push({path: site.real(text) for path, text in SMALL.items()})
-        self.filler = self.started()
-
-    def started(self) -> Filler:
-        """A filler as its program starts one, on the same store and state."""
-        state = self.folder / "state"
-        return Filler(Branches(str(self.gitea), state / "repository.git"),
-                      Stock(self.store, 10 ** 8), Wanted(state / "wanted.json"))
-
-    def push(self, files: dict[str, str]) -> None:
-        """Commit ``files`` to the branch checked out."""
-        for name, text in files.items():
-            (self.gitea / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.gitea / name).write_text(text, encoding="utf-8")
-        commit_all(self.gitea)
-
-    def git(self, *arguments: str) -> None:
-        """Run git in the repository followed."""
-        subprocess.run(["git", "-C", self.gitea, *arguments], check=True, capture_output=True)
-
-    def held(self) -> list[Pin]:
-        """SMALL's pins whose input the store holds."""
-        stock = Stock(self.store, 0)
-        return [pin for pin in map(self.site.pin, SMALL_PINS) if stock.holds(pin)]
-
-    def age(self, pin: Pin, days: int) -> None:
-        """Say that a branch last named ``pin`` that many days ago."""
-        path = self.folder / "state" / "wanted.json"
-        day = (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
-        rows = [[*row[:3], day if row[:3] == [pin.kind, pin.address, pin.fingerprint] else row[3]]
-                for row in json.loads(path.read_text(encoding="utf-8"))]
-        path.write_text(json.dumps(rows), encoding="utf-8")
-
-
-@pytest.fixture(name="filling")
-def _filling(tmp_path: Path, site: Site) -> Filling:
-    """A filler that has made no pass yet."""
-    return Filling(tmp_path, site)
+from store import Store
+from test_pins import COMPILED, HUB, PYPI, SMALL, commit_all
 
 
 class TestAPass:
@@ -308,12 +38,12 @@ class TestAPass:
         """Each address a job asks for, by the store's own reader, and the time of the pass."""
         before = time.time_ns()
         filling.filler.run_pass()
-        assert filling.held() == list(map(filling.site.pin, SMALL_PINS))
+        assert filling.held() == list(map(filling.site.pin, INPUTS))
         store = Store(filling.store)
         first = min(path.stat().st_mtime_ns for path in filling.store.glob("maps/*"))
         assert before <= store.passed() < first, "when the pass began, not when it ended"
         stored = {path.name: path.read_bytes() for path in filling.store.glob("files/*/*")}
-        assert all(_hex(content) == name for name, content in stored.items())
+        assert all(sha256_of(content) == name for name, content in stored.items())
         for address, content in ((COMPILED, b"compiled"), (TOOL, b"tool"), (WHEEL, b"the tool"),
                                  (f"{WHEEL}.metadata", b"its metadata"),
                                  (PYTHON, b"a whole Python")):
@@ -353,12 +83,15 @@ class TestAPass:
         assert any(address.startswith("https://production.") for address, _ in filling.site.asked)
 
     def test_the_next_pass_asks_for_nothing(self, filling: Filling) -> None:
-        """Nor does a filler started anew: what is stored is known by the store alone."""
+        """A filler started anew asks for Debian's newest list alone: what else is stored is known
+        by the store.
+        """
         filling.filler.run_pass()
         filling.site.asked.clear()
         filling.filler.run_pass()
-        filling.started().run_pass()
         assert filling.site.asked == []
+        filling.started().run_pass()
+        assert filling.site.asked == [(f"{DEBIAN}{RELEASE}", "")]
 
     def test_only_what_a_new_commit_adds_is_fetched(self, filling: Filling) -> None:
         """Another branch's commit, with one wheel moved to a new version."""
@@ -385,7 +118,7 @@ class TestWhatIsRefused:
         held = filling.held()
         said = "".join(line for line in capsys.readouterr().out.splitlines(keepends=True)
                        if line.startswith("not stored"))
-        return [pin for pin in map(filling.site.pin, SMALL_PINS) if pin not in held], said
+        return [pin for pin in map(filling.site.pin, INPUTS) if pin not in held], said
 
     @pytest.mark.parametrize("spoiled, pinned, why", [
         (COMPILED, COMPILED, "is not the file pinned"),
@@ -402,7 +135,7 @@ class TestWhatIsRefused:
         left_out, said = self._left_out(filling, capsys)
         assert left_out == [filling.site.pin_at(pinned)]
         assert why in said and said.count("\n") == 1
-        assert not list(filling.store.glob(f"files/*/{_hex(b'another')}"))
+        assert not list(filling.store.glob(f"files/*/{sha256_of(b'another')}"))
 
     @pytest.mark.parametrize("part", ["manifests", "blobs"])
     def test_an_image_is_stored_whole_or_not_at_all(
@@ -440,9 +173,9 @@ class TestWhatIsRefused:
         listed = subprocess.run([uv, "python", "list", "3.14", "--only-downloads", "--no-config",
                                  "--output-format", "json"], check=True, capture_output=True)
         address = json.loads(listed.stdout)[0]["url"]
-        filling.site.serve(address, _layer("python/bin/python3", b"not Astral's"))
+        filling.site.serve(address, layer_of({"python/bin/python3": b"not Astral's"}))
         digest = filling.site.image("https://ghcr.io/v2/astral-sh/uv",
-                                    _layer("uv", uv.read_bytes()))
+                                    layer_of({"uv": uv.read_bytes()}))
         filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
                       .replace(filling.site.digests["a"], digest)})
         filling.filler.run_pass()
@@ -481,7 +214,7 @@ class TestWhatIsRefused:
         filling.filler.run_pass()
         filling.filler.run_pass()
         assert capsys.readouterr().out.count("nothing is fetched for old (") == 1
-        assert len(filling.held()) == len(SMALL_PINS)
+        assert len(filling.held()) == len(INPUTS)
 
 
 class TestWhenAskingFails:
@@ -547,20 +280,20 @@ class TestWhatIsDeleted:
     ) -> None:
         """Its files go with it, but for those another input is made of too."""
         valkey, action = self._drop_valkey_and_an_action(filling)
-        shared = [_hex(json.dumps({"for": "amd64"}).encode()), _hex(b"{}")]
+        shared = [sha256_of(json.dumps({"for": "amd64"}).encode()), sha256_of(b"{}")]
         for pin, days in ((valkey, 30), (action, 30)):
             filling.age(pin, days)
         filling.age(filling.site.pin_at(COMPILED), 1)  # Named again today: the store is tidied.
         filling.started().run_pass()
-        assert len(filling.held()) == len(SMALL_PINS)
-        layer = _hex(_layer("valkey", b"valkey"))
+        assert len(filling.held()) == len(INPUTS)
+        layer = sha256_of(layer_of({"valkey": b"valkey"}))
         assert list(filling.store.glob(f"files/*/{layer}"))
 
         for pin in (valkey, action):
             filling.age(pin, 31)
         filling.age(filling.site.pin_at(COMPILED), 1)
         filling.started().run_pass()
-        assert [pin for pin in map(filling.site.pin, SMALL_PINS) if pin not in filling.held()] == [
+        assert [pin for pin in map(filling.site.pin, INPUTS) if pin not in filling.held()] == [
             action, valkey]
         assert not list(filling.store.glob(f"files/*/{layer}"))
         for settings in shared:
@@ -583,8 +316,8 @@ class TestWhatIsDeleted:
             filling.age(filling.site.pin_at(COMPILED), 1)
             filling.started().run_pass()
             held = filling.held()
-            assert [pin for pin in map(filling.site.pin, SMALL_PINS) if pin not in held] == dropped
-            assert filling.site.asked == []
+            assert [pin for pin in map(filling.site.pin, INPUTS) if pin not in held] == dropped
+            assert {address for address, _ in filling.site.asked} <= {f"{DEBIAN}{RELEASE}"}
 
     def test_an_action_moved_to_a_new_commit_drops_the_old_one(self, filling: Filling) -> None:
         """Its repository stays for the new commit, and still serves it whole."""

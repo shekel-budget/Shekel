@@ -2,7 +2,8 @@
 
 Each input has a map of its own, named for its pin, so an input is in the store whole or not at
 all: its map is written once every file it names is there.  An action is there once its commit has
-its ref.  A file no map names is never served, and the next ``tidy`` deletes it.
+its ref.  Debian's packages, which no pin names, have one map for them all (``debian.py``).  A file
+no map names is never served, and the next ``tidy`` deletes it.
 """
 
 import hashlib
@@ -10,11 +11,19 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from pins import Pin
-from store import GIT_ENVIRONMENT, Store, StoredFile, pinned_ref
+from store import (
+    DEBIAN_MAP,
+    DEBIAN_MAP_BEFORE,
+    GIT_ENVIRONMENT,
+    Store,
+    StoredFile,
+    pinned_ref,
+)
 from web import ANYTHING, FetchError, Web
 
 # What a wheel, an image's layer or a tool is served as: its client reads the bytes alone.
@@ -49,9 +58,15 @@ class Stock:
         """The stored files the input ``pin`` names is made of, by address; FetchError if none."""
         if not self._map(pin).exists():
             raise FetchError(f"{pin.address}@{pin.fingerprint} is not in the store")
-        entries = json.loads(self._map(pin).read_text(encoding="utf-8"))
-        return {address: StoredFile(self._file(entry["sha256"]), entry["sha256"], entry["type"])
-                for address, entry in entries.items()}
+        return self._read_map(self._map(pin))
+
+    def debian(self) -> dict[str, StoredFile]:
+        """The stored files of Debian's packages and their lists, by address; none at first."""
+        return self._read_map(self._debian) if self._debian.exists() else {}
+
+    def debian_age(self) -> float:
+        """How long ago the map of Debian's packages was made, in seconds."""
+        return time.time() - self._store.debian_made()
 
     def size(self) -> int:
         """How many bytes the store's files take."""
@@ -92,11 +107,13 @@ class Stock:
 
     def add(self, pin: Pin, answers: dict[str, StoredFile]) -> None:
         """Put the input ``pin`` names in the store, made of ``answers``, all of them in it."""
-        entries = {address: {"sha256": file.sha256, "type": file.content_type}
-                   for address, file in answers.items()}
-        part = self.parts / "map"
-        part.write_text(json.dumps(entries, indent=1), encoding="utf-8")
-        _finish(part, self._map(pin))
+        self._write_map(answers, self._map(pin))
+
+    def replace_debian(self, answers: dict[str, StoredFile]) -> None:
+        """Make ``answers`` the map of Debian's packages, beside the one it replaces."""
+        if self._debian.exists():
+            self._debian.rename(self._debian.with_name(DEBIAN_MAP_BEFORE))
+        self._write_map(answers, self._debian)
 
     def add_commit(self, pin: Pin) -> None:
         """Fetch the commit ``pin`` names from its repository, which git checks by the commit."""
@@ -116,6 +133,7 @@ class Stock:
     def tidy(self, kept: set[Pin]) -> None:
         """Delete every input but those in ``kept``, and every file none of those is made of."""
         maps = {self._map(pin) for pin in kept if pin.kind != "git"}
+        maps |= {self._debian, self._debian.with_name(DEBIAN_MAP_BEFORE)}
         named = set()
         for path in (self._root / "maps").iterdir():
             if path not in maps:
@@ -152,6 +170,25 @@ class Stock:
         """The map of the input ``pin`` names."""
         name = hashlib.sha256(f"{pin.address} {pin.fingerprint}".encode()).hexdigest()
         return self._root / "maps" / f"{pin.kind}-{name}.json"
+
+    @property
+    def _debian(self) -> Path:
+        """The map of Debian's packages."""
+        return self._root / "maps" / DEBIAN_MAP
+
+    def _read_map(self, path: Path) -> dict[str, StoredFile]:
+        """The stored files the map at ``path`` names, by address."""
+        entries = json.loads(path.read_text(encoding="utf-8"))
+        return {address: StoredFile(self._file(entry["sha256"]), entry["sha256"], entry["type"])
+                for address, entry in entries.items()}
+
+    def _write_map(self, answers: dict[str, StoredFile], path: Path) -> None:
+        """Write the map at ``path``, replacing it whole, by which ``answers`` are served."""
+        entries = {address: {"sha256": file.sha256, "type": file.content_type}
+                   for address, file in answers.items()}
+        part = self.parts / "map"
+        part.write_text(json.dumps(entries, indent=1), encoding="utf-8")
+        _finish(part, path)
 
     def _repository(self, pin: Pin) -> Path:
         """The stored repository of the action ``pin`` names."""

@@ -3,7 +3,9 @@ same commit with one pin spoiled, and over this tree, whose workflows and compos
 second way.
 """
 
+import itertools
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -62,8 +64,16 @@ sdist = {{ url = "{PYPI}/source_only.tar.gz", hash = "{_sha256('4')}" }}
     "Dockerfile": f"""# FROM a comment
 FROM ghcr.io/astral-sh/uv:1.2@{_sha256('a')} AS uv
 FROM python:3.14-slim@{_sha256('b')} AS builder
+RUN apt-get update \\
+    # apt-get install commented
+    && apt-get upgrade -y openssl \\
+
+    && apt-get install -y --no-install-recommends \\
+        libpq-dev g++ \\
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /uv
 FROM builder
+run apt-get update; apt-get install -y libpq5
 """,
     "docker-compose.yml": f"""services:
   db:
@@ -100,6 +110,9 @@ tool {'5' * 64} https://github.com/acme/tool/releases/download/@1/tool
 """,
 }
 SMALL_PINS = [
+    Pin("debian", "install -y --no-install-recommends libpq-dev g++", _sha256("b")),
+    Pin("debian", "install -y libpq5", _sha256("b")),
+    Pin("debian", "upgrade -y openssl", _sha256("b")),
     Pin("file", COMPILED, _sha256("2")),
     Pin("file", f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl", _sha256("3")),
     Pin("file", f"{PYPI}/source_only.tar.gz", _sha256("4")),
@@ -188,6 +201,16 @@ class TestWhatIsRefused:
          "image --platform=linux/amd64 is not pinned"),
         ("Dockerfile", "python:3.14-slim", "quay.io/acme/python:3", "quay.io/v2/acme/python"),
         ("Dockerfile", "ghcr.io/astral-sh/uv", "ghcr.io/acme/uv", "astral-sh/uv 0 times"),
+        ("Dockerfile", "install -y libpq5", "install -y -o DPkg::Pre-Invoke=true libpq5",
+         "'apt-get install -y -o DPkg::Pre-Invoke=true libpq5' is no form of apt-get"),
+        ("Dockerfile", "install -y libpq5", "install -y ./libpq5.deb", "is no form of apt-get"),
+        ("Dockerfile", "install -y libpq5", "-y install libpq5", "is no form of apt-get"),
+        ("Dockerfile", "; apt-get install", "; apt install", "'apt install -y libpq5' is no form"),
+        ("Dockerfile", "; apt-get install -y libpq5", " && sh -c 'apt-get install -y libpq5'",
+         "is no form of apt-get"),
+        ("Dockerfile", "run apt-get update;", "RUN <<EOF\n", "'apt-get install -y libpq5' is no"),
+        ("Dockerfile", "FROM builder", "FROM uv", "runs on an image other than"),
+        ("Dockerfile", "FROM builder", "FROM scratch", "runs on an image other than"),
         ("docker-compose.yml", f"alpine@{_sha256('c')}", "alpine",
          "image postgres:18-alpine is not pinned"),
         ("docker-compose.yml", "image: valkey", "image:\n      valkey", "image  is not pinned"),
@@ -242,9 +265,10 @@ class TestThisTree:
 
     def test_every_input_is_pinned_and_at_a_publisher(self, pins: list[Pin]) -> None:
         """No input here lacks a fingerprint, so CI's sealed machines can be given each."""
-        assert {pin.kind for pin in pins} == {"file", "git", "image", "index", "python"}
+        assert {pin.kind for pin in pins} == {"debian", "file", "git", "image", "index",
+                                                 "python"}
         for pin in pins:
-            if pin.kind != "python":
+            if pin.kind not in ("debian", "python"):
                 assert pin.address.split("/")[2] in TLS_PUBLISHERS, pin
 
     def test_the_actions_are_those_a_yaml_parser_finds(self, pins: list[Pin]) -> None:
@@ -255,6 +279,17 @@ class TestThisTree:
         found = {f"{pin.address.removeprefix('https://github.com/')}@{pin.fingerprint}"
                  for pin in pins if pin.kind == "git"}
         assert found == {name for name in used if not name.startswith("$/")}
+
+    def test_the_apt_steps_are_those_a_shell_reader_finds(self, pins: list[Pin]) -> None:
+        """No package the Dockerfile installs is spelled in a way the reader passes over."""
+        text = (ROOT / "Dockerfile").read_text("utf-8").replace("\\\n", "")
+        words = iter(shlex.split(text, comments=True))
+        found = []
+        for word in words:
+            if word == "apt-get":
+                found.append(" ".join(itertools.takewhile(lambda word: word != "&&", words)))
+        steps = {pin.address for pin in pins if pin.kind == "debian"}
+        assert steps == set(found) - {"update"} and len(steps) > 1
 
     def test_the_images_are_those_a_yaml_parser_and_the_dockerfile_give(
         self, pins: list[Pin],

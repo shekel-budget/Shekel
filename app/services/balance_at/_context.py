@@ -35,8 +35,9 @@ four producers agreeing.
 
 **Read pass, not request.**  This is deliberately NOT a request-scoped cache
 (``flask.g``), for two reasons.  It would break the Flask-free service boundary
-(``CLAUDE.md``), and -- the load-bearing one -- it would go STALE: the loan write
-paths (``loan_recurrence_sync``, the transfer posting sync) resolve loans in the
+(``CLAUDE.md``), and -- the load-bearing one -- it would go STALE: a loan write
+path (``loan_recurrence_sync``; the transfer posting sync too, until plan task
+plan#3075) resolves loans in the
 middle of a mutation, and a request that writes and then re-renders must see the
 post-write loan.  A context is a plain value the caller constructs, so a write
 path simply builds a fresh one after its write.  There is no cache-invalidation
@@ -447,8 +448,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             user_id: The owning user.
             as_of: The resolver's NOW.  Defaults to ``date.today()``, which is
                 the basis every existing caller used and which
-                :func:`app.utils.dates.display_today` documents as the
-                resolver's replay boundary (storage and the replay stay UTC; the
+                :func:`app.utils.dates.display_today` documents as a read
+                pass's default as-of (storage and this default stay UTC; the
                 display timezone is a presentation concern).  Pass an explicit
                 date to value a pass at another moment -- a historical read, or
                 a caller whose civil window is display-timezone-bound (the
@@ -576,7 +577,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         figures and -- through the timeline that appends the forward plan to
         this walk's stream (:func:`~app.services.balance_at._loan_stream
         .loan_timeline`) -- its balance, payoff and projected interest all read
-        it in a single ``/savings`` render.  The LOAD
+        it in a single ``/savings`` render, and the loan page's payment table
+        and drift scorecard read it beside them (:mod:`app.services
+        .loan_walk_reads`, since plan task plan#3081).  The LOAD
         (:func:`~app.services.loan_ledger.load_loan_stream`) is the expensive
         part -- the loan's params, anchors, rate periods, escrow lines and
         settled shadows -- so re-loading per producer is exactly the redundant

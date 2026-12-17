@@ -279,9 +279,9 @@ def make_appreciating_account(seed_user, db_session, anchor_period, balance, rat
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        anchor_period: The :class:`~app.models.pay_period.PayPeriod` to
-            anchor the account against; its ``id`` becomes the account's
-            ``current_anchor_period_id``.
+        anchor_period: The :class:`~app.models.pay_period.PayPeriod` whose
+            start day the opening is observed on; the account stores no period
+            (rulings R-EH, R-EO).
         balance: The user-set market value, used as the anchor balance
             (Decimal -- construct from a string per the coding standard).
         rate: The annual appreciation rate as a Decimal fraction (e.g.
@@ -351,9 +351,9 @@ def make_investment_account(
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        anchor_period: The :class:`~app.models.pay_period.PayPeriod` to
-            anchor the account against; its ``id`` becomes the account's
-            ``current_anchor_period_id``.
+        anchor_period: The :class:`~app.models.pay_period.PayPeriod` whose
+            start day the opening is observed on; the account stores no period
+            (rulings R-EH, R-EO).
         balance: The opening anchor balance (Decimal -- construct from a
             string per the coding standard).
         name: The account name (default ``"401k"``); parameterised so a

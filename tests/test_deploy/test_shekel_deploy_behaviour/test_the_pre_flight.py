@@ -27,7 +27,7 @@ from ._helpers import (
 
 
 class TestThePreflightIsHonest:
-    """The classification itself, since every branch above turns on it."""
+    """The classification itself, since every branch the other parts grade turns on it."""
 
     def test_it_reports_a_migration_bearing_release(self, stack):
         """The added revisions are named, not merely counted."""
@@ -236,7 +236,8 @@ def _the_script_s_stamp_read() -> str:
 class TestTheStampReadWaitsForAStep3StillEnding:
     """Plan step balance:X-cv, ruling R-BAL115: the re-read's SQL, on real PostgreSQL.
 
-    The stub above can pin only how the stamp question is SPELLED.  This runs
+    The stub (``_helpers.py``'s ``_write_fake_docker``) can pin only how the
+    stamp question is SPELLED.  This runs
     the script's own statement against the test database while another
     connection holds an uncommitted stamp UPDATE -- the state a stopped
     container's entrypoint step 3 leaves when its COMMIT is still on the

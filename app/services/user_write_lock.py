@@ -13,24 +13,27 @@ decides on, is listed in :func:`app.db_transaction._lock_the_open_transaction`
 step and a known browser's password step right after the account is found,
 before their checks, and a stranger's password step only once its check has
 committed and found the password right (ruling plan#3110); and this module's
-:func:`lock_every_user_writes`, at the start of each deploy reconcile and of
-the two-factor reset script.  No
-service takes it for itself any more, and
+:func:`lock_every_user_writes`, at the start of the two-factor reset script
+(ruling plan#3823).  *That form also took every owner's at the start of each
+of the deploy's three ledger reconciles, until plan task plan#3077 deleted
+them with the stored ledger's writes (plan step plan#2914).*  No service
+takes it for itself, and
 ``tests/test_arch/test_the_owner_lock_has_one_home.py`` refuses one that
 tries.  **The writers that take none, each named so it is not mistaken for
 covered**: registration (``/register`` and ``scripts/seed_user.py``) writes a
-user that is not committed, so no other transaction can reach it; and every
-script that writes an EXISTING user's rows holds no request, so nothing takes
-the lock for it.  The deploy reconciles take every owner's at their own start,
-and so does ``scripts/reset_mfa.py`` (``mfa_configs``, ruling plan#3823):
-unlocked, a reset landing between the login gate's read of the two-factor row
-and Regenerate's write left new backup codes on the row it had cleared
-(measured 2026-11-13, plan#3775).  Three operator scripts write rows the lock
-covers and take none -- ``scripts/rotate_totp_key.py`` (every
-``totp_secret_encrypted``), ``scripts/rotate_sessions.py`` (every
-``users.trusts_ended_at`` and every ``auth.sign_ins`` row) and
-``scripts/seed_companion.py``'s existing-user branch (``role_id`` and
-``linked_owner_id``, the lock's key) --
+user that is not committed, so no other transaction can reach it; the deploy
+(``scripts/init_database.py``) runs before ``entrypoint.sh`` hands over to
+gunicorn, so no request is there to race it; and every script that writes an
+EXISTING user's rows holds no request, so nothing takes the lock for it.
+``scripts/reset_mfa.py`` takes every owner's at its own start
+(``mfa_configs``, ruling plan#3823): unlocked, a reset landing between the
+login gate's read of the two-factor row and Regenerate's write left new
+backup codes on the row it had cleared (measured 2026-11-13, plan#3775).
+Three operator scripts write rows the lock covers and take none --
+``scripts/rotate_totp_key.py`` (every ``totp_secret_encrypted``),
+``scripts/rotate_sessions.py`` (every ``users.trusts_ended_at`` and every
+``auth.sign_ins`` row) and ``scripts/seed_companion.py``'s existing-user
+branch (``role_id`` and ``linked_owner_id``, the lock's key) --
 so each can race a sign-in or an MFA door that holds the lock (reported at
 plan step ``balance:X-bn``'s checkpoint 4 review, 2026-09-29; plan#1675).
 ``tools/dev_two_factor.py`` writes ``mfa_configs`` and takes none either; it
@@ -41,28 +44,34 @@ most, plus three that plan step ``credit_card:CC-5-4a-4`` put inside
 ``balance:X-bn``), each taking it at its own point in the transaction, which
 is what made the deadlock below reachable.*
 
-Two families of write are why the lock exists at all, and they need the SAME
-lock because the second reads the first's output:
+Two kinds of write are why the lock exists, each a read the write then acts
+on:
 
 * **The structural pay-period mutations** -- top-up / extend / truncate, and so
   regenerate and reset, which are compositions of those.  Each counts or
   classifies the user's periods and then appends or deletes against that count.
-* **Every posting-ledger RECONCILE** -- the cash anchor reconcile
-  (:mod:`app.services.account_posting_service`) and the loan reconcile
-  (:mod:`app.services.loan_posting_service`).  Each reads what the ledger has
-  posted, subtracts it from what the account's facts say it should hold, and
-  writes the difference.
+* **The assertion doors' governing read** (ruling **R-EQ**) -- the cash
+  door (:func:`app.services.anchor_service.stage_anchor_true_up`) and the loan
+  door (:mod:`app.services.loan_anchor_service`) each read the assertion that
+  currently GOVERNS the submitted day and append only when the submission
+  differs.  Two doors interleaved would both read the same governing state and
+  both append.
 
-**Why one lock and not two.**  A reconcile does not only read the account's
-ledger: it derives each correction's pay period from the OWNER'S CALENDAR
-(:meth:`app.services.pay_calendar.PayCalendar.filing_period`, loaded through
-:func:`app.services._posting_reconcile.filing_calendar_for`), and
-``journal_entries.pay_period_id`` is an ``ON DELETE CASCADE`` FK.  So a
-concurrent truncate can delete the very period a reconcile is filing under, and
-the correction it just wrote goes with it.  The consistency boundary of a
-reconcile is therefore the user's ledger AND the calendar it keys on -- the
-union, which is exactly this lock's subject.  It is also one KEY per user, so
-no transaction has to order two of them against each other.
+It is one KEY per user, so no transaction has to order two of them against
+each other.
+
+*A third kind went with the stored ledger: every posting-ledger RECONCILE,
+until plan step plan#2914* stopped the doors and the deploy calling them, and
+plan task plan#3133 deleted them: the cash anchor reconcile
+(``account_posting_service``) and the loan reconcile
+(``loan_posting_service``), each reading what the ledger had posted,
+subtracting it from what the account's facts said it should hold, and writing
+the difference.  They needed the SAME lock as the pay-period mutations because
+a reconcile derived each correction's pay period from the OWNER'S CALENDAR
+(:meth:`app.services.pay_calendar.PayCalendar.filing_period`) and
+``journal_entries.pay_period_id`` is an ``ON DELETE CASCADE`` FK, so a
+concurrent truncate could delete the very period a reconcile was filing under,
+and the correction it had just written went with it.
 
 **Deadlock: what one key does and does not buy, corrected on evidence.**  An
 earlier version of this docstring said deadlock was "structurally impossible on
@@ -96,33 +105,32 @@ request -- the popover's Save, a purchase's edit and delete, carry-forward and
 the reconcile tick among them.*  **It is now structural on every request
 path**: the lock is taken where each command transaction a signed-in request
 opens begins (:mod:`app.db_transaction`), so the only earlier statement is
-the signed-in user's own row, and no row lock rides on it.  **The deploy is the
-one place it is not first, and what keeps that safe is an ORDER, not this
-module**: the deploy reconciles take every owner's lock, ascending, at the
-start of each reconcile FUNCTION, but ``scripts/init_database.py`` runs them
-in the one transaction that has already run the migrations and the
-infrastructure DDL, with their table locks.  That is safe because
-``entrypoint.sh`` runs ``init_database.py`` before it hands over to gunicorn,
-so no request can hold an owner's lock while the deploy waits.  If that
-order ever changes, a request could take owner A's lock, block on a migrated
-table, and deadlock against the deploy waiting on A.
+the signed-in user's own row, and no row lock rides on it.  *The deploy was
+the one place it was not first until plan task plan#3077*: its ledger
+reconciles took every owner's lock in the transaction that had already run
+the migrations and the infrastructure DDL, with their table locks, safe only
+because ``entrypoint.sh`` runs ``init_database.py`` before gunicorn serves.
+The deploy takes no owner's lock since that task deleted those reconciles.
 
 Shipping the lock with a detected-and-rolled-back deadlock was strictly better
 than shipping the silent ledger divergence it replaced; shipping it with a
 docstring claiming the deadlock impossible was not, which is why this
 paragraph said so until the step that made it so.
 
-**Why a lock at all, rather than a constraint.**  A reconcile emits the
-DIFFERENCE between target and posted, and repeated deltas under one key are the
-design (a correction whose basis moves is adjusted by a further entry, never
-edited -- the ledger is append-only).  No unique index can distinguish a
-legitimate second delta from a racing duplicate.  Nor can the read take a row
-lock: when nothing is posted yet there are no rows to lock, which is the
-classic phantom.  A predicate lock is what is wanted, and in PostgreSQL that is
-either SERIALIZABLE isolation with a retry loop in every route, or an advisory
-lock.  This is the advisory lock.
+**Why a lock at all, rather than a constraint.**  A transport retry and a
+deliberate re-assertion are byte-identical by construction, so no unique index
+over an assertion's own values can tell them apart: ruling R-EQ deleted the
+two content keys that tried (``uq_anchor_history_account_period_balance_day``
+and ``uq_loan_anchor_events_acct_date_bal_day``).  Nor can the read
+take a row lock: when nothing governs the day yet there are no rows to lock,
+which is the classic phantom.  A predicate lock is what is wanted, and in
+PostgreSQL that is either SERIALIZABLE isolation with a retry loop in every
+route, or an advisory lock.  This is the advisory lock.  *The same argument
+held for the posting reconciles while they lived: each emitted the DIFFERENCE
+between target and posted, repeated deltas under one key being the design.*
 
-**Why the reconcile ever appeared to be safe.**  Until plan step X-f1c3c a cash
+**Why the reconcile ever appeared to be safe** (a record of the cash and loan
+reconciles plan task plan#3133 deleted).  Until plan step X-f1c3c a cash
 true-up also UPDATEd ``accounts``, and that UPDATE autoflushed and took a row
 lock BEFORE the walk -- serialising the reconcile by accident, through a column
 that had nothing to do with it.  Ruling R-EN deleted the column and with it the
@@ -131,17 +139,19 @@ concurrent true-ups on an account reconciled at ``$4,000.00`` both answer 200,
 and the account's linked ledger settles at ``$1,000.00`` while its resolved
 assertion reads ``$2,000.00`` -- both sides wrong, trial balance still
 ``$0.00`` because the anchor-equity leg mirrors the error, so nothing fails
-loudly.  The LOAN reconcile never had even the accident: it is fed by an
-append-only event table, so it has carried the same race since Commit 16, and
-ruling R-EN cited it as the precedent to copy.
+loudly.  The LOAN reconcile never had even the accident: it was fed by an
+append-only event table, so it carried the same race from Commit 16 until
+plan step X-f1c3c put this lock inside it, and ruling R-EN cited it as the
+precedent to copy.
 
 Transaction-scoped: PostgreSQL releases the lock at COMMIT or ROLLBACK, so it
 cannot leak -- and a request that commits and goes on writing takes it again
-in its next transaction (:mod:`app.db_transaction`).  Re-entrant, and one
-caller relies on that: ``scripts/init_database.py`` runs the three deploy
-reconciles in ONE transaction, and each takes every owner's lock again.  A
-request's transaction takes it once: at its start, or, at a sign-in, where
-:func:`app.db_transaction.bind_sign_in_owner` takes it (above).
+in its next transaction (:mod:`app.db_transaction`).  A request's transaction
+takes it once: at its start, or, at a sign-in, where
+:func:`app.db_transaction.bind_sign_in_owner` takes it (above).  *The
+deploy's three reconciles each took every owner's lock again in its one
+transaction, relying on the lock being re-entrant, until plan task plan#3077
+deleted them; nothing takes it twice in one transaction since.*
 
 Flask-isolated -- takes and returns plain data, never imports ``request`` /
 ``session``.  Takes no transaction of its own: the caller owns the boundary,
@@ -178,10 +188,11 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     The one statement of the lock, taken by exactly two callers:
     :mod:`app.db_transaction` at the start of every command transaction a
     signed-in request opens and at a sign-in, and
-    :func:`lock_every_user_writes` for the deploy reconciles and the
-    two-factor reset script (the module docstring).  Blocks until any other transaction
-    holding the same key commits or rolls back; PostgreSQL releases it
-    automatically at this transaction's end.
+    :func:`lock_every_user_writes` for the two-factor reset script (the
+    module docstring; that form served the deploy's three ledger reconciles
+    too, until plan task plan#3077 deleted them).  Blocks until any other
+    transaction holding the same key commits or rolls back; PostgreSQL
+    releases it automatically at this transaction's end.
 
     **On a CONNECTION, never through the session**: a session statement
     autoflushes, so a transaction begun with rows already staged would write
@@ -193,10 +204,12 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     The lock is not a substitute for the constraints underneath it: a duplicate
     PAYDAY is still forbidden by ``uq_pay_periods_user_start``.  The lock is
     what a writer has instead of such a constraint when the quantity it must
-    protect is something it READ rather than a row it is about to write -- a
-    posted SUM for the reconciles, and since ruling **R-EQ** (plan step
-    X-f1c4b) the governing assertion for the two anchor doors, whose duplicate
-    rule moved out of a unique index for exactly that reason.
+    protect is something it READ rather than a row it is about to write -- the
+    period count for the pay-period mutations, and since ruling **R-EQ** (plan
+    step X-f1c4b) the governing assertion for the two anchor doors, whose
+    duplicate rule moved out of a unique index for exactly that reason (a
+    posted SUM for the ledger reconciles, until plan step plan#2914 stopped
+    calling them).
 
     Args:
         connection: The connection whose transaction takes the lock.
@@ -208,36 +221,28 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     )
 
 
-def lock_every_user_writes() -> list[int]:
+def lock_every_user_writes() -> None:
     """Take EVERY user's write lock, ascending by user id, for this transaction.
 
-    The all-owners form, for the THREE deploy-time reconciles that between them
-    touch every owner:
-    :func:`app.services.account_posting_service.backfill_all_account_anchor_postings`,
-    its loan twin, and
-    :func:`app.services.posting_service.resync_all_cash_postings`.  Those are
-    the only transactions in the app that reconcile more than one owner's
-    ledger.  Without it those three would take their per-user locks in
-    whatever order their id-ordered enumeration happens to visit owners, and
-    two such transactions running at once could deadlock on that alone.  And
-    for ``scripts/reset_mfa.py``, which resets one account's two-factor but
-    takes every account's lock before it reads that account (ruling
-    plan#3823), so no key is read unlocked to find the one: a companion's is
-    her owner's.
+    The all-owners form, for ``scripts/reset_mfa.py``, which resets one
+    account's two-factor but takes every account's lock before it reads that
+    account (ruling plan#3823), so no key is read unlocked to find the one: a
+    companion's is her owner's.  It waits for any save in flight, and no save
+    starts until the caller's transaction ends.
 
-    *An earlier version of this docstring said "the two backfills" and missed
-    ``resync_all_cash_postings``, which is the FIRST of the three to run at
-    deploy.  A neutral adversarial review found it.*
+    *It was written for the THREE deploy-time reconciles that between them
+    touched every owner (the cash anchor and loan backfills and
+    ``resync_all_cash_postings``), the only transactions in the app that
+    reconciled more than one owner's ledger, until plan task plan#3077
+    deleted them with the stored ledger's writes (plan step plan#2914).  It
+    returned the ids it locked, which no caller read.*
 
-    Acquiring ascending by user id in PYTHON, one statement per user, is
-    deliberate: ``SELECT pg_advisory_xact_lock(ns, id) FROM users ORDER BY id``
-    would order the RESULT, not the evaluation, so the locks could still be
-    taken in scan order.  The user count is small and this runs once per
-    deploy and once per reset.
-
-    Returns:
-        The user ids locked, ascending -- for the deploy log and for tests to
-        assert the acquisition order without re-deriving it.
+    Ascending, so two transactions taking every owner's lock at once take
+    the keys in one order and cannot deadlock on the order alone.  Acquiring
+    in PYTHON, one statement per user, is deliberate: ``SELECT
+    pg_advisory_xact_lock(ns, id) FROM users ORDER BY id`` would order the
+    RESULT, not the evaluation, so the locks could still be taken in scan
+    order.  The user count is small and this runs once per reset.
     """
     user_ids = [
         user_id
@@ -246,4 +251,3 @@ def lock_every_user_writes() -> list[int]:
     connection = db.session.connection()
     for user_id in user_ids:
         take_owner_write_lock(connection, user_id)
-    return user_ids

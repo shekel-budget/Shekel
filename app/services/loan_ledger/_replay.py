@@ -246,8 +246,8 @@ class LoanResetEvent:
     A loan's opening and every user true-up: an authoritative statement of what
     is owed, which the replay applies as a reset rather than as a payment (see
     :func:`.._walk.walk_loan_ledger` for why resetting at EVERY assertion, not
-    only the latest, is what keeps a from-origination sum of postings equal to
-    the resolver's balance).
+    only the latest, is what keeps the sum of the loan's worked-out lines from
+    origination equal to the walk's own balance).
 
     Attributes:
         on_date: The date the assertion is made ABOUT.
@@ -315,7 +315,7 @@ class LoanEventStream:
         projections: The cash events that have NOT happened -- the forward
             plan's projected rows and estimated occurrences -- in the caller's
             own order.  Walked after every recorded fact (see the module
-            docstring); empty for the posted ledger's replay, which books
+            docstring); empty for the ledger's replay, which books
             facts and nothing else.
         calendar: The loan's :class:`~._charges.LoanCalendar` the charges were
             built from (:func:`with_contract_charges`), or ``None`` for a
@@ -344,7 +344,7 @@ def with_contract_charges(
     """Return *stream* charged every contractual installment through its LAST event.
 
     **The ONE composer of a production stream's charges** (ruling **R-R100**,
-    plan step recurrence:R16-c-2).  The posted ledger's stream (its recorded
+    plan step recurrence:R16-c-2).  The ledger's stream (its recorded
     facts) and a screen's (the same facts, then the forward plan's payments)
     both reach their charges here, so the two cannot be charged on two
     calendars: every installment from the loan's first
@@ -436,8 +436,9 @@ class PaymentOutcome:
 
     # The parts every reader wants, read THROUGH the two values that hold them.
     # Delegation, not a copy: each name below has exactly one home, and the
-    # flat spelling is the one idiom (the posting writer, the confirmed view,
-    # the tax reader and the loan page all read ``outcome.principal``).
+    # flat spelling is the one idiom (the confirmed view, the tax reader and
+    # the loan page all read ``outcome.principal``, and the worked-out ledger
+    # each non-principal component).
 
     @property
     def source(self) -> object:

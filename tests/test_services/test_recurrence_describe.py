@@ -64,7 +64,7 @@ from app.services.recurrence import EndsAfterOccurrences
 # The shape-set sample table, shared so the totality sweep here covers the
 # same closed set the bounds suite does.
 from tests.test_services.test_recurrence_bounds import sample_bound
-from tests.test_services.test_recurrence_occurrence import resolved_value
+from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 
 _DEFER = PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
 _CONTAIN = PeriodPlacementEnum.CONTAINING_DATE

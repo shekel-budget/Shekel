@@ -18,12 +18,15 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services.ledger_lines import ACCOUNT_COUNTER_KINDS, category_key
+from app.services.ledger_lines import category_key
+# The two families' kind tables are the chart's own, package-private since plan
+# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# two under different columns); a family filter reads them by name so the fact
+# keeps one spelling.
+from app.services.ledger_lines._chart import _ACCOUNT_COUNTER_KINDS
 from app.utils.balance_predicates import balance_excluded_status_ids, settled_status_ids
 from app.services import cash_ledger
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import account_net, scenario_lines, trial_balance
-from tests._stored_ledger import entries_violating_balance
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +132,7 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
     **It replaced two helpers** that between them spelled the pre-4a rule --
     ``effective - Sigma(credit)`` over SETTLED rows, plus the purchases posted
     under UNSETTLED parents -- an oracle that would have stayed green had the
-    writer regressed to posting the row's own leg beside its movement.
+    ledger regressed to booking the row's own leg beside its movement.
 
     Restated in SQL rather than shared with ``ledger_lines.purchase_posts``
     or ``cash_ledger.movement_cash_leg``, for the reason every helper in this
@@ -187,12 +190,13 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     a plan row posts nothing of its own since plan step ``balance:X-bi-4a``
     (ruling **R-BAL80**), so its family's whole effect is its movements'; and
     a soft-deleted or balance-excluded parent's family is worth ``0`` whatever
-    it holds, as the writer posts nothing for it (``purchase_posts``'s first
-    term, ruling **R-FM**).  The gate is restated here from the same
-    primitive the SQL twin filters on, not imported from the writer.  (It was
-    ``settled_contribution - Sigma(credit)`` for a settled row through
-    ``X-bi-3e``.)  Independent of ``posting_service`` and ``cash_ledger`` (it
-    imports neither producer); the counter leg the ledger should hold for
+    it holds, as the worked-out ledger books nothing for it
+    (``ledger_lines.purchase_posts``' first term, ruling **R-FM**).  The gate
+    is restated here from the same primitive the SQL twin filters on, not
+    imported from the ledger.  (It was ``settled_contribution - Sigma(credit)``
+    for a settled row through ``X-bi-3e``.)  Independent of ``ledger_lines``
+    and ``cash_ledger`` (it calls neither producer); the counter leg the
+    ledger should hold for
     *txn* is the negation of this.
     """
     if txn.is_deleted or txn.status_id in balance_excluded_status_ids():
@@ -278,7 +282,7 @@ def _assert_counter_accounts_reconcile(scenario_id: int) -> None:
     for line in scenario_lines(_db.session, scenario_id):
         if (
             line.key.kind is LedgerAccountKindEnum.LINKED
-            or line.key.kind in ACCOUNT_COUNTER_KINDS
+            or line.key.kind in _ACCOUNT_COUNTER_KINDS
         ):
             continue
         assert line.movement_id is not None, (
@@ -370,23 +374,14 @@ def _assert_side_counter_net(counter, record_id: int, net: Decimal) -> None:
     )
 
 
-def _assert_full_reconciliation(
-    scenario_id: int, known_parity_differences: tuple = (),
-) -> None:
-    """Assert the whole ledger reconciles: linked, counter, trial, per-entry, parity.
+def _assert_full_reconciliation(scenario_id: int) -> None:
+    """Assert the whole ledger reconciles: linked, counter and trial balance.
 
     The production-wide sweep a case runs after its mutations; not every
     case runs it (measured 2026-11-02: 13 of the 16 cash cases do).  Linked and
     counter reconciliation are scenario-scoped over the worked-out read; the trial
-    balance is its whole-ledger self-check.  Last, what grades the STORE, each of
-    which goes with it: its per-entry balance, and the worked-out ledger equal to
-    the stored one to the cent per (chart row, paycheck, day) (plan task
-    plan#2527).  A case whose fixture wrote a record past every writer names the
-    cells that leaves the store behind on in *known_parity_differences*
-    (``tests._ledger_parity.assert_ledger_parity``).
+    balance is its whole-ledger self-check.
     """
     _assert_linked_accounts_reconcile(scenario_id)
     _assert_counter_accounts_reconcile(scenario_id)
     assert trial_balance(_db.session) == Decimal("0")
-    assert entries_violating_balance() == []
-    assert_ledger_parity(_db.session, scenario_id, known_parity_differences)

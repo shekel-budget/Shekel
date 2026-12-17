@@ -41,13 +41,7 @@ from app.enums import PostingSourceEnum, StatusEnum
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.routes._period_population import populate_new_periods
-from app.services import (
-    account_posting_service,
-    loan_posting_service,
-    pay_period_admin,
-    pay_period_write,
-    pay_schedule_service,
-)
+from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.ledger_lines import linked_key
 from app.services.pay_rhythm import FixedDays
 from scripts.integrity_check import (
@@ -55,12 +49,9 @@ from scripts.integrity_check import (
     check_referential_integrity,
 )
 from tests._ledger_reads import (
+    filed_period_id,
     owner_worked_out_lines,
     worked_out_totals,
-)
-from tests._ledger_parity import (
-    assert_ledger_parity,
-    ledger_parity_differences,
 )
 from tests._test_helpers import (
     rhythm_of,
@@ -347,7 +338,8 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
     locked, and never the rebuildable boundary.  The "keep NONE of them" arm
     therefore had no test at all, on the single most destructive branch in the
     module: it deletes every pay period the owner has, cascading their
-    transactions, their transfers and their journal entries.
+    transactions and their transfers (and their journal entries, until plan
+    task plan#3078 emptied the stored ledger's tables).
 
     ``bare_user`` has no bootstrap period, so a schedule built entirely on one
     side of today reaches each arm.
@@ -553,9 +545,6 @@ class TestACorrectionLocksNothing:
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
             restate_account_opening(db.session, savings, day)
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                savings.id,
-            )
             loan = create_loan_account(
                 seed_user, db.session, name="Car Loan",
                 principal=Decimal("20000.00"), rate=Decimal("0.05"),
@@ -576,7 +565,7 @@ class TestACorrectionLocksNothing:
                     if line.source_kind_id in openings and line.entry_date == day
                 ]
                 assert {line.source_kind_id for line in lines} == openings
-                return {line.pay_period_id for line in lines}
+                return {filed_period_id(line, user_id) for line in lines}
 
             assert _filed() == {old_paycheck.id}
             old_id = old_paycheck.id
@@ -594,12 +583,6 @@ class TestACorrectionLocksNothing:
             assert covering.id != old_id
             assert _filed() == {covering.id}
             assert worked_out_totals(db.session, user_id) == totals
-            # The stored copy is short until its next re-sync, and then equal.
-            assert ledger_parity_differences(db.session, scenario)
-            loan_posting_service.resync_user_loan_postings(user_id)
-            account_posting_service.resync_user_account_anchor_postings(user_id)
-            db.session.commit()
-            assert_ledger_parity(db.session, scenario)
             assert_pay_period_invariants(db.session, user_id)
 
 

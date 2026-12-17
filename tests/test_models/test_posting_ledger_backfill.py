@@ -4,13 +4,14 @@ The Commit-3 migration creates the ledger tables and then backfills one
 balanced journal entry per historical settled, non-deleted transfer.  The
 migration is already at HEAD when these tests run (the template builder
 upgraded base->head against an EMPTY ``budget.transfers`` table, so the
-in-chain backfill was a no-op).  Each test therefore engineers a transfer
-through ``transfer_service`` (the sole writer, so the shadows are real) and
-invokes the migration's idempotent
+in-chain backfill was a no-op).  Each test therefore engineered a transfer
+through ``transfer_service`` (the sole writer, so the shadows were real) and
+invoked the migration's idempotent
 :func:`_backfill_settled_transfers` directly -- the same pattern the
 ``ledger_accounts`` / ``loan_anchor_events`` backfill tests use.
 
-Since Commit 5 wired the transfer service to auto-post on settle, each
+Because Commit 5 wired the transfer service to auto-post on settle (until plan
+task plan#3075 deleted the sync), each
 settled-transfer test first cleared those go-forward postings (raw SQL, via the
 shared ``clear_postings_for_transfer`` helper -- the ORM blocks deletes on the
 append-only tables) to reproduce the pre-ledger historical state the backfill
@@ -45,13 +46,15 @@ reproduced.  (An earlier draft said the latter; a neutral review corrected it.)
 **One of the deleted ten was NOT redundant, and naming it is the point.**  The
 zero-effective-transfer exclusion has no survivor anywhere.  Nor do the
 ``TestBackfillAndGoForwardAgree`` cases deleted from the two live reconciliation
-oracles in the same pass: the two surviving "backfill == go-forward" tests
-(``test_posting_ledger_account_backfill.py``, ``test_loan_posting_backfill.py``)
-reuse the go-forward builder, so they are true by construction rather than an
-independent second opinion.  The ledger these entries built is graded instead by the live
-reconciliation oracles (``tests/test_integration/test_posting_ledger_*.py``),
-which assert the stronger property: that the posted ledger reconciles to the
-source rows, whatever wrote it.
+oracles in the same pass: the two "backfill == go-forward" tests that survived
+it (``test_posting_ledger_account_backfill.py``, ``test_loan_posting_backfill.py``,
+both deleted at plan task plan#3077 with the deploy's ledger hooks) reused the
+go-forward builder, so they were true by construction rather than an
+independent second opinion.  The ledger these entries built was graded instead
+by the reconciliation oracles (``tests/test_integration/test_posting_ledger_*``),
+which asserted the stronger property: that the posted ledger reconciles to the
+source rows, whatever wrote it.  They grade the ledger worked out from the
+records since plan step plan#2913.
 
 The executable migration up/down round-trip was verified manually against the
 prod-clone dev DB during development (downgrade dropped both tables, the
@@ -61,22 +64,11 @@ is checked at source level here, matching the ``ledger_accounts`` backfill
 suite's rationale (a ``DROP TABLE`` needs an ACCESS EXCLUSIVE lock that
 conflicts with the session-scoped ``ref_cache`` refresh in an xdist worker).
 """
-# pylint: disable=redefined-outer-name
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; bodies bind fixtures by name.
 from __future__ import annotations
 
 import pathlib
 
-import pytest
-
-from app.extensions import db as _db
-from app.models.journal_entry import JournalEntry, Posting
-from tests._stored_ledger import ledger_accounts_for_account
-from tests._test_helpers import (
-    create_account_of_type,
-    load_migration_module,
-)
+from tests._test_helpers import load_migration_module
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +79,8 @@ from tests._test_helpers import (
 # ``_MIGRATIONS_DIR`` / ``_MIGRATION_FILENAME`` are retained for the
 # source-level downgrade check (``TestDowngradeReversible``), which reads the
 # migration file's TEXT rather than loading it as a module.  Loading the module
-# (to invoke its backfill) goes through the shared ``load_migration_module``.
+# (for its revision pair) goes through the shared ``load_migration_module``;
+# the helpers that invoked its backfill went with the cases that called them.
 _MIGRATIONS_DIR = (
     pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
 )
@@ -95,63 +88,6 @@ _MIGRATION_FILENAME = (
     "db239773c2fd_create_journal_entries_account_postings_.py"
 )
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _run_backfill():
-    """Execute the migration's idempotent backfill on the test session."""
-    posted = _MIGRATION._backfill_settled_transfers(_db.session)
-    _db.session.commit()
-    return posted
-
-
-def _entry_for_transfer(transfer_id):
-    """Return the single journal entry for *transfer_id*, or None."""
-    return (
-        _db.session.query(JournalEntry)
-        .filter_by(transfer_id=transfer_id)
-        .one_or_none()
-    )
-
-
-def _legs_by_ledger(entry_id):
-    """Return ``{ledger_account_id: amount}`` for an entry's legs."""
-    return {
-        leg.ledger_account_id: leg.amount
-        for leg in _db.session.query(Posting).filter_by(
-            journal_entry_id=entry_id,
-        ).all()
-    }
-
-
-def _ledger_id(account):
-    """Return the linked ledger account id for *account*."""
-    return ledger_accounts_for_account(_db.session, account.id)[0].id
-
-
-@pytest.fixture()
-def savings(app, db, seed_user):  # pylint: disable=unused-argument
-    """A second (Savings) account so transfers have a destination.
-
-    Created in the ``db`` fixture's app context (no nested context) so the
-    returned :class:`Account` stays bound to the live session the test runs
-    in -- the same pattern ``seed_user`` uses.  A nested context here would
-    pop on return and detach the object.
-    """
-    acct = create_account_of_type(
-        seed_user, _db.session, "Savings", "Backfill Savings",
-    )
-    _db.session.commit()
-    return acct
-
-
-# ---------------------------------------------------------------------------
-# Backfill: one balanced entry per settled transfer
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------

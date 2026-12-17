@@ -224,8 +224,8 @@ exclude-newer = "7 days"
 require-build-hashes = true
 
 [[tool.uv.build-constraint-dependencies]]
-requirement = "setuptools==83.0.0"
-hashes = ["sha256:29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3"]
+requirement = "setuptools==84.1.0"
+hashes = ["sha256:5231689c6ac8156cd155cfb98c3fd6fb252c3e7e9bd3d78b64d3c55f132624c9"]
 
 [[tool.uv.build-constraint-dependencies]]
 requirement = "wheel==0.48.0"

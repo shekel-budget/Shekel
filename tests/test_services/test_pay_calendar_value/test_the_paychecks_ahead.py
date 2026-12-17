@@ -19,7 +19,7 @@ from app.utils.dates import CALENDAR_DATE_MAX
 
 from tests._test_helpers import eras_of
 
-from ._helpers import OFF_CADENCE, WITH_INTERIOR_UNSAVED, SHAPES, calendar
+from ._helpers import OFF_CADENCE, SHAPES, calendar, calendar_over
 
 
 class TestCurrentAndFuture:
@@ -98,24 +98,20 @@ class TestCurrentAndFuture:
         assert len(PayCalendar.from_paydays([], eras_of([], 14), 7, history_opens_on=None,
         ).current_and_future(date(2026, 1, 2))) == 0
 
-    @pytest.mark.parametrize("name,paydays,cadence", SHAPES + [
-        # The one shape ``SHAPES`` omits and the only one on which this
-        # claim BITES: an unsaved candidate BETWEEN two saved paydays is
-        # where ``saved()`` legitimately leaves a hole and a slice cannot
-        # (ledger row **P39**).  Naming it in the docstring and not running
-        # it was found by an adversarial review of plan step C4.
-        ("an INTERIOR unsaved candidate", WITH_INTERIOR_UNSAVED, 14),
-    ])
+    @pytest.mark.parametrize(
+        "name,paydays,eras", SHAPES, ids=[s[0][:40] for s in SHAPES],
+    )
     def test_the_result_is_a_SUFFIX_of_the_calendar_on_every_shape(
-        self, name, paydays, cadence,
+        self, name, paydays, eras,
     ):
         """A slice of a tiling tiles, so no shape can produce a gapped window.
 
         The window type refuses a hole, and this producer FILTERS rather than
         slicing an index range -- so the claim that it cannot leave one rests
         on the ends ascending with the paydays.  That is asserted directly
-        here, over every shape the payday model can express including the
-        interior unsaved candidate on which ``saved()`` legitimately refuses.
+        here, over every row of :data:`SHAPES`, and the row the claim BITES on
+        is the unsaved candidate between two saved paydays, where ``saved()``
+        legitimately leaves a hole and refuses (ledger row **P39**).
 
         **Each period is probed on its LAST covered day as well as its first,
         and the last is what carries the case.**  Probing openings alone made
@@ -127,9 +123,9 @@ class TestCurrentAndFuture:
         Args:
             name: The shape's name, for the failure message.
             paydays: Its ``(period_id, payday)`` pairs.
-            cadence: Its cadence.
+            eras: Its eras.
         """
-        cal = calendar(paydays, cadence)
+        cal = calendar_over(paydays, eras)
         for period in cal.periods:
             expected = [
                 p for p in cal.periods if p.period_index >= period.period_index
@@ -170,8 +166,8 @@ class TestPaychecksFromContinuesPastTheSavedSchedule:
         wrong payday fails on the element after the prefix, which is the one
         place the two halves meet.
         """
-        for name, paydays, cadence in SHAPES:
-            cal = calendar(paydays, cadence)
+        for name, paydays, eras in SHAPES:
+            cal = calendar_over(paydays, eras)
             for probe in (cal.opening_bound(), cal.horizon()):
                 saved = list(cal.current_and_future(probe))
                 assert len(saved) > 0, (name, probe)
@@ -286,8 +282,8 @@ class TestPaychecksFromContinuesPastTheSavedSchedule:
         states ledger row **P25** and three retired runtime fences are about.
         Asserted over every shape, and the seam is inside the slice taken.
         """
-        for name, paydays, cadence in SHAPES:
-            cal = calendar(paydays, cadence)
+        for name, paydays, eras in SHAPES:
+            cal = calendar_over(paydays, eras)
             run = list(islice(paychecks_from(cal, cal.opening_bound()), 12))
             for earlier, later in zip(run, run[1:]):
                 assert earlier.end_date + timedelta(days=1) == later.start_date, (
@@ -368,8 +364,8 @@ class TestSpanStartingOnOrAfterProjectsPastTheHorizon:
         paycheck on every shape, on the horizon, one day past it, and a year
         past it.
         """
-        for name, paydays, cadence in SHAPES:
-            cal = calendar(paydays, cadence)
+        for name, paydays, eras in SHAPES:
+            cal = calendar_over(paydays, eras)
             horizon = cal.horizon()
             for probe in (
                 horizon, horizon + timedelta(days=1), horizon + timedelta(days=365),

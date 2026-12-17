@@ -24,8 +24,10 @@ written at the edges rather than in the middle:
   (index order must agree with date order) rather than leaving it implied;
 * the TILING invariant is asserted directly, because it is what made the
   recurrence arc's ``PeriodCalendar.__post_init__`` refusals unconstructible
-  rather than merely unused -- plan step C2-b2 then deleted that class, so this
-  is now the only place the property is asserted at all;
+  rather than merely unused -- plan step C2-b2 then deleted that class.  The
+  ``test_pay_calendar_derivation/`` package asserts it of the derivation's own
+  irregular shapes, between neighbours; here it is asked of the value, day by
+  day;
 * a WINDOW keeps the ends the whole calendar derived (ledger row **P14**), and
   the control shows the value a window would report if it were re-derived --
   the ``$150,000.00`` shape;

@@ -12,7 +12,7 @@ from app.services.pay_calendar import DerivedPeriod, PayCalendar, PayCalendarErr
 
 from tests._test_helpers import eras_of
 
-from ._helpers import BIWEEKLY, SHAPES, calendar
+from ._helpers import BIWEEKLY, SHAPES, calendar, calendar_over
 
 
 class TestThePeriodsAreDerivedAndCannotBeSuppliedOrChanged:
@@ -63,10 +63,10 @@ class TestThePeriodsTile:
     """``[opening_bound(), horizon()]`` is covered once, with no hole."""
 
     @pytest.mark.parametrize(
-        "name,paydays,cadence", SHAPES, ids=[s[0][:40] for s in SHAPES],
+        "name,paydays,eras", SHAPES, ids=[s[0][:40] for s in SHAPES],
     )
     def test_every_day_in_the_saved_span_has_exactly_one_period(
-        self, name, paydays, cadence,
+        self, name, paydays, eras,
     ):
         """Consecutive paydays define adjacent intervals, by construction.
 
@@ -76,7 +76,7 @@ class TestThePeriodsTile:
         class, so this assertion is what the property rests on now.  A fence
         whose subject went, followed by the fence.
         """
-        cal = calendar(paydays, cadence)
+        cal = calendar_over(paydays, eras)
         day = cal.opening_bound()
         while day <= cal.horizon():
             covering = [

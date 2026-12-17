@@ -17,23 +17,22 @@ from app.services.pay_calendar import (
 
 from tests._test_helpers import eras_of
 
-from ._helpers import BIWEEKLY, OFF_CADENCE, WITH_UNSAVED, WITH_INTERIOR_UNSAVED, calendar
+from ._helpers import (
+    BIWEEKLY,
+    OFF_CADENCE,
+    WITH_UNSAVED,
+    WITH_INTERIOR_UNSAVED,
+    SHAPES,
+    calendar,
+    calendar_over,
+)
 
 
 #: The shapes whose paydays are all SAVED.  The filing-rule equivalence is
 #: claimed over these only: the chain it replaces reads ORM rows.
 MATERIALISED_SHAPES = [
-    ("contiguous biweekly", BIWEEKLY, 14),
-    ("off-cadence paydays", OFF_CADENCE, 14),
-    ("one payday only", [(1, date(2026, 1, 2))], 14),
-    (
-        "paydays a day apart",
-        [(1, date(2026, 1, 2)), (2, date(2026, 1, 3)), (3, date(2026, 1, 4))],
-        14,
-    ),
-    ("a long stretch between paydays",
-     [(1, date(2026, 1, 2)), (2, date(2026, 3, 20))], 14),
-    ("monthly cadence", [(1, date(2026, 1, 1)), (2, date(2026, 2, 1))], 30),
+    (name, paydays, eras) for name, paydays, eras in SHAPES
+    if all(period_id is not None for period_id, _payday in paydays)
 ]
 
 
@@ -259,11 +258,11 @@ class TestTheFilingRuleEqualsTheChainItDeletes:
         return located if located is not None else by_date[0]
 
     @pytest.mark.parametrize(
-        "name,paydays,cadence", MATERIALISED_SHAPES,
+        "name,paydays,eras", MATERIALISED_SHAPES,
         ids=[s[0][:40] for s in MATERIALISED_SHAPES],
     )
     def test_the_two_rules_agree_on_every_day_of_every_shape(
-        self, name, paydays, cadence,
+        self, name, paydays, eras,
     ):
         """One clamp replaces three branches over two functions.
 
@@ -274,7 +273,7 @@ class TestTheFilingRuleEqualsTheChainItDeletes:
         deliberately differs -- it skips it, because the answer feeds a
         ``NOT NULL`` foreign key.
         """
-        cal = calendar(paydays, cadence)
+        cal = calendar_over(paydays, eras)
         day = cal.opening_bound() - timedelta(days=40)
         end = cal.horizon() + timedelta(days=200)
         while day <= end:

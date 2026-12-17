@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from ._helpers import OFF_CADENCE, WITH_UNSAVED, SHAPES, calendar
+from ._helpers import OFF_CADENCE, WITH_UNSAVED, SHAPES, calendar, calendar_over
 
 
 class TestTheContainmentRuleOnOnePeriod:
@@ -90,10 +90,10 @@ class TestTheContainmentRuleOnOnePeriod:
         assert cal.period_containing(candidate.start_date) is None
 
     @pytest.mark.parametrize(
-        "name,paydays,cadence", SHAPES, ids=[s[0][:40] for s in SHAPES],
+        "name,paydays,eras", SHAPES, ids=[s[0][:40] for s in SHAPES],
     )
     def test_it_equals_the_predicate_it_replaced_on_every_day_of_every_shape(
-        self, name, paydays, cadence,
+        self, name, paydays, eras,
     ):
         """The method and the open-coded pair agree, day by day, everywhere.
 
@@ -108,10 +108,10 @@ class TestTheContainmentRuleOnOnePeriod:
         flipping the upper bound to ``<`` left exactly that arm passing).
 
         Walked from a fortnight below the opening payday to a fortnight past
-        the horizon, over every shape the payday model can express, so the
-        one-day period and the cadence-projected last end are both in range.
+        the horizon, over every row of :data:`SHAPES`, so the one-day period
+        and the projected last end are both in range.
         """
-        cal = calendar(paydays, cadence)
+        cal = calendar_over(paydays, eras)
         first = min(day for _pid, day in paydays)
         last = max(period.end_date for period in cal.periods)
 

@@ -12,7 +12,14 @@ import pytest
 
 from app.services.pay_calendar import FiledRow
 
-from ._helpers import OFF_CADENCE, WITH_UNSAVED, WITH_INTERIOR_UNSAVED, SHAPES, calendar
+from ._helpers import (
+    OFF_CADENCE,
+    WITH_UNSAVED,
+    WITH_INTERIOR_UNSAVED,
+    SHAPES,
+    calendar,
+    calendar_over,
+)
 
 
 def _filed(*, table="budget.transactions", row_id=77, period_id):
@@ -72,17 +79,6 @@ class TestPeriodByIdIsIdentityNotASearch:
         assert projected is not None and projected.period_id is None
         assert projected not in cal.periods
         assert all(period.period_id is not None for period in cal.periods)
-
-
-#: :data:`SHAPES` plus the one axis it does not vary.  Identity indexing is
-#: blind to payday SPACING, so six of those seven shapes re-measure one thing;
-#: what adds information is a candidate INSIDE the saved set, which
-#: ``WITH_UNSAVED`` puts at the head and :data:`WITH_INTERIOR_UNSAVED` puts in
-#: the middle.  Appended here rather than to :data:`SHAPES`, which three classes
-#: in the package's other parts parametrize over for their own reasons.
-_INDEX_SHAPES = SHAPES + [
-    ("an interior unsaved candidate", WITH_INTERIOR_UNSAVED, 14),
-]
 
 
 class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
@@ -236,13 +232,15 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         assert sorted(mine.saved_by_id()) == [1]
 
     @pytest.mark.parametrize(
-        "name,paydays,cadence", _INDEX_SHAPES,
-        ids=[s[0][:40] for s in _INDEX_SHAPES],
+        "name,paydays,eras", SHAPES, ids=[s[0][:40] for s in SHAPES],
     )
     def test_it_equals_the_comprehension_it_replaced_on_every_shape(
-        self, name, paydays, cadence,
+        self, name, paydays, eras,
     ):
-        """The accessor and the open-coded map agree over every payday shape.
+        """The accessor and the open-coded map agree over every shape.
+
+        The rows that can tell them apart are the two holding an unsaved
+        candidate: an index by identity reads no spacing and no era.
 
         The expectation is the comprehension the three retired sites wrote
         out, SPELLED HERE, so the two sides come from two places -- the
@@ -250,7 +248,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         (in ``test_one_periods_span.py``), for the same reason: an expectation
         derived from the producer under test measures nothing.
         """
-        cal = calendar(paydays, cadence)
+        cal = calendar_over(paydays, eras)
         expected = {
             period.period_id: period
             for period in cal.periods

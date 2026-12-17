@@ -19,7 +19,14 @@ from app.services.pay_calendar import (
 
 from tests._test_helpers import eras_of
 
-from ._helpers import OFF_CADENCE, WITH_UNSAVED, WITH_INTERIOR_UNSAVED, SHAPES, calendar
+from ._helpers import (
+    OFF_CADENCE,
+    WITH_UNSAVED,
+    WITH_INTERIOR_UNSAVED,
+    SHAPES,
+    calendar,
+    calendar_over,
+)
 
 
 class TestAWindowIsAViewAndKeepsTheRealEnds:
@@ -270,7 +277,7 @@ class TestTheWindowTypeEnforcesItsOwnTwoInvariants:
         assert len(PeriodWindow(periods=(calendar().periods[0],))) == 1
 
     def test_every_view_that_SLICES_the_calendar_is_contiguous(self):
-        """A slice of a tiling tiles, over every shape the model can express.
+        """A slice of a tiling tiles, over every row of :data:`SHAPES`.
 
         The claim three of the four view producers rest on.  It is asserted
         with a COUNTER, because the interesting body is inside a
@@ -280,8 +287,8 @@ class TestTheWindowTypeEnforcesItsOwnTwoInvariants:
         C2-c found it).
         """
         pairs = 0
-        for name, paydays, cadence in SHAPES:
-            cal = calendar(paydays, cadence)
+        for name, paydays, eras in SHAPES:
+            cal = calendar_over(paydays, eras)
             first = cal.opening_bound()
             last = cal.horizon()
             views = [cal.window(0, len(cal.periods)), cal.window(1, 2)]

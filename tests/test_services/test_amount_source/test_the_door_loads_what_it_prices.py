@@ -7,16 +7,17 @@ item MOVES its account by (``planned_deltas``, ruling plan#4568), and each
 one's per-item form (``..._or_none``, ruling plan#4557) -- re-selects each
 object the declared graph says pricing would fetch for, from its own table and
 for what it misses alone (ruling plan#4594), before it prices.  These are the
-controls on what that claims of itself: one row costs the statements forty do,
-loaded bare and expired by a commit; a set already loaded costs none; an input
-an object holds is never read again, and a saved definition beneath a pending
-row is loaded too; after the load no rule arm fetches anything; and a dirty
-attribute survives the load.
+controls on what that claims of itself: one row, or one transfer leg, costs the
+statements forty do, loaded bare and expired by a commit; a set already loaded
+costs none; an input an object holds is never read again, and a saved
+definition beneath a pending row is loaded too; after the load no rule arm
+fetches anything; and a dirty attribute survives the load.
 """
 
 import re
 from contextlib import contextmanager
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from sqlalchemy import event, inspect
@@ -66,6 +67,7 @@ from ._helpers import (
     _generated_transfer,
     _legs_of,
     _loan_payment,
+    _mortgage,
     _priced_template,
     _salary_template,
     _template_row,
@@ -178,40 +180,88 @@ def _forty_rows(seed_user, seed_periods):
     return sorted(ids)
 
 
-def _statements_for(door, ids, basis, *, expired):
-    """Return the tables *door* reads pricing the rows *ids*, loaded as asked.
+def _forty_legs(seed_user, seed_periods):
+    """Forty legs of twenty DERIVED transfers over two definitions, committed; the transfers' ids.
 
-    The session is emptied first, so nothing a previous measurement loaded
-    is in its identity map; the rows are loaded BARE (no options), and
-    *expired* commits after, which expires every attribute of every row.
+    Rule 3 transfers, each definition's in each paycheck: each prices off its
+    definition's series, so the inputs are the definition, its settings row
+    (whether rule 4 prices it) and its series, and no live derivation runs.
+    Loaded bare, a transfer's pay period loads too, counted unasked while its
+    definition is missing (``_inputs_missing``).  A leg is priced as its
+    transfer (ruling plan#1983): forty items over twenty parents.
     """
-    _db.session.expunge_all()
-    rows = (
-        _db.session.query(Transaction)
-        .filter(Transaction.id.in_(ids))
-        .order_by(Transaction.id)
-        .all()
+    savings = create_savings_account(
+        seed_user, _db.session, "Money Market", Decimal("5000.00"),
     )
+    ids = set()
+    for number in range(2):
+        first, template = _generated_transfer(
+            seed_user, seed_periods[0], savings, name=f"Contribution {number}",
+        )
+        ids.add(first.id)
+        ids.update(
+            generate_transfer_of(template, period).id
+            for period in seed_periods[1:]
+        )
+    _db.session.commit()
+    assert len(ids) == 20
+    return sorted(ids)
+
+
+def _statements_for(door, items, basis, *, expired):
+    """Return the tables *door* reads pricing *items*, loaded as asked.
+
+    *items* were loaded BARE (no options) into an emptied session, so
+    nothing a previous measurement loaded is in its identity map; *expired*
+    commits first, which expires every attribute of every one.
+    """
     if expired:
         _db.session.commit()
-    _priced, statements = capture_sql_statements(lambda: door(rows, basis))
+    _priced, statements = capture_sql_statements(lambda: door(items, basis))
     return _tables(statements)
 
 
-def _transfers_loaded(ids, *options):
-    """The transfers *ids* loaded afresh with *options* alone, ascending by id.
+def _loaded(table, ids, *options):
+    """The *table* objects *ids* loaded afresh with *options* alone, ascending by id.
 
     The session is emptied first, so nothing a previous step loaded is in
     its identity map; the caller holds the list, as a caller pricing it does.
     """
     _db.session.expunge_all()
     return (
-        _db.session.query(Transfer)
+        _db.session.query(table)
         .options(*options)
-        .filter(Transfer.id.in_(ids))
-        .order_by(Transfer.id)
+        .filter(table.id.in_(ids))
+        .order_by(table.id)
         .all()
     )
+
+
+def _legs_loaded(ids, *options):
+    """Both legs of each transfer *ids*, loaded as :func:`_loaded` loads, by transfer."""
+    return [leg for xfer in _loaded(Transfer, ids, *options) for leg in _legs_of(xfer)]
+
+
+#: Each kind of item a door prices, rows and, since task plan#4591, transfer
+#: legs: the builder of forty, committed, which returns their parents' ids;
+#: the loader of those parents' items with the options it is handed alone;
+#: the parents' table; and every table pricing them may read.
+_SETS = {
+    "rows": (_forty_rows, partial(_loaded, Transaction), Transaction, {
+        "budget.transactions",
+        "budget.transaction_entries",
+        "budget.transaction_templates",
+        "salary.salary_profiles",
+        "budget.template_amount_versions",
+    }),
+    "legs": (_forty_legs, _legs_loaded, Transfer, {
+        "budget.transfers",
+        "budget.transfer_templates",
+        "budget.loan_payment_settings",
+        "budget.template_amount_versions",
+        "budget.pay_periods",
+    }),
+}
 
 
 class TestOneRowCostsWhatFortyDo:
@@ -220,31 +270,32 @@ class TestOneRowCostsWhatFortyDo:
     The control ruling plan#4124 puts where the ``<= 3`` cap stood: not a
     bound on a cost the design permits, but the property the design is --
     one batched statement per input, whatever the set's size.  A door that
-    loaded per row, or pricing that still fetched an input lazily, issues
-    statements in proportion to the rows and fails it.
+    loaded per item, or pricing that still fetched an input lazily, issues
+    statements in proportion to the items and fails it.  Rows and transfer
+    legs each, since a transfer's inputs are tables of their own.
     """
 
     @pytest.mark.parametrize("expired", [False, True], ids=["bare", "expired"])
+    @pytest.mark.parametrize("kind", sorted(_SETS))
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_forty_rows_cost_the_statements_one_does(
-        self, app, db, seed_user, seed_periods, door, expired,
+    def test_forty_items_cost_the_statements_one_does(
+        self, app, db, seed_user, seed_periods, door, kind, expired,
     ):
-        """Forty rows read the same tables, in the same order, as one."""
-        ids = _forty_rows(seed_user, seed_periods)
+        """Forty items read the same tables, in the same order, as one.
+
+        The one is the first parent's first item: its row, or its transfer's
+        from-side leg.
+        """
+        build, loaded, _table, read = _SETS[kind]
+        ids = build(seed_user, seed_periods)
         basis = _basis_for(seed_user)
         price, _load = _DOORS[door]
 
-        one = _statements_for(price, ids[:1], basis, expired=expired)
-        forty = _statements_for(price, ids, basis, expired=expired)
+        one = _statements_for(price, loaded(ids[:1])[:1], basis, expired=expired)
+        forty = _statements_for(price, loaded(ids), basis, expired=expired)
 
         assert one == forty
-        assert one and set(one) <= {
-            "budget.transactions",
-            "budget.transaction_entries",
-            "budget.transaction_templates",
-            "salary.salary_profiles",
-            "budget.template_amount_versions",
-        }, one
+        assert one and set(one) <= read, one
 
 
 class TestALoadedSetCostsNothing:
@@ -255,28 +306,27 @@ class TestALoadedSetCostsNothing:
     door price rows it has loaded partway through its write.
     """
 
+    @pytest.mark.parametrize("kind", sorted(_SETS))
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_a_loaded_set_prices_with_no_statement(
-        self, app, db, seed_user, seed_periods, door,
+        self, app, db, seed_user, seed_periods, door, kind,
     ):
-        """Rows loaded with the valuation's options price with no statement."""
-        ids = _forty_rows(seed_user, seed_periods)
+        """Rows, or legs, loaded with the valuation's options price with no statement."""
+        build, loaded, table, _read = _SETS[kind]
+        ids = build(seed_user, seed_periods)
         basis = _basis_for(seed_user)
-        db.session.expunge_all()
-        rows = (
-            db.session.query(Transaction)
-            .options(*_load_options(VALUATION[Transaction]))
-            .filter(Transaction.id.in_(ids))
-            .all()
-        )
+        items = loaded(ids, *_load_options(VALUATION[table]))
         price, _load = _DOORS[door]
 
-        priced, statements = capture_sql_statements(lambda: price(rows, basis))
+        priced, statements = capture_sql_statements(lambda: price(items, basis))
 
         assert statements == [], _tables(statements)
-        # Rows of the paycheck under the old price and later ones: every
-        # figure is one of the definition's two stated prices.
-        assert len(priced) == 40
+        # Each definition's ten rows or transfers fall on the paychecks of
+        # 2026-01-02 to 2026-05-08: the five before the price fell on
+        # 2026-03-01 at $178.00, the five after at $165.30, signed by the door.
+        assert sorted(abs(figure) for figure in priced.values()) == (
+            [_NEW_PRICE] * 20 + [_OLD_PRICE] * 20
+        )
 
 
 def _every_arm(seed_user, seed_periods):
@@ -285,8 +335,9 @@ def _every_arm(seed_user, seed_periods):
     Rows: rule 3 (a definition's series), rule 1 (a row the owner re-priced,
     still linked to its definition), rule 2 (a paycheck a salary profile
     prices) and a SETTLED row, worth its record.  Transfers, as legs: rule 3,
-    rule 1 (a generated transfer the owner re-priced) and rule 4's derive
-    arm (a loan payment the loan prices).
+    rule 1 (a generated transfer the owner re-priced) and rule 4's two arms:
+    derive (a loan payment the loan prices) and manual (one its definition's
+    stated series prices, into a loan of its own).
     """
     priced = _priced_template(seed_user)
     salary, _profile = _salary_template(seed_user)
@@ -308,9 +359,14 @@ def _every_arm(seed_user, seed_periods):
     owned = generate_transfer_of(template, seed_periods[1])
     transfer_repriced_by_the_owner(owned, Decimal("111.11"))
     payment = _loan_payment(seed_user, derive=True)
+    manual = _loan_payment(
+        seed_user, derive=False,
+        to_account=_mortgage(seed_user, name="Manual Mortgage"),
+    )
     _db.session.commit()
     legs = [
-        leg for xfer in (generated, owned, payment) for leg in _legs_of(xfer)
+        leg for xfer in (generated, owned, payment, manual)
+        for leg in _legs_of(xfer)
     ]
     paycheck = rows[2]
     derivations = (
@@ -547,8 +603,8 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         )
         db.session.commit()
         basis = _basis_for(seed_user)
-        [xfer] = _transfers_loaded(
-            [xfer.id],
+        [xfer] = _loaded(
+            Transfer, [xfer.id],
             selectinload(Transfer.template).options(
                 *_load_options(DEFINITION[TransferTemplate]),
             ),
@@ -629,8 +685,8 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             payment.to_account_id, Decimal("0.00"),
         )
         basis = _basis_for(seed_user)
-        [payment] = _transfers_loaded(
-            [payment.id],
+        [payment] = _loaded(
+            Transfer, [payment.id],
             selectinload(Transfer.template).selectinload(
                 TransferTemplate.settings,
             ),
@@ -676,8 +732,8 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         )
         second = generate_transfer_of(template, seed_periods[1])
         db.session.commit()
-        rows = _transfers_loaded(
-            [first.id, second.id],
+        rows = _loaded(
+            Transfer, [first.id, second.id],
             selectinload(Transfer.template),
             selectinload(Transfer.pay_period),
         )

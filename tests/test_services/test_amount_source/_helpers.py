@@ -234,6 +234,7 @@ def _generated_transfer(
     seed_user, period, to_account, *,
     series=_OLD_PRICE, later=_NEW_PRICE, stored=Decimal("111.11"),
     owns=False, cadence=EVERY_PERIOD, fires_on_day=None,
+    name="Money Market Contribution",
 ):
     """The ENGINE's transfer, in *period*, of a template whose series states TWO prices.
 
@@ -258,13 +259,14 @@ def _generated_transfer(
     must keep the figure they typed.
 
     The price is stated through ``template_amount_service.set_amount``, the
-    one write door, at the two dates the module's constants name.
+    one write door, at the two dates the module's constants name.  *name* is
+    the definition's, unique per owner, for a case holding several.
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         from_account_id=seed_user["account"].id,
         to_account_id=to_account.id,
-        name="Money Market Contribution",
+        name=name,
     )
     db.session.add(template)
     db.session.flush()

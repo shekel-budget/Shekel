@@ -7,8 +7,8 @@ and asked each one's claims in a statement of its own.  The batch
 once, and these cases pin what that must not change and what it must deliver:
 
 * each definition is answered exactly the rows that claim ITS occurrences --
-  never a row of its own on a date only another definition asked about, and
-  never another definition's row;
+  never a row of its own on a date only another definition asked about,
+  never another definition's row, and never a row of another scenario;
 * the statement count is one per table, however many definitions are asked;
 * a batch larger than a list of pairs could bind (two parameters a pair,
   65,535 a statement) runs;
@@ -27,6 +27,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.extensions import db
+from app.models.scenario import Scenario
+from app.services import recurrence_engine
 from app.services._occurrence_claims import (
     ClaimAsk,
     occurrences_to_write,
@@ -35,6 +37,8 @@ from app.services._occurrence_claims import (
     rows_claiming_each,
 )
 from app.services._template_rows import row_selector_for
+from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -179,6 +183,40 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert _ids(rent_rows) == [rent_0.id]
         assert _ids(transfer_rows) == [transfer_0.id]
+
+    def test_a_row_of_another_scenario_answers_only_in_its_own(
+        self, seed_user, seed_periods,
+    ):
+        """Rent's paycheck-1 row in a what-if scenario claims nothing asked in the baseline.
+
+        The engine writes Rent's one row into a second scenario of the same
+        owner and none into the baseline.  Asked about that date in the
+        baseline, the read finds no row; asked in the what-if scenario, it
+        finds that one, so the first answer is the scenario filter's and not
+        an empty table's.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        what_if = Scenario(
+            user_id=seed_user["user"].id, name="What-if", is_baseline=False,
+        )
+        db.session.add(what_if)
+        db.session.flush()
+        (row,) = recurrence_engine.generate_for_template(
+            rent,
+            GenerationSchedule.for_period_ids(
+                BalanceContext.build(seed_user["user"].id), [seed_periods[0].id],
+            ),
+            what_if.id,
+        )
+        placement = _at(row.occurs_on, seed_periods[0].id)
+
+        (in_the_baseline,) = rows_claiming_each([_ask(rent, seed_user, placement)])
+        (in_the_what_if,) = rows_claiming_each([
+            ClaimAsk(row_selector_for(rent, what_if.id), (placement,)),
+        ])
+
+        assert in_the_baseline == []
+        assert _ids(in_the_what_if) == [row.id]
 
 
 class TestTheStatementCount:

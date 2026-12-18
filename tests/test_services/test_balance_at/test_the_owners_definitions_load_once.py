@@ -12,7 +12,9 @@ these cases pin what that delivers and what it must not change:
   for eight, over one account and over two;
 * a second account in the pass loads no definition and asks no claim;
 * a definition that cannot be priced refuses only a read of an account it is
-  on, though every read walks it.
+  on, though every read walks it;
+* another owner's definitions are never loaded, the owner filter being the
+  one thing that keeps them out now that no account's filter does.
 
 **The schedule every case reads**, the ``seed_periods`` fixture: ten saved
 biweekly paychecks from 2026-01-02, so the saved horizon is 2026-05-21, and
@@ -234,3 +236,52 @@ class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
         )
         assert owed(_LAST_DAY) == (_PROJECTED_PAYDAYS, _LAST_DAY)
         assert owed(date(2026, 5, 30)) == (_PROJECTED_PAYDAYS[:1], _LAST_DAY)
+
+
+class TestTheLoadIsTheOwnersAlone:
+    """The owner-wide load holds the pass's owner's definitions and no one else's."""
+
+    def test_another_owners_bill_and_transfer_are_never_loaded(
+        self, seed_user, seed_periods, seed_second_user, seed_second_periods,
+    ):
+        """Owner 2's bill and transfer stay out of owner 1's load and figures.
+
+        Before the load was the owner's, each account loaded the definitions
+        on it, already its owner's; now the owner filter alone keeps another
+        owner's out.  Both owners hold a recurring bill and a recurring
+        transfer to a savings account.  Owner 1's load holds only owner 1's
+        two, and owner 1's figures are owner 1's alone: each projected payday
+        checking loses $10.00 (the bill) + $20.00 (the transfer) = $30.00 and
+        savings gains $20.00.  Owner 2's $99.00 and $77.00 move nothing here.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("0.00"),
+        )
+        bill = make_expense_template(
+            db.session, seed_user, amount="10.00", name="Bill",
+        )
+        transfer = make_transfer_template(
+            db.session, seed_user, savings, amount="20.00",
+        )
+        their_savings = create_savings_account(
+            seed_second_user, db.session, "Savings", Decimal("0.00"),
+        )
+        make_expense_template(
+            db.session, seed_second_user, amount="99.00", name="Bill",
+        )
+        make_transfer_template(
+            db.session, seed_second_user, their_savings, amount="77.00",
+        )
+        db.session.commit()
+        ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
+
+        held = owner_definitions(ctx)
+
+        assert [template.id for template in held.transactions] == [bill.id]
+        assert [template.id for template in held.transfers] == [transfer.id]
+        assert _moves(seed_user["account"], ctx) == dict.fromkeys(
+            _PROJECTED_PAYDAYS, Decimal("-30.00"),
+        )
+        assert _moves(savings, ctx) == dict.fromkeys(
+            _PROJECTED_PAYDAYS, Decimal("20.00"),
+        )

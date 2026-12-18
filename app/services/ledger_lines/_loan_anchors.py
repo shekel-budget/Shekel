@@ -33,9 +33,9 @@ rule (:mod:`._account_anchors`, ruling R-EA), and so there is no filing to go
 stale when the calendar grows a paycheck around an anchor that had none
 (finding N-161).
 
-**Each anchor books lines of its own** (ruling plan#4779), two true-ups of one
-day included, which the unique index permits at different balances
-(:mod:`._line`).
+**Each anchor books lines of its own** (ruling plan#4779, :mod:`._line`), two
+true-ups of one day included, which the table permits: ruling R-EQ deleted its
+unique index over the row's values (:mod:`app.models.loan_anchor_event`).
 """
 
 from app.enums import LedgerAccountKindEnum

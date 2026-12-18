@@ -36,7 +36,7 @@ class LedgerLine:
     (:func:`._worked_out.worked_out_lines`).
 
     **It says what was booked, where and when, and not what booked it**
-    (ruling plan#4779): no reader asks.  It carried the stored journal's
+    (ruling plan#4778): no reader asks.  It carried the stored journal's
     source kind and posting kind and the movement it came from until plan
     task plan#4780.
 

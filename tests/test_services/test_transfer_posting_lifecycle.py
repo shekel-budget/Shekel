@@ -54,13 +54,13 @@ from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
 from tests._ledger_reads import (
     account_net,
+    budgeted_nets_by_period,
     ledger_net,
-    period_nets_of_movements,
-    transfer_family_movement_ids,
 )
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
+    transfer_side_record,
     typed,
 )
 from app.services import cash_ledger
@@ -73,13 +73,12 @@ from app.models.amount_ownership import AmountOwnership
 
 
 def _family_nets(transfer, scenario_id):
-    """Return ``{chart key: net}`` over the lines of the transfer's two records.
+    """Return ``{chart key: net}`` over the lines of the one settled transfer.
 
     Both sides file in the transfer's one paycheck, and the unpacking says so.
     """
-    (nets,) = period_nets_of_movements(
-        transfer_family_movement_ids(transfer.id), scenario_id,
-    ).values()
+    ((period_id, nets),) = budgeted_nets_by_period(_db.session, scenario_id).items()
+    assert period_id == transfer.pay_period_id
     return nets
 
 
@@ -496,7 +495,10 @@ class TestZeroCorrectionWithdrawsTheLegs:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             assert ledger_net(_db.session, transit_key(), scenario_id) == 0
-            assert transfer_family_movement_ids(transfer.id) == []
+            for account in (checking, savings):
+                assert transfer_side_record(
+                    _db.session, transfer.id, account.id,
+                ) is None
             _assert_reconciles(scenario_id, checking, savings)
 
 

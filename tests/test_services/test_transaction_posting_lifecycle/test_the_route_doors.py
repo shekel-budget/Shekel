@@ -10,10 +10,10 @@ from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db
 from app.services.ledger_lines import linked_key
-from tests._ledger_reads import account_net
+from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._test_helpers import add_txn
 
-from ._helpers import _category_chart_key, _ledger_total, _family_nets, _assert_reconciles
+from ._helpers import _category_chart_key, _ledger_total, _assert_reconciles
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +47,7 @@ class TestMarkDoneRoutePostsTransaction:
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
             assert resp.status_code == 200
 
-            assert _family_nets(txn_id, scenario_id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[0].id: {
                 linked_key(checking): Decimal("-50.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,
@@ -78,7 +78,7 @@ class TestMarkDoneRoutePostsTransaction:
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
             assert resp.status_code == 200
 
-            assert _family_nets(txn_id, scenario_id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[0].id: {
                 linked_key(checking): Decimal("2000.00"),
                 _category_chart_key(
                     seed_user, "Salary", LedgerAccountClassEnum.INCOME,
@@ -112,7 +112,9 @@ class TestMarkDoneRoutePostsTransaction:
             )
             assert resp.status_code == 200
 
-            assert _family_nets(txn_id, seed_user["scenario"].id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(
+                db.session, seed_user["scenario"].id,
+            ) == {seed_periods[0].id: {
                 linked_key(checking): Decimal("-75.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,

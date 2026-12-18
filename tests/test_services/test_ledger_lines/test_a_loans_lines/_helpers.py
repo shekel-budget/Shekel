@@ -4,19 +4,15 @@ from __future__ import annotations
 
 from datetime import date
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingKindEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.services.ledger_lines import linked_key, loan_key
 from tests._ledger_reads import (
     ledger_net,
-    linked_key_of,
     loan_correction_lines,
     loan_correction_lines_at,
-    source_lines,
-    source_net,
 )
 from tests._test_helpers import (
     SPLIT_LOAN,
@@ -132,32 +128,12 @@ def _equity_net(loan, scenario_id):
     return _ledger_net(LedgerAccountKindEnum.EQUITY_OPENING, loan, scenario_id)
 
 
-def _anchor_net(loan, scenario_id, source_enum):
-    """Return one anchor kind's net on the loan's own line, worked out."""
-    return source_net(
-        _db.session, linked_key_of(_db.session, loan.id), scenario_id, source_enum,
-    )
-
-
-def _anchor_lines(loan, scenario_id, source_enum):
-    """Return one anchor kind's lines on the loan's own line, worked out."""
-    return source_lines(
-        _db.session, linked_key_of(_db.session, loan.id), scenario_id, source_enum,
-    )
-
-
 def _by_key(lines):
-    """Return a split's *lines* as ``{chart key: (amount, posting kind id)}``.
-
-    A split links no row (ruling **R-BAL102**), and the read merges a key's
-    legs per chart account, so each line is asserted to carry no movement and
-    no chart account to hold two.
-    """
+    """Return one split's *lines* as ``{chart key: amount}``, one line per account."""
     legs = {}
     for line in lines:
-        assert line.movement_id is None, f"a split line names movement {line.movement_id}"
         assert line.key not in legs, f"two split lines on {line.key} at one key"
-        legs[line.key] = (line.amount, line.posting_kind_id)
+        legs[line.key] = line.amount
     return legs
 
 
@@ -186,18 +162,13 @@ def _a_split(loan, loan_leg, interest):
 
     Args:
         loan: The loan.
-        loan_leg: The loan's own leg, the interest backed out of its cash
-            (kind ``principal``).
+        loan_leg: The loan's own leg, the interest backed out of its cash.
         interest: The interest leg.
 
     Returns:
-        ``{chart key: (amount, posting kind id)}``, as :func:`_split_lines`.
+        ``{chart key: amount}``, as :func:`_split_lines`.
     """
     return {
-        linked_key(loan): (
-            loan_leg, ref_cache.posting_kind_id(PostingKindEnum.PRINCIPAL),
-        ),
-        loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id): (
-            interest, ref_cache.posting_kind_id(PostingKindEnum.INTEREST),
-        ),
+        linked_key(loan): loan_leg,
+        loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id): interest,
     }

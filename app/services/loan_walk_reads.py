@@ -291,7 +291,7 @@ def loan_balance_anchor_history(
 
     **The pass's walk, and the ledger's.**  The worked-out ledger books the
     loan's opening / true-up corrections
-    (:func:`app.services.ledger_lines.loan_correction_targets`) off its own
+    (:func:`app.services.ledger_lines.loan_correction_lines`) off its own
     walk of every recorded fact
     (:func:`app.services.loan_ledger.walk_loan_ledgers`), where this reads the
     facts visible by the pass's ``as_of``.  The two are one walk for a pass on

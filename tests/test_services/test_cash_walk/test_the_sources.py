@@ -12,7 +12,7 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
-from tests._ledger_reads import family_movement_ids, movement_nets_by_date
+from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -178,8 +178,8 @@ class TestSourceFactValuation:
         # amount the ledger books on the account's own line, in the SAME sign
         # and on the same day.  A flipped sign still balances every entry, so
         # nothing else would catch it.
-        assert movement_nets_by_date(
-            db.session, family_movement_ids(txn), linked_key(account), scenario.id,
+        assert budgeted_nets_by_day(
+            db.session, linked_key(account), scenario.id,
         ) == {purchase_fact.settled_on: purchase_fact.delta}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(

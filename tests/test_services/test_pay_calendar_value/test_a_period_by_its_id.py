@@ -305,9 +305,9 @@ class TestTheRaisingTwinOfTheIdentityLookup:
         is filed against it, and one naming neither owner cannot distinguish
         the two states the method documents -- a cross-owner filing from two
         reads taken at different moments.  **The TABLE joined them at plan step
-        C4-a-5**: ``budget.transactions``, ``budget.transfers`` and
-        ``budget.journal_entries`` all carry a ``pay_period_id`` and their id
-        spaces overlap, so "id=77" alone sends a reader to whichever row of
+        C4-a-5**: ``budget.transactions`` and ``budget.transfers`` both carry a
+        ``pay_period_id`` (``budget.journal_entries`` did too, until plan step
+        plan#2915) and their id spaces overlap, so "id=77" alone sends a reader to whichever row of
         that number they happen to look at.
         """
         cal = calendar(user_id=42)

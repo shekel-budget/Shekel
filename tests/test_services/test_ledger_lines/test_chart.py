@@ -10,6 +10,7 @@ written out by hand.  Until plan step plan#2914 they also graded the key
 against the row the store's writer (``ledger_account_service``) kept for the
 same thing; that grade went with the store.
 
+Beside them, the side each class's balance grows on (plan task plan#4781).
 Then the ruled difference (a rename relabels a worked-out line, where the
 store's rows kept the name they were minted with), the deleted category no key
 names, the refusals the constructors and the label rule raise, and ruling R-FO's
@@ -184,6 +185,32 @@ class TestEveryKindIsClassedAndLabelledByHand:
 
             assert key == ChartKey(kind, expected_class, loan.id)
             assert chart_label(key, loan) == f"Chart Loan -- {component}"
+
+
+class TestTheSideEachClassGrowsOn:
+    """``LedgerAccountClassEnum.is_debit_normal``, written out by hand."""
+
+    def test_every_class_states_its_side(self):
+        """A debit grows an Asset or an Expense; a credit grows the rest.
+
+        Fundamental double-entry accounting, so each class's answer is
+        written here rather than worked out: a class on the wrong side would
+        show every one of its accounts inverted on both statements while the
+        trial balance still closed.  The whole map is compared, so a seventh
+        class fails here until its side is stated.
+        """
+        assert {
+            ledger_class: ledger_class.is_debit_normal
+            for ledger_class in LedgerAccountClassEnum
+        } == {
+            LedgerAccountClassEnum.ASSET: True,
+            LedgerAccountClassEnum.LIABILITY: False,
+            LedgerAccountClassEnum.INCOME: False,
+            LedgerAccountClassEnum.EXPENSE: True,
+            LedgerAccountClassEnum.EQUITY: False,
+            # Other comprehensive income (ruling R-FO): a gain is a CREDIT.
+            LedgerAccountClassEnum.UNREALIZED: False,
+        }
 
 
 class TestLabelsAreTodaysNames:
@@ -371,11 +398,11 @@ class TestTheLabelRefusesARecordTheKeyDoesNotName:
                 )
 
     def test_a_key_no_constructor_builds_has_no_label(self):
-        """An ``orphan`` key, spelled by hand, has no label rule."""
+        """A transit key of the Expense class, spelled by hand, has no label rule."""
         with pytest.raises(ValueError, match="no chart label rule"):
             chart_label(
                 ChartKey(
-                    LedgerAccountKindEnum.ORPHAN,
+                    LedgerAccountKindEnum.TRANSIT,
                     LedgerAccountClassEnum.EXPENSE,
                     None,
                 ),
@@ -416,10 +443,10 @@ class TestEachKeyNamesOneTypeOfRecord:
         assert chart_record_type(key) is expected
 
     def test_a_key_no_constructor_builds_names_no_type(self):
-        """An ``orphan`` key, spelled by hand, is refused as it is labelled."""
+        """A transit key of the Expense class, by hand, is refused as it is labelled."""
         with pytest.raises(ValueError, match="no chart label rule"):
             chart_record_type(ChartKey(
-                LedgerAccountKindEnum.ORPHAN,
+                LedgerAccountKindEnum.TRANSIT,
                 LedgerAccountClassEnum.EXPENSE,
                 None,
             ))
@@ -475,7 +502,7 @@ class TestTrueUpCounterKindIsTotal:
         """``AMORTIZING`` has no true-up rule here and says so loudly.
 
         A loan's corrections are the loan rules' entirely
-        (:func:`app.services.ledger_lines.loan_correction_targets`), so there
+        (:func:`app.services.ledger_lines.loan_correction_lines`), so there
         is no honest answer to give -- and returning a default would put a
         loan's balance on two equity accounts.
         """

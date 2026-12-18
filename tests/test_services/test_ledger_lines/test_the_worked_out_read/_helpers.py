@@ -7,8 +7,7 @@ moved here, and the one builder of the loan their figures were computed from
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.services.ledger_lines import LedgerLine, linked_key, loan_key, worked_out_lines
 from tests._test_helpers import create_loan_with_trueup
@@ -25,19 +24,14 @@ def _read(seed_user):
     return worked_out_lines(seed_user["user"].id, seed_user["scenario"].id)
 
 
-def _lines_of(lines, movement_id):
-    """Return the lines booked from one movement, in the read's order."""
-    return [line for line in lines if line.movement_id == movement_id]
+def _budgeted(lines):
+    """Return the lines a paycheck budgets, in the read's order.
 
-
-def _source(member):
-    """Return the stored id of a ``PostingSourceEnum`` member."""
-    return ref_cache.posting_source_id(member)
-
-
-def _kind(member):
-    """Return the stored id of a ``PostingKindEnum`` member."""
-    return ref_cache.posting_kind_id(member)
+    Every line but an opening's or true-up's: each movement's two, ascending by
+    movement, then each loan payment's split.  A case holding no loan payment
+    reads its movements' lines alone.
+    """
+    return [line for line in lines if line.budgeted_period_id is not None]
 
 
 def _trued_up_loan(owner, name, *, escrow_annual=None):
@@ -67,21 +61,15 @@ def _loan_anchor_lines(loan):
     opening ``-250,000.00`` owed on its own line against ``+250,000.00`` on
     its opening equity, then the true-up ``250,000.00 - 100,000.00 =
     +150,000.00`` and ``-150,000.00`` (no payment falls before it), each
-    budgeted in no paycheck and from no movement.
+    budgeted in no paycheck.
     """
     own = linked_key(loan)
     equity = loan_key(LedgerAccountKindEnum.EQUITY_OPENING, loan.id)
     opened = date(2025, 1, 1)
     trued = date(2026, 1, 10)
-    opening = (
-        _source(PostingSourceEnum.LOAN_OPENING), _kind(PostingKindEnum.OPENING),
-    )
-    trueup = (
-        _source(PostingSourceEnum.LOAN_TRUEUP), _kind(PostingKindEnum.TRUEUP),
-    )
     return [
-        LedgerLine(own, None, opened, Decimal("-250000.00"), *opening, None),
-        LedgerLine(equity, None, opened, Decimal("250000.00"), *opening, None),
-        LedgerLine(own, None, trued, Decimal("150000.00"), *trueup, None),
-        LedgerLine(equity, None, trued, Decimal("-150000.00"), *trueup, None),
+        LedgerLine(own, None, opened, Decimal("-250000.00")),
+        LedgerLine(equity, None, opened, Decimal("250000.00")),
+        LedgerLine(own, None, trued, Decimal("150000.00")),
+        LedgerLine(equity, None, trued, Decimal("-150000.00")),
     ]

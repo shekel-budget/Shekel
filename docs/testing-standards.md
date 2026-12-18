@@ -279,11 +279,10 @@ moved rebuilds at the door.
 **The key is not a function of the migrations alone**, which is why it covers more than
 `migrations/`: `_populate_template` re-applies the in-code trigger definitions AFTER
 `alembic upgrade`, deliberately, so the latest definition wins over the migration-frozen one.
-Editing `app/audit_infrastructure.py`, `app/posting_infrastructure.py` or
-`app/opening_infrastructure/` changes the template without touching a migration at all. A key that
-hashed only the migrations would go stale silently, which is the one failure mode that corrupts
-results rather than merely slowing them -- and the verification, not the key, is the correctness
-argument.
+Editing `app/audit_infrastructure.py` or `app/opening_infrastructure/` changes the template without
+touching a migration at all. A key that hashed only the migrations would go stale silently, which is
+the one failure mode that corrupts results rather than merely slowing them -- and the verification,
+not the key, is the correctness argument.
 
 **Running it by hand** is still the recovery path if you want to inspect the build: it is
 idempotent, dropping and recreating `shekel_test_template` on every run, and prints four steps --

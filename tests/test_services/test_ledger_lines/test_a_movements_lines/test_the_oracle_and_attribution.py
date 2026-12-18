@@ -13,7 +13,7 @@ from app.extensions import db as _db
 from app.services import status_seam, transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
-from tests._ledger_reads import account_net
+from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._records_oracle import posted_purchase_effect
 from tests._test_helpers import (
     add_txn,
@@ -27,8 +27,6 @@ from tests._test_helpers import create_settled_transfer
 
 from ._helpers import (
     _scenario_id,
-    _period_nets_for_transaction,
-    _period_nets_for_transfer,
     _add_txn_entry,
 )
 
@@ -186,9 +184,7 @@ class TestPeriodAttribution:
                 LedgerAccountClassEnum.EXPENSE,
             )
             # The settle books into P.
-            assert _period_nets_for_transaction(
-                txn.id, seed_user["scenario"].id,
-            ) == {
+            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-100.00"),
                     groceries: Decimal("100.00"),
@@ -208,9 +204,7 @@ class TestPeriodAttribution:
             assert txn.settled_on is None
 
             # Neither paycheck holds a line.
-            assert _period_nets_for_transaction(
-                txn.id, seed_user["scenario"].id,
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}
 
             # A later re-settle books into the NEW period alone, on the seam's
             # stamp.
@@ -220,9 +214,7 @@ class TestPeriodAttribution:
             )
             _db.session.commit()
             assert txn.settled_on == display_today()
-            assert _period_nets_for_transaction(
-                txn.id, seed_user["scenario"].id,
-            ) == {
+            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {
                 moved_to.id: {
                     linked_key(seed_user["account"]): Decimal("-100.00"),
                     groceries: Decimal("100.00"),
@@ -248,9 +240,7 @@ class TestPeriodAttribution:
             )
             _db.session.commit()
             # The settle books into P.
-            assert set(_period_nets_for_transfer(
-                transfer.id, seed_user["scenario"].id,
-            )) == {period.id}
+            assert set(budgeted_nets_by_period(_db.session, seed_user["scenario"].id)) == {period.id}
 
             transfer_service.update_transfer(
                 transfer.id, seed_user["user"].id,
@@ -261,6 +251,4 @@ class TestPeriodAttribution:
 
             # P holds $0.00 on both real keys and transit, and F holds nothing:
             # the read holds no $0.00 line, so neither paycheck is here.
-            assert _period_nets_for_transfer(
-                transfer.id, seed_user["scenario"].id,
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}

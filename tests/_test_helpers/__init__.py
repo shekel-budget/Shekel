@@ -45,7 +45,6 @@ from ._accounts import (
     _LEDGER_SUITE_ANCHOR_BALANCE,
     create_account_via_service,
     create_account_of_type,
-    make_balanced_entry,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -68,7 +67,6 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
-    step_down_through_the_journal_link_drop,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -189,14 +187,6 @@ from ._loan_templates_and_assets import (
     make_investment_account,
 )
 from ._sql_and_locks import (
-    _FROZEN_COUNTER_COLUMNS,
-    _KIND_INJECTED_COUNTER_COLUMNS,
-    _FROZEN_FALLBACK_CONFLICT,
-    _HEAD_FALLBACK_CONFLICT,
-    _FROZEN_FALLBACK_JOIN,
-    _HEAD_FALLBACK_JOIN,
-    _inject_pass_a_kind,
-    inject_cash_backfill_kind_id,
     capture_sql_statements,
     took_advisory_lock,
     advisory_lock_keys,

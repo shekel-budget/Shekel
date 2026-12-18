@@ -28,6 +28,7 @@ from app.services.ledger_lines import ChartKey
 from ._attribution import (
     build_section,
     nets_by_key,
+    present_natural,
     read_statement_ledger,
     section_lines,
 )
@@ -197,15 +198,16 @@ def _closed_class_total(
     """Return the natural equity value of a class set closed into equity (C-5).
 
     The accumulated position of *closed_classes* through the as-of date, as
-    an equity line: the NEGATED cumulative debit net of every account in those
-    classes.  Income credits and Expense debits net to income, an unrealized
-    gain is a credit, and equity presents credit-normal -- so in both cases the
-    natural line is the negated debit net.  Computed, never booked; there are
-    no closing entries in this ledger.
+    an EQUITY line: the cumulative debit net of every account in those
+    classes, presented as Equity is (:func:`._attribution.present_natural`),
+    whatever the closed classes' own sides.  Income credits and Expense debits
+    net to income and an unrealized gain is a credit, so in both cases a
+    cumulative credit reads positive.  Computed, never booked; there are no
+    closing entries in this ledger.
 
     ONE function for both closing lines rather than one each: they differ only
-    in which classes they gather, and two copies of "negate the cumulative
-    debit net of these classes" is exactly the kind of duplicate the next
+    in which classes they gather, and two copies of "the cumulative debit net
+    of these classes, as equity" is exactly the kind of duplicate the next
     reporting class would triple.
 
     Args:
@@ -225,4 +227,4 @@ def _closed_class_total(
         ),
         _ZERO_MONEY,
     )
-    return _ZERO_MONEY - closed_debit
+    return present_natural(LedgerAccountClassEnum.EQUITY, closed_debit)

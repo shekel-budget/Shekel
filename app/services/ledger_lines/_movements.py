@@ -1,4 +1,4 @@
-"""A movement's place in the ledger: whether it books, on what, and as what.
+"""What a movement books: its two legs, and on which lines.
 
 **The movement rule, stated once for the worked-out read** (plan task
 plan#2526).  Every dated movement -- a purchase
@@ -6,16 +6,16 @@ the bank was seen to take, a bill's or a paycheck's covering movement, a
 transfer side's record -- books ONE balanced pair: its cash leg on the
 account its money moved through, and its counter leg on its PARENT's category
 line (in the parent's class) or, for a transfer leg, on the owner's Transfers
-in transit (rulings **R-FM**, **R-BAL35**, **R-BAL45**, **R-BAL101**).  This
-module is that rule:
+in transit (rulings **R-FM**, **R-BAL35**, **R-BAL45**, **R-BAL101**).
+:func:`purchase_target` is that rule, keyed by :class:`~._chart.ChartKey`,
+and :func:`is_transfer_leg` the shape test its counter leg turns on.
 
-* :func:`purchase_posts` -- whether the movement books at all (its parent
-  contributes, its bank day is recorded; a card purchase never reaches it,
-  as the read's loader leaves it out);
-* :func:`purchase_target` -- its two legs, keyed by
-  :class:`~._chart.ChartKey`;
-* :func:`purchase_source` and :func:`posting_kind_of` -- the source kind and
-  the leg kind its parent's shape decides, through :func:`is_transfer_leg`.
+**Whether a movement books at all is not asked here** (finding plan#3294).
+The read's loader hands over the DATED ones, a card purchase never among them
+(:func:`app.services.cash_ledger.owner_cash_records`), and
+:func:`~app.services.cash_ledger.movement_cash_leg` prices one whose parent
+contributes to no balance at ``0.00``, which the read drops.  A function here,
+``purchase_posts``, asked both again until plan task plan#4780 deleted it.
 
 The rule lived in the stored ledger's writer's leaves (``_posting_purchases``
 and ``_posting_write``) until plan task plan#2526 moved it here, so the read
@@ -29,13 +29,10 @@ caller today) and writes nothing.
 
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import PostingKindEnum, PostingSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.services.cash_ledger import movement_cash_leg
 from app.services.transfer_legs import PlanItem, TransferLeg
-from app.utils.balance_predicates import is_balance_contributing
 
 from ._chart import (
     ChartKey,
@@ -51,11 +48,8 @@ def is_transfer_leg(parent) -> bool:
 
     The ONE spelling of the ledger's shape dispatch (plan step
     ``balance:X-bi-6-3``, ruling **R-BAL101**): a transfer's movement books
-    against the owner's transit account under the ``transfer_movement``
-    source with the ``transfer`` leg kind, and the sites that decide that --
-    the counter leg, the source kind, the leg kind, whether it posts -- ask
-    this rather than each testing the shape for themselves (the leaf's
-    adversarial review counted three spellings).
+    against the owner's transit account, and any other against its parent's
+    category.
 
     **It asks what the parent IS, not a shadow's column** (leaf
     ``X-bi-6-4a``, ruling **R-BAL106**): every door handed the stored
@@ -83,129 +77,8 @@ def is_transfer_leg(parent) -> bool:
     return isinstance(parent, TransferLeg)
 
 
-def posting_kind_of(parent) -> int:
-    """Return the ``ref.posting_kinds`` id every leg of *parent*'s money carries.
-
-    Both legs of an ordinary-transaction entry carry the same kind, by the
-    transaction type; no Step-3 reader differentiates per-leg kind.  A
-    MOVEMENT's legs carry its PARENT's kind (plan step ``balance:X-bi-3b``): a
-    purchase against an envelope is an ``expense`` posting and a paycheck's
-    covering movement an ``income`` one, for the one reason
-    :func:`~._chart.ledger_class_of` gives -- and a transfer
-    leg's covering movement
-    a ``transfer`` one (plan step ``balance:X-bi-6-3``, ruling **R-BAL101**),
-    because a transfer between the owner's own accounts is neither income nor
-    expense, which is why its counter leg is the transit account and not a
-    category (ruling **R-BAL45**).  The kind the one-entry transfer shape
-    carried is the kind its two per-movement entries carry.
-
-    Args:
-        parent: An income or expense transaction, or a transfer leg
-            (:func:`is_transfer_leg`).
-
-    Returns:
-        The stored id of :attr:`PostingKindEnum.TRANSFER` for a leg's
-        money, else of :attr:`PostingKindEnum.INCOME` or ``.EXPENSE``.
-    """
-    if is_transfer_leg(parent):
-        return ref_cache.posting_kind_id(PostingKindEnum.TRANSFER)
-    return ref_cache.posting_kind_id(
-        PostingKindEnum.INCOME if parent.is_income else PostingKindEnum.EXPENSE
-    )
-
-
-def purchase_source(parent: PlanItem) -> PostingSourceEnum:
-    """Return the source kind a movement's legs are booked under, by its PARENT.
-
-    ``transfer_movement`` for a transfer LEG's covering movement and
-    ``purchase`` for every other (a purchase against an envelope, a bill's or
-    a paycheck's covering movement) -- plan step ``balance:X-bi-6-3``, ruling
-    **R-BAL101**.  The worked-out read names each line's source by it, as the
-    stored ledger's writer stamped it on each entry header and filtered its
-    posted side by it until plan task plan#3133 deleted that writer.  It was spelled inline in
-    ``_posting_purchases.emit_purchase_deltas`` until plan task plan#2526 gave
-    the read the same answer from the same place.
-
-    Args:
-        parent: The movement's parent as
-            :func:`app.services.transfer_legs.movement_parent` resolves it: a
-            plan row, or a transfer leg.
-
-    Returns:
-        :attr:`PostingSourceEnum.TRANSFER_MOVEMENT` or ``.PURCHASE``.
-    """
-    if is_transfer_leg(parent):
-        return PostingSourceEnum.TRANSFER_MOVEMENT
-    return PostingSourceEnum.PURCHASE
-
-
-def purchase_posts(parent: PlanItem, entry) -> bool:
-    """Return whether *entry* books a cash leg of its own -- ruling **R-FM**.
-
-    "Is this purchase in the ledger", read by the worked-out read (it was
-    the stored ledger's writer's, ``_posting_purchases.purchase_posts``,
-    until plan task plan#2526 moved it here, and the writer read it here
-    until plan task plan#3133 deleted it).  Two terms:
-
-    * the PARENT contributes to a balance at all (not soft-deleted, not Credit
-      or Cancelled) -- :func:`~app.services.cash_ledger.movement_cash_leg`'s
-      totality rule, the family's since ruling **R-FM**;
-    * its bank posting day is RECORDED -- the trigger itself.
-
-    **Both restate a narrowing the read's loader already made**, and finding
-    **plan#3294** holds that: its one caller hands it only the movements
-    :func:`app.services.cash_ledger.owner_cash_records` returns, which the
-    cash fold's own clause set narrowed by the day on both arms and by the
-    gate on a plan row's (``cash_ledger._movement_scope._dated_arms``, the
-    narrowings :func:`app.services.cash_ledger._events.settled_cash_facts`
-    reads too).  The terms stood here while the stored ledger's writer
-    called this on movements no loader had narrowed.
-
-    **A card purchase is no longer a term, because none reaches here**
-    (ruling **plan#3292**).  The loader's ``is_credit IS FALSE`` keeps it out
-    of the fold and the read alike: it leaves through its own CC Payback
-    sibling and never touches this account.  A third term here said so
-    again until that ruling deleted it.  The rule is still stated twice on
-    the read's path, by that clause and by
-    :func:`~app.services.cash_ledger.movement_cash_leg`, which prices a card
-    purchase at ``0.00`` for the readers outside the loader (the statement
-    matcher's accepted register and its release among them); plan step
-    ``credit_card:CC-7`` deletes the flag and both (finding **plan#2975**).
-
-    It reads no status of the parent beyond the contributing gate, deliberately:
-    a purchase against a still-PROJECTED envelope has left the bank exactly as
-    one against a closed envelope has.  The same three narrowings decide a
-    transfer's covering movement (plan step ``balance:X-bi-6-3``, ruling
-    **R-BAL101**), which is what let ``sync_transfer_postings`` drop the
-    ``settled`` flag it used to be told: a settle dates the movement and a
-    revert un-dates it (ruling **R-BAL61**), so the movement's own state says
-    whether its leg is in the ledger.
-
-    **A transfer LEG posts its record by the same three narrowings** (leaf
-    ``X-bi-6-4a``): its gate is the TRANSFER's, read through the leg, so the
-    fold's leg arm (``settled_cash_facts``) and this answer from one parent.
-    A fourth term asked whether *entry* was the leg's record, for a movement
-    under a DEAD shadow of its transfer (no leg's record, so it posted
-    nothing); every movement a side links is that side's record since plan
-    step ``balance:X-bi-6-4d-2`` (a side holds at most one, and a record is
-    its side's link), so the term answered ``True`` for every movement a door
-    hands here and was deleted when the leg's record stopped being a field
-    (ruling **plan#1984**, finding **plan#2013**).
-
-    Args:
-        parent: The movement's parent, as
-            :func:`~app.services.transfer_legs.movement_parent` resolves it
-            FOR *entry*: a plan row, or the transfer leg on *entry*'s side.
-        entry: The movement.
-
-    Returns:
-        True when the ledger should hold a cash leg for *entry*.
-    """
-    return is_balance_contributing(parent) and entry.settled_on is not None
-
-
 def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
-    """Return the debit-positive ledger target for a POSTED movement.
+    """Return a dated movement's two legs, debit-positive, by chart key.
 
     The ONE ledger target a row's family has (plan step
     ``balance:X-bi-4a``, ruling **R-BAL80**: a plan row books nothing of its

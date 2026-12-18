@@ -141,8 +141,8 @@ def template_checks() -> tuple[tuple[str, str, int], ...]:
     baked template, and ``tests/test_scripts/test_init_database_one_transaction.py`` of a first
     boot (``init_fresh_database``, which applies each family itself).  A family added here is
     graded on both paths (review L1 of the ``salary:S11-a`` carry-merge).  Counts are EXACT, from
-    each producer's own constant.  Not listed: the posting and opening triggers, whose modules
-    export no constant naming their triggers (finding BAL-542).
+    each producer's own constant.  Not listed: the opening triggers, whose module exports no
+    constant naming them (finding BAL-542).
 
     Returns:
         One ``(label, sql, expected)`` per check.

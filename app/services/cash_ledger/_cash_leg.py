@@ -343,8 +343,8 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
       states for the parent (ruling **R-FM**).
 
     It does NOT read ``settled_on``: whether a movement has POSTED is a
-    question about the event stream and the ledger (``_events.
-    settled_cash_facts``, ``ledger_lines.purchase_posts``), while the
+    question about the event stream and the ledger, which both load the
+    dated movements alone (``_movement_scope._dated_arms``), while the
     plan holds an UNPOSTED one in flight at the same figure
     (``_events.in_flight_movements``) and the statement matcher prices it at
     what the bank would show for it.  The one figure all three want is this.

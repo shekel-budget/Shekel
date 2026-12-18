@@ -46,7 +46,7 @@ class TestOracleIsNotVacuous:
 
             real_read = _ledger_reads.worked_out_lines
             monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args) if line.movement_id is None
+                line for line in real_read(*args) if line.budgeted_period_id is None
             ])
 
             assert account_net(

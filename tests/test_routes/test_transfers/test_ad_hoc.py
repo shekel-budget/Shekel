@@ -7,7 +7,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.utils.dates import display_today
-from tests._ledger_reads import net_posted_by_day, transfer_family_movement_ids
+from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import (
     an_entered_day,
     on_both_sides,
@@ -321,7 +321,7 @@ class TestAdHoc:
             db.session.commit()
 
             def _ledger_days():
-                return sorted(net_posted_by_day(transfer_family_movement_ids(xfer.id)))
+                return sorted(net_booked_by_day(db.session, xfer.scenario_id))
 
             days_before = _ledger_days()
             assert days_before == [settled_a_week_ago]

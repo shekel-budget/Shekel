@@ -7,8 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
@@ -19,8 +18,9 @@ from tests._ledger_reads import (
     account_net,
     filed_period_id,
     linked_key_of,
+    opening_lines,
     scenario_lines,
-    source_lines,
+    trueup_lines,
 )
 from tests._test_helpers import (
     create_loan_account,
@@ -33,8 +33,8 @@ from ._helpers import (
     _ONE_HOUR,
     _PINNED_OPENING_DAY,
     _add_assertion,
-    _correction_net_in_period,
     _make_account,
+    _trueup_net_in_period,
 )
 
 
@@ -129,18 +129,15 @@ class TestCorrectionPeriodAttribution:
             assert following.start_date > self._ASSERTION_DAY
             _db.session.commit()
 
-            assert _correction_net_in_period(
-                account.id, scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP, containing.id,
+            assert _trueup_net_in_period(
+                account, scenario_id, containing.id,
             ) == Decimal("50.00")
-            assert _correction_net_in_period(
-                account.id, scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP, following.id,
+            assert _trueup_net_in_period(
+                account, scenario_id, following.id,
             ) == Decimal("0.00")
             assert {
-                line.entry_date for line in source_lines(
+                line.entry_date for line in trueup_lines(
                     _db.session, linked_key_of(_db.session, account.id), scenario_id,
-                    PostingSourceEnum.ACCOUNT_TRUEUP,
                 )
             } == {self._ASSERTION_DAY}
             assert account_net(
@@ -176,21 +173,18 @@ class TestCorrectionPeriodAttribution:
                 account, "600.00", settle_instant_on(self._ASSERTION_DAY),
             )
             _db.session.commit()
-            assert _correction_net_in_period(
-                account.id, scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP, fallback.id,
+            assert _trueup_net_in_period(
+                account, scenario_id, fallback.id,
             ) == Decimal("100.00")
 
             containing = self._period_containing_the_day(seed_user)
             _db.session.commit()
 
-            assert _correction_net_in_period(
-                account.id, scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP, fallback.id,
+            assert _trueup_net_in_period(
+                account, scenario_id, fallback.id,
             ) == Decimal("0.00")
-            assert _correction_net_in_period(
-                account.id, scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP, containing.id,
+            assert _trueup_net_in_period(
+                account, scenario_id, containing.id,
             ) == Decimal("100.00")
             assert account_net(
                 _db.session, account.id, scenario_id,
@@ -250,18 +244,18 @@ class TestCorrectionPeriodAttribution:
             _db.session.commit()
 
             # Filtered on the DAY: what files there is the books the case
-            # restated, and the question is the paycheck those lines name.
+            # restated, and the question is the paycheck those lines name.  Each
+            # half's opening is told by the equity it books against.
             lines = scenario_lines(_db.session, scenario_id)
-            for source in (
-                PostingSourceEnum.ACCOUNT_OPENING,
-                PostingSourceEnum.LOAN_OPENING,
+            for equity in (
+                LedgerAccountKindEnum.ANCHOR_EQUITY,
+                LedgerAccountKindEnum.EQUITY_OPENING,
             ):
-                source_kind_id = ref_cache.posting_source_id(source)
                 assert {
                     filed_period_id(line, seed_user["user"].id) for line in lines
-                    if line.source_kind_id == source_kind_id
+                    if line.key.kind is equity
                     and line.entry_date == self._PRE_SCHEDULE_DAY
-                } == {earliest.id}, source
+                } == {earliest.id}, equity
 
     def test_an_owner_with_no_materialised_period_is_refused_loudly(
         self, app, db, seed_user,
@@ -295,9 +289,8 @@ class TestCorrectionPeriodAttribution:
             _db.session.query(PayPeriod).filter_by(user_id=owner_id).delete()
             _db.session.commit()
 
-            (opening,) = source_lines(
+            (opening,) = opening_lines(
                 _db.session, linked_key_of(_db.session, account.id), scenario_id,
-                PostingSourceEnum.ACCOUNT_OPENING,
             )
             assert opening.amount == Decimal("500.00")
             with pytest.raises(
@@ -387,9 +380,8 @@ class TestLedgerAgreesWithTheGridOnAssertionPeriods:
                 column = grid.columns.get(period.id)
                 if column is None:
                     continue
-                assert _correction_net_in_period(
-                    account.id, scenario_id,
-                    PostingSourceEnum.ACCOUNT_TRUEUP, period.id,
+                assert _trueup_net_in_period(
+                    account, scenario_id, period.id,
                 ) == column.book_vs_bank
                 compared += 1
             assert compared == len(periods)

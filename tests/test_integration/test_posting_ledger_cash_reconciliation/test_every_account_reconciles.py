@@ -4,6 +4,7 @@ every settled transaction posts; scenarios and owners stay apart.
 
 from __future__ import annotations
 
+from collections import Counter
 from decimal import Decimal
 
 import pytest
@@ -24,9 +25,10 @@ from app.services.ledger_lines import category_key
 from app.utils.balance_predicates import settled_status_ids
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
+    budgeted_lines,
+    budgeted_nets_by_key,
     ledger_net,
-    period_nets_of_movements,
+    linked_key_of,
     trial_balance,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
@@ -48,11 +50,13 @@ from ._helpers import (
 
 
 def _assert_every_settled_transaction_posts(user_id: int) -> None:
-    """Assert every settled, nonzero-effect cash transaction books >= 1 line.
+    """Assert every settled, nonzero-effect cash transaction books its lines.
 
     The per-transaction completeness backstop: a settled, non-deleted,
-    non-transfer transaction with a NONZERO cash effect must book at least
-    one worked-out line (no silent unposted row).  A zero-effect row (an
+    non-transfer transaction with a NONZERO cash effect must book a worked-out
+    line for each of its dated non-card movements: on the movement's account, in
+    the row's paycheck, on the movement's day, of its signed amount.  Each line is
+    matched once, so two rows alike in all four need two.  A zero-effect row (an
     envelope closed from card purchases alone, so its family holds no dated
     non-card movement) books nothing and is correctly NOT required to have a
     line.
@@ -67,15 +71,32 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
         )
         .all()
     )
+    unmatched = Counter(
+        (scenario_id, line.key, line.budgeted_period_id, line.entry_date, line.amount)
+        for scenario_id in {txn.scenario_id for txn in settled}
+        for line in budgeted_lines(_db.session, scenario_id)
+    )
     for txn in settled:
         if _signed_cash_effect(txn) == 0:
             # A zero-effect settled row (all-credit envelope) books nothing.
             continue
-        # The row's FAMILY (plan step X-bi-3a): a covered bill's money is
-        # booked under its covering movement, not under the row.
-        assert period_nets_of_movements(family_movement_ids(txn), txn.scenario_id), (
-            f"settled transaction {txn.id} with a nonzero effect books no line"
+        # The row's movements (plan step X-bi-3a): a covered bill's money is
+        # its covering movement's, not the row's.
+        booked = Counter(
+            (
+                txn.scenario_id, linked_key_of(_db.session, entry.account_id),
+                txn.pay_period_id, entry.settled_on,
+                entry.amount if txn.is_income else -entry.amount,
+            )
+            for entry in txn.entries
+            if not entry.is_credit and entry.settled_on is not None
         )
+        short = booked - unmatched
+        assert not short, (
+            f"settled transaction {txn.id} with a nonzero effect books no line "
+            f"for {dict(short)}"
+        )
+        unmatched -= booked
 
 
 # ---------------------------------------------------------------------------
@@ -413,13 +434,22 @@ class TestEverySettledTransactionPosts:
             db.session.flush()
             transaction_service.settle_transaction(all_credit)
             db.session.commit()
-            all_credit_id = all_credit.id
 
             _assert_every_settled_transaction_posts(user_id)
-            # The zero-effect FAMILY books nothing (no silent spurious line).
-            assert period_nets_of_movements(
-                family_movement_ids(all_credit_id), scenario_id,
-            ) == {}
+            # The zero-effect row books nothing (no silent spurious line): the
+            # whole scenario's settled money is the two expenses', 50.00 and
+            # 40.00 out of Checking.
+            assert budgeted_nets_by_key(db.session, scenario_id) == {
+                linked_key_of(db.session, seed_user["account"].id): Decimal("-90.00"),
+                category_key(
+                    seed_user["categories"]["Groceries"].id,
+                    LedgerAccountClassEnum.EXPENSE,
+                ): Decimal("50.00"),
+                category_key(
+                    seed_user["categories"]["Rent"].id,
+                    LedgerAccountClassEnum.EXPENSE,
+                ): Decimal("40.00"),
+            }
             _assert_full_reconciliation(scenario_id)
 
 

@@ -86,7 +86,7 @@ def _noon(year: int, month: int, day: int) -> datetime:
 # the lines themselves it shares, and the source tables grade those.
 
 # The accounting sign convention, restated INDEPENDENTLY of
-# ``ref_cache.ledger_class_is_debit_normal`` (which the reader signs by): a
+# ``LedgerAccountClassEnum.is_debit_normal`` (which the reader signs by): a
 # debit-normal class presents its debit-positive net as-is, a credit-normal
 # class presents the negated net.  Asset and Expense are debit-normal; Liability,
 # Income, and Equity are credit-normal.

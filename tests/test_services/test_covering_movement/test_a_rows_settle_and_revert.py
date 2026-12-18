@@ -487,7 +487,7 @@ class TestTheBareSeamUnDatesAndKeeps:
     ``status_seam.apply_status_change`` un-dates the movement and keeps it,
     so this class asserts nothing about postings: the ledger every reader
     reads is worked out from the movements, where an un-dated one books
-    nothing (``ledger_lines.purchase_posts``).  Integrity check DC-10 graded
+    nothing (``cash_ledger.load_dated_movements``).  Integrity check DC-10 graded
     the stored legs a caller of the bare seam could leave until plan task
     plan#3077 deleted it with the deploy's ledger hooks.
     """

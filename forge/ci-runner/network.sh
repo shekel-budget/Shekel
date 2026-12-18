@@ -60,6 +60,10 @@ readonly CI_ADDR=10.250.255.1
 # Gitea's port (forge/gitea/): the slots register each machine's runner there
 # (slot.sh).
 readonly GITEA_PORT=3000
+# The port of the server of CI's inputs (forge/ci-inputs/): every download a
+# machine makes goes through it, as its proxy.  machine-config names it to the
+# machine (init.sh).
+readonly INPUTS_PORT=3128
 # The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
 # Each is the port its service publishes on 127.0.0.1.  A card that adds a
 # service adds its port here, then runs apply and network-test.sh again.
@@ -432,6 +436,8 @@ cmd_tap_down() {
 }
 
 # The machine's kernel configures eth0 from `ip=` (IP_PNP), with no name server.
+# `shekel.inputs=` is the server of CI's inputs, which init.sh hands Docker and
+# the runner as their proxy.
 cmd_machine_config() {
     local slot=$1 tap machine host
     check_slot "${slot}"
@@ -439,8 +445,9 @@ cmd_machine_config() {
     machine="$(machine_addr "${slot}")"
     host="$(host_addr "${slot}")"
     jq --arg tap "${tap}" --arg ip "ip=${machine}::${host}:255.255.255.252::eth0:off" \
+        --arg inputs "shekel.inputs=http://${CI_ADDR}:${INPUTS_PORT}" \
         '.["network-interfaces"] = [{"iface_id": "eth0", "host_dev_name": $tap}]
-         | .["boot-source"].boot_args += " " + $ip'
+         | .["boot-source"].boot_args += " " + $ip + " " + $inputs'
 }
 
 main() {

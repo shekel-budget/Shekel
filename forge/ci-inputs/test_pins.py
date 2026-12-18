@@ -64,7 +64,8 @@ sdist = {{ url = "{PYPI}/source_only.tar.gz", hash = "{_sha256('4')}" }}
     "Dockerfile": f"""# FROM a comment
 FROM ghcr.io/astral-sh/uv:1.2@{_sha256('a')} AS uv
 FROM python:3.14-slim@{_sha256('b')} AS builder
-RUN apt-get update \\
+RUN --mount=type=secret,id=proxy,env=http_proxy \\
+    --network=default apt-get update \\
     # apt-get install commented
     && apt-get upgrade -y openssl \\
 

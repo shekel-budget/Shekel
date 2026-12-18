@@ -57,6 +57,9 @@ _ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>
 _SERVICE = re.compile(r"  (?P<name>[\w-]+):")
 # Where one command of a RUN ends and the next begins.
 _NEXT_COMMAND = re.compile(r"[;&|]+")
+# A RUN's own flags, BuildKit's and never apt's, which come before its commands: a secret mounted
+# for a step's downloads (the Dockerfile's), or the step's network.
+_RUN_FLAGS = re.compile(r"(?:--\S+\s+)*")
 _RUNS_APT = re.compile(r"apt-get|(?<![\w./-])apt(?![\w./-])")
 # The forms of it that are read.  Any other option could have the filler's own apt run a program.
 _APT_STEP = re.compile(r"apt-get (?:update|(?P<step>(?:upgrade|install)"
@@ -233,6 +236,8 @@ def _apt_steps(instruction: str, base: Pin | None) -> Iterator[Pin]:
     """
     keyword, _, commands = instruction.partition(" ")
     runs = keyword.upper() == "RUN"
+    if runs:
+        commands = commands[_RUN_FLAGS.match(commands).end():]
     for command in _NEXT_COMMAND.split(commands if runs else instruction):
         if _RUNS_APT.search(command) is None:
             continue

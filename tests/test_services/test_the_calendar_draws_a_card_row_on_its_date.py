@@ -165,15 +165,18 @@ def test_checking_draws_the_cards_row_on_its_date_and_its_own_row_on_its_paychec
     assert january.total_expenses == Decimal("200.00")
 
 
-def test_a_payment_into_the_card_counts_from_its_date_once_a_true_up_holds_it(
+def test_a_payment_into_the_card_is_drawn_on_its_date_before_and_after_a_true_up(
     seed_user, seed_periods, monkeypatch,
 ):
-    """$300 sent to the Visa dated Jan 14 in the Jan 16 paycheck: Jan 16 until a true-up holds it.
+    """$300 sent to the Visa dated Jan 14 in the Jan 16 paycheck: drawn Jan 14 throughout.
 
-    Ruling plan#2963: a transfer into a card lands with its paycheck, by ruling
-    R-G, until a true-up dated on or after it, which then holds it, so the card
-    counts it from its own date.  The card's calendar draws its side where the
-    card counts it: Jan 16 before the card is trued up on Jan 15, Jan 14 after.
+    A payment into the card is dated by its own date, read everywhere (ruling
+    plan#4823), so the card's calendar draws its side on Jan 14 whether or not a
+    true-up holds it.  What the Jan 15 true-up changes is the day its money is
+    held (ruling plan#2963): before it, read on Jan 15, ruling R-G lands it
+    tomorrow, Jan 16, the gap finding N-58 names for every account; after it, Jan
+    14, inside that true-up.  Until task plan#4588 the card dated it by its
+    paycheck's day until a true-up held it, and the calendar drew it on Jan 16.
     """
     card = _card(seed_user)
     _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 14))
@@ -182,6 +185,6 @@ def test_a_payment_into_the_card_counts_from_its_date_once_a_true_up_holds_it(
     _true_up(card, "0.00", date(2026, 1, 15))
     after = _month(seed_user, monkeypatch, 1, date(2026, 1, 15), card)
 
-    assert [day for day, entries in before.day_entries.items() if entries] == [16]
+    assert [day for day, entries in before.day_entries.items() if entries] == [14]
     assert [day for day, entries in after.day_entries.items() if entries] == [14]
     assert after.day_totals[14] == (Decimal("300.00"), _ZERO)

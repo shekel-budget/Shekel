@@ -156,8 +156,14 @@ def _payment_of(
 
     Returns:
         The :class:`_Payment`.  The latest date money can carry and still
-        shrink it is *paycheck*'s last day for a payment repeating on paydays,
-        and *dated_on* for any other (:mod:`._card_payment`'s docstring).
+        shrink it is *dated_on* for a payment on deadlines, and for one
+        repeating on paydays the later of *dated_on* and *paycheck*'s last day
+        (:mod:`._card_payment`'s docstring): a row moved into a paycheck that
+        has ended is dated today (ruling plan#4823), after that paycheck's last
+        day, and money dated by its own day is still its to count.  Its
+        paycheck's last day alone falls before the rule's day there, and the
+        money it counts after that day (:func:`~._card_credits._counted_after`)
+        would come out negative.
     """
     on_paydays = _repeats_on_paydays(definition)
     return _Payment(
@@ -167,7 +173,7 @@ def _payment_of(
         dated_on=dated_on,
         lands_on=lands_on,
         on_paydays=on_paydays,
-        counts_to=paycheck.end_date if on_paydays else dated_on,
+        counts_to=max(paycheck.end_date, dated_on) if on_paydays else dated_on,
         transfer_id=transfer_id,
     )
 

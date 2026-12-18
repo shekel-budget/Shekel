@@ -62,7 +62,9 @@ a payment on the close day counts and one after the due date does not; an earlie
 row paid late is not paid twice; and a purchase on the row's own day rolls to the
 next row.  In the everything-on-the-card amount, that makes the next payday after
 a purchase the one that pays it off (ruling plan#2910), whichever paycheck the
-purchase's row sits in.
+purchase's row sits in.  An each-payday row dated after its paycheck ends, which a
+move into a paycheck that has ended does (ruling plan#4823), counts money dated by
+its own day as well (:func:`~._card_payment_rule._payment_of`).
 
 **Money dated by the day before an overdue row lands counts wherever its window
 ends.**  Only an overdue row has such money, because only its landing day is later
@@ -90,7 +92,11 @@ are ordered by date and then id, and the later sees the earlier as a credit.
 
 **A credit's date is the earlier of its row's date and the day its money moved.**
 A row paid late still counts from its own date, so it is not paid twice, and a
-row paid early counts from the day the money arrived, for the same reason.  A
+row paid early counts from the day the money arrived, for the same reason.  Its
+row's date is the one date the row carries, unclamped, planned or marked
+(:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823), and a planned row's
+money never lands on the card before it, so a payment into the card dated outside
+its paycheck pays the same statement unmarked, typed over and marked.  A
 refund under an expense row is dated the day it was made, in flight or posted: the
 row it came back to was budgeted for something else, so that row's date says nothing
 about it.  In flight it joins the balance the day it was made, like any swipe on a
@@ -197,7 +203,7 @@ from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk, sum_projected
 from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import TransferLeg, transfer_side_leg
 from app.utils.money import ZERO
 
 from ._assertions import CashAnchorCorrection
@@ -223,9 +229,9 @@ from ._card_payment_rule import (
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
-    _planned_day,
     _stated_through,
     _WorkedOutRow,
+    dated_on_a_card,
 )
 from ._fold import sample_cumulative
 from ._landing import landing_day
@@ -802,8 +808,9 @@ class CardPayments:
         """
         if xfer.id in self._priced:
             return self._priced[xfer.id].amount
-        period = self.calendar.require_period(FiledRow.for_row(xfer))
-        dated_on = period.attribution_day(xfer.due_date)
+        dated_on = dated_on_a_card(
+            transfer_side_leg(xfer, is_income=True), self.calendar,
+        )
         return self._price(
             self._row_payment(xfer, dated_on, dated_on),
             list(self._priced.values()),
@@ -843,7 +850,7 @@ class CardPayments:
                 and item.transfer.transfer_template_id == template_id
             ):
                 continue
-            dated_on = _planned_day(item, self.calendar)
+            dated_on = dated_on_a_card(item, self.calendar)
             if dated_on >= on:
                 dated.append((dated_on, self._figure(item)))
         return _first_day_of(dated)

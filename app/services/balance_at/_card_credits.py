@@ -27,17 +27,12 @@ from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    CashSourceFact,
-    InFlightMovement,
-    sum_projected,
-)
+from app.services.cash_ledger import CashLedgerWalk, CashSourceFact, sum_projected
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
-from ._cash_plan import _CashPlan, _PlanItem, _planned_day
+from ._cash_plan import _CashPlan, dated_on_a_card
 from ._statements_due import NextCardPayment
 
 
@@ -48,10 +43,15 @@ class _Credit:
     Attributes:
         dated_on: The day it counts from: by the last day a payment counts
             (:attr:`~._card_payment._Payment.counts_to`), it can shrink that payment.
+            The earlier of its row's date and the day its money moves (the
+            module docstring of :mod:`._card_payment`): planned, its row's date
+            (:func:`~._cash_plan.dated_on_a_card`), which its money never moves
+            before; recorded, :func:`_recorded_credit_date`.
         held_from: The day it joins the card's running total: after a day the
-            rule reads, it is not yet inside that day's balance.  Before
-            :attr:`dated_on` only for a transfer dated past its paycheck, whose legs
-            land at that paycheck's clamp.
+            rule reads, it is not yet inside that day's balance.  Never before
+            :attr:`dated_on`, so no balance holds money dated after its day.
+            A transfer dated past its paycheck landed at that paycheck's clamp
+            until task plan#4588, before its date.
         amount: What it brings in, positive.
         transfer_id: The transfer it is a side of, ``None`` for a plan row's: a
             row's own money is never a credit against itself.
@@ -82,24 +82,6 @@ def _is_own(credit: _Credit, own: "int | None") -> bool:
         ``True`` only for a side of the payment's own row.
     """
     return own is not None and credit.transfer_id == own
-
-
-def _own_day(item: _PlanItem, calendar: PayCalendar) -> date:
-    """Return the day a planned credit says it falls, its paycheck's clamp aside.
-
-    Money dated Jan 28 does not count against a Jan 27 row whichever paycheck it
-    is filed in, though the fold lands a transfer's legs at that paycheck's clamp.
-
-    Args:
-        item: A plan item.
-        calendar: The owner's pay calendar.
-
-    Returns:
-        Its own date, or the day :func:`~._cash_plan._planned_day` gives one with
-        none.
-    """
-    own = None if isinstance(item, InFlightMovement) else item.due_date
-    return own if own is not None else _planned_day(item, calendar)
 
 
 def _money_coming(
@@ -234,11 +216,39 @@ def _filed(fact: CashSourceFact) -> FiledRow:
 
 
 def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
-    """Return the day a recorded credit counts from (the module docstring)."""
+    """Return the day a recorded credit counts from: its row's date or the day it moved.
+
+    The earlier of the two (:mod:`._card_payment`'s module docstring): paid
+    late, it counts from its row's date, so it is not paid twice; paid early,
+    from the day it moved.  Its row's date is the one a planned credit is
+    dated by (:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823): the
+    parent's own ``due_date``, unclamped, or its paycheck's day with none.  So
+    a payment into the card marked as moved on its date reads as it did
+    unmarked.  It read the paycheck's clamp of that date until task plan#4588,
+    and a payment dated outside its paycheck moved onto another statement when
+    marked: $200 dated Jan 3 in the Jan 16 paycheck, marked as moved Jan 6,
+    counted from Jan 6, after a Jan 5 close it was dated before.
+
+    A refund under an expense row is dated the day it was made: that row was
+    budgeted for something else, so its date says nothing about the refund.
+
+    Args:
+        fact: A recorded movement into the card.
+        calendar: The owner's pay calendar, read for a row with no date.
+
+    Returns:
+        The day it counts from.
+
+    Raises:
+        RuntimeError: A row with no date names a pay period *calendar* does
+            not hold.
+    """
     if not fact.is_income:
         return fact.purchased_on
-    period = calendar.require_period(_filed(fact))
-    return min(period.attribution_day(fact.parent_due_date), fact.settled_on)
+    row_day = fact.parent_due_date
+    if row_day is None:
+        row_day = calendar.require_period(_filed(fact)).attribution_day(None)
+    return min(row_day, fact.settled_on)
 
 
 def _recorded_credits(
@@ -280,7 +290,7 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
         One :class:`_Credit` per planned item worth more than zero.
     """
     dated = [
-        (item, _own_day(item, calendar), lands_on)
+        (item, dated_on_a_card(item, calendar), lands_on)
         for lands_on, items in plan.by_day.items()
         for item in items
     ]

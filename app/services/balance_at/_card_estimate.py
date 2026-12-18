@@ -449,14 +449,19 @@ def _first_occurrence_after(
 
 
 def _dated_on(unwritten: UnwrittenOccurrence) -> date:
-    """Return the day an occurrence's row would be dated: its due date clamped into its paycheck.
+    """Return the day an occurrence's row would be dated: the due date it would carry.
 
-    The day a saved row is dated by (:func:`~._cash_plan._planned_day`) and an
-    estimated flow attributed to (:attr:`~._cash_estimate.EstimatedFlow
-    .attributed_on`), so the payment, the payer's debit and a saved row read
-    one day.
+    The day a saved row of the card's is dated by, its own date
+    (:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823), so an occurrence
+    and a saved row read one day.  Its paycheck always holds it
+    (:func:`~app.services.recurrence._row_day.date_row`: a cadence funded by
+    the paycheck containing its date is due on it, every other on its
+    paycheck's payday), so the payer's debit, attributed to its paycheck's
+    clamp of it (:attr:`~._cash_estimate.EstimatedFlow.attributed_on`), reads
+    that day too.  It read that clamp until task plan#4588, the saved row's
+    old dating, which never moved one.
     """
-    return unwritten.period.attribution_day(unwritten.due_date)
+    return unwritten.due_date
 
 
 def _the_rest(

@@ -107,19 +107,18 @@ def test_a_row_paid_early_hands_both_to_the_row_after(
     assert _shown(seed_user, payment, jan_6) == (_JAN_30, _ZERO, None)
 
 
-def test_a_row_moved_into_a_past_paycheck_is_the_grids(
+def test_a_row_moved_into_a_past_paycheck_is_next_on_its_new_date(
     seed_user, seed_periods, monkeypatch,
 ):
     """Statement mode on due dates, Jan 27's row moved Jan 20 into the Jan 2 paycheck.
 
-    Moved into a paycheck that ended Jan 15, it is dated Jan 20, today (ruling
-    plan#4823), and the fold reads it at that paycheck's last day, Jan 15: it still
-    owes the Jan 5 statement's $800, unmarked, the grid shows it there, so it is not
-    next.  The next is Feb 27's row, the Feb 5 statement's 800 - 800 = $0.00.  The
-    Next date read Jan 27 beside that $0.00 until plan#3894.
+    Moved into a paycheck that ended Jan 15, it is dated Jan 20, today, and every
+    reader reads that one date (ruling plan#4823): it pays the Jan 5 statement's
+    $800.00 today, so it is next, at $800.00.  Until task plan#4588 the fold read it
+    at that paycheck's last day, Jan 15, so it was not next and the page named Feb
+    27's $0.00; the Next date read Jan 27 beside that $0.00 until plan#3894.
     """
     jan_20 = date(2026, 1, 20)
-    feb_27 = date(2026, 2, 27)
     payment = _paid_off_each_payday(
         seed_user, seed_periods, monkeypatch, jan_20,
         mode=CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
@@ -132,7 +131,7 @@ def test_a_row_moved_into_a_past_paycheck_is_the_grids(
 
     assert (row.due_date, row.occurs_on) == (jan_20, date(2026, 1, 27))
     assert _price(payment, jan_20, jan_20) == _EIGHT_HUNDRED
-    assert _shown(seed_user, payment, jan_20) == (feb_27, _ZERO, None)
+    assert _shown(seed_user, payment, jan_20) == (jan_20, _EIGHT_HUNDRED, None)
 
 
 def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatch):

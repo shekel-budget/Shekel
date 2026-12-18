@@ -320,8 +320,9 @@ class Statement:
         ruling plan#3046): ticked on the statement's day it moved off the
         statement its date put it on, and a payment dated after the statement is
         not offered, as a bill is not.  A worked-out payment's own date is the
-        day its fold dates it.  A row dated before a paycheck that has not
-        started is not offered yet (:attr:`offerable_period_ids`, plan#3042).
+        one it carries, as every other row's is (ruling plan#4823).  A row
+        dated before a paycheck that has not started is not offered yet
+        (:attr:`offerable_period_ids`, plan#3042).
         ``None`` off a card, for a row planned on another account (the "Paid
         from this account" list), for an item with no date of its own (an
         envelope's unspent budget, an undated row), which the card holds forward
@@ -337,7 +338,7 @@ class Statement:
         opened_on = self.card_books_open_on
         if opened_on is None or item.account_id != self.account_id:
             return None
-        own = tick_day_on_a_card(item, opened_on=opened_on, calendar=self.calendar)
+        own = tick_day_on_a_card(item, opened_on=opened_on)
         return own.day if own is not None and own.moves else None
 
     def settle_day_of(self, item: "_Ticked") -> SettleDay:

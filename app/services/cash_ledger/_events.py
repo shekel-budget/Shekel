@@ -373,9 +373,11 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             the producer is total over, stated there.
         parent_due_date: The PARENT's ``due_date``, ``None`` for a parent with
             none: the day it was planned for, beside :attr:`settled_on`, the
-            day it moved.  Its one reader is the card rule, where a payment
-            made late still counts from the day it was due
-            (``balance_at._card_payment``, plan step ``credit_card:CC-6``).
+            day it moved.  Its one reader is the card rule, which dates money
+            into the card by the earlier of the two, so a payment made late
+            still counts from the day it was due, never its paycheck's clamp
+            of that day (``balance_at._card_credits._recorded_credit_date``,
+            task plan#4588).
         purchased_on: The day the movement was MADE, never after
             :attr:`settled_on` (``ck_transaction_entries_settled_not_before_purchase``).
             Its one reader is the card rule too, where a refund counts from the

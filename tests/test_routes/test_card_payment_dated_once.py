@@ -23,16 +23,19 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext, statements_to_fall_due
 from app.services.cash_ledger import resolve_transfer_amount
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _payoff,
+    _scheduled,
     _true_up,
 )
 from tests.test_services.test_card_payment_price import (
     _card,
+    _one_off,
     _settle,
     _spend,
     _type_over,
@@ -145,3 +148,238 @@ class TestACarriedPaymentIsDatedOnce:
         once = (Decimal("200.00"), _EIGHT_HUNDRED, _EIGHT_HUNDRED, _ZERO)
         assert typed == once
         assert marked == once
+
+
+_JAN_3 = date(2026, 1, 3)
+_JAN_5 = date(2026, 1, 5)
+_JAN_6 = date(2026, 1, 6)
+_JAN_7 = date(2026, 1, 7)
+_JAN_21 = date(2026, 1, 21)
+_JAN_27 = date(2026, 1, 27)
+_JAN_29 = date(2026, 1, 29)
+_FEB_3 = date(2026, 2, 3)
+_FEB_5 = date(2026, 2, 5)
+_FEB_6 = date(2026, 2, 6)
+_FEB_7 = date(2026, 2, 7)
+_FEB_8 = date(2026, 2, 8)
+_FEB_27 = date(2026, 2, 27)
+
+#: Each payment mode's definition, as the card's page makes it (``card_payoff.PAYMENT_CHOICES``).
+_MODES = {
+    "minimum": lambda seed_user, card: _scheduled(
+        seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
+    ),
+    "statement": lambda seed_user, card: _scheduled(
+        seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
+    ),
+    "payoff": lambda seed_user, card: _payoff(
+        seed_user, card, CardPaymentModeEnum.CARD_BALANCE,
+    ),
+}
+
+#: The task's example and its mirror: when the $800 is bought and in which paycheck, the
+#: $200's date in the Jan 16 to Jan 29 paycheck, the day it is marked as moved, across the
+#: close from its date, the day the pass is read, and the statement each case reads.
+_EXAMPLE = {
+    "bought": (_JAN_3, 0), "paid": _JAN_3, "moved": _JAN_6, "as_of": _JAN_7,
+    "closes": _JAN_5,
+}
+_MIRROR = {
+    "bought": (date(2026, 1, 20), 1), "paid": _FEB_6, "moved": _FEB_7, "as_of": _FEB_8,
+    "closes": _FEB_5,
+}
+
+def _case(base, mode, row_on, figures):
+    """*base* paid in *mode*: its payment row dated *row_on* reads the *figures* given."""
+    return {**base, "mode": mode, "row_on": row_on, "figures": figures}
+
+
+_CASES = [
+    # Example: $800 owed from Jan 3 and the $200 dated Jan 3, both before the Jan 5 close:
+    # the statement is 800 - 200 = $600.00.  Minimum: the $200 is no payment after the
+    # close, so Jan 27 asks the $25.00 floor.  Statement: Jan 27 asks the $600.00.  Payoff:
+    # Jan 16's row reads the balance at the end of Jan 15, 800 - 200 = $600.00.
+    pytest.param(
+        _case(_EXAMPLE, "minimum", _JAN_27, ("600.00", "25.00")), id="example-minimum",
+    ),
+    pytest.param(
+        _case(_EXAMPLE, "statement", _JAN_27, ("600.00", "600.00")), id="example-statement",
+    ),
+    pytest.param(
+        _case(_EXAMPLE, "payoff", _JAN_16, ("600.00", "600.00")), id="example-payoff",
+    ),
+    # Mirror: $800 owed from Jan 20 and the $200 dated Feb 6, after the Feb 5 close: the
+    # statement is $800.00.  Minimum: the $200 is a payment after the close, so Feb 27 asks
+    # 25 - 200, floored at $0.00.  Statement: Feb 27 asks 800 - 200 = $600.00.  Payoff:
+    # Jan 30's row reads $800 owed at the end of Jan 29 less the $200 dated Feb 6, inside
+    # its Jan 30 to Feb 12 paycheck: $600.00, paid before the close, so the statement is
+    # 800 - 600 = $200.00.
+    pytest.param(
+        _case(_MIRROR, "minimum", _FEB_27, ("800.00", "0.00")), id="mirror-minimum",
+    ),
+    pytest.param(
+        _case(_MIRROR, "statement", _FEB_27, ("800.00", "600.00")), id="mirror-statement",
+    ),
+    pytest.param(
+        _case(_MIRROR, "payoff", _JAN_30, ("200.00", "600.00")), id="mirror-payoff",
+    ),
+]
+
+
+def _dated_outside(seed_user, seed_periods, case):
+    """The $800 on the card, the case's payment, and $200 into the card dated outside its paycheck.
+
+    Returns:
+        The card, the payment's definition and the $200 transfer.
+    """
+    card = _card(seed_user)
+    bought_on, bought_in = case["bought"]
+    _spend(seed_user, card, seed_periods[bought_in], "800.00", bought_on)
+    payment = _MODES[case["mode"]](seed_user, card)
+    extra = _one_off(seed_user, card, seed_periods[1], "200.00", case["paid"])
+    return card, payment, extra
+
+
+def _statement_and_row(seed_user, card, payment, case):
+    """The statement closing on the case's close and its payment row, read at its as_of.
+
+    Returns:
+        The statement's balance and the figure of *payment*'s row dated the case's
+        ``row_on``.
+    """
+    db.session.expire_all()
+    ctx = BalanceContext.build(seed_user["user"].id, as_of=case["as_of"])
+    statement = next(
+        due for due in statements_to_fall_due(card, ctx) if due.closes == case["closes"]
+    )
+    row = db.session.query(Transfer).filter_by(
+        transfer_template_id=payment.id, due_date=case["row_on"], is_deleted=False,
+    ).one()
+    return statement.balance, resolve_transfer_amount(row, ctx.amounts())
+
+
+class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
+    """$200 into the card dated outside the Jan 16 to Jan 29 paycheck it is filed in.
+
+    The card closes on the 5th and falls due on the 27th (the module's terms aside), and its
+    payment is each mode the card's page offers.  Unmarked, marked as moved after the close
+    its date falls before or after (the example Jan 6, the mirror Feb 7), or marked on its
+    date as a tick on the card's panel records it (ruling plan#3046),
+    the payment counts from its date, and every figure reads the same.
+
+    **The failing control** (measured on card/1033 at d1b87c76e, the task's probe).  Marked,
+    the payment counted from the earlier of its paycheck's clamp of its date and the day it
+    moved: the example's from Jan 6, after the close, so the statement read $800.00 and the
+    minimum row $0.00; the mirror's from Jan 29, before the close, so the statement read
+    $600.00 and the minimum row $25.00, and a tick on its own date moved it the same way.
+    """
+
+    @pytest.mark.parametrize(
+        "marked_on", [None, "moved", "paid"], ids=["unmarked", "moved", "on-its-date"],
+    )
+    @pytest.mark.parametrize("case", _CASES)
+    def test_unmarked_and_marked_it_reads_one_figure(
+        self, seed_user, seed_periods, case, marked_on,
+    ):
+        """Each mode's statement and payment row: unmarked, marked as moved, or on its date."""
+        with _held_at(case["as_of"]):
+            card, payment, extra = _dated_outside(seed_user, seed_periods, case)
+            if marked_on is not None:
+                _settle(extra, case[marked_on])
+            read = _statement_and_row(seed_user, card, payment, case)
+
+        assert read == tuple(Decimal(figure) for figure in case["figures"])
+
+    def test_read_before_its_paycheck_ends_it_counts_from_its_date(
+        self, seed_user, seed_periods,
+    ):
+        """The mirror read on Jan 21, inside the paycheck: still after the Feb 5 close.
+
+        The card takes the $200 in on Feb 6, its date, and checking pays it on Jan 29, its
+        paycheck's last day, checking's rule for every row (ruling plan#2963's transfer
+        bullet, now dated by ruling plan#4823).  So the Feb 5 statement is $800.00 and the
+        minimum row on Feb 27 asks 25 - 200, floored at $0.00, as on Feb 8.  Checking reads
+        1,000 - 200 = $800.00 from Jan 29; the card owes $800.00 on Jan 29 and 800 - 200 =
+        $600.00 on Feb 6.  Before task plan#4588 the card took it in at that paycheck's last
+        day too, Jan 29, inside the Feb 5 statement: $600.00, and a $25.00 row, read Jan 21.
+        """
+        with _held_at(_JAN_21):
+            read_early = {**_case(_MIRROR, "minimum", _FEB_27, None), "as_of": _JAN_21}
+            card, payment, _extra = _dated_outside(seed_user, seed_periods, read_early)
+            figures = _statement_and_row(seed_user, card, payment, read_early)
+            jan_29 = _balances(seed_user, card, _JAN_21, _JAN_29)
+            feb_6 = _balances(seed_user, card, _JAN_21, _FEB_6)
+
+        assert figures == (_EIGHT_HUNDRED, _ZERO)
+        assert jan_29 == (_EIGHT_HUNDRED, -_EIGHT_HUNDRED)
+        assert feb_6 == (_EIGHT_HUNDRED, Decimal("-600.00"))
+
+
+class TestAPayoffRowDatedAfterItsPaycheck:
+    """A payoff row moved into a paycheck that has ended is dated the day it moved.
+
+    Its date is after its paycheck's last day, and money dated by its own day is still its to
+    count (``_card_payment_rule._payment_of``).
+    """
+
+    def test_it_counts_money_dated_by_its_own_day(self, seed_user, seed_periods):
+        """Jan 30's row moved Feb 2 into the Jan 16 paycheck: dated Feb 2, it asks $700.00.
+
+        $800 bought Jan 20.  On Feb 2 the owner moves Jan 30's payoff row into the Jan 16
+        paycheck, which ended Jan 29, so it is dated Feb 2 (ruling plan#4823).  On Feb 3 he
+        records $100 sent to the card, dated Jan 30 and moved Feb 2, and states the card owes
+        $900 on Feb 2 (a $200 charge that day).  The row pays the balance at the end of Feb 1,
+        800, less the $100 dated by its own day: $700.00, under the $900 now owed.  Its
+        paycheck's last day alone as the last day it counts money from put that $100 before
+        it, and the row asked 800 + 100 - 100 = $800.00 (measured with the change reverted).
+        """
+        with _held_at(_FEB_2):
+            card = _card(seed_user)
+            _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 20))
+            payoff = _payoff(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            moved = _row_of(payoff, _JAN_30)
+            transfer_service.update_transfer(
+                moved.id, moved.user_id, pay_period_id=seed_periods[1].id,
+            )
+            db.session.commit()
+        with _held_at(_FEB_3):
+            extra = _one_off(seed_user, card, seed_periods[2], "100.00", _JAN_30)
+            _settle(extra, _FEB_2)
+            _true_up(card, "900.00", _FEB_2)
+            db.session.expire_all()
+            ctx = BalanceContext.build(seed_user["user"].id, as_of=_FEB_3)
+            price = resolve_transfer_amount(_row_of(payoff, _JAN_30), ctx.amounts())
+
+        assert moved.due_date == _FEB_2
+        assert price == Decimal("700.00")
+
+    def test_marked_on_its_date_it_stays_off_the_statement_before_it(
+        self, seed_user, seed_periods,
+    ):
+        """The card closes on the 1st: Jan 30's row moved Feb 2 is no part of the Feb 1 statement.
+
+        $800 bought Jan 20, the card closing on the 1st and due on the 20th.  On Feb 2 Jan
+        30's payoff row is moved into the Jan 16 paycheck, which ended Jan 29, so it is dated
+        Feb 2, after the Feb 1 close: the statement holds the whole $800.00, and the row pays
+        the $800 owed at the end of Feb 1.  Marked as paid that day, it counts from Feb 2, the
+        earlier of its date and the day it moved, and the statement still reads $800.00.
+        Before task plan#4588 the marked row counted from its paycheck's clamp of its date,
+        Jan 29, inside the Feb 1 statement, which then read $0.00.
+        """
+        with _held_at(_FEB_2):
+            card = _card(seed_user, close_day=1, due_day=20)
+            _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 20))
+            payoff = _payoff(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            moved = _row_of(payoff, _JAN_30)
+            transfer_service.update_transfer(
+                moved.id, moved.user_id, pay_period_id=seed_periods[1].id,
+            )
+            db.session.commit()
+            read_on_feb_2 = {"closes": _FEB_1, "row_on": _FEB_2, "as_of": _FEB_2}
+            planned = _statement_and_row(seed_user, card, payoff, read_on_feb_2)
+            _settle(moved, _FEB_2)
+            marked = _statement_and_row(seed_user, card, payoff, read_on_feb_2)
+
+        assert moved.due_date == _FEB_2
+        assert planned == (_EIGHT_HUNDRED, _EIGHT_HUNDRED)
+        assert marked == (_EIGHT_HUNDRED, _EIGHT_HUNDRED)

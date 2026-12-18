@@ -67,7 +67,7 @@ readonly INPUTS_PORT=3128
 # The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
 # Each is the port its service publishes on 127.0.0.1.  A card that adds a
 # service adds its port here, then runs apply and network-test.sh again.
-readonly CI_PORTS=("${GITEA_PORT}")
+readonly CI_PORTS=("${GITEA_PORT}" "${INPUTS_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
 readonly SLOT_COUNT=64

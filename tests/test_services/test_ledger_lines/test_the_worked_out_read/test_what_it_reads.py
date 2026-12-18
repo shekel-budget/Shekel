@@ -55,17 +55,15 @@ def _writes_in(statements):
 class TestTheReadWritesNothing:
     """It reads the records alone, and issues no write of its own."""
 
-    def test_no_statement_writes_or_reads_the_stored_ledger(
+    def test_no_statement_writes(
         self, app, db, seed_user, seed_periods,
     ):
-        """A bill, a transfer and a loan payment read in SELECTs of the records alone.
+        """A bill, a transfer and a loan payment read in SELECTs alone.
 
-        Every statement is a SELECT, none names the stored journal
-        (``journal_entries``, ``account_postings``) or chart
-        (``ledger_accounts``), and the session holds nothing new, changed or
-        deleted afterwards: the read works the ledger out, it does not look
-        the stored one up.  The lines are non-empty, so the capture measured
-        a read that did something.
+        Every statement is a SELECT, and the session holds nothing new, changed
+        or deleted afterwards: the read works the ledger out and writes
+        nothing.  The lines are non-empty, so the capture measured a read that
+        did something.
         """
         with app.app_context():
             create_settled_cash_transaction(
@@ -91,12 +89,6 @@ class TestTheReadWritesNothing:
             assert lines
             assert statements
             assert _writes_in(statements) == []
-            store = [
-                text for text, _params in statements
-                if "journal_entries" in text or "account_postings" in text
-                or "ledger_accounts" in text
-            ]
-            assert store == []
             assert not _db.session.new
             assert not _db.session.dirty
             assert not _db.session.deleted

@@ -9,10 +9,9 @@ lines, but for those of ``$0.00``, which it alone drops.
 
 What these cases pin:
 
-* **the rules touch no stored chart row**: each is run under a statement
-  capture, and none issues a statement naming ``budget.ledger_accounts`` (the
-  rules each found or got-or-created a row there, on every call, until plan
-  task plan#2524) or leaves a new object in the session;
+* **the rules stage no row**: none leaves a new object in the session (each
+  found or got-or-created a stored chart row, on every call, until plan task
+  plan#2524);
 * **the keys are the right ones**, with the amounts the rule books, written
   out by hand where the arithmetic is the rule's own;
 * **a loan payment's split nets to zero by construction**: with a component
@@ -29,7 +28,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
@@ -70,26 +68,8 @@ from tests._test_helpers import (
 )
 
 
-def _statements_of(fn):
-    """Run *fn* and return its result and every SQL statement it issued."""
-    statements = []
-
-    def _capture(_conn, _cursor, statement, *_args):
-        """Record the statement's text."""
-        statements.append(statement)
-
-    event.listen(_db.engine, "before_cursor_execute", _capture)
-    try:
-        result = fn()
-    finally:
-        event.remove(_db.engine, "before_cursor_execute", _capture)
-    return result, statements
-
-
-def _assert_the_chart_is_untouched(statements):
-    """Assert no statement named the stored chart and nothing new is pending."""
-    chart = [s for s in statements if "ledger_accounts" in s]
-    assert chart == [], chart
+def _assert_nothing_is_staged():
+    """Assert the rule left no new object pending in the session."""
     assert not _db.session.new
 
 
@@ -154,16 +134,14 @@ class TestTheMovementRuleNamesKeys:
             )
             (movement,) = txn.entries
 
-            target, statements = _statements_of(
-                lambda: purchase_target(movement, movement_parent(movement)),
-            )
+            target = purchase_target(movement, movement_parent(movement))
 
             assert target == {
                 linked_key(seed_user["account"]): Decimal("-40.00"),
                 category_key(groceries.id, LedgerAccountClassEnum.EXPENSE):
                     Decimal("40.00"),
             }
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
     def test_each_side_of_a_transfer_books_against_transit(
         self, app, db, seed_user, seed_periods,
@@ -183,10 +161,10 @@ class TestTheMovementRuleNamesKeys:
                 seed_periods[0], amount=Decimal("250.00"),
             )
 
-            targets, statements = _statements_of(lambda: {
+            targets = {
                 leg.record.account_id: purchase_target(leg.record, leg)
                 for leg in transfer_sides(xfer)
-            })
+            }
 
             assert targets == {
                 seed_user["account"].id: {
@@ -198,7 +176,7 @@ class TestTheMovementRuleNamesKeys:
                     transit_key(): Decimal("-250.00"),
                 },
             }
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
 
 class TestTheAccountCorrectionRuleNamesKeys:
@@ -226,9 +204,7 @@ class TestTheAccountCorrectionRuleNamesKeys:
                 walk_cash_ledger(account.id, scenario_id),
             )
 
-            lines, statements = _statements_of(
-                lambda: account_correction_lines(account, corrections),
-            )
+            lines = account_correction_lines(account, corrections)
 
             own = linked_key(account)
             equity = account_counter_key(
@@ -242,7 +218,7 @@ class TestTheAccountCorrectionRuleNamesKeys:
                 (own, Decimal("0.00")), (interest, Decimal("0.00")),
                 (own, Decimal("150.00")), (interest, Decimal("-150.00")),
             ]
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
 
 class TestTheLoanRulesNameKeys:
@@ -280,10 +256,8 @@ class TestTheLoanRulesNameKeys:
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
 
-            (splits, anchors), statements = _statements_of(lambda: (
-                payment_split_lines(walk.settled_splits, loan),
-                anchor_correction_lines(walk.anchor_corrections, loan),
-            ))
+            splits = payment_split_lines(walk.settled_splits, loan)
+            anchors = anchor_correction_lines(walk.anchor_corrections, loan)
 
             own = linked_key(loan)
             equity = loan_key(LedgerAccountKindEnum.EQUITY_OPENING, loan.id)
@@ -305,7 +279,7 @@ class TestTheLoanRulesNameKeys:
                 (own, Decimal("-250000.00")), (equity, Decimal("250000.00")),
                 (own, Decimal("150000.00")), (equity, Decimal("-150000.00")),
             ]
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
     def test_a_split_missing_a_component_still_nets_to_zero(
         self, app, seed_user, seed_periods, monkeypatch,

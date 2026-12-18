@@ -36,8 +36,11 @@
 # system's authorities; and ``certificates``, the machine's trust bundle,
 # holding the server's.  Where a secret is not given, as on GitHub's runners,
 # its mount sets no variable and leaves no file, and the step runs as it
-# always has (measured 2026-12-17, Docker 29.10.2).  A secret is in no layer
-# and no record of the build but by its name.
+# always has.  A secret given is in no layer and no record of the build but
+# by its name: neither the server's address, nor its authority, nor the
+# machine's uv.toml was found in the image, its provenance at ``mode=max``,
+# the builder stage or the build's exported history (both measured
+# 2026-12-17 on Docker 29.10.2, the second in a job machine).
 
 # -- Stage 0: uv ------------------------------------------------------
 # uv installs ``uv.lock`` (ruling balance:R-BAL294): every package, indirect

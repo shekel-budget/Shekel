@@ -137,14 +137,14 @@ RUN --mount=type=bind,from=guest-downloads,target=/downloads \
         --wildcards '*/bin/node' \
     && useradd --uid 1001 --user-group --groups docker --home-dir /home/runner --no-create-home \
         --shell /bin/bash runner \
-    && mkdir -p /scratch /var/lib/docker /home/runner /etc/gitea-runner
+    && mkdir -p /scratch /var/lib/docker /home/runner /etc/gitea-runner /etc/uv
 COPY --from=inputs-certificate --chmod=0644 ca.crt /usr/local/share/ca-certificates/shekel-ci-inputs.crt
 RUN update-ca-certificates
+# COPY --chmod gives a directory it makes the file's mode, so the RUN above
+# makes /etc/uv and /etc/gitea-runner (measured 2026-12-15 and 2026-12-17:
+# 0644, which the runner could not enter).
 COPY --chmod=0644 uv.toml /etc/uv/uv.toml
 COPY --from=gitea-runner /gitea-runner /usr/local/bin/gitea-runner
-# COPY --chmod gives a directory it makes the file's mode, so the RUN above
-# makes /etc/gitea-runner (measured 2026-12-15: 0644, which the runner could
-# not enter).
 COPY --chmod=0644 runner.yaml /etc/gitea-runner/config.yaml
 COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts

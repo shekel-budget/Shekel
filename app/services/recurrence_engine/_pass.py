@@ -48,11 +48,11 @@ from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
+from app.services._occurrence_claims import occurrences_to_write
 from app.services._recurrence_common import (
     MaintainOutcome,
     check_scenario_ownership,
     classify_maintain_work,
-    occurrences_to_write,
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
@@ -188,7 +188,7 @@ def create_for_unclaimed_occurrences(selector, plan, build) -> list:
 
     **The generate path's whole write loop, shared by both engines** for the
     reason this module's docstring states.
-    :func:`~app.services._recurrence_common.occurrences_to_write` already owned
+    :func:`~app.services._occurrence_claims.occurrences_to_write` already owned
     the DECISION -- which occurrences still need a row -- and each engine
     wrapped it in an identical loop that differed only in the row it built.
 

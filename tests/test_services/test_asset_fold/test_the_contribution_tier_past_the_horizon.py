@@ -27,7 +27,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import _asset_fold, _cash_estimate
+from app.services.balance_at import _asset_fold, _owner_definitions
 from tests._test_helpers import (
     generate_transfer_of,
     make_cadence_rule,
@@ -306,15 +306,15 @@ class TestTheBaseCountsTheEstimatedTransfers:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         walks = []
-        real_walk = _cash_estimate.unwritten_occurrences
+        real_walk = _owner_definitions.unwritten_occurrences_each
 
-        def counting_walk(definition, *args, **kwargs):
-            """Record which definition is walked, then walk it."""
-            walks.append(definition.id)
-            return real_walk(definition, *args, **kwargs)
+        def counting_walk(definitions, *args, **kwargs):
+            """Record which definitions are walked, then walk them."""
+            walks.extend(definition.id for definition in definitions)
+            return real_walk(definitions, *args, **kwargs)
 
         monkeypatch.setattr(
-            _cash_estimate, "unwritten_occurrences", counting_walk,
+            _owner_definitions, "unwritten_occurrences_each", counting_walk,
         )
         as_of = date(2026, 3, 1)
 

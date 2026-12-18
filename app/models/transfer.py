@@ -152,7 +152,7 @@ class Transfer(
         # the "one row per template per paycheck" rule this table has always
         # had.  A row that answers NO occurrence therefore keeps the OLD key,
         # and that split is the same rule
-        # ``_recurrence_common.OccurrenceClaims`` applies in Python: identity is
+        # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
         # the occurrence where it is known, and the paycheck where it is not.
         # Letting an undated row claim nothing was measured at 41 phantom
         # transfers / $20,500 at the unarchive door.

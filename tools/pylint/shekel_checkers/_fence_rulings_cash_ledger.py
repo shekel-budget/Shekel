@@ -335,11 +335,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # plan#3964, ruling plan#3954) -- the DAY an account's books start and
     # the figure a refusal names beside it: a configured loan's origination
     # and original principal off its terms, else the governing opening
-    # record above, under that pair's two empty-state policies.  A loader of
+    # record above, under that pair's two empty-state policies.
+    # ``books_starts`` (card plan#4524, ruling plan#4626) is the first of
+    # them over many accounts.  A loader of
     # stored facts, read by the boundary's refusals and floors; the fold
     # seeds from ``account_opening_fact`` and never from this, and nothing
     # here sums a movement.
     "books_start",
+    "books_starts",
     "required_books_start",
     # ``_books`` (X-f3c-2b, N-378; X-f3c-2b-2a; X-f3c-2b-2b, N-383; card
     # plan#2436) -- SIX REFUSALS stating the books boundary, each returning

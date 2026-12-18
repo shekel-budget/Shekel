@@ -446,7 +446,7 @@ class Transaction(
     # **A NULL row answers no occurrence, so it claims its whole PAY
     # PERIOD instead** -- the pre-R17 rule, which is the only claim that
     # can be made about a row no cadence names.  It does NOT claim
-    # nothing: ``_recurrence_common.OccurrenceClaims`` carries the
+    # nothing: ``_occurrence_claims.OccurrenceClaims`` carries the
     # measurement, and letting such a row block nothing writes 52 rows /
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.

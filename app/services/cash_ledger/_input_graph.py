@@ -70,7 +70,10 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.services import amount_ownership, template_amount_service
 from app.utils.balance_predicates import is_projected, settled_status_ids
+
+from ._amount_rule import AmountRule, transfer_amount_rule
 
 
 @dataclass(frozen=True)
@@ -96,12 +99,15 @@ class PricingInput:
         key: The relationship's attribute name (``"template"``).
         beneath: The inputs read off the object (or each object) the
             relationship holds.
-        read_when: The fact about the row that decides whether the rules read
-            this relationship at all, or ``None`` when they always do.  It is
-            read off the row's own columns, which the test has already found
-            loaded, so asking it fetches nothing.  It is what keeps the test
-            exact (ruling plan#4122, "exactly as today"): a row the rules
-            price off its own columns is missing nothing they do not read.
+        read_when: The rules' own question that decides whether they read
+            this relationship off the object at all, or ``None`` when they
+            always do.  It reads only the object's own columns and the nodes
+            declared BEFORE it in the same tuple, which is the order the
+            rules' dispatch reads them in, and :func:`_misses` asks it only
+            once it has found those loaded, so asking it fetches nothing.  It
+            is what keeps the test exact (ruling plan#4122, "exactly as
+            today"; ruling plan#4594): an object is missing nothing the rules
+            do not read for it.
     """
 
     table: type
@@ -129,14 +135,14 @@ def _relation_of(node: PricingInput) -> QueryableAttribute:
 def _names_its_pricing_relation(row) -> bool:
     """Return whether *row* declares the relation that prices it.
 
-    The declaration the rules dispatch on first
-    (``cash_ledger._amount_rule.amount_rule`` and its transfer twin): a row
-    carrying no ``amount_source_id`` owns its figure, so rule 1 answers it
-    off its own columns and reads no relationship, and a row carrying one
-    reads its definition's graph.  The NULL test
-    ``ck_transactions_amount_ownership`` is written over, the one
-    :func:`app.services.amount_ownership.owns_its_amount` names; this leaf is
-    beneath that service, so it reads the column.
+    The rules' first question, asked through the one function both
+    classifiers ask it through
+    (:func:`app.services.amount_ownership.owns_its_amount`, from
+    ``cash_ledger._amount_rule.amount_rule`` and its transfer twin): a row
+    that owns its figure is answered by rule 1 off its own columns and reads
+    no relationship, and a row that does not reads its definition's graph.
+    It read the column itself until task plan#4596, while this module was a
+    ``utils`` leaf beneath that service (ruling plan#4613).
 
     Args:
         row: A :class:`~app.models.transaction.Transaction` or
@@ -145,7 +151,32 @@ def _names_its_pricing_relation(row) -> bool:
     Returns:
         ``True`` when a relation prices the row.
     """
-    return row.amount_source_id is not None
+    return not amount_ownership.owns_its_amount(row)
+
+
+def _priced_by_rule_4(xfer) -> bool:
+    """Return whether rule 4 prices *xfer*, the one rule that reads its pay period.
+
+    The rules' own dispatch (:func:`~._amount_rule.transfer_amount_rule`): a
+    loan payment, in either mode, since ``_amount_source._loan_payment_cash``
+    dates the installment off ``xfer.pay_period.start_date`` before it picks
+    the derive or the manual arm.  Rules 1 and 3 read no period, so a
+    transfer they price is missing nothing for want of one (ruling
+    plan#4594).
+
+    The dispatch reads the transfer's own column, then its definition and the
+    definition's settings row: the ``template`` node declared before the
+    period in :data:`PRICING`, which :func:`_misses` has found loaded before
+    it asks.  A transfer that owns its figure is answered from the column
+    alone, as the ``template`` node is skipped for it.
+
+    Args:
+        xfer: A :class:`~app.models.transfer.Transfer`.
+
+    Returns:
+        ``True`` when the transfer is a loan payment priced by rule 4.
+    """
+    return transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
 
 
 def _has_settled(row) -> bool:
@@ -192,28 +223,31 @@ def _reserves_its_purchases(row) -> bool:
 # * ``salary_profiles`` -- whether an ACTIVE profile names the definition:
 #   amount rule 2's refinement (``_amount_rule._rule_within_definition``), and
 #   ``template_amount_service.owns_its_amount`` for rule 3's refusal;
-# * ``amount_versions`` -- rule 3, the price series as of the day;
 # * ``settings`` -- whether a loan payment's settings row hangs off a transfer
 #   definition: rule 4's refinement (``cash_ledger.is_loan_payment_definition``),
 #   its mode, its standing extra, and ``owns_its_amount`` for a payment that
-#   follows its loan.
+#   follows its loan;
+# * ``amount_versions`` -- the price series as of the day, read only for a
+#   definition that STATES its price (``template_amount_service
+#   .owns_its_amount``, the gate ``_definition_cash._stated_amount`` asks just
+#   before every read of a series): rule 3, and rule 4's manual arm.  A
+#   salary-linked transaction definition (rule 2) and a derive-mode loan
+#   payment (rule 4's derive arm) read none (ruling plan#4594).  The gate
+#   reads the salary link or the settings row, so the series is declared after
+#   it.
 _TRANSACTION_DEFINITION_INPUTS = (
     PricingInput(TransactionTemplate, "salary_profiles"),
-    PricingInput(TransactionTemplate, "amount_versions"),
+    PricingInput(
+        TransactionTemplate, "amount_versions",
+        read_when=template_amount_service.owns_its_amount,
+    ),
 )
 _TRANSFER_DEFINITION_INPUTS = (
     PricingInput(TransferTemplate, "settings"),
-    PricingInput(TransferTemplate, "amount_versions"),
-)
-
-# A transfer's pay period: rule 4's DERIVE arm dates the installment from the
-# parent's period start (``loan_loaders.installment_for`` reads it eagerly, not
-# only on its no-``due_date`` fallback).  A node of its own because
-# ``app.utils.amount_relationships.transfer_period_load_option`` was read off
-# it, for loaders outside this package, until task plan#4596 (ruling
-# plan#4613) moved the graph here.
-_TRANSFER_PERIOD = PricingInput(
-    Transfer, "pay_period", read_when=_names_its_pricing_relation,
+    PricingInput(
+        TransferTemplate, "amount_versions",
+        read_when=template_amount_service.owns_its_amount,
+    ),
 )
 
 # A row's entries, the record a settled row is worth and the purchases and
@@ -225,12 +259,12 @@ _ENTRIES = PricingInput(Transaction, "entries")
 #: ``cash_ledger.stated_prices``; ruling plan#4162).  The same nodes
 #: :data:`PRICING` composes under a row's ``template``, so a definition's
 #: half of the graph has one spelling whichever root a loader selects
-#: (plan#2733).  No node carries a ``read_when``, as under a row's link: the
-#: salary link and the settings row are asked of every definition (whether it
-#: owns its price, whether it is a loan payment), and the series of every one
-#: but a derive-mode loan payment and a salary-linked definition, which read
-#: none.  So the loader may fill a series pricing would not have read, at one
-#: batched statement for the whole set.
+#: (plan#2733).  The salary link and the settings row are asked of every
+#: definition (whether it owns its price, whether it is a loan payment), and
+#: the series of every one but a derive-mode loan payment and a salary-linked
+#: definition, which read none: the series' ``read_when`` asks the gate the
+#: rules ask, so a definition loaded but for a series it never reads is
+#: missing nothing (ruling plan#4594).
 DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
     TransactionTemplate: _TRANSACTION_DEFINITION_INPUTS,
     TransferTemplate: _TRANSFER_DEFINITION_INPUTS,
@@ -238,7 +272,10 @@ DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
 
 #: What the amount RULES read: what a row's or a transfer's amount IS
 #: (``cash_ledger.amounts_by_key``).  Each relationship only under a
-#: declaration, since rule 1 reads the row's columns alone.
+#: declaration, since rule 1 reads the row's columns alone; a transfer's pay
+#: period only under rule 4, which dates a loan payment's installment off
+#: it, and after the ``template`` node, since asking whether rule 4 prices a
+#: transfer reads its definition and settings row.
 PRICING: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(
@@ -251,7 +288,7 @@ PRICING: Mapping[type, tuple[PricingInput, ...]] = {
             Transfer, "template", DEFINITION[TransferTemplate],
             read_when=_names_its_pricing_relation,
         ),
-        _TRANSFER_PERIOD,
+        PricingInput(Transfer, "pay_period", read_when=_priced_by_rule_4),
     ),
 }
 
@@ -340,9 +377,13 @@ def _rows_missing_an_input(
     Exact in the three ways a statement can be avoided, so the loader never
     re-selects a row pricing would not have fetched for:
 
-    * **only what the rules read** -- a node's ``read_when`` is asked of the
-      row, so a row that owns its figure is missing nothing but its own
-      expired columns (plan#4125's census: rule 1 reads only the columns);
+    * **only what the rules read** -- a node's ``read_when`` asks the rules'
+      own question of the object (ruling plan#4594): a row that owns its
+      figure is missing nothing but its own expired columns (plan#4125's
+      census: rule 1 reads only the columns), a transfer's pay period counts
+      only for a loan payment (rule 4), and a definition's price series only
+      for one that states its price (neither a salary-linked definition nor
+      a derive-mode loan payment reads one);
     * **the identity map counts** -- an unloaded many-to-one whose target the
       session already holds is answered from it, with no statement, which is
       what reading the relationship would have done
@@ -359,6 +400,16 @@ def _rows_missing_an_input(
     found to miss needs nothing of its own for it, because re-selecting that
     other row fills the shared definition in.
 
+    **The check itself never fetches, and that fixes the order a condition
+    is asked in.**  A ``read_when`` reads the nodes declared before it (the
+    definition before a transfer's period, the salary link or the settings
+    row before the series), so :func:`_misses` asks it only when every
+    object those nodes hold was found missing nothing, by this row's walk or
+    by the walk that judged it first.  Where one was found missing, the
+    node counts unasked: the object's own miss already re-selects a row, and
+    asking would read through the unloaded object, a statement (and a flush)
+    of the check's own making.
+
     Args:
         rows: The rows (or definitions) to judge, each of a table *graph*
             names.
@@ -371,47 +422,78 @@ def _rows_missing_an_input(
     Raises:
         KeyError: For a row of a table *graph* does not name.
     """
-    judged: set[int] = set()
+    judged: dict[int, bool] = {}
     return [row for row in rows if _misses(row, graph[type(row)], judged)]
 
 
-def _misses(obj, inputs: tuple[PricingInput, ...], judged: set[int]) -> bool:
+def _misses(
+    obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
+) -> bool:
     """Return whether pricing would fetch something for *obj* or beneath it.
 
     The recursive half of :func:`_rows_missing_an_input`, one object at a
-    time: its own columns first, then each node the rules read for it, then
-    what each loaded node holds.
+    time, judged by :func:`_fetches_for` the first time this call reaches it
+    and its verdict kept, so a later reach is answered without a second walk.
 
     Args:
         obj: A row, or an object a row's graph reaches.
         inputs: The nodes read off *obj*.
-        judged: The ``id()`` of every object already judged in this call,
-            each counted as missing nothing more.
+        judged: Each object already judged in this call, by ``id()``, with
+            its verdict: ``True`` where it was found missing something.
 
     Returns:
-        ``True`` when reading *inputs* off *obj* would issue a statement.
+        ``True`` when reading *inputs* off *obj* would issue a statement and
+        this call had not judged *obj* before; ``False`` for an object
+        judged before, whose miss belongs to the walk that judged it first.
     """
     if id(obj) in judged:
         return False
-    judged.add(id(obj))
+    judged[id(obj)] = missed = _fetches_for(obj, inputs, judged)
+    return missed
+
+
+def _fetches_for(
+    obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
+) -> bool:
+    """Return whether reading *inputs* off *obj* would issue a statement.
+
+    Its own columns first, then each node in its declared order, then what
+    each loaded node holds.  A node's ``read_when`` is asked only while every
+    object held by the nodes before it is known to miss nothing -- found so
+    here, or by the walk that judged it first (*judged*'s verdict) -- since
+    the condition reads through them; once one is known to miss something,
+    each later node counts unasked (:func:`_rows_missing_an_input`).
+
+    Args:
+        obj: A row, or an object a row's graph reaches.
+        inputs: The nodes read off *obj*.
+        judged: As :func:`_misses` takes it.
+
+    Returns:
+        ``True`` when reading *inputs* off *obj*, or off an object beneath it
+        this call had not judged, would issue a statement.
+    """
     state = inspect(obj)
     if not state.persistent:
         return False
     if _has_expired_columns(obj):
         return True
+    known_loaded = True
     for node in inputs:
-        if node.read_when is not None and not node.read_when(obj):
+        if (
+            known_loaded and node.read_when is not None
+            and not node.read_when(obj)
+        ):
             continue
         key = node.key
         if key in state.unloaded:
             get_history(obj, key, passive=PASSIVE_NO_FETCH)
         if key in state.unloaded:
             return True
-        if any(
-            _misses(held, node.beneath, judged)
-            for held in _held(node, state.dict[key])
-        ):
-            return True
+        for held in _held(node, state.dict[key]):
+            if _misses(held, node.beneath, judged):
+                return True
+            known_loaded = known_loaded and not judged[id(held)]
     return False
 
 

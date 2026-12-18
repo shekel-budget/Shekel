@@ -16,14 +16,16 @@ from contextlib import contextmanager
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
-from sqlalchemy.orm import Session
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session, selectinload
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
@@ -41,6 +43,7 @@ from app.services.cash_ledger._input_graph import (
     PROJECTION,
     VALUATION,
     _load_options,
+    _rows_missing_an_input,
 )
 from tests._test_helpers import (
     add_entry,
@@ -112,15 +115,26 @@ _DOORS = {
 
 _TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
 
+_TABLE_WRITTEN = re.compile(r"^(UPDATE|INSERT INTO|DELETE FROM) ([a-z_]+\.[a-z_]+)")
+
 
 def _tables(statements):
     """Return the table each captured statement selects from, in order.
 
     A statement's text up to its ``WHERE`` names what it reads; the ``IN``
     list after it grows with the set, which is exactly the difference these
-    controls allow.
+    controls allow.  A write -- a flush of a staged change, which a case
+    asserting no statement exists to catch -- is named by its verb and
+    table, so the message that reports it can render it.
     """
-    return [_TABLE_READ.search(text).group(1) for text, _params in statements]
+    found = []
+    for text, _params in statements:
+        written = _TABLE_WRITTEN.match(text)
+        found.append(
+            " ".join(written.groups()) if written
+            else _TABLE_READ.search(text).group(1)
+        )
+    return found
 
 
 @contextmanager
@@ -178,6 +192,22 @@ def _statements_for(door, ids, basis, *, expired):
         _db.session.commit()
     _priced, statements = capture_sql_statements(lambda: door(rows, basis))
     return _tables(statements)
+
+
+def _transfers_loaded(ids, *options):
+    """The transfers *ids* loaded afresh with *options* alone, ascending by id.
+
+    The session is emptied first, so nothing a previous step loaded is in
+    its identity map; the caller holds the list, as a caller pricing it does.
+    """
+    _db.session.expunge_all()
+    return (
+        _db.session.query(Transfer)
+        .options(*options)
+        .filter(Transfer.id.in_(ids))
+        .order_by(Transfer.id)
+        .all()
+    )
 
 
 class TestOneRowCostsWhatFortyDo:
@@ -393,10 +423,13 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
     Ruling plan#4122: a set missing nothing costs no statement and so never
     flushes, exactly as before the door existed.  "Missing" is therefore
-    what reading the input would FETCH, which these three cases pin from the
+    what reading the input would FETCH, which these cases pin from the
     three ways it can be nothing: an object the identity map already holds,
-    a relationship the row's rule never reads, and a valuation input of a
-    status that never reads it.
+    a relationship the item's rule never reads (a re-priced row's
+    definition; since ruling plan#4594 a rule 3 transfer's pay period and
+    the price series of a paycheck's and of a derive-mode payment's
+    definition), and a valuation input of a status that never reads it.
+    The last case pins the check itself fetching nothing on the way.
     """
 
     def test_a_definition_the_session_holds_is_not_fetched_again(
@@ -486,6 +519,167 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         assert statements == [], _tables(statements)
         assert len(valued) == 40
+
+    @pytest.mark.parametrize("door", sorted(_DOORS))
+    def test_a_rule_3_transfers_pay_period_is_no_input(
+        self, app, db, seed_user, seed_periods, door,
+    ):
+        """A rule 3 transfer loaded but for its pay period prices with no statement or flush.
+
+        Only rule 4 reads a transfer's period (it dates a loan payment's
+        installment), so the period of a transfer its definition's series
+        prices is no input.  Measured with the period counted for every
+        declared transfer, as before the check asked rule 4's question
+        (ruling plan#4594): the staged edit flushed, then five reads (the
+        transfer, its period, its definition, the series, the settings row).
+        The edit is staged on the transfer itself, so a flush writes it and
+        takes the transfer out of the dirty set.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "Money Market", Decimal("5000.00"),
+        )
+        xfer, _template = _generated_transfer(
+            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
+        )
+        db.session.commit()
+        basis = _basis_for(seed_user)
+        [xfer] = _transfers_loaded(
+            [xfer.id],
+            selectinload(Transfer.template).options(
+                *_load_options(DEFINITION[TransferTemplate]),
+            ),
+        )
+        xfer.notes = "typed, not saved"
+        legs = _legs_of(xfer)
+        price, _load = _DOORS[door]
+
+        priced, statements = capture_sql_statements(lambda: price(legs, basis))
+
+        assert statements == [], _tables(statements)
+        assert xfer in db.session.dirty
+        assert "pay_period" in inspect(xfer).unloaded
+        # Each leg moves the definition's first stated price, $178.00,
+        # signed by its side in the doors that sign it.
+        assert sorted(abs(figure) for figure in priced.values()) == [
+            _OLD_PRICE, _OLD_PRICE,
+        ]
+
+    @pytest.mark.parametrize("door", sorted(_DOORS))
+    def test_a_paycheck_rows_price_series_is_no_input(
+        self, app, db, seed_user, seed_periods, door,
+    ):
+        """A paycheck row loaded but for its definition's series prices with no statement.
+
+        Rule 2 prices it from the salary projection, and its definition
+        states no price of its own (``template_amount_service
+        .owns_its_amount``), so its series -- two versions stated before the
+        profile named it, dormant since -- is no input.  The projection is
+        resolved first: a derivation's statements are its own, not a row's
+        input.
+        """
+        template, _profile = _salary_template(seed_user)
+        row = _template_row(seed_periods[0], template)
+        db.session.commit()
+        paycheck = (row.template_id, row.pay_period_id)
+        row_id = row.id
+        basis = _basis_for(seed_user)
+        db.session.expunge_all()
+        [row] = (
+            db.session.query(Transaction)
+            .options(
+                selectinload(Transaction.entries),
+                selectinload(Transaction.template).selectinload(
+                    TransactionTemplate.salary_profiles,
+                ),
+            )
+            .filter(Transaction.id == row_id)
+            .all()
+        )
+        net = basis.salary.net_for(*paycheck)
+        price, _load = _DOORS[door]
+
+        priced, statements = capture_sql_statements(lambda: price([row], basis))
+
+        assert statements == [], _tables(statements)
+        assert "amount_versions" in inspect(row.template).unloaded
+        # An income row: what it is, is worth, would book and moves the plan
+        # by are each the paycheck's net.
+        assert net is not None
+        assert list(priced.values()) == [net]
+
+    @pytest.mark.parametrize("door", sorted(_DOORS))
+    def test_a_derive_mode_payments_price_series_is_no_input(
+        self, app, db, seed_user, seed_periods, door,
+    ):
+        """A derive-mode loan payment loaded but for its series prices with no statement.
+
+        Rule 4's derive arm prices it from the loan, and its definition
+        states no price of its own, so its series -- the $1,300.00 stated
+        when it was made, dormant in derive mode -- is no input.  The loan
+        is resolved first, as the paycheck projection is above.
+        """
+        payment = _loan_payment(seed_user, derive=True)
+        db.session.commit()
+        installment = (
+            payment.due_date, payment.pay_period.start_date,
+            payment.to_account_id, Decimal("0.00"),
+        )
+        basis = _basis_for(seed_user)
+        [payment] = _transfers_loaded(
+            [payment.id],
+            selectinload(Transfer.template).selectinload(
+                TransferTemplate.settings,
+            ),
+            selectinload(Transfer.pay_period),
+        )
+        # P&I $1,199.10 + escrow $300.00.
+        assert basis.loans.derive_cash(*installment) == Decimal("1499.10")
+        legs = _legs_of(payment)
+        price, _load = _DOORS[door]
+
+        priced, statements = capture_sql_statements(lambda: price(legs, basis))
+
+        assert statements == [], _tables(statements)
+        assert "amount_versions" in inspect(payment.template).unloaded
+        # Each leg moves the payment's $1,499.10, signed by its side in the
+        # doors that sign it.
+        assert sorted(abs(figure) for figure in priced.values()) == [
+            Decimal("1499.10"), Decimal("1499.10"),
+        ]
+
+    def test_the_check_reads_no_condition_through_a_definition_found_missing(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two transfers of one definition whose settings row is unloaded: the check fetches nothing.
+
+        Whether rule 4 prices a transfer -- the question its pay period's
+        node asks -- reads the definition's settings row.  The first
+        transfer's walk finds that row unloaded, so the first transfer is
+        missing an input; the second's reaches the same definition, already
+        judged, and must count its period unasked rather than read the
+        settings row through it, a statement (and a flush) of the check's
+        own.  Both periods are loaded, so the second misses nothing.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "Money Market", Decimal("5000.00"),
+        )
+        first, template = _generated_transfer(
+            seed_user, seed_periods[0], savings,
+        )
+        second = generate_transfer_of(template, seed_periods[1])
+        db.session.commit()
+        rows = _transfers_loaded(
+            [first.id, second.id],
+            selectinload(Transfer.template),
+            selectinload(Transfer.pay_period),
+        )
+
+        missing, statements = capture_sql_statements(
+            lambda: _rows_missing_an_input(rows, PRICING),
+        )
+
+        assert statements == [], _tables(statements)
+        assert missing == rows[:1]
 
 
 class TestThePlanDoorReadsAnExpensesPurchases:

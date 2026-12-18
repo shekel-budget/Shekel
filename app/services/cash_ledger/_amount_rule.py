@@ -37,7 +37,7 @@ from enum import Enum
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
-from app.services import template_amount_service
+from app.services import amount_ownership, template_amount_service
 
 
 class AmountRule(Enum):
@@ -82,7 +82,10 @@ def amount_rule(txn) -> AmountRule:
     """Return which of R-FI's four rules owns *txn*'s amount.
 
     **One question to the COLUMN, then one to the DEFINITION.**  A row that
-    carries no ``amount_source_id`` owns its figure and is priced by rule 1; a
+    carries no ``amount_source_id`` owns its figure and is priced by rule 1
+    (:func:`app.services.amount_ownership.owns_its_amount`, the NULL test the
+    ownership CHECK is written over, which the amount model's price-input
+    check asks too: ``_input_graph._names_its_pricing_relation``); a
     row that carries one names the RELATION that prices it, and the refinement
     inside a definition -- SALARY or TEMPLATE -- is read live off the
     definition itself.  The refinement order is the rule: SALARY is tested
@@ -133,7 +136,7 @@ def amount_rule(txn) -> AmountRule:
             ADDED without a rule beside it fails loudly instead of falling
             through to whichever branch happened to be last.
     """
-    if txn.amount_source_id is None:
+    if amount_ownership.owns_its_amount(txn):
         return AmountRule.OWN
     return _RELATION_RULES[_declared_relation(txn.amount_source_id)](txn)
 
@@ -285,7 +288,7 @@ def transfer_amount_rule(xfer) -> AmountRule:
         KeyError: When the row names a relation this dispatch has no rule for,
             exactly as :func:`amount_rule` does and for the same reason.
     """
-    if xfer.amount_source_id is None:
+    if amount_ownership.owns_its_amount(xfer):
         return AmountRule.OWN
     return _TRANSFER_RELATION_RULES[
         _declared_relation(xfer.amount_source_id)

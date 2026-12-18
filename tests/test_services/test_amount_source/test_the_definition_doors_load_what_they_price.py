@@ -18,6 +18,8 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
+from sqlalchemy import inspect
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db as _db
 from app.models.transaction_template import TransactionTemplate
@@ -280,6 +282,88 @@ class TestALoadedSetOfDefinitionsCostsNothing:
 
         assert statements == [], _tables(statements)
         assert list(priced.values()) == [_OLD_PRICE] * _MANY
+
+
+class TestADefinitionStatingNoPriceReadsNoSeries:
+    """A definition the rules price without its series is missing nothing without one.
+
+    Ruling plan#4594: the series' node asks the gate every read of a series
+    passes (``template_amount_service.owns_its_amount``), which a
+    salary-linked definition and a derive-mode loan payment fail, so each,
+    loaded but for its series, prices with no statement.  Each case resolves
+    its derivation first (the paycheck projection, the loan), whose
+    statements are its own, not a definition's input.
+    """
+
+    def test_a_paycheck_definition_prices_with_no_statement(
+        self, app, db, seed_user, seed_periods, tax_law,
+    ):
+        """A paycheck definition loaded with its salary link alone: no statement."""
+        tax_law(NO_TAX_LAW)
+        paycheck = _make_salary_template(
+            seed_user,
+            _create_profile(seed_user["user"].id, seed_user["scenario"].id),
+        )
+        db.session.commit()
+        saved = BalanceContext.build(seed_user["user"].id, _PRICED_ON).calendar(
+        ).period_by_id(seed_periods[1].id)
+        basis = _basis_for(seed_user)
+        [paycheck] = _loaded(
+            TransactionTemplate, [paycheck.id],
+            options=(selectinload(TransactionTemplate.salary_profiles),),
+        )
+        # $104,000.00 a year over 26 paychecks, untaxed.
+        assert basis.salary.net_on(paycheck.id, saved) == Decimal("4000.00")
+        asks = {
+            TransactionDefinitionRow(
+                template=paycheck, due_date=saved.start_date, period=saved,
+            ): "the paycheck",
+        }
+
+        priced, statements = capture_sql_statements(
+            lambda: transaction_definition_cash_by_row(asks, lambda: basis),
+        )
+
+        assert statements == [], _tables(statements)
+        assert "amount_versions" in inspect(paycheck).unloaded
+        assert list(priced.values()) == [Decimal("4000.00")]
+
+    def test_a_derive_mode_definition_prices_with_no_statement(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A derive-mode loan payment's definition loaded with its settings row alone: no statement.
+
+        Its series holds the $1,300.00 stated when it was made, dormant in
+        derive mode.
+        """
+        payment = _loan_payment(seed_user, derive=True)
+        db.session.commit()
+        due_date = payment.due_date
+        period_start = payment.pay_period.start_date
+        to_account_id = payment.to_account_id
+        basis = _basis_for(seed_user)
+        [template] = _loaded(
+            TransferTemplate, [payment.transfer_template_id],
+            options=(selectinload(TransferTemplate.settings),),
+        )
+        # P&I $1,199.10 + escrow $300.00.
+        assert basis.loans.derive_cash(
+            due_date, period_start, to_account_id, Decimal("0.00"),
+        ) == Decimal("1499.10")
+        asks = {
+            DefinitionRow(
+                template=template, due_date=due_date,
+                period_start=period_start, to_account_id=to_account_id,
+            ): "a loan payment",
+        }
+
+        priced, statements = capture_sql_statements(
+            lambda: definition_cash_by_row(asks, lambda: basis),
+        )
+
+        assert statements == [], _tables(statements)
+        assert "amount_versions" in inspect(template).unloaded
+        assert list(priced.values()) == [Decimal("1499.10")]
 
 
 class _Arms(NamedTuple):

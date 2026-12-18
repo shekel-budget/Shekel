@@ -93,7 +93,7 @@ class TestTheHorizonReadsTheSeam:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             )
             create_transfer(
-                seed_user, db.session, checking, card, periods[8],
+                seed_user, checking, card, periods[8],
                 Decimal("200.00"), name="Card payment",
             )
             db.session.commit()
@@ -148,7 +148,7 @@ class TestTheHorizonReadsTheSeam:
                 Decimal("4000.00"), apy=Decimal("0.04000"),
             )
             create_transfer(
-                seed_user, db.session, checking, savings, seed_periods_today[6],
+                seed_user, checking, savings, seed_periods_today[6],
                 Decimal("500.00"), name="To savings",
             )
             db.session.commit()
@@ -353,7 +353,7 @@ class TestEveryBandValuesASampleOnOneDay:
             assert derived_span(holding).start_date <= as_of
             assert due <= derived_span(holding).end_date
             create_transfer(
-                seed_user, db.session, checking, k401, holding,
+                seed_user, checking, k401, holding,
                 Decimal("250.00"), due_date=due, name="To the 401(k)",
             )
             db.session.commit()

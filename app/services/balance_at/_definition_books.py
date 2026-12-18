@@ -289,10 +289,11 @@ def definition_books_opened_on(
 def read_books_opened_on(
     account_ids: Iterable[int], memo: "dict[int, date | None]",
 ) -> None:
-    """Fill *memo* with the day each of *account_ids*' books start, in one read.
+    """Fill *memo* with the day each of *account_ids*' books start, in one batch.
 
     The one READ behind the memo, so one body states what a day read into it
-    means: the day :func:`~app.services.cash_ledger.books_starts` answers, or
+    means: the day :func:`~app.services.cash_ledger.books_starts` answers, in
+    at most three statements however many accounts are unread, or
     ``None`` for an account whose books start nowhere.  An account the memo
     already holds is not read again and keeps its day, which is how the
     candidate day a restatement seeds stands in for the account's own opening.

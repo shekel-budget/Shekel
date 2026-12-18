@@ -1,7 +1,7 @@
 """The seam's one definition walk (plan step C9, task plan#3939).
 
-:func:`app.services.balance_at._definition_walk.unwritten_occurrences` is what
-a generate pass would write for one recurring definition and has not: each
+:func:`app.services.balance_at._definition_walk.unwritten_occurrences_each` is
+what a generate pass would write for each recurring definition and has not: each
 occurrence placed on the paycheck its row would live in, less any a row of the
 definition answers in any state, each dated as its row would be.  The loan's
 estimated tier walks every paycheck, saved or projected (ruling R-R64), and
@@ -10,8 +10,8 @@ figures are graded by the loan suite (``test_loan_plan_sums_definitions.py``
 and its siblings), which this extraction must leave green; this file grades
 what the walk now does that it did not: a TRANSACTION template, the
 projected-only walk, and (card plan#4524) a batch of definitions walked at
-once by :func:`~app.services.balance_at._definition_walk.unwritten_occurrences_each`,
-which the one-definition walk is a batch of.
+once, each answered as if it were walked alone.  A case about one
+definition walks it as a batch of one.
 
 **The schedule every case reads**, the ``seed_periods`` fixture: ten saved
 biweekly paychecks from 2026-01-02 (01-02, 01-16, 01-30, 02-13, 02-27, 03-13,
@@ -35,7 +35,6 @@ from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
     WalkedPaychecks,
-    unwritten_occurrences,
     unwritten_occurrences_each,
 )
 from tests._test_helpers import (
@@ -73,9 +72,9 @@ def _occurrences(template, paychecks):
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     return [
         unwritten.occurrence
-        for unwritten in unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=paychecks,
-        )
+        for unwritten in unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=paychecks,
+        )[0]
     ]
 
 
@@ -119,13 +118,13 @@ class TestWhichPaychecksTheWalkPlacesOn:
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
 
-        every = unwritten_occurrences(
-            template, ctx,
+        every = unwritten_occurrences_each(
+            [template], ctx,
             through=_THROUGH, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
-        )
-        projected = unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
-        )
+        )[0]
+        projected = unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+        )[0]
 
         assert [unwritten.due_date for unwritten in every] == [
             date(2026, month, 15) for month in range(1, 7)
@@ -266,11 +265,11 @@ class TestABatchOfDefinitions:
         # The same records, paycheck and due date included, as each
         # definition walked alone on a pass of its own.
         assert walked == [
-            unwritten_occurrences(
-                definition,
+            unwritten_occurrences_each(
+                [definition],
                 BalanceContext.build(seed_user["user"].id, _AS_OF),
                 through=_THROUGH, paychecks=paychecks,
-            )
+            )[0]
             for definition in definitions
         ]
 

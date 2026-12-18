@@ -17,7 +17,12 @@ walked for all of them at once on the first ask for any one's
 (:func:`owed_past_the_schedule`).
 
 **It walks definitions on accounts the page does not show**, which the ruling
-accepts for a count of statements no page can raise.  The walk places and
+accepts for a count of statements that does not grow with how many
+definitions or accounts the owner has.  It grows with how often a pass's
+horizon rises: an ask past the day walked so far walks every definition again
+and asks their claims again, one statement per kind of definition (transaction
+and transfer), so each rise adds at most two and an ask at or before that day
+adds none (measured 2026-12-18, task plan#4801).  The walk places and
 dates occurrences and prices none, so a definition that states no price still
 refuses only a read that reaches it; what the owner-wide walk adds is that a
 definition whose stored schedule cannot be read refuses any read past the

@@ -22,7 +22,7 @@ answer or what day it will carry.
    walk's is that rule's projecting twin (``recurrence._placement._searches``),
    which keeps placing at the owner's cadence.  And generation walks under the
    COMPOSED closing, a loan payment's payoff included, where this walk takes
-   the authored closing alone (see :func:`unwritten_occurrences`).
+   the authored closing alone (see :func:`unwritten_occurrences_each`).
 2. **Drop** each occurrence a row of the definition already answers, in ANY
    state (:func:`~app.services._occurrence_claims.occurrences_to_write_each`,
    the generate decision both engines take, over the definition's own table,
@@ -31,12 +31,12 @@ answer or what day it will carry.
    (:func:`~app.services.recurrence.compute_due_date`, ruling **R-R69**).
 
 **It walks many definitions at once** (:func:`unwritten_occurrences_each`,
-card plan#4524, rulings plan#4624 and plan#4626), and
-:func:`unwritten_occurrences` is its batch of one.  The walk asks the
-database two things, where each definition's books start and which of its
-occurrences a row already answers, and asking either one definition at a time
-made a page's cost grow with the owner's budget.  Placing and dating ask it
-nothing, so each stays its definition's own.
+card plan#4524, rulings plan#4624 and plan#4626), and one definition is a
+batch of one.  The walk asks the database two things, where each definition's
+books start and which of its occurrences a row already answers, and asking
+either one definition at a time made a page's cost grow with the owner's
+budget.  Placing and dating ask it nothing, so each stays its definition's
+own.
 
 **It takes any recurring definition**, a transaction template or a transfer
 template, and **its caller states which paychecks it walks**
@@ -167,9 +167,14 @@ def unwritten_occurrences_each(
 
     The walk floors an occurrence whose row would land on or before the books
     of an account the definition moves money in (rulings **R-PC85**,
-    **R-PC86**), as it does for generation.  For a loan payment, an occurrence
-    at or before the loan's latest assertion is left to the caller
-    (``_plan.loan_plan``, ruling **R-R72**).
+    **R-PC86**), as it does for generation.  For a loan payment that floor
+    drops every occurrence whose row would land on or before a set-up loan's
+    origination, because the loan's books open on its origination (ruling
+    plan#3954), so neither a generate pass nor this walk reaches the write
+    door's refusal of it (ruling R-C).  The caller drops every payment at or
+    before the loan's latest assertion too (``_plan.loan_plan``, ruling
+    **R-R72**), the origination being the earliest of those, and a later
+    assertion (a true-up) is the bound only that drop holds.
 
     **Every state of a row answers its occurrence** -- immutable, overridden,
     cancelled, soft-deleted -- exactly as the generate path counts them: a row
@@ -242,37 +247,8 @@ def unwritten_occurrences_each(
     ]
 
 
-def unwritten_occurrences(
-    template,
-    ctx: BalanceContext,
-    *,
-    through: date,
-    paychecks: WalkedPaychecks,
-) -> list[UnwrittenOccurrence]:
-    """Return ONE definition's occurrences through *through* that no row answers, dated.
-
-    The batch of one (:func:`unwritten_occurrences_each`).
-
-    Args:
-        template: The recurring definition, as the batch takes each.
-        ctx: The read pass.
-        through: The last day the walk covers.
-        paychecks: Which paychecks the caller walks (:class:`WalkedPaychecks`).
-
-    Returns:
-        Its unanswered occurrences, ascending by occurrence.
-
-    Raises:
-        TypeError: When *template* is neither kind of definition.
-    """
-    return unwritten_occurrences_each(
-        [template], ctx, through=through, paychecks=paychecks,
-    )[0]
-
-
 __all__ = [
     "UnwrittenOccurrence",
     "WalkedPaychecks",
-    "unwritten_occurrences",
     "unwritten_occurrences_each",
 ]

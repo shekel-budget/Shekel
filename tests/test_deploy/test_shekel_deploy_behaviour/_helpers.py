@@ -11,11 +11,16 @@ import shlex
 import subprocess
 import textwrap
 
+from tests._repo_root import REPO_ROOT
 # The script and the functions it sources, from the one module that reads the repository the
 # script names.
 from tests.test_deploy._repository import (
     DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
+
+
+#: The restore a refusal names, in the script's own checkout (ruling plan#3675).
+_RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore.sh"
 
 
 #: The digest of the image the stack runs before a deploy.
@@ -82,6 +87,18 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         #!/usr/bin/env bash
         # Scripted stand-in for the docker CLI.  Every invocation is logged so
         # the test can assert ORDER; behaviour is driven by FAKE_* env vars.
+        # `compose config` reads the compose files and starts nothing, so it is
+        # logged apart: a line that begins `compose` can start a container.
+        if [ "$1 ${{2-}}" = "compose config" ]; then
+            printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
+            [ "$FAKE_CONFIG_RC" != "0" ] && {{
+                printf 'fake compose: %s\\n' "$FAKE_CONFIG_ERR" >&2
+                exit "$FAKE_CONFIG_RC"
+            }}
+            printf 'files-read-in: %s\\n' "$PWD" >>"$FAKE_LOG"
+            printf '%s' "$FAKE_SERVICES"
+            exit 0
+        fi
         printf '%s\\n' "$*" >>"$FAKE_LOG"
 
         # An image is named by its full reference, and the daemon tells the
@@ -138,11 +155,13 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         run)
-            # The migration pre-flight: one line per migration file of the
-            # image the WHOLE reference names, read from a FILE, since the
-            # regression's listing is larger than one environment string may
-            # be (128 KiB, MAX_ARG_STRLEN).  docker runs the copy it holds,
-            # pulls one a registry serves, and finds nothing else.
+            # The pre-flight's two questions of the image the WHOLE
+            # reference names: whether it holds the migrate service's
+            # entrypoint, and its migrations, one line per file, read from a
+            # FILE, since the regression's listing is larger than one
+            # environment string may be (128 KiB, MAX_ARG_STRLEN).  docker
+            # runs the copy it holds, pulls one a registry serves, and finds
+            # nothing else.
             ref=$(named "$@") || exit 125
             if ! held "$ref"; then
                 if ! served "$ref"; then
@@ -151,6 +170,19 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                 fi
                 printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
             fi
+            # Whether the image holds the migrate service's entrypoint
+            # (FAKE_OLD_LAYOUT_RC, FAKE_NEW_LAYOUT_RC: 0 it does, 1 it does
+            # not, else docker failing).
+            case "$*" in
+            *owner_entrypoint*)
+                case "$ref" in
+                "$FAKE_OLD_REF") exit "$FAKE_OLD_LAYOUT_RC" ;;
+                "$FAKE_NEW_REF") exit "$FAKE_NEW_LAYOUT_RC" ;;
+                esac
+                printf 'stub: no layout for %s\\n' "$ref" >&2
+                exit 125
+                ;;
+            esac
             case "$ref" in
             "$FAKE_OLD_REF") cat "$FAKE_OLD_MIGRATIONS_FILE" ;;
             "$FAKE_NEW_REF") cat "$FAKE_NEW_MIGRATIONS_FILE" ;;
@@ -167,6 +199,12 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             for arg in "$@"; do
                 case "$arg" in
                 *State.Running*)
+                    # The migrate container's running-check: whether a
+                    # deploy is still running there.
+                    if [ "${{@: -1}}" = "$FAKE_MIGRATE_CONTAINER" ]; then
+                        printf '%s\\n' "$FAKE_MIGRATE_RUNNING"
+                        exit 0
+                    fi
                     # FAKE_DB_INSPECT_RC models a container docker cannot find.
                     [ "$FAKE_DB_INSPECT_RC" != "0" ] && exit "$FAKE_DB_INSPECT_RC"
                     printf '%s\\n' "$FAKE_DB_RUNNING"
@@ -185,7 +223,9 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         stop)
             # Stopping the failed container before the stamp is re-read
             # (plan step balance:X-cv).  FAKE_STOP_RC models a daemon that
-            # refuses.
+            # refuses, and FAKE_MIGRATE_STOP_RC one that refuses the migrate
+            # container.
+            [ "$2" = "$FAKE_MIGRATE_CONTAINER" ] && exit "$FAKE_MIGRATE_STOP_RC"
             exit "$FAKE_STOP_RC"
             ;;
         exec)
@@ -193,10 +233,10 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                 case "$arg" in
                 psql)
                     # public.alembic_version.  The stamp ADVANCES once the
-                    # deploy has run, which is what a migration at entrypoint
-                    # step 3 does and what makes the post-failure re-read
-                    # mean something.  FAKE_STAMP_REREAD_RC models a re-read
-                    # that fails (finding BAL-535).
+                    # deploy has run, which is what a migration at the
+                    # deploy's step 3 does and what makes the post-failure
+                    # re-read mean something.  FAKE_STAMP_REREAD_RC models a
+                    # re-read that fails (finding BAL-535).
                     if grep -q '^compose' "$FAKE_LOG"; then
                         [ "$FAKE_STAMP_REREAD_RC" != "0" ] && exit "$FAKE_STAMP_REREAD_RC"
                         printf '%s\\n' "$FAKE_STAMPED_AFTER"
@@ -249,9 +289,15 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         logs)
-            # The failed container's log, which the script saves beside the
-            # dump before a re-pin recreates the container (plan step
-            # balance:X-cv).  FAKE_LOGS_RC models a container with none.
+            # The failed containers' logs, which the script saves beside the
+            # dump before a re-pin recreates them (plan step balance:X-cv).
+            # FAKE_LOGS_RC and FAKE_MIGRATE_LOGS_RC model a container with
+            # none.
+            if [ "$2" = "$FAKE_MIGRATE_CONTAINER" ]; then
+                [ "$FAKE_MIGRATE_LOGS_RC" != "0" ] && exit "$FAKE_MIGRATE_LOGS_RC"
+                printf '%s\\n' "$FAKE_MIGRATE_LOG"
+                exit 0
+            fi
             [ "$FAKE_LOGS_RC" != "0" ] && exit "$FAKE_LOGS_RC"
             printf '%s\\n' "$FAKE_CONTAINER_LOG"
             exit 0
@@ -352,6 +398,14 @@ class _Stack:
             rollback: str | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
+            migrate_running: str = "false",
+            migrate_stop_rc: str = "0",
+            migrate_log: str = "fake migrate log",
+            migrate_logs_rc: str | None = None,
+            old_layout_rc: str = "0",
+            new_layout_rc: str = "0",
+            services: str = "db\nvalkey\nmigrate\napp\n",
+            config_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
             environment: dict[str, str] | None = None,
@@ -403,6 +457,21 @@ class _Stack:
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
+            migrate_running: Whether the migrate container is still running
+                the deploy (``true``/``false``).
+            migrate_stop_rc: Exit status for ``docker stop`` of the migrate
+                container.
+            migrate_log: What ``docker logs`` prints for the migrate container.
+            migrate_logs_rc: Exit status for that ``docker logs``; defaults
+                to *logs_rc*, so a run whose logs fail fails both.
+            old_layout_rc: Exit status of the probe for the migrate service's
+                entrypoint in the CURRENT image: ``0`` it holds it, ``1`` it
+                does not, anything else docker failing.
+            new_layout_rc: The same probe's, in the TARGET image.
+            services: What ``docker compose config --services`` prints of the
+                compose files in place, one service a line.
+            config_rc: Exit status for that read (non-zero: files compose
+                cannot read).
             script: The script to run, a symlink or copy; defaults to the
                 repository's ``deploy/shekel-deploy.sh``.
             args: The script's arguments, given whole; when absent they are
@@ -447,6 +516,7 @@ class _Stack:
             "SHEKEL_BACKUP_DIR": str(self.backup_dir),
             "SHEKEL_CONTAINER_NAME": "probe-app",
             "SHEKEL_DB_CONTAINER": "probe-db",
+            "SHEKEL_MIGRATE_CONTAINER": "probe-migrate",
             "SHEKEL_NTFY_TOKEN_FILE": str(self.root / "no-token"),
             "SHEKEL_HEALTH_TIMEOUT_S": "1",
             "SHEKEL_HEALTH_INTERVAL_S": "1",
@@ -482,6 +552,18 @@ class _Stack:
                 else target_image_id
             ),
             "FAKE_STOP_RC": stop_rc,
+            "FAKE_MIGRATE_CONTAINER": "probe-migrate",
+            "FAKE_MIGRATE_RUNNING": migrate_running,
+            "FAKE_MIGRATE_STOP_RC": migrate_stop_rc,
+            "FAKE_MIGRATE_LOG": migrate_log,
+            "FAKE_MIGRATE_LOGS_RC": (
+                logs_rc if migrate_logs_rc is None else migrate_logs_rc
+            ),
+            "FAKE_OLD_LAYOUT_RC": old_layout_rc,
+            "FAKE_NEW_LAYOUT_RC": new_layout_rc,
+            "FAKE_SERVICES": services,
+            "FAKE_CONFIG_RC": config_rc,
+            "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
         })
         env.update(environment or {})
@@ -512,6 +594,22 @@ def _flat(text: str) -> str:
         The same text with every run of whitespace reduced to one space.
     """
     return " ".join(text.split())
+
+
+def _as_read(text: str) -> str:
+    """Return *text* as the operator reads it: one line of prose.
+
+    Every line the script logs carries its ``[shekel-deploy]`` prefix, so a
+    sentence wrapped across two lines has one inside it; the prefix is dropped
+    before the wrapping is joined.
+
+    Args:
+        text: Captured stdout/stderr.
+
+    Returns:
+        The text without its prefixes, every run of whitespace one space.
+    """
+    return _flat(text.replace("[shekel-deploy] ", ""))
 
 
 def _said(result: subprocess.CompletedProcess, calls: list[str]) -> str:
@@ -581,9 +679,8 @@ _DOWNGRADE = {
 }
 
 
-#: A migration-bearing release whose entrypoint step 3 ROLLED BACK (plan step
-#: balance:X-cv): the target adds revisions, but its migrations and deploy
-#: hooks are one transaction, so a refusal there leaves the stamp unmoved.
+#: A migration-bearing release whose deploy's step 3 ROLLED BACK (plan step balance:X-cv):
+#: its migrations, seed and audit-trigger check are one transaction, so the stamp is unmoved.
 _STEP_3_ROLLED_BACK = {
     "old_migrations": "0001_a.py\n",
     "new_migrations": "0001_a.py\n0002_b.py\n",
@@ -592,9 +689,10 @@ _STEP_3_ROLLED_BACK = {
 }
 
 
-#: What ``init_database.py`` prints when a hook refuses: the operator's pointer
-#: to the repair, which only the failed container's log carries.
-_REFUSAL_LINE = "Cash posting resync refused (ruling R-BAL104): transfer(s) [7]"
+#: Part of what ``init_database.py`` prints when step 3 refuses: the operator's pointer to
+#: the repair, which only the failed container's log carries.  The audit-trigger check's
+#: (``app.audit_infrastructure``); a ledger hook's until plan task plan#3077.
+_REFUSAL_LINE = "Missing: budget.transactions (writes to them leave no audit row)."
 
 
 def _refusal(output: str) -> str:
@@ -612,6 +710,7 @@ def _refusal(output: str) -> str:
 
 
 _NEW_SHORT = _NEW_DIGEST[7:19]
+_OLD_SHORT = _OLD_DIGEST[7:19]
 
 
 #: What the stub ``cosign`` prints on stdout for a signature it accepts, as cosign prints the

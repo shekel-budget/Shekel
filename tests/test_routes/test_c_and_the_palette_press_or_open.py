@@ -368,7 +368,7 @@ class TestTheGridPageSaysTheSame:
         savings = add_savings(seed_user)
         db.session.commit()
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_periods_today[_TODAY_PERIOD], amount=Decimal("200.00"),
         )
         db.session.commit()
@@ -463,7 +463,7 @@ class TestTheMapIsReadOnceForThePage:
         savings = add_savings(seed_user)
         db.session.commit()
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"],
         )
         db.session.commit()

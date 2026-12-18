@@ -24,10 +24,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import or_, select, text
 
 from app.extensions import db as _db
-from tests._stored_ledger import ledger_accounts_for_account
+from app.models.transaction_entry import TransactionEntry
+from tests._stored_ledger import chart_row_or_plant
 from tests._test_helpers import (
     add_txn,
     create_savings_account,
@@ -126,10 +127,21 @@ def _schema():
 def _world(seed_user, seed_periods):
     """Build what the plants link and post into, then step down below the revision.
 
-    A settled transfer Checking -> Savings (its two movement entries are the
-    ``transfer_movement`` entries a delete must leave alone), a second
-    transfer and a plain row for the links to name, and three accounts'
-    linked ledgers.  Plain ids, read before the downgrade.
+    A settled transfer Checking -> Savings and a second Checking -> Reserve
+    (their covering movements' ``transfer_movement`` entries are what a delete
+    must leave alone), a plain row for the links to name, the seed Checking's
+    opening, and three accounts' linked ledgers (planted by SQL, since plan task
+    plan#3133 stopped ``create_account`` pairing them).  Plain ids, read before
+    the downgrade.
+
+    **The entries that stay are planted by SQL after the downgrade, as the
+    legacy plants are** (:func:`_plant`): one ``transfer_movement`` entry
+    linking each covering movement, and one ``account_opening`` entry.  The
+    stored ledger's writers posted them until plan task plan#3132, as the
+    doors did until plan tasks plan#3075 and plan#3076.  Their legs run
+    between the three linked ledgers, the legacy plants' shape too: the
+    revision reads an entry of another kind only for its two links, which
+    neither carries.
     """
     savings = create_savings_account(
         seed_user, _db.session, "Savings", Decimal("0.00"),
@@ -150,6 +162,15 @@ def _world(seed_user, seed_periods):
         _db.session, seed_user, seed_periods[0], "Groceries", "40.00",
     )
     _db.session.commit()
+    movements = {
+        transfer.id: _db.session.scalars(
+            select(TransactionEntry.id).where(or_(
+                TransactionEntry.expense_transfer_id == transfer.id,
+                TransactionEntry.income_transfer_id == transfer.id,
+            )).order_by(TransactionEntry.id),
+        ).all()
+        for transfer in (xfer, other_xfer)
+    }
     world = {
         "user": seed_user["user"].id,
         "scenario": seed_user["scenario"].id,
@@ -158,11 +179,25 @@ def _world(seed_user, seed_periods):
         "transfers": (xfer.id, other_xfer.id),
         "transaction": txn.id,
         "ledgers": tuple(
-            ledger_accounts_for_account(_db.session, account.id)[0].id
+            chart_row_or_plant(_db.session, account, "linked", "Asset")
             for account in (seed_user["account"], savings, reserve)
         ),
     }
     run_migration_callable(_MIGRATION.downgrade, _db.session)
+    checking, savings, reserve = world["ledgers"]
+    for transfer_id, into in zip(world["transfers"], (savings, reserve)):
+        assert len(movements[transfer_id]) == 2, movements
+        for movement_id in movements[transfer_id]:
+            _plant(
+                world, "transfer_movement",
+                {checking: Decimal("-100.00"), into: Decimal("100.00")},
+                transaction_entry_id=movement_id,
+            )
+    _plant(
+        world, "account_opening",
+        {checking: Decimal("1000.00"), reserve: Decimal("-1000.00")},
+    )
+    _db.session.commit()
     return world
 
 
@@ -452,52 +487,6 @@ class TestTheUpgradeRefuses:
             self._refused(
                 planted,
                 "4 group(s) of ['transfer', 'transaction'] entries net nonzero",
-            )
-
-    def test_a_pair_apart_only_by_its_movement_link(
-        self, app, seed_user, seed_periods,
-    ):
-        """An original carrying a movement link, its reversal not: four groups refused.
-
-        When the revision was written, the account walk's and the ledger
-        report's movement readers read any entry carrying
-        ``transaction_entry_id`` under that movement, at the movement's day,
-        whatever its kind, while the reversal, carrying no movement link, was
-        read apart from it (by the base's row loader at the row's day, as its
-        period's residue since); the account walk reads the records since
-        plan task plan#2525.  Wherever those days differ the delete would
-        move a figure, so the refusal keys on the
-        movement link itself rather than on whether they differ here.  The
-        first group named is the original's, on the lowest ledger: NULL sorts
-        last.
-        """
-        with app.app_context():
-            world = _world(seed_user, seed_periods)
-            movement = _db.session.execute(text(
-                "SELECT min(transaction_entry_id) FROM budget.journal_entries"
-            )).scalar_one()
-            assert movement is not None, (
-                "the world's settled transfer must post a movement entry"
-            )
-            legs = _legs(world, Decimal("40.00"))
-            planted = [
-                _plant(world, "transaction", legs,
-                       transaction_id=world["transaction"],
-                       transaction_entry_id=movement),
-                _plant(world, "transaction", _reversed(legs),
-                       transaction_id=world["transaction"]),
-            ]
-            _db.session.commit()
-            first_ledger = min(legs)
-            first_group = (
-                world["scenario"], first_ledger, world["periods"][0],
-                world["day"], "transaction", None, world["transaction"],
-                movement, legs[first_ledger], 1,
-            )
-            self._refused(
-                planted,
-                "4 group(s) of ['transfer', 'transaction'] entries net nonzero",
-                repr(first_group),
             )
 
     def test_both_refusals_are_named_at_once_by_the_module_level_check(

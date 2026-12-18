@@ -12,7 +12,7 @@ import pytest
 from app import ref_cache
 from app.enums import LedgerAccountKindEnum, PostingSourceEnum, StatusEnum
 from app.extensions import db as _db
-from app.services import account_posting_service, posting_service, status_seam
+from app.services import status_seam
 from app.services.ledger_lines import account_counter_key
 from tests._ledger_reads import (
     account_net,
@@ -22,6 +22,7 @@ from tests._ledger_reads import (
     source_lines,
     source_net,
 )
+from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -34,7 +35,6 @@ from ._helpers import (
     _assert_account_anchors_reconcile,
     _origin_instant,
     _assert_balance_at,
-    _true_up_at,
     _settle_expense,
 )
 
@@ -108,7 +108,7 @@ class TestAbsoluteInvariantPerAccount:
                 seed_user, savings, "200.00",
                 observed_day_of(origin + timedelta(days=1)),
             )
-            _true_up_at(savings, "350.00", origin + timedelta(days=2))
+            _assert_balance_at(savings, "350.00", origin + timedelta(days=2))
             _settle_expense(
                 seed_user, savings, "100.00",
                 observed_day_of(origin + timedelta(days=3)),
@@ -127,11 +127,8 @@ class TestAbsoluteInvariantPerAccount:
             assert _independent_post_assertion_source_effect(
                 savings.id, scenario_id, latest_asserted_day,
             ) == Decimal("-100.00")
-            # (c) the production service helpers agree too.
-            assert posting_service.account_posting_total(
-                savings.id, scenario_id,
-            ) == Decimal("250.00")
-            assert posting_service.posted_purchase_effect(
+            # (c) the records oracle agrees too.
+            assert posted_purchase_effect(
                 savings.id, scenario_id,
             ) == Decimal("-300.00")  # both spends' movements, the ledger-native cash effect
 
@@ -177,7 +174,7 @@ class TestAbsoluteInvariantPerAccount:
             _settle_expense(
                 seed_user, savings, "75.00", observed_day_of(instant),
             )
-            _true_up_at(savings, "425.00", instant)
+            _assert_balance_at(savings, "425.00", instant)
             db.session.commit()
 
             assert account_net(
@@ -260,7 +257,7 @@ class TestTransferSourceRidesOnTop:
             assert _independent_post_assertion_source_effect(
                 checking.id, scenario_id, checking_asserted_at,
             ) == Decimal("-150.00")
-            assert posting_service.settled_transfer_effect(
+            assert settled_transfer_effect(
                 checking.id, scenario_id,
             ) == Decimal("-150.00")
 
@@ -315,9 +312,6 @@ class TestLedgerThroughEachAssertionDay:
                 observed_day_of(origin + timedelta(days=5)),
             )
             _assert_balance_at(savings, "350.00", origin + timedelta(days=10))
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                savings.id,
-            )
             _settle_expense(
                 seed_user, savings, "100.00",
                 observed_day_of(origin + timedelta(days=15)),
@@ -359,13 +353,11 @@ class TestRevertAfterTrueupSelfHeals:
 
         Continuing from anchor 500 / spend 200 (T+1h) / true-up 350 (T+2h) /
         spend 100 (T+3h) -- linked ledger 250.00 -- the $200.00 pre-true-up
-        expense is reverted through the real ``sync_transaction_postings``
-        (``settled=False``) path.  The true-up's walked ``ledger_before`` moves
-        300 -> 500, so its delta moves +50 -> -150; the effect-time self-heal
-        appends the balancing -200.00 delta on the same key.  The reverted
-        source drops from the transaction truth too:
+        expense is reverted through the status seam.  The true-up's walked
+        ``ledger_before`` moves 300 -> 500, so its delta moves +50 -> -150.  The reverted source drops
+        from the transaction truth too:
 
-          linked = 500 (opening) - 150 (healed true-up) - 100 = 250.00
+          linked = 500 (opening) - 150 (re-based true-up) - 100 = 250.00
                  = latest anchor 350 + post-assertion (-100.00)
 
         The account total never left the anchor + post-assertion balance.
@@ -383,7 +375,7 @@ class TestRevertAfterTrueupSelfHeals:
                 seed_user, savings, "200.00",
                 observed_day_of(origin + timedelta(days=1)),
             )
-            _true_up_at(savings, "350.00", origin + timedelta(days=2))
+            _assert_balance_at(savings, "350.00", origin + timedelta(days=2))
             _settle_expense(
                 seed_user, savings, "100.00",
                 observed_day_of(origin + timedelta(days=3)),
@@ -391,9 +383,8 @@ class TestRevertAfterTrueupSelfHeals:
             db.session.commit()
             _assert_account_anchors_reconcile(scenario_id)
 
-            # Revert the pre-true-up spend through the ONE status door, then
-            # reconcile via the real posting primitive; the tail self-heal
-            # re-bases the true-up in the same transaction.
+            # Revert the pre-true-up spend through the ONE status door; the
+            # worked-out read re-bases the true-up from the records.
             #
             # **The revert goes through the seam since plan step X-bi-3a.**
             # This case drove the posting primitive alone with
@@ -407,18 +398,16 @@ class TestRevertAfterTrueupSelfHeals:
             status_seam.apply_status_change(
                 spend, ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            posting_service.sync_transaction_postings(spend)
             db.session.commit()
 
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("250.00")
-            # The self-heal re-based the true-up: its walked ledger_before moved
-            # 300 -> 500 (the $200 no longer absorbed), so the true-up key's
-            # linked legs now net -150.00 -- the original +50.00 plus the
-            # appended -200.00 balancing delta.  A stale correction left at +50
-            # would read the account at 450.00; this pins the re-derivation
-            # itself, not merely the total it happens to reach.
+            # The true-up re-based: its walked ledger_before moved 300 -> 500
+            # (the $200 no longer absorbed), so its line now nets
+            # 350 - 500 = -150.00.  A stale correction left at +50 would read
+            # the account at 450.00; this pins the re-derivation itself, not
+            # merely the total it happens to reach.
             assert source_net(
                 db.session, linked_key_of(db.session, savings.id), scenario_id,
                 PostingSourceEnum.ACCOUNT_TRUEUP,

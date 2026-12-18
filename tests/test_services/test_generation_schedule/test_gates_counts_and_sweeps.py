@@ -187,7 +187,7 @@ class TestTheTransferEngineTakesTheSameSchedule:
         db.session.add(template)
         db.session.flush()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(template, cadence)
+        make_cadence_rule(template, cadence)
         return template
 
     def test_an_extend_does_not_duplicate_a_monthly_first_transfer(

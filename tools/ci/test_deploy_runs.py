@@ -1,0 +1,471 @@
+"""What each of CI's three deploys must end in, and what is refused before one starts.
+
+CI makes the deploys themselves on every pull request (``ci.yml``'s ``image`` job), so a passing
+stack is graded there.  Graded here, in front of a ``docker`` that answers from a table, is what
+a passing stack never shows: that each thing a deploy must end in refuses the deploy when it
+does not hold, and that a daemon holding a stack is left alone.  The README's blocks are read
+from the checkout, and its download and configuration steps run whole, as neither needs a
+container.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from tools.ci import arcs, deploy_runs
+from tools.ci.deploy_runs import (
+    FIND_PASSWORDS,
+    GUNICORNS_ENVIRONMENT,
+    NOT_THE_OWNERS,
+    RELEASED,
+    DeployFailed,
+    Install,
+    Release,
+    _check_deployed,
+    _check_web_credentials,
+    _own_stack,
+    block,
+    restore,
+)
+from tools.ci.gitcmd import git
+from tools.ci.sign_in import SignInFailed
+
+UNDER_TEST = "shekel:ci"
+#: A ``docker`` that writes its arguments to the file ``LOG`` names and answers by the first row
+#: of the file ``ANSWERS`` names (:func:`_rows`) that fits, else with nothing and 0.
+DOCKER = f"""#!{sys.executable}
+import json, os, sys
+said = " ".join(sys.argv[1:])
+with open(os.environ["LOG"], "a", encoding="utf-8") as log:
+    print(said, file=log)
+with open(os.environ["ANSWERS"], encoding="utf-8") as answers:
+    rows = json.load(answers)
+for part, output, status in rows:
+    if part in said:
+        print(output)
+        sys.exit(status)
+"""
+#: What ``docker`` answers of a stack a deploy ended well in, the first row that fits winning.
+PUBLIC = "pg_database_owner|{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}"
+DEPLOYED = {
+    "{{.State.Status}} {{.State.ExitCode}} shekel-prod-migrate": "exited 0",
+    "{{.State.FinishedAt}} shekel-prod-migrate": "2026-12-16T17:46:40.123456789Z",
+    "{{.State.StartedAt}} shekel-prod-app": "2026-12-16T17:46:40.223456789Z",
+    NOT_THE_OWNERS: "0",
+    "-d shekel -XAtq -v ON_ERROR_STOP=1 -c SELECT pg_get_userbyid(nspowner)": PUBLIC,
+    "-d postgres -XAtq -v ON_ERROR_STOP=1 -c SELECT pg_get_userbyid(nspowner)": PUBLIC,
+    "{{.State.Health.Status}} shekel-prod-app": "healthy",
+    "{{.State.Health.Status}} shekel-prod-nginx": "healthy",
+}
+
+
+def _rows(answers: dict[str, str], status: int = 0) -> str:
+    """``answers``, what :data:`DOCKER` prints to a command holding each text, as the file it
+    reads: JSON, a ``[text, output, exit status]`` to a row."""
+    return json.dumps([[part, output, status] for part, output in answers.items()])
+
+
+class _Owner:
+    """Stands in for the seeded owner: it writes down where it signed in."""
+
+    email, password = "owner@example.com", "a password of the owner's"
+
+    def __init__(self) -> None:
+        """An owner who has not signed in, and whom no stack refuses."""
+        self.signed_in: list[str] = []
+        self.refused = False
+
+    def sign_in(self, base: str) -> None:
+        """Sign in at ``base``.
+
+        Raises:
+            SignInFailed: when ``refused``.
+        """
+        if self.refused:
+            raise SignInFailed("the password led to /login")
+        self.signed_in.append(base)
+
+
+@pytest.fixture(name="answer")
+def _answer(tmp_path, monkeypatch) -> Callable[..., None]:
+    """Put :data:`DOCKER` first on ``PATH``, answering nothing; a function that sets what it
+    answers, in rows like :data:`DEPLOYED`'s, and the exit status of each."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "docker").write_text(DOCKER, encoding="utf-8")
+    (bindir / "docker").chmod(0o755)
+    log, table = tmp_path / "docker.log", tmp_path / "answers.json"
+    log.touch()
+    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    monkeypatch.setenv("LOG", str(log))
+    monkeypatch.setenv("ANSWERS", str(table))
+
+    def answers(rows: dict[str, str], status: int = 0) -> None:
+        """Answer by ``rows``, each command they fit exiting ``status``."""
+        table.write_text(_rows(rows, status), encoding="utf-8")
+
+    answers({})
+    return answers
+
+
+def _asked(tmp_path: Path) -> list[str]:
+    """What ``docker`` was asked, a line to a command."""
+    return (tmp_path / "docker.log").read_text("utf-8").splitlines()
+
+
+@pytest.fixture(name="install")
+def _install(tmp_path) -> Install:
+    """An install of the checkout's own commit in a folder not made yet."""
+    head = git(arcs.REPO, "rev-parse", "HEAD").strip()
+    readme = git(arcs.REPO, "show", "HEAD:README.md")
+    return Install(tmp_path / "install", 8080, _Owner(), arcs.REPO,
+                   Release(UNDER_TEST, head, readme))
+
+
+# ------------------------------------------------------------------- the README's blocks
+
+
+GUIDE = """# Guide
+
+### Start
+
+```bash
+# make it
+make it
+```
+
+1. Once:
+
+   ```bash
+   cp a b
+   run b
+   ```
+
+```bash
+cp c d
+```
+
+### Update
+
+```bash
+run c
+```
+"""
+
+
+def test_a_block_is_the_one_under_its_heading_that_runs_the_command():
+    """Its lines as the shell reads them, a list item's indentation off; a comment in a block is
+    no heading, and another section's block is not this one's."""
+    assert block(GUIDE, "### Start", "make it") == "# make it\nmake it\n"
+    assert block(GUIDE, "### Start", "run b") == "cp a b\nrun b\n"
+    assert block(GUIDE, "### Update", "run") == "run c\n"
+
+
+@pytest.mark.parametrize(("heading", "command", "said"), [
+    ("### Absent", "make it", "no section '### Absent'"),
+    ("### Start", "run c", "0 blocks run 'run c'"),
+    ("### Start", "cp", "2 blocks run 'cp'"),
+])
+def test_a_block_the_readme_lacks_or_doubles_is_refused(heading, command, said):
+    """A step the README dropped, or moved to another section, fails the deploy that needs it;
+    so does a command two blocks run, as either could be the one meant."""
+    with pytest.raises(DeployFailed, match=re.escape(said)):
+        block(GUIDE, heading, command)
+
+
+# ------------------------------------------------------------------------ one install
+
+
+def _settings(install: Install) -> dict[str, str]:
+    """The install's ``.env``, each setting by its name."""
+    lines = (install.folder / ".env").read_text("utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if re.match(r"[A-Z_]+=", line))
+
+
+def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
+    """README steps 2 and 3, run: each file the compose file mounts is the commit's, the
+    provisioning script executable, and ``.env`` gives a value to every setting the README's
+    table requires, the image pinned to the one under test."""
+    answer({})
+    install.lay_out(install.under_test)
+    for name in ("docker-compose.yml", ".env.example", "deploy/nginx-bundled/nginx.conf",
+                 "deploy/valkey/users.acl", "deploy/valkey/start.sh",
+                 "deploy/postgres/provision_roles.sh"):
+        held = git(arcs.REPO, "show", f"{install.under_test.revision}:{name}")
+        assert (install.folder / name).read_text("utf-8") == held, name
+    assert (install.folder / "deploy/postgres/provision_roles.sh").stat().st_mode & 0o100
+    required = re.findall(r"^\| `(\w+)` \| (?:Yes|With `SEED_USER_EMAIL`) \|",
+                          install.under_test.readme, re.MULTILINE)
+    assert len(required) == 8, required
+    settings = _settings(install)
+    example = git(arcs.REPO, "show", f"{install.under_test.revision}:.env.example")
+    for name in required:
+        assert settings[name], name
+        assert f"\n{name}={settings[name]}\n" not in example, name
+    assert settings["SHEKEL_IMAGE"] == UNDER_TEST
+    assert settings["NGINX_PORT"] == "8080"
+
+
+def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
+        install, tmp_path, answer):
+    """README "Updating" step 3, "once": an install whose ``.env`` names no owner password gets
+    one and the provisioning run, before the new release starts; a second update runs neither."""
+    answer({})
+    install.lay_out(install.under_test)
+    env = install.folder / ".env"
+    env.write_text(re.sub(r"^OWNER_ROLE_PASSWORD=.*\n", "", env.read_text("utf-8"),
+                          flags=re.MULTILINE), encoding="utf-8")
+    handed = "exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh"
+    started = "compose up --pull missing -d --remove-orphans"
+    install.update_to(install.under_test)
+    assert [line for line in _asked(tmp_path) if line in (handed, started)] == [handed, started]
+    password = _settings(install)["OWNER_ROLE_PASSWORD"]
+    install.update_to(install.under_test)
+    assert [line for line in _asked(tmp_path) if line in (handed, started)] == [
+        handed, started, started]
+    assert _settings(install)["OWNER_ROLE_PASSWORD"] == password
+
+
+# ------------------------------------------------------------------ what each must end in
+
+
+def test_a_deploy_that_ended_well_is_signed_in_to(install, answer):
+    """The control of every case below."""
+    answer(DEPLOYED)
+    _check_deployed(install)
+    assert install.owner.signed_in == ["http://localhost:8080"]
+
+
+@pytest.mark.parametrize(("wrong", "said"), [
+    ({"{{.State.Status}} {{.State.ExitCode}} shekel-prod-migrate": "exited 3"},
+     "is 'exited 3'"),
+    ({"{{.State.Status}} {{.State.ExitCode}} shekel-prod-migrate": "running 0"},
+     "is 'running 0'"),
+    ({"{{.State.StartedAt}} shekel-prod-app": "2026-12-16T17:46:40.023456789Z"},
+     "the app started before the deploy finished"),
+    ({NOT_THE_OWNERS: "3"}, "3 objects are not shekel_owner's"),
+    ({"-d shekel -XAtq -v ON_ERROR_STOP=1 -c SELECT pg_get_userbyid(nspowner)": "shekel_user|"},
+     re.escape(f"schema public is 'shekel_user|', not a new database's '{PUBLIC}'")),
+    ({"{{.State.Health.Status}} shekel-prod-app": "starting"}, "app is starting after 0 s"),
+    ({"{{.State.Health.Status}} shekel-prod-nginx": "unhealthy"},
+     "nginx is unhealthy after 0 s"),
+])
+def test_a_deploy_that_did_not_end_as_it_must_is_refused(
+        install, answer, monkeypatch, wrong, said):
+    """Each thing a deploy must end in, alone not holding, and the owner never signed in."""
+    monkeypatch.setattr(deploy_runs, "_HEALTHY_SECONDS", 0)
+    assert set(wrong) < set(DEPLOYED)
+    answer({**DEPLOYED, **wrong})
+    with pytest.raises(DeployFailed, match=said):
+        _check_deployed(install)
+    assert not install.owner.signed_in
+
+
+def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer):
+    """Every container healthy and the database in order, yet the seeded owner is sent back."""
+    answer(DEPLOYED)
+    install.owner.refused = True
+    with pytest.raises(SignInFailed, match="led to /login"):
+        _check_deployed(install)
+
+
+#: What the search of a web server that holds its own login's password alone prints.
+HELD_WELL = {"APP_ROLE_PASSWORD": [GUNICORNS_ENVIRONMENT], "POSTGRES_PASSWORD": [],
+             "OWNER_ROLE_PASSWORD": []}
+#: The command that runs the search, its program aside.
+SEARCH = "exec --interactive shekel-prod-app python -c"
+
+
+def test_a_web_server_that_holds_its_own_password_alone_passes(install, tmp_path, answer):
+    """The control of the two cases below; and no password is in a command's arguments, which any
+    process of the host could read."""
+    answer({SEARCH: json.dumps(HELD_WELL)})
+    install.lay_out(install.under_test)
+    _check_web_credentials(install)
+    asked = (tmp_path / "docker.log").read_text("utf-8")
+    assert SEARCH in asked
+    for name in HELD_WELL:
+        assert _settings(install)[name] not in asked, name
+
+
+@pytest.mark.parametrize(("wrong", "said"), [
+    ({"POSTGRES_PASSWORD": [GUNICORNS_ENVIRONMENT, "/home/shekel/app/.env"]},
+     "holds POSTGRES_PASSWORD in /proc/1/environ, /home/shekel/app/.env"),
+    ({"OWNER_ROLE_PASSWORD": ["/run/secrets/anything"]},
+     "holds OWNER_ROLE_PASSWORD in /run/secrets/anything"),
+    ({"APP_ROLE_PASSWORD": []}, "did not find the web server's own APP_ROLE_PASSWORD"),
+])
+def test_a_web_server_that_holds_another_password_or_was_not_read_is_refused(
+        install, answer, wrong, said):
+    """Either password in any place, named with each; and a search that did not find even the web
+    server's own, which would otherwise pass having read nothing."""
+    answer({SEARCH: json.dumps({**HELD_WELL, **wrong})})
+    install.lay_out(install.under_test)
+    with pytest.raises(DeployFailed, match=re.escape(said)):
+        _check_web_credentials(install)
+
+
+def test_an_install_that_gives_no_password_to_search_for_is_refused(install, answer):
+    """A setting left blank would be found in every file, and one absent in none."""
+    answer({SEARCH: json.dumps(HELD_WELL)})
+    install.lay_out(install.under_test)
+    install.set("OWNER_ROLE_PASSWORD", "")
+    with pytest.raises(DeployFailed, match="gives no OWNER_ROLE_PASSWORD to search for"):
+        _check_web_credentials(install)
+
+
+def test_the_search_finds_a_password_by_its_value_wherever_it_is(tmp_path):
+    """The program itself, on a process environment and a file tree of the test's: a password is
+    found under a variable of any name, inside a URL, and in a file of any name in any folder; the
+    kernel's trees, a link, a pipe and a file it may not read are passed over."""
+    superuser, owner, own = "5" * 48, "6" * 48, "7" * 48
+    environ, root = tmp_path / "environ", tmp_path / "root"
+    environ.write_bytes(f"NOTE=postgresql://a:{superuser}@db/x\0OWN={own}\0".encode())
+    for folder in ("app", "run/secrets", "proc/1", "opt/proc"):
+        (root / folder).mkdir(parents=True)
+    (root / "app/.env").write_text(f"X=1\nANY='{owner}'\n", encoding="utf-8")
+    (root / "run/secrets/any_name").write_bytes(b"\xff" + superuser.encode())
+    (root / "opt/proc/deep").write_text(owner, encoding="utf-8")
+    (root / "proc/1/environ").write_text(owner, encoding="utf-8")
+    (root / "app/link").symlink_to(root / "app/.env")
+    os.mkfifo(root / "app/pipe")
+    (root / "app/refused").write_text(owner, encoding="utf-8")
+    (root / "app/refused").chmod(0)
+    ran = subprocess.run(
+        [sys.executable, "-c", FIND_PASSWORDS, str(root), str(environ)], check=True,
+        input=json.dumps({"SUPERUSER": superuser, "OWNER": owner, "OWN": own}),
+        capture_output=True, text=True, timeout=30)
+    found = {name: sorted(places) for name, places in json.loads(ran.stdout).items()}
+    assert found == {
+        "SUPERUSER": sorted([str(environ), str(root / "run/secrets/any_name")]),
+        "OWNER": [str(root / "app/.env"), str(root / "opt/proc/deep")],
+        "OWN": [str(environ)]}
+
+
+BACKUP = """#!/bin/sh
+mkdir -p "${BACKUP_LOCAL_DIR}"
+: >"${BACKUP_LOCAL_DIR}/shekel_backup_20261216_124656.sql.gz"
+"""
+#: A ``restore.sh`` that says ``{said}`` and leaves docker answering of the stack ``{left}``.
+RESTORE = "#!/bin/sh\necho '{said}'\ncp '{left}' \"${{ANSWERS}}\"\n"
+HANDED = "NOTICE:  shekel_owner and shekel_app provisioned; 123 object(s) handed to shekel_owner."
+#: The stack once a later deploy has run on it.
+REDEPLOYED = {
+    **DEPLOYED,
+    "{{.State.FinishedAt}} shekel-prod-migrate": "2026-12-16T17:47:05Z",
+    "{{.State.StartedAt}} shekel-prod-app": "2026-12-16T17:47:06Z",
+}
+
+
+@pytest.mark.parametrize(("said", "left", "refusal"), [
+    (HANDED, REDEPLOYED, None),
+    (HANDED.replace("123", "0"), REDEPLOYED, "handed nothing to shekel_owner"),
+    ("Restore complete.", REDEPLOYED, "handed nothing to shekel_owner"),
+    (HANDED, DEPLOYED, "the restore's start ran no deploy"),
+])
+def test_a_restore_must_hand_the_database_over_and_run_the_deploy(
+        install, answer, said, left, refusal):
+    """A restore whose script hands nothing to the owner, or says nothing of it, or whose start
+    runs no deploy of its own, is refused, though the stack it leaves is in order.  The two
+    scripts are stand-ins."""
+    checkout = install.folder.parent / "checkout"
+    scripts = checkout / "scripts"
+    scripts.mkdir(parents=True)
+    (checkout / "left.json").write_text(_rows(left), encoding="utf-8")
+    (scripts / "backup.sh").write_text(BACKUP, encoding="utf-8")
+    (scripts / "restore.sh").write_text(
+        RESTORE.format(said=said, left=checkout / "left.json"), encoding="utf-8")
+    answer(DEPLOYED)
+    install.folder.mkdir()
+    upgraded = dataclasses.replace(install, checkout=checkout)
+    if refusal is None:
+        restore(upgraded)
+        assert install.owner.signed_in == ["http://localhost:8080"]
+    else:
+        with pytest.raises(DeployFailed, match=refusal):
+            restore(upgraded)
+
+
+# ---------------------------------------------------------------------------- the stack
+
+
+@pytest.mark.parametrize("held", [{"ps --all": "shekel-prod-db"},
+                                  {"volume ls": "shekel-prod-pgdata"}])
+def test_a_daemon_that_holds_a_stack_is_refused_and_left_alone(tmp_path, answer, held):
+    """A container of the stack's, running or not, or its database volume alone: nothing is
+    started, and above all nothing is removed."""
+    answer(held)
+    (name,) = held.values()
+    with pytest.raises(DeployFailed, match=f"already holds a Shekel stack.*{name}"):
+        with _own_stack(tmp_path):
+            pytest.fail("a stack was made beside the one the daemon holds")
+    assert [line.split()[:2] for line in _asked(tmp_path)] == [["ps", "--all"], ["volume", "ls"]]
+
+
+def test_a_daemon_that_does_not_answer_is_refused(tmp_path, answer):
+    """A question that fails is no answer of "no stack"."""
+    answer({"ps --all": ""}, status=1)
+    with pytest.raises(DeployFailed, match="docker ps --all"):
+        with _own_stack(tmp_path):
+            pytest.fail("a stack was made on a daemon that did not answer")
+    assert len(_asked(tmp_path)) == 1
+
+
+def test_a_stack_is_removed_whole_and_a_failed_one_s_logs_are_read_first(tmp_path, answer):
+    """The containers, networks and volumes by the project's name, then the database volume,
+    which compose leaves; after a failure, each container's state and log before either, and the
+    failure goes on."""
+    answer({})
+    removed = ["compose --project-name shekel-prod down --volumes --remove-orphans",
+               "volume rm --force shekel-prod-pgdata"]
+    with _own_stack(tmp_path):
+        pass
+    assert _asked(tmp_path)[2:] == removed
+    with pytest.raises(DeployFailed, match="planted"):
+        with _own_stack(tmp_path):
+            raise DeployFailed("planted")
+    assert _asked(tmp_path)[6:] == [
+        "compose --project-name shekel-prod ps --all",
+        "compose --project-name shekel-prod logs --no-color --tail 60", *removed]
+
+
+def test_the_tool_makes_the_three_deploys_on_two_stacks_and_names_the_one_that_failed(
+        monkeypatch, answer, capsys):
+    """Exit 0 once all three end as they must, the restore on the upgraded install; exit 1 naming
+    the run that failed, with none after it."""
+    answer({})
+    made: list[tuple[str, str]] = []
+
+    def recorded(name: str, fails: bool = False) -> Callable[[Install], None]:
+        """A deploy that writes down its install, then passes or fails."""
+        def deploy(install: Install) -> None:
+            made.append((name, install.folder.name))
+            if fails:
+                raise DeployFailed("planted")
+        deploy.__name__ = name
+        return deploy
+
+    for name in ("from_scratch", "upgrade", "restore"):
+        monkeypatch.setattr(deploy_runs, name, recorded(name))
+    assert deploy_runs.main(["--image", UNDER_TEST]) == 0
+    assert made == [("from_scratch", "from_scratch"), ("upgrade", "upgrade"),
+                    ("restore", "upgrade")]
+    made.clear()
+    monkeypatch.setattr(deploy_runs, "upgrade", recorded("upgrade", fails=True))
+    assert deploy_runs.main(["--image", UNDER_TEST]) == 1
+    assert [name for name, _folder in made] == ["from_scratch", "upgrade"]
+    assert "FAILED, upgrade: planted" in capsys.readouterr().err
+
+
+def test_the_released_image_is_the_one_the_readme_installs(install):
+    """``RELEASED`` is what stands for the image under test in a block, so the README must name
+    it: renamed there alone, the blocks would install the release and grade nothing new."""
+    assert f"docker pull {RELEASED}\n" in install.under_test.readme

@@ -1,9 +1,9 @@
 """X-g1: the MODELLED fold, graded on a hand-computed oracle.
 
 Plan step X-g1 (``docs/audits/balance_architecture/README.md``).  Grades
-``app.services.balance_at._asset_fold`` -- the replay plan step X-g2 will point
-the three modelled kinds at.  The fold is ADDITIVE here: no production surface
-reads it yet, so nothing in this package can move a shipped balance.
+``app.services.balance_at._asset_fold`` -- the replay plan step X-g2 was to point
+the three modelled kinds at.  The fold was ADDITIVE when written: no production
+surface read it then, so nothing in this package could move a shipped balance.
 
 **Every expected figure in this package is HAND-COMPUTED and written out in the test that
 asserts it.**  None is taken from a shipping producer, and that is not a style
@@ -19,9 +19,9 @@ is the expected result and each one is classified.
 Six rulings are graded here, each with a control a wrong implementation fails:
 
 * **R-L / R-Y** -- ACCRUAL exists only from the LATEST assertion's own day
-  forward, for ALL modelled kinds (:class:`TestTheAccrualWindow`).  R-Y is the
-  half that is new: an INVESTMENT's or a Property's anchor PERIOD accrues today
-  from nothing at all.
+  forward, for ALL modelled kinds (:class:`TestTheAccrualWindow`).  R-Y was the
+  new half: an INVESTMENT's or a Property's growth in the period holding its
+  assertion, which accrued nothing at all before that ruling.
 * **R-S** -- an ASSERTION always wins and there is no backward model
   (:class:`TestAnAssertionAlwaysWins`).
 * **R-T** -- the grain is DAILY, so a balance moves inside a period and a date's

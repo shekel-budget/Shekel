@@ -405,7 +405,7 @@ class TestOtherMember:
             checking = seed_user["account"]
             card = _card(seed_user)
             payment = create_transfer(
-                seed_user, db.session, checking, card, seed_periods_today[3],
+                seed_user, checking, card, seed_periods_today[3],
                 amount=Decimal("165.00"),
             )
             db.session.commit()

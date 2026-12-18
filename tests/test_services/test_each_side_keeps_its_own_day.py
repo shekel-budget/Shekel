@@ -2,7 +2,7 @@
 
 Through the transfer service's verbs -- the ONE writer of a side's day
 (``transfer_service._status.apply_status_to_all_three``) and the doors onto it
--- on real rows, covering movements and ledger postings.  The pure day function
+-- on real rows, covering movements and the ledger's lines.  The pure day function
 is graded in ``test_transfer_side_days.py``; the evidence doors that state a
 side (the statement matcher, the reconcile tick) in their own suites; the
 popover's boxes in ``tests/test_routes/test_transfers/test_settle_day.py``.
@@ -22,7 +22,6 @@ from app.models.account import AccountAnchorHistory
 from app.services import transfer_legs, transfer_service
 from app.services.settle_day import SettleDay, record_settle_day
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import (
     net_posted_by_day,
     transfer_family_movement_ids,
@@ -54,7 +53,7 @@ def _transfer(seed_user, period):
     )
     open_books_before_the_first_assertion(db.session, savings)
     xfer = create_transfer(
-        seed_user, db.session, seed_user["account"], savings, period,
+        seed_user, seed_user["account"], savings, period,
         amount=Decimal("300.00"),
     )
     db.session.commit()
@@ -146,7 +145,7 @@ class TestACorrection:
     def test_a_borrowing_side_follows_and_the_ledger_with_it(
         self, app, seed_user, seed_periods_today,
     ):
-        """Paid pressed today, Checking corrected: Savings follows, and so do both entries."""
+        """Paid pressed today, Checking corrected: Savings follows, and so does the ledger."""
         with app.app_context():
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
@@ -166,7 +165,6 @@ class TestACorrection:
             assert net_posted_by_day(transfer_family_movement_ids(xfer.id)) == {
                 corrected: Decimal("300.00"),
             }
-            assert_ledger_parity(db.session, xfer.scenario_id)
 
     def test_sides_on_two_days_post_on_two_days(
         self, app, seed_user, seed_periods_today,

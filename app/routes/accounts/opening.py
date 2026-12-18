@@ -7,8 +7,8 @@ that appends the restatement.
 
 **Why it is not in :mod:`app.routes.accounts.crud`.**  That module owns account
 CRUD -- a name, a type, a sort order, an active flag, all plain columns on one
-row -- and this writes an append-only MONEY fact through a service that
-re-bases the posted ledger under the owner's write lock.  It is a third subject
+row -- and this writes an append-only MONEY fact through a service of its own
+(``opening_service``), under the owner's write lock.  It is a third subject
 beside it exactly as :mod:`app.routes.accounts.history` is a third subject
 beside ``detail``'s page and ``anchor``'s write door, and it is split for the
 same reason: a door with its own service, its own schema and its own refusals
@@ -79,8 +79,10 @@ logger = logging.getLogger(__name__)
 #: The refusal an amortizing account's restatement gets, shared by the card
 #: (which is not rendered at all) and the POST (which answers it).  A loan's
 #: opening is ``LoanParams.original_principal`` and nothing reads its
-#: ``budget.account_openings`` row while the loan is configured, so a door here
-#: would report success and move no figure -- the twin of
+#: ``budget.account_openings`` row while the loan is configured: its books
+#: start on its origination, the answer every reader of a books start asks
+#: ``cash_ledger.books_start`` for (card plan#2436).  So a door here would
+#: report success and move no figure -- the twin of
 #: ``_door_meaning.LOAN_ANCHOR_REFUSAL`` one fact over.
 LOAN_OPENING_REFUSAL = (
     "A loan's opening is its original principal, recorded with the loan's "

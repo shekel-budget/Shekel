@@ -1,5 +1,7 @@
-"""A failed deploy: the stamp is read once the target is stopped, the previous image is re-pinned
-only when it resolves that stamp, and a refusal says only what the stamp shows.
+"""A failed deploy: the stamp is read once no deploy is still running, the failed new app is
+stopped, the previous image is re-pinned only when it resolves that stamp and can run under the
+compose files in place, and a refusal says only what the stamp shows and restores through
+``scripts/restore.sh``.
 """
 
 from __future__ import annotations
@@ -10,10 +12,12 @@ import pytest
 
 from ._helpers import (
     _DEPLOY_SCRIPT,
+    _RESTORE_SCRIPT,
     _OLD,
     _NEW,
     _image_id,
     _flat,
+    _as_read,
     _said,
     _position,
     _MIGRATION_BEARING,
@@ -22,6 +26,7 @@ from ._helpers import (
     _REFUSAL_LINE,
     _refusal,
     _NEW_SHORT,
+    _OLD_SHORT,
 )
 
 
@@ -65,7 +70,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
             "the refusal does not name the dump it took, so the operator has "
             "nothing to restore from"
         )
-        assert "pg_restore" in output, "no restore command was given"
+        assert str(_RESTORE_SCRIPT) in output, "no restore command was given"
         assert "0002_b.py" in output and "0003_c.py" in output, (
             "the refusal does not name the migrations the release added"
         )
@@ -113,8 +118,8 @@ class TestTheOrdinaryRollbackSurvives:
 class TestAStep3RefusalRollsBack:
     """Plan step balance:X-cv: a step-3 refusal re-pins, and its log is kept.
 
-    Entrypoint step 3 is one transaction, so a migration-bearing release whose
-    deploy hook refuses leaves the stamp where the previous image can resolve
+    The deploy's step 3 is one transaction, so a migration-bearing release whose
+    step 3 refuses leaves the stamp where the previous image can resolve
     it.  The script's direction-free question then answers "re-pin" with no
     change of its own -- and re-pinning RECREATES the container, so the failed
     run's log, which names what to repair, is saved beside the dump first.
@@ -189,8 +194,48 @@ class TestAStep3RefusalRollsBack:
         output = result.stdout + result.stderr
         assert stack.pin == _OLD
         assert "could not save probe-app's log" in output
-        assert "failed container's log: in Loki only" in output
+        assert "could not save probe-migrate's log" in output
+        assert "failed containers' logs: in Loki only" in output
         assert list(stack.backup_dir.glob("*.failed-container.log")) == []
+
+    def test_the_saved_file_holds_the_deploy_s_log_then_the_app_s(self, stack):
+        """The migrate container's log, which names the refusal, comes first.
+
+        Since card plan#2166 the deploy runs in the migrate service, so its
+        log, not the app's, says why step 3 failed.  Each log sits under a
+        header naming its container, in the order they ran.
+        """
+        result = stack.run(
+            health="unhealthy", migrate_log=_REFUSAL_LINE,
+            container_log="fake app log", **_STEP_3_ROLLED_BACK,
+        )
+        calls = stack.invocations
+        saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
+        assert len(saved) == 1, _said(result, calls)
+        text = saved[0].read_text(encoding="utf-8")
+        migrate_at = text.index("# docker logs probe-migrate (image: ")
+        app_at = text.index("# docker logs probe-app (image: ")
+        assert migrate_at < text.index(_REFUSAL_LINE) < app_at, text
+        assert app_at < text.index("fake app log"), text
+        assert f"failed containers' logs saved: {saved[0]}" in result.stdout, (
+            _said(result, calls))
+
+    def test_one_log_that_cannot_be_read_keeps_the_other(self, stack):
+        """The migrate container's log fails: the file keeps the app's, and says so."""
+        result = stack.run(
+            health="unhealthy", migrate_logs_rc="1", container_log="fake app log",
+            **_STEP_3_ROLLED_BACK,
+        )
+        output = result.stdout + result.stderr
+        calls = stack.invocations
+        saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
+        assert len(saved) == 1, _said(result, calls)
+        text = saved[0].read_text(encoding="utf-8")
+        assert "# docker logs probe-migrate exited 1: no log saved" in text, text
+        assert "fake app log" in text, text
+        assert "could not save probe-migrate's log" in output, _said(result, calls)
+        assert "could not save probe-app's log" not in output, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
 
 
 def _last_stamp_read(
@@ -237,25 +282,86 @@ _FAILURE_PATHS = pytest.mark.parametrize(
 )
 
 
-class TestTheStampIsReadOnceTheTargetIsStopped:
-    """Plan step balance:X-cv, rulings R-BAL115 and R-BAL119: the re-read is final.
+class TestARunningDeployIsStoppedBeforeTheRead:
+    """Card plan#2166: the migrate container, where step 3 now runs, is stopped first.
 
-    A container running the TARGET image may still be inside entrypoint step 3,
-    whose one transaction can commit the new stamp after the script has read
-    the old one, and the re-pin would then meet finding F-8's second dead
-    container.  So on both failure paths that container is stopped first, and
-    the ruled order is pinned: stop, read the stamp, save the log, re-pin.  A
-    container that does not run the target (absent, or the previous one that
-    compose failed before replacing) cannot move the stamp and is left alone.
+    ``docker compose up -d app`` runs the migrate service and waits for it, so
+    a ``up`` that fails with the deploy still running leaves that container
+    inside step 3, whose one transaction may yet commit.  It is stopped before
+    the stamp is read, whatever image it runs; one that has exited can commit
+    nothing and is left alone.
+    """
+
+    def test_a_deploy_still_running_is_stopped_before_the_stamp_read(self, stack):
+        """Stop the migrate container, then read the stamp, then re-pin."""
+        result = stack.run(
+            compose_rc="1", migrate_running="true", **_STEP_3_ROLLED_BACK,
+        )
+        calls = stack.invocations
+        stopped_at = _position(calls, "stop probe-migrate", result)
+        assert stopped_at < _last_stamp_read(calls, result), _said(result, calls)
+        assert _compose_ups(calls, result)[0] < stopped_at, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+
+    @_FAILURE_PATHS
+    def test_an_exited_migrate_container_is_not_stopped(self, stack, failure):
+        """A deploy that has ended can commit nothing: no stop, and its log is saved."""
+        result = stack.run(migrate_log=_REFUSAL_LINE, **failure, **_STEP_3_ROLLED_BACK)
+        calls = stack.invocations
+        assert "stop probe-migrate" not in calls, _said(result, calls)
+        assert "logs probe-migrate" in calls, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+
+    def test_a_migrate_container_that_will_not_stop_refuses_the_re_pin(
+        self, stack,
+    ):
+        """Its step 3 may still commit, so no read is final: the pin stays, loudly.
+
+        The refusal names the container that would not stop and the way back
+        through this script, and no stamp is read after the failed stop.
+        """
+        result = stack.run(
+            compose_rc="1", migrate_running="true", migrate_stop_rc="1",
+            **_STEP_3_ROLLED_BACK,
+        )
+        output = result.stdout + result.stderr
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert "REFUSING to roll back" in output, _said(result, calls)
+        assert "probe-migrate could not be stopped" in _flat(output), (
+            _said(result, calls))
+        assert "docker stop probe-migrate" in output, _said(result, calls)
+        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(output), (
+            _said(result, calls))
+        assert stack.pin == _NEW, _said(result, calls)
+        assert (
+            _last_stamp_read(calls, result)
+            < _position(calls, "stop probe-migrate", result)
+        ), _said(result, calls)
+        assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
+
+
+class TestAFailedNewAppIsStopped:
+    """Ruling plan#3539: a failed new app is stopped, so a failed release is never left serving.
+
+    Since card plan#2166 the app runs no migration: the deploy, step 3 with it,
+    runs in the migrate container, whose stop the stamp read's finality rests
+    on (rulings R-BAL115 and R-BAL119, ``TestARunningDeployIsStoppedBeforeTheRead``).
+    The app container running the TARGET image is still stopped on both
+    failure paths, before the stamp is re-read, so an unhealthy or slow
+    release is not left serving when the rollback is refused.  One that will
+    not stop cannot move the stamp, so it is a warning and the decision goes
+    on.  A container that does not run the target (absent, or the previous one
+    that compose failed before replacing) is left alone.
     """
 
     @_FAILURE_PATHS
     def test_it_stops_then_reads_then_saves_then_re_pins(self, stack, failure):
-        """Both failure paths run the four steps in the ruled order.
+        """Both failure paths stop the app, read the stamp, save the logs and re-pin, in order.
 
-        And the re-read asks FOR SHARE, so it waits for a COMMIT the stopped
-        container had already sent (the stub cannot model the lock, so this
-        pins that the question is asked that way).
+        And the re-read asks FOR SHARE, so it waits for a COMMIT a stopped
+        deploy had already sent (the stub cannot model the lock, so this pins
+        that the question is asked that way).
         """
         result = stack.run(**failure, **_STEP_3_ROLLED_BACK)
         calls = stack.invocations
@@ -309,28 +415,107 @@ class TestTheStampIsReadOnceTheTargetIsStopped:
         assert stack.pin == _OLD, _said(result, calls)
 
     @_FAILURE_PATHS
-    def test_a_target_container_that_will_not_stop_refuses_the_re_pin(
+    def test_a_failed_app_that_will_not_stop_warns_and_the_rollback_goes_on(
         self, stack, failure,
     ):
-        """Its step 3 may still commit, so no read is final: the pin stays, loudly.
+        """It cannot move the stamp: a warning, then the read and the re-pin as usual.
 
-        No stamp is read after the failed stop, and nothing is re-pinned.  The
-        refusal names the roll-back through this script, whose pre-flight asks
-        the stamp question again once the container is down.
+        The stamp is read after the failed stop, and a stamp the previous image
+        resolves is re-pinned, whose ``compose up`` replaces the container.
         """
         result = stack.run(stop_rc="1", **failure, **_STEP_3_ROLLED_BACK)
         output = result.stdout + result.stderr
         calls = stack.invocations
-        assert result.returncode == 1
-        assert "REFUSING to roll back" in output
-        assert "could not be stopped" in output
+        assert "REFUSING to roll back" not in output, _said(result, calls)
+        assert (
+            f"WARN: could not stop probe-app; it may still be serving {_NEW_SHORT}."
+            in _as_read(output)
+        ), _said(result, calls)
+        assert (
+            _position(calls, "stop probe-app", result)
+            < _last_stamp_read(calls, result)
+        ), _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert len(_compose_ups(calls, result)) == 2, _said(result, calls)
+
+    def test_a_failed_app_that_will_not_stop_still_meets_the_stamp_s_refusal(
+        self, stack,
+    ):
+        """The warning decides nothing: a stamp the previous image cannot resolve still refuses.
+
+        The refusal is the stamp's, naming the revision, never the
+        unstoppable-container one, and the pin stays at the target.
+        """
+        result = stack.run(stop_rc="1", health="unhealthy", **_MIGRATION_BEARING)
+        output = result.stdout + result.stderr
+        calls = stack.invocations
+        refusal = _as_read(_refusal(output))
+        assert result.returncode == 1, _said(result, calls)
+        assert "could not stop probe-app" in _as_read(output), _said(result, calls)
+        assert "could not be stopped" not in refusal, _said(result, calls)
+        assert "has no migration script for that revision" in refusal, (
+            _said(result, calls))
+        assert stack.pin == _NEW, _said(result, calls)
+        assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
+
+
+class TestAPreviousImageThatCannotRunHereIsNotRePinned:
+    """Card plan#2166: a re-pin is a recovery only under compose files the image can run.
+
+    The migrate service runs ``scripts/owner_entrypoint.sh`` from the app's
+    image, and an image built before the card has none, so re-pinning one
+    fails its ``up`` and leaves nothing serving.  The first release of the
+    card is that case: a failure is refused, the pin stays at the target, and
+    the way back names the compose files as well as the previous pin's full
+    reference, and whether the stamp it re-reads needs the dump restored first.
+    """
+
+    @_FAILURE_PATHS
+    def test_it_refuses_and_names_the_compose_files(self, stack, failure):
+        """An unmoved stamp: refused, one ``up``, the logs saved, no restore needed."""
+        result = stack.run(old_layout_rc="1", **failure, **_NO_MIGRATIONS)
+        output = result.stdout + result.stderr
+        calls = stack.invocations
+        refusal = _as_read(_refusal(output))
+        assert result.returncode == 1, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+        assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
+        assert "cannot run under the compose files in place" in refusal
+        assert "/home/shekel/app/scripts/owner_entrypoint.sh" in refusal
+        assert (
+            "takes the compose files it ran under as well as its reference, and this "
+            f"script changes the pin alone: {_OLD} " in refusal
+        ), refusal
+        assert f"stamped at 0002, which {_OLD_SHORT} resolves, so it needs no restore" in (
+            refusal)
+        saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
+        assert len(saved) == 1, _said(result, calls)
+        assert str(saved[0]) in refusal, _said(result, calls)
+
+    def test_a_stamp_it_cannot_resolve_names_the_restore(self, stack):
+        """The target's step 3 committed: the dump must be restored before it starts."""
+        result = stack.run(
+            health="unhealthy", old_layout_rc="1", **_MIGRATION_BEARING,
+        )
+        refusal = _as_read(_refusal(result.stdout + result.stderr))
         assert stack.pin == _NEW
         assert (
-            _last_stamp_read(calls, result)
-            < _position(calls, "stop probe-app", result)
-        ), _said(result, calls)
-        assert len(_compose_ups(calls, result)) == 1, _said(result, calls)
-        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(output)
+            f"stamped at 0003, which {_OLD_SHORT} has no migration script for, "
+            "so the dump must be restored before it starts" in refusal
+        ), refusal
+        assert str(stack.dumps[0]) in refusal
+
+    def test_an_unread_stamp_is_named_unknown(self, stack):
+        """The re-read fails: whether a restore is needed is not claimed."""
+        result = stack.run(
+            health="unhealthy", old_layout_rc="1", stamp_reread_rc="1",
+            **_MIGRATION_BEARING,
+        )
+        refusal = _as_read(_refusal(result.stdout + result.stderr))
+        assert stack.pin == _NEW
+        assert "The stamp could not be re-read" in refusal, refusal
+        assert "UNKNOWN" in refusal, refusal
+        assert "needs no restore" not in refusal, refusal
 
 
 class TestTheRefusalSaysOnlyWhatTheStampShows:
@@ -379,8 +564,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         restart = f"cd {stack.shekel_dir} && docker compose up -d app"
         assert restart in refusal
         assert "It resolves this stamp, so" in refusal
-        assert "pg_restore" in refusal, output
-        assert refusal.index(restart) < refusal.index("pg_restore")
+        assert str(_RESTORE_SCRIPT) in refusal, output
+        assert refusal.index(restart) < refusal.index(str(_RESTORE_SCRIPT))
 
     def test_a_stamp_neither_image_resolves_names_only_the_restore(self, stack):
         """A stamp the new image cannot resolve either: no commit claimed, no restart offered.
@@ -402,7 +587,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         )
         assert "It resolves this stamp" not in refusal
         assert f"start {_NEW_SHORT} again" not in refusal
-        assert "pg_restore" in refusal
+        assert str(_RESTORE_SCRIPT) in refusal
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
@@ -415,3 +600,46 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert len(saved) == 1, output
         assert _REFUSAL_LINE in saved[0].read_text(encoding="utf-8")
         assert str(saved[0]) in _refusal(output)
+
+
+class TestTheRefusalRestoresThroughTheRestoreScript:
+    """Ruling plan#3675: the refusal names ``scripts/restore.sh``, and types no restore.
+
+    The typed ``pg_restore --clean`` it replaced drops only what the dump holds, so a
+    table the failed release's committed migration added made it refuse (finding
+    plan#3674).  The script drops the app's schemas and restores the dump into them in
+    one transaction, and ends by starting the app with docker compose, which runs the
+    image ``.env`` pins: so the app is stopped first, the pin put back second, and the
+    restore run third, never the pin after the restore.
+    """
+
+    def test_it_stops_the_app_then_puts_the_pin_back_then_runs_the_restore(
+        self, stack,
+    ):
+        """The three instructions, in that order, each naming this run's own stack:
+        its compose service, its ``.env``, its containers, its dump and the backup
+        directory the restore's safety dump goes beside it in."""
+        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        refusal = _as_read(_refusal(result.stdout + result.stderr))
+        stop = "docker compose stop app"
+        repin = (
+            f"sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE={_OLD}|' "
+            f"{stack.shekel_dir}/.env"
+        )
+        restore = (
+            f"BACKUP_LOCAL_DIR='{stack.backup_dir}' DB_CONTAINER=probe-db \\ "
+            "APP_CONTAINER=probe-app PGUSER=shekel_user PGDATABASE=shekel \\ "
+            f"{_RESTORE_SCRIPT} '{stack.dumps[0]}'"
+        )
+        for instruction in (stop, repin, restore):
+            assert instruction in refusal, refusal
+        assert (
+            refusal.index(stop) < refusal.index(repin) < refusal.index(restore)
+        ), refusal
+
+    def test_it_types_no_restore_of_its_own(self, stack):
+        """No ``pg_restore`` and no leftover-table check: the script does both jobs."""
+        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        refusal = _refusal(result.stdout + result.stderr)
+        assert "pg_restore" not in refusal, refusal
+        assert "\\dt" not in refusal, refusal

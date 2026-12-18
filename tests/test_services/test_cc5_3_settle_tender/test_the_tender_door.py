@@ -18,7 +18,6 @@ from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -70,7 +69,7 @@ class TestASettleBooksOnTheTender:
         it); its ONE movement is on the card, owned by the row's owner, dated
         the act's day on the ``entered`` basis; the card's fold reads
         `-120.00` that day and checking's reads nothing; the posted ledger
-        books the leg against the CARD's ledger account and nothing against
+        books the leg against the CARD's linked ledger and nothing against
         checking's; and the row is worth `$120.00` to the grid exactly as a
         checking-settled bill is.
         """
@@ -387,10 +386,9 @@ class TestATenderCorrectionOnASettledRow:
         and the movement's key would refuse the pair); the row's version
         counter moves, so a second stale tab meets a 409 rather than
         overwriting the correction; and the ledger follows: checking's line
-        is back where it was and Savings' carries the payment.  On the store
-        the door's reconcile after the seam reverses checking's leg and posts
-        Savings', which the parity line grades.  It was corrected to the card
-        until ruling plan#3227 took the card out of "Paid from".
+        is back where it was and Savings' carries the payment.  It was
+        corrected to the card until ruling plan#3227 took the card out of
+        "Paid from".
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -426,7 +424,6 @@ class TestATenderCorrectionOnASettledRow:
                 ledger_net(db.session, savings_ledger, scenario_id) - savings_before
                 == -_HOTEL
             )
-            assert_ledger_parity(db.session, scenario_id)
 
     def test_an_echo_of_the_recorded_tender_writes_nothing(
         self, app, seed_user, seed_periods,

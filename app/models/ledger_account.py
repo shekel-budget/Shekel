@@ -17,15 +17,17 @@ NOT NULL ``kind_id`` FK to :class:`app.models.ref.LedgerAccountKind` that
 names its kind *positively* -- a reader branches on that integer ID, never
 on which of ``account_id`` / ``category_id`` / ``is_owner_bucket`` /
 ``loan_account_id`` happen to be NULL.  ``kind_id`` is the authoritative
-discriminator; it is stamped by the sole writer (``ledger_account_service``)
-on exactly the same trust contract ``class_id`` carries (see "Storage-tier
-shape enforcement" below for what the constraints do and do not police).
+discriminator; it was stamped by the sole writer (``ledger_account_service``)
+until plan task plan#3133 deleted it, on exactly the same trust contract
+``class_id`` carries (see "Storage-tier shape enforcement" below for what the
+constraints do and do not police).
 Twelve kinds coexist in one table:
 
 * **linked** (``account_id`` set, ``category_id`` NULL, ``is_owner_bucket``
   False, ``loan_account_id`` NULL) -- one per real ``budget.accounts`` row,
-  created by the account-create sync hook (``ledger_account_service``) and by
-  the Step-2 backfill migration.  ``name`` is ``NULL`` and the display label
+  created by the account-create sync hook (``ledger_account_service``) until
+  plan task plan#3133 deleted that call, and by the Step-2 backfill
+  migration.  No door writes one since.  ``name`` is ``NULL`` and the display label
   derives from the live ``account.name`` via the relationship.  Every such
   row is Asset or Liability (derived from the account-type category:
   Liability category -> Liability class; Asset, Retirement, and Investment
@@ -33,8 +35,8 @@ Twelve kinds coexist in one table:
 * **category** (``account_id`` NULL, ``category_id`` set, ``is_owner_bucket``
   False, ``loan_account_id`` NULL) -- one Income or Expense ledger account
   per budget category per accounting class: the per-category chart of
-  accounts the cash-posting step (Build-Order Step 3) books an ordinary
-  transaction's counter-leg into.  ``name`` snapshots the category's
+  accounts the cash-posting step (Build-Order Step 3) booked an ordinary
+  transaction's counter-leg into, until plan task plan#3097.  ``name`` snapshots the category's
   ``display_name`` ("Group: Item") at creation, so renaming the budgeting
   category never rewrites posted history; the ``category_id`` link still
   enables live reporting grouping while the category exists.  A ``Category``
@@ -143,20 +145,21 @@ kinds.**  A CHECK constraint cannot contain a subquery, so "this row's
 embedding the seeded ``ref.ledger_account_kinds`` row IDs as literals -- which
 the project forbids (ref IDs are resolved through ``ref_cache``, never
 hardcoded).  The CHECK therefore policies the column *shape* of a loan row,
-and "a loan row's kind is a loan kind" is guaranteed by the sole writer
+and "a loan row's kind is a loan kind" was guaranteed by the sole writer
 (``ledger_account_service.get_or_create_loan_ledger_account``, Step 4) and its
-tests -- the identical, deliberately-accepted trust contract the (un-CHECKed)
-``class_id`` already carries (see ``ledger_account_service``).
+tests until plan task plan#3133 deleted them -- the identical,
+deliberately-accepted trust contract the (un-CHECKed) ``class_id`` carries.
+No door writes a row since.
 
 **Reconciliation of orphans** (a forward note for Build-Order Step 8's
-oracle).  An orphan still holds the immutable postings made while its
-category was live, but the transactions that produced them now read
-``category_id IS NULL`` (``transactions.category_id`` is itself SET NULL on
-category delete).  So the counter-leg reconciliation must follow the
-postings' movement linkage on the journal entries (``transaction_entry_id``,
-whose movement names the row that posted to which ledger account), NOT a
-``category_id`` match (the category
-is gone): that formulation reconciles an orphan against exactly the
+oracle, moot since migration ``d913d743c78c`` emptied the table).  An orphan
+held the immutable postings made while its category was live, but the
+transactions that produced them read ``category_id IS NULL``
+(``transactions.category_id`` is itself SET NULL on category delete).  So
+the counter-leg reconciliation had to follow the postings' movement linkage
+on the journal entries (``transaction_entry_id``, whose movement names the
+row that posted to which ledger account), NOT a ``category_id`` match (the
+category is gone): that formulation reconciled an orphan against exactly the
 transactions whose legs landed on it, and the fallback against the
 still-uncategorized remainder.
 
@@ -168,7 +171,7 @@ own snapshot.  **The COALESCE rule is the LINKED-row rule only**: an
 per-account COUNTER row also carries ``account_id`` (so the COALESCE would
 wrongly resolve to the bare account name), so readers rendering chart
 entries branch on ``kind_id`` and use the ``name`` snapshot for those rows
--- the sole writer always stamps one.  No reader renders these rows since
+-- the sole writer always stamped one.  No reader renders these rows since
 plan task plan#2771: the statements label each line from the worked-out
 chart, by its live record (``ledger_lines.chart_label``, ruling plan#2518).
 The ``ck_ledger_accounts_name_present`` CHECK guarantees at least one of the
@@ -176,11 +179,13 @@ two is present so the display rule can never resolve to NULL -- and because
 a non-account-linked row has ``account_id`` NULL, that CHECK forces it to
 carry a ``name``.
 
-**Not append-only.**  Rows are created by the sync hook / backfill and
+**Not append-only.**  Rows were created by the sync hook / backfill (until
+plan task plan#3133) and
 ``kind_id``, ``account_id`` and ``loan_account_id`` are intrinsic, a linked
 row's ``name`` stays NULL (the display name lives on ``account.name``), and its
-``class_id`` follows the account's type when a re-type crosses the
-Asset/Liability boundary (ruling plan#2785).  The table
+``class_id`` followed the account's type when a re-type crossed the
+Asset/Liability boundary (ruling plan#2785) until plan task plan#3076 deleted
+that re-class.  The table
 therefore uses :class:`CreatedAtMixin` (no ``updated_at``).  Unlike the
 append-only ledger tables (``journal_entries`` / ``account_postings``) it
 carries no ORM immutability guards: a ledger account is a directory entry
@@ -190,15 +195,17 @@ that is disposed of -- never corrected -- when its real account is deleted.
 permanent account delete takes its linked row and its per-account counter rows
 with it, and each row's legs go by ``account_postings.ledger_account_id``'s
 CASCADE (ruling plan#2784, which deleted the route guard that kept an account
-holding postings off that path).  **That can leave a single leg in the store,
-and this is why it is allowed.**  A correction books both legs on the account's
-own rows, so its entry loses both.  A movement's entry has its other leg on a
-category or on the owner's Transfers in transit, and it outlives the movement
-with ``journal_entries.transaction_entry_id`` SET NULL, so that leg stays,
-single, beside its reversal's.  The balanced trigger has no DELETE
-arm and the running app holds no DELETE on the journal, so nothing refuses it
-and nothing could remove the entry; no reader or deploy hook reads a leg no
-movement links, and X-ew's third leaf (plan#2516) deletes the store.  The
+holding postings off that path).  **That could leave a single leg in the
+store while it was written, and this is why it was allowed.**  A correction
+booked both legs on the account's own rows, so its entry lost both.  A
+movement's entry had its other leg on a category or on the owner's Transfers
+in transit, and it outlived the movement with
+``journal_entries.transaction_entry_id`` SET NULL, so that leg stayed, single,
+beside its reversal's.  The balanced trigger has no DELETE arm and the running
+app holds no DELETE on the journal, so nothing refused it and nothing could
+remove the entry; no reader or deploy hook read a leg no movement linked.  The
+store holds no row since migration ``d913d743c78c`` emptied it, and X-ew's
+third leaf (plan#2516) deletes it.  The
 relationship to
 :class:`~app.models.account.Account` is
 deliberately one-directional (no backref): ``Account`` has no awareness
@@ -217,9 +224,11 @@ and a kind delete would strand every ledger account of that kind.
 interest / escrow / refund / opening row to the loan ``budget.accounts`` row
 it books against, and is NULL on every other kind.  RESTRICT
 (not SET NULL) because SET NULL would strand the row's kind (a ``loan_interest``
-row with no loan).  A permanent delete of a loan therefore clears these rows
-first (``ledger_account_service.dispose_loan_chart_rows``, ruling plan#2784), and
-the key is the backstop against a delete that does not.  Like ``account`` and
+row with no loan).  A permanent delete of a loan cleared these rows first
+(``ledger_account_service.dispose_loan_chart_rows``, ruling plan#2784) until
+plan task plan#3133 deleted that call: migration ``d913d743c78c`` emptied the
+table (ruling plan#3068) and no door writes it, so the key has no row to hold
+a delete with.  Like ``account`` and
 ``category``, the relationship is one-directional (no backref on ``Account``), so
 an account delete never triggers an ORM action on the ledger row.
 
@@ -426,7 +435,8 @@ class LedgerAccount(UserScopedMixin, CreatedAtMixin, db.Model):
     # anchor_equity / interest_income / unrealized_change).
     # NOT NULL -- every row names its kind positively; readers branch on this
     # integer ID, never on which other FKs are NULL.  Stamped by the sole writer
-    # (``ledger_account_service``) on the same trust contract as ``class_id``.
+    # (``ledger_account_service``) until plan task plan#3133 deleted it, on the
+    # same trust contract as ``class_id``.
     # RESTRICT: the seeded ``ref.ledger_account_kinds`` rows are non-removable
     # invariants.  Explicit convention FK name (the naming convention is not
     # installed on the metadata, so new FKs name themselves).

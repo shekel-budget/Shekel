@@ -116,9 +116,9 @@ class EntryDetails:
 
     Recording it here rather than through a follow-up :func:`update_entry` is
     the difference between one act and two: the second call would re-run
-    ``sync_entry_payback`` and the posting reconcile against an intermediate
-    state in which a purchase the bank has already taken looks outstanding, and
-    it would leave that state committed if anything after it refused.
+    ``sync_entry_payback`` against an intermediate state in which a purchase
+    the bank has already taken looks outstanding, and it would leave that
+    state committed if anything after it refused.
     """
 
     figure: StatedFigure

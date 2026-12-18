@@ -6,7 +6,6 @@ import re
 
 from werkzeug.datastructures import MultiDict
 
-from app.models.transaction import Transaction
 from app.services.statement_match import skip_line
 from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_services.test_statement_match._builders import (
@@ -27,11 +26,6 @@ def _url(account_id, tab=None):
     """Return the Reconcile page's URL for *account_id*."""
     suffix = "" if tab is None else f"?tab={tab}"
     return f"/accounts/{account_id}/statements/reconcile{suffix}"
-
-
-def _merchants_url(account_id):
-    """Return the standing-rule offer's door for *account_id*."""
-    return f"/accounts/{account_id}/statements/reconcile/merchants"
 
 
 def _release_url(account_id, tab=None, show_all=False):
@@ -72,35 +66,6 @@ def _page(auth_client, seed_user, tab=None):
         f"the page did not render: {response.status_code}"
     )
     return response.get_data(as_text=True)
-
-
-def _provenance(page):
-    """Return the hero's provenance line as one plain sentence, or ``None``.
-
-    **Read as a SENTENCE rather than asserted on in fragments**, because the
-    whole of what this line claims is the order and the words between the
-    numbers: *2 lines recorded* and *1 filed by rules* are two figures that
-    only mean anything against each other, and a test matching each number in
-    isolation would pass with them transposed.
-
-    Args:
-        page: The rendered page.
-
-    Returns:
-        The line's text with its tags removed, its ``&middot;`` separators
-        written as ``-`` and its whitespace collapsed; or ``None`` when the
-        page renders no such line at all.
-    """
-    found = re.search(
-        r'<p class="rec-provenance[^"]*">(.*?)</p>', page, re.S,
-    )
-    if found is None:
-        return None
-    return " ".join(
-        re.sub(r"<[^>]+>", " ", found.group(1))
-        .replace("&middot;", "-")
-        .split()
-    )
 
 
 def _choosing(fields, name, value):
@@ -219,8 +184,9 @@ def _post(
 def _apply_action(page):
     """Return the Apply form's ``action``, exactly as the page emits it.
 
-    Scraped rather than composed, which is :func:`_undo_control`'s rule for
-    the Undo form one door over.
+    Scraped rather than composed, which is the rule
+    ``test_the_settled_tabs.py``'s :func:`_undo_control` follows for the Undo
+    form one door over.
 
     Args:
         page: The rendered page or body.
@@ -237,30 +203,6 @@ def _apply_action(page):
     )
     assert found is not None, "the page renders no Apply form"
     return found.group(1).replace("&amp;", "&")
-
-
-def _undo_control(page):
-    """Return the first Undo form's ``(action, match_id)``, as the page emits it.
-
-    **Scraped rather than composed**, which is this module's own rule: the
-    action carries the tab and the bound in its query string, and a case that
-    rebuilt that URL would grade the route while the card pointed somewhere
-    else.
-
-    Args:
-        page: The rendered page.
-
-    Returns:
-        The pair, or ``None`` when the page renders no Undo at all.
-    """
-    found = re.search(
-        r'<form method="post" action="([^"]*release[^"]*)"'
-        r'(?:.|\n)*?name="match_id" value="(\d+)"',
-        page,
-    )
-    return None if found is None else (
-        found.group(1).replace("&amp;", "&"), found.group(2),
-    )
 
 
 def _unskip_url(account_id, tab=None, show_all=False):
@@ -288,57 +230,6 @@ def _unskip_url(account_id, tab=None, show_all=False):
         f"/accounts/{account_id}/statements/reconcile/unskip"
         + (f"?{query}" if query else "")
     )
-
-
-def _unskip_control(page):
-    """Return the first skip Undo's ``(action, skip_id)``, as the page emits it.
-
-    Scraped rather than composed, which is :func:`_undo_control`'s own rule
-    one act over: the action carries the tab in its query string, and a case
-    that rebuilt that URL would grade the route while the card pointed
-    somewhere else.
-
-    Args:
-        page: The rendered page.
-
-    Returns:
-        The pair, or ``None`` when the page renders no skip Undo at all.
-    """
-    found = re.search(
-        r'<form method="post" action="([^"]*unskip[^"]*)"'
-        r'(?:.|\n)*?name="skip_id" value="(\d+)"',
-        page,
-    )
-    return None if found is None else (
-        found.group(1).replace("&amp;", "&"), found.group(2),
-    )
-
-
-def _skipped_tab_count(page):
-    """Return the figure the tab bar prints beside "Skipped".
-
-    **Read past the whitespace**, because the alternative couples a behaviour
-    assertion to the template's indentation: a reindent of the tab bar would
-    fail a case about counts with no count having changed.  The bar renders
-    each tab as its label followed by a mono count span, so this finds the
-    Skipped label and takes the next one.
-
-    Args:
-        page: The rendered page.
-
-    Returns:
-        The count as an ``int``.
-
-    Raises:
-        AssertionError: When the bar carries no Skipped tab at all, which is a
-            different failure from the count being wrong and should not be
-            reported as a wrong number.
-    """
-    found = re.search(
-        r'Skipped\s*<span class="rec-tab-count font-mono">(\d+)</span>', page,
-    )
-    assert found is not None, "the tab bar rendered no Skipped count"
-    return int(found.group(1))
 
 
 def _a_skipped_line(seed_user, db, merchant="Target", amount="-9.99"):
@@ -409,7 +300,8 @@ def _consent_options(pane, line_id):
     Plan step ``bank_import:X-gp``.  :func:`~tests.test_routes._statement_forms
     .reconcile_offerable` keeps what a browser could SUBMIT, which leaves out
     a disabled option -- and whether a refused landing is still SHOWN is one
-    of the things this file grades.  This reads the options' values in
+    of the things ``test_where_a_difference_goes.py`` and
+    ``test_the_scriptless_pane.py`` grade.  This reads the options' values in
     document order, hidden fields excluded.
 
     **The scriptless PLACEHOLDER is not an option and is not returned.**  The
@@ -436,73 +328,8 @@ def _consent_options(pane, line_id):
     ]
 
 
-def _option_label(pane, value):
-    """Return the label text of the consent option carrying *value*.
-
-    Args:
-        pane: The rendered MATCH pane.
-        value: The option's submitted value, exactly as rendered.
-
-    Returns:
-        The text between that option's ``<label>`` and ``</label>``.
-
-    Raises:
-        AssertionError: When no option carries *value*, which would make an
-            assertion over its label vacuous.
-    """
-    after = pane.split(f'value="{value}"', 1)
-    assert len(after) == 2, f"no option carries {value!r}"
-    label = re.search(r"<label[^>]*>(.*?)</label>", after[1], re.DOTALL)
-    assert label is not None, f"the option carrying {value!r} has no label"
-    return label.group(1)
-
-
-def _uncategorized_rows(db, seed_user):
-    """Return every row R-FN's ordinary-row act could have minted.
-
-    Args:
-        db: The session.
-        seed_user: The seeded user bundle.
-
-    Returns:
-        The uncategorised transactions on the seeded account (no
-        transaction is a transfer's: a transfer is one row of its own).
-    """
-    return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.account_id == seed_user["account"].id,
-            Transaction.category_id.is_(None),
-        )
-        .all()
-    )
-
-
 class _TestThePaneOffersWHEREADifferenceGoesMembers:
-    """Plan steps **bank_import:X-gj-3a** and **X-gp**; rulings **R-GD(a)**,
-    **R-FN** and **R-BI2**.
-
-    A group's difference could only ever become an uncategorized row before
-    X-gj-3a, whatever the owner knew about it.  On the developer's own data
-    that is seven payroll deposits and seven `$0.04`-`$0.06` rows a year, with
-    the salary row left permanently under what the employer paid -- while the
-    two flat allowances beside it matched the bank exactly in all eleven of
-    their occurrences, which is what makes *which member* an answerable
-    question for a person and an underivable one for the app.
-
-    **ONE control whose options ARE the acts** (X-gp).  That step drew the
-    landing as a select inside the re-price wrapper and the consent as a box
-    outside it whose sentence was composed from the select, and the door
-    compared only the box's figure -- so *mint a `$0.05` row* and *write
-    `$2,473.43` to the salary row* submitted the SAME consent.  Every act is
-    one option now, labelled with what it writes, valued with the figure AND
-    the member (``consent-<line>``), and the cases below read that control
-    where they read the select.
-
-    **No member is pre-selected** (developer, 2026-09-01): a group has nothing
-    the app can point at to justify one, and an unjustified default on a money
-    control is what ruling **R-FZ(b)** removed from this screen.
-    """
+    """The pane helpers ``TestARefusedApplyKeepsTheOwnersTicks`` reads as well."""
 
     @staticmethod
     def _a_payroll_deposit(seed_user, db, amount="2573.43"):
@@ -555,27 +382,6 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
             _match_url(seed_user["account"].id, line.id),
             data=MultiDict(body),
         ).get_data(as_text=True)
-
-
-def _token_for(pane, line_id, label):
-    """Return the reviewed-row token the pane rendered for one row LABEL.
-
-    Args:
-        pane: The rendered MATCH pane.
-        line_id: The bank line it is about.
-        label: The row's on-screen name.
-
-    Returns:
-        Its token.
-    """
-    block = re.search(
-        rf'name="rows-{line_id}" value="([^"]+)"'
-        rf'(?:(?!name="rows-).)*?<span class="rec-row-name">{re.escape(label)}<',
-        pane,
-        re.S,
-    )
-    assert block is not None, f"the pane rendered no row called {label!r}"
-    return block.group(1)
 
 
 def _open(auth_client, seed_user, line_id, tab=None):

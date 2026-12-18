@@ -264,7 +264,7 @@ class TestTheDecisionIsAudited:
         assert _MIGRATION._AUDITED_NEW_TABLE in audited
 
     def test_the_table_carries_its_trigger(self, app, db):
-        """Under the name the entrypoint health check enumerates."""
+        """Under the name the deploy's trigger check enumerates."""
         found = db.session.execute(
             db.text(
                 "SELECT 1 FROM pg_trigger g "

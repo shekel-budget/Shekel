@@ -294,7 +294,7 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
         with app.app_context():
             card, payment = _add_card(auth_client, seed_user)
             extra = create_transfer(
-                seed_user, db.session, seed_user["account"], card,
+                seed_user, seed_user["account"], card,
                 seed_periods_today[4], Decimal("100.00"),
             )
             db.session.commit()

@@ -56,13 +56,13 @@ def _reject_transaction_on_loan(account: Account) -> tuple[str, int] | None:
 
     A loan's balance is ledger-derived, not a transaction sum (ruling D4).
     A raw transaction posted onto a loan account books a bare cash leg onto
-    the loan's linked ledger that the sum-of-postings reader counts as a
-    real paydown while the loan fold cannot see it -- finding N-11, the one
+    the loan's own ledger line that the ledger counts as a real paydown
+    while the loan fold cannot see it -- finding N-11, the one
     balance shape where the two producers diverge with nothing to reconcile
     them.  So it is forbidden at the transaction-create chokepoint, exactly
     as a transfer OUT of a loan is forbidden at the transfer-create
     chokepoint
-    (:func:`app.services.transfer_service._loan_posting._reject_transfer_out_of_loan`,
+    (:func:`app.services.transfer_service._validation._reject_transfer_out_of_loan`,
     review R6).  The grid picker already refuses a loan account (step A1);
     this closes the ad-hoc and inline create endpoints the picker does not
     gate.

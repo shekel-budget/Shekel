@@ -143,7 +143,7 @@ class TestDayAssignment:
                 seed_user, db.session, "Jar", Decimal("500.00"),
             )
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], jar, p0,
+                seed_user, seed_user["account"], jar, p0,
                 amount=Decimal("50.00"),
             )
             db.session.commit()

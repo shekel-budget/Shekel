@@ -137,9 +137,10 @@ def emits_period_starts(unit: RecurrenceUnitEnum) -> bool:
     ``WEEK`` and ``DUE_DATE``, where BOTH are ``False``: a weekly occurrence
     or a card's due date is a calendar date that can fall strictly inside a
     paycheck, and names no day of the month (a due date's day is the card's).
-    Pinned by driving ``place`` over a whole schedule under both placements
-    (``test_recurrence_occurrence``), which is a proof over the schedule rather
-    than the argument above.
+    Pinned by placing a pay-period rule over a whole schedule under both
+    placements (``test_placement_is_inert_under_the_period_unit``, in
+    ``tests/test_services/test_recurrence_occurrence/test_the_walk_of_each_unit.py``),
+    which is a proof over the schedule rather than the argument above.
 
     Args:
         unit: The cadence unit.

@@ -50,7 +50,7 @@ Five steps in order:
      ``pg_class`` and quietly no-ops on a from-scratch replay where these
      tables do not exist yet.  This narrow manual attach is what guarantees
      the triggers land.  ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``
-     auto-bumps so the entrypoint health check picks up the new total.
+     auto-bumps so the deploy's health check picks up the new total.
 
   4. **Apply the balanced-journal constraint trigger.**
      ``apply_posting_infrastructure(op.execute)`` creates
@@ -411,7 +411,7 @@ def upgrade():
 
     # ── Step 3: attach the audit triggers ────────────────────────────────
     # DROP IF EXISTS + CREATE makes each attach idempotent against a re-run.
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).
     op.execute(
         "DROP TRIGGER IF EXISTS audit_journal_entries "

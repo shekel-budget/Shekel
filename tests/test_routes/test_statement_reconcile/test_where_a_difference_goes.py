@@ -1,9 +1,15 @@
-"""The MATCH pane's offer of where a difference goes."""
+"""Where the MATCH pane offers a group's difference to go: one control whose options are the acts,
+each labelled with what it writes, and none pre-selected.
+"""
 
 import re
 from decimal import Decimal
 
+from werkzeug.datastructures import MultiDict
+
 from app.models.statement_match import StatementMatch
+from app.models.transaction import Transaction
+from app.services import status_seam
 from app.services.row_valuation import settled_figure
 from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests.test_services.test_statement_match._builders import (
@@ -13,19 +19,85 @@ from tests.test_services.test_statement_match._builders import (
 )
 
 from ._helpers import (
+    _url,
     _page,
     _choosing,
     _post,
     _row_tokens,
     _consent_options,
-    _option_label,
-    _uncategorized_rows,
     _TestThePaneOffersWHEREADifferenceGoesMembers,
 )
 
 
-class TestThePaneOffersWHEREADifferenceGoes(_TestThePaneOffersWHEREADifferenceGoesMembers):
-    """The MATCH pane's offer of where a difference goes, and what each choice writes."""
+def _option_label(pane, value):
+    """Return the label text of the consent option carrying *value*.
+
+    Args:
+        pane: The rendered MATCH pane.
+        value: The option's submitted value, exactly as rendered.
+
+    Returns:
+        The text between that option's ``<label>`` and ``</label>``.
+
+    Raises:
+        AssertionError: When no option carries *value*, which would make an
+            assertion over its label vacuous.
+    """
+    after = pane.split(f'value="{value}"', 1)
+    assert len(after) == 2, f"no option carries {value!r}"
+    label = re.search(r"<label[^>]*>(.*?)</label>", after[1], re.DOTALL)
+    assert label is not None, f"the option carrying {value!r} has no label"
+    return label.group(1)
+
+
+def _uncategorized_rows(db, seed_user):
+    """Return every row R-FN's ordinary-row act could have minted.
+
+    Args:
+        db: The session.
+        seed_user: The seeded user bundle.
+
+    Returns:
+        The uncategorised transactions on the seeded account (no
+        transaction is a transfer's: a transfer is one row of its own).
+    """
+    return (
+        db.session.query(Transaction)
+        .filter(
+            Transaction.account_id == seed_user["account"].id,
+            Transaction.category_id.is_(None),
+        )
+        .all()
+    )
+
+
+class TestThePaneOffersWHEREADifferenceGoes(
+    _TestThePaneOffersWHEREADifferenceGoesMembers,
+):
+    """Plan steps **bank_import:X-gj-3a** and **X-gp**; rulings **R-GD(a)**,
+    **R-FN** and **R-BI2**.
+
+    A group's difference could only ever become an uncategorized row before
+    X-gj-3a, whatever the owner knew about it.  On the developer's own data
+    that is seven payroll deposits and seven `$0.04`-`$0.06` rows a year, with
+    the salary row left permanently under what the employer paid -- while the
+    two flat allowances beside it matched the bank exactly in all eleven of
+    their occurrences, which is what makes *which member* an answerable
+    question for a person and an underivable one for the app.
+
+    **ONE control whose options ARE the acts** (X-gp).  That step drew the
+    landing as a select inside the re-price wrapper and the consent as a box
+    outside it whose sentence was composed from the select, and the door
+    compared only the box's figure -- so *mint a `$0.05` row* and *write
+    `$2,473.43` to the salary row* submitted the SAME consent.  Every act is
+    one option now, labelled with what it writes, valued with the figure AND
+    the member (``consent-<line>``), and the cases below read that control
+    where they read the select.
+
+    **No member is pre-selected** (developer, 2026-09-01): a group has nothing
+    the app can point at to justify one, and an unjustified default on a money
+    control is what ruling **R-FZ(b)** removed from this screen.
+    """
 
     def test_a_GROUP_with_a_difference_is_offered_the_choice(
         self, auth_client, db, seed_user,
@@ -371,3 +443,65 @@ class TestThePaneOffersWHEREADifferenceGoes(_TestThePaneOffersWHEREADifferenceGo
             "the panel must offer what Apply would actually do, which is mint"
         )
         assert "row with no category" in _option_label(pane, options[0])
+
+    def test_APPLY_refuses_an_attribution_naming_a_row_it_does_not_carry(
+        self, auth_client, db, seed_user, seed_second_user,
+    ):
+        """The ownership question asked of the NEW field, at the MONEY door.
+
+        **The pane is not where this is refused, and that is deliberate.**  A
+        fragment that writes nothing reads no consent at all (plan step
+        ``bank_import:X-gp``), because it cannot tell a crafted body from an
+        owner who has just unticked a row -- and for a read, both want the
+        same answer.  What must refuse is the door that WRITES, and it does,
+        before it reads the offer set at all.
+
+        The row named here is a second owner's, so it is out of reach two ways
+        over: not among the rows this body submitted, and not in this pass's
+        offer set.  Neither is stated about the consent's member half until
+        something asks, and a field added to a money door without an
+        ownership case is how the next one gets added without one.
+        """
+        line, salary, allowance = self._a_payroll_deposit(seed_user, db)
+        foreign = a_transaction(
+            seed_second_user, name="Someone else's salary", amount="2473.38",
+            income=True,
+        )
+        db.session.commit()
+        tokens = _row_tokens(
+            self._pane(auth_client, seed_user, line), line.id,
+        )
+        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        page = _page(auth_client, seed_user)
+        # The pane's own figure, at a row it never offered.
+        figure = _consent_options(pane, line.id)[0]
+        assert "@" not in figure, "the first option must be the figure alone"
+        crafted = _choosing(
+            reconcile_form_fields(page) + reconcile_form_fields(pane),
+            f"consent-{line.id}",
+            f"{figure}@transaction:{foreign.id}:2473.38:{foreign.version_id}",
+        ) + [("ok", str(line.id))]
+        crafted = _choosing(crafted, f"verb-{line.id}", "match")
+
+        # POSTED DIRECTLY, not through ``_post``: this body names a control
+        # value the page could never have rendered, which is the whole point,
+        # and that helper exists to refuse exactly such a payload.
+        response = auth_client.post(
+            _url(seed_user["account"].id),
+            data=MultiDict([("csrf_token", "x")] + crafted),
+        )
+
+        assert response.status_code == 200
+        db.session.expire_all()
+        assert db.session.query(StatementMatch).count() == 0
+        assert status_seam.recorded_settlement(salary) is None
+        assert status_seam.recorded_settlement(allowance) is None
+        assert status_seam.recorded_settlement(foreign) is None
+        # **The OWNERSHIP refusal and not the no-consent one**, or a renamed
+        # field would leave this arm green while guarding nothing: a body
+        # whose consent is not read at all is also refused, with "These do not
+        # add up", and every assertion above holds (adversarial review
+        # 2026-09-11, the moved-door lesson).
+        assert "belongs to a row it does not include" in (
+            response.get_data(as_text=True)
+        )

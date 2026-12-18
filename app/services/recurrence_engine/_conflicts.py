@@ -85,7 +85,6 @@ from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.services import posting_service
 from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
 from app.services._recurrence_common import (
@@ -261,15 +260,6 @@ def resolve_conflicts(
             # chooser cannot come to disagree (``CLAUDE.md`` rule 14).
             declare_derived(txn, AmountSourceEnum.TEMPLATE)
         db.session.flush()
-        # **Restoring a row restores its purchases' cash legs** (plan step
-        # X-f3b, ruling **R-FM**).  This loop un-deletes rows and may re-price
-        # them, and both moves are ledger acts now that a PROJECTED envelope can
-        # hold postings: ``delete_transaction`` reversed a soft-deleted row's
-        # family on the way out, so without this the read fold re-acquires a
-        # movement the ledger no longer holds.  Idempotent and empty-handed for
-        # a row whose family never posted, which is every other row here.
-        for txn in use.handed_back:
-            posting_service.sync_transaction_postings(txn)
         log_use_resolved(_RESOLVED, ctx, use, skipped_count)
         return use.notice
     return None
@@ -382,10 +372,10 @@ def _move_to_their_definitions_account(
     is the only list of ids the chooser hands here).  A caller handing ids it
     has not asked that of can place a row inside those books.
 
-    Its postings are reconciled after the flush, as the maintain pass does
-    for a row it moves (``_maintain._apply_maintain_work``): a row's own
-    covering movement follows it, while a purchase stays on the account it
-    was paid from (ruling **R-CC36**).
+    A purchase stays on the account it was paid from (ruling **R-CC36**):
+    only the row's own account moves.  It reconciled the moved rows' stored
+    postings after the flush, as the maintain pass did for a row it moves,
+    until the merge of ``dev`` that took in plan task plan#3097.
 
     Args:
         rows: The owner's picked rows (:func:`_owned`).
@@ -401,8 +391,6 @@ def _move_to_their_definitions_account(
     for txn in moved:
         _put_on_its_definitions_account(txn)
     db.session.flush()
-    for txn in moved:
-        posting_service.sync_transaction_postings(txn)
     log_event(
         logger, logging.INFO, EVT_RECURRENCE_CONFLICTS_RESOLVED, BUSINESS,
         "Recurrence conflicts moved to the definition's account",

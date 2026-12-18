@@ -290,7 +290,7 @@ class TestCalendarFlowStrip:
             from tests._test_helpers import create_settled_cash_transaction
 
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("600.00"),
+                seed_user, seed_periods[0], Decimal("600.00"),
                 name="Trough Expense",
                 settled_on=date(2026, 1, 5),
             )
@@ -340,7 +340,7 @@ class TestCalendarFlowStrip:
             from tests._test_helpers import create_settled_cash_transaction
 
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("1600.00"),
+                seed_user, seed_periods[0], Decimal("1600.00"),
                 name="Overdraft Expense",
                 settled_on=date(2026, 1, 5),
             )

@@ -11,7 +11,6 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import (
     account_net,
     linked_key_of,
@@ -330,7 +329,7 @@ class TestTransferActualBox:
             # either ledger is dated that day: Checking's opening and
             # origination are dated in 2024 (the seed's bootstrap), and
             # Savings opened at $0.00, which books no entry, and asserts today.
-            # Not ``account_posting_total``: an assertion absorbs a movement
+            # Not ``account_net``: an assertion absorbs a movement
             # dated before it, so Savings, asserted today, totals $0.00
             # whatever its leg booked.
             scenario_id = seed_user["scenario"].id
@@ -345,7 +344,6 @@ class TestTransferActualBox:
                 ).get(day) == posted, (
                     f"the correction did not reach the leg on account {account_id}"
                 )
-            assert_ledger_parity(db.session, scenario_id)
 
     def test_an_ECHO_of_the_recorded_figure_records_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -558,7 +556,7 @@ class TestTransferActualBox:
             # posting on either ledger is dated that day: Checking's opening
             # and origination are dated in 2024 (the seed's bootstrap), and
             # Savings opened at $0.00, which books no entry, and asserts
-            # today.  Not ``account_posting_total``: an assertion absorbs a
+            # today.  Not ``account_net``: an assertion absorbs a
             # movement dated before it, so Savings, asserted today, totals
             # $0.00 whatever its leg booked.
             for side, account_id, posted in (

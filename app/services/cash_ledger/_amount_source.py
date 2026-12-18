@@ -195,13 +195,37 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     its answer: it returns a
     ``Decimal`` or it raises, never ``None`` and never a plausible substitute.
 
-    Proven equal to the answer the app gives today for **every one of the 997
-    rows** on the 2026-08-12 production clone
-    (``tests/manual/verify_amount_resolver.py``).  "The answer the app gives
-    today" is not single-valued -- ``routes/grid/page.py``'s ``index`` reads the override map
-    while ``dashboard_service.py:279`` reads the raw column, which IS finding
-    **N-224** -- so the oracle grades the OVERRIDE-MAP answer, the one every
-    balance surface folds.
+    **Two controls grade it, and each can FAIL.**
+    ``tests/manual/verify_amount_resolver.py`` resolves every transaction row
+    of a database the operator names: its first pass fails on any row that
+    refuses, and its perturbation pass moves one source at a time -- the
+    row's own column, a definition's price series, a salary profile -- and
+    fails unless each row its expectation says must follow does, and every
+    other row holds.  That expectation is read off the declarations and
+    stored columns and makes no call to this function, though it shares the
+    classifier :func:`amount_rule` with it; the harness's docstring holds its
+    negative control and what else it cannot see.  The
+    ``tests/test_services/test_amount_source/`` package grades what no
+    database shows: the figure each rule answers, hand-computed, and each of
+    a rule's refusals reached and shown to raise
+    (``test_what_each_rule_answers.py``); the dispatch's totality, the
+    declaration that picks the rule, the scenario pin's refusal, and the
+    status and clock no rule reads (``test_which_rule_prices_a_row.py``); the
+    column the rules do not read,
+    and the basis this reads (``test_what_pricing_reads.py``); and a
+    definition's price and the maps that answer through the basis
+    (``test_definitions_and_the_batch.py``).
+
+    *This paragraph said "proven equal to the answer the app gives today for
+    every one of the 997 rows" of the 2026-08-12 production clone, on that
+    harness's word, until task plan#3886.  The harness struck the figure: its
+    agreement pass compared this function with itself, and plan step X-bl-1
+    deleted it.  The sentence after it said the app gave two answers, the
+    grid's override map and the dashboard's raw column (finding **N-224**),
+    and that the oracle graded the first.  Plan step X-au-c2b put the
+    dashboard on :func:`amounts_by_key` and X-au-d deleted the last of the
+    override map (:mod:`._amounts`' docstring), so the app's answer is this
+    function's and there is no second one to grade it against.*
 
     **It was UNWIRED at plan step X-au-b**: nothing in ``app/`` called it
     until plan step X-au-c2 routed the readers through it, and X-au-c3 made a
@@ -780,11 +804,13 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     sum already resolved on the payment's own due date.  Ruling **R-IJ** put
     both on the installment (as ruling D5 had put the escrow), so the
     derivation takes no date and the whole package makes no clock call --
-    an AST census over all thirteen modules, asserted by
+    an AST census over every module in it, asserted by
     ``test_amount_source.test_which_rule_prices_a_row``'s
     ``TestTheAmountModelReadsNoClock``.
-    Dormant on production (``budget.loan_payment_settings`` is empty), so this
-    rule prices ``$0.00`` there and is graded only on a seeded loan.
+
+    **Only a seeded loan grades it, whatever a database holds**: the
+    production harness, ``tests/manual/verify_amount_resolver.py``, resolves
+    transaction rows alone, and this rule prices a TRANSFER.
 
     Args:
         xfer: The loan-payment transfer being priced.  Its ``due_date`` and its

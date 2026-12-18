@@ -110,15 +110,19 @@ class TestLoanBalanceTrueUp:
     ):
         """After a trueup, the loan dashboard renders the new balance.
 
-        The resolver replays from the latest event by
-        ``(anchor_date, created_at)`` DESC, so a trueup at a future
-        anchor_date than the existing seed trueup is selected.  This
-        verifies the resolver consumes the freshly-written event.
+        The page shows the seam's balance, the fold of the loan's walk
+        (``ctx.current_owed``), and the walk resets the running balance at
+        each anchor in :func:`~app.utils.dates.anchor_chronology_key` order,
+        so the last anchor it meets decides the balance.  This verifies the
+        walk reads the freshly-written event.  *The loan resolver picked the
+        latest anchor and replayed from it until plan step recurrence:R16-e
+        deleted the replay, and has carried no balance since plan step D2a.*
 
         Hand-check: the balance stated at setup is dated ``_TRACKED_FROM``
         (2026-01-01) at $25,000.  The new trueup is dated 2026-03-20
-        (today) at $23,500, which is strictly later, so the resolver picks
-        it -- meaning the loan card's displayed balance becomes $23,500.00.
+        (today) at $23,500, which is strictly later, so the walk resets to it
+        last, and the fixture settles no payment -- meaning the
+        loan card's displayed balance becomes $23,500.00.
         """
         acct = _create_auto_loan(seed_user, db.session)
 
@@ -430,7 +434,7 @@ class TestLoanBalanceHeroClickToEdit:
     Cancel / Escape revert target); ``loan.anchor_form`` swaps in the
     inline as-of-date + balance editor, whose form posts the EXISTING
     ``loan.true_up_balance`` redirect flow (already covered by
-    TestLoanTrueUpBalance) -- so these tests pin the two fragments and
+    TestLoanBalanceTrueUp) -- so these tests pin the two fragments and
     the page wiring, not the write path.  Today is frozen to 2026-03-20
     by ``_freeze_today_inside_seed_range``.
     """
@@ -456,10 +460,11 @@ class TestLoanBalanceHeroClickToEdit:
     def test_balance_hero_renders_display_cell(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """GET (HX) returns the resolver balance and the editor opener.
+        """GET (HX) returns the seam's balance and the editor opener.
 
-        A fresh $250,000 mortgage with zero confirmed payments resolves
-        to exactly its original principal: 250,000.00.
+        The cell renders ``ctx.current_owed``, the fold of the loan's walk
+        at today; a fresh $250,000 mortgage with no stated balance and no
+        settled payment folds to exactly its original principal: 250,000.00.
         """
         acct = _create_fresh_mortgage(seed_user, db.session)
         resp = auth_client.get(
@@ -530,7 +535,7 @@ class TestLoanBalanceHeroClickToEdit:
         The date input is floored at origination (2026-02-01 for the
         fresh-mortgage default: first of the month before the frozen
         2026-03-20 today) and capped at today; the balance prefills the
-        resolver figure (250000.00, zero payments confirmed); the form
+        seam's balance the hero shows (250000.00, no settled payment); the form
         posts the existing dated true-up route; Cancel reverts through
         loan.balance_hero.
         """

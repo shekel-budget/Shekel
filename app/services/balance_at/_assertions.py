@@ -20,24 +20,28 @@ of a leaf instead of a deletion in a fold.  So the replay lives HERE, beside the
 running total it is a policy about, and each fold applies what its own kind
 needs: :mod:`._cash_fold` for PLAIN, :mod:`._asset_fold` for the modelled kinds.
 
-**The POSTING writer reads this replay through the seam's public door** (plan
-task plan#2525).  Each of these corrections, measured against the records alone
-(a card's fold also passes it its unmarked rows, which the ledger does not hold), is
-what the writer books as a balanced journal entry, and it could not reach them here:
-``account_posting_service`` importing ``balance_at._assertions`` is a
-private-module import in every spelling (W9910,
+**The worked-out ledger reads this replay through the seam's public door**
+(:func:`app.services.ledger_lines._account_walk.account_corrections`, plan task
+plan#2648).  Each of these corrections, measured against the records alone (a
+card's fold also passes it its unmarked rows, which that framing does not), is
+what that ledger books as a balanced correction, and it could not reach them
+here: ``ledger_lines`` importing ``balance_at._assertions`` is a private-module
+import in every spelling (W9910,
 :mod:`tools.pylint.shekel_checkers.package_privacy` -- no allowlist, and
-``TYPE_CHECKING`` is not exempt).  So the writer kept a replay of its own,
-``walk_account_ledger``, over its own STORED postings: two statements of one
-running total, which rule 14 forbids however well they agreed.  The choice this
-paragraph left plan step X-d is made the one way that keeps a single replay --
+``TYPE_CHECKING`` is not exempt).  The stored ledger's writer met the same wall,
+so it kept a replay of its own, ``walk_account_ledger``, over its own STORED
+postings: two statements of one running total, which rule 14 forbids however
+well they agreed.  The choice this paragraph left plan step X-d was made at plan
+task plan#2525 the one way that keeps a single replay --
 :mod:`app.services.balance_at` re-exports :func:`assertion_corrections` and
-:class:`CashAnchorCorrection`, and the writer's walk is the opening plus one
-correction per element of this list.  Moving the replay DOWN into
-``cash_ledger`` was the other spelling of "reachable" and the fence refuses it:
-``balance_before`` is a balance-at-T, and that leaf's producer set is empty and
-stays empty (W9909).  The RESIDUE the writer's walk used to read is the subject
-of a paragraph in :mod:`app.services.cash_ledger._walk`.
+:class:`CashAnchorCorrection`, and the account's corrections are the opening
+plus one correction per element of this list (the writer's door
+``walk_account_ledger`` framed them so until plan task plan#3155 deleted it).
+Moving the replay DOWN into ``cash_ledger`` was the other spelling of
+"reachable" and the fence refuses it: ``balance_before`` is a balance-at-T, and
+that leaf's producer set is empty and stays empty (W9909).  The RESIDUE the
+writer's walk used to read is the subject of a paragraph in
+:mod:`app.services.cash_ledger._walk`.
 
 **It is a prefix sum, which is the other reason it is here.**
 :attr:`CashAnchorCorrection.balance_before` is the account's balance an instant
@@ -72,11 +76,12 @@ class CashAnchorCorrection:
     which is the healthy steady state -- an account whose every movement is
     recorded needs no correction at all.
 
-    On the write side each of these becomes a balanced ``account_trueup``
-    journal entry: :func:`app.services.ledger_lines.walk_account_ledger`
+    On the worked-out ledger each of these books a balanced ``account_trueup``
+    correction: :func:`app.services.ledger_lines._account_walk.account_corrections`
     wraps each one in an
     :class:`~app.services.ledger_lines.AccountAnchorCorrection`
-    behind the account's ``account_opening`` (plan task plan#2525; the module
+    behind the account's ``account_opening`` (plan task plan#2648, as the
+    stored ledger's writer framed them from plan task plan#2525; the module
     docstring says why it is reached through the seam's door).
 
     Attributes:
@@ -235,9 +240,11 @@ def assertion_corrections(
     difference from THAT rather than laying the row on top: typed $800 over an
     unmarked $800 reads $800 and not $1,600.  The clearing rule is the same one a
     recorded movement takes.  Only the read fold passes these
-    (:func:`~._cash_fold._assemble`): the stored ledger the posting writer books
-    (``ledger_lines._account_walk``) holds no plan, so its corrections are measured
-    against the records alone and it passes nothing.
+    (:func:`~._cash_fold._assemble`): the worked-out ledger's framing
+    (``ledger_lines._account_walk.account_corrections``) passes nothing, so a
+    card's corrections there are measured against the records alone and part
+    from the fold's while a row on the card is unmarked (task plan#4583 hands
+    that ledger the fold's own).
 
     Args:
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.

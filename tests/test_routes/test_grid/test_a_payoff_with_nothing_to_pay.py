@@ -223,7 +223,7 @@ def test_only_a_projected_card_payoff_showing_zero_draws_blank(
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         payoff = leg_of(now, checking)
         extra = create_transfer(
-            seed_user, db.session, seed_user["account"], card, now.pay_period,
+            seed_user, seed_user["account"], card, now.pay_period,
             Decimal("100.00"), name="Extra to the Visa",
         )
         bill = one_off_row_of(

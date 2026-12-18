@@ -194,7 +194,7 @@ class TestWhichRowsTheBankNeverShowsByThemselves:
     bank showed the purchases of.
 
     **The rows stay in the panel and only the CLAIM is withdrawn**, which
-    ``test_statement_reconcile.test_the_pane_and_the_rule_offer
+    ``test_statement_reconcile.test_the_match_pane
     .TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn`` pins on the render:
     the MATCH pane's candidate list is what the owner assembles a group from,
     and ruling **R-GJ** leaves the group match as a parked card payment's only
@@ -636,7 +636,7 @@ class TestEveryOFFEREDRowCanCarryItsOwnTokenBack:
         # The fourth kind (leaf ``balance:X-bi-6-4c-1``): a still-planned
         # transfer is offered as its LEG, keyed by the transfer.
         create_transfer(
-            seed_user, db.session, seed_user["account"],
+            seed_user, seed_user["account"],
             create_account_of_type(
                 seed_user, db.session, "Savings", "Savings",
                 anchor_balance=Decimal("100.00"),

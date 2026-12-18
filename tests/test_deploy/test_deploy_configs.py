@@ -27,8 +27,7 @@ from tests.test_deploy._compose import (
     BASE_COMPOSE,
     NGINX_TEST_IMAGE,
     committed_services,
-    production_compose_environment,
-    render_production_compose,
+    rendered_text,
     service,
 )
 
@@ -113,7 +112,8 @@ class TestDeployFilesExist:
 
     def test_shared_vhost_targets_app_container(self) -> None:
         """deploy/nginx-shared/conf.d/shekel.conf must proxy to the
-        shekel-prod-app container on the homelab network on port 8000.
+        shekel-prod-app container on port 8000, over the shekel-frontend
+        bridge the two share.
         """
         assert SHARED_VHOST_CONF.is_file(), (
             f"shared shekel.conf missing at {SHARED_VHOST_CONF}; "
@@ -254,14 +254,9 @@ class TestDeployComposeParses:
         if not _docker_available():
             pytest.skip("docker not available; cannot run docker compose config")
 
-        result = render_production_compose(production_compose_environment())
-        assert result.returncode == 0, (
-            "docker compose config failed for the merged base + "
-            "shared-mode override:\n"
-            f"  stdout: {result.stdout}\n"
-            f"  stderr: {result.stderr}"
-        )
-        merged = result.stdout
+        # Placeholders for the required variables, and no .env:
+        # tests/test_deploy/_compose.py's production_compose_environment says why each.
+        merged = rendered_text(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
         # Behavioural assertions on the merged result -- catches a
         # silently-malformed override that parses but does not have
         # the intended effect.
@@ -297,25 +292,18 @@ class TestDeployComposeParses:
             "that deploy/docker-compose.prod.yml parks the nginx "
             "service in the 'disabled' profile"
         )
-        # Sanity check: app and db survived the merge (we did not
-        # accidentally filter them).
+        # Sanity check: app, migrate and db survived the merge (we did
+        # not accidentally filter them).
         assert "\n  app:" in merged
+        assert "\n  migrate:" in merged
         assert "\n  db:" in merged
 
         # Re-run with the disabled profile activated to confirm the
         # nginx service definition is otherwise still attached to the
         # override (catches the regression where someone deletes the
         # nginx block entirely instead of disabling its profile).
-        # COMPOSE_PROFILES is compose's own spelling of ``--profile``.
-        with_disabled = production_compose_environment()
-        with_disabled["COMPOSE_PROFILES"] = "disabled"
-        result_with_profile = render_production_compose(with_disabled)
-        assert result_with_profile.returncode == 0, (
-            "docker compose config (with --profile disabled) failed:\n"
-            f"  stdout: {result_with_profile.stdout}\n"
-            f"  stderr: {result_with_profile.stderr}"
-        )
-        with_profile = result_with_profile.stdout
+        with_profile = rendered_text(
+            BASE_COMPOSE, PROD_COMPOSE_OVERRIDE, profiles=("disabled",))
         assert "\n  nginx:" in with_profile, (
             "nginx service is missing entirely from the merged compose "
             "even with --profile disabled -- the override should disable "

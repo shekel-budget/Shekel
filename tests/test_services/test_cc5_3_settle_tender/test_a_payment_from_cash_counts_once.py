@@ -4,15 +4,14 @@ Task plan#3232, measuring the premise ruling plan#3227 rests on ("Paid from SECU
 Savings leaves checking at $1,000 and SECU Savings at $4,200") before "Paid from"
 offers every cash account: a payment filed on Savings, or on an HYSA, under a bill
 that lives on Checking is counted once by the paying account's balance, not at all
-by Checking's, once by the posted ledger, and once by a true-up that follows it.
+by Checking's, once by the worked-out ledger, and once by a true-up that follows it.
 
 The payment is put on the other account as a settled row's "Paid from"
 correction puts it there, because the gate refused those accounts as a tender
-when this was measured, before 53830e455 admitted them: ``movement_account.re_point_movement``, the
-one write of a movement's account, then ``posting_service.
-sync_transaction_postings``, which the correction door runs after the seam
-(``transaction_service._door``).  Without the second the posted ledger keeps the
-payment on Checking, which a first draft of this test measured.  Every balance is read through
+when this was measured, before 53830e455 admitted them: ``movement_account.re_point_movement``,
+the one write of a movement's account.  The correction door re-synced the
+stored ledger after the seam too until plan task plan#3097; the worked-out
+ledger reads the movement where it now is.  Every balance is read through
 ``balance_at.balance_at``, the producer that dispatches on the account's kind, so
 the HYSA is valued by the INTEREST fold (``balance_at._asset_fold``) and Savings
 and Checking by the cash fold.
@@ -26,14 +25,13 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import balance_at, posting_service
+from app.services import balance_at
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import linked_key
 from app.services.movement_account import re_point_movement
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
     append_balance_assertion,
@@ -102,7 +100,6 @@ class TestABillPaidFromAnotherCashAccount:
         db.session.commit()
         movement = _movement(txn)
         assert re_point_movement(movement, account.id, day=movement.settled_on, press=None)
-        posting_service.sync_transaction_postings(txn)
         db.session.commit()
         return _movement(txn)
 
@@ -116,8 +113,8 @@ class TestABillPaidFromAnotherCashAccount:
         from the other account, Checking reads its starting figure again and
         the paying account `$5,000.00 - $800.00 = $4,200.00`.  The ledger
         moves the same way: the paying account's line by `-$800.00`,
-        Checking's by nothing, and the store agrees, which the parity line
-        grades.  The row is still worth `$800.00` to its paycheck.
+        Checking's by nothing.  The row is still worth `$800.00` to its
+        paycheck.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -145,7 +142,6 @@ class TestABillPaidFromAnotherCashAccount:
             assert _balance(paying) == Decimal("4200.00")
             assert ledger_net(db.session, paying_ledger, scenario_id) == paying_posted - _BILL
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_posted
-            assert_ledger_parity(db.session, scenario_id)
 
     def test_a_true_up_after_the_payment_counts_it_once(
         self, app, seed_user, seed_periods, make_account,

@@ -8,12 +8,8 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import PostingKindEnum, PostingSourceEnum
-from app.extensions import db as _db
 from app.models.account import Account
 from app.models.category import Category
-from app.models.journal_entry import JournalEntry, Posting
 from app.models.scenario import Scenario
 from app.services import ledger_report_service
 from app.services.ledger_lines import linked_key, worked_out_lines
@@ -21,7 +17,6 @@ from app.services.ledger_report_service import StatementWindow
 from app.services.pay_calendar import calendar_for
 import sqlalchemy as sa
 
-from tests._stored_ledger import linked_ledger_account
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
@@ -75,7 +70,7 @@ class TestDisplayLabels:
             user_id = seed_user["user"].id
             checking = seed_user["account"]
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("100.00"), account=checking,
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(_Y, 3, 15),
@@ -132,7 +127,7 @@ class TestScenarioAndOwnerIsolation:
             db.session.add(whatif)
             db.session.commit()
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("70.00"), account=seed_user["account"], scenario=whatif,
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(_Y, 9, 1),
@@ -161,13 +156,13 @@ class TestScenarioAndOwnerIsolation:
             user1 = seed_user["user"].id
             user2 = seed_second_user["user"].id
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("60.00"), account=seed_user["account"],
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(_Y, 10, 1),
             )
             create_settled_cash_transaction(
-                seed_second_user, db.session,
+                seed_second_user,
                 seed_second_user["bootstrap_period"], Decimal("80.00"),
                 account=seed_second_user["account"],
                 category=seed_second_user["categories"]["Groceries"],
@@ -207,15 +202,16 @@ class TestScenarioAndOwnerIsolation:
     ):
         """A purchase moved under the other owner's category refuses, unlabelled.
 
-        No key ties a transaction's category to its owner, so the row can exist, though
-        the stored ledger's writer refuses to book one: it is moved there after its
-        settle.  The labels are loaded under this owner alone, so the read finds no
-        record for the line, where a load by id would label it with the other's name.
+        No key ties a transaction's category to its owner, so the row can exist; it is
+        moved there by SQL after its settle, a shape left from the stored ledger's
+        writer, which refused to book one until plan task plan#3133.  The labels
+        are loaded under this owner alone, so the read finds no record for the
+        line, where a load by id would label it with the other's name.
         """
         with app.app_context():
             theirs_id = seed_second_user["categories"]["Rent"].id
             purchase = create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("60.00"), account=seed_user["account"],
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(_Y, 10, 1),
@@ -259,7 +255,7 @@ class TestTheLabelsReadOneStatementPerTable:
         def _settle(item):
             """Settle a purchase on the seeded Checking under the category *item*."""
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("10.00"), account=seed_user["account"],
                 category=seed_user["categories"][item], settled_on=date(_Y, 10, 1),
             )
@@ -282,12 +278,12 @@ class TestTheLabelsReadOneStatementPerTable:
 
 
 # ---------------------------------------------------------------------------
-# 10. Adversarial: the tie-out is not vacuous, and the store is not read
+# 10. Adversarial: the tie-out is not vacuous
 # ---------------------------------------------------------------------------
 
 
 class TestTieOutIsNotVacuous:
-    """An unbalanced line turns the tie-out red; an unbalanced stored leg does not."""
+    """An unbalanced line turns the tie-out red."""
 
     def test_an_unbalanced_line_flips_in_balance_false(
         self, app, db, seed_user, monkeypatch,
@@ -309,9 +305,9 @@ class TestTieOutIsNotVacuous:
             checking = db.session.get(Account, seed_user["account"].id)
             assert _reader_bs(user_id).tie_out.in_balance is True
 
-            def planted(owner_id, scenario_id, calendar_source):
+            def planted(owner_id, scenario_id):
                 """The read's lines, and one unmatched +$50.00 on Checking."""
-                lines = worked_out_lines(owner_id, scenario_id, calendar_source)
+                lines = worked_out_lines(owner_id, scenario_id)
                 opening = next(
                     line for line in lines if line.key == linked_key(checking)
                 )
@@ -328,78 +324,3 @@ class TestTieOutIsNotVacuous:
             assert tampered.tie_out.assets == Decimal("1050.00")
             assert tampered.tie_out.liabilities_plus_equity == Decimal("1000.00")
             assert tampered.tie_out.in_balance is False
-
-    def test_an_unbalanced_stored_leg_moves_no_statement(
-        self, app, db, seed_user,
-    ):
-        """One raw +$50.00 stored leg on the opening entry: the same sheet.
-
-        Inserting one unmatched +$50.00 leg onto the seeded Checking opening
-        entry (raw SQL, flushed but never committed, so the DEFERRED per-entry
-        trigger never fires) unbalanced the store's ledger by $50.00, and the
-        statements read it until plan task plan#2771: this test then asserted
-        the tie-out flipped.  Worked out from the records, the leg is no line,
-        so the sheet is the same report it was, tie-out green.  The CONTROL:
-        the leg is really in the store, its entry's legs netting $50.00.
-        Rolled back so the leg never lands.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            scenario_id = seed_user["scenario"].id
-            checking = seed_user["account"]
-            before = _reader_bs(user_id)
-            assert before.tie_out.in_balance is True
-
-            linked = linked_ledger_account(db.session, checking.id)
-            opening_source = ref_cache.posting_source_id(
-                PostingSourceEnum.ACCOUNT_OPENING,
-            )
-            # The LATEST opening entry, and named as a choice rather than
-            # taken as the only one.  Since plan step X-f3c-2b the seeded
-            # account's books are restated, and a restatement REVERSES the
-            # opening entry and re-posts it -- three opening-sourced entries
-            # where there used to be one, which is production's own shape
-            # after the same act.  Any of them carries a leg on this ledger,
-            # so the injection below is equally unbalanced whichever is
-            # picked; ``.scalar()`` over the set would simply raise.
-            entry_id = (
-                db.session.query(JournalEntry.id)
-                .join(Posting, Posting.journal_entry_id == JournalEntry.id)
-                .filter(
-                    Posting.ledger_account_id == linked.id,
-                    JournalEntry.scenario_id == scenario_id,
-                    JournalEntry.source_kind_id == opening_source,
-                )
-                .order_by(JournalEntry.id.desc())
-                .limit(1)
-                .scalar()
-            )
-            assert entry_id is not None, (
-                "no opening entry to inject into -- this class's whole name is "
-                "a promise that it is not vacuous, and a None here would "
-                "inject nothing and still pass"
-            )
-            db.session.execute(_db.text(
-                "INSERT INTO budget.account_postings "
-                "  (journal_entry_id, ledger_account_id, amount, "
-                "   posting_kind_id) "
-                "VALUES (:e, :l, :a, :k)"
-            ), {
-                "e": entry_id,
-                "l": linked.id,
-                "a": Decimal("50.00"),
-                "k": ref_cache.posting_kind_id(PostingKindEnum.OPENING),
-            })
-            db.session.flush()
-
-            assert _db.session.query(
-                sa.func.sum(Posting.amount),
-            ).filter(Posting.journal_entry_id == entry_id).scalar() == (
-                Decimal("50.00")
-            )
-
-            after = _reader_bs(user_id)
-            assert after == before
-            assert after.tie_out.in_balance is True
-
-            db.session.rollback()

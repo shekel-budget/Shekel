@@ -67,7 +67,7 @@ import sqlalchemy as sa
 #: ``pay_schedule_service.resolve_cadence``, which INFERS it from the last
 #: period's stored length for exactly that legacy owner.  The app serves them
 #: correctly, so the migration would have aborted a deploy -- migrations run
-#: from the container entrypoint -- over a state that is not a defect.
+#: inside the deploy -- over a state that is not a defect.
 #:
 REFUSE_UNDERIVABLE_SQL = """
 SELECT r.id,

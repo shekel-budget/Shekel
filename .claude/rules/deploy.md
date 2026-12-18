@@ -21,7 +21,8 @@ without each one it requires (`${VAR:?...}`).
   interpolation so a missing digest fails the compose parse loud.
 - **Hardening defaults:** `security_opt: [no-new-privileges:true]`,
   `cap_drop: [ALL]`, `read_only: true`, non-root `user:`, `tmpfs:` for any path
-  the process writes. Add caps back one at a time with a comment explaining the
+  the process writes, with `:mode=1777` where the image's own directory is root's:
+  a tmpfs takes the mode of the directory it covers (plan#4685). Add caps back one at a time with a comment explaining the
   specific entrypoint step that needs them.
 - **Docker secrets (compose v2, non-Swarm):** `uid:`/`gid:`/`mode:` in the secret
   reference are silently ignored; the container sees the HOST file's ownership and

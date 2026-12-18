@@ -46,6 +46,8 @@ from typing import TYPE_CHECKING, Optional
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -531,6 +533,14 @@ def settled_on_a_card(row: Transaction) -> bool:
     Received onto the card is Received and is not drawn as Credit.  Read
     through the band, it was.
 
+    **The movement's account is read by its column**, as the seam writes it:
+    ``_covering._cover`` sets ``account_id`` and assigns no relationship, so
+    a movement written earlier in the transaction and not yet flushed holds
+    a ``None`` ``account``.  This read the relationship until the merge of
+    ``dev`` that took in plan task plan#3097, whose deleted stored ledger
+    sync had flushed the movement after every settle; a settle and a revert
+    in one transaction then raised here.
+
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
 
@@ -544,7 +554,9 @@ def settled_on_a_card(row: Transaction) -> bool:
     if not is_done(row):
         return False
     movement = covering_movement_of(row)
-    return movement is not None and is_revolving(movement.account)
+    return movement is not None and is_revolving(
+        db.session.get(Account, movement.account_id),
+    )
 
 
 def revert_moves_payment_home(row: Transaction) -> bool:

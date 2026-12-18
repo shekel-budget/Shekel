@@ -606,15 +606,16 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     """Remove one row an act created, through the door that owns its table.
 
     A PURCHASE goes through ``entry_service.delete_entry``, which is the one
-    door for removing one: it reverses the purchase's own dated cash leg while
-    ``journal_entries.transaction_entry_id`` still links it, re-derives the
-    envelope's CC Payback, and reconciles the family.  **Its settled-parent
-    refusal is what plan step X-f6f corrected at the root** rather than
-    bypassed here: removing a purchase that carries a posting day cannot change
-    what a ``purchases``-basis close booked, measured `0.00` -> `0.00` on the
-    envelope's own leg with only the purchase's own `$57.96` leg reversed.  A
-    matcher that deleted around that refusal would have been a second
-    purchase-delete door restating a money rule.
+    door for removing one: it takes the purchase off the books through the one
+    removal act (``movement_removal.remove_movements``) and re-derives the
+    envelope's CC Payback.  **Its settled-parent refusal is what plan step
+    X-f6f corrected at the root** rather than bypassed here: removing a
+    purchase that carries a posting day cannot change what a
+    ``purchases``-basis close booked, measured at that step on the stored
+    ledger, `0.00` -> `0.00` on the envelope's own leg with only the
+    purchase's own `$57.96` leg reversed.  A matcher that deleted around that
+    refusal would have been a second purchase-delete door restating a money
+    rule.
 
     A TRANSACTION -- a group's residual, or an emptied container -- goes
     through ``transaction_service.delete_transaction``, for exactly the reason
@@ -678,7 +679,8 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     removal is a press of one call naming nothing, which refuses any line it
     would free (``match_withdrawal.take_out_of_matches``, ruling
     **R-CC127**): a fence the arguments above keep from firing.
-    ``test_release.TestTheUndoFreesNoLineAnotherActHolds`` grades that
+    ``test_release.test_what_the_undo_refuses
+    .TestTheUndoFreesNoLineAnotherActHolds`` grades that
     through the doors, for an envelope the owner picked and one the act
     minted; with the revision test deleted, both Undos reach the teardown and
     are refused as out of date.
@@ -714,7 +716,6 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
             rather than omitted because ``run_statement_door`` catches only
             ``ValidationError`` and ``SQLAlchemyError``, so were the invariant
             ever to break this door would 500 rather than refuse.
-        PostingError: From a ledger reconcile, on a broken invariant.
         ValidationError: From the purchase door, which this step's own rule
             has already been asked (:func:`planned_removals` reads the same
             state) -- reachable only if the row moved between the two.  The
@@ -759,8 +760,6 @@ def release_match(
             :func:`planned_removals`' two refusals: a created row the owner has
             edited since, and one the door that removes it would refuse anyway.
             **Both fire before anything is written.**
-        PostingError: From reversing a created row's postings, on a broken
-            ledger invariant.
     """
     match = (
         db.session.query(StatementMatch)

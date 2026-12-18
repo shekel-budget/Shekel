@@ -29,7 +29,6 @@ from app.models.transaction import Transaction
 from app.services import cash_ledger, credit_workflow, status_seam, transaction_service
 from app.services.ledger_lines import linked_key
 from app.services.settle_day import SettleDay
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import ledger_net
 from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import typed
@@ -191,7 +190,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         Each account's line of the ledger, as a change from before the press:
         the card -800.00 after Credit, then -800 + 800 = $0.00 after Undo CC;
         checking $0.00 until Paid on Jan 10 posts -800.00 there, the card still
-        $0.00.  The store agrees at each step, which the parity line grades.
+        $0.00.
         """
         card = _card(seed_user)
         scenario_id = seed_user["scenario"].id
@@ -207,13 +206,10 @@ class TestUndoCcTakesTheRowOffTheCard:
 
         row = _press(_groceries(seed_user, seed_periods[0]))
         assert moved() == (_ZERO, -_EIGHT_HUNDRED)
-        assert_ledger_parity(db.session, scenario_id)
         row = _undo(row)
         assert moved() == (_ZERO, _ZERO)
-        assert_ledger_parity(db.session, scenario_id)
         _paid_on(row, _JAN_10)
         assert moved() == (-_EIGHT_HUNDRED, _ZERO)
-        assert_ledger_parity(db.session, scenario_id)
 
     def test_a_second_undo_cc_is_refused_and_changes_nothing(self, seed_user, seed_periods):
         """Undo CC on a row already off the card (a stale tab): refused in words, still on checking."""

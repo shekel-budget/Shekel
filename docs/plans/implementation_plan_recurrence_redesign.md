@@ -154,13 +154,13 @@ tables go into `AUDITED_TABLES`"; measured against that list's own inclusion cri
 (`app/audit_infrastructure.py:46-64`) that is wrong for the `ref` tables -- the `ref` schema is
 excluded with exactly one exception, the multi-tenant `ref.account_types`, and adding read-only seed
 catalogues would both drown the trail in seed noise and move `EXPECTED_TRIGGER_COUNT`, which the
-container entrypoint asserts at start. So: `ref.recurrence_units` / `ref.period_placements` /
-`ref.business_day_shifts` are NOT audited (pinned by `TestNotAudited` in
+deploy asserts. So: `ref.recurrence_units` / `ref.period_placements` / `ref.business_day_shifts` are
+NOT audited (pinned by `TestNotAudited` in
 `tests/test_models/test_recurrence_ref_tables_migration.py`), while
 `budget.recurrence_weekday_anchors` and `budget.recurrence_month_anchors` went into `AUDITED_TABLES`
 in R2b. **R7c drops the second of those with its table (R-R13), so it leaves the list in the same
-migration** -- and `EXPECTED_TRIGGER_COUNT` moves DOWN by one, which the container entrypoint
-asserts at start and which R7c must therefore update in the same commit.
+migration** -- and `EXPECTED_TRIGGER_COUNT` moves DOWN by one, which the deploy asserts and which
+R7c must therefore update in the same commit.
 
 ### Where the old columns went
 

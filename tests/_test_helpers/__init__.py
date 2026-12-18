@@ -31,14 +31,13 @@ from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
     insert_origination_rate,
-    _sync_loan_ledger,
-    clear_loan_ledger,
     insert_trueup_event,
     insert_tracking_start_event,
     create_loan_account,
     loan_params_for,
     add_escrow_line,
     create_loan_with_trueup,
+    create_loan_with_a_late_opening_record,
 )
 from ._accounts import (
     create_savings_account,
@@ -130,7 +129,6 @@ from ._settle_days_and_sides import (
 )
 from ._rows import (
     add_txn,
-    independent_settled_figure,
     cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,
@@ -202,7 +200,6 @@ from ._sql_and_locks import (
     capture_sql_statements,
     took_advisory_lock,
     advisory_lock_keys,
-    advisory_lock_precedes,
     OWNER_LOCK_BLOCK_TIMEOUT_MS,
     owner_lock_key,
     HeldOwnerKey,

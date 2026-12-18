@@ -24,7 +24,7 @@ from app.services.spending_report_service import (
 )
 from tests._cards import add_card
 from tests._test_helpers import create_savings_account, create_settled_transfer
-from tests.test_services.test_spending_report_service import _txn
+from tests.test_services.test_spending_report_service._helpers import _txn
 
 _JANUARY = SpendingWindow(window_type="month", month=1, year=2026)
 _JAN_3 = date(2026, 1, 3)

@@ -1,6 +1,9 @@
 """Every payment into the loan in exactly one half, settled or planned (ruling R-BAL140), in the
-loan walk and in the contribution feed, and the posting sync resolving a stale movement's
-transfer through its lineage.
+loan walk and in the contribution feed, and a paid payment's movement posting on its settle day.
+
+The last case graded the posting sync's lineage probe naming a stale movement's transfer
+until plan step balance:X-bi-6-4d-2 made the state unstorable; plan task plan#3093 deleted
+the probe.
 """
 
 from decimal import Decimal
@@ -162,7 +165,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
             def projected(amount):
                 transfer = create_transfer(
-                    seed_user, db.session, checking, loan, period,
+                    seed_user, checking, loan, period,
                     amount=Decimal(amount), due_date=_DUE,
                 )
                 db.session.commit()
@@ -262,10 +265,10 @@ class TestTheSettledHalfComplementsThePlanHalf:
         delete takes nothing off and keeps it Paid
         (:func:`~app.utils.balance_predicates.delete_returns_to_plan`), and
         only the SETTLED half's own ``Transfer.is_deleted`` filter drops it.
-        That half is the view the loan walk, the posting reader and the
-        escrow guard read (:func:`~app.services.loan_loaders.income_legs`
-        names them), so a deleted close it kept would still book the 03-01
-        installment's whole charge as unpaid -- the split
+        That half is the view the loan walk and the escrow guard read
+        (:func:`~app.services.loan_loaders.income_legs` names them), so a
+        deleted close it kept would still book the 03-01 installment's whole
+        charge as unpaid -- the split
         :class:`TestAZeroDollarCloseIsDatedByTheInstallmentItSkips` reads on
         a live close -- for a payment its owner deleted.
 
@@ -372,7 +375,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         with app.app_context():
             loan = _loan(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"), due_date=_DUE,
             )
             db.session.commit()
@@ -422,7 +425,7 @@ class TestTheContributionFeedCountsADriftOnce:
                 seed_user, db.session, "Drift Savings", Decimal("0.00"),
             )
             create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_PERIOD], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -453,7 +456,7 @@ class TestTheContributionFeedCountsADriftOnce:
                 seed_user, db.session, "Drift Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_PERIOD], amount=Decimal("250.00"),
             )
             db.session.commit()

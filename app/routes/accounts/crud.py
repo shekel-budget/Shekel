@@ -33,7 +33,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
-from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
 from app.routes._commit_helpers import (
     StaleConflictContext,
@@ -45,10 +44,8 @@ from app.routes._transfer_lifecycle import archive_transfer_definition
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
-    account_posting_service,
     account_service,
     card_payoff,
-    ledger_account_service,
     liability_sign,
     pay_period_service,
 )
@@ -303,18 +300,15 @@ def create_account():
     # whose account crossed asset <-> liability since the form opened; this
     # form picks its type in the same submission, so the only race left is a
     # CUSTOM type whose category is edited in another tab between render and
-    # POST (permitted while none of its accounts has postings) -- the figure is
-    # then crossed by the category the type has NOW.
+    # POST (permitted unless one of its accounts carries an active goal,
+    # rulings R-CC87 / R-CC91) -- the figure is then crossed by the category
+    # the type has NOW.
     anchor_balance = liability_sign.held_balance(account_type, entered)
 
     # E-19 (Commit 3): the canonical factory in
     # ``app.services.account_service.create_account`` materializes
     # the account row AND a matching origination AccountAnchorHistory
-    # row, and resolves the anchor period from the user's pay-period
-    # inventory.  If the user has zero pay periods, the factory
-    # raises ``ValidationError``; this route converts that into a
-    # redirect to ``/pay-periods/generate`` so the user can fix the
-    # missing-periods state and retry.
+    # row, dated at the day the owner says the balance was true.
     # ``account_type_id`` and ``name`` are required ``AccountCreateSchema``
     # fields, so they are always present in ``data``; lift them out into
     # the ``AccountSpec`` and forward any remaining validated columns
@@ -342,35 +336,15 @@ def create_account():
             **data,
         )
     except ValidationError as exc:
-        # Two destinations: the user has NO pay periods (send them to generate
-        # some), or every other refusal -- the "balance as of" day out of
-        # bounds, or a card nothing can pay (task plan#2933) -- goes back to
-        # the form with the service's own sentence.
-        #
-        # Discriminated by asking the database, not by re-deriving the
-        # service's own predicate: re-evaluating "is this date in the future"
-        # here would read the clock a second time and could disagree with the
-        # read that raised.
-        has_periods = db.session.query(
-            db.session.query(PayPeriod)
-            .filter_by(user_id=current_user.id).exists()
-        ).scalar()
-        if has_periods:
-            flash(str(exc), "warning")
-            return redirect(url_for("accounts.new_account"))
-        # The reason is the OPENING's posting correction, not anchoring: an
-        # assertion carries no pay period (ruling R-EO deleted the column), so
-        # "the account balance has a period to anchor against" -- what this
-        # string said until plan step X-f1c4c -- named a fact that no longer
-        # exists.  It is the only user-facing copy stating the rule, and it was
-        # left behind when the service's own wording was corrected.
-        flash(
-            "Generate pay periods before creating an account: its opening "
-            "balance posts into the pay period containing the day it is true "
-            "for, and an empty calendar has no such period.",
-            "warning",
-        )
-        return redirect(url_for("pay_periods.generate_form"))
+        # The "balance as of" day is out of bounds, or the card has nothing
+        # to pay it (task plan#2933): back to the form with the service's own
+        # message, which names what it refused.
+        # *A second shape reached here until ruling plan#3318 deleted the
+        # factory's refusal of an owner with no pay periods; this branch
+        # re-asked the database to tell the two apart and sent that one to
+        # the generate-periods page.*
+        flash(str(exc), "warning")
+        return redirect(url_for("accounts.new_account"))
 
     # Auto-create the type-specific params row and resolve the setup-page
     # redirect by projection kind.  The canonical classifier owns the
@@ -490,7 +464,7 @@ def update_account(account_id):
     type_changed = account.account_type_id != old_type_id
 
     # The side effects run inside a stale-race guard, as the commit does,
-    # because the resync below flushes the pending Account mutation -- the
+    # because the type step below flushes the pending Account mutation -- the
     # version-pinned WHERE clause is checked at flush time, so
     # ``StaleDataError`` would otherwise escape outside the catch.
     # See the matching comment in :func:`true_up`.
@@ -498,22 +472,23 @@ def update_account(account_id):
     def _reconcile_type_effects():
         """Reconcile the type-change side effects (in-transaction step).
 
-        Re-class the stored linked ledger row when the Asset/Liability
-        boundary was crossed, history or not (ruling plan#2785) -- the
-        worked-out ledger classes each line by the account's current type when
-        it reads it -- and re-sync the account's Step-5 anchor corrections so
-        an amortizing-boundary crossing, which ``_validate_update_account``
-        allows only on an account holding no line, swaps correction families
-        instead of stranding one (the sync structurally no-ops for the loan
-        side).
+        Seed the new kind's params row, read off the NEW type.  The worked-out
+        ledger classes each line by the account's current type when it reads
+        it (ruling plan#2785), so a crossing of the Asset/Liability boundary,
+        or of the amortizing one (which ``_validate_update_account`` allows only
+        on an account holding no line), leaves nothing to bring in step.
+        *Until plan task plan#3076 this also re-classed the account's stored
+        linked ledger row and re-synced its stored anchor corrections; no door
+        writes the stored ledger now.*
 
-        **It reconciles nothing for an ANCHOR any more, because this route no
-        longer asserts one** (plan step X-f1e, finding N-195).  It ran the same
+        **It reconciles nothing for an ANCHOR, because this route no longer
+        asserts one** (plan step X-f1e, finding N-195).  It ran the same
         re-sync on ``anchor_changed or type_changed``; with the anchor branch
-        deleted, a type change is the only thing here that can move a posted
-        correction, so the whole body is one condition.  A balance assertion
-        re-syncs through its own door (``anchor_service.apply_anchor_true_up``),
-        which is where the assertion is now written.
+        deleted, a type change was the only thing here that could move a
+        posted correction, so the whole body was one condition.  A balance
+        assertion goes through its own door
+        (``anchor_service.apply_anchor_true_up``), which is where the assertion
+        is now written.
 
         **It stopped touching entries at plan step S1-c** (ruling R-DH (d)).  An
         anchor change here used to bulk-flip ``is_cleared``, which made "is this
@@ -535,12 +510,12 @@ def update_account(account_id):
         **It makes the card's one payment when the re-type brings a card into
         being** (task plan#2933), settled before the setattr loop, through the
         same :func:`app.services.card_payoff.make_payoff` account creation
-        calls.  Last, after the re-class and the re-sync, and on a read pass
-        built then, so the pass reads the account as the card it now is.  The
-        first row follows from when the account's books opened (rulings
-        R-PC85, R-PC86): an account whose books opened before this paycheck's
-        payday is paid from that payday (ruling plan#2669), as a payment set up
-        by hand is, and one opened later is paid from the next.
+        calls.  Last, after the new kind's params row is seeded, and on a
+        read pass built then, so the pass reads the account as the card it
+        now is.  The first row follows from when the account's books opened
+        (rulings R-PC85, R-PC86): an account whose books opened before this
+        paycheck's payday is paid from that payday (ruling plan#2669), as a
+        payment set up by hand is, and one opened later is paid from the next.
 
         Returns:
             The payment it made, or ``None`` when the save brought no card
@@ -549,16 +524,11 @@ def update_account(account_id):
         if not type_changed:
             return None
         # Flush the new FK and expire the stale ``account_type``
-        # relationship so the re-class and the resync's classifier both
-        # read the NEW type (the relationship attribute is not refreshed
-        # by the setattr alone).
+        # relationship so the seeder's classifier reads the NEW type (the
+        # relationship attribute is not refreshed by the setattr alone).
         db.session.flush()
         db.session.expire(account, ["account_type"])
         ensure_type_params(account, classify_account(account))
-        ledger_account_service.sync_linked_ledger_class(account)
-        account_posting_service.sync_account_anchor_postings_all_scenarios(
-            account.id,
-        )
         if payoff is None:
             return None
         return card_payoff.make_payoff(

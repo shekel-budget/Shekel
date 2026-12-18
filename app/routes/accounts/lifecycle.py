@@ -56,7 +56,6 @@ from app.routes.accounts._bp import accounts_bp
 from app.services import (
     card_payoff,
     definition_delete,
-    ledger_account_service,
     transfer_service,
 )
 from app.services.cash_ledger import is_card_payment_definition
@@ -512,15 +511,15 @@ def hard_delete_account(account_id):
           the database refuses of a hidden row.  Their series rows cascade
           with them; the merchant rules that could name one cascade with the
           ACCOUNT already (``fk_merchant_rules_owner``).
-        - A loan's per-loan chart rows, whose RESTRICT key would refuse the
-          account otherwise.
       CASCADE-FK dependents (LoanParams, InterestParams,
       InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
-      LoanFeatures, and the account's own chart rows and every stored leg on
-      them) are auto-deleted by PostgreSQL when the account row is removed.
-      A stored entry with a leg elsewhere keeps that leg: the running app
-      holds no DELETE on the journal, nothing reads a leg its movement has
-      left, and X-ew's third leaf (plan#2516) deletes the store.
+      LoanFeatures) are auto-deleted by PostgreSQL when the account row is
+      removed.  The stored ledger's tables hold no row since migration
+      ``d913d743c78c`` emptied them (ruling plan#3068), and X-ew's third
+      leaf (plan#2516) deletes them; until plan task plan#3133 a loan's
+      per-loan chart rows were cleared here ahead of their RESTRICT key, and
+      the account's own chart rows and every stored leg on them cascaded
+      with it.
     """
     account = get_or_404(Account, account_id)
     if account is None:
@@ -574,15 +573,6 @@ def hard_delete_account(account_id):
         refused = remove_transfer_definition(payment, ctx)
         if refused is not None:
             return refused
-    # A loan's terms go first, before step 1.  Step 1's delete of a hidden
-    # payment re-syncs the loan it left, and a loan the store is short of
-    # would have the sync post on the very chart rows step 3 disposes of:
-    # those legs go by the cascade, their entries stay empty, and the balanced
-    # trigger their inserts queued refuses at COMMIT.  A loan with no terms
-    # walks to nothing and the sync writes nothing
-    # (``LoanLedgerWalk.is_empty``, the N1 guard), so this door never writes
-    # on rows it deletes.
-    db.session.query(LoanParams).filter_by(account_id=account_id).delete()
 
     # Step 1: delete remaining Transfer rows (soft-deleted or ghost
     # ad-hoc) through the transfer service, which every write of a transfer
@@ -626,6 +616,13 @@ def hard_delete_account(account_id):
     # relationships on Account.  Without explicit relationships,
     # SQLAlchemy's unit of work tries to SET NULL on their account_id
     # column before the DB-level CASCADE fires, violating NOT NULL.
+    # A loan's terms are among them.  They went first, ahead of step 1, from
+    # plan task plan#2867 until plan task plan#3076: step 1's delete of a
+    # hidden payment re-synced the loan it left, and a loan with no terms
+    # walked to nothing, so that sync could not post on the chart rows this
+    # step disposed of.  Plan task plan#3075 deleted that re-sync, and with it
+    # the reason for the order.
+    db.session.query(LoanParams).filter_by(account_id=account_id).delete()
     db.session.query(InterestParams).filter_by(account_id=account_id).delete()
     db.session.query(InvestmentParams).filter_by(account_id=account_id).delete()
     db.session.query(AssetAppreciationParams).filter_by(
@@ -638,7 +635,10 @@ def hard_delete_account(account_id):
     db.session.query(EscrowLine).filter_by(account_id=account_id).delete()
     db.session.query(RateHistory).filter_by(account_id=account_id).delete()
     db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
-    ledger_account_service.dispose_loan_chart_rows(account_id)
+    # A loan's stored per-loan chart rows were cleared here, ahead of the
+    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until plan task
+    # plan#3133: migration ``d913d743c78c`` emptied the stored ledger's tables
+    # and no door writes them, so no row can hold the delete (ruling plan#3068).
 
     # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
     # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must

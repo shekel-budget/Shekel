@@ -55,8 +55,9 @@ run, which is a corruption generator rather than a cache (plan step A3,
 ``docs/audits/balance_architecture/archive/anchor_settle_partition.md``).  A movement
 carries :attr:`CashSourceFact.settled_on` and an assertion carries
 :attr:`CashAnchorFact.observed_on`; both are resolved ONCE at construction, and
-every consumer -- the partition, the fold's sampling, the period bucketing, the
-posting writer's entry dating -- reads that one field.  Two independently-derived
+every consumer -- the partition, the fold's sampling, the period bucketing (and
+the posting writer's entry dating, until plan task plan#3133) -- reads that one
+field.  Two independently-derived
 keys for one question is finding N-34's shape (the loan split keyed its rate on
 the pay period while its ordering keyed on the due date, and the two disagreed by
 $500.00 on a single payment).  Here they cannot: there is one key.
@@ -139,12 +140,12 @@ class CashAnchorFact:
     :class:`~._clearing.StatementCoverage` bisects it for a source no statement
     was recorded as showing, and
     :func:`app.services.balance_at.assertion_corrections` measures each
-    assertion against the one before -- the read fold's replay, and since plan
-    task plan#2525 the posting writer's too
-    (:func:`app.services.ledger_lines.walk_account_ledger` frames
-    it), where there were two replays.  So a fact list not non-decreasing in
-    :attr:`observed_on` mis-states a ``ledger_before`` the writer WRITES to the
-    general ledger as well as a balance the fold shows.  The read side used to
+    assertion against the one before -- the read fold's replay, and the
+    ledger's too (:func:`app.services.ledger_lines._account_walk.account_corrections`
+    frames it, as the stored ledger's writer did from plan task plan#2525),
+    where there were two replays.  So a fact list not
+    non-decreasing in :attr:`observed_on` mis-states a ``ledger_before`` the
+    worked-out ledger BOOKS as well as a balance the fold shows.  The read side used to
     re-sort and so self-healed it; since the one-partition step nothing does,
     because one ordering stated where the rows are read is what finding N-133 /
     R1 ruled.
@@ -273,8 +274,8 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     SHARED :func:`app.services.cash_ledger.movement_cash_leg` -- its whole
     figure in its PARENT's direction (plan step X-bi-3b, ruling **R-BAL35**;
     a transfer side's figure is its transfer's, which its record does not
-    hold), the same figure the posting writer books for it
-    (``ledger_lines.purchase_target``) -- so the walk and the posted
+    hold), the same figure the ledger books for it
+    (``ledger_lines.purchase_target``) -- so the walk and the
     ledger value one movement identically by construction, not by two rules
     that happen to agree.
 
@@ -292,11 +293,11 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     transfer -- budget column, type and contributing gate the TRANSFER's and
     its side's (the shadow row's until then), and its figure the
     TRANSFER's since plan step ``balance:X-bi-6-4d-2`` -- through
-    :func:`app.services.transfer_legs.recorded_transfer_legs`; the posted
-    ledger books each of them as its own entry against the owner's transit
-    account since plan step ``balance:X-bi-6-3``
-    (``posting_service.sync_transfer_postings``, ruling **R-BAL45**), so the
-    fold and the ledger read one movement each.
+    :func:`app.services.transfer_legs.recorded_transfer_legs`; the ledger
+    books each of them as its own pair against the owner's transit account
+    since plan step ``balance:X-bi-6-3`` (ruling **R-BAL45**,
+    :func:`app.services.ledger_lines.purchase_target`), so the fold and the
+    ledger read one movement each.
 
     **It carries TWO clocks, and the second one is not decoration** (plan step
     X-c1).  :attr:`settled_on` is the CASH clock -- the day the money moved,

@@ -181,11 +181,11 @@ class TransactionEntry(
     (the entries less this mark) rather than ``entries`` (ruling
     **R-BAL68**); the family readers below are the ones that keep the
     whole collection.  Every family reader of this table -- the fold, the
-    posting writer, the statement matcher's pricing -- is kind-blind and
+    ledger's movement rule, the statement matcher's pricing -- is kind-blind and
     sums by ruling **R-FM**'s identity over POSTED movements, so a covered
     bill's own leg nets to zero and its dated movement carries the money,
-    and an un-dated one carries nothing; the posting writer branches only on
-    the COUNTER leg, booking a transfer shadow's movement against the owner's
+    and an un-dated one carries nothing; the movement rule branches only on
+    the COUNTER leg, booking a transfer leg's movement against the owner's
     Transfers-in-transit account rather than a category (ruling **R-BAL45**'s
     shape C, built at plan step ``balance:X-bi-6-3``).
     The bill / envelope distinction is the plan item's KIND, kept on its
@@ -513,10 +513,11 @@ class TransactionEntry(
     income_transfer_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
-    # on this account by the fold (``cash_ledger._movement_scope._on_account``),
-    # the posted ledger (``ledger_lines.purchase_target``) and the anchor
-    # self-heal (which reads it off the legs posted on this account's linked
-    # row, plan task plan#2613), whatever account its parent row names.
+    # on this account by the fold (``cash_ledger._movement_scope._on_account``)
+    # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
+    # account its parent row names.  (The stored ledger's anchor self-heal read
+    # it off the legs posted on this account's linked row from plan task
+    # plan#2613 until plan task plan#3133 deleted it.)
     # ``ON DELETE RESTRICT``, as ``transactions.account_id`` is: a record of
     # money that moved through an account does not vanish with
     # the account (ruling **R-CC32**), and this single-column key is the

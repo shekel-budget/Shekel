@@ -7,6 +7,10 @@ from decimal import Decimal
 
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
+# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
+# route helper, and the route package exports its blueprint alone; these
+# cases grade the rows the page reads through its one composer call.
+# pylint: disable-next=shekel-private-module-import
 from app.routes.loan._helpers import build_baseline_scenarios
 from app.services import balance_at
 from app.services.balance_at import BalanceContext

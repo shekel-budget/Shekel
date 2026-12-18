@@ -20,6 +20,10 @@ from app.services import loan_ledger
 # keeps one spelling.
 from app.services.ledger_lines._chart import _LOAN_KINDS
 from app.utils.balance_predicates import settled_status_ids
+# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
+# route helper, and the route package exports its blueprint alone; these
+# cases grade the rows the page reads through its one composer call.
+# pylint: disable-next=shekel-private-module-import
 from app.routes.loan._helpers import build_baseline_scenarios
 from app.services.balance_at import BalanceContext
 from tests._ledger_reads import (

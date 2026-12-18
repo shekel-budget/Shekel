@@ -4,7 +4,6 @@ under.
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 from app.services.cash_ledger import resolve_transfer_amount

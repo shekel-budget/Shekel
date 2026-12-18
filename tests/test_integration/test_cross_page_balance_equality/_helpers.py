@@ -7,6 +7,10 @@ import re
 from datetime import date
 from decimal import Decimal
 
+# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
+# route helper, and the route package exports its blueprint alone; these
+# cases grade the rows the page reads through its one composer call.
+# pylint: disable-next=shekel-private-module-import
 from app.routes.loan._helpers import build_baseline_scenarios
 from app.services import (
     balance_at,

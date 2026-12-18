@@ -28,6 +28,17 @@ refuses only a read that reaches it; what the owner-wide walk adds is that a
 definition whose stored schedule cannot be read refuses any read past the
 last saved paycheck, and a schedule is checked before it is saved.
 
+**The owner's load also loads what pricing its definitions reads, once**
+(ruling plan#4826): it hands every definition it loaded to the amount model's
+load door (``cash_ledger.load_definition_inputs``), so each account's tier
+prices the ones on it with nothing missing.  Pricing itself stays per account
+and on demand.  Asked one account at a time instead, the amount model's
+pricing doors would load each account's definitions' inputs in turn, two
+statements more for each account whose definitions no earlier account
+loaded, and a page's count would grow with the accounts it reads.  It loads
+the inputs of definitions on accounts the page does not show, for the same
+reason the walk walks them.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 Seam-PRIVATE.
 """
@@ -39,6 +50,7 @@ from datetime import date
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.services.cash_ledger import load_definition_inputs
 from app.services.recurrence import definition_recurs
 from app.services.recurring_transfer_query import (
     owners_active_recurring_transfer_templates,
@@ -123,6 +135,10 @@ class OwnerDefinitions:
 def owner_definitions(ctx: BalanceContext) -> OwnerDefinitions:
     """Return every recurring definition the pass's owner has, loaded once per pass.
 
+    The first call loads the definitions and then what pricing them reads,
+    for all of them in one ask of the amount model
+    (``cash_ledger.load_definition_inputs``, ruling plan#4826).
+
     Args:
         ctx: The read pass.
 
@@ -138,6 +154,7 @@ def owner_definitions(ctx: BalanceContext) -> OwnerDefinitions:
                 owners_active_recurring_transfer_templates(ctx.user_id),
             ),
         )
+        load_definition_inputs([*held.transactions, *held.transfers])
         ctx.definitions[ctx.user_id] = held
     return held
 
@@ -206,10 +223,10 @@ def _recurring_transaction_templates(user_id: int) -> list[TransactionTemplate]:
     plan#4154); the rule is ``lazy="joined"`` on the template, so asking costs
     no statement.
 
-    Nothing is loaded for pricing: pricing is the only reader of a
-    template's price series and salary profiles here, and the amount model's
-    set door loads them for every template a read prices
-    (``cash_ledger.transaction_definition_cash_by_row``, ruling plan#4162).
+    Nothing is loaded for pricing in this statement: pricing is the only
+    reader of a template's price series and salary profiles, and
+    :func:`owner_definitions` asks the amount model to load them for every
+    definition it holds, transfers too, in one ask (ruling plan#4826).
 
     Args:
         user_id: The pass's owner, scoping the query.

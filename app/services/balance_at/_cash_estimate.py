@@ -33,8 +33,10 @@ is worth: the amount model's own arms,
 transaction template and
 :func:`~app.services.cash_ledger.definition_cash_by_row` for a transfer
 template, each a set door asked once for every definition a reader walks
-(plan step plan#4093, ruling plan#4162), so the definitions' pricing inputs
-load in one statement per input however many there are.  WHEN it lands: the
+(plan step plan#4093, ruling plan#4162).  What pricing them reads is loaded
+before, once a pass for every definition the owner has
+(:mod:`._owner_definitions`, ruling plan#4826), so a door finds nothing to
+load.  WHEN it lands: the
 day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
 of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
@@ -57,9 +59,10 @@ as excess.
 
 **The read pass loads and walks the OWNER's definitions, once, and each
 account's tier takes its part** (:mod:`._owner_definitions`, card plan#4524,
-ruling **plan#4626**), so loading the definitions and asking which of their
-occurrences a saved row answers take the same statements however many
-definitions the owner has and however many accounts the page reads.
+ruling **plan#4626**), so loading the definitions and what pricing them
+reads (ruling plan#4826), and asking which of their occurrences a saved row
+answers, take the same statements however many definitions the owner has and
+however many accounts the page reads.
 
 **One priced walk per definition per read pass** (:attr:`~._context.BalanceContext
 .estimates`): a transfer's two accounts each read the one priced walk, so
@@ -210,8 +213,10 @@ def priced_occurrences(
     through *through* are priced, however far that walk runs.
 
     **The definitions one ask prices are priced together**
-    (:func:`_priced_walks`, ruling plan#4162), so their pricing inputs load
-    in one statement per input rather than once per definition.
+    (:func:`_priced_walks`, ruling plan#4162): one ask of each set door.
+    What pricing them reads is the owner's load's (ruling plan#4826), so the
+    doors find nothing to load; a set missing an input would load it in one
+    statement per input, never once per definition.
 
     Args:
         templates: Recurring transaction or transfer templates of the pass's

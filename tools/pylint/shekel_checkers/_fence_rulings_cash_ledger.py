@@ -197,6 +197,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # SELECTS rows and returns them unchanged, and further from a balance
     # still, since it returns none at all.
     "load_settlement_inputs",
+    # Its twin for a read pass's owner-wide load of the recurring
+    # definitions (ruling plan#4826): the same loader over the definition
+    # doors' graph, asked once for every definition the owner has so each
+    # account's pricing finds nothing missing.  A load returning nothing, on
+    # the ground of ``load_settlement_inputs`` just above.
+    "load_definition_inputs",
     # The ONE statement of "is this movement already inside the balance the
     # user declared" (ruling R-DH (a)), and since the one-partition step it
     # is a METHOD on ``ReconciledThrough`` rather than a free function, so

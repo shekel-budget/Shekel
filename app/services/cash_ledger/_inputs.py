@@ -38,6 +38,14 @@ row with the graph's options is SQLAlchemy's own mechanism for filling a
 present object's unloaded attributes, nested ones included, and it reads the
 same options a caller's loader applies, so the graph has one reading for both.
 
+**Two doors load and price nothing, for a caller that cannot hand its set
+to a set door in one ask**: the settle composition, which lives above this
+package (:func:`load_settlement_inputs`), and a read pass's owner-wide load
+of the recurring definitions, which each account then prices a part of
+(:func:`load_definition_inputs`, ruling plan#4826).  Each reads a declared
+graph through :func:`_load_inputs`, so what it loads and what the doors
+price from have one statement.
+
 **A set door's whole body is here too, the load and then the pricing**
 (ruling plan#4557): :func:`_priced_each` loads the set once and prices every
 item, keeping an ``AmountUnresolvable`` with the item it belongs to, and each
@@ -73,6 +81,7 @@ from app.services.transfer_legs import (
 )
 
 from ._input_graph import (
+    DEFINITION,
     SETTLEMENT,
     PricingInput,
     _has_expired_columns,
@@ -302,3 +311,32 @@ def load_settlement_inputs(
     for parent in parents:
         refuse(parent)
     _load_inputs(parents, SETTLEMENT)
+
+
+def load_definition_inputs(
+    definitions: Iterable[TransactionTemplate | TransferTemplate],
+) -> None:
+    """Load what pricing *definitions* reads, for a loader that holds them all.
+
+    The door of a read pass's owner-wide load onto the loader (ruling
+    plan#4826).  Past the last saved paycheck a pass loads every recurring
+    definition its owner has, once (``balance_at._owner_definitions``,
+    ruling plan#4626), and each account's tier prices the ones on it through
+    ``definition_cash_by_row`` and ``transaction_definition_cash_by_row``.
+    Each of those doors loads what its own set misses, so asked one account
+    at a time they would re-select each account's definitions in turn, two
+    statements more for each account whose definitions were not loaded yet.
+    Asked once with the whole set as soon as it is loaded, the doors find
+    nothing missing, and a page runs the same statements however many
+    accounts it reads: one re-select per kind of definition and one per input
+    beneath.
+
+    The graph is the definition doors' own (:data:`~._input_graph.DEFINITION`),
+    so this loads exactly what they would.  It prices nothing, so a
+    definition that states no price is loaded here and still refuses only
+    a read that prices it.
+
+    Args:
+        definitions: Recurring transaction and transfer templates, saved.
+    """
+    _load_inputs(definitions, DEFINITION)

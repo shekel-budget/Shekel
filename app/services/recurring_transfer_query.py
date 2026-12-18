@@ -148,8 +148,10 @@ def _recurring_transfers(
     The 1:1 ``settings`` row is eager-loaded on every row: the loan page's
     mode and tracking controls read it (:func:`loan_payment_config`,
     :func:`tracking_definition`).  The price SERIES is not since plan#4236:
-    pricing is its only reader, and the balance seam's estimated tiers and
-    the loan page's strips price these definitions through
+    pricing is its only reader.  The balance seam's owner-wide load asks the
+    amount model to load it for every definition the owner has, once a pass
+    (``cash_ledger.load_definition_inputs``, ruling plan#4826), and the loan
+    page's strips price these definitions through
     ``cash_ledger.definition_cash_by_row``, which loads what it prices for
     the whole set itself (ruling plan#4162).
 

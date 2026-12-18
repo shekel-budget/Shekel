@@ -238,7 +238,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.rollback()
 
             halves = loan_loaders.income_legs(
-                loan.id, seed_user["scenario"].id, options=(), leg_options=(),
+                loan.id, seed_user["scenario"].id,
             )
             settled = sorted(leg.transfer.id for leg in halves.settled)
             planned = sorted(leg.transfer.id for leg in halves.projected)
@@ -324,7 +324,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 for account in (checking, loan)
             ] == [None, None], "the guard: a $0.00 close holds no side record"
             before = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in before.settled] == [transfer_id]
             assert [
@@ -345,7 +345,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
 
             after = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in after.settled] == []
             assert [leg.transfer.id for leg in after.projected] == []

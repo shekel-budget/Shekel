@@ -124,7 +124,7 @@ def _installment_cash(
     a settle-time capture as one method until plan step X-au-g-2c-2 deleted
     both: a derive-mode payment stores no figure for an override to supersede,
     and a settle books what the amount model resolves
-    (:func:`._amount_source.resolve_transfer_amount`), so the display figure and
+    (:func:`._amount_source._resolve_transfer_amount`), so the display figure and
     the booked one are one expression rather than two kept in step.
 
     **It takes the two DATING COLUMNS rather than the row that carries them,

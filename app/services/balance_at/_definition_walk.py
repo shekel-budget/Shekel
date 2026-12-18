@@ -44,7 +44,7 @@ template, and **its caller states which paychecks it walks**
 inside the saved schedule as well as past it (ruling **R-R64**), and the cash
 tier only past it (ruling plan#3932), because inside the saved schedule the
 saved rows are the plan and an in-schedule gap is in the past.  Pricing is the
-caller's: a loan payment through ``definition_cash``
+caller's: a loan payment through ``definition_cash_by_row``
 (:mod:`._plan_definitions`), and nothing here reads a figure off any row.
 
 Extracted from :mod:`._plan_definitions`, which held these steps for the loan

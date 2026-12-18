@@ -56,10 +56,6 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.routes._recurrence_preview import recurrence_preview_fragment
-from app.services.cash_ledger import (
-    derived_amount_basis,
-    resolve_transaction_amount,
-)
 from app.routes._recurrence_conflict_chooser import (
     PreEditTemplateState,
     RecurrenceConflictKind,
@@ -282,16 +278,11 @@ def edit_template(template_id):
 
 
 # The transaction-template kind for the shared regenerate-or-chooser flow:
-# how to regenerate, resolve, load, and re-edit an expense / income row.
+# how to regenerate, resolve, load, and re-edit an expense / income row.  What
+# a conflicted row is worth is not the kind's to say: the chooser prices its
+# rows as one set through the amount model (plan step plan#4093).
 _TXN_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transaction,
-    # A transaction's amount rule, as a one-argument callable: the chooser
-    # renders this figure as money and a derived row carries no column to read
-    # (plan step X-au-c2b).  The basis is built from the row's own pins, which
-    # is safe because the chooser prices ONE row at a time.
-    resolve_amount=lambda row: resolve_transaction_amount(
-        row, derived_amount_basis(row.account.user_id, row.scenario_id),
-    ),
     regenerate_fn=recurrence_engine.regenerate_for_template,
     preview_fn=recurrence_engine.preview_regeneration_for_template,
     resolve_fn=recurrence_engine.resolve_conflicts,

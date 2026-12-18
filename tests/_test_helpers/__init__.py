@@ -156,6 +156,7 @@ from ._anchors import (
     assert_pay_period_invariants,
 )
 from ._prices_and_rules import (
+    priced_alone,
     resolved_amount,
     state_template_price,
     bare_expense_template,

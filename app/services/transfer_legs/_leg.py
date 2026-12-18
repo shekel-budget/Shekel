@@ -8,7 +8,8 @@ The half of :mod:`app.services.transfer_legs` that holds the VALUE: the
 LABEL (:func:`leg_label`), the one statement of a leg's IDENTITY beside a plan
 row's (:func:`cell_key`, :func:`key_order`, :func:`is_leg_key`, ruling
 **R-BAL87**), the one answer to which row PRICES and FILES an item
-(:func:`parent_of`, ruling **plan#1983**), and the one construction of a leg from its parent
+(:func:`parent_of`, ruling **plan#1983**) and to which item a parent is
+priced AS (:func:`item_of`, ruling plan#4123), and the one construction of a leg from its parent
 (:func:`transfer_side_leg`, :func:`leg_of` from an account, and
 :func:`side_legs` for both sides), and the one read of the records a pair of
 sides holds (:func:`held_records`).
@@ -155,7 +156,9 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         transfer: The parent :class:`~app.models.transfer.Transfer`.  Its
             ``status_id``, ``pay_period_id``, ``due_date``, ``scenario_id`` and
             ``is_deleted`` are the leg's; its amount is what
-            :func:`app.services.cash_ledger.resolve_transfer_amount` answers.
+            the amount model answers for it
+            (:func:`app.services.cash_ledger.amounts_by_key`, which prices a
+            leg as its transfer).
         account_id: The account this leg is on -- the parent's
             ``from_account_id`` or ``to_account_id``.
         is_income: ``True`` on the to-side (money arrives), ``False`` on the
@@ -456,6 +459,33 @@ def parent_of(item: PlanItem) -> PlanParent:
     if isinstance(item, TransferLeg):
         return item.transfer
     return item
+
+
+def item_of(parent: PlanParent) -> PlanItem:
+    """Return the plan item a set door prices *parent* as, for a surface holding a parent.
+
+    The inverse of :func:`parent_of` for the surfaces that hold a PARENT and
+    no side: a template edit's conflict chooser, a transfer's own fragments,
+    a credit payback's source.  **Pricing one parent is private to the
+    amount model** (plan step plan#4093, ruling plan#4123): such a surface
+    asks a set door with a set of one, and the doors take plan items, keyed
+    by :func:`cell_key`.  A plan row is its own item.  A transfer is asked as
+    its from-side leg (:func:`transfer_side_leg`), which a door values as the
+    transfer (ruling **plan#1983**), so either side would read the same
+    figure and the from-side is the one spelling.  Building it reads only
+    the transfer's own columns, so it costs no query.
+
+    Args:
+        parent: A row or a transfer.
+
+    Returns:
+        *parent* for a row, its from-side :class:`TransferLeg` for a
+        transfer.  :func:`cell_key` of the answer is where a door's map holds
+        the parent's figure.
+    """
+    if isinstance(parent, Transfer):
+        return transfer_side_leg(parent, is_income=False)
+    return parent
 
 
 def is_leg_key(key: int | tuple[int, int]) -> bool:

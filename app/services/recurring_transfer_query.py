@@ -3,10 +3,9 @@
 A single-responsibility leaf helper for the one query three surfaces share --
 "does an active recurring transfer template pay INTO this account, and if so
 which one?" -- and for the facts read off the template it returns.  It
-imports ``db``, two models, the pricing loads
-(:mod:`app.utils.amount_relationships`) and one service, the recurrence
-package for :func:`~app.services.recurrence.definition_recurs` -- which
-reaches none of this module's consumers -- so the graph stays acyclic: every
+imports ``db``, two models and one service, the recurrence package for
+:func:`~app.services.recurrence.definition_recurs` -- which reaches none of
+this module's consumers -- so the graph stays acyclic: every
 consumer of THIS module imports it, and none of them is reachable from
 there.  The loan and investment
 dashboards use the query to decide whether to show the
@@ -51,21 +50,19 @@ too, as ``standing_installment_cash``, until plan step R16-b-2 deleted it**
 (ruling **R-R67**): it was a copy of the amount model's own arms, measured a
 cent apart from them on a loan's last installment (finding **REC-517**), and
 an estimate is priced through those arms now
-(:func:`app.services.cash_ledger.definition_cash`).
+(:func:`app.services.cash_ledger.definition_cash_by_row`).
 """
 
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import ColumnElement
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.services.recurrence import definition_recurs
-from app.utils.amount_relationships import (
-    transfer_template_pricing_load_options,
-)
 
 if TYPE_CHECKING:
     # Type-only, both: a ``TransactionTemplate`` names only
@@ -132,8 +129,8 @@ def _recurring_transfers(
 ) -> list[TransferTemplate]:
     """Return *user_id*'s active recurring transfer templates in *scope*, oldest first.
 
-    The ONE load of "an active recurring transfer" and of what its readers
-    price it from, called by each public loader below
+    The ONE load of "an active recurring transfer", called by each public
+    loader below
     (:func:`active_recurring_transfer_templates`, the transfers INTO one
     account; :func:`owners_active_recurring_transfer_templates`, every one the
     owner has), so the two cannot come to disagree about which definitions
@@ -148,12 +145,15 @@ def _recurring_transfers(
     so asking costs no statement.  An archived template is loaded and then
     dropped, which is a row per archived template in the scope and no more.
 
-    The pricing loads are :func:`~app.utils.amount_relationships
-    .transfer_template_pricing_load_options`, the one statement of what
-    pricing walks off a transfer template: the 1:1 ``settings`` row and the
-    price SERIES.  A caller that resolves the series per occurrence (the
-    balance seam's ESTIMATED tier through ``cash_ledger.definition_cash``,
-    ~300 times for a 30-year loan) would otherwise take a lazy load mid-fold.
+    The 1:1 ``settings`` row is eager-loaded on every row: the loan page's
+    mode and tracking controls read it (:func:`loan_payment_config`,
+    :func:`tracking_definition`).  The price SERIES is not since plan#4236:
+    pricing is its only reader.  The balance seam's owner-wide load asks the
+    amount model to load it for every definition the owner has, once a pass
+    (``cash_ledger.load_definition_inputs``, ruling plan#4826), and the loan
+    page's strips price these definitions through
+    ``cash_ledger.definition_cash_by_row``, which loads what it prices for
+    the whole set itself (ruling plan#4162).
 
     **ORDERED, because the first row of an unordered query is whichever
     row the planner hands back** -- and from plan step R7d-a to R16-b-2
@@ -175,7 +175,7 @@ def _recurring_transfers(
     """
     templates = (
         db.session.query(TransferTemplate)
-        .options(*transfer_template_pricing_load_options())
+        .options(joinedload(TransferTemplate.settings))
         .filter(TransferTemplate.user_id == user_id, *scope)
         .order_by(TransferTemplate.id)
         .all()

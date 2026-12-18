@@ -145,8 +145,9 @@ _LOAN_RESOLVER_ENGINE_MODULES = frozenset({
 # close.  Measured: a new
 # public ``running_balance_map`` folded from ``resolve_anchor`` +
 # ``period_subtotals`` + ``round_money`` (that reduction has since been deleted
-# at plan step X-c2b3; ``sum_projected`` is the surviving one, and the probe
-# reassembles from it unchanged) -- not one fenced name among them --
+# at plan step X-c2b3, and its successor ``sum_projected`` at plan step
+# plan#4541, whose per-item rule ``planned_deltas`` keeps) -- not one
+# fenced name among them --
 # rated 10.00/10, AND so did a route consuming it.  A real balance-at-T on a
 # screen outside the seam with every gate silent, which is the third instance of
 # the miss this checker's header calls "a design defect in the FENCE, not a
@@ -277,8 +278,9 @@ _FENCED_MODULE_RULINGS = {
         # transaction's own column, and the BUDGET twin of the accessor above
         # from plan step X-au-c2b: a public accessor answering "what is this
         # row's plan" from the column is a second spelling of what
-        # ``cash_ledger.resolve_transaction_amount`` answers, and the two
-        # parted on a row a cutover had declared DERIVED (finding **BAL-462**).
+        # ``cash_ledger._amount_source._resolve_transaction_amount`` answers,
+        # and the two parted on a row a cutover had declared DERIVED (finding
+        # **BAL-462**).
         # Plan step **X-bx** then took ``own_figure`` itself, which that
         # deletion had left with callers only inside
         # ``cash_ledger._amount_source``: it MOVED there as the private

@@ -77,10 +77,13 @@ def planned_transfer_legs(
     defect rather than a contract.
 
     **The caller states the loads that cost a round trip** (the rule plan step
-    ``balance:X-bl-2a`` gave the shadow loaders): a reader that prices the legs
-    passes :func:`~app.utils.amount_relationships.transfer_pricing_load_options`,
-    one that reads dates alone passes ``()``.  Required rather than defaulted,
-    so a new caller decides instead of inheriting a guess.
+    ``balance:X-bl-2a`` gave the shadow loaders), for its OWN reads of the
+    parents: pricing loads what it reads itself since plan#4093, so the cash
+    fold's plan, priced through its door (``cash_ledger.planned_deltas``),
+    passes ``()`` (plan step plan#4541), and the loan partition
+    (``loan_loaders.projected_income_legs``) adds the period it sorts on.
+    Required rather than defaulted, so a new caller
+    decides instead of inheriting a guess.
 
     Args:
         account_id: The account whose legs to load -- either side.
@@ -128,9 +131,9 @@ def offerable_transfer_legs(
     side is.  Since plan
     step ``balance:X-bi-6-4d-2`` the leg is priced and ticked off the parent
     and the side's record alone (priced at its transfer's
-    ``transaction_service.settle_amount`` since ruling **plan#1983**, cleared
-    through ``transfer_service.record_leg_clearing``), so no shadow's status
-    or soft-delete reaches the offer.
+    ``transaction_service.settle_amounts_by_key`` answer since ruling
+    **plan#1983**, cleared through ``transfer_service.record_leg_clearing``),
+    so no shadow's status or soft-delete reaches the offer.
     ``tests/test_services/test_reconcile_transfer_legs.py`` pins the
     parent-side direction here.
 

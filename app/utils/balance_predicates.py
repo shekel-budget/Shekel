@@ -541,10 +541,10 @@ def is_projected(row: Transaction | Transfer) -> bool:
     generality :func:`is_projected_clause` has always had one tier down: both
     tables carry a ``status_id`` into ``ref.statuses``, and "is this row still
     Projected" is one question with one answer. It was annotated
-    Transaction-only until plan step X-au-b needed it for a transfer
-    (:func:`app.services.cash_ledger.resolve_transfer_amount`), where the only
-    alternative was a second spelling of this comparison -- the drift this
-    module exists to prevent.
+    Transaction-only until plan step X-au-b needed it for a transfer (in
+    ``cash_ledger.resolve_transfer_amount`` then, private to the amount model
+    since plan step plan#4093), where the only alternative was a second
+    spelling of this comparison -- the drift this module exists to prevent.
 
     Args:
         row: a ``Transaction`` or ``Transfer`` with ``status_id`` populated.

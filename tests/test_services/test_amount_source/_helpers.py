@@ -12,7 +12,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_legs
 from app.services.amount_ownership import declare_derived
-from app.services.cash_ledger import derived_amount_basis, resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -25,6 +25,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_loan_payment_template,
     make_salary_profile,
+    priced_alone,
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
 )
@@ -76,6 +77,9 @@ _DUE_UNDER_OLD_PRICE = date(2026, 2, 14)
 _PAYCHECK_UNDER_OLD_PRICE = 0
 
 
+_PAYCHECK_UNDER_NEW_PRICE = 5
+
+
 _PAYCHECK_STRADDLING_THE_PRICE_FALL = 4
 
 
@@ -125,9 +129,9 @@ def _declare_transfer_derived(xfer):
     return xfer
 
 
-def _resolve(seed_user, txn):
-    """Resolve one row against a basis built over exactly that row."""
-    return resolve_transaction_amount(txn, _basis_for(seed_user))
+def _resolve(seed_user, parent):
+    """Price one row or transfer through the amounts door, a set of one, over the owner's basis."""
+    return priced_alone(amounts_by_key, parent, _basis_for(seed_user))
 
 
 def _priced_template(
@@ -227,27 +231,31 @@ def _legs_of(xfer):
     ]
 
 
-def _priced_transfer_template(seed_user, *, cadence=EVERY_PERIOD, fires_on_day=None):
+def _priced_transfer_template(
+    seed_user, *, cadence=EVERY_PERIOD, fires_on_day=None, name="Money Market",
+):
     """A transfer template, checking to its own savings, whose series states two prices.
 
     The transfer twin of :func:`_priced_template`.  It builds its destination,
-    a ``Money Market`` savings account at ``$5,000.00``, because no case
-    varies it: each built that same account by hand and passed it in until
-    plan#4145, and a case that names it reads the template's
-    ``to_account_id``.  The price is stated through
-    ``template_amount_service.set_amount``, the one write door, at the two
-    dates the module's constants name.  Every-paycheck by default; the one
-    case whose subject is the transfer's OWN date against its period's start
-    states a MONTHLY *cadence* and the day.
+    a savings account at ``$5,000.00``, because no case varies it: each built
+    that same account by hand and passed it in until plan#4145, and a case
+    that names it reads the template's ``to_account_id``.  The account is
+    *name* and the definition ``"<name> Contribution"``, both unique per
+    owner, so the one case holding several definitions names each (plan
+    step plan#4093's count of statements over two definitions).  The price
+    is stated through ``template_amount_service.set_amount``, the one write
+    door, at the two dates the module's constants name.  Every-paycheck by
+    default; the one case whose subject is the transfer's OWN date against
+    its period's start states a MONTHLY *cadence* and the day.
     """
     savings = create_savings_account(
-        seed_user, db.session, "Money Market", Decimal("5000.00"),
+        seed_user, db.session, name, Decimal("5000.00"),
     )
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         from_account_id=seed_user["account"].id,
         to_account_id=savings.id,
-        name="Money Market Contribution",
+        name=f"{name} Contribution",
     )
     db.session.add(template)
     db.session.flush()
@@ -288,13 +296,15 @@ def _template_transfer(period, template, *, owns=False):
     return transfer_repriced_by_the_owner(xfer, Decimal("111.11")) if owns else xfer
 
 
-def _mortgage(seed_user, escrow_annual=Decimal("3600.00")):
+def _mortgage(seed_user, escrow_annual=Decimal("3600.00"), *, name="Live Mortgage"):
     """A $200k / 6% / 360mo mortgage with an escrow line, paid on the 1st.
+
+    *name* is the account's, unique per owner, for a case holding two.
 
     P&I = amortize(200000, 0.06, 360) = 1,199.10; escrow = 3,600 / 12 = 300.00.
     """
     loan = create_loan_account(
-        seed_user, db.session, name="Live Mortgage",
+        seed_user, db.session, name=name,
         principal=Decimal("200000.00"), rate=Decimal("0.06000"),
         term=360, origination_date=date(2026, 1, 1), payment_day=1,
         account_type=AcctTypeEnum.MORTGAGE,
@@ -360,6 +370,21 @@ def _loan_payment(seed_user, *, derive, extra=None, to_account=None, owns=False)
         transfer_repriced_by_the_owner(xfer, Decimal("1250.00"))
     db.session.flush()
     return xfer
+
+
+def _derive_mode_payment_to_a_non_loan(seed_user):
+    """A derive-mode loan payment whose destination is an ordinary savings account.
+
+    No loan stands behind it, so rule 4's derive arm has no P&I to answer and
+    refuses.  Both doors that price one are graded on it: the transfer's own
+    rule (``test_what_each_rule_answers``) and the definition's occurrence
+    (``test_definitions_and_the_batch``), which must refuse exactly where the
+    row would.
+    """
+    savings = create_savings_account(
+        seed_user, db.session, "Not A Loan", Decimal("5000.00"),
+    )
+    return _loan_payment(seed_user, derive=True, to_account=savings)
 
 
 def _declare_loan_payment_derived(xfer):

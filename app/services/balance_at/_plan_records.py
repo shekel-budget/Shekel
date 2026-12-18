@@ -60,7 +60,7 @@ class PlannedPayment:
         cash: The cash this payment moves -- what the amount model resolves for
             a PLANNED row, or what it would resolve for the row an ESTIMATED
             occurrence has not written yet
-            (:func:`~app.services.cash_ledger.definition_cash`), or the
+            (:func:`~app.services.cash_ledger.definition_cash_by_row`), or the
             contract's own installment for a loan with no definition.
             Escrow-INCLUSIVE as the owner pays it, which is why the charge it
             clears is backed out of principal rather than added to it.

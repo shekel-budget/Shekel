@@ -24,8 +24,8 @@ from app.services import (
     status_seam,
 )
 from app.services.cash_ledger import (
+    amounts_by_key,
     derived_amount_basis,
-    resolve_transaction_amount,
 )
 from app.services.owned_transaction import load_owned_transaction
 from app.services.pay_calendar import DerivedPeriod, FiledRow, calendar_for
@@ -456,9 +456,15 @@ def mark_as_credit(transaction_id, user_id):
     # be is a different question, and it is plan step X-au-i's (finding
     # **N-243**): a payback is worth the credit entries it repays, and neither
     # of this line's two terms is that.
-    payback_amount = resolve_transaction_amount(
-        txn, derived_amount_basis(txn.account.user_id, txn.scenario_id),
-    )
+    #
+    # Asked of the amount model's set door with a set of one (plan step
+    # plan#4093, ruling plan#4123: pricing one row is private to the model),
+    # which loads what pricing the row reads before it prices -- under the
+    # session's autoflush, as the lazy loads it replaces were, so the status
+    # flip above is flushed by the same statement that would have flushed it.
+    payback_amount = amounts_by_key(
+        [txn], derived_amount_basis(txn.account.user_id, txn.scenario_id),
+    )[txn.id]
 
     # Create the payback transaction via the shared factory (see
     # entry_credit_workflow for the entry-level twin).

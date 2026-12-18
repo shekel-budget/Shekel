@@ -206,7 +206,7 @@ class ReviewedRow:
       can move.  The row's price then subtracted the card entry
       (``gross - off_statement_sum(entries)``); since ruling **R-BAL78** a
       row holding a purchase is priced at ``0`` and its purchases are the
-      candidates (:func:`~._settle_price.settle_price`);
+      candidates (:func:`~._settle_price.settle_prices`);
     * the row's ``purchased_on`` moved three days: ``version_id`` moves 1 to 2
       while the figure is unchanged.  Only the COUNTER sees it -- and that day
       decides whether a match RE-DATES the purchase

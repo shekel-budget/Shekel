@@ -17,8 +17,6 @@ from app.services.cash_ledger import (
     AmountRule,
     amount_rule,
     amounts_by_key,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
 )
 from app.services.cash_ledger import transfer_amount_rule
 from tests._test_helpers import NO_TAX_LAW
@@ -28,6 +26,7 @@ from tests._test_helpers import (
     create_transfer,
     generate_transfer_of,
     make_every_period_rule,
+    priced_alone,
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -55,6 +54,7 @@ from ._helpers import (
     _template_transfer,
     _loan_payment,
     _declare_loan_payment_derived,
+    _derive_mode_payment_to_a_non_loan,
 )
 
 
@@ -259,7 +259,7 @@ class TestWhatEachRuleAnswers:
         **Renamed and re-expressed at plan step balance:X-bi-6-4d-2** (it was
         ``test_both_shadows_of_one_transfer_answer_the_same_figure``; ruling
         **R-BAL167** class 1).  The two legs are read off one transfer and
-        priced by ``amounts_by_key``, one ``resolve_transfer_amount`` on
+        priced by ``amounts_by_key``, one ``_resolve_transfer_amount`` on
         that transfer each, so they cannot answer two figures: what is
         asserted is that BOTH sides are priced, each at the parent's rule.
         """
@@ -300,7 +300,7 @@ class TestWhatEachRuleAnswers:
 
 
 class TestTheTransferRule:
-    """``resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
+    """``_resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
 
     def test_an_adhoc_transfer_owns_its_amount(
         self, app, db, seed_user, seed_periods,
@@ -313,7 +313,7 @@ class TestTheTransferRule:
             seed_user, seed_user["account"], savings,
             seed_periods[0], amount=Decimal("75.00"),
         )
-        assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == Decimal("75.00")
+        assert _resolve(seed_user, xfer) == Decimal("75.00")
 
     def test_a_generated_transfer_answers_its_definitions_series(
         self, app, db, seed_user, seed_periods,
@@ -322,7 +322,7 @@ class TestTheTransferRule:
         template = _priced_transfer_template(seed_user)
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         assert xfer.amount is None
-        assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == _OLD_PRICE
+        assert _resolve(seed_user, xfer) == _OLD_PRICE
 
     def test_a_later_transfer_of_the_same_template_answers_the_later_price(
         self, app, db, seed_user, seed_periods,
@@ -348,7 +348,7 @@ class TestTheTransferRule:
             seed_periods[_PAYCHECK_STRADDLING_THE_PRICE_FALL], template,
         )
         assert xfer.pay_period.start_date < _PRICE_FELL_ON <= xfer.due_date
-        assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == _NEW_PRICE
+        assert _resolve(seed_user, xfer) == _NEW_PRICE
 
     def test_a_generated_transfer_that_carries_a_figure_owns_it(
         self, app, db, seed_user, seed_periods,
@@ -368,7 +368,7 @@ class TestTheTransferRule:
         assert template_amount_service.amount_as_of(
             template, _DUE_UNDER_OLD_PRICE,
         ) == _OLD_PRICE
-        assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == Decimal("111.11")
+        assert _resolve(seed_user, xfer) == Decimal("111.11")
 
     @pytest.mark.parametrize("status", [
         StatusEnum.DONE, StatusEnum.CANCELLED,
@@ -379,7 +379,7 @@ class TestTheTransferRule:
         """Leaving Projected does not take a declared transfer's relation back.
 
         The transfer half of finding **N-262**, and the reason
-        ``resolve_transfer_amount`` stopped consulting
+        ``_resolve_transfer_amount`` stopped consulting
         ``balance_predicates.is_projected`` at plan step X-au-c2: a Cancelled
         transfer never enters the settled band, so no freeze writes it a figure,
         and a status-driven OWN arm would refuse the empty column that is left.
@@ -388,7 +388,7 @@ class TestTheTransferRule:
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         xfer.status_id = ref_cache.status_id(status)
         db.session.flush()
-        assert resolve_transfer_amount(xfer, _basis_for(seed_user)) == _OLD_PRICE
+        assert _resolve(seed_user, xfer) == _OLD_PRICE
 
 
 class TestEveryRefusalFires:
@@ -421,9 +421,16 @@ class TestEveryRefusalFires:
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         basis = _basis_for(seed_user)
+        # Priced once BEFORE the definition goes, as a screen prices it
+        # before anything moves (plan#4093).  The set door loads what it
+        # prices, re-selecting a row missing an input under the session's
+        # autoflush, which would write the dropped link this case plants and
+        # meet ck_transactions_one_pricing_link.  Loaded first, the planted
+        # state reaches the RULE, which is this case's subject.
+        assert priced_alone(amounts_by_key, txn, basis) == _OLD_PRICE
         txn.template = None
         with pytest.raises(AmountUnresolvable, match="could not be loaded"):
-            resolve_transaction_amount(txn, basis)
+            priced_alone(amounts_by_key, txn, basis)
 
     def test_an_expense_row_on_a_salary_template_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -465,7 +472,7 @@ class TestEveryRefusalFires:
         make_every_period_rule(db.session, template)
         xfer = generate_transfer_of(template, seed_periods[0])
         with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
-            resolve_transfer_amount(xfer, _basis_for(seed_user))
+            _resolve(seed_user, xfer)
 
     def test_an_own_row_carrying_no_figure_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -491,7 +498,7 @@ class TestEveryRefusalFires:
             with pytest.raises(
                 AmountUnresolvable, match="owns its amount and carries none",
             ):
-                resolve_transaction_amount(txn, basis)
+                priced_alone(amounts_by_key, txn, basis)
             state_own_amount(txn, Decimal("35.00"))
 
     def test_a_transfer_carrying_no_figure_is_refused(
@@ -513,7 +520,7 @@ class TestEveryRefusalFires:
             with pytest.raises(
                 AmountUnresolvable, match="owns its amount and carries none",
             ):
-                resolve_transfer_amount(xfer, _basis_for(seed_user))
+                _resolve(seed_user, xfer)
             state_own_amount(xfer, Decimal("75.00"))
 
 
@@ -543,7 +550,7 @@ class TestTheLoanPaymentRule:
         """
         xfer = _loan_payment(seed_user, derive=True)
         basis = _basis_for(seed_user)
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
     def test_a_manual_payment_with_no_extra_answers_its_stated_base(
         self, app, db, seed_user, seed_periods,
@@ -564,7 +571,7 @@ class TestTheLoanPaymentRule:
         xfer = _loan_payment(seed_user, derive=False)
         basis = _basis_for(seed_user)
         assert transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1300.00")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1300.00")
 
     def test_a_manual_payment_answers_the_same_base_with_and_without_an_extra(
         self, app, db, seed_user, seed_periods,
@@ -616,7 +623,7 @@ class TestTheLoanPaymentRule:
         # the two facts holds; a ``!= 1400`` beside the equality below would be
         # entailed by it and could never fail on its own.
         assert xfer.amount is None
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1450.00")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1450.00")
 
     def test_a_derive_mode_payment_whose_loan_will_not_resolve_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -629,14 +636,9 @@ class TestTheLoanPaymentRule:
         the stored figure, which on a derive-mode payment is a snapshot of
         exactly the computation that just failed.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Not A Loan", Decimal("5000.00"),
-        )
-        xfer = _loan_payment(
-            seed_user, derive=True, to_account=savings,
-        )
+        xfer = _derive_mode_payment_to_a_non_loan(seed_user)
         basis = _basis_for(seed_user)
         # Asked of the TRANSFER, whose rule the shadow answered, since plan
         # step balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
         with pytest.raises(AmountUnresolvable, match="would not resolve"):
-            resolve_transfer_amount(xfer, basis)
+            priced_alone(amounts_by_key, xfer, basis)

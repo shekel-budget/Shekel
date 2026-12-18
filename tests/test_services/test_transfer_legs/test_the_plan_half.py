@@ -1,4 +1,4 @@
-"""The plan half: which still-Projected transfers yield a leg, how the cash fold, the one reduction
+"""The plan half: which still-Projected transfers yield a leg, how the cash fold, the plan door
 and the contribution feeds read the transfer, and a transfer settled with no record counted by
 neither half of the cash fold.
 
@@ -16,12 +16,11 @@ from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.cash_ledger import planned_cash_rows, resolve_amount, sum_projected
+from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
 from app.services.recorded_contributions import load_transfer_contributions_for_account
 from app.services.transfer_legs import (
     TransferLeg,
     leg_of,
-    parent_of,
     planned_transfer_legs,
 )
 from app.services.transfer_service import delete_transfer
@@ -260,8 +259,12 @@ class TestTheCashFoldReadsTheParent:
             assert len(reads) == 1, reads
 
 
-class TestSumProjectedOverLegs:
-    """The ONE reduction values a leg on the side its account is on."""
+class TestThePlanDoorOverLegs:
+    """The plan door values a leg as its parent, in the direction of its side.
+
+    ``sum_projected``'s cases until plan step plan#4541 (ruling plan#4568),
+    which moved its per-item rule into ``planned_deltas``.
+    """
 
     def test_an_income_and_an_expense_leg_reduce_on_their_own_sides(
         self, app, db, seed_user, seed_periods,
@@ -276,22 +279,22 @@ class TestSumProjectedOverLegs:
             db.session.commit()
             basis = basis_for(checking, seed_user["scenario"])
 
-            income, expense = sum_projected(
-                [leg_of(transfer, savings.id), leg_of(transfer, checking.id)],
-                basis,
-            )
+            arriving = leg_of(transfer, savings.id)
+            leaving = leg_of(transfer, checking.id)
 
-            assert (income, expense) == (_AMOUNT, _AMOUNT)
-            assert resolve_amount(
-                parent_of(leg_of(transfer, savings.id)), basis,
-            ) == _AMOUNT
+            assert planned_deltas([arriving, leaving], basis) == {
+                arriving: _AMOUNT, leaving: -_AMOUNT,
+            }
+            assert amounts_by_key(
+                [leg_of(transfer, savings.id)], basis,
+            ) == {(transfer.id, savings.id): _AMOUNT}
 
     def test_a_leg_of_a_parent_that_is_not_projected_is_skipped(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The reduction re-checks the PARENT's status, as it does a row's.
+        """The door re-checks the PARENT's status, as it does a row's.
 
-        The loader admits only still-Projected parents; the reduction does not
+        The loader admits only still-Projected parents; the door does not
         trust it, exactly as it re-applies ``is_projected`` to every row it is
         handed, so the two cannot disagree about which legs are in the plan.
         """
@@ -304,10 +307,11 @@ class TestSumProjectedOverLegs:
             )
             db.session.commit()
 
-            assert sum_projected(
-                [leg_of(settled, checking.id)],
-                basis_for(checking, seed_user["scenario"]),
-            ) == (Decimal("0.00"), Decimal("0.00"))
+            leg = leg_of(settled, checking.id)
+
+            assert planned_deltas(
+                [leg], basis_for(checking, seed_user["scenario"]),
+            ) == {leg: Decimal("0.00")}
 
 
 class TestTheContributionFeedsReadTheParent:

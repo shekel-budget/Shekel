@@ -89,7 +89,6 @@ from app.services import (
     companion_service,
     grid_view_service,
 )
-from app.services.cash_ledger import resolve_transaction_amount
 from app.services.spending_analysis import payment_timeliness_from_txns
 from app.services.row_valuation import settled_figure
 
@@ -137,24 +136,33 @@ def _is_bare_or_minted(row):
 
 
 def _bare_rows(ctx):
-    """Every bare (or minted) row of the owner, by id."""
-    rows = (
-        db.session.query(Transaction)
-        .filter(Transaction.user_id == ctx.user_id)
-        .order_by(Transaction.id)
-        .all()
-    )
+    """Every bare (or minted) row of the owner, by id.
+
+    Their figures are asked of the grid's budget batch once, over the whole
+    set (:data:`_budgets_by_row`), since plan step plan#4093 (ruling
+    plan#4123: callers price a set); each row was resolved alone by
+    ``resolve_transaction_amount`` until then, which that batch answers with
+    on either side of the cutover.
+    """
+    rows = [
+        row for row in (
+            db.session.query(Transaction)
+            .filter(Transaction.user_id == ctx.user_id)
+            .order_by(Transaction.id)
+            .all()
+        )
+        if _is_bare_or_minted(row)
+    ]
+    figures = _budgets_by_row(rows, ctx.amounts())
     out = {}
     for row in rows:
-        if not _is_bare_or_minted(row):
-            continue
         out[str(row.id)] = {
             "name": row.name,
             "status": row.status.name,
             "pay_period_id": row.pay_period_id,
             "due_date": _plain(row.due_date),
             "occurs_on": _plain(row.occurs_on),
-            "figure": _plain(resolve_transaction_amount(row, ctx.amounts())),
+            "figure": _plain(figures[row.id]),
             "settled_figure": _plain(settled_figure(row)),
             "settled_on": _plain(row.settled_on),
             "tracks_purchases": row.tracks_purchases,

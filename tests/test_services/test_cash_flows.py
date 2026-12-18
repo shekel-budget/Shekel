@@ -22,8 +22,9 @@ Two questions this file does NOT answer, and their homes:
 * what one row is WORTH -- ``test_cash_amounts/``;
 * which STARTING balance the reduction is added to, and how it rolls forward
   period after period -- the cash fold's (``balance_at._cash_fold``), graded
-  in ``test_cash_fold.py`` (``TestTheOpeningEquityIsTheSeed``,
-  ``TestEveryAssertionIsReplayed``, ``TestTheDriftOracleWalksFiftyTwoPeriods``).
+  in ``test_cash_fold/`` (``TestTheOpeningEquityIsTheSeed``,
+  ``TestEveryAssertionIsReplayed``, ``TestTheDriftOracleWalksFiftyTwoPeriods``,
+  in three of its parts).
   It was ``balance_at._calculator``'s roll-forward, graded in
   ``test_balance_calculator.py``, until plan step X-g4b deleted both.
 
@@ -403,7 +404,7 @@ class TestTheReductionIsAdditiveOverRows:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session,
+                seed_user,
                 from_account=seed_user["account"], to_account=savings,
                 period=seed_periods[1], amount=Decimal("200.00"),
             )

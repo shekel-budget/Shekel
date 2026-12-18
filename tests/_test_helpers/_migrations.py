@@ -4,7 +4,6 @@ refusal by one of the database's own rules.
 """
 
 import importlib.util
-import os
 
 from contextlib import contextmanager
 
@@ -475,14 +474,13 @@ def load_migration_module(filename):
 
     ``migrations/versions`` has no ``__init__``, so a migration cannot be
     imported as an ordinary package member.  This loads one by absolute path so
-    a test can invoke a migration's module-level helpers directly (e.g. the
-    posting-ledger backfill's ``_backfill_settled_transfers``).  Shared by the
-    posting-ledger backfill suite and the Commit-6 reconciliation oracle so the
-    importlib boilerplate lives in one place (a duplicate-code finding).
+    a test can run a migration's ``upgrade`` and ``downgrade`` and read its
+    module-level SQL directly.  Shared so the importlib boilerplate lives in
+    one place (a duplicate-code finding).
 
     Args:
         filename: The migration module's filename (e.g.
-            ``"db239773c2fd_create_journal_entries_account_postings_.py"``),
+            ``"93610f087ad4_the_stored_ledger_s_tables_go.py"``),
             resolved under ``<repo>/migrations/versions``.
 
     Returns:
@@ -496,68 +494,46 @@ def load_migration_module(filename):
     return module
 
 
-def step_down_through_the_journal_link_drop(db_session):
-    """Run revision ``1712c506ee99``'s downgrade: the journal entries' two old links come back.
-
-    **The ONE statement of what a migration case below plan step
-    ``balance:X-bi-6-5``'s second leaf does first** (card plan#1845).  The
-    suite's database is built at head, where ``budget.journal_entries`` has no
-    ``transfer_id`` or ``transaction_id`` and ``ref.posting_sources`` no
-    ``transfer`` or ``transaction`` row, so a lower revision whose upgrade or
-    downgrade names either -- the posting backfills, the shape-C split's
-    unlink -- fails on it.  This puts back both columns (EMPTY: the revision
-    deleted every entry that carried one), their keys, their two partial
-    indexes and both reference rows, and the case then walks its own revisions
-    exactly as it did before the drop.  The deleted entries are not re-created
-    (ruling plan#1867).
-
-    **It does not come back up**, deliberately: each case's database is its
-    own and is dropped after it, and the upgrade would delete the legacy
-    entries a revision below had written for the case to read.
-
-    Args:
-        db_session: The test ``db.session``.
-    """
-    run_migration_callable(
-        load_migration_module(
-            "1712c506ee99_a_ledger_entry_links_only_its_movement.py",
-        ).downgrade,
-        db_session,
-    )
-
-
 def step_down_through_the_transfer_column_drop(db_session):
-    """Run revisions ``1712c506ee99``'s and ``c956c1d83108``'s downgrades, in that order.
+    """Run the downgrades of revisions ``93610f087ad4``, ``1712c506ee99`` and ``c956c1d83108``.
 
     **The ONE statement of what a migration case below plan step
     ``balance:X-bi-6-5``'s column drop does first** (card plan#1844).  The
     suite's database is built at head, where ``budget.transactions`` has no
     ``transfer_id``, so a lower revision whose upgrade or downgrade names the
     column -- ``82f7b7ed4332``'s twins, ``c4a4e7d1b9f2``'s row-only deleted-row
-    rule, ``596408fab6f1``'s pricing CHECK -- fails on it.  Every such case is
-    below ``1712c506ee99`` too, so this steps down through it first
-    (:func:`step_down_through_the_journal_link_drop` says what that restores),
-    then through ``c956c1d83108``: that puts back the column (EMPTY: no row
-    names a transfer), its key, its two indexes, its two CHECKs and the
-    ``parent_transfer`` source, and the case then walks its own revisions
-    exactly as it did before the drop.  The twin copy that revision dropped is
-    not re-created (ruling plan#1851), and ``82f7b7ed4332``'s downgrade reads a
-    missing copy as an empty one.
+    rule, ``596408fab6f1``'s pricing CHECK -- fails on it.  In order:
 
+    1. ``93610f087ad4`` puts back the stored ledger's tables, EMPTY, with
+       their reference rows (plan task plan#4783): the next revision down
+       alters two of them, and the cases' own revisions name them.
+    2. ``1712c506ee99`` puts back the journal entries' two old links (card
+       plan#1845): both columns, EMPTY, since it deleted every entry that
+       carried one and re-creates none (ruling plan#1867), with their keys,
+       their two partial indexes and both reference rows.
+    3. ``c956c1d83108`` puts back the column (EMPTY: no row names a transfer),
+       its key, its two indexes, its two CHECKs and the ``parent_transfer``
+       source.  The twin copy that revision dropped is not re-created (ruling
+       plan#1851), and ``82f7b7ed4332``'s downgrade reads a missing copy as an
+       empty one.
+
+    The case then walks its own revisions exactly as it did before the drops.
     **It does not come back up**, deliberately: each case's database is its
-    own and is dropped after it, and the upgrade would drop a twin copy a
-    revision below had kept for the case to read.
+    own and is dropped after it, and the upgrades would delete the legacy
+    entries and drop the twin copy a revision below had written for the case
+    to read.
 
     Args:
         db_session: The test ``db.session``.
     """
-    step_down_through_the_journal_link_drop(db_session)
-    run_migration_callable(
-        load_migration_module(
-            "c956c1d83108_a_transaction_names_no_transfer.py",
-        ).downgrade,
-        db_session,
-    )
+    for filename in (
+        "93610f087ad4_the_stored_ledger_s_tables_go.py",
+        "1712c506ee99_a_ledger_entry_links_only_its_movement.py",
+        "c956c1d83108_a_transaction_names_no_transfer.py",
+    ):
+        run_migration_callable(
+            load_migration_module(filename).downgrade, db_session,
+        )
 
 
 def load_init_database_module():
@@ -566,30 +542,22 @@ def load_init_database_module():
     ``scripts`` has no ``__init__``, so the deploy host is loaded by absolute
     path -- the same importlib idiom :func:`load_migration_module` uses -- so a
     test can run its one-transaction deploy (``initialise_database``) or one of
-    its pieces directly.  The script
-    mutates ``DATABASE_URL_APP`` to ``""`` at import time (its deploy-host
-    owner-role override, which must run BEFORE the ``app`` import), a
-    process-global side effect this restores around the load so it never leaks
-    into the test session.  Shared by the loan and account backfill suites so
-    the importlib + env-restore boilerplate lives in one place (a duplicate-code
-    finding otherwise).
+    its pieces directly.  Loading it changes nothing in the environment: the
+    owner-role override it once made at import went with the deploy's own
+    configuration (:class:`app.config.DeployConfig`, which never reads
+    ``DATABASE_URL_APP``).  Shared so the importlib boilerplate lives in one
+    place (a duplicate-code finding otherwise); the loan and account backfill
+    suites it was first written for are gone.
 
     Returns:
         The loaded ``init_database`` module object, exposing
-        ``initialise_database`` (entrypoint step 3, ONE transaction since plan
-        step ``balance:X-cv``) and the pieces it runs.
+        ``initialise_database`` (step 3 of the deploy, ``scripts/deploy.sh``, ONE
+        transaction since plan step ``balance:X-cv``) and the pieces it runs.
     """
     script_path = REPO_ROOT / "scripts" / "init_database.py"
-    saved = os.environ.get("DATABASE_URL_APP")
     spec = importlib.util.spec_from_file_location(
         script_path.stem, str(script_path),
     )
     module = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        if saved is None:
-            os.environ.pop("DATABASE_URL_APP", None)
-        else:
-            os.environ["DATABASE_URL_APP"] = saved
+    spec.loader.exec_module(module)
     return module

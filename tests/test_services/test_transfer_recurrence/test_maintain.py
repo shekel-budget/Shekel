@@ -156,8 +156,9 @@ class TestTransferMaintain:
 
         Clearing the recurrence leaves the rule naming no period at all, so
         every generated row is an orphan.  One holding nothing of the owner's
-        is removed -- through ``transfer_service.delete_transfer``, so the
-        ledger is reconciled first.  It read each row's two shadow rows gone
+        is removed -- through ``transfer_service.delete_transfer``, the
+        transfer service's delete door, which reconciled the stored ledger
+        first until plan step plan#2914.  It read each row's two shadow rows gone
         too until plan step ``balance:X-bi-6-4d-2``: a transfer stores no leg
         row since migration 82f7 (ruling **R-BAL167** class 1).
         """
@@ -608,11 +609,12 @@ class TestTransferMaintain:
     ):
         """Re-running a pass over rows already equal to their definition is silent.
 
-        ``update_transfer`` reconciles the posting ledger, re-derives a loan's
-        genesis when an endpoint is one, moves the pair's optimistic-lock
-        counter and emits an audit row -- so calling it for a row that already
-        matches is that whole cost, per row, for nothing.  Measured on a
-        production clone: all 99 sweepable rows across the four live recurring
+        ``update_transfer`` moves the pair's optimistic-lock counter and emits
+        an audit row (and reconciled the posting ledger, re-deriving a loan's
+        genesis when an endpoint was one, until plan task plan#3075) -- so
+        calling it for a row that already matches is that whole cost, per row,
+        for nothing.  Measured on a production clone while it still reconciled:
+        all 99 sweepable rows across the four live recurring
         templates came back with zero fields differing, and the two loan
         templates' passes fell from 1.58 s and 1.14 s to about 4 ms each.
 
@@ -646,8 +648,9 @@ class TestTransferMaintain:
         field written in a form the comparison cannot recognise -- a Decimal at
         a different scale, a date the door coerces, a value the service
         normalises on the way in -- would leave the pass writing the same row on
-        every edit forever, bumping its version counter and re-reconciling its
-        ledger each time, while every single-pass test stayed green.
+        every edit forever, bumping its version counter each time (and
+        re-reconciling its stored ledger, until plan task plan#3075), while
+        every single-pass test stayed green.
 
         This project has paid for that shape before: a producer correct on the
         first write and inverted on the repeat.

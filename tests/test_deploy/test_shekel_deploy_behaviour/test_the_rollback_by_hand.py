@@ -118,6 +118,22 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert not [call for call in calls if call.startswith("compose")], (
             _said(result, calls))
 
+    def test_the_pre_flight_refuses_an_image_the_compose_files_cannot_run(self, stack):
+        """The previous image predates the migrate service: refused before the dump and the pin,
+        where its ``up`` would have replaced the app and brought nothing up."""
+        _pinned_at_the_failed_target(stack)
+        result = stack.run(
+            rollback=_OLD, new_layout_rc="1", health="healthy", **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert "the TARGET image cannot run under the compose files in place" in (
+            _flat(result.stderr)), _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not [call for call in calls if call.startswith("compose")], (
+            _said(result, calls))
+
     def test_a_failure_rolls_back_to_the_pin_it_replaced(self, stack):
         """The previous image unhealthy too: the automatic rollback re-pins the pin the run
         found, from the machine as well."""
@@ -200,7 +216,8 @@ def _printed_rollback(output: str) -> list[str]:
 
 #: Each refusal that sends the rollback back through the script, as the run that meets it.
 _SENT_BACK = pytest.mark.parametrize("failure", [
-    {"stop_rc": "1", "health": "unhealthy", **_STEP_3_ROLLED_BACK},
+    {"compose_rc": "1", "migrate_running": "true", "migrate_stop_rc": "1",
+     **_STEP_3_ROLLED_BACK},
     {"stamp_reread_rc": "1", "health": "unhealthy", **_MIGRATION_BEARING},
 ], ids=["unstoppable", "stamp-unread"])
 
@@ -255,4 +272,3 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert len(bodies) == 1, f"{bodies}\n{_said(result, calls)}"
         assert f"run: shekel-deploy --rollback {_OLD}. Dump: " in bodies[0], (
             f"{bodies}\n{_said(result, calls)}")
-

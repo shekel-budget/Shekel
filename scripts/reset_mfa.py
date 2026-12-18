@@ -30,11 +30,12 @@ commits, logs and reports.
 
 **It takes the lock a signed-in save takes, every account's, before it
 reads the account it resets** (ruling plan#3823; the lock itself reads only
-the list of account ids it takes), as the deploy reconciles do
-(``app.services.user_write_lock.lock_every_user_writes``).  So it waits for
-any save in flight and no save overlaps it: the login gate's answer to "is
-two-factor on?" holds for the whole of each save, and the doors behind the
-gate act on the row it read (ruling plan#3826).
+the list of account ids it takes), through
+``app.services.user_write_lock.lock_every_user_writes``, the form the
+deploy's ledger reconciles took until plan task plan#3077 deleted them.  So
+it waits for any save in flight and no save overlaps it: the login gate's
+answer to "is two-factor on?" holds for the whole of each save, and the
+doors behind the gate act on the row it read (ruling plan#3826).
 
 Usage:
     python scripts/reset_mfa.py <user_email>

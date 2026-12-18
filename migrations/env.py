@@ -18,9 +18,9 @@ config = context.config
 # The caller's connection, when one is handed over (plan step balance:X-cv):
 # ``app.migration_runner``, the one runner the deploy and the test-template
 # build share (ruling R-BAL114).  ``scripts/init_database.py`` runs the
-# migrations, ref_cache and the three deploy hooks in one transaction on it, so
-# a hook that refuses leaves the stamp where it was.  ``None`` for ``flask db``,
-# which lets this file open its own.
+# migrations, the reference seed, ref_cache and the audit-trigger check in one
+# transaction on it, so a check that refuses leaves the stamp where it was.
+# ``None`` for ``flask db``, which lets this file open its own.
 shared_connection = config.attributes.get("connection")
 
 # Set up Python logging from alembic.ini if it exists -- only when Alembic owns

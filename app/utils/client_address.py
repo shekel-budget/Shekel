@@ -15,10 +15,20 @@ there is no second list to keep in step.  Only the address is taken here:
 gunicorn already owns the scheme from that same list, so a ``ProxyFix`` that
 also took ``X-Forwarded-Proto`` would be a second answer to one question.
 
-Why the RIGHTMOST ``X-Forwarded-For`` entry: nginx appends the client's address
-to whatever the request arrived with (``$proxy_add_x_forwarded_for``), so the
-rightmost entry is the one nginx wrote and every entry to its left is the
-client's own to invent.
+Why the RIGHTMOST ``X-Forwarded-For`` entry: it is the one the proxy wrote.
+A proxy that appends the client's address to whatever the request arrived with
+(``$proxy_add_x_forwarded_for``) leaves every entry to its left the client's
+own to invent, and one that sends only the address it verified leaves that
+entry alone, so the rightmost is the proxy's either way.
+
+**The header is gone once the address is chosen** (ruling plan#4213).
+Flask-Login's strong session protection binds a session to the address it reads
+for itself: the LEFTMOST ``X-Forwarded-For`` entry, from any caller
+(``flask_login.utils._get_remote_addr``), which is the client's to write.  So
+the wrapper removes the header before the application runs, for every caller,
+and Flask-Login falls back to ``request.remote_addr``.  The session check, the
+limits and the logs then read one answer, and a thief who sends the victim's
+address in the header is still at the thief's own.
 """
 
 import ipaddress
@@ -31,6 +41,9 @@ type IpNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 type WsgiApp = Callable[
     [dict[str, object], Callable[..., object]], Iterable[bytes],
 ]
+
+# The WSGI key of ``X-Forwarded-For``, read once by ProxyFix and then removed.
+_FORWARDED_FOR = "HTTP_X_FORWARDED_FOR"
 
 # What one connection is handed by nearly every network that speaks IPv6.  A
 # host can answer from any of the 2^64 addresses under it, so counting a public
@@ -98,7 +111,9 @@ def believe_forwarded_address_from(
     A request whose direct caller is in *trusted_networks* gets ``REMOTE_ADDR``
     from the rightmost ``X-Forwarded-For`` entry.  Any other caller keeps its
     own address and its header is ignored, so anything that reaches the app's
-    port without going through the proxy cannot claim another address.
+    port without going through the proxy cannot claim another address.  Either
+    way the application receives no ``X-Forwarded-For``, so nothing in it can
+    read a second answer from the header (see the module docstring).
 
     Args:
         wsgi_app: The application to wrap.
@@ -107,7 +122,17 @@ def believe_forwarded_address_from(
     Returns:
         The wrapped application.
     """
-    through_the_proxy = ProxyFix(wsgi_app, x_for=1, x_proto=0)
+
+    def without_the_header(
+        environ: dict[str, object], start_response: Callable[..., object],
+    ) -> Iterable[bytes]:
+        """Remove ``X-Forwarded-For``, its answer chosen, and run the application."""
+        environ.pop(_FORWARDED_FOR, None)
+        return wsgi_app(environ, start_response)
+
+    # ProxyFix reads the header before it calls the inner application, so the
+    # removal inside runs after the address is taken.
+    through_the_proxy = ProxyFix(without_the_header, x_for=1, x_proto=0)
 
     def choose_by_direct_caller(
         environ: dict[str, object], start_response: Callable[..., object],
@@ -118,7 +143,7 @@ def believe_forwarded_address_from(
             caller in network for network in trusted_networks
         ):
             return through_the_proxy(environ, start_response)
-        return wsgi_app(environ, start_response)
+        return without_the_header(environ, start_response)
 
     return choose_by_direct_caller
 

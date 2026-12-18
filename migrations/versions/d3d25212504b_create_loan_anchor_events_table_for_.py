@@ -23,7 +23,7 @@ The forward migration is composed of five steps:
      tagging every event row with its provenance
      (``origination`` / ``user_trueup``).  Seeded inline because
      downstream backfill in step 5 needs the source IDs in the same
-     migration; ``seed_reference_data`` runs from the entrypoint
+     migration; ``seed_reference_data`` runs in the deploy
      after migrations and would not be visible to step 5.
 
   2. **Create budget.loan_anchor_events** -- the append-only event
@@ -44,7 +44,7 @@ The forward migration is composed of five steps:
      references ``budget.loan_anchor_events``, a table that does
      not exist at that earlier point.  The narrow manual attach
      here keeps every prior migration replayable without modification.
-     The entrypoint trigger-count health check picks up the new
+     The deploy's trigger-count health check picks up the new
      total automatically because
      ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``.
 
@@ -690,7 +690,7 @@ def upgrade():
     # table is all that is needed to start logging mutations.  The
     # DROP IF EXISTS pair makes the step idempotent against a re-run
     # of this migration.  Trigger name ``audit_<table>`` matches the
-    # convention enumerated by the entrypoint trigger-count health
+    # convention enumerated by the deploy's trigger-count health
     # check.
     op.execute(
         "DROP TRIGGER IF EXISTS audit_loan_anchor_events "

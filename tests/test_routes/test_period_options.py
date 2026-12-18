@@ -13,8 +13,8 @@ rediscovered:
 * the CLOCK is the user's (``display_today``) where the query used the
   process's ``date.today()``.  All three call sites already computed
   ``display_today()`` two lines further down for the settle-day input's
-  ``max``, so one render held two clocks that agree only because both compose
-  files pin ``TZ: America/New_York``.  Nothing moves in the container; what
+  ``max``, so one render held two clocks that agree only because the image
+  pins ``TZ=America/New_York``.  Nothing moves in the container; what
   changes is that the rule stops depending on that pin;
 * the result is a plain LIST, not a
   :class:`~app.services.pay_calendar.PeriodWindow`.  Forcing an ended period
@@ -164,9 +164,9 @@ class TestWhatTheResultIsAndIsNot:
 
         **The split does not happen in the deployed container**, and this test
         is what makes that a property of the code rather than of a deployment
-        setting: both compose files pin ``TZ: America/New_York`` (the
-        2026-06-12 parity audit's finding M01, taken because the image default
-        of UTC flipped ``date.today()`` at 20:00 Eastern and did exactly this
+        setting: the image pins ``TZ=America/New_York`` (the 2026-06-12
+        parity audit's finding M01, taken because the base image's default of
+        UTC flipped ``date.today()`` at 20:00 Eastern and did exactly this
         to this dropdown), so the two clocks agree there.  Splitting them here
         grades the rule where the pin does not reach -- CI, a script, a bare
         ``flask run`` -- and would catch the pin being dropped.

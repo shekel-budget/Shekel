@@ -19,7 +19,6 @@ from tests._test_helpers import (
     write_past_the_amount_seam,
     add_txn,
     capture_sql_statements,
-    create_savings_account,
 )
 from app.services.balance_at import BalanceContext
 from app.services.transfer_legs import parent_of
@@ -33,7 +32,8 @@ from ._helpers import (
     _salary_template,
     _template_row,
     _legs_of,
-    _generated_transfer,
+    _priced_transfer_template,
+    _template_transfer,
     _loan_payment,
 )
 
@@ -111,12 +111,8 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         re-price to ``$199.00`` stand, and the shadow's own rival
         ``$4,242.42`` went with the shadow, which has no column to hold it.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, template = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         expense_leg, _income_leg = _legs_of(xfer)
         basis = _basis_for(seed_user)
         with db.session.no_autoflush:
@@ -190,9 +186,10 @@ class TestTheBasisIsOneDerivationPerReadPass:
 
         The "fast no-op when there are no candidates" property the row-set
         producers had, KEPT rather than traded away for the sharing: both
-        derivations are lazy and each half of :func:`live_override` answers
-        ``None`` from the row's own columns before it touches one.  Without that
-        the salary projection would run on every read pass in the app.
+        derivations are lazy, so a row set that names neither kind resolves
+        neither (``live_override``, whose two halves answered ``None`` from the
+        row's own columns, went at plan step X-au-d).  Without that the salary
+        projection would run on every read pass in the app.
 
         **The BASIS is built inside the capture, and that is what makes this a
         control.**  Built outside it, an eagerly-loading derivation issues its
@@ -367,7 +364,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         "mirrors" the first's candidate filter -- kept in step by hand, which is
         the shape that eventually disagrees.  They became one method
         (``LoanPricing.live_cash``) at plan step X-au-c2b and NO method at plan
-        step X-au-g-2c-2: a derived shadow is priced by rule 4, so the settle
+        step X-au-g-2c-2: a derived payment is priced by rule 4, so the settle
         books what the display shows because both ask the resolver.
 
         The control is unchanged in kind and stronger in reach -- it now spans

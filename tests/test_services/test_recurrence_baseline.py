@@ -1,6 +1,6 @@
 """The recurrence baseline gate and its firing controls (plan step R1).
 
-``tests/oracles/recurrence_baseline.py`` captures what the CURRENT recurrence
+``tests/oracles/recurrence_baseline/`` captures what the CURRENT recurrence
 engine answers for every rule shape; this module freezes that capture against a
 committed snapshot and proves the freeze can actually fail.
 
@@ -32,15 +32,12 @@ by a second run before any suite can report success.
 
 import os
 from datetime import date, timedelta
-from pathlib import Path
 
 import pytest
 
 from app.services.recurrence import _reading, _row_date
 from tests.oracles import recurrence_baseline
-
-#: The committed snapshot.  Lives beside the harness that writes it.
-BASELINE_PATH = Path(recurrence_baseline.__file__).with_suffix(".txt")
+from tests.oracles.recurrence_baseline import BASELINE_PATH
 
 #: Set to regenerate rather than compare.  Named in full so it cannot be
 #: exported by accident from a shell that also runs the rest of the suite.
@@ -212,7 +209,7 @@ class TestBaselineFiringControls:
 
     Verification standard: "every guard gets a negative control that is shown
     to fire" and "ask of every harness: can it SEE the code under test?"
-    (``docs/audits/balance_architecture/README.md`` Section 7.2).  Both
+    (``docs/plans/verification.md``, its clauses 4 and 3).  Both
     controls patch the module the PRODUCTION PATH resolves the name through --
     never a re-export the oracle happens to share -- which is the only target
     that proves the harness sees the engine rather than proving it can read its

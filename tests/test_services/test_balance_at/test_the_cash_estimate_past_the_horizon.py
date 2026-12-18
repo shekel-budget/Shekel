@@ -28,7 +28,7 @@ from app.services.balance_at import (
     cash_daily_facts_series,
     loan_closing_date,
 )
-from app.services.balance_at import _cash_estimate
+from app.services.balance_at import _owner_definitions
 from tests._test_helpers import (
     bare_expense_template,
     create_loan_account,
@@ -326,15 +326,15 @@ class TestBothLegsOfATransferAgree:
         checking = seed_user["account"]
         ctx = BalanceContext.build(checking.user_id, _AS_OF)
         walks = []
-        real_walk = _cash_estimate.unwritten_occurrences
+        real_walk = _owner_definitions.unwritten_occurrences_each
 
-        def counting_walk(definition, *args, **kwargs):
-            """Record which definition is walked, then walk it."""
-            walks.append(definition.id)
-            return real_walk(definition, *args, **kwargs)
+        def counting_walk(definitions, *args, **kwargs):
+            """Record which definitions are walked, then walk them."""
+            walks.extend(definition.id for definition in definitions)
+            return real_walk(definitions, *args, **kwargs)
 
         monkeypatch.setattr(
-            _cash_estimate, "unwritten_occurrences", counting_walk,
+            _owner_definitions, "unwritten_occurrences_each", counting_walk,
         )
         sent = cash_daily_balance_series(
             checking, ctx, _AS_OF + timedelta(days=1), _LAST_DAY,

@@ -27,13 +27,13 @@ behaviour changes.  Step R2b adds the columns that FK here.
      ON rather than adding a column to a populated table.
 
 **Inline seed rationale.**  Each table is seeded in this same migration (not
-deferred to the entrypoint's ``seed_reference_data`` pass) so that
+deferred to the deploy's ``seed_reference_data`` pass) so that
 ``ref_cache.init()`` resolves the new ``RecurrenceUnitEnum`` /
 ``PeriodPlacementEnum`` / ``BusinessDayShiftEnum`` members immediately after
 a bare ``flask db upgrade`` -- an enum member with no matching row is a fatal
 ``RuntimeError`` at app start, and a freshly-upgraded-but-not-yet-seeded
 database would otherwise trip it.  ``ON CONFLICT (name) DO NOTHING`` keeps
-the seed idempotent against a re-run and against the entrypoint's later
+the seed idempotent against a re-run and against the deploy's later
 idempotent reseed (which carries the identical rows via ``app/ref_seeds.py``).
 The duplication between the two seed sites is the established project pattern
 (see ``f5037400dc5e`` / the posting-ledger ref tables): migrations run below
@@ -92,7 +92,7 @@ depends_on = None
 # ``PeriodPlacementEnum``, ``BusinessDayShiftEnum``) and the entries in
 # ``app/ref_seeds.py``, or ``ref_cache.init()`` raises at app start.
 # ``ON CONFLICT (name) DO NOTHING`` makes each statement idempotent against
-# a partial re-run and against the entrypoint's later idempotent reseed.
+# a partial re-run and against the deploy's later idempotent reseed.
 _SEED_RECURRENCE_UNITS_SQL = (
     "INSERT INTO ref.recurrence_units (name) VALUES "
     "('period'), "

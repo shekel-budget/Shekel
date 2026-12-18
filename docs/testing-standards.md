@@ -91,16 +91,26 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
 - **A suite runs what its tree's lock names** (ruling plan#2828). Each lane has its own venv:
   `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
-  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run.
-  Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved and 0.06 s to
-  build one with uv's cache warm, both also with no network; uv writes through a link into its
-  target, `rm` of the link leaves the target whole, a dangling link makes uv refuse (`File exists`),
-  and with `VIRTUAL_ENV` naming another venv uv warns and writes only the project's. The wrapper
-  puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`, and a session an older
-  lane's start began holds the main checkout's venv first there: replacing the link alone left that
-  session's suite stopping at `import valkey`. A lane's commands typed before its first run after
-  merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
-  leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
+  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
+  is the Dockerfile's, as CI's is, never the host's (ruling plan#4699): the wrapper exports it by
+  `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
+  Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
+  docker for it, and the network where the daemon does not hold its stage; later runs ask for
+  nothing. Nothing prunes a directory no tree's Dockerfile names any more (41 MB each, measured
+  2026-12-16), or the `new.*` a run killed while it exports leaves inside one, and any of them may
+  be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
+  run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
+  commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
+  (ruling plan#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing
+  moved and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a
+  link into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
+  (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
+  project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
+  and a session an older lane's start began holds the main checkout's venv first there: replacing
+  the link alone left that session's suite stopping at `import valkey`. A lane's commands typed
+  before its first run after merging the lock still run its link. CI's install action builds each
+  job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
+  `scripts/private_cluster.py`.
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
   re-verifies that image on EVERY invocation rather than trusting the tag -- so a stale or damaged
@@ -209,6 +219,18 @@ nothing on a cluster with `fsync=off` and 20x on any cluster with durability on,
 affordable: with docker's default durability the same suite took 753 s against 356 s, because one
 drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 
+**The private cluster's data lives in memory** (plan#4640, ruling plan#4660):
+`scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
+before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
+Both figures for the disk are net of its background rate, measured just before each run. Measured
+2026-12-15, with the data in the container's writable layer: one full local run's cluster dirtied
+500 GB of pages, and the disk took 121 GB. Its data directory peaked at 500 MB, 128 MB of it WAL,
+against the tmpfs's 2 GiB cap. Measured 2026-12-16, with the data in memory: that run's cluster
+dirtied none, and the disk took 0.09 GB.
+`tests/test_scripts/test_the_suite_s_cluster_runs_in_memory.py` asks the cluster itself. The image's
+bake runs the same way (`scripts/_bake_container.py`): its container copies the stopped cluster out
+of memory before it ends, so a bake's disk cost is the image it saves.
+
 ## Optional per-directory batching (historical)
 
 The 8-batch split below was required when the suite was ~28 min sequentially and the 10-min CI
@@ -257,11 +279,10 @@ moved rebuilds at the door.
 **The key is not a function of the migrations alone**, which is why it covers more than
 `migrations/`: `_populate_template` re-applies the in-code trigger definitions AFTER
 `alembic upgrade`, deliberately, so the latest definition wins over the migration-frozen one.
-Editing `app/audit_infrastructure.py`, `app/posting_infrastructure.py` or
-`app/opening_infrastructure/` changes the template without touching a migration at all. A key that
-hashed only the migrations would go stale silently, which is the one failure mode that corrupts
-results rather than merely slowing them -- and the verification, not the key, is the correctness
-argument.
+Editing `app/audit_infrastructure.py` or `app/opening_infrastructure/` changes the template without
+touching a migration at all. A key that hashed only the migrations would go stale silently, which is
+the one failure mode that corrupts results rather than merely slowing them -- and the verification,
+not the key, is the correctness argument.
 
 **Running it by hand** is still the recovery path if you want to inspect the build: it is
 idempotent, dropping and recreating `shekel_test_template` on every run, and prints four steps --
@@ -297,11 +318,11 @@ cluster-wide settings) is shared by every database on the cluster, so by every w
 object, and every test creates one and drops it when it ends, but only under its own worker's names:
 `shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
-image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as the entrypoint
-creates it before it migrates. It exists for the whole run, and a test grants to it only inside its
-own clone, which goes with that clone. A test that needs other cluster state gets it from the image
-the same way: changed mid-run, it races every other worker, and there is no way to keep it on one
-worker.
+image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as production's
+database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
+exists for the whole run, and a test grants to it only inside its own clone, which goes with that
+clone. A test that needs other cluster state gets it from the image the same way: changed mid-run,
+it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
 (ruling plan#3870). No one can connect to a seed: the template and each world snapshot are created
@@ -403,9 +424,10 @@ expensive to find.
 ### 1. Use the APPLICATION's clock, never the process's
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
-`app.utils.dates.display_today()` (`America/New_York`). Production and `docker-compose.dev.yml` both
-pin `TZ: America/New_York`, so the two agree there -- **CI does not pin it and runs UTC**, so for
-the four hours a day the calendars disagree, a test that mixes them fails.
+`app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
+`Dockerfile`), so production and the dev stack run it and the two agree there.
+**CI runs `TZ: Pacific/Kiritimati`, in every job**, where the process date is a day ahead of the
+app's for eighteen hours out of every twenty-four, and a test that mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**
@@ -423,8 +445,8 @@ reproducible in a dev shell:
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 
-**Do not "fix" this class by pinning CI's timezone.** That hides the coupling instead of removing
-it, and the coupling is what breaks the moment any environment differs.
+**Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
+instead of removing it, and the coupling is what breaks the moment any environment differs.
 
 **How to check your work:** run the suite with the process clock shifted off the display clock. The
 whole suite must pass unchanged.
@@ -433,7 +455,7 @@ whole suite must pass unchanged.
 TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
 ```
 
-**This is a gate, not a suggestion.** `ci.yml`'s `lint-and-test` job sets `TZ: Pacific/Kiritimati`
+**This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job
 deliberately, so the process date runs a day ahead of the app's for eighteen hours out of every
 twenty-four and the coupling fails on most runs rather than on the four-hour window that let three
 of these reach `main`. Never "fix" a failure there by setting CI's zone to `America/New_York`.

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask, current_app, request, session as flask_session
 
-from app.config import CONFIG_MAP
+from app.config import CONFIG_MAP, DeployConfig, configuration_name
 from app.context_processors import register_context_processors
 from app.db_transaction import register_transaction_boundary
 from app.error_handlers import register_error_handlers
@@ -71,7 +71,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
 
     # --- Configuration ---------------------------------------------------
     if config_name is None:
-        config_name = os.getenv("FLASK_ENV", "development")
+        config_name = configuration_name()
     config_class = CONFIG_MAP.get(config_name)
     if config_class is None:
         raise ValueError(f"Unknown config_name: {config_name!r}")
@@ -89,7 +89,9 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # --- Logging ---------------------------------------------------------
     setup_logging(app)
 
-    if not app.config.get("TOTP_ENCRYPTION_KEY"):
+    # Not under the deploy's configuration: it serves no sign-in, so MFA is
+    # not unavailable there, and it holds no web secret (ruling plan#3413).
+    if config_class is not DeployConfig and not app.config.get("TOTP_ENCRYPTION_KEY"):
         app.logger.warning(
             "TOTP_ENCRYPTION_KEY is not set. Every account must set up "
             "two-factor, which needs it, so no one can sign in until this key "
@@ -205,8 +207,9 @@ def create_app(config_name=None, *, init_ref_cache=True):
     _register_static_versioning(app)
 
     # --- Create schemas & seed ref data (development convenience) --------
-    # In a container (production, development-container) the entrypoint
-    # runs the migrations and seeds the reference data instead.
+    # In a container (production, development-container) the deploy, the
+    # migrate service's ``scripts/deploy.sh``, runs the migrations and seeds
+    # the reference data instead.
     if config_name in ("development", "testing"):
         with app.app_context():
             _ensure_schemas()
@@ -575,6 +578,18 @@ def _register_security_headers(app):
     The headers and the CSP closed in this hook implement the audit
     Phase-1 hardening bundle (Commit C-02).  See findings F-017, F-018,
     F-019, F-036, F-037, F-096, F-097 for the per-control rationale.
+
+    This hook is the one home of X-Content-Type-Options,
+    X-Frame-Options, Referrer-Policy and Permissions-Policy (ruling
+    plan#4210): no nginx file sets any of them.  nginx's ``add_header``
+    sends its copy beside the app's rather than replacing it, so while
+    both set them, production's ``/login`` carried each twice (measured
+    2026-11-14).  What that gives up: a response nginx makes itself
+    never passes through here, so a 502 while the app restarts, a 413
+    for a body over ``client_max_body_size`` and, in the bundled stack,
+    each ``/static/`` file its nginx serves from the shared volume carry
+    none of the four.  Those responses hold no user data, and they
+    already lacked the CSP and HSTS.
     """
 
     @app.after_request
@@ -710,8 +725,9 @@ def _ensure_schemas():
 def _seed_ref_tables():
     """Seed reference lookup tables if empty (dev/test only).
 
-    In production the deploy seeds inside entrypoint step 3's one
-    transaction (``scripts/init_database.py``).  Idempotent -- skips rows that
+    In production the deploy seeds inside its step 3's one transaction
+    (``scripts/init_database.py``, run by the migrate service's
+    ``scripts/deploy.sh``).  Idempotent -- skips rows that
     already exist.  Silently skips the entire seed if the tables
     haven't been created yet (e.g. first test-session run before
     ``create_all()``).
@@ -723,8 +739,8 @@ def _seed_ref_tables():
     tolerance of a SCHEMA BEHIND THE CODE is the only thing this
     wrapper contributes -- it handles the boot-time race where the
     factory runs the seed before a pending migration has created a
-    table or added a column (test setup, the development entrypoint,
-    ``flask db upgrade``).  It is read off the SQLSTATE
+    table or added a column (test setup, ``flask db upgrade``).  It is read
+    off the SQLSTATE
     (:func:`~app.utils.db_errors.is_schema_behind_code`), not the
     exception class, so a malformed statement, an absent privilege or a
     trigger's refusal propagates instead of being skipped as a schema

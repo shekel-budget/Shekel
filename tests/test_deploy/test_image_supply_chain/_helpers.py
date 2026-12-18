@@ -283,6 +283,9 @@ TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 PINNED_ELSEWHERE = frozenset({
     ("docker-compose.yml", "app"),
     ("deploy/docker-compose.prod.yml", "app"),
+    # The migrate service runs the app's image (the anchor on the app's line).
+    ("docker-compose.yml", "migrate"),
+    ("deploy/docker-compose.prod.yml", "migrate"),
     ("docker-compose.scan.yml", "probe"),
 })
 

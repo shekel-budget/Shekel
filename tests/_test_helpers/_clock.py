@@ -274,8 +274,8 @@ _DB_CLOCK_TEXT_DEFAULT_RX = _DB_CLOCK_CALL_RX
 #: Statement kinds the rewriter leaves alone.  DDL legitimately mentions
 #: ``now()`` -- it is how the NOT NULL defaults are DECLARED -- and rewriting a
 #: ``CREATE TABLE`` would bake a frozen instant into the SCHEMA.  ``DO`` is here
-#: because this app's audit and posting infrastructure ships ``DO $$ ... $$``
-#: blocks (``audit_infrastructure.py``, ``posting_infrastructure.py``).
+#: because this app's audit infrastructure ships a ``DO $$ ... $$`` block
+#: (``audit_infrastructure.py``).
 _DB_CLOCK_EXEMPT_VERBS = frozenset(
     {"CREATE", "ALTER", "DROP", "COMMENT", "SET", "GRANT", "REVOKE", "TRUNCATE",
      "DO"},

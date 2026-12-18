@@ -72,7 +72,7 @@ sibling family.  Its limits (a superuser disabling triggers) are stated in that
 module.
 
 **The CHECKs** are stated identically on the models (``app/models/pay_stub.py``);
-autogenerate does not diff a CHECK, so ``tests/test_models/test_pay_stub.py``
+autogenerate does not diff a CHECK, so ``tests/test_models/test_pay_stub/``
 compares :data:`_CHECKS` with the models' constraints, name for name.
 
 **Audited.**  The four ``salary`` tables hold user-entered payroll records and

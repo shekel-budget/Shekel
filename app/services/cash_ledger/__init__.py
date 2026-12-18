@@ -156,12 +156,11 @@ since plan step X-f3c-1: that is a policy an account's KIND decides (ruling
 **R-FO**), this package is kind-blind (ruling **R-J**), and the replay lives in
 ``balance_at._assertions`` beside the total it is a policy about.  The seam's
 read fold TAKES these facts, and since plan step X-c2b2 every cash figure on
-every screen is that fold sampled at a date.  The posting WRITER is the second
-consumer since plan task plan#2525:
-:func:`app.services.ledger_lines.walk_account_ledger` books the
-fold's own assertion replay over this walk, where it had replayed the
-assertions over its own STORED postings -- so a stale posting is a detectable
-difference from the records rather than a second opinion about them.
+every screen is that fold sampled at a date.  The worked-out ledger is the
+second consumer, as the stored ledger's writer was from plan task plan#2525:
+:func:`app.services.ledger_lines._account_walk.account_corrections` frames
+the fold's own assertion replay over this walk, where that writer had first
+replayed the assertions over its own STORED postings.
 Still-Projected rows are NOT in the walk: their effective date depends
 on the reader's as-of (ruling R-G), so they are the seam fold's tier.
 
@@ -273,6 +272,7 @@ from ._books import (
     reject_books_open_on_or_after_matched_lines,
     reject_books_open_on_or_after_movements,
     reject_line_before_books_open,
+    reject_loan_start_on_or_after_records,
     reject_movement_before_books_open,
 )
 from ._events import (
@@ -294,9 +294,14 @@ from ._facts import (
 )
 from ._flows import sum_projected
 from ._openings import (
+    BooksStart,
+    BooksStartKind,
     CashOpeningFact,
     account_opening_fact,
+    books_start,
+    books_starts,
     governing_account_opening,
+    required_books_start,
 )
 from ._walk import (
     CashLedgerWalk,
@@ -312,6 +317,8 @@ __all__ = [
     "DefinitionRow",
     "TransactionDefinitionRow",
     "AnchorPoint",
+    "BooksStart",
+    "BooksStartKind",
     "LoanPricing",
     "governing_account_opening",
     "in_flight_movements",
@@ -330,6 +337,8 @@ __all__ = [
     "baseline_amount_basis",
     "derived_amount_basis",
     "books_hold",
+    "books_start",
+    "books_starts",
     "amount_rule",
     "definition_cash",
     "is_loan_payment_definition",
@@ -371,7 +380,9 @@ __all__ = [
     "transfer_template_pricing_load_options",
     "valuation_load_options",
     "reject_line_before_books_open",
+    "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
+    "required_books_start",
     "settled_amounts_by_key",
     "settled_cash_facts",
     "stated_price",

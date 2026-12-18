@@ -163,10 +163,11 @@ def seed_second_user(app, db):
         user.id, SEED_USER_BOOTSTRAP_START, cadence_days=SEED_USER_CADENCE_DAYS,
     )[0]
 
-    # Baseline scenario BEFORE the account, mirroring ``seed_user`` (and
-    # production registration): ``create_account`` posts the opening anchor
-    # correction into every scenario, so the second Checking carries its
-    # $2000.00 opening from t0.
+    # Baseline scenario before the account, as ``seed_user`` orders them; the
+    # order is free since plan task plan#3076 (see ``build_seed_user`` in
+    # ``tests/_seed_owner_fixtures.py``), and
+    # the worked-out ledger reads the second Checking's $2000.00 opening in
+    # whichever scenario it is asked for.
     scenario = Scenario(
         user_id=user.id,
         name="Baseline",

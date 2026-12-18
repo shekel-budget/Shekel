@@ -22,14 +22,14 @@ this contract):
     transaction, distinct from Step 2's ``transfer`` source.
 
 **Inline seed rationale.**  The new rows are seeded in this migration (not
-deferred to the entrypoint's ``seed_reference_data`` pass) so that
+deferred to the deploy's ``seed_reference_data`` pass) so that
 ``ref_cache.init()`` resolves the new ``PostingKindEnum.INCOME`` /
 ``PostingKindEnum.EXPENSE`` / ``PostingSourceEnum.TRANSACTION`` members
 immediately after a bare ``flask db upgrade`` -- an enum member with no
 matching row is a fatal ``RuntimeError`` at app start, and a
 freshly-upgraded-but-not-yet-seeded database would otherwise trip it.
 ``ON CONFLICT (name) DO NOTHING`` keeps the seed idempotent against a
-re-run and against the entrypoint's later idempotent reseed (which carries
+re-run and against the deploy's later idempotent reseed (which carries
 the identical rows via ``app/ref_seeds.py``).  This duplication between the
 migration and ``ref_seeds`` is the established project pattern (see
 ``f5037400dc5e`` / ``07198f0d6716``): migrations run below the app layer
@@ -74,7 +74,7 @@ depends_on = None
 # raises at app start; they MUST also match the lists in
 # ``app/ref_seeds.py``.  ``ON CONFLICT (name) DO NOTHING`` makes each
 # statement idempotent against a partial re-run and against the
-# entrypoint's later idempotent reseed.
+# deploy's later idempotent reseed.
 _SEED_CASH_POSTING_KINDS_SQL = (
     "INSERT INTO ref.posting_kinds (name) VALUES "
     "('income'), "

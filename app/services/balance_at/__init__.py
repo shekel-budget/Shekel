@@ -106,10 +106,11 @@ kill.
   an account's :func:`app.services.cash_ledger.walk_cash_ledger`.  It is the
   one replay the read fold applies, published rather than moved because its
   ``balance_before`` is a balance-at-T and the ``cash_ledger`` leaf's producer
-  set is empty and stays empty (W9909).  The posting writer's
-  ``ledger_lines.walk_account_ledger`` reads it (plan task
-  plan#2525), so the posted corrections and the fold's are one walk where
-  they were two: the writer had summed its own STORED postings.  See
+  set is empty and stays empty (W9909).  The worked-out ledger's
+  ``ledger_lines._account_walk.account_corrections`` frames it (plan task
+  plan#2648), as the stored ledger's writer did from plan task plan#2525, so
+  the ledger's corrections and the fold's are one walk where they were two:
+  until then that writer had summed its own STORED postings.  See
   :mod:`._assertions`.
 * The FORWARD entry (:func:`forward_balances`) answers what every account
   HOLDS at a list of FORWARD calendar dates in one pass, its feeds loaded once
@@ -222,7 +223,9 @@ _context, _definition_walk}``, the second split of ``_plan`` at plan step R16-b-
 pricing that sums every recurring transfer into a loan, and the two RECORD types both
 halves share), and ``_definition_walk -> _context``, the seam's ONE definition walk
 (plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
-placed and dated, for the loan and the cash tier alike), and ``{_cash_fold,
+placed and dated, for the loan and the cash tier alike), and ``_cash_estimate ->
+_owner_definitions -> {_definition_walk, _context}``, the owner's recurring
+definitions loaded and walked once per read pass (card plan#4524), and ``{_cash_fold,
 _cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
 plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
 producer floor, so no module imports a

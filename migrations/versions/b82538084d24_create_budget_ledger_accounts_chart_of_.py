@@ -43,7 +43,7 @@ Four steps in order:
      ``IF EXISTS`` check against ``pg_class`` and quietly no-ops on a
      from-scratch replay where this table does not exist yet.  This narrow
      manual attach is what guarantees the trigger lands on the table.  The
-     entrypoint trigger-count health check picks up the new total
+     deploy's trigger-count health check picks up the new total
      automatically because ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``.
 
   3. **Backfill one ledger account per existing account.**  For every
@@ -170,7 +170,7 @@ def upgrade():
 
     # ── Step 2: attach the audit trigger ────────────────────────────────
     # DROP IF EXISTS + CREATE makes the attach idempotent against a re-run.
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).
     op.execute(
         "DROP TRIGGER IF EXISTS audit_ledger_accounts "

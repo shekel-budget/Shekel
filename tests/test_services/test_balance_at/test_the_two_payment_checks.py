@@ -56,10 +56,10 @@ def _settle_a_payment(seed_user, db_session, loan, periods):
     )
 
 
-def _project_a_row(seed_user, db_session, loan, period, due):
+def _project_a_row(seed_user, loan, period, due):
     """A $100.00 projected payment row in *period* for the installment due *due*."""
     create_transfer(
-        seed_user, db_session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=Decimal("100.00"), due_date=due,
     )
 
@@ -116,7 +116,7 @@ class TestIsPaidOffReadsTheRecord:
         with app.app_context():
             loan = _loan(seed_user, db.session)
             _project_a_row(
-                seed_user, db.session, loan, seed_periods[7], date(2026, 5, 1),
+                seed_user, loan, seed_periods[7], date(2026, 5, 1),
             )
             insert_trueup_event(loan.loan_params, Decimal("0.00"), _CLEARED_ON)
             db.session.commit()
@@ -188,7 +188,7 @@ class TestHasOwnPlan:
         with app.app_context():
             loan = _loan(seed_user, db.session)
             _project_a_row(
-                seed_user, db.session, loan, seed_periods[7], date(2026, 5, 1),
+                seed_user, loan, seed_periods[7], date(2026, 5, 1),
             )
             db.session.commit()
 
@@ -236,7 +236,7 @@ class TestHasOwnPlan:
         with app.app_context():
             loan = _loan(seed_user, db.session)
             _project_a_row(
-                seed_user, db.session, loan, seed_periods[1], date(2026, 2, 1),
+                seed_user, loan, seed_periods[1], date(2026, 2, 1),
             )
             insert_trueup_event(
                 loan.loan_params, Decimal("950.00"), date(2026, 2, 15),

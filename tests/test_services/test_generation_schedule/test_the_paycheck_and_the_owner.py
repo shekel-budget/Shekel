@@ -91,9 +91,7 @@ class TestThePaycheckSeesTheWholeSchedule:
         db.session.add(template)
         db.session.flush()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
-            template, EVERY_PERIOD,
-        )
+        make_cadence_rule(template, EVERY_PERIOD)
 
         profile = SalaryProfile(
             period_end_days_before_payday=6,

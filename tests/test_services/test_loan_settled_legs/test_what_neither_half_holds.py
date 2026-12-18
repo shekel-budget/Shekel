@@ -8,9 +8,8 @@ reaches neither half.  They were graded through the loan's priced payment list
 (``loan_payment_service.get_payment_history``, in
 ``test_loan_payment_service/test_the_payment_history.py``) until plan task
 plan#3388 deleted the list (ruling R-R93), and they ask the partition directly
-since: it is the producer every surviving reader -- the fold's event stream,
-the ledger's per-payment principal reader, the escrow forward-only guard --
-reaches.
+since: it is the producer every surviving reader -- the fold's event stream
+and the escrow forward-only guard -- reaches.
 """
 
 from decimal import Decimal
@@ -83,7 +82,7 @@ class TestWhatNeitherHalfHolds:
                 expected = ([transfer.id], [])
             else:
                 transfer = create_transfer(
-                    seed_user, db.session, checking, loan, period,
+                    seed_user, checking, loan, period,
                     Decimal("1500.00"),
                 )
                 expected = ([], [transfer.id])
@@ -111,7 +110,7 @@ class TestWhatNeitherHalfHolds:
         with app.app_context():
             loan = _loan(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], Decimal("1500.00"),
             )
             other_scenario = Scenario(

@@ -12,6 +12,8 @@ once, and these cases pin what that must not change and what it must deliver:
 * the statement count is one per table, however many definitions are asked;
 * a batch larger than a list of pairs could bind (two parameters a pair,
   65,535 a statement) runs;
+* the transaction read names its definitions alone, so the table's template
+  index can serve it (task plan#4802);
 * the decision (:func:`~app.services._occurrence_claims.occurrences_to_write_each`)
   is each definition's own.
 
@@ -25,6 +27,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 
 from app.extensions import db
 from app.models.scenario import Scenario
@@ -307,9 +310,11 @@ class TestTheStatementCount:
 
         assert _ids(rows) == [row.id]
         assert len(statements) == 1
-        # Five parameters: the scenario, and each arm's two arrays (the
-        # definitions and their dates; the definitions and their paychecks).
-        assert len(statements[0][1]) == 5, statements[0][1].keys()
+        # Six parameters: the scenario, the asked definitions' ids (one array,
+        # which lets the template index serve the read), and each arm's two
+        # arrays (the definitions and their dates; the definitions and their
+        # paychecks).
+        assert len(statements[0][1]) == 6, statements[0][1].keys()
 
     def test_one_definition_asked_twice_is_refused(self, seed_user, seed_periods):
         """Two asks for Rent in one batch raise, naming the template."""
@@ -319,6 +324,53 @@ class TestTheStatementCount:
 
         with pytest.raises(ValueError, match=f"template {rent.id} was asked about twice"):
             rows_claiming_each([ask, ask])
+
+
+def _plan_nodes(node):
+    """Yield *node* of an ``EXPLAIN (FORMAT JSON)`` plan and every node under it."""
+    yield node
+    for child in node.get("Plans", []):
+        yield from _plan_nodes(child)
+
+
+class TestTheTemplateIndexServesTheRead:
+    """The transaction read names its definitions alone, so the template index serves it."""
+
+    def test_the_transaction_read_is_planned_through_the_template_index(
+        self, seed_user, seed_periods,
+    ):
+        """EXPLAIN of Rent's read, sequential scans off, scans ``idx_transactions_template``.
+
+        Neither arm's row comparison states ``template_id`` by itself, and the
+        planner reaches the template index only through a condition that
+        does.  Without the read's ``template_id = ANY(...)`` the one index it
+        could take was ``idx_transactions_period_scenario``, its condition on
+        ``scenario_id`` alone: every row of the owner's scenario (measured
+        2026-12-18).  Sequential scans are off so the plan does not turn on
+        how many rows the table holds: the question is whether the template
+        index CAN serve the read.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        row = generate_row_of(rent, seed_periods[0])
+        _answers, statements = capture_sql_statements(
+            lambda: rows_claiming_each([
+                _ask(rent, seed_user, _at(row.occurs_on, seed_periods[0].id)),
+            ]),
+        )
+        assert len(statements) == 1
+        statement, parameters = statements[0]
+        connection = db.session.connection()
+        connection.execute(text("SET LOCAL enable_seqscan = off"))
+
+        explained = connection.exec_driver_sql(
+            "EXPLAIN (FORMAT JSON) " + statement, parameters,
+        ).scalar_one()
+
+        assert any(
+            node.get("Index Name") == "idx_transactions_template"
+            and "template_id = ANY" in node.get("Index Cond", "")
+            for node in _plan_nodes(explained[0]["Plan"])
+        ), explained
 
 
 class TestTheDecision:

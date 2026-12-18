@@ -38,7 +38,17 @@ Services-boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 from datetime import date
 from typing import NamedTuple
 
-from sqlalchemy import Date, Integer, and_, func, literal, or_, select, tuple_
+from sqlalchemy import (
+    Date,
+    Integer,
+    and_,
+    any_,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.extensions import db
@@ -175,18 +185,29 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     one of the paychecks that definition would write into.  So each pair names
     a definition beside its own date or paycheck -- ``(template, occurs_on)``
     and ``(template, pay_period_id)`` -- and a row is never returned for a date
-    only ANOTHER definition names.  Pushing both arms into SQL is what keeps
-    this a bounded read on the carry-forward hot path, where
+    only ANOTHER definition names.
+
+    **It names the asked definitions alone as well** (``template = ANY(<their
+    ids>)``, task plan#4802), because neither arm's row comparison states the
+    template column by itself, and the planner reaches a table's template
+    index only through a condition that does.  Without it the read took every
+    row of the owner's scenario (EXPLAIN, 2026-12-18: ``Index Cond`` on
+    ``scenario_id`` alone), where the one-definition read it replaced had used
+    ``idx_transactions_template``.  With it a transaction read is bounded by
+    that index, which is what the carry-forward hot path needs:
     ``rows_to_generate_in_period`` runs once per envelope row being rolled
-    forward -- an unfiltered "every row of this template" fetch would grow with
-    the owner's whole schedule at every one of those calls.
+    forward, and a read growing with the owner's whole schedule would pay that
+    at every one of those calls.  The transfer table holds no index on its
+    template column alone, so a transfer's read scans the scenario's
+    transfers, as its one-definition read always did (card plan#4821).
 
     **The pairs travel as two ARRAY parameters, zipped by ``unnest``** (ruling
     plan#4623).  A list of pairs binds two parameters a pair, and PostgreSQL
     takes at most 65,535 in one statement: a read pass estimating every
     definition the owner has out to the Horizon's last year names tens of
     thousands of occurrences, so that list fails at about 32,767 of them.  Two
-    arrays are two parameters however many pairs they hold.
+    arrays are two parameters however many pairs they hold, and the asked
+    definitions' ids are one more.
 
     A pay period id is ``None`` on a PROJECTED paycheck, which holds no saved
     row, so no undated row can hold one: such a placement adds no undated pair,
@@ -286,6 +307,13 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
         db.session.query(model)
         .filter(
             model.scenario_id == scenario_id,
+            # The asked definitions named alone, so the planner can read
+            # their rows through the table's template index: neither arm's
+            # row comparison states the column by itself (task plan#4802).
+            fk_col == any_(literal(
+                sorted({template_id for template_id, _ in dated}),
+                ARRAY(Integer),
+            )),
             or_(
                 tuple_(fk_col, model.occurs_on).in_(
                     _pairs(dated, Date, "occurs_on"),

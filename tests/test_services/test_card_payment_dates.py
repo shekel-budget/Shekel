@@ -1,12 +1,14 @@
 """
-Shekel Budget App -- which statement a card payment pays, and a refund's one date
+Shekel Budget App -- which statement a card payment pays, and a credit's one date
 
 Plan step **credit_card:CC-6**, its task plan#2879: two defects a review of the
 payment's rule measured.  A due-date row pays the statement falling due on its day,
 or one that closed later and has already fallen due, which the last close before it
 is not where a change of terms moves a due date or cuts a cycle
 (:func:`~app.services.card_statement.close_of_statement_paid_on`), and a refund is
-dated the day it was made whether or not the bank has been seen to give it.  Each
+dated the day it was made whether or not the bank has been seen to give it.  A
+reward, income on the card, is dated by its row's date whether or not it is
+marked received (task plan#4586, which found no test reading it).  Each
 figure is computed by hand in the test that asserts it.  The rule itself is
 :mod:`tests.test_services.test_card_payment_price`.
 
@@ -21,7 +23,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
@@ -427,3 +429,39 @@ class TestARefundHasOneDate:
 
         assert cash_balance_at(card, ctx, date(2026, 1, 6)) == Decimal("-2000.00")
         assert cash_balance_at(card, ctx, date(2026, 1, 7)) == Decimal("-1500.00")
+
+
+class TestARewardHasOneDate:
+    """A reward on the card counts from its row's date, marked or not (task plan#4586)."""
+
+    @pytest.mark.parametrize(
+        "received_on", [None, date(2026, 1, 7)],
+        ids=["unmarked", "received_after_the_close"],
+    )
+    def test_the_minimum_reads_a_reward_dated_before_the_close(
+        self, seed_user, seed_periods, received_on,
+    ):
+        """$2,000 bought and a $500 reward dated Jan 3, closing Jan 5: 2% of 1,500 = $30.00.
+
+        A reward is income on the card: it lowers what is owed and is no
+        payment toward the minimum (ruling plan#4258).  Received Jan 7, it is
+        dated by the earlier of its row's date and the day it was received, as
+        any money into the card is (``_card_credits._recorded_credit_date``),
+        so it is on the Jan 5 statement whether or not it is marked.  Dated the
+        day it was received, Jan 7, it fell after the close: the statement held
+        the whole $2,000, 2% = $40.00, and a reward takes nothing off a minimum.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
+        add_txn(
+            db.session, seed_user, seed_periods[0], "Reward", Decimal("500.00"),
+            status_enum=(
+                StatusEnum.PROJECTED if received_on is None else StatusEnum.RECEIVED
+            ),
+            is_income=True, due_date=date(2026, 1, 3), account=card,
+            settled_on=received_on,
+        )
+        db.session.commit()
+        template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+
+        assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("30.00")

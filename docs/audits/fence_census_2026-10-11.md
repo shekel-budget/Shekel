@@ -29,7 +29,7 @@ for a fence, the kind is this record's reading.
 | id | where | what it guards | why it stays |
 |---|---|---|---|
 | T-09 | `.pylintrc:26` and the `--fail-on` lists in CI, pre-commit and the per-edit hook | loads the shekel checkers and hard-fails their messages | wiring; each message leaves with its checker |
-| T-11 | `tools/pylint/tests/test_shekel_checkers.py` | the checkers' own behaviour | a checker's tests leave with it |
+| T-11 | `tools/pylint/tests/test_shekel_checkers/` | the checkers' own behaviour | a checker's tests leave with it |
 | T-12 | `scripts/hooks/post-edit-python.sh` | E, F and the shekel messages on every edit | lint wiring |
 | T-19 | `scripts/hooks/stop-check.sh`, `scripts/hooks/ENFORCE_PYLINT_FLOOR` | the 10.00 floor and cross-file duplicate code at turn end | lint wiring; the only local catch for cross-file duplicates |
 | T-20 | `scripts/hooks/stop-check.sh` (informational greps) | TODO markers, new disables, `except Exception` | informational; it exits 0 |
@@ -77,7 +77,7 @@ for a fence, the kind is this record's reading.
 | T-99 | `tests/test_integration/test_security_headers.py:234` | an inline `on<event>=` handler the policy blocks | the content security policy |
 | T-100 | `tests/test_adversarial/test_cache_control.py:104` | a vendored file whose hash differs from `VERSIONS.txt` | supply chain |
 | T-101 | `tests/test_routes/test_auth_required.py:224`, `:277` | a route served without login | authentication |
-| T-200 | `tests/test_deploy/` (eight files, e.g. `test_container_hardening.py`, `test_proxy_trust_and_headers.py`) | the hardened deploy posture regressing | YAML, nginx, Dockerfile and shell that no type system spans |
+| T-200 | `tests/test_deploy/` (eight files, e.g. `test_container_hardening.py`, `test_proxy_trust_and_headers/`) | the hardened deploy posture regressing | YAML, nginx, Dockerfile and shell that no type system spans |
 | T-205 | `scripts/test.sh:180-216`, `tests/test_scripts/test_test_runner/test_daemon.py:18` | a test container spawned on the production daemon | the production-safety boundary; `X-bt` makes it one producer |
 | T-227 | `tests/test_scripts/test_seed_redaction.py:68` | an email address printed by `seed_user.py` | personal data in logs |
 | A-57 | `app/login_gate.py:84` (`PUBLIC_ENDPOINTS`) | a route opened without being named | a fail-closed default |
@@ -102,7 +102,7 @@ for a fence, the kind is this record's reading.
 | T-44 | `tests/test_arch/test_the_confirm_guard_binds_first.py:79` | a destructive act submitted before its confirm dialog exists | a rendered-order lock on a structural fix |
 | T-64 | `tests/test_routes/test_templates/test_validation_and_form_rules.py:389` (its import half) | a render site re-inlining the shared recurrence macro | a one-spelling lock with no structural form |
 | T-98 | `tests/test_routes/test_recurrence_picker.py:415` (its property half) | a script reading a property the server stopped sending | a Python and JS contract |
-| T-204 | `tests/test_deploy/test_proxy_trust_and_headers.py:310` and five more sites | trusted-proxy ranges disagreeing across nginx, compose and gunicorn | one network fact in three formats |
+| T-204 | `tests/test_deploy/test_proxy_trust_and_headers/test_nginx_configs.py:124` and five more sites | trusted-proxy ranges disagreeing across nginx, compose and gunicorn | one network fact in three formats |
 | T-222 | `tests/test_routes/test_url_id_converter.py:53` | an integer route rule that escaped the row-id converter | it grades that the converter reached every rule |
 | T-223 | `tests/test_routes/test_no_baseline_policy/test_the_sweep.py:31`, `:189` | a page that fails for an owner with no baseline scenario | a state the rulings keep legal (`recurrence:R-R30`) |
 
@@ -152,7 +152,7 @@ for a fence, the kind is this record's reading.
 
 | id | where | what it guards | why it stays |
 |---|---|---|---|
-| T-39 | `tests/test_arch/test_a_seeded_start_state_is_built_once.py:141` | a shared seed leaking writes between tests | a test-infrastructure contract |
+| T-39 | `tests/test_arch/test_a_seeded_start_state_is_built_once.py:141` | a shared seed leaking writes between tests | a test-infrastructure contract; deleted by plan#2954 on the developer's word (ruling plan#3870), no seed taking connections and no test database outliving its test |
 | T-96 | `tests/test_integration/test_posting_ledger_loan_reconciliation.py:1957` | the parallel-run oracle reading the code it grades | oracle independence; `G1` rewrites it when the allowlist it parses goes |
 | T-209 | `scripts/build_test_db_image.py:248` (`cache_key`), `:130`; `tests/test_scripts/test_build_test_db_image.py:102` | a stale baked test template | the key is derived and the image verified |
 | T-226 | `scripts/_template_checks.py` (on the held branch `e5e46fd6e` only) | a template missing a trigger family or a count | each count is read from its producer's constant |
@@ -177,10 +177,10 @@ list above with that ruling as its reason. The posted-ledger family is ruled by 
 
 | id | where | what it guards | ruled by | question |
 |---|---|---|---|---|
-| A-18 | `scripts/init_database.py:313` (`resync_all_cash_postings_after_migration`) | re-books every settled source's journal entries at each deploy | the posted-ledger family | `balance:X-ek` |
-| A-19 | `scripts/init_database.py:378` (`backfill_loan_payment_postings_after_migration`) | re-reconciles every loan's corrections at each deploy | the posted-ledger family | `balance:X-ek` |
-| A-22 | `app/services/loan_posting_service/_sync.py:300` (`_assert_checked_projection`) | the posted loan ledger equals the loan's fold, date by date | the posted-ledger family | `balance:X-ek` |
-| A-23 | `scripts/_integrity_consistency.py:232` (DC-10) | an undated movement holding a live journal leg | the posted-ledger family | `balance:X-ek` |
+| A-18 | `scripts/init_database.py:313` (`resync_all_cash_postings_after_migration`) | re-books every settled source's journal entries at each deploy | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
+| A-19 | `scripts/init_database.py:378` (`backfill_loan_payment_postings_after_migration`) | re-reconciles every loan's corrections at each deploy | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
+| A-22 | `app/services/loan_posting_service/_sync.py:300` (`_assert_checked_projection`) | the posted loan ledger equals the loan's fold, date by date | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3093 |
+| A-23 | `scripts/_integrity_consistency.py:232` (DC-10) | an undated movement holding a live journal leg | the posted-ledger family | `balance:X-ek`; answered by `R-BAL384` (plan#2037), deleted by plan#3077 |
 | A-25 | `app/services/pay_period_gates.py:424` (`reject_moved_ledger`) | removing earlier paychecks when a booked total would move | `pay_calendar:R-PC53`, `R-PC114` | `pay_calendar:C25`; answered yes by plan#2517, deleted by plan#2775 |
 | A-38 | `app/exceptions.py:129` (`ForeignAccountError`) | a balance read handed another owner's account | `R-GV` | `balance:X-el` |
 | A-41 | `app/services/loan_recurrence_sync.py:580` (`sync_loan_payment_start`) | a loan rule's start date re-copied from the loan | `recurrence:R-R29` | `recurrence:R31` |

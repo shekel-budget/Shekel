@@ -18,7 +18,9 @@ plan#2450): each entry of ``project.dependencies``, ``project.optional-dependenc
 A requirement in any other form (another operator, a wildcard, a direct URL) is one the
 refresh cannot lift or move, and so is a cap held where it lifts none (``[tool.uv]``'s
 constraint, override or dev dependencies): each is refused (:class:`RequirementError`), so
-no range is left unlifted unseen.
+no range is left unlifted unseen.  The build tools ``[tool.uv]`` trusts
+(``build-constraint-dependencies``, ruling plan#2494) are not among them: they hold what a
+source build may run, never a package's range, and no lock the refresh makes moves one.
 """
 from __future__ import annotations
 

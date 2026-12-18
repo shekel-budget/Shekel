@@ -39,7 +39,7 @@ tracing -- because two of them are SUBSETS of two others:
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
   2. **SALARY** -- a paycheck, priced by the salary profile driving its
-     template (``income_service.salary_net_for`` over the pass's
+     template (``salary_row_pricing.salary_net_for`` over the pass's
      ``SalaryPricing``).  A SUBSET of rule 3: ``SalaryProfile.template_id``
      names an ordinary transaction template.
   3. **TEMPLATE** -- an ordinary recurring row, priced by its definition's
@@ -175,7 +175,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # named here for the same reason until plan step X-au-g-2a; rule 4's
     # producer is a module of THIS package now, so nothing about it needs
     # deferring and there is no import to keep.
-    from app.services.income_service import SalaryPricing
+    from app.services.salary_row_pricing import SalaryPricing
 
 
 def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -186,13 +186,37 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     its answer: it returns a
     ``Decimal`` or it raises, never ``None`` and never a plausible substitute.
 
-    Proven equal to the answer the app gives today for **every one of the 997
-    rows** on the 2026-08-12 production clone
-    (``tests/manual/verify_amount_resolver.py``).  "The answer the app gives
-    today" is not single-valued -- ``routes/grid/page.py``'s ``index`` reads the override map
-    while ``dashboard_service.py:279`` reads the raw column, which IS finding
-    **N-224** -- so the oracle grades the OVERRIDE-MAP answer, the one every
-    balance surface folds.
+    **Two controls grade it, and each can FAIL.**
+    ``tests/manual/verify_amount_resolver.py`` resolves every transaction row
+    of a database the operator names: its first pass fails on any row that
+    refuses, and its perturbation pass moves one source at a time -- the
+    row's own column, a definition's price series, a salary profile -- and
+    fails unless each row its expectation says must follow does, and every
+    other row holds.  That expectation is read off the declarations and
+    stored columns and makes no call to this function, though it shares the
+    classifier :func:`amount_rule` with it; the harness's docstring holds its
+    negative control and what else it cannot see.  The
+    ``tests/test_services/test_amount_source/`` package grades what no
+    database shows: the figure each rule answers, hand-computed, and each of
+    a rule's refusals reached and shown to raise
+    (``test_what_each_rule_answers.py``); the dispatch's totality, the
+    declaration that picks the rule, the scenario pin's refusal, and the
+    status and clock no rule reads (``test_which_rule_prices_a_row.py``); the
+    column the rules do not read,
+    and the basis this reads (``test_what_pricing_reads.py``); and a
+    definition's price and the maps that answer through the basis
+    (``test_definitions_and_the_batch.py``).
+
+    *This paragraph said "proven equal to the answer the app gives today for
+    every one of the 997 rows" of the 2026-08-12 production clone, on that
+    harness's word, until task plan#3886.  The harness struck the figure: its
+    agreement pass compared this function with itself, and plan step X-bl-1
+    deleted it.  The sentence after it said the app gave two answers, the
+    grid's override map and the dashboard's raw column (finding **N-224**),
+    and that the oracle graded the first.  Plan step X-au-c2b put the
+    dashboard on :func:`amounts_by_key` and X-au-d deleted the last of the
+    override map (:mod:`._amounts`' docstring), so the app's answer is this
+    function's and there is no second one to grade it against.*
 
     **It was UNWIRED at plan step X-au-b**: nothing in ``app/`` called it
     until plan step X-au-c2 routed the readers through it, and X-au-c3 made a
@@ -559,8 +583,9 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
 def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     """Rule 2: a paycheck is worth what its salary profile pays for that period.
 
-    Delegates to :func:`app.services.income_service.salary_net_for` over the
-    pass's :class:`~app.services.income_service.SalaryPricing`, which since
+    Delegates to :func:`app.services.salary_row_pricing.salary_net_for` over
+    the pass's :class:`~app.services.salary_row_pricing.SalaryPricing`, which
+    since
     plan step **X-au-d** is the only producer of a ROW's amount: generation
     used to write a second copy of this derivation into ``estimated_amount``
     and it now declares the row instead.
@@ -626,7 +651,7 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     # this module's load path, the same reason ``amount_basis`` imports it at
     # call time (finding N-267).
     # pylint: disable=import-outside-toplevel
-    from app.services.income_service import salary_net_for
+    from app.services.salary_row_pricing import salary_net_for
     net = salary_net_for(txn, basis.salary)
     if net is None:
         raise AmountUnresolvable(
@@ -765,10 +790,13 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     sum already resolved on the payment's own due date.  Ruling **R-IJ** put
     both on the installment (as ruling D5 had put the escrow), so the
     derivation takes no date and the whole package makes no clock call --
-    an AST census over all thirteen modules, asserted by
-    ``test_amount_source.TestTheAmountModelReadsNoClock``.
-    Dormant on production (``budget.loan_payment_settings`` is empty), so this
-    rule prices ``$0.00`` there and is graded only on a seeded loan.
+    an AST census over every module in it, asserted by
+    ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``.
+
+    **Only a seeded loan grades it, whatever a database holds**: the
+    production harness, ``tests/manual/verify_amount_resolver.py``, resolves
+    transaction rows alone, and this rule prices a TRANSFER.
 
     Args:
         xfer: The loan-payment transfer being priced.  Its ``due_date`` and its
@@ -801,7 +829,8 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
 # rather than a chain of ``if``s so that adding a member to :class:`AmountRule`
 # without an answer for it raises at the lookup instead of falling through to
 # whichever branch happens to be last -- which is how a three-rule dispatch
-# silently becomes a two-rule one.  ``tests/test_services/test_amount_source.py``
+# silently becomes a two-rule one.
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the table against the enum, so the completeness is a predicate rather
 # than a comment.
 _RULE_ANSWERS = {
@@ -813,7 +842,8 @@ _RULE_ANSWERS = {
 # The same table for the OTHER row table, and the two are what make the four
 # rules total across both.  A transfer takes rule 1, rule 3 or rule 4; a
 # transaction takes any but rule 4, which stopped being a shadow rule at plan
-# step X-au-f-2 (ruling **R-BAL10**).  ``tests/test_services/test_amount_source.py``
+# step X-au-f-2 (ruling **R-BAL10**).
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the UNION of the two against the enum -- so a rule with an answer in
 # neither table is caught -- and each table's own key set besides, so a member
 # added to :class:`AmountRule` has to arrive with a decision about BOTH rather

@@ -231,13 +231,14 @@ def gate_deletable_tail(
         # whatever ``_regenerable`` says, and BEFORE the discard count below
         # -- so no confirmation reaches it.  Its refusal names every payment
         # and purchase, its amount and its row (plan step pay_calendar:C22,
-        # ruling R-PC116).  Whoever relaxes these locks MUST first reverse the
-        # postings (movement_removal.remove_movements, the one act that
-        # reverses and deletes a movement / the loan sync).
+        # ruling R-PC116).  Whoever relaxes these locks MUST first take the
+        # movements off the books (movement_removal.remove_movements, the one
+        # act that deletes a movement, which reversed their stored postings
+        # until plan task plan#3097 / the loan sync).
         # A correction, an opening or a true-up, locks nothing (ruling
         # plan#2782): worked out from the records it files by its day on
         # whichever paycheck stands, and the journal_entries.pay_period_id
-        # cascade takes only the stored copy, which the next re-sync rebuilds.
+        # cascade took only the stored copy, which the next re-sync rebuilt.
         raise PayPeriodLocked(
             blocking, pay_period_locks.locked_refusal(to_delete, blocking),
         )
@@ -310,11 +311,13 @@ def gate_removable_head(
        refuse.  Rows filed in the head are refused by (1) first whatever they
        are dated.
 
-    **What the posted ledger booked in the head is NOT asked here** (ruling
-    **R-PC114**, amending R-PC109's "a balance entry the app booked").  The
-    ledger files every CORRECTION dated before the first paycheck in the
-    EARLIEST one (``PayCalendar.filing_period``, **R-PC53**; a cash movement
-    is filed in its row's own period), and every re-sync re-files there --
+    **What the ledger books in the head is NOT asked here** (ruling
+    **R-PC114**, amending R-PC109's "a balance entry the app booked").  A
+    reader windowing the ledger by paycheck files every CORRECTION dated
+    before the first paycheck in the EARLIEST one
+    (``LedgerLine.filed_period_id`` through ``PayCalendar.filing_period``,
+    **R-PC53**; a cash movement is filed in its row's own period), each time
+    it asks --
     so after "Add earlier paychecks" a loan's opening dated years back sits
     in an added paycheck, and refusing on it made the
     undo die at the first loan payment (review 1 of C21, measured on the

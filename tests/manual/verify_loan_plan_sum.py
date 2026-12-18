@@ -16,8 +16,10 @@ clone, and diff the two outputs from line 2.
 **Every door prints the posted ledger's inputs as well as the plan**: each
 settled payment's split and each anchor's correction off
 :func:`~app.services.loan_ledger.walk_loan_ledger`, and the posting TARGETS
-the walk implies -- what the next deploy's ``backfill_all_loan_postings``
-reconciles the ledger to -- then the plan's payments, the trajectory's
+the walk implies -- the loan's own lines in the ledger the statements read
+(:func:`~app.services.ledger_lines.worked_out_lines` books them by
+:func:`~app.services.ledger_lines.loan_correction_targets`, which builds them
+from the same two target rules) -- then the plan's payments, the trajectory's
 projected splits, the payoff, a balance grid, the what-if lever and the
 projected interest.  It reads only producers present on both sides of
 R16-c-2, so the one file runs on both trees.  *Since plan task plan#2524 the
@@ -167,7 +169,7 @@ from app.services.ledger_lines import (
 )
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.loan_loaders import load_escrow_lines, load_loan_params
-from app.services.loan_posting_service import confirmed_loan_payment_history
+from app.services.loan_walk_reads import confirmed_loan_payment_history
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.services.scenario_resolver import get_baseline_scenario
@@ -227,10 +229,13 @@ def _target_lines(label, kind, account, targets):
 def _ledger_lines(label, account):
     """Print what the POSTED ledger books for a loan: its splits and its targets.
 
-    The posted ledger is a projection of the loan's settled walk, reconciled to
-    target by every deploy (``backfill_all_loan_postings``), so the targets the
-    walk implies ARE what the next deploy writes -- printed here rather than read
-    off the clone's stored postings, which the code under test has not synced.
+    The ledger books a loan's settled walk by its two target rules
+    (:func:`~app.services.ledger_lines.loan_correction_targets`, which the
+    worked-out read sums), so the targets printed here ARE the loan's lines.
+    Until plan task plan#3077 every deploy also reconciled the STORED ledger to
+    them (``backfill_all_loan_postings``), which is why they were printed rather
+    than read off a clone's stored postings, which the code under test had not
+    synced.
     """
     walk = walk_loan_ledger(account.id, get_baseline_scenario(USER_ID).id)
     for outcome in walk.settled_splits:
@@ -249,9 +254,7 @@ def _ledger_lines(label, account):
     )
     _target_lines(
         label, "POST-ANCHOR", account,
-        anchor_correction_targets(
-            walk.anchor_corrections, account, calendar_for(USER_ID),
-        ),
+        anchor_correction_targets(walk.anchor_corrections, account),
     )
 
 
@@ -275,9 +278,7 @@ def _display_lines(label, account, ctx):
         card = None
         print(f"{label}\tCARD\taccount={account.id}\tas_of after today")
     else:
-        card = confirmed_loan_payment_history(
-            account.id, get_baseline_scenario(USER_ID).id, ctx.as_of,
-        )
+        card = confirmed_loan_payment_history(account, ctx)
     for row in card or ():
         named = getattr(row, "installment", None) or getattr(row, "due_date")
         print(

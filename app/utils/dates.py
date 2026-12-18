@@ -111,9 +111,9 @@ def display_today() -> date:
 
     The calendar date it is right now on the user's clock, for surfaces that
     select a civil WINDOW (a tax/calendar year, a "this month") by the user's
-    timezone rather than the server's UTC day.  Storage and the resolver's
-    replay boundary stay UTC (``date.today()``); this is the presentation-layer
-    "now".
+    timezone rather than the server's UTC day.  Storage and a read pass's
+    default as-of (``BalanceContext.build``) stay UTC (``date.today()``); this
+    is the presentation-layer "now".
 
     It keeps a display-tz-attributed figure in the SAME civil year as the
     analytics Taxes tab -- which already derives its year this way

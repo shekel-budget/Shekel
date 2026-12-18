@@ -55,11 +55,12 @@ def _create_loan_account(seed_user):
     """Create a mortgage account with LoanParams for the test user.
 
     A LOCAL factory rather than ``tests._test_helpers.create_loan_account``,
-    moved here with the two classes below.  What tells the two factories apart
-    is that this one does NOT open the loan's genesis posting ledger -- the
-    shared one always does -- and moving these controls onto the shared
-    factory would change what the producers they grade read, not tidy them,
-    so it is left as it was.
+    moved here with the two classes below.  It sets the loan's original
+    principal (250,000) apart from the account's cash anchor (200,000), the
+    one decoy left since plan step R20 dropped ``current_principal``.  *What
+    also told the two factories apart, until plan task plan#3132, was that the
+    shared one opened the loan's genesis postings in the stored ledger and this
+    one did not; neither opens anything now.*
 
     Returns:
         Account: the mortgage account.
@@ -208,7 +209,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             loan = _create_loan_account(seed_user)
             for period in seed_periods[:3]:
                 create_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
                 )
             db.session.commit()
@@ -264,7 +265,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             loan = _create_loan_account(seed_user)
             for period in seed_periods[:3]:
                 create_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
                 )
             db.session.commit()

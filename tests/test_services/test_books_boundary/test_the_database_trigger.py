@@ -45,7 +45,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
         with app.app_context():
             account = seed_user["account"]
             row = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY,
                 name="bulk-probe",
             )
@@ -71,7 +71,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             account = seed_user["account"]
             moved_on = _books_open_on(account) + _ONE_DAY
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=moved_on, name="in-the-way",
             )
             db.session.commit()
@@ -120,7 +120,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             account = seed_user["account"]
             opened_on = _books_open_on(account)
             row = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=opened_on + _ONE_DAY, name="moves-with-the-books",
             )
             db.session.commit()
@@ -168,7 +168,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             account = seed_user["account"]
             opened_on = _books_open_on(account)
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=opened_on + _ONE_DAY, name="after-the-books",
             )
             db.session.commit()
@@ -247,7 +247,7 @@ class TestAnUnsettledRowDoesNotRESERVETheTable:
         with app.app_context():
             account = seed_user["account"]
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY,
                 name="settled-probe",
             )

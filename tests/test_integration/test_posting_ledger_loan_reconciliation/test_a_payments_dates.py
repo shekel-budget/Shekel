@@ -10,7 +10,7 @@ from decimal import Decimal
 from app.services import (
     balance_at,
     loan_anchor_service,
-    loan_posting_service,
+    loan_walk_reads,
     pay_period_write,
     transfer_service,
 )
@@ -18,8 +18,7 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.installment_calendar import monthly_due_date
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
-from tests._ledger_parity import assert_ledger_parity
-from tests._test_helpers import rhythm_of, last_covered_day
+from tests._test_helpers import last_covered_day, read_pass, rhythm_of
 
 from ._helpers import (
     _ANCHOR_BALANCE,
@@ -74,8 +73,6 @@ class TestLatePaidPaymentDating:
         # shadow's copy beside it until plan step balance:X-bi-6-4d-2 made a
         # transfer one row (ruling R-BAL167 class 1).
         payment.due_date = date(2026, 2, 1)
-        db.session.flush()
-        loan_posting_service.sync_loan_postings_all_scenarios(loan.id)
         db.session.commit()
         return payment
 
@@ -102,8 +99,8 @@ class TestLatePaidPaymentDating:
             rows = _confirmed_rows_at(loan.id, scenario_id, _AS_OF)
             assert [row.payment_date for row in rows] == [date(2026, 2, 1)]
 
-            history = loan_posting_service.confirmed_loan_payment_history(
-                loan.id, scenario_id, _AS_OF,
+            history = loan_walk_reads.confirmed_loan_payment_history(
+                loan, read_pass(loan, seed_user["scenario"], _AS_OF),
             )
             assert [row.installment for row in history] == [date(2026, 2, 1)]
 
@@ -227,8 +224,6 @@ class TestLatePaidPaymentDating:
             # made a transfer one row (ruling R-BAL167 class 1), a copy no
             # reader asked after X-bi-6-4b.
             late.due_date = date(2026, 5, 5)
-            db.session.flush()
-            loan_posting_service.sync_loan_postings_all_scenarios(loan.id)
             db.session.commit()
 
             # The pre-fix derivation dates the late payment in the FUTURE, and
@@ -320,23 +315,27 @@ class TestTrueUpAfterLastPaymentIsRead:
             assert confirmed_rows[-1].remaining_balance != ledger
 
 
-class TestDueDateEditReconcilesTheLedger:
-    """Editing a loan payment's due_date re-derives the posted ledger.
+class TestADueDateEditMovesTheLedger:
+    """Editing a loan payment's due_date moves the worked-out ledger.
 
     ``due_date`` became a POSTING INPUT with the installment-basis fix: the
-    genesis write walk orders payments by it and applies its strict
+    genesis walk orders payments by it and applies its strict
     ``anchor_date < due_date`` post-anchor boundary against it, so moving it
     changes which payments an anchor SUBSUMES and therefore the POSTED balance.
 
-    It was NOT in ``transfer_service._POSTING_RELEVANT_FIELDS``, because before
-    the fix the walk derived the due date from ``pay_period_id`` (which IS in the
-    set).  Left out, a due-date edit would move every live READER (the history
-    rows, the payment table, the resolver's replay) while the posted ledger kept
-    the old numbers -- a silent ledger-vs-resolver divergence that would persist
-    until some unrelated chokepoint happened to fire.
+    The fix added it to ``transfer_service._POSTING_RELEVANT_FIELDS``, where it
+    had not been, because the walk had derived the due date from
+    ``pay_period_id`` (already in the set).  Left out, a due-date edit would
+    have moved every live READER (the history rows, the payment table, the
+    resolver's replay) while the stored ledger kept the old numbers -- a silent
+    ledger-vs-resolver divergence that would have persisted until some
+    unrelated chokepoint happened to fire.  The set went with the stored
+    ledger's transfer doors at plan task plan#3075; since plan step plan#2913
+    the figures here are the worked-out read, which follows the due date
+    itself, so this grades the ledger the edit leaves.
     """
 
-    def test_editing_due_date_reposts_the_balance(
+    def test_editing_due_date_moves_the_balance(
         self, app, db, seed_user, seed_periods,
     ):
         """A due-date edit alone moves the ledger, and it stays self-consistent."""
@@ -362,8 +361,7 @@ class TestDueDateEditReconcilesTheLedger:
             posted_after = _ledger_balance(loan.id, scenario_id)
             assert posted_after == _ANCHOR_BALANCE
 
-            # And every reader agrees with the ledger -- the edit reconciled,
-            # rather than leaving the posted numbers behind.  The seam reports
+            # And every reader agrees with the ledger.  The seam reports
             # the balance HELD (negative for a loan, ruling R-CC47), so it is
             # compared through ``owed()``: what the loan owes.
             bctx = BalanceContext(
@@ -372,4 +370,3 @@ class TestDueDateEditReconcilesTheLedger:
             )
             assert owed(balance_at.balance_at(loan, bctx, _AS_OF)) == posted_after
             assert _posted_balance(loan.id, scenario_id) == posted_after
-            assert_ledger_parity(db.session, scenario_id)

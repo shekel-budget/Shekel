@@ -26,10 +26,12 @@ MISSING row, and none is missing, so nothing exercises the sequence today.  It
 bites the first time a value is ADDED to one of those five enums:
 ``seed_reference_data`` emits an id-less INSERT for the new name, PostgreSQL
 asks the sequence for an id, gets 1, and the statement fails on the primary
-key.  That runs at entrypoint step 4 (``scripts/seed_ref_tables.py``), after
-the migrations of step 3 and before the health check -- so the deploy aborts
-with the schema already moved, which is the exact state whose auto-rollback
-cannot work (finding F-8).
+key.  When this revision was written that ran in a deploy step of its own,
+after the migrations had committed and before the health check -- so the deploy
+would have aborted with the schema already moved, which is the exact state
+whose auto-rollback cannot work (finding F-8).  Since ruling R-BAL122 it runs
+inside ``scripts/deploy.sh`` step 3's one transaction, so the same failure
+still aborts the deploy but leaves the schema where it was.
 
 **Measured 2026-08-08.**  A census of EVERY serial/identity sequence in all
 five application schemas (``ref``, ``auth``, ``budget``, ``salary``,
@@ -58,10 +60,10 @@ privilege application role holds USAGE only -- measured,
 false (``scripts/init_db_role.sql`` grants ``USAGE ON ALL SEQUENCES``) -- and
 ``seed_reference_data`` is called from the application factory's dev/test
 bootstrap, which in a container runs as that role (``entrypoint.sh`` exports
-``DATABASE_URL_APP`` at step 9).  There it would raise ``InsufficientPrivilege``
-straight into the factory's existing ``except ProgrammingError``, i.e. become a
-silent no-op.  Migrations run at step 3 under the owner role, which is where a
-privileged one-time repair belongs.
+``DATABASE_URL_APP`` for the web server).  There it would raise
+``InsufficientPrivilege`` straight into the factory's existing ``except ProgrammingError``, i.e. become a
+silent no-op.  Migrations run in ``scripts/deploy.sh`` step 3 under the owner
+role, which is where a privileged one-time repair belongs.
 
 **The statement.**  It is written in terms of the NEXT id rather than the last
 one, which is what makes it exact instead of exact-where-measured::
@@ -90,8 +92,8 @@ scratch table.  With the form above, the three properties hold in ALL eight
   AHEAD of its data -- rows inserted and later deleted -- keeps its position.
   (Scope: single-writer.  The read and the ``setval`` are not one atomic step,
   so a concurrent ``nextval`` between them would be clobbered.  Unreachable
-  here: migrations run at entrypoint step 3, and the only other process is the
-  app role, which measurably holds no INSERT on these tables.)
+  here: migrations run in ``scripts/deploy.sh`` step 3, and the only other
+  process is the app role, which measurably holds no INSERT on these tables.)
 * **Idempotent.**  Not merely stable at the fixpoint -- ``f(f(x)) = f(x)`` from
   any starting state, because after one run the sequence's next value already
   equals the target.
@@ -194,7 +196,7 @@ def downgrade():
     Raises:
         NotImplementedError: Always.  Putting these sequences back behind
             their data restores the state in which adding one value to any of
-            the five enums aborts a deploy at entrypoint step 4.  Nothing
+            the five enums aborts a deploy (``scripts/deploy.sh`` step 3).  Nothing
             downstream reads a sequence POSITION, so there is no schema or
             data reason to revert; the literal SQL is in the message for an
             operator who needs to reproduce the old state deliberately.
@@ -203,7 +205,7 @@ def downgrade():
         "Refusing to revert c7f3a9d1e864: it moved five ref identity "
         "sequences past their own max(id) so the next id-less INSERT cannot "
         "collide on the primary key.  Reverting restores a latent failure "
-        "that aborts the deploy (entrypoint step 4, scripts/seed_ref_tables"
+        "that aborts the deploy (scripts/deploy.sh step 3, app/ref_seeds"
         ".py) the first time a value is added to ref.goal_modes, "
         "ref.income_units, ref.user_roles, ref.compounding_frequencies or "
         "ref.employer_contribution_types.\n\n"

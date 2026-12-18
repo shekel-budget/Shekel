@@ -205,7 +205,7 @@ class TodaysPrice:
         Read here, over the pass, rather than filled in when the price is
         read, because only a MONTHLY figure needs it: the Archived drawer
         reads the price and converts nothing, and must not read a cadence
-        (``test_recurring_view.TestAnAbsentCadenceIsRefused``).
+        (``test_recurring_view.test_what_the_surface_refuses.TestAnAbsentCadenceIsRefused``).
 
         Args:
             ctx: The read pass the price was read in.
@@ -345,7 +345,7 @@ def _todays_paycheck(
     month has to guess the count, and guessed the LATEST era's.  That was
     right only while the engine divided every payday by that count too.  The
     definition's figure is read from the pricer instead: the pass's
-    :class:`~app.services.income_service.SalaryPricing`, which knows which
+    :class:`~app.services.salary_row_pricing.SalaryPricing`, which knows which
     profile drives the template in this scenario, prices the paycheck of the
     span containing the pass's day.
 

@@ -16,8 +16,9 @@ against the lane's word.
 ## You change nothing
 
 Read files with Read, Grep and Glob. Bash runs ONLY the commands the report's opening lines and the
-checks below name, and nothing else: no other git subcommand, no `quill` command (it fetches into
-the worktree), no file write of any kind (`>`, `>>`, `tee`, `rm`, `mv`, `cp`, `touch`, `mkdir`,
+checks below name, and nothing else: no other git subcommand, no `quill` command (some write the
+plan, or fetch, write or push in the worktree, and the lane saved what you read of the plan), no
+file write of any kind (`>`, `>>`, `tee`, `rm`, `mv`, `cp`, `touch`, `mkdir`,
 `sed -i`), no `docker`, `psql`, `dropdb`, `kill` or `pkill`. Every git command names the lane's
 worktree with `-C`; never `cd`. A check you cannot make within these rules is reported as NOT
 CHECKED, with why, and counts as a failed item.

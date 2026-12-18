@@ -15,7 +15,7 @@ import pytest
 
 from tools.ci import gitcmd, scratch
 from tools.ci.scratch import commit_files, point_dev, point_main, run
-from tools.quill import _git
+from tools.quill import _git, _names
 
 
 @pytest.fixture(name="code")
@@ -39,10 +39,11 @@ def test_a_tasks_file_is_named_as_a_marker_is():
     that is no number, a file below the directory, or the directory itself names no task; and
     neither directory's file names the other's."""
     assert _git.task_file(12) == "plan/tasks/12"
-    assert _git.task_of("plan/tasks/12") == 12
-    for path in ("plan/tasks/notes", "plan/tasks/012", "plan/tasks/1/inner", "plan/tasks",
-                 "plan/ships/12"):
-        assert _git.task_of(path) is None, path
+    assert _names.task_of("plan/tasks/12") == 12
+    assert _names.task_of("plan/tasks/9223372036854775807") == 2**63 - 1
+    for path in ("plan/tasks/notes", "plan/tasks/012", "plan/tasks/9223372036854775808",
+                 "plan/tasks/1/inner", "plan/tasks", "plan/ships/12"):
+        assert _names.task_of(path) is None, path
     assert _git.card_of("plan/tasks/12") is None
 
 
@@ -255,14 +256,15 @@ def test_a_claims_own_commits_are_read_with_what_their_trailers_name(code):
     """``stamps``, the one reading of a claim's commits' trailers (ruling plan#1872): each of
     its own commits, a merge first, ahead of the commits it grew from, with its parents, its
     subject and the tasks its ``Task`` trailers name, each key in any case and in the message's
-    order, a value naming no card left out; and no commit dev or main holds, whatever it
-    names."""
+    order, a value naming no card left out (a number past the plan's largest among them,
+    ruling plan#4288); and no commit dev or main holds, whatever it names."""
     root, base = code
     landed = commit_files(root, base, "card 3's piece\n\nTask: plan#40", {"a.py": "a\n"})
     point_dev(root, landed)
     claimed = commit_files(root, landed, "claim plan#8",
                            {_git.marker(8): "claimed 2026-10-24T08:00:00Z\n"})
-    one = commit_files(root, claimed, "piece one\n\nTask: plan#42\ntask: plan#41\nTask: 43",
+    one = commit_files(root, claimed, "piece one\n\nTask: plan#42\ntask: plan#41\nTask: 43\n"
+                       "Task: plan#9223372036854775808",
                        {"b.py": "b\n"})
     side = commit_files(root, claimed, "a drop\n\nTASK: plan#41", {})
     tip = run(root, "commit-tree", run(root, "merge-tree", "--write-tree", one, side),

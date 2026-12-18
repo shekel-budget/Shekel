@@ -86,7 +86,7 @@ def loan_event_stream(
     tests (:func:`app.services.rate_period_engine.due_after_anchor`).  The
     resolver's replay applied it too, through ``is_confirmed_payment_eligible``
     fed the same derivation, until plan step recurrence:R16-e deleted the
-    replay; while it stood the two had to stay on one derivation, or the posted
+    replay; while it stood the two had to stay on one derivation, or the
     ledger and the replayed balance drifted on which payments an anchor
     subsumed.
 
@@ -151,7 +151,7 @@ def loan_event_stream(
         The loan's :class:`~._replay.LoanEventStream` -- its RECORDED facts.
         It carries no projection: the seam appends the forward plan's to a
         copy of this stream (``balance_at._loan_stream``) for a read, and the
-        posted ledger replays it as it is.
+        ledger's walk replays it as it is.
     """
     payments = [
         LoanCashEvent(
@@ -160,8 +160,8 @@ def loan_event_stream(
             ),
             cash=settled_contribution(parent_of(leg)),
             source=leg,
-            # The ONE clock, read once here: the settled day the posting
-            # writer stamps the entry with, and the day the fold counts the
+            # The ONE clock, read once here: the settled day the ledger books
+            # the payment's split on, and the day the fold counts the
             # principal from (plan step recurrence:R16-c-1 moved the read
             # from ``dated_deltas`` onto the event, so the projections the
             # seam appends carry their own day under the same name).

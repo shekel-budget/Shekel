@@ -49,8 +49,8 @@ from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 # inside ``balance_at`` as a private submodule instead.
 #
 # Scope (the D3 residue): the PUBLIC packages that hold balance INGREDIENTS
-# outside W9910's protection -- the two genesis loan-ledger packages (the
-# posting attribution reads and the walk they are built on), the cash ledger
+# outside W9910's protection -- the genesis loan-ledger packages (the walk
+# and the loan page's reads of it), the cash ledger
 # leaf, the loan resolver tier and its db-facing seeding module, and the
 # account-kind classifier.  The ``balance_at`` seam package is deliberately NOT
 # scoped: its public functions ARE the seam entries every consumer is supposed
@@ -100,7 +100,13 @@ _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
 })
 _LOAN_LEDGER_DEFINING_MODULES = frozenset({
     "app.services.loan_ledger",
-    "app.services.loan_posting_service",
+    # The loan detail page's two surfaces, read off the walk: they were the
+    # posting package's ``_display`` until plan task plan#3133 moved them
+    # here, and the scope moved with them, so a balance-at-T reader born
+    # beside them errors at its definition as it did there.  The posting
+    # package itself (``app.services.loan_posting_service``), its writers,
+    # was scoped here until that task deleted it.
+    "app.services.loan_walk_reads",
 })
 # The loan-payment LOADER module (plan step D3, from its adversarial review).
 # Its PRIVILEGE is gone -- plan step E1d-b took it off the reader allowlist above
@@ -360,7 +366,7 @@ _FENCED_MODULE_RULINGS = {
         "purchase_source",
         "purchase_target",
         # The correction rules: what each opening, true-up or payment split
-        # BOOKS, leg by leg, keyed (kind, period, date) -- the jump a
+        # BOOKS, leg by leg, keyed (kind, budgeted period, date) -- the jump a
         # correction makes, never the balance it lands on -- and the
         # same-key merge, which returns nothing.
         "account_correction_targets",
@@ -368,24 +374,24 @@ _FENCED_MODULE_RULINGS = {
         "loan_correction_targets",
         "merge_target_legs",
         "payment_split_targets",
-        # The account walk FRAMES the seam's own published assertion replay
-        # (``balance_at.assertion_corrections``, ruled at the seam's door):
-        # each correction's ``ledger_before`` is that replay's figure carried
-        # through unchanged, at an assertion's moment only.  It adds no reach
-        # the seam's door does not already give, and answers no balance at
-        # an arbitrary T.
-        "walk_account_ledger",
-        # Its framing over a walk the caller holds (plan task plan#2648,
-        # ruling plan#2623), so the worked-out read frames each account's
-        # walk from the owner's one load: ``walk_account_ledger``'s framing
-        # without its load, its missing-account answer or its loan refusal
-        # -- it is kind-blind, and the read's own dispatch walks a loan
-        # elsewhere -- ruled on its grounds: the replay's figure carried
-        # through, at an assertion's moment only.
+        # The account walk's framing, over a walk the caller holds (plan task
+        # plan#2648, ruling plan#2623), so the worked-out read frames each
+        # account's walk from the owner's one load.  It FRAMES the seam's own
+        # published assertion replay (``balance_at.assertion_corrections``,
+        # ruled at the seam's door): each correction's ``ledger_before`` is
+        # that replay's figure carried through unchanged, at an assertion's
+        # moment only.  It adds no reach the seam's door does not already
+        # give, and answers no balance at an arbitrary T.  It is kind-blind,
+        # and the read's own dispatch walks a loan elsewhere.  Its account
+        # door ``walk_account_ledger`` (the same framing with its own load and
+        # a loan refusal) was ruled here on these grounds until plan task
+        # plan#3155 deleted it, once its one caller, the stored ledger's
+        # writer, had gone at plan task plan#3133.
         "account_corrections",
         # The worked-out read (plan task plan#2526): every LINE of one
-        # owner's ledger -- each amount on a chart account, its paycheck and
-        # day, built by the rules above -- and never a sum of them.  The
+        # owner's ledger -- each amount on a chart account, the paycheck its
+        # record names and its day, built by the rules above -- and never a
+        # sum of them.  The
         # ground ``cash_ledger.settled_cash_facts`` and
         # ``loan_ledger.walk_loan_ledger`` are ruled on: a loader of facts,
         # where folding them to a balance at T is a reader's step, and a
@@ -396,6 +402,9 @@ _FENCED_MODULE_RULINGS = {
         # Whether an account holds one of those lines, the re-type refusal's
         # question (ruling plan#2785): a yes or no, never money.
         "accounts_hold_lines",
+        # The paycheck ONE line files in, for a reader windowing by paycheck
+        # (finding plan#2875): a paycheck id, never money.
+        "filed_period_id",
     })),
     # The account-KIND classifier -- why it is scoped is recorded once, at
     # :data:`_KIND_CLASSIFIER_MODULES`.  Its ``find_period_containing_date``
@@ -432,7 +441,7 @@ _FENCED_MODULE_RULINGS = {
             # at plan step D-fold.  So a consumer holding a walk cannot reach a
             # balance from a public leaf name, and the walk needs no fence -- it was
             # fenced only while the fold was one call away in the same leaf.  Both
-            # sides take it: the posting writer projects it into corrections, the
+            # sides take it: the worked-out ledger books corrections off it, the
             # seam's read pass folds it.
             "walk_loan_ledger",
             # The same walk for many loans (plan task plan#2649, ruling
@@ -602,13 +611,12 @@ _FENCED_MODULE_RULINGS = {
             "projection_boundary",
             "replay_loan_stream",
             "with_contract_charges",
-            # ``LoanLedgerWalk``'s two views (recurrence:R16-c-1), its
-            # emptiness test (plan task plan#2615) and ``PaymentOutcome``'s ten
-            # read-through properties.  Not one of them derives anything:
-            # ``settled_splits`` / ``projected_splits`` filter the walk's own
-            # outcome list by its ``is_projected`` flag, ``is_empty`` answers
-            # whether the walk holds any correction or outcome at all (a
-            # ``bool``, which cannot yield a figure), and each
+            # ``LoanLedgerWalk``'s two views (recurrence:R16-c-1) and
+            # ``PaymentOutcome``'s ten read-through properties.  Not one of
+            # them derives anything: ``settled_splits`` / ``projected_splits``
+            # filter the walk's own outcome list by its ``is_projected`` flag
+            # (its emptiness test, ruled here from plan task plan#2615, went
+            # with its one caller at finding plan#2875), and each
             # property returns a field of the outcome's ``event`` or ``split``
             # under the flat name every reader spells (``outcome.principal`` for
             # ``outcome.split.principal``).  ``balance_after`` is the replay's
@@ -629,7 +637,6 @@ _FENCED_MODULE_RULINGS = {
             "escrow",
             "excess",
             "interest",
-            "is_empty",
             "principal",
             "projected_splits",
             "settled_splits",
@@ -646,18 +653,20 @@ _FENCED_MODULE_RULINGS = {
             #     to carry a caveat ("a ``PayPeriod`` is an ORM row, so money is
             #     reachable by relationship; a period is not an account's
             #     balance") that the two survivors do not need.
-            # ``projection_visible_on`` (plan step recurrence:R16-f) is the
-            # third: ruling D1's clamp for a payment that has not happened.
+            # ``projection_visible_on`` (plan step recurrence:R16-f) was a
+            # third, ruling D1's clamp for a payment that has not happened,
+            # until ruling plan#4805 moved the one clamp for cash and loans
+            # below both packages (``app.utils.plan_landing.landing_day``).
             "anchor_visible_on",
             "payment_visible_on",
-            "projection_visible_on",
             # The walk's events re-keyed by their visible dates (plan step
             # E1a): what ONE event contributed and when it counts -- dated
             # FACTS a consumer can already read off the public splits and
-            # corrections.  Shared by the seam's fold AND the posting writer's
-            # checked-projection assert precisely so neither carries its own
-            # copy of the one clock; the prefix-sum that turns the list into a
-            # balance-at-T stays seam-private (``balance_at._fold``).
+            # corrections.  Read by the seam's fold, so the one clock has one
+            # statement (the posting writer's checked-projection assert shared
+            # it until plan task plan#3093 deleted the assert); the prefix-sum
+            # that turns the list into a balance-at-T stays seam-private
+            # (``balance_at._fold``).
             "dated_deltas",
             # ``confirmed_shadows_through``, a date-bounded loader of settled
             # payments' legs, was ruled here until plan task plan#4002 deleted
@@ -673,45 +682,24 @@ _FENCED_MODULE_RULINGS = {
             # longer defines would un-fence whatever later takes the name.
         }),
     ),
-    # The genesis loan-ledger package.  Scoped WHOLE, not one submodule: a new
-    # balance-at-T reader born in ``_display`` would reproduce exactly the hole
-    # this check exists to kill.  Its producer set is EMPTY as of plan step E1e,
-    # which DELETED the two sum-of-postings balance readers that were the last
-    # public producers outside the seam anywhere in ``app/`` (see the header
-    # comment); this package is the general ledger -- balance sheet, statements,
-    # attribution -- and never the answer to "what do I owe" (plan Section 3).
-    "app.services.loan_posting_service": (
+    # (The genesis loan-ledger package ``app.services.loan_posting_service``
+    # was ruled here, its producer set EMPTY since plan step E1e and its
+    # non-producers the stored ledger's loan writers, until plan task
+    # plan#3133 deleted it; its two page reads are ruled below.)
+    # The loan detail page's two surfaces, read off the loan's walk (plan task
+    # plan#3133 moved them from the posting package's ``_display``).
+    "app.services.loan_walk_reads": (
         frozenset(), frozenset({
             # Rich row detail: the payment-history table's per-payment cash /
             # principal / interest / escrow split.  Rows, not a balance-at-T.
             # (Its schedule-row sibling ``confirmed_loan_history_rows`` was
             # deleted at plan step E1d-b; the yearly tax / paid-YTD figures folded
-            # off the postings onto the loan ledger at steps C3c / C6c, so this
-            # package no longer exposes either.)
+            # off the postings onto the loan ledger at steps C3c / C6c, so no
+            # module here exposes either.)
             "confirmed_loan_payment_history",
             # The anchor EVENT rows (the source documents behind a balance), not
             # the balance itself.
             "loan_balance_anchor_history",
-            # The scenario ids a loan has a payment in: the enumeration the
-            # all-scenario re-sync and the tracking-start refusal (rulings
-            # R-R114, R-R115) walk.  Ids, never a balance.
-            "scenarios_with_loan_payments",
-            # WRITERS.  Everything below emits or reconciles postings; a writer
-            # is not a balance reader, and the ledger-write path has its own
-            # seams (``posting_service._emit_balanced_entry``).  The two
-            # single-half syncs, the per-half reconciles and the delete-side
-            # split reversal went at plan step ``balance:X-bi-6-3`` (ruling
-            # **R-BAL102**): ONE reconcile over the walk, driven by the one
-            # sync, and a split keyed by no row to reverse ahead of a delete.
-            "reconcile_loan_corrections",
-            # (The two TARGET builders that reconcile consumes moved into the
-            # worked-out ledger at plan task plan#2526 and are ruled under
-            # ``app.services.ledger_lines`` below.)
-            "sync_loan_postings",
-            "sync_loan_postings_all_scenarios",
-            "sync_all_scenarios_or_duplicate",
-            "backfill_all_loan_postings",
-            "resync_user_loan_postings",
         }),
     ),
     # The read pass's context (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`) -- the
@@ -860,6 +848,11 @@ _FENCED_MODULE_RULINGS = {
         # oldest of them.  Rows, not figures.
         "active_recurring_transfer_templates",
         "active_recurring_transfer_template",
+        # The same rows from EITHER side of the account (plan step
+        # pay_calendar:C9): the definitions the cash fold's estimated tier
+        # walks past the last saved paycheck.  Rows, not figures; the seam
+        # prices them.
+        "active_recurring_transfer_templates_on",
         # The other direction: which ACCOUNT a definition pays into.  A row off
         # the template's own FK column, moved here from ``loan_recurrence_sync``
         # at plan step R16-b-2 (ruling R-R70) so the balance seam's identity

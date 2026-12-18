@@ -55,9 +55,9 @@ migration for existing databases, ``scripts/init_database.py`` for the
 fresh-DB path that stamps past the migration chain, and
 ``scripts/build_test_template.py`` for the test template) **plus one psql
 caller that cannot import this module**: ``scripts/init_db_role.sql``, which
-``entrypoint.sh`` re-runs on EVERY container start and whose blanket
-``GRANT ... ON ALL TABLES IN SCHEMA budget`` would otherwise silently
-re-grant ``UPDATE, DELETE`` on the ledger tables at each restart, undoing a
+the deploy (``scripts/deploy.sh``, step 2) re-runs on EVERY deploy and whose
+blanket ``GRANT ... ON ALL TABLES IN SCHEMA budget`` would otherwise silently
+re-grant ``UPDATE, DELETE`` on the ledger tables at each one, undoing a
 one-time migration.  That file carries the same targeted REVOKE in SQL form
 with a cross-reference here; a change to either MUST be mirrored in the
 other.
@@ -217,11 +217,13 @@ _APP_ROLE = "shekel_app"
 _LEDGER_TABLES = "budget.journal_entries, budget.account_postings"
 
 # Both statements are wrapped in a role-existence guard (the same pattern the
-# audit rebuild migration a5be2a99ea14 uses) so they succeed on a database
-# where the production app role has never been provisioned -- a developer
-# laptop, CI, or the per-worker test clones, where the role exists only for
-# the duration of a role-privilege test.  REVOKE and GRANT are idempotent, so
-# re-running either is indistinguishable from running it once.
+# audit rebuild migration a5be2a99ea14 uses) so they succeed on a cluster
+# where the production app role has never been provisioned.  The test cluster
+# is not one: ``scripts/build_test_db_image.py`` creates the role before the
+# template is built, as the database container does
+# (``deploy/postgres/provision_roles.sh``) before the deploy migrates.  REVOKE
+# and GRANT are idempotent, so re-running either is indistinguishable from
+# running it once.
 _REVOKE_LEDGER_WRITE_SQL = f"""
 DO $$
 BEGIN
@@ -265,8 +267,8 @@ def apply_ledger_append_only_privileges(executor: Callable[[str], object]) -> No
         executor: Single-argument callable that accepts a SQL string and
             runs it.  Same contract as :func:`apply_posting_infrastructure`;
             must run with a role privileged to REVOKE (the owner role -- the
-            migration runner, the entrypoint, and the test-template builder
-            all do).
+            migration runner, the deploy, and the test-template builder all
+            do).
     """
     executor(_REVOKE_LEDGER_WRITE_SQL)
 

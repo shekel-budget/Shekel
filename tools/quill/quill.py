@@ -50,15 +50,18 @@ step's Effort too, which ``effort`` refuses to set on a split step (ruling plan#
 ``sync`` runs every three hours on this host (``shekel-plan-sync.timer``, its units' sources in
 ``/opt/docker/scripts``) from its own clone ``~/projects/shekel-plan-sync`` at dev's tip; a run
 that fails, or exits 1 on a REPORT, pushes its last fifteen log lines (plan#1809), and ``next``
-says when sync is behind.  ``next`` hands out Urgent, then High, then the board's order, a step's
-unfinished prerequisites just ahead of it, never one On hold (rulings plan#1830, plan#1831,
-plan#1832; :mod:`_next`).  ``watch`` runs every minute from the same clone, never beside
-``sync`` (``shekel-plan-watch.timer``): the same producer over each card whose branch moved
-since its last pass, so the board shows a push within a minute (rulings plan#1871, plan#1874,
-:mod:`_watch`).  ``answer`` answers the developer's comments on a card, and ``next``
-names each claimed card, and each task under one, holding one no answer has followed
-(plan#1822, ruling plan#1924, :mod:`_comments`).  ``note`` posts a stop's note on the task a
-claimed card's next session starts and prints its prompt (rulings plan#1921, plan#1922,
+says when sync is behind.  ``next`` hands out Urgent, then High, Medium, Low and the rest, each in
+the board's order, a step's unfinished prerequisites just ahead of it, never one On hold (rulings
+plan#1830, plan#1831, plan#1832, plan#4016; :mod:`_next`), and ``sync`` and ``priority`` keep
+the board in those groups, the developer's order kept inside each (the regroup, rulings
+plan#4011, plan#4012, :mod:`_regroup_pass`), and ``move`` refuses a place in another group
+(:mod:`_move`).  ``watch`` runs every minute from the
+same clone, never beside ``sync`` (``shekel-plan-watch.timer``): the same producer over each card
+whose branch moved since its last pass, so the board shows a push within a minute (rulings
+plan#1871, plan#1874, :mod:`_watch`).  ``answer`` answers the developer's comments on
+a card, and ``next`` names each claimed card, and each task under one, holding one no answer has
+followed (plan#1822, ruling plan#1924, :mod:`_comments`).  ``note`` posts a stop's note on the
+task a claimed card's next session starts and prints its prompt (rulings plan#1921, plan#1922,
 :mod:`_notes`).
 ``pr`` opens a card's pull request into ``dev``, its text naming the card so the card links it,
 and ``file question --owner`` links a question to the step it is asked for, a link its ruling
@@ -131,7 +134,6 @@ failure cut short.
 from __future__ import annotations
 
 import argparse
-import difflib
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -150,12 +152,12 @@ from tools.quill import (
     _git,
     _notes,
     _pr,
+    _regroup_pass,
     _relabel,
     _status,
     _sync,
     _tasks,
     _versions,
-    _waits,
     _watch,
 )
 from tools.quill._arcs import other_labels
@@ -172,8 +174,10 @@ from tools.quill._export import cmd_export
 from tools.quill._fields import ON_HOLD
 from tools.quill._filing import cmd_file
 from tools.quill._github import CredentialsError, GitHubError
+from tools.quill._move import cmd_move
 from tools.quill._next import next_step, unranked_lines
 from tools.quill._show import cmd_show
+from tools.quill._spec_history import cmd_spec_history, cmd_spec_revert
 from tools.quill._state import (
     STALE_CLAIM,
     SyncPlan,
@@ -210,25 +214,23 @@ from tools.quill.check import (
 )
 from tools.quill.setup_tracker import (
     FILING,
-    IN_ORDER,
     PLAN,
     TASK,
 )
 
-#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.  The
-#: release tool's command line reaches it the same way (``tools/release/release.py``).
+#: How a command reaches the plan's tracker: quill's App, narrowed to its repository.
 CONNECT = partial(Tracker.connect, PLAN)
 
 
 # -- next, claim, release -----------------------------------------------------
 
 def cmd_next(args, tracker: Tracker, root: Path) -> int:
-    """The step :func:`_next.next_step` hands out, Urgent, then High, then the board's order, each
-    step's unfinished prerequisites just ahead of it, and never one On hold; then how far ``sync``
-    is behind (:func:`_sync.behind`), what it cannot offer that a person must act on, each step
-    waiting on one On hold, by name (ruling plan#1830, plan#1820's spec), each piece of a split
-    step on the board that no Priority ranks (:func:`_next.unranked_lines`, ruling plan#3304),
-    whether a release is due
+    """The step :func:`_next.next_step` hands out, Urgent, then High, Medium, Low and the rest,
+    each in the board's order (ruling plan#4016), each step's unfinished prerequisites just ahead
+    of it, and never one On hold; then how far ``sync`` is behind (:func:`_sync.behind`), what it
+    cannot offer that a person must act on, each step waiting on one On hold, by name (ruling
+    plan#1830, plan#1820's spec), each piece of a split step on the board that no Priority ranks
+    (:func:`_next.unranked_lines`, ruling plan#3304), whether a release is due
     for a version (:func:`_versions.due_line`, ruling plan#2829), and last,
     after every line no further read can cost, each claimed card, and each task under one,
     holding a comment of the developer's that no answer of quill's has followed (plan#1822,
@@ -400,16 +402,14 @@ def _card_refusal(card: Card) -> str | None:
     return None
 
 
-def _text_refusal(card: Card, path: str, body: str, old: str) -> str | None:
-    """Why ``body``, read from ``path``, is not ``card``'s new text over ``old``, its text as
-    it stands; None when it may be.
+def _text_refusal(card: Card, path: str, body: str) -> str | None:
+    """Why ``body``, read from ``path``, is not ``card``'s new text; None when it may be.
 
     A text that is only space would blank the card's spec or question: edit
     never blanks a text (a finding's, the check refuses too).  A question's
     text in a ruling's shape is what only its conversion writes: ``_filing``
     reads such an edit of quill's as an earlier conversion's
-    (``_Asked.converted_before``).  A text dropping a line that holds what the weekly update
-    told is one ``quill sync`` would file again (:func:`_waits.edit_refusal`).
+    (``_Asked.converted_before``).
     """
     if not body.strip():
         return f"{path} holds no text: edit never blanks a card's text"
@@ -418,7 +418,7 @@ def _text_refusal(card: Card, path: str, body: str, old: str) -> str | None:
                 "...\" then \"Answer: ...\"), which only its conversion writes: `quill file "
                 f"ruling --from-question plan#{card.number}` turns an answered question into "
                 "its ruling")
-    return _waits.edit_refusal(f"plan#{card.number}", old, body)
+    return None
 
 
 def cmd_edit(args, tracker: Tracker, _root: Path) -> int:
@@ -441,7 +441,7 @@ def cmd_edit(args, tracker: Tracker, _root: Path) -> int:
     body = old = None
     if args.body_file is not None:
         body, old = _read(args.body_file), tracker.body(card.number)
-        if why := _text_refusal(card, args.body_file, body, old):
+        if why := _text_refusal(card, args.body_file, body):
             raise Refused(why)
     written = {part for part, new in ((TITLE, args.title), (BODY, body)) if new is not None}
     draft = Draft(card.kind, card.title if args.title is None else args.title, body,
@@ -479,7 +479,7 @@ def cmd_comment(args, tracker: Tracker, _root: Path) -> int:
     return 0
 
 
-# -- block, move, drop ----------------------------------------------------------
+# -- block, drop ----------------------------------------------------------------
 
 def cmd_block(args, tracker: Tracker, root: Path) -> int:
     """Record (or with ``--remove``, delete) that one card is blocked by another; for an open
@@ -498,54 +498,6 @@ def cmd_block(args, tracker: Tracker, root: Path) -> int:
     else:
         tracker.block(card.number, blocker)
         print(f"plan#{card.number} is blocked by plan#{blocker.number}")
-    return 0
-
-
-def _not_in_order(card: Card) -> str:
-    """Why nothing is moved after ``card``, which the board's order read does not list: a step
-    or question off the board, or on it but not yet listed by a read that lags a write
-    (``_tracker``'s doctrine); any other kind, a task among them, is in no place of it."""
-    if card.kind not in IN_ORDER:
-        return (f"plan#{card.number} is not in the board's order, its steps and questions "
-                "(R-BAL177)")
-    if card.board_item is None:
-        return (f"{_label(card)} is not on the board, so nothing is placed after it: put it "
-                f"on first (`quill move plan#{card.number} --top`, `--bottom` or `--after`)")
-    return (f"{_label(card)} is on the board, but the board's order read does not list it yet: "
-            "the board lags a write; run this again")
-
-
-def cmd_move(args, tracker: Tracker, root: Path) -> int:
-    """Put a step or question at a place in the board's order."""
-    card = _one(tracker, args.card)
-    shipped = _git.read(root).shipped.cards
-    cards = with_closure(tracker, {card.number: card})
-    if card.kind not in IN_ORDER or not card.is_open or is_container(card, cards, shipped):
-        raise Refused(f"the board's order holds open steps and questions only (a task nests "
-                      f"under its step in no order, ruling plan#1814), and no step split into "
-                      f"leaves (R-BAL177, R-BAL179): {_label(card)}")
-    if filing_unfinished(card) and card.kind == "step":
-        raise Refused(f"{_label(card)}'s filing has not finished (R-BAL202): finish it first.  "
-                      "If it is a leaf -- one whose link has not landed reads as a top-level "
-                      "step -- its `quill file` command moves it again after this move")
-    order = tracker.board.order()
-    items = dict(order)
-    if args.after is not None:
-        if args.after not in items:
-            raise Refused(_not_in_order(_one(tracker, args.after)))
-        after = items[args.after]
-    elif args.bottom:
-        rest = [item for number, item in order if number != card.number]
-        after = rest[-1] if rest else None
-    else:
-        after = None
-    item = items.get(card.number)
-    if item is None:
-        item = tracker.board.add(card)
-        print(f"  board: added {_label(card)} at the bottom")
-    shown = tracker.board.place(item, after)
-    print(f"moved {_label(card)}" + ("" if shown else
-                                     " -- the board has not shown it yet; re-read it later"))
     return 0
 
 
@@ -781,9 +733,9 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     :func:`_tasks.put_on_board`); and then write the board's Status of every card it holds
     from git (rulings plan#1873, plan#1905, :func:`_status.sync_statuses`).  Each is display
     of the plan, so a failed write in one costs nothing above it; run again, it makes the
-    writes still owed.  Last, file a card for each pull request or issue the weekly update
-    told a wait on while no card for it is open, and put each later wait told there on that
-    card (rulings plan#3619, plan#3620, plan#3722, :func:`_waits.file_waits`).
+    writes still owed.  Last, move each card the board holds out of its Priority's group back
+    into it, over the cards it read (the regroup, rulings plan#4011, plan#4012,
+    :func:`_regroup_pass.sync_pass`), where a Priority set on the web is seen.
 
     Prints a REPORT for each thing a person must fix in the tracker, which makes
     it exit 1, and a HISTORY line for each thing ``dev`` and ``main`` already hold
@@ -791,8 +743,8 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     about the cards it decides, and each entry under ``plan/ships`` or ``plan/tasks`` there
     that is no card's (:attr:`_git.Shipped.history`).
 
-    What it reads: :func:`_sync.every_card`, and the waits pass its own (:mod:`_waits`).
-    ``quill watch`` runs the same producer over the cards a moved branch names (:mod:`_watch`).
+    What it reads: :func:`_sync.every_card`.  ``quill watch`` runs the same producer over the
+    cards a moved branch names (:mod:`_watch`).
     """
     reads = _git.read(root)
     shipped = reads.shipped.cards
@@ -805,75 +757,8 @@ def cmd_sync(args, tracker: Tracker, root: Path) -> int:
     _tasks.put_on_board(tracker, decided.cards, args.dry_run)
     for line in (shown := _status.sync_statuses(tracker, decided.cards, reads, args.dry_run)):
         print(f"REPORT: {line}")
-    waits = _waits.file_waits(tracker, args.dry_run)
-    return 1 if changes.reports or reports or shown or waits else 0
-
-
-# -- spec-history, spec-revert ------------------------------------------------------
-
-def _since(root: Path, text: str) -> datetime:
-    """``--since``: an ISO date or time, or a branch (when its work started,
-    :func:`_git.started`)."""
-    try:
-        when = datetime.fromisoformat(text)
-    except ValueError:
-        when = datetime.fromisoformat(_git.started(root, text))
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
-
-
-def _diff(before: str, after: str, label: str) -> str:
-    """A unified diff of two bodies."""
-    return "".join(difflib.unified_diff(
-        before.splitlines(keepends=True), after.splitlines(keepends=True),
-        "before", label, lineterm="\n",
-    ))
-
-
-def cmd_spec_history(args, tracker: Tracker, root: Path) -> int:
-    """Every saved change to a card's body in a window, for the review R-BAL174 requires."""
-    _one(tracker, args.card)
-    _, versions = tracker.edits(args.card)
-    since = _since(root, args.since) if args.since else None
-    shown = 0
-    for index, version in enumerate(versions):
-        if since and datetime.fromisoformat(version.edited_at) < since:
-            continue
-        before = versions[index - 1].body if index else ""
-        what = "filed" if index == 0 else f"edit {version.edit_id}"
-        print(f"== {what}, {version.edited_at} by {version.editor}")
-        print(_diff(before, version.body, version.edited_at) or "(no change to the text)")
-        shown += 1
-    if not shown:
-        last = versions[-1]
-        print(f"plan#{args.card}'s body has not changed since {args.since} (last saved "
-              f"{last.edited_at} by {last.editor})")
-    return 0
-
-
-def cmd_spec_revert(args, tracker: Tracker, _root: Path) -> int:
-    """Restore a card's body to an earlier saved version, by hand.
-
-    The body is read again just before the write, and the write is refused if
-    it changed since the history was read: the diff printed is then still the
-    change made.  (GitHub offers no conditional issue write, so a change in the
-    instant between that read and the write is not seen.)
-    """
-    _one(tracker, args.card)
-    body, versions = tracker.edits(args.card)
-    chosen = [version for version in versions if version.edit_id == args.to]
-    if not chosen:
-        raise Refused(f"plan#{args.card} has no saved version {args.to!r}; "
-                      f"`quill spec-history plan#{args.card}` lists them")
-    if chosen[0].body == body:
-        raise Refused(f"plan#{args.card}'s body already is that version")
-    print(_diff(body, chosen[0].body, f"version {args.to}"))
-    if tracker.body(args.card) != body:
-        raise Refused(f"plan#{args.card} changed while its history was read; nothing was "
-                      "written: run it again")
-    tracker.set_body(args.card, chosen[0].body)
-    print(f"restored plan#{args.card}'s body to the version saved {chosen[0].edited_at} "
-          f"by {chosen[0].editor}")
-    return 0
+    _regroup_pass.sync_pass(tracker, decided.cards, changes, args.dry_run)
+    return 1 if changes.reports or reports or shown else 0
 
 
 # -- the command line -----------------------------------------------------------------

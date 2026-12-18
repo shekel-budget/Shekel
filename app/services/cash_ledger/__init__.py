@@ -47,6 +47,10 @@ payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.
+A transaction template's occurrence is priced there too (plan step
+``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
+paycheck its row would live in, rule 3 on its due date, by the arms a written
+transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -152,12 +156,11 @@ since plan step X-f3c-1: that is a policy an account's KIND decides (ruling
 **R-FO**), this package is kind-blind (ruling **R-J**), and the replay lives in
 ``balance_at._assertions`` beside the total it is a policy about.  The seam's
 read fold TAKES these facts, and since plan step X-c2b2 every cash figure on
-every screen is that fold sampled at a date.  The posting WRITER is the second
-consumer since plan task plan#2525:
-:func:`app.services.ledger_lines.walk_account_ledger` books the
-fold's own assertion replay over this walk, where it had replayed the
-assertions over its own STORED postings -- so a stale posting is a detectable
-difference from the records rather than a second opinion about them.
+every screen is that fold sampled at a date.  The worked-out ledger is the
+second consumer, as the stored ledger's writer was from plan task plan#2525:
+:func:`app.services.ledger_lines._account_walk.account_corrections` frames
+the fold's own assertion replay over this walk, where that writer had first
+replayed the assertions over its own STORED postings.
 Still-Projected rows are NOT in the walk: their effective date depends
 on the reader's as-of (ruling R-G), so they are the seam fold's tier.
 
@@ -226,7 +229,13 @@ from ._amount_rule import (
     is_loan_payment_definition,
     transfer_amount_rule,
 )
-from ._definition_cash import DefinitionRow, definition_cash, stated_price
+from ._definition_cash import (
+    DefinitionRow,
+    TransactionDefinitionRow,
+    definition_cash,
+    stated_price,
+    transaction_definition_cash,
+)
 from ._amount_source import (
     amounts_by_key,
     resolve_amount,
@@ -263,6 +272,7 @@ from ._books import (
     reject_books_open_on_or_after_matched_lines,
     reject_books_open_on_or_after_movements,
     reject_line_before_books_open,
+    reject_loan_start_on_or_after_records,
     reject_movement_before_books_open,
 )
 from ._events import (
@@ -284,9 +294,13 @@ from ._facts import (
 )
 from ._flows import sum_projected
 from ._openings import (
+    BooksStart,
+    BooksStartKind,
     CashOpeningFact,
     account_opening_fact,
+    books_start,
     governing_account_opening,
+    required_books_start,
 )
 from ._walk import (
     CashLedgerWalk,
@@ -300,7 +314,10 @@ __all__ = [
     "AmountBasis",
     "AmountRule",
     "DefinitionRow",
+    "TransactionDefinitionRow",
     "AnchorPoint",
+    "BooksStart",
+    "BooksStartKind",
     "LoanPricing",
     "governing_account_opening",
     "in_flight_movements",
@@ -319,6 +336,7 @@ __all__ = [
     "baseline_amount_basis",
     "derived_amount_basis",
     "books_hold",
+    "books_start",
     "amount_rule",
     "definition_cash",
     "is_loan_payment_definition",
@@ -360,11 +378,14 @@ __all__ = [
     "transfer_template_pricing_load_options",
     "valuation_load_options",
     "reject_line_before_books_open",
+    "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
+    "required_books_start",
     "settled_amounts_by_key",
     "settled_cash_facts",
     "stated_price",
     "statement_coverage",
     "sum_projected",
+    "transaction_definition_cash",
     "walk_cash_ledger",
 ]

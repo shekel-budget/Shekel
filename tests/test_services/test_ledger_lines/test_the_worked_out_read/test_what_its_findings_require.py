@@ -33,7 +33,7 @@ from app.services.ledger_lines import (
     transit_key,
 )
 from app.services.settle_day import record_settle_day
-from app.services.transfer_legs import transfer_family_movements
+from app.services.transfer_legs import transfer_sides
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -154,9 +154,10 @@ class TestASourceThatLeftHasNoLine:
     """Finding N-162 (plan#1356): a source that left the settled set drops out.
 
     A walk that re-derives one account cannot see a source that LEFT it,
-    because the walk reads only what is still there; the stored ledger needs
-    the reversal a door writes as the source leaves.  The worked-out read has
-    no store to reverse: it is the records each time it is read, so a source
+    because the walk reads only what is still there; the stored ledger needed
+    the reversal a door wrote as the source left, until plan step plan#2914
+    stopped the doors writing it.  The worked-out read has no store to
+    reverse: it is the records each time it is read, so a source
     that left reads as one that never settled -- its movement lines AND what
     it had done to every account's corrections.
     """
@@ -283,8 +284,8 @@ class TestAMovedSettleDayIsReadWhereItLands:
     Nothing special: the read is the records each time, so a settle day
     moved across a balance check moves the movement's lines and the check's
     true-up with it, both ways.  ``TestASettleDayMoveAcrossAnAssertion``
-    (``test_account_posting_service.py``) shows the stored half through the
-    same door.
+    (``test_an_accounts_corrections/test_its_lines.py``) shows the walk's half
+    beside the read's, through the same door.
     """
 
     def test_a_day_moved_past_a_balance_check_and_back_moves_its_true_up(
@@ -374,11 +375,8 @@ class TestATransferHasOneRule:
                 seed_user, _db.session, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"),
             )
-            movements = {
-                movement.account_id: movement
-                for movement, _leg in transfer_family_movements(xfer)
-            }
-            out, back = movements[checking.id], movements[savings.id]
+            out, back = (leg.record for leg in transfer_sides(xfer))
+            assert (out.account_id, back.account_id) == (checking.id, savings.id)
 
             lines = [line for line in _read(seed_user) if line.movement_id]
 

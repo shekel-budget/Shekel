@@ -180,7 +180,6 @@ from app.services.loan_ledger import (
     LoanCalendar,
     LoanEventStream,
     contract_projections,
-    projection_visible_on,
 )
 from app.services.cash_ledger import (
     AmountBasis,
@@ -195,6 +194,7 @@ from app.services.loan_loaders import loan_payment_due_date
 from app.services.rate_period_engine import due_after_anchor
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.dates import add_months
+from app.utils.plan_landing import landing_day
 
 from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
@@ -244,8 +244,9 @@ class _ForwardInputs:
             (:func:`app.services.loan_resolver.resolve_periods`), its escrow
             lines with their full version history, and its contractual due day
             (the due-date fallback) -- as the plan carries them.
-        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d`` and the
-            past/future boundary is ``as_of`` itself.
+        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d``
+            (:func:`app.utils.plan_landing.landing_day`) and the past/future boundary is
+            ``as_of`` itself.
     """
 
     calendar: LoanCalendar
@@ -312,12 +313,13 @@ def _planned_from_legs(
     declarable; had only the named one moved, the cutover would have 500'd
     every surface that folds a loan's forward plan.
 
-    **The other six callers of that accessor really are settled-only**, which
-    is what makes "two" a census rather than a second guess (a seventh,
-    ``cash_ledger.settled_cash_leg``, is deleted at plan step
+    **The other six callers of that accessor really were settled-only** at
+    that step, which is what made "two" a census rather than a second guess (a
+    seventh, ``cash_ledger.settled_cash_leg``, is deleted at plan step
     ``balance:X-bi-4a``): ``loan_ledger._events.loan_event_stream``
     (``._split.split_one_payment`` until plan step X-au-g-2c-3b-2),
-    ``loan_posting_service._sync`` and ``._display``,
+    ``loan_posting_service._sync`` (deleted at plan task plan#3133) and
+    ``._display`` (``loan_walk_reads`` since that task),
     ``savings_dashboard_service._metrics``, and the spending report's
     ``_window`` and ``_breakdown`` -- each loading rows filtered to the settled
     statuses in SQL.
@@ -391,7 +393,7 @@ def _planned_from_legs(
         # is the leg's only answer.
         planned.append(PlannedPayment(
             due_date=due,
-            effective_date=projection_visible_on(due, fwd.as_of),
+            effective_date=landing_day(due, fwd.as_of),
             cash=resolve_amount(parent_of(leg), basis),
             is_estimated=False,
         ))

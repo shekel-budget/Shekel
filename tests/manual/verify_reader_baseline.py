@@ -67,7 +67,7 @@ from app.models.user import User
 from app.services import (
     calendar_service,
     dashboard_service,
-    loan_posting_service,
+    loan_walk_reads,
     retirement_projection,
     savings_dashboard_service,
     spending_report_service,
@@ -345,20 +345,31 @@ def _retirement(user_id):
     return _plain(_guard("retirement", _project))
 
 
-def _loans(scenario_id, accounts):
+def _loans(user_id, accounts):
     """The confirmed split table, per loan account.
 
     It dumped the loan context's prepared payment list beside it, as
     ``loan_context_payments``, until plan task plan#3388 deleted that list
     (ruling R-R93): a baseline taken before that task carries the key and one
     taken after does not.
+
+    The table reads one pass pinned at 2026-08-12 for every account, as the
+    loan page reads its one pass (plan task plan#3081).  Until that task it
+    took an id, a scenario and that date, walked every recorded fact and
+    filtered to the date; the pass replays only the facts visible by it, so a
+    run comparing a tree before that task with one after can differ where a
+    fact recorded after 2026-08-12 sits before a visible payment in contract
+    order, and reads ``[]`` where the older tree read ``None`` for an account
+    with no loan terms (ruling plan#2917).
     """
     out = {}
+    history_ctx = BalanceContext.build(user_id, as_of=date(2026, 8, 12))
     for account in accounts:
         history = _guard(
             f"loan_history:{account.id}",
-            lambda a=account: loan_posting_service
-            .confirmed_loan_payment_history(a.id, scenario_id, date(2026, 8, 12)),
+            lambda a=account: loan_walk_reads.confirmed_loan_payment_history(
+                a, history_ctx,
+            ),
         )
         out[str(account.id)] = {
             "confirmed_history": (
@@ -462,7 +473,7 @@ def _dump_user(user_id):
         "savings": _savings(user_id),
         "investment": _investment(user_id, accounts),
         "retirement": _retirement(user_id),
-        "loans": _loans(scenario_id, accounts),
+        "loans": _loans(user_id, accounts),
         "transfer_settle": _transfer_settle(scenario_id),
         # A LOAN's priced payment feed was dumped here as ``payment_history``
         # until plan task plan#3388 deleted the feed (ruling R-R93): a

@@ -13,8 +13,8 @@ deleted at C6c).
 
 Two properties are new versus those readers and pinned here:
 
-* they fold the loan's SOURCE events, so a COLD posting cache still answers a real
-  figure where the reader returned ``None`` and hid the chip; and
+* they fold the loan's SOURCE events, never the posting cache those readers read
+  (which returned ``None`` for a loan it held no opening for, hiding the chip); and
 * they are TOTAL -- a configured loan that paid nothing in the year folds ``0.00``,
   never ``None`` -- so the loan-detail page (which renders only for a configured
   loan) always shows the real figure.
@@ -27,7 +27,7 @@ N-7).  ``today`` is frozen after the seed window so every settled payment is
 confirmed regardless of the wall clock.  All money is ``Decimal`` from strings.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -38,9 +38,7 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at, transfer_service
 from app.services.balance_at import BalanceContext
-from tests._stored_ledger import stored_loan_balance_at
 from tests._test_helpers import (
-    clear_loan_ledger,
     create_loan_account,
     create_loan_with_trueup,
     create_settled_transfer,
@@ -51,11 +49,6 @@ from tests._test_helpers import (
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
  _ANCHOR_DATE, _P1, _P2, _P3) = SPLIT_LOAN
 _FROZEN_TODAY = date(2027, 1, 1)
-
-
-def _paid_on(year: int, month: int, day: int) -> datetime:
-    """Return a noon-UTC settle instant, so its civil date is unambiguous."""
-    return datetime(year, month, day, 12, 0, tzinfo=timezone.utc)
 
 
 def _split_loan(seed_user, *, escrow_annual=None):
@@ -69,7 +62,7 @@ def _split_loan(seed_user, *, escrow_annual=None):
 
 
 def _settle(seed_user, loan, period, cash, *, settled_on):
-    """Settle one Checking -> loan payment (auto-posts its ledger split)."""
+    """Settle one Checking -> loan payment in the test's session."""
     return create_settled_transfer(
         seed_user, db.session, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
@@ -85,7 +78,7 @@ class TestPaidInYearChips:
 
         The chip producers fold the clock-free walk, so ``today`` does not move
         their answer; freezing keeps the settle wiring deterministic across CI
-        clocks (the settled shadows are what the fold reads).
+        clocks (the settled payments are what the fold reads).
         """
         freeze_today(monkeypatch, _FROZEN_TODAY)
 
@@ -276,7 +269,7 @@ class TestPaidInYearChips:
     ):
         """A settled-then-reverted payment folds nothing (it leaves the settled set).
 
-        The fold reads the SETTLED shadows; reverting a payment to Projected
+        The fold reads the SETTLED payments; reverting a payment to Projected
         removes it, so its 500.00 interest / 500.00 principal drops from the year
         cleanly, leaving 0.00 -- never a stranded figure.
         """
@@ -348,42 +341,6 @@ class TestPaidInYearChips:
                 loan, whatif_ctx, 2026,
             ) == Decimal("500.00")
 
-    def test_cold_posting_cache_still_folds(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """With the posting cache cleared the chips still fold a real figure.
-
-        The improvement over the deleted posting readers, which returned ``None``
-        for a loan with no opening posting and hid the chip.  The chips fold the
-        loan's SOURCE events, so clearing the posted ledger (a cold cache) does not
-        change the answer -- the balance reader declines, but the chips do not.
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _split_loan(seed_user)
-            _settle(
-                seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
-                settled_on=date(2026, 3, 15),
-            )
-            db.session.commit()
-
-            clear_loan_ledger(loan.id)
-            db.session.commit()
-            # The sum-of-postings balance reader now declines -- the postings
-            # genuinely no longer answer for this loan (the test's teeth).
-            assert stored_loan_balance_at(
-                loan.id, scenario_id, date(2026, 12, 31),
-            ) is None
-
-            # ...but the fold-based chips answer the real figures from source.
-            ctx = BalanceContext.build(seed_user["user"].id)
-            assert balance_at.loan_interest_paid_in_year(
-                loan, ctx, 2026,
-            ) == Decimal("500.00")
-            assert balance_at.loan_principal_paid_in_year(
-                loan, ctx, 2026,
-            ) == Decimal("500.00")
-
     def test_configured_loan_with_no_payments_folds_zero_not_none(
         self, app, db, seed_user,
     ):
@@ -392,16 +349,13 @@ class TestPaidInYearChips:
         The deleted posting readers returned ``None`` for an un-backfilled loan;
         the fold producers are total, so a configured loan with no settled payment
         this year returns ``Decimal("0.00")`` -- and the loan-detail page shows the
-        chip rather than hiding it.  Even an EXPLICITLY cleared ledger folds zero
-        here (there are no settled payments to fold).
+        chip rather than hiding it.
         """
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
                 rate=_RATE, origination_date=_ORIGINATION_DATE,
             )
-            db.session.commit()
-            clear_loan_ledger(loan.id)
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)
 

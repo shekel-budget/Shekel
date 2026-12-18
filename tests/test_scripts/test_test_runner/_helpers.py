@@ -8,14 +8,22 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tests._repo_root import REPO_ROOT
 
 
 _TEST_RUNNER = REPO_ROOT / "scripts/test.sh"
+
+
+# What a case's tree holds as its ``Dockerfile``: the wrapper reads its bytes
+# alone, to name the directory it keeps that Dockerfile's uv in.
+_DOCKERFILE = "FROM stub AS uv\n"
 
 
 # The wrapper's start of its cluster through the module, in one command as
@@ -49,6 +57,12 @@ def _stub_tree(
     was still alive to wait for it, else ``orphaned`` -- and exits 2, as
     pytest does after a Ctrl-C.
 
+    ``buildx`` exports the Dockerfile's uv as the file ``stage-uv`` in ``tmp_path``, linked
+    into the directory ``--output`` names, and writes the directory it ran in and its
+    ``DOCKER_HOST`` as the two lines of ``buildx-from``; with no ``stage-uv`` it fails, as
+    docker does where the Dockerfile holds no ``uv`` stage.  A ``uv`` beside the stubs stands
+    for the host's, and fails with status 97, so a case whose wrapper ran it fails.
+
     Args:
         tmp_path: pytest-provided scratch directory.
         rootless: Whether the stub daemon reports itself rootless.  Since
@@ -78,7 +92,8 @@ def _stub_tree(
         encoding="utf-8")
     (binaries / "pytest").write_text(_pytest_stub(tmp_path, pytest_status),
                                      encoding="utf-8")
-    for name in ("docker", "pytest"):
+    (binaries / "uv").write_text("#!/bin/sh\nexit 97\n", encoding="utf-8")
+    for name in ("docker", "pytest", "uv"):
         (binaries / name).chmod(0o755)
     return binaries
 
@@ -111,6 +126,7 @@ def _docker_stub(
     kills = tmp_path / "run-kills-the-start"
     slow = tmp_path / "run-seconds"
     never_ready = tmp_path / "never-ready"
+    stage_uv = tmp_path / "stage-uv"
     return (
         "#!/usr/bin/env python3\n"
         "import os, signal, socket, sys, time\n"
@@ -121,6 +137,13 @@ def _docker_stub(
         f"    time.sleep(float(open({str(slow)!r}).read()))\n"
         "if cmd == 'info':\n"
         f"    print({security_options!r})\n"
+        f"elif cmd == 'buildx' and not os.path.exists({str(stage_uv)!r}):\n"
+        "    sys.exit('ERROR: target stage \"uv\" could not be found')\n"
+        "elif cmd == 'buildx':\n"
+        f"    open({str(tmp_path / 'buildx-from')!r}, 'w').write(\n"
+        "        os.getcwd() + chr(10) + os.environ.get('DOCKER_HOST', ''))\n"
+        "    out = args[args.index('--output') + 1].removeprefix('type=local,dest=')\n"
+        f"    os.symlink(os.path.realpath({str(stage_uv)!r}), os.path.join(out, 'uv'))\n"
         f"elif cmd == 'run' and os.path.exists({str(kills)!r}):\n"
         f"    if open({str(kills)!r}).read() == 'after making':\n"
         f"        open({str(held)!r}, 'w').write(args[args.index('--label') + 1])\n"
@@ -211,8 +234,21 @@ def _wrapper_tree(binaries: Path) -> Path:
     return binaries.parent / "tree"
 
 
+def _cache(binaries: Path) -> Path:
+    """The ``XDG_CACHE_HOME`` a case's wrapper is given, beside the case's stubs.
+
+    Args:
+        binaries: Directory holding the stubs.
+
+    Returns:
+        The directory, which the wrapper makes.
+    """
+    return binaries.parent / "cache"
+
+
 def _wrapper_copy(binaries: Path) -> Path:
-    """The wrapper, with the cluster's module beside it, in a tree of the case's own.
+    """The wrapper, with the two scripts it runs beside it and a ``Dockerfile``, in a tree of
+    the case's own.
 
     The wrapper finds its tree from its own path, and where that tree holds ``uv.lock`` it
     replaces a ``.venv`` link and syncs the venv.  So a case runs a copy, which only touches
@@ -229,8 +265,12 @@ def _wrapper_copy(binaries: Path) -> Path:
     """
     scripts = _wrapper_tree(binaries) / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
-    for script in (_TEST_RUNNER, _TEST_RUNNER.with_name("private_cluster.py")):
+    for script in (_TEST_RUNNER, _TEST_RUNNER.with_name("private_cluster.py"),
+                   _TEST_RUNNER.with_name("dockerfile_uv.sh")):
         shutil.copy2(script, scripts)
+    dockerfile = scripts.parent / "Dockerfile"
+    if not dockerfile.exists():
+        dockerfile.write_text(_DOCKERFILE, encoding="utf-8")
     return scripts / _TEST_RUNNER.name
 
 
@@ -238,7 +278,8 @@ def _wrapper_env(
     binaries: Path, runtime: str, env_extra: dict[str, str]
 ) -> dict[str, str]:
     """The environment the wrapper runs in: this process's, with the stubs
-    first on ``PATH``, a stub image and ``runtime`` as ``XDG_RUNTIME_DIR``.
+    first on ``PATH``, a stub image, ``runtime`` as ``XDG_RUNTIME_DIR`` and a
+    cache of the case's own, so no case's uv lands in the caller's.
 
     ``DOCKER_HOST``, ``CI`` and ``SHEKEL_ALLOW_HOST_DOCKER`` are all scrubbed
     unless the caller sets them, so no case in this module can depend on which
@@ -258,6 +299,7 @@ def _wrapper_env(
         "PATH": f"{binaries}:{os.environ['PATH']}",
         "TEST_DB_IMAGE": "stub-image:test",
         "XDG_RUNTIME_DIR": runtime,
+        "XDG_CACHE_HOME": str(_cache(binaries)),
         # Every variable the daemon gate reads is scrubbed unless a
         # case sets it deliberately, so each case states its own
         # premise instead of inheriting one.  CI is the load-bearing
@@ -280,6 +322,27 @@ def _wrapper_env(
         "DOCKER_HOST": "",
         **env_extra,
     }
+
+
+@contextmanager
+def _rootless_runtime() -> Iterator[Path]:
+    """An ``XDG_RUNTIME_DIR`` holding a rootless daemon's socket, ``docker.sock``, for the
+    wrapper to choose where no ``DOCKER_HOST`` is set; removed afterwards.
+
+    Short, because the per-run socket lives under this directory and the kernel caps a unix
+    socket path at 107 bytes.
+
+    Yields:
+        The directory.
+    """
+    runtime = Path(tempfile.mkdtemp(prefix="skrt", dir="/tmp"))
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        listener.bind(str(runtime / "docker.sock"))
+        yield runtime
+    finally:
+        listener.close()
+        shutil.rmtree(runtime, ignore_errors=True)
 
 
 def _run_wrapper(

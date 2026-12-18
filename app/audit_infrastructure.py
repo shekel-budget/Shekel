@@ -26,7 +26,7 @@ REQUIRES adding a row to ``AUDITED_TABLES`` here AND running
 TRIGGER picks it up on the next ``flask db upgrade``.  The
 ``coding-standards.md`` "Schema Design" section documents this
 invariant; the deploy's trigger-count check
-(:func:`require_audit_triggers`) enforces it at container start.
+(:func:`require_audit_triggers`) enforces it at every deploy.
 """
 
 from __future__ import annotations
@@ -67,6 +67,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("auth", "guess_records"),
     ("auth", "known_devices"),
     ("auth", "mfa_configs"),
+    ("auth", "sign_ins"),
     ("auth", "user_settings"),
     ("auth", "users"),
     # ── budget schema ────────────────────────────────────────────────
@@ -415,13 +416,14 @@ END;
 $$ LANGUAGE plpgsql
 """
 
-# Conditional GRANT block: if the ``shekel_app`` role exists (created
-# by ``scripts/init_db.sql`` in the production Docker entrypoint),
-# grant USAGE/SELECT/INSERT on the audit infrastructure so the
-# least-privilege app role can write audit_log rows through the
-# trigger and read them for forensic queries.  When the role does
-# not exist (developer laptop, CI test container), the block is a
-# no-op -- the migration must still succeed.
+# Conditional GRANT block: if the ``shekel_app`` role exists (made by
+# ``deploy/postgres/provision_roles.sh`` in the database container before
+# the deploy migrates, and by ``scripts/build_test_db_image.py`` before the
+# test template is built), grant USAGE/SELECT/INSERT on the audit
+# infrastructure so the least-privilege app role can write audit_log
+# rows through the trigger and read them for forensic queries.  When
+# the role does not exist (a cluster nobody provisioned it on), the
+# block is a no-op -- the migration must still succeed.
 _GRANT_APP_ROLE_SQL = """
 DO $$
 BEGIN
@@ -592,7 +594,7 @@ def apply_audit_infrastructure(executor: Callable[[str], object]) -> None:
     5. A guarded ``GRANT`` block that gives the ``shekel_app`` role
        (when present) the USAGE/SELECT/INSERT it needs to write audit
        rows through the trigger; the block is a no-op when the role
-       has not been provisioned (developer laptop, CI container).
+       has not been provisioned on the cluster.
 
     All statements are idempotent: running the function twice in a row
     must be indistinguishable from running it once.  This invariant is

@@ -1,10 +1,10 @@
 """WHEN a loan event becomes visible to a balance read -- the ONE honest clock.
 
-The fold reads a loan's SOURCE events, but the balance every screen shows is a
-sum of POSTINGS, so the fold must count each event on the SAME day the posted
-ledger does or the two would diverge (step B2's parallel run is an EQUALITY).
-That day is the day the event HAPPENED, and it is already the day the posting
-carries in ``journal_entries.entry_date``:
+The fold reads a loan's SOURCE events, and the ledger books the same events as
+lines, so the fold must count each event on the SAME day the ledger books it
+or the two would diverge (step B2's parallel run was an EQUALITY).  That day is
+the day the event HAPPENED, and it is the day each line carries in its
+``entry_date``:
 
 * a **PAYMENT** is visible from its **settled date** -- the STORED
   ``settled_on`` of the loan-side covering movement its leg carries as its
@@ -15,7 +15,7 @@ carries in ``journal_entries.entry_date``:
   ``balance:X-bi-6-5``'s third leaf: a settled transfer's records are dated
   (the status-band rule, :mod:`app.side_band_infrastructure`), so a record
   under one carries its day.  It is the day
-  the posting writer files the loan-side entry under (plan step
+  the ledger books the loan-side movement's line on (plan step
   ``balance:X-bi-6-3``) and the day the cash walk folds that movement on.  It
   is the LOAN side's own day (plan step ``balance:X-bi-6-4c-3``, ruling
   **R-BAL142**): the same date the checking outflow moves on while the loan
@@ -47,13 +47,15 @@ carries in ``journal_entries.entry_date``:
   ``$1,910.95`` mortgage payment stamped 2026-07-02 00:38:53 UTC, the evening of
   2026-07-01 Eastern and the last day of that pay period.
 * an **ANCHOR** is visible from its **own civil date** (``anchor_date``) -- the one
-  date it ever asserts, and the ``entry_date`` the anchor correction is posted at
-  (:func:`app.services._posting_reconcile.emit_correction_entry`).
+  date it ever asserts, and the ``entry_date`` the anchor correction's lines
+  carry (:func:`app.services.ledger_lines.anchor_correction_targets`).
 * a **PROJECTED** payment -- one that has not happened: a planned row, an
   estimated occurrence, or a contract installment -- is visible from its due
   date or the day after the read, whichever is later (ruling **D1**, "a plan
-  cannot have already happened"; :func:`projection_visible_on`).  No posting
-  carries it, so it is a reader's day rather than the ledger's.
+  cannot have already happened"; :func:`app.utils.plan_landing.landing_day`,
+  the one statement of that rule for cash and loans alike, ruling
+  **plan#4805**).  No posting carries it, so it is a reader's day rather than
+  the ledger's.
 
 **This is step C2 -- the one clock that replaced the two boundary predicates the
 old rule used.**  Before it, a payment counted from its pay period's ``start_date``
@@ -77,13 +79,13 @@ chronology rule neither of them shares with anything in this package was being
 reached by an import from the CASH posting package into the LOAN package
 (finding **N-169**).  The 2026-08-10 pay-calendar ruling replaced the chain
 with one clamp on
-:meth:`app.services.pay_calendar.PayCalendar.filing_period`, both writers now
-take it through :func:`app.services._posting_reconcile.filing_calendar_for`,
-and all three names are deleted.
+:meth:`app.services.pay_calendar.PayCalendar.filing_period`, both writers
+took it through ``_posting_reconcile.filing_calendar_for`` until plan task
+plan#3133 deleted them, and all three names are deleted.
 
-**Chronology only, and now PURE.**  The three names here each return a
-``date``; none yields a balance-at-T, which is why each is ruled a
-non-producer of the balance fence.  No clock, no writes and -- since C2-d
+**Chronology only, and now PURE.**  The two names left here each return a
+``date``; neither yields a balance-at-T, which is why both are ruled
+non-producers of the balance fence.  No clock, no writes and -- since C2-d
 removed the one calendar query -- no database session anywhere in this package.
 That also retires a caveat this paragraph used to carry: a returned
 ``PayPeriod`` was an ORM row, so money was reachable from it by relationship,
@@ -94,21 +96,19 @@ prefer, because claiming it before it was true is how
 ``LoanState.current_balance`` shipped.
 """
 
-from datetime import date, timedelta
+from datetime import date
 
 from app.services.installment_calendar import installment_paid_by
 from app.services.loan_loaders import loan_payment_due_date
 from app.services.transfer_legs import TransferLeg
-
-_ONE_DAY = timedelta(days=1)
 
 
 def anchor_visible_on(anchor_date: date) -> date:
     """Return the date an anchor's balance correction becomes visible to a read.
 
     The anchor's OWN civil date (step C2): an assertion happens on the date it
-    asserts, which is the ``entry_date`` its correction is posted at
-    (:func:`app.services._posting_reconcile.emit_correction_entry`).  It no
+    asserts, which is the ``entry_date`` its correction's lines carry
+    (:func:`app.services.ledger_lines.anchor_correction_targets`).  It no
     longer needs the owner's calendar -- the pre-C2 rule
     ``LEAST(anchor_date, containing period.start)`` did, only to reach the pay
     period the anchor had to be FILED under -- a requirement of the per-period
@@ -137,11 +137,11 @@ def payment_visible_on(
     the leg's record -- the loan-side covering movement -- read through the
     leg's own :attr:`~app.services.transfer_legs.TransferLeg.settled_on`.
     That movement is
-    what the cash fold counts AND what the posting writer files the loan-side
-    entry under (plan step ``balance:X-bi-6-3``), so the day the fold counts
-    this payment and the day the sum-of-postings reader counts it cannot
-    drift.  It is the LOAN side's own day (plan step ``balance:X-bi-6-4c-3``,
-    ruling **R-BAL142**) -- the checking outflow's day while the loan side
+    what the cash fold counts AND what the ledger books the loan-side line
+    on (plan step ``balance:X-bi-6-3``), so the day the fold counts this
+    payment and the day the ledger's statements count it cannot drift.  It is
+    the LOAN side's own day (plan step ``balance:X-bi-6-4c-3``, ruling
+    **R-BAL142**) -- the checking outflow's day while the loan side
     borrows it, its own day when it holds one.  It read the SHADOW's
     ``settled_on`` until plan step balance:X-bi-6-4b; the status seam keeps
     each shadow equal to its own movement (measured equal on all 20 settled
@@ -210,35 +210,3 @@ def payment_visible_on(
             loan_payment_due_date(leg, payment_day),
         )
     return leg.settled_on
-
-
-def projection_visible_on(due: date, as_of: date) -> date:
-    """Return the date a PROJECTED payment due on *due* counts from, read as of *as_of*.
-
-    **Ruling D1: a plan cannot have already happened.**  A payment that has
-    not settled counts from its own due date, or -- when that date is on or
-    before the read -- from the day after the read: a payment due last week
-    that nothing has paid is money still to move.  The ONE statement of that
-    clamp for every projection a read builds (plan step recurrence:R16-f): a
-    loan's planned rows and its estimated occurrences
-    (:mod:`app.services.balance_at._plan`,
-    :mod:`app.services.balance_at._plan_definitions`) and the contract's
-    remaining installments (:func:`.._contract.contract_projections`), so
-    the contract line counts a missed installment on the day the plan counts
-    a missed payment (ruling plan#4029).
-
-    **Only the day it COUNTS moves**, never the day it is walked: the
-    projection keeps *due* as its contract-time date, so it splits as its
-    installment would (ruling plan#4029), unless a later recorded fact
-    pushes it (:func:`.._replay.projection_boundary`).  Made-up figures,
-    read on Mar 20: a payment due Feb 15 counts from Mar 21, one due Mar 20
-    from Mar 21, and one due Mar 22 from Mar 22.
-
-    Args:
-        due: The payment's due date in contract time.
-        as_of: The read's as-of.
-
-    Returns:
-        The later of *due* and the day after *as_of*.
-    """
-    return max(due, as_of + _ONE_DAY)

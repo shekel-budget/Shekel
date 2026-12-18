@@ -108,7 +108,8 @@ def test_a_control_is_found_only_when_it_is_the_one_row_and_column_found():
 
 
 def test_a_revision_resolves_only_by_a_migration_script_named_for_it(tmp_path):
-    """As ``shekel-deploy.sh``'s ``image_resolves_revisions`` reads the image's listing: a
+    """As the deploy's ``image_resolves_revisions`` (``deploy/_shekel_deploy_lib.sh``) reads
+    the image's listing: a
     ``<revision>_*.py`` file for every revision, matched up to its ``_`` (a revision that is
     another's prefix does not resolve), a file not ``.py`` is not a script, and none to
     resolve resolves."""
@@ -541,7 +542,7 @@ def test_a_copy_stamped_where_base_s_tree_has_no_script_is_a_restore(dump, tmp_p
 def test_base_s_step_refusing_cut_s_copy_fails_the_rollback_and_nothing_boots(
         dump, tmp_path, capsys, monkeypatch):
     """Base's deploy step, run again on cut's deployed copy, refusing it: production's
-    container dies at step 3, so the rollback fails, quoted, exit 1, though no row differs."""
+    deploy fails at its step 3, so the rollback fails, quoted, exit 1, though no row differs."""
     monkeypatch.setattr(rows, "deploy", _refusing("rehearsal_rollback"))
     monkeypatch.setattr(rows, "boot", lambda *_given: pytest.fail("the boot ran"))
     status, out, _, report = _rehearsal(dump, tmp_path, capsys)

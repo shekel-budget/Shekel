@@ -64,13 +64,13 @@ posted, which is what makes the old image's next reconcile a no-op rather than
 a re-derivation.
 
 **Inline seed rationale.**  Every value is seeded in this same migration (not
-deferred to the entrypoint's ``seed_reference_data`` pass) so that
+deferred to the deploy's ``seed_reference_data`` pass) so that
 ``ref_cache.init()`` resolves the new ``LedgerAccountClassEnum`` /
 ``LedgerAccountKindEnum`` members immediately after a bare ``flask db
 upgrade`` -- an enum member with no matching row is a fatal ``RuntimeError``
 at app start, and a freshly-upgraded-but-not-yet-seeded database would
 otherwise trip it.  ``ON CONFLICT (name) DO NOTHING`` keeps the seed
-idempotent against a re-run and against the entrypoint's later idempotent
+idempotent against a re-run and against the deploy's later idempotent
 reseed (which carries the identical rows via ``app/ref_seeds.py``).  This
 duplication between the migration and ``ref_seeds`` is the established project
 pattern (``f5037400dc5e`` / ``d1b22f59ba5b`` / ``b3f7c2a9d514``): migrations

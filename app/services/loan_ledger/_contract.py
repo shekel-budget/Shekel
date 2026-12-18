@@ -24,7 +24,7 @@ last event, ruling plan#3382) through the contract's last
   resolves to whatever closes the loan when it walks it;
 * it is dated at its installment in contract time, and counts from its due
   date or the day after the read, whichever is later
-  (:func:`.._visible.projection_visible_on`): an installment due before the
+  (:func:`app.utils.plan_landing.landing_day`): an installment due before the
   read that nothing paid is billed the day after the read and splits as its
   installment would, as the plan treats a recurring payment's missed
   occurrence (rulings plan#3983, plan#4029).
@@ -50,6 +50,7 @@ from app.services.installment_calendar import (
     installment_after,
 )
 from app.utils.money import round_money
+from app.utils.plan_landing import landing_day
 
 from ._charges import LoanCalendar, contract_charges
 from ._replay import (
@@ -59,7 +60,6 @@ from ._replay import (
     latest_recorded_on,
     with_contract_charges,
 )
-from ._visible import projection_visible_on
 from ._walk import LoanLedgerWalk, replay_loan_stream
 
 
@@ -81,7 +81,7 @@ def contract_projections(
     installment, as its charge states them, save the term's last, which
     closes the loan (:attr:`.._replay.ClosingCash.WHAT_CLOSES_THE_LOAN`).
     Each is visible from ``max(due, as_of + 1d)``
-    (:func:`.._visible.projection_visible_on`), so a missed installment --
+    (:func:`app.utils.plan_landing.landing_day`), so a missed installment --
     one due before the read, which no record reaches because every
     installment here is after the record's last event -- is billed the day
     after the read at its own installment.  Made-up figures (ruling
@@ -121,7 +121,7 @@ def contract_projections(
                 else round_money(charge.period.period_pi + charge.escrow)
             ),
             source=charge,
-            visible_on=projection_visible_on(charge.on_date, as_of),
+            visible_on=landing_day(charge.on_date, as_of),
         )
         for charge in contract_charges(calendar, last)
         if charge.on_date >= first

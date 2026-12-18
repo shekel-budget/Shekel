@@ -6,8 +6,8 @@ release.  The
 job builds the image on every pull request, queue group and push to ``main`` by the release's
 own recipe (:mod:`tools.ci.test_build_image_action`), never pushes it, and checks that it runs
 psycopg's C implementation, holds exactly the lock's runtime set and its ``server`` group,
-holds no pip and no uv, and runs its process clock in the app's zone; ``lint-and-test`` grades
-it (:mod:`tools.ci.ci_verdict`).
+holds no pip and no uv, and runs its process clock in the app's zone, then deploys it three
+ways (:mod:`tools.ci.deploy_runs`); ``lint-and-test`` grades it (:mod:`tools.ci.ci_verdict`).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import yaml
 from app.utils.dates import DISPLAY_TIMEZONE
 from tools.ci import arcs
 from tools.ci.test_build_image_action import USES as BUILD_IMAGE
-from tools.ci.test_ci_workflow import _jobs, _run_step, _steps, _workflows
+from tools.ci.test_ci_workflow import INSTALL_STEP, _jobs, _run_step, _steps, _workflows
 from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
@@ -31,8 +31,9 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     queue group and push to ``main``, never pushed, and what it holds checked (task
     plan#2366).
 
-    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, and its uv
-    is the one recipe's (:mod:`tools.ci.test_dockerfile_uv_action`); that each check refuses
+    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, its deploys'
+    step with a stand-in ``python``, and its uv is the one recipe's
+    (:mod:`tools.ci.test_dockerfile_uv_action`); that each check refuses
     a wrong image is measured against real images, each measurement dated in ``ci.yml``'s
     comments on the job, and is graded on every run by the job itself.
     """
@@ -44,6 +45,7 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     PACKAGES = "The image holds exactly the lock's runtime and server set"
     INSTALLERS = "The image holds no pip and no uv"
     CLOCK = "The image's clock runs the app's zone"
+    DEPLOYS = "The image deploys from scratch, over main's release, and by a restore"
     #: The local name the image is loaded under.
     IMAGE = "shekel:ci"
 
@@ -100,8 +102,8 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}
         assert job["env"] == {"IMAGE": self.IMAGE}
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", self.BUILD, self.DIGEST, self.UV, self.IMPL, self.PACKAGES,
-            self.INSTALLERS, self.CLOCK,
+            "Checkout code", INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
+            self.PACKAGES, self.INSTALLERS, self.CLOCK, self.DEPLOYS,
         ]
         steps = _steps("image")
         assert steps["Checkout code"]["with"] == {"persist-credentials": False}
@@ -251,3 +253,17 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         unimportable = _run_step(run, {**env, "TZ": DISPLAY_TIMEZONE.key}, cwd=tmp_path)
         assert unimportable.returncode == 1
         assert "ModuleNotFoundError: No module named 'app'" in unimportable.stderr
+
+    def test_the_deploys_are_of_the_image_the_job_built(self, tmp_path):
+        """The deploys' step, RUN: the tool, by the job's own Python, on the image the build
+        loaded, with the port the README's install takes; and the tool's refusal fails the
+        step.  What the tool refuses is :mod:`tools.ci.test_deploy_runs`'s."""
+        run = _steps("image")[self.DEPLOYS]["run"]
+        python = tmp_path / "python"
+        python.write_text('#!/bin/sh\necho "$@"\nexit "${STATUS}"\n', encoding="utf-8")
+        python.chmod(0o755)
+        for status in ("0", "1"):
+            ran = _run_step(run, {"PATH": f"{tmp_path}:/usr/bin:/bin", "IMAGE": self.IMAGE,
+                                  "STATUS": status})
+            assert ran.returncode == int(status), ran.stderr
+            assert ran.stdout == f"-m tools.ci.deploy_runs --image {self.IMAGE}\n"

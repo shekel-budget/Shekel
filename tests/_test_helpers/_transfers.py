@@ -188,7 +188,7 @@ def seam_cash_balance_at(account, scenario_id, as_of):
 
 
 def create_transfer(
-    seed_user, db_session, from_account, to_account, period,
+    seed_user, from_account, to_account, period,
     amount=Decimal("100.00"), *, due_date=None, name=None, scenario=None,
 ):
     """Create a PROJECTED transfer via the real service; it is one row.
@@ -207,13 +207,13 @@ def create_transfer(
     the write is even allowed (ruling R-C, plan step C9b) and which installment
     the fold splits it against.
 
-    Flushes via the service; the caller commits.
+    Flushes via the service; the caller commits.  It took the test
+    ``db.session`` as its second argument until plan task plan#3084, and read
+    nothing of it: the service owns the session.
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies ``user_id`` and the
             baseline scenario).
-        db_session: The test ``db.session`` (unused directly -- the service owns
-            the session -- but accepted so call sites read uniformly).
         from_account: The account money leaves (the from-side).
         to_account: The account money enters (the to-side).
         period: The :class:`~app.models.pay_period.PayPeriod` to place the
@@ -266,8 +266,8 @@ def create_settled_transfer(
 ):
     """Create an ad-hoc transfer and settle it (Paid), returning the parent.
 
-    The shared settled-transfer builder for the posting-ledger (Build-Order
-    Step 2) backfill / lifecycle suites.  Routes the whole thing through
+    The shared settled-transfer builder, first written for the posting-ledger
+    (Build-Order Step 2) backfill / lifecycle suites.  Routes the whole thing through
     ``transfer_service`` -- the sole transfer writer -- so the transfer and
     each side's payment record obey every transfer invariant, exactly as
     production produces them.  The transfer is created Projected, then
@@ -356,7 +356,7 @@ def create_settled_transfer(
     from app.services.transfer_service import _status as transfer_status
 
     transfer = create_transfer(
-        seed_user, db_session, from_account, to_account, period,
+        seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,
     )
     update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
@@ -403,7 +403,7 @@ def create_settled_transfer(
 
 
 def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
-    seed_user, db_session, period, amount,
+    seed_user, period, amount,
     *, account=None, scenario=None, is_income=False,
     category=None, settled_amount=None, name="Cash Txn",
     settled_on=_UNSET_SETTLED_ON,
@@ -414,19 +414,19 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     Step 3 posting-ledger oracle: a ONE-OFF placed through
     :func:`one_off_row_of` (plan step balance:X-bi-7c; it built a link-less
     row owning its figure until then, the shape the cutover deleted), then
-    settled through :func:`settle_cash_row` -- the two REAL go-forward
-    production primitives, the status seam and the posting builder, in the
-    order the mark-done route applies them.  So the returned transaction is
-    genuinely settled (``status.is_settled``, ``settled_on`` stamped) AND its
-    confirmed cash effect is posted to the double-entry ledger, exactly as
-    production produces it when a user marks a transaction Paid / Received.
+    settled through :func:`settle_cash_row` -- the REAL go-forward
+    production primitive, the status seam, as the mark-done route applies
+    it.  So the returned transaction is genuinely settled
+    (``status.is_settled``, ``settled_on`` stamped, its covering movement
+    dated), exactly as production produces it when a user marks a
+    transaction Paid / Received.
 
-    Flushes via the builder; the caller commits.
+    Flushes; the caller commits.  It took the test ``db.session`` as its
+    second argument until plan task plan#3084, and read nothing of it.
 
     Args:
         seed_user: The ``seed_user`` (or ``seed_second_user``) fixture dict --
             supplies the default account / scenario and the owning ``user_id``.
-        db_session: The test ``db.session``.
         period: The :class:`~app.models.pay_period.PayPeriod` to place the
             transaction in.
         amount: The definition's price (Decimal) -- the confirmed effect when
@@ -473,19 +473,21 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
 def settle_cash_row(
     txn, *, is_income=False, settled_amount=None, settled_on=_UNSET_SETTLED_ON,
 ):
-    """Settle the Projected row *txn* go-forward and post its cash effect.
+    """Settle the Projected row *txn* go-forward.
 
     The settle half of :func:`create_settled_cash_transaction`, its own
     function since plan step balance:X-bi-7c so a case that builds its row
-    another way settles it through the same two primitives without
-    re-spelling either (ruling **R-BAL59**; the legacy link-less builder
-    was its first other caller, until the cutover ``balance:X-bi-7d-2``
-    deleted that shape).  Income settles to Received and expenses to Paid
-    (Done) --
-    the same split the mark-done route applies (``mutations.py``).  A plain
+    another way settles it through the same primitive without re-spelling
+    it (ruling **R-BAL59**; the legacy link-less builder was its first
+    other caller, until the cutover ``balance:X-bi-7d-2`` deleted that
+    shape).  Income settles to Received and expenses to Paid (Done) -- the
+    same split the mark-done route applies (``mutations.py``).  A plain
     transaction carries no entries, so its effect is its resolved figure;
     callers needing the envelope debit-only effect attach credit entries
-    separately (the backfill / lifecycle suites cover that path).
+    separately (the lifecycle suites cover that path).  *It also reconciled
+    the stored ledger to the row (``posting_service.sync_transaction_postings``,
+    as the mark-done route did) until plan task plan#3132 deleted that call
+    after plan task plan#3097 had deleted the route's.*
 
     Args:
         txn: The Projected :class:`~app.models.transaction.Transaction`,
@@ -500,18 +502,19 @@ def settle_cash_row(
             Passing ``None`` explicitly leaves the seam's stamp too.
 
     Returns:
-        *txn*, settled and posted, flushed.
+        *txn*, settled and flushed.
     """
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app import ref_cache
     from app.enums import SettledDayBasisEnum, StatusEnum
-    from app.services import posting_service, status_seam
+    from app.extensions import db
+    from app.services import status_seam
     from app.services.settle_day import SettleDay, record_settle_day
     from app.services.status_seam._covering import sync_covering_movement
 
     # Settle through the real go-forward path: the seam flips the status and
-    # stamps settled_on, the optional manual actual is applied AFTER (as the route
-    # does), and the builder reconciles the ledger to the confirmed effect last.
+    # stamps settled_on, and the optional manual actual is applied AFTER (as the
+    # route does).
     settled_status = StatusEnum.RECEIVED if is_income else StatusEnum.DONE
     # A settle RECORDS what moved (plan step X-au-c3), and this goes through
     # :func:`settlement_if_settling` rather than calling
@@ -551,7 +554,10 @@ def settle_cash_row(
             SettleDay(day=settled_on, basis=SettledDayBasisEnum.ENTERED),
         )
         sync_covering_movement(txn, now_settled=True, settlement=None)
-    posting_service.sync_transaction_postings(txn)
+    # The flush the ledger sync's queries gave this helper by autoflush until
+    # plan task plan#3132, kept explicit so the row returns flushed, as the
+    # docstring says.
+    db.session.flush()
     return txn
 
 

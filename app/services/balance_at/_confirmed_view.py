@@ -33,13 +33,15 @@ anchor replay (finding B-12).
 **Byte-equal to the reader it replaced, proven before the cutover.**  The row
 builder reproduced the posting reader's ``confirmed_loan_history_rows``
 exactly: each row's ``principal`` / ``interest`` equal the posted linked /
-interest nets (the checked-projection invariant plan step E1a asserts at write
-time), and its ``remaining_balance`` is the SAME contract-order running sum over
-the SAME visible event set the reader walked.  Step E1c's oracle parallel-ran
+interest nets (the checked-projection invariant plan step E1a asserted at write
+time until plan task plan#3093), and its ``remaining_balance`` is the SAME
+contract-order running sum over the SAME visible event set the reader
+walked.  Step E1c's oracle parallel-ran
 the two on EVERY DAY of nine shapes and they agreed byte for byte; step E1d-b
 retired that oracle with its counterparty and re-anchored every shape on
-HAND-COMPUTED values instead (``tests/test_services/test_confirmed_view.py``),
-so the rows are pinned by arithmetic rather than by a second implementation.
+HAND-COMPUTED values instead
+(``tests/test_services/test_confirmed_view/test_the_shape_matrix.py``), so the
+rows are pinned by arithmetic rather than by a second implementation.
 
 **Two DELIBERATE divergences from the reader, both documented not hidden.**  The
 fold is TOTAL, so it answers where the partial reader returned ``None`` -- a
@@ -121,8 +123,8 @@ def _history_rows_from_walk(
     walk's split:
 
     * ``principal`` / ``interest`` -- the split's real principal and accrued
-      interest, which the posting writer books verbatim onto the ledger, so they
-      equal the posted nets (plan step E1a's checked-projection invariant).
+      interest, which the ledger books verbatim
+      (``ledger_lines.payment_split_targets``), so they equal its nets.
     * ``remaining_balance`` -- the genesis running balance owed AFTER this payment,
       accumulated in CONTRACT order over the walk's events, every one of which
       is visible by the pass's as-of: an
@@ -149,7 +151,7 @@ def _history_rows_from_walk(
     * ``interest_rate`` -- the split's governing period ``annual_rate`` (the SAME
       period its ``interest`` accrued at, carried on the split -- plan step E1c).
 
-    Event ORDER mirrors the write walk exactly: payments by DUE date, anchors by
+    Event ORDER mirrors the walk exactly: payments by DUE date, anchors by
     their own date, a payment BEFORE a same-date anchor, ties within a type keeping
     the walk's ``(pay_period.start_date, id)`` order via a stable sort.  A row
     is NAMED by its installment but ORDERED by its due date, because the

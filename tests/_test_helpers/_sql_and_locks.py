@@ -139,10 +139,9 @@ def capture_sql_statements(fn):
 
     The statement-capture idiom the advisory-lock suites grade against: it is
     the only way to assert, at the unit level, that a given path DOES or does
-    NOT take a lock, and -- since plan step X-f1c3c -- that it takes it BEFORE
-    the read it protects.  Ordering is the half a presence check cannot see: a
-    lock taken after the reconcile has already read what is posted serialises
-    nothing.
+    NOT take a lock.  *It graded the ORDER too, the lock taken before the read
+    it protects, through ``advisory_lock_precedes``, which plan task plan#3084
+    deleted once no test called it.*
 
     It lived as a private ``_capture_statements`` in
     ``tests/test_services/test_pay_period_topup.py`` until the ledger reconciles
@@ -231,44 +230,6 @@ def advisory_lock_keys(statements):
             values = list(params or ())
         keys.append(tuple(values))
     return keys
-
-
-def advisory_lock_precedes(statements, *table_names):
-    """Return whether the write lock was taken BEFORE any of *table_names* was read.
-
-    The ordering half of the lock assertion.  A reconcile that takes its lock
-    after reading what is posted has serialised nothing: the second transaction
-    has already read the same pre-state and will compute the same delta against
-    it.  Grading presence alone would pass such a build.
-
-    Args:
-        statements: The statement list from :func:`capture_sql_statements`.
-        *table_names: Substrings identifying the tables whose first read must
-            come after the lock, e.g. ``"journal_entries"``.  Matched as
-            substrings of the emitted SQL, so a bare table name is enough and a
-            schema-qualified one also works.
-
-    Returns:
-        ``True`` when a ``pg_advisory_xact_lock`` statement is emitted and every
-        named table's FIRST appearance is at a later index; ``False`` when the
-        lock is absent, or when any named table was read first.  A table that
-        is never read does not falsify the ordering -- there is nothing to
-        order against -- so callers assert the read happened separately.
-    """
-    texts = [text for text, _params in statements]
-    lock_at = next(
-        (i for i, text in enumerate(texts) if "pg_advisory_xact_lock" in text),
-        None,
-    )
-    if lock_at is None:
-        return False
-    for table in table_names:
-        read_at = next(
-            (i for i, text in enumerate(texts) if table in text), None,
-        )
-        if read_at is not None and read_at < lock_at:
-            return False
-    return True
 
 
 #: How long an acquisition the test EXPECTS to be blocked waits before

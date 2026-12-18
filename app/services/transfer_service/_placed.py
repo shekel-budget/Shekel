@@ -22,7 +22,8 @@ reused as they are:
   payment is not sent until marked, so its date always moves, unless a new
   date is typed in the same save (:func:`date_after_move`).  **A standing
   transfer into a card moves the same way** (ruling **plan#2991**), its
-  occurrence staying (``repeating_row_move``), but a worked-out payment.
+  occurrence staying (``repeating_row_move``), and so does the card's
+  worked-out payment (ruling **plan#4823**).
   For a one-time payment INTO A LOAN the due date is the installment it
   satisfies, so the re-placed date is graded by the loan-installment guard
   exactly as a hand-typed one is (it reads ``updates["due_date"]``, which

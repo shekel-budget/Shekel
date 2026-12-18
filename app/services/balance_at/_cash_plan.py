@@ -552,8 +552,8 @@ def tick_day_on_a_card(
 
     **A worked-out payment is dated as the fold dates it**
     (:func:`_planned_day`), the day that prices it, which is its own date in its
-    own paycheck and that paycheck's first day once the row is moved into a later
-    one (its date stays, ruling plan#2991).  The fold holds one outside the
+    own paycheck, and in the paycheck a move took it to, which re-dated it there
+    (ruling plan#4823).  The fold holds one outside the
     true-up that priced it and lands it by R-G (:mod:`._card_payment`), so its tick
     does move the card, as the statement's day did: $800 owed from Jan 3, the
     bank taking $500 of the Jan 16 payoff row, the card trued up to $300 on Jan

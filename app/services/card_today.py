@@ -11,8 +11,10 @@ transfer (``routes/transfers/_instances.py``), the popover's move
 (``transfer_service._placed``) and Carry Forward (``carry_forward_service``).  It is
 a service because the last two are.
 
-**Ruling plan#2991**: a repeating row on a card moves by the same rule, except a
-worked-out payment, whose date is what prices it (ruling plan#2671).
+**Ruling plan#2991**: a repeating row on a card moves by the same rule, and since
+ruling plan#4823 so does the card's worked-out payment, which plan#2991 had left on
+its old date: carried into a later paycheck with a figure typed over it, the card's
+own row there asked for the same money again.
 :func:`card_today_of_repeating_row` is which rows that is.  Such a move writes the
 row's date and never the occurrence it answers, and it raises the row's hold
 (``is_override``), which is what keeps every pass off that date.  Nothing stored says
@@ -58,9 +60,19 @@ def card_today_of_repeating_row(
 ) -> date | None:
     """Return the owner's day when a move re-dates repeating *row*, else ``None``.
 
-    **Ruling plan#2991**: a repeating bill or a standing transfer on a card.  ``None``
-    for a row with no rule, off a card, an envelope (:func:`today_on_a_card`), and a
-    worked-out payment, whose date is what prices it (ruling plan#2671).
+    **Ruling plan#2991**: a repeating bill or a standing transfer on a card, and the
+    card's worked-out payment (ruling plan#4823), which is a transfer into it.
+    ``None`` for a row with no rule, off a card, and an envelope
+    (:func:`today_on_a_card`).
+
+    **A worked-out payment was excluded until plan#4823**, because its date is what
+    prices it (ruling plan#2671).  That is why it must move: left on its old date in
+    a paycheck that had ended, the fold read it at its new paycheck's first day only
+    while it stayed worked out and unmarked.  $800 bought Jan 10 and the card trued
+    up to $800 owed on Jan 20: Jan 16's payoff row, carried into Jan 30's paycheck on
+    Feb 1 with $800 typed over it, counted from Jan 16, inside that true-up, so Jan
+    30's own row asked $800 too and checking paid $1,600 for $800 owed.  Dated Feb 1,
+    the $800 typed over it pays the card and Jan 30's row asks nothing.
 
     Args:
         row: The row.
@@ -73,8 +85,6 @@ def card_today_of_repeating_row(
     if not row.recurs:
         return None
     if isinstance(row, Transfer):
-        if row.template.card_payment_settings is not None:
-            return None
         return today_on_a_card(row.to_account if account is None else account)
     return today_on_a_card(row.account, is_envelope=row.tracks_purchases)
 

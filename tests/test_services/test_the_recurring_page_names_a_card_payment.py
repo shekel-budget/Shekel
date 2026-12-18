@@ -21,8 +21,10 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import recurring_view, transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import resolve_transfer_amount
 from tests._test_helpers import freeze_today
 from tests.test_services.test_card_payment_price import (
     _card,
@@ -108,12 +110,13 @@ def test_a_row_paid_early_hands_both_to_the_row_after(
 def test_a_row_moved_into_a_past_paycheck_is_the_grids(
     seed_user, seed_periods, monkeypatch,
 ):
-    """Statement mode on due dates, Jan 27's row moved into the Jan 2 paycheck, read Jan 20.
+    """Statement mode on due dates, Jan 27's row moved Jan 20 into the Jan 2 paycheck.
 
-    The moved row is dated in a paycheck that ended Jan 15 and still owes the
-    Jan 5 statement's $800, unmarked: the grid shows it there, so it is not next.
-    The next is Feb 27's row, the Feb 5 statement's 800 - 800 = $0.00.  The Next
-    date read Jan 27 beside that $0.00 until plan#3894.
+    Moved into a paycheck that ended Jan 15, it is dated Jan 20, today (ruling
+    plan#4823), and the fold reads it at that paycheck's last day, Jan 15: it still
+    owes the Jan 5 statement's $800, unmarked, the grid shows it there, so it is not
+    next.  The next is Feb 27's row, the Feb 5 statement's 800 - 800 = $0.00.  The
+    Next date read Jan 27 beside that $0.00 until plan#3894.
     """
     jan_20 = date(2026, 1, 20)
     feb_27 = date(2026, 2, 27)
@@ -127,7 +130,8 @@ def test_a_row_moved_into_a_past_paycheck_is_the_grids(
     )
     db.session.commit()
 
-    assert _price(payment, date(2026, 1, 27), jan_20) == _EIGHT_HUNDRED
+    assert (row.due_date, row.occurs_on) == (jan_20, date(2026, 1, 27))
+    assert _price(payment, jan_20, jan_20) == _EIGHT_HUNDRED
     assert _shown(seed_user, payment, jan_20) == (feb_27, _ZERO, None)
 
 
@@ -148,5 +152,12 @@ def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatc
     )
     db.session.commit()
 
-    assert _price(payment, _JAN_30, _JAN_5) == Decimal("500.00")
+    # Moved, it takes the day its repeat gives a row in Jan 30's paycheck (ruling
+    # plan#4823), so the day's two rows are told apart by the occurrence each answers.
+    assert (jan_16.due_date, jan_16.occurs_on) == (_JAN_30, _JAN_16)
+    jan_30 = db.session.query(Transfer).filter_by(
+        transfer_template_id=payment.id, occurs_on=_JAN_30,
+    ).one()
+    basis = BalanceContext.build(seed_user["user"].id, as_of=_JAN_5).amounts()
+    assert resolve_transfer_amount(jan_30, basis) == Decimal("500.00")
     assert _shown(seed_user, payment, _JAN_5) == (_JAN_30, _EIGHT_HUNDRED, None)

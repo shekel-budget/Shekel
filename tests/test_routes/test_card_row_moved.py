@@ -33,7 +33,11 @@ from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.one_off import place_row_of
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import create_account_of_type, generate_transfer_of, make_transfer_template
+from tests._test_helpers import (
+    create_account_of_type,
+    generate_transfer_of,
+    make_transfer_template,
+)
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
@@ -721,19 +725,34 @@ def _sentence_for(modal, name):
 
 
 class TestARowOfNoOtherShape:
-    """Only a placed row is re-placed: the modal says nothing of the rest."""
+    """Only a row a carry re-dates is named with a date: the modal says nothing of the rest.
+
+    Every repeating row on the card is re-dated since rulings plan#2991 and plan#4823, the
+    card's own payment last, which was this class's case until plan#4823
+    (``test_card_repeating_row_moved.TestTheCardsOwnPayment`` asserts its new answer).  So
+    the rest is off the card.
+    """
 
     @pytest.mark.usefixtures("on_feb_1")
-    def test_a_repeating_transfer_into_the_card_says_no_date(
+    def test_a_repeating_transfer_off_the_card_says_no_date(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The payoff row of Jan 16's paycheck is carried and the modal names no date."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        """Jan 16's transfer to savings is carried: it keeps Jan 16, the modal naming no date."""
+        savings = create_account_of_type(
+            seed_user, db.session, "Savings", "Rainy Day",
+            anchor_balance=_ZERO, observed_on=date(2026, 1, 2),
+        )
+        xfer = generate_transfer_of(
+            make_transfer_template(db.session, seed_user, savings), seed_periods[1],
+        )
+        db.session.commit()
 
         modal = _modal(auth_client, seed_periods[1])
+        response = _carry(auth_client, seed_periods[1])
 
         assert "Move transfer" in modal
         assert "It keeps its date" not in modal
         assert "It will be dated" not in modal
-
+        assert response.status_code == 200, response.data[:400]
+        assert _dates(xfer) == (_JAN_16, _JAN_16)
+        assert xfer.pay_period_id == seed_periods[2].id

@@ -100,8 +100,9 @@ def _reject_generated_due_date_edit(xfer, data):
     is refused, keyed on PRESENCE rather than emptiness exactly as its twin
     is, because moving the date re-prices the transfer against a different
     point in its definition's series, silently, and on a row carrying no hold
-    the next regeneration puts it back.  **Except a standing transfer into a
-    card a move re-dated** (ruling **plan#2991**), as its twin says.  A ONE-TIME
+    the next regeneration puts it back.  **Except a repeating transfer into a
+    card a move re-dated**, a standing one (ruling **plan#2991**) or the card's
+    worked-out payment (ruling **plan#4823**), as its twin says.  A ONE-TIME
     transfer -- a rule-less definition's placed
     transfer, or a cleared cadence's survivor: the date is the OWNER's to
     state (ruling **R-BAL93**: due on its placed paycheck's start, or into a

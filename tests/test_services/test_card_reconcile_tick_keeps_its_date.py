@@ -39,6 +39,7 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_account_via_service,
+    freeze_today,
     make_expense_template,
     generate_row_of,
     outstanding_set_of,
@@ -79,6 +80,8 @@ _JAN_30 = date(2026, 1, 30)
 _FEB_1 = date(2026, 2, 1)
 _FEB_2 = date(2026, 2, 2)
 _FEB_27 = date(2026, 2, 27)
+#: The day ``tests/test_services/conftest.py`` holds every test of this directory at.
+_MODULE_TODAY = date(2026, 3, 20)
 
 
 def _statement(seed_user, account):
@@ -524,26 +527,31 @@ class TestAWorkedOutPaymentIntoTheCard:
         )
 
     def test_one_moved_to_a_later_paycheck_takes_that_paychecks_day(
-        self, seed_user, seed_periods,
+        self, seed_user, seed_periods, monkeypatch,
     ):
-        """The Jan 27 scheduled row moved into Jan 30's paycheck, ticked Feb 1 at $500: Jan 30.
+        """The Jan 27 scheduled row moved Jan 22 into Jan 30's paycheck, ticked Feb 1 at $500.
 
-        A moved worked-out row keeps its date (ruling plan#2991), and its fold
-        dates and prices it by Jan 30, its paycheck's first day.  Offered at
+        Moved before that paycheck starts, it takes its first day, Jan 30 (ruling
+        plan#4823), the day its fold dates and prices it by.  Offered at
         min(800 on the Jan 5 statement, 300 left now) = $300.00 by Jan 30.  Ticked at
         $500, read Feb 2: the card owes $800.00 on Jan 29 and 800 - 500 = $300.00 from
         Jan 30; checking is $1,000.00 on Jan 29 and $500.00 from Jan 30.  The
-        controls: offered by its own date, Jan 27, a day the fold never uses; dated
-        the statement's day, Feb 1, the card owing $800.00 on Jan 30.
+        controls: offered by Jan 27, the date a move left until plan#4823, a day the
+        fold never used; dated the statement's day, Feb 1, the card owing $800.00 on
+        Jan 30.  The move's day is held, because a move dates the row by it; the
+        tick's is the one this directory holds.
         """
         card = _card(seed_user)
         template = _scheduled(seed_user, card)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         row = _row(template, _JAN_27)
+        freeze_today(monkeypatch, date(2026, 1, 22))
         transfer_service.update_transfer(
             row.id, row.user_id, pay_period_id=seed_periods[2].id,
         )
         db.session.commit()
+        freeze_today(monkeypatch, _MODULE_TODAY)
+        assert (row.due_date, row.occurs_on) == (_JAN_30, _JAN_27)
         _true_up(card, "300.00", _FEB_1)
         statement = _statement(seed_user, card)
         transfer_id, offer = _worked_out_offer(statement)

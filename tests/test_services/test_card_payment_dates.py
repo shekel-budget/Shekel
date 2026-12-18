@@ -23,11 +23,12 @@ import pytest
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.card_terms import set_terms
 from app.services.carry_forward_service import carry_forward_unpaid
-from tests._test_helpers import add_entry, add_txn
+from tests._test_helpers import add_entry, add_txn, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -173,23 +174,31 @@ class TestADueDateRowPaysItsOwnStatement:
         assert _price(template, _APR_6) == _ZERO
 
     def test_a_row_carried_past_a_due_date_still_pays_that_statement(
-        self, seed_user, seed_periods,
+        self, seed_user, seed_periods, monkeypatch,
     ):
-        """Mar 6's row carried to the Mar 13 paycheck, read Mar 15: still $1,000.
+        """Mar 6's row carried on Mar 15 to the Mar 13 paycheck, read then: still $1,000.
 
-        It keeps its due date, and its paycheck clamps its day to Mar 13, so one press
-        reaches this with no edit.  The control: Mar 13 read Feb 20's $800, and the
-        $200 waited for Apr 6.
+        Carried, it is dated Mar 15, that paycheck having started (ruling plan#4823), and
+        on Mar 15 the statement falling due next is Feb 20's, due Mar 19, while the Mar 5
+        statement closed later, has fallen due and holds it, so it pays that one: one
+        press reaches this with no edit.  Until plan#4823 it kept Mar 6 and the fold read
+        it at its paycheck's first day, Mar 13, to the same end.  The control: Mar 13 read
+        Feb 20's $800, and the $200 waited for Apr 6.
         """
         template = _due_dates_out_of_order(seed_user, seed_periods)
         as_of = date(2026, 3, 15)
+        freeze_today(monkeypatch, as_of)
         carry_forward_unpaid(
             seed_periods[4].id, seed_periods[5].id, seed_user["scenario"].id,
             balance_ctx=BalanceContext.build(template.user_id, as_of=as_of),
         )
         db.session.commit()
 
-        assert _price(template, _MAR_6, as_of) == Decimal("1000.00")
+        carried = db.session.query(Transfer).filter_by(
+            transfer_template_id=template.id, occurs_on=_MAR_6,
+        ).one()
+        assert (carried.due_date, carried.pay_period_id) == (as_of, seed_periods[5].id)
+        assert _price(template, as_of, as_of) == Decimal("1000.00")
         assert _price(template, _MAR_19, as_of) == _ZERO
         assert _price(template, _APR_6, as_of) == _ZERO
 

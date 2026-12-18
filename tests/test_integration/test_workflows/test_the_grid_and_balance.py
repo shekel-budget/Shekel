@@ -4,8 +4,10 @@ anchor true-up shifting every later balance, and a whole budget created and then
 payday.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+
+import time_machine
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -352,12 +354,17 @@ class TestFullBudgetWorkflow:
             db.session.commit()
 
             # Step 4: Gas Station stays projected.
-            # Step 5: Carry forward from period 0 → period 1.
-            count = carry_forward_service.carry_forward_unpaid(
-                seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
-                balance_ctx=BalanceContext.build(seed_user["user"].id),
-            )
-            db.session.commit()
+            # Step 5: Carry forward from period 0 → period 1, pressed on Jan 16,
+            # payday.  The day is held because a carried payment into the card is
+            # dated by it (ruling plan#4823): today once its new paycheck has started.
+            with time_machine.travel(
+                datetime(2026, 1, 16, 17, tzinfo=timezone.utc), tick=False,
+            ):
+                count = carry_forward_service.carry_forward_unpaid(
+                    seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+                    balance_ctx=BalanceContext.build(seed_user["user"].id),
+                )
+                db.session.commit()
             # Gas Station (projected) moves, and so does the card's payoff row
             # of Jan 2, which nothing marked: a carried worked-out row counts
             # its new paycheck's money too (plan#2859).
@@ -396,17 +403,17 @@ class TestFullBudgetWorkflow:
             assert len(period1_txns) == 1
 
             # And the card's payoff rows, projected, paying together the
-            # $75.00 the payback did.  Jan 2's keeps its date when carried, but
-            # the fold dates a row by its paycheck (``attribution_day``), so it
-            # counts on Jan 16 as Jan 16's own does.  Two rows on one day are
-            # priced by id: the carried one, made first, pays the $75.00 owed
-            # at the end of Jan 15, and Jan 16's own sees it as a credit,
-            # max(0, 75.00 - 75.00) = $0.00.  75.00 + 0.00 = $75.00.
+            # $75.00 the payback did.  Jan 2's is dated Jan 16 when carried that
+            # day (ruling plan#4823), the day Jan 16's own is dated.  Two rows on
+            # one day are priced by id: the carried one, made first, pays the
+            # $75.00 owed at the end of Jan 15, and Jan 16's own sees it as a
+            # credit, max(0, 75.00 - 75.00) = $0.00.  75.00 + 0.00 = $75.00.
+            # Sorted by date, then figure.
             assert _payoff_rows_in(
                 db, card, seed_periods[1], as_of=seed_periods[0].start_date,
             ) == [
-                (seed_periods[0].start_date, Decimal("75.00"), True),
                 (seed_periods[1].start_date, Decimal("0.00"), True),
+                (seed_periods[1].start_date, Decimal("75.00"), True),
             ]
 
             by_name_p1 = {t.name: t for t in period1_txns}

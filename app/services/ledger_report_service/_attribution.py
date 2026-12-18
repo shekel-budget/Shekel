@@ -12,8 +12,8 @@ leaf, plan task plan#2771): every :class:`~app.services.ledger_lines.LedgerLine`
 of the owner's baseline (:func:`app.services.ledger_lines.worked_out_lines`),
 each an amount on a chart account, dated by a civil day and carrying the
 paycheck its record names.  The stored journal (``budget.journal_entries``
-and its postings) is written no more since plan task plan#3133 deleted its
-writers, nothing here reads it, and X-ew's third leaf deletes its tables.
+and its postings) was written no more after plan task plan#3133 deleted its
+writers, and X-ew's third leaf (plan#2915) dropped its tables.
 
 **The reader contract (M3), restated over lines.**
 

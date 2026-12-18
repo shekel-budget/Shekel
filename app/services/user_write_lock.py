@@ -70,7 +70,7 @@ subtracting it from what the account's facts said it should hold, and writing
 the difference.  They needed the SAME lock as the pay-period mutations because
 a reconcile derived each correction's pay period from the OWNER'S CALENDAR
 (:meth:`app.services.pay_calendar.PayCalendar.filing_period`) and
-``journal_entries.pay_period_id`` is an ``ON DELETE CASCADE`` FK, so a
+``journal_entries.pay_period_id`` was an ``ON DELETE CASCADE`` FK, so a
 concurrent truncate could delete the very period a reconcile was filing under,
 and the correction it had just written went with it.
 

@@ -152,9 +152,10 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     still ran first and took an index lock on ``uq_accounts_user_name``, so
     the advisory lock was not the transaction's FIRST lock.  An adversarial
     review traced the cycles: none existed against N-193's named antagonists
-    (a pay-period truncate / reset / regenerate CASCADEs to
-    ``journal_entries``, ``transfers``, ``transactions`` and
-    ``recurrence_rules``, never to ``accounts``), and the one it did reproduce
+    (a pay-period truncate / reset / regenerate CASCADEs to ``transfers``,
+    ``transactions`` and ``recurrence_rules``, and did to the stored ledger's
+    ``journal_entries`` until plan step plan#2915 dropped it, never to
+    ``accounts``), and the one it did reproduce
     -- create versus a same-name rename -- was pre-existing and made LESS
     likely by plan step X-f1e2.  Recorded as finding **N-202**.
 

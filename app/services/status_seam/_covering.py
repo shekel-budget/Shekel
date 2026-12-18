@@ -823,7 +823,7 @@ def _follow_assertion(row: Transaction) -> None:
     reconcile every revert door ran after the seam reversed its stored legs
     until plan task plan#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
-    because ``journal_entries.transaction_entry_id`` is SET NULL on delete
+    because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
     has no such hazard.
     """

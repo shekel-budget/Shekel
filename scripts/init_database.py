@@ -28,9 +28,9 @@ The same sequence seeded every user's missing tax rows (its step 5;
 salary:X-at-1 gave the tax law one home in the code (:mod:`app.tax_law`),
 which no deploy copies.  On an existing database it also ran three hooks that
 re-synced the stored ledger (``budget.journal_entries``) to the records, until
-plan task plan#3077 deleted them with the store's doors (plan step plan#2914):
-no reader reads that ledger, so there is nothing left for a deploy to bring to
-target.
+plan task plan#3077 deleted them with the store's doors (plan step plan#2914),
+and plan step plan#2915 dropped its tables, so there is nothing left for a
+deploy to bring to target.
 
 **All of it is ONE transaction, committed once** (plan step
 balance:X-cv, ruling R-BAL105).  The deploy opens that transaction on a

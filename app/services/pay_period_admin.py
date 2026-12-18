@@ -708,11 +708,10 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     # settled paycheck's history is rewritten under it (the docstring's
     # reason).  While the stored ledger was written the same gate also kept
     # its CASH double-entry postings consistent across a reset (Build-Order
-    # Step 3): journal_entries.pay_period_id is ON DELETE CASCADE, so a period
+    # Step 3): journal_entries.pay_period_id was ON DELETE CASCADE, so a period
     # holding settled (posted) rows or transfers would have disposed of their
-    # cash journal entries + legs at the DB tier.  No door has written that
-    # ledger since plan task plan#3097, and migration d913d743c78c emptied its
-    # tables (ruling plan#3068), so the cascade has nothing to take.
+    # cash journal entries + legs at the DB tier.  No door wrote that ledger
+    # after plan task plan#3097, and plan step plan#2915 dropped its tables.
     #
     # The gate never protected a LOAN's stored genesis postings: a loan's
     # opening / true-up entries existed without any settled row or transfer,
@@ -753,6 +752,5 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     # wipe CASCADEd the loans' genesis entries and the accounts' opening /
     # true-up ENTRIES with the old periods, and they re-posted them onto the
     # rebuilt schedule.  The worked-out ledger files each one by its day, and
-    # the stored ledger's tables hold no row for the wipe's cascade to reach
-    # (migration d913d743c78c).
+    # plan step plan#2915 dropped the stored ledger's tables.
     return new_periods

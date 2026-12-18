@@ -170,8 +170,7 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
 class StatementMatchMember(db.Model):
     """One thing a match names -- a bank line or a movement.
 
-    **An EXCLUSIVE ARC of two typed foreign keys**, the shape plan step
-    ``balance:X-ai-s`` states for ``journal_entries`` and
+    **An EXCLUSIVE ARC of two typed foreign keys**, the shape
     ``template_amount_versions`` already carries: exactly one of the two is
     set, and ``ck_statement_match_members_one_subject`` is what says so.  A
     single polymorphic ``(kind, id)`` pair would be a foreign key the database

@@ -258,7 +258,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
     **Three independent reviews of that step all found the posted ledger
     ungraded for it**, and one demonstrated the gap by removing the re-sync
     entirely: all eleven of the step's own new tests still passed, because
-    ``cash_balance_at`` does not read ``account_postings``.  These two cases
+    ``cash_balance_at`` did not read ``account_postings``.  These two cases
     closed that hole; since plan#2914 they grade the ledger worked out from
     the records for the same input, using this file's independent oracles
     rather than the service's own helpers.

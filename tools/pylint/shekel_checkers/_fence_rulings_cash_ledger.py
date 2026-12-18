@@ -190,8 +190,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "amounts_by_key_or_none",
     "contributions_by_key_or_none",
     # The settle composition's door onto the amount model's LOADER (plan
-    # step plan#4093, ruling plan#4121): it re-selects by primary key the
-    # rows a settle's figure would fetch an input for, and returns nothing.
+    # step plan#4093, ruling plan#4121): it re-selects by primary key what
+    # a settle's figure would fetch an input for, and returns nothing.
     # It prices nothing, folds nothing, dates nothing and reads no anchor --
     # a load, on the ground ``planned_cash_rows`` stands on as a loader that
     # SELECTS rows and returns them unchanged, and further from a balance

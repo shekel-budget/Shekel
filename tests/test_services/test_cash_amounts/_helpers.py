@@ -147,11 +147,12 @@ def _unsaved_row(
     **It was ``_FakeRow``, a non-ORM stand-in, until plan#4093**, and the
     reason it is a mapped row now is the amount model's own loader: a set
     door asks SQLAlchemy's record of what is loaded before it prices
-    (``cash_ledger._input_graph._rows_missing_an_input``), and a plain object has
+    (``cash_ledger._input_graph._inputs_missing``), and a plain object has
     no such record.  An UNSAVED row is the honest shape of what the stand-in
     modelled -- a row whose every input is in memory -- because a row with no
-    identity is one the loader leaves alone, and its relationships read back
-    what was set on them with no session behind them.
+    identity is one the loader never re-selects, what it holds here is
+    unsaved too, and its relationships read back what was set on them with
+    no session behind them.
 
     **A salary-shaped row is DECLARED derived since plan step X-au-d**, which
     is not a convenience: that step is what made "the salary profile prices

@@ -4,11 +4,14 @@ Each set door -- what an item's amount IS (``amounts_by_key``), what it is
 WORTH (``contributions_by_key``), what a settle would BOOK
 (``transaction_service.settle_amounts_by_key``) and what a still-planned
 item MOVES its account by (``planned_deltas``, ruling plan#4568), and each
-one's per-item form (``..._or_none``, ruling plan#4557) -- re-selects the rows the
-declared graph says pricing would fetch for, before it prices.  These are the
+one's per-item form (``..._or_none``, ruling plan#4557) -- re-selects each
+object the declared graph says pricing would fetch for, from its own table and
+for what it misses alone (ruling plan#4594), before it prices.  These are the
 controls on what that claims of itself: one row costs the statements forty do,
-loaded bare and expired by a commit; a set already loaded costs none; after
-the load no rule arm fetches anything; and a dirty attribute survives the load.
+loaded bare and expired by a commit; a set already loaded costs none; an input
+an object holds is never read again, and a saved definition beneath a pending
+row is loaded too; after the load no rule arm fetches anything; and a dirty
+attribute survives the load.
 """
 
 import re
@@ -17,7 +20,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import event, inspect
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, make_transient, selectinload
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
@@ -42,8 +45,8 @@ from app.services.cash_ledger._input_graph import (
     PRICING,
     PROJECTION,
     VALUATION,
+    _inputs_missing,
     _load_options,
-    _rows_missing_an_input,
 )
 from tests._test_helpers import (
     add_entry,
@@ -55,6 +58,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
+    _NEW_PRICE,
     _NOT_AN_ANSWER,
     _OLD_PRICE,
     _PAYCHECK_UNDER_OLD_PRICE,
@@ -650,15 +654,19 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     def test_the_check_reads_no_condition_through_a_definition_found_missing(
         self, app, db, seed_user, seed_periods,
     ):
-        """Two transfers of one definition whose settings row is unloaded: the check fetches nothing.
+        """Two transfers over a definition missing its settings row: the check fetches nothing.
 
         Whether rule 4 prices a transfer -- the question its pay period's
         node asks -- reads the definition's settings row.  The first
-        transfer's walk finds that row unloaded, so the first transfer is
-        missing an input; the second's reaches the same definition, already
-        judged, and must count its period unasked rather than read the
+        transfer's walk finds that row unloaded, so the definition is
+        reported, for its settings row and, counted unasked since the
+        series' condition reads that row, its series; the transfer then
+        counts its period unasked, and the second transfer's walk, reaching
+        the same definition already judged, must too, rather than read the
         settings row through it, a statement (and a flush) of the check's
-        own.  Both periods are loaded, so the second misses nothing.
+        own.  Both periods are loaded, so neither transfer misses anything
+        of its own: the report is the definition alone, which is where its
+        missing inputs are (ruling plan#4594).
         """
         savings = create_savings_account(
             seed_user, db.session, "Money Market", Decimal("5000.00"),
@@ -675,11 +683,14 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         )
 
         missing, statements = capture_sql_statements(
-            lambda: _rows_missing_an_input(rows, PRICING),
+            lambda: _inputs_missing(rows, PRICING),
         )
 
         assert statements == [], _tables(statements)
-        assert missing == rows[:1]
+        assert [
+            (miss.obj, [node.key for node in miss.inputs]) for miss in missing
+        ] == [(rows[0].template, ["settings", "amount_versions"])]
+        assert rows[1].template is rows[0].template
 
 
 class TestThePlanDoorReadsAnExpensesPurchases:
@@ -696,14 +707,16 @@ class TestThePlanDoorReadsAnExpensesPurchases:
     def test_a_projected_expenses_entries_are_loaded_by_the_re_select(
         self, app, db, seed_user, seed_periods,
     ):
-        """Forty expenses loaded with the pricing options are re-selected for their entries.
+        """Forty expenses loaded with the pricing options are re-selected for their entries alone.
 
         Their definitions and price series are loaded, so the one input
-        missing is each row's entries, and the door re-selects the rows.  The
-        re-select applies the graph's every option for the table
-        (``_inputs._reselect``), so it reads the pricing inputs again beside
-        the entries; that it costs the same for one row as for forty is
-        :class:`TestOneRowCostsWhatFortyDo`'s subject.
+        missing is each row's entries, and the door re-selects the rows for
+        them and nothing else: the definitions, salary links and series the
+        rows hold are not read again.  Until task plan#4597 the re-select
+        applied every option of the table's graph, reading each of them
+        beside the entries (finding plan#4577).  That it costs the same for
+        one row as for forty is :class:`TestOneRowCostsWhatFortyDo`'s
+        subject.
         """
         ids = _forty_rows(seed_user, seed_periods)
         basis = _basis_for(seed_user)
@@ -719,9 +732,9 @@ class TestThePlanDoorReadsAnExpensesPurchases:
             lambda: planned_deltas(rows, basis),
         )
 
-        read = _tables(statements)
-        assert read[0] == "budget.transactions", read
-        assert "budget.transaction_entries" in read, read
+        assert _tables(statements) == [
+            "budget.transactions", "budget.transaction_entries",
+        ]
         assert len(deltas) == 40
 
     def test_a_projected_incomes_entries_are_no_input(
@@ -758,3 +771,161 @@ class TestThePlanDoorReadsAnExpensesPurchases:
 
         assert statements == [], _tables(statements)
         assert deltas == {row: Decimal("2000.00")}
+
+
+def _pending_copy(row):
+    """A pending copy of the saved row *row*, holding its saved definition.
+
+    The row's columns read back, then the row taken out of the session and
+    added again with no id: pending, with every column the engine wrote,
+    and its definition set on the relationship, as a write door building a
+    row on a saved definition holds it.  Asked under ``no_autoflush``: the
+    reads here would otherwise insert a copy made before them.
+    """
+    _db.session.refresh(row)
+    template = row.template
+    _db.session.expunge(row)
+    make_transient(row)
+    row.id = None
+    _db.session.add(row)
+    row.template = template
+    return row
+
+
+def _forty_rows_of_their_own(seed_user, seed_periods):
+    """Forty saved rows, each of a definition of its own, committed.
+
+    The engine's row of each definition on the paycheck of 2026-01-02, for
+    :func:`_pending_copy` to copy once the caller has read what it needs
+    under autoflush: a query after the copies exist would insert them.
+
+    Returns:
+        The rows, in the order their definitions were made.
+    """
+    saved = [
+        _template_row(
+            seed_periods[0], _priced_template(seed_user, name=f"Bill {number}"),
+        )
+        for number in range(40)
+    ]
+    _db.session.commit()
+    return saved
+
+
+def _expire_the_definitions_of(rows):
+    """Expire the definition each of *rows* holds, and nothing else.
+
+    The definitions alone: a :func:`_pending_copy` holds its status too, and
+    the app never builds a pending row holding one (it writes the status
+    id), so expiring it would grade a state no door meets.
+    """
+    for row in rows:
+        _db.session.expire(row.template)
+
+
+class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
+    """Each object is re-selected from its own table, for the inputs it misses alone.
+
+    Ruling plan#4594 (finding plan#4577, task plan#4597).  Until the check
+    reported each object with what IT misses, a row missing any input was
+    re-selected with every option of its table's graph, so an input the row
+    held was read again: /grid re-read the entries and the definitions its
+    own loader held, one statement each per render.  And an object beneath
+    a pending row was never judged, so pricing fetched a saved definition's
+    inputs lazily, three statements per definition.
+    """
+
+    @pytest.mark.parametrize("door", sorted(_DOORS))
+    def test_a_definition_missing_its_series_alone_is_re_selected_alone(
+        self, app, db, seed_user, seed_periods, door,
+    ):
+        """Rows holding everything but their definitions' series cost the series alone.
+
+        /grid's shape: each row's entries and definition loaded by the
+        page's own loader, here with the definition's salary link too, so
+        the one input missing is each definition's series.  The door
+        re-selects the four definitions, from their own table, for their
+        series: no row is read again, nor an entry or a salary link.
+        """
+        ids = _forty_rows(seed_user, seed_periods)
+        basis = _basis_for(seed_user)
+        db.session.expunge_all()
+        rows = (
+            db.session.query(Transaction)
+            .options(
+                selectinload(Transaction.entries),
+                selectinload(Transaction.template).selectinload(
+                    TransactionTemplate.salary_profiles,
+                ),
+            )
+            .filter(Transaction.id.in_(ids))
+            .all()
+        )
+        price, _load = _DOORS[door]
+
+        priced, statements = capture_sql_statements(lambda: price(rows, basis))
+
+        assert _tables(statements) == [
+            "budget.transaction_templates", "budget.template_amount_versions",
+        ]
+        # Each definition's ten rows fall on the paychecks of 2026-01-02 to
+        # 2026-05-08: the five before the price fell on 2026-03-01 at
+        # $178.00, the five after at $165.30, signed by the door.
+        assert sorted(abs(figure) for figure in priced.values()) == (
+            [_NEW_PRICE] * 20 + [_OLD_PRICE] * 20
+        )
+
+    def test_forty_pending_rows_over_forty_expired_definitions_cost_what_one_does(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Saved definitions beneath pending rows load in one statement per input, for any count.
+
+        A pending row is never re-selected, but the definition it holds is
+        saved, and expired by a commit, so pricing reads through the row into
+        a definition whose columns, salary link and series are unloaded.
+        Measured before task plan#4597, the check judged such a row missing
+        nothing and pricing loaded each definition, its salary link and its
+        series lazily, three statements per definition.  The door re-selects
+        the definitions themselves now: the same three statements for one
+        and for forty, and pricing after its load fetches nothing.
+
+        Under ``no_autoflush``, as a write door holds a row it has not
+        flushed: each row is a copy of a saved one, which a flush would
+        insert beside it.
+        """
+        saved = _forty_rows_of_their_own(seed_user, seed_periods)
+        basis = _basis_for(seed_user)
+        with db.session.no_autoflush:
+            rows = [_pending_copy(row) for row in saved]
+
+        def _measured(subset):
+            _expire_the_definitions_of(rows)
+            with db.session.no_autoflush:
+                return capture_sql_statements(
+                    lambda: planned_deltas(subset, basis),
+                )
+
+        _one, one = _measured(rows[:1])
+        deltas, forty = _measured(rows)
+        _expire_the_definitions_of(rows)
+        with db.session.no_autoflush:
+            _load_for_the_plan(rows)
+            with _lazy_loads() as fetched:
+                priced = planned_deltas(rows, basis)
+
+        assert all(inspect(row).pending for row in rows)
+        # The definitions' own select, then the two loads beneath it, whose
+        # order SQLAlchemy takes from a frozenset of the mapper's properties
+        # (``Mapper._prop_set``): fixed within a process, so one and forty
+        # agree, but not from one process to the next.
+        assert _tables(one) == _tables(forty)
+        assert _tables(one)[0] == "budget.transaction_templates"
+        assert sorted(_tables(one)[1:]) == [
+            "budget.template_amount_versions", "salary.salary_profiles",
+        ]
+        assert fetched == []
+        # Each is a projected expense on the paycheck of 2026-01-02, under
+        # its definition's first stated price: it moves the account by
+        # -$178.00.
+        assert priced == deltas
+        assert list(deltas.values()) == [-_OLD_PRICE] * 40

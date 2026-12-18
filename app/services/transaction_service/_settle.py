@@ -342,8 +342,8 @@ def _settle_figures(
     differ only in the amount model door asked for what a parent is WORTH.
     ``cash_ledger.load_settlement_inputs`` refuses every parent no door may
     settle (:func:`reject_unsettleable`) before anything could flush, so a
-    refused set writes none of a caller's staged state, then re-selects the
-    parents missing an input the settle reads, so nothing below runs a
+    refused set writes none of a caller's staged state, then re-selects
+    what the parents miss of what the settle reads, so nothing below runs a
     query.  Each parent is answered by its own records where they answer
     (:func:`fixed_settle_amount`), and the rest are valued as one set by
     *worth_of*: this composition lives above the amount model (it reads the

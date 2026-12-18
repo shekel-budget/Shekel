@@ -10,19 +10,28 @@ and how many depended on the caller, the identity map and the last commit's
 expiry.  The relationships keep that strategy for every other reader; what
 changed is who loads them for pricing.  Each of the amount model's set doors
 hands its parents to :func:`_load_inputs` before it prices, and that re-selects
-by primary key exactly the rows the declared graph says pricing would fetch for
-(:func:`~._input_graph._rows_missing_an_input`), with the
-graph's own options: one batched statement per input for the whole set, 1 row
-or 1,000.
+by primary key exactly the objects the declared graph says pricing would fetch
+for (:func:`~._input_graph._inputs_missing`), each from its own table and with
+the options of only the inputs it misses: one batched statement per table and
+missing set, and one per input beneath, for the whole set, 1 row or 1,000.
 
 **A set missing nothing issues no statement and so never flushes** (ruling
 plan#4122): a loaded set prices exactly as it did before, which matters to a
 write door that prices rows mid-write.  A set missing something is
 re-selected under the session's own autoflush, as the lazy loads it replaces
 were, so a staged row a relationship reaches only by its foreign key is still
-seen.  A pending row is never re-selected (it has no row to select), and a
-loaded or dirty attribute of one that is survives the re-select, which fills
-only what is unloaded.
+seen.  A pending row is never re-selected (it has no row to select), though
+a saved definition it holds is, for what that definition misses; a loaded or
+dirty attribute of an object that is re-selected survives the re-select,
+which fills only what is unloaded.
+
+**Only what is missing, where it is missing** (ruling plan#4594, finding
+plan#4577).  Until task plan#4597 a row missing any input was re-selected
+with every option of its table's graph, so an input it held was read again:
+/grid re-read the rows and the entries its own loader held, when only the
+rows' definitions lacked their salary links and series.  The check reports
+each object with what IT misses, so an object is re-selected only for its
+own misses and never for an input it holds.
 
 **Why a re-select and not a loader of its own per input.**  Re-selecting the
 row with the graph's options is SQLAlchemy's own mechanism for filling a
@@ -67,15 +76,16 @@ from ._input_graph import (
     SETTLEMENT,
     PricingInput,
     _has_expired_columns,
+    _inputs_missing,
     _load_options,
-    _rows_missing_an_input,
 )
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._amount_basis import AmountBasis
 
-#: What the loader re-selects: a row or a transfer about to be priced, or a
-#: recurring definition priced with no row (ruling plan#4162).
+#: What a door hands the loader: a row or a transfer about to be priced, or a
+#: recurring definition priced with no row (ruling plan#4162).  What the
+#: loader re-selects is any persistent object beneath one of these too.
 Priced = PlanParent | TransactionTemplate | TransferTemplate
 
 #: A set door's key for one item (``transfer_legs.cell_key``): a row's id,
@@ -90,9 +100,10 @@ def _load_inputs(
     """Load what reading *graph* off *parents* needs, re-selecting only what it must.
 
     The amount model's one loader, asked by every set door before it prices:
-    the parents missing an input (:func:`~._input_graph
-    ._rows_missing_an_input`) re-selected with the graph's options for their
-    table (:func:`_reselect`).  The definition doors
+    each object the check reports (:func:`~._input_graph._inputs_missing`),
+    a parent or one beneath it, re-selected from its own table with the
+    options of the inputs it misses (:func:`_reselect`), the objects missing
+    the same inputs in one statement.  The definition doors
     (``_definition_cash.definition_cash_by_row`` and ``stated_prices``, ruling
     plan#4162) hand it definitions rather than rows, under their own graph,
     and the plan door (``_flows.planned_deltas``, ruling plan#4568) the
@@ -109,7 +120,11 @@ def _load_inputs(
             :data:`~._input_graph.PROJECTION` or
             :data:`~._input_graph.DEFINITION`.
     """
-    _reselect(_rows_missing_an_input(parents, graph), graph)
+    by_inputs: dict[tuple[PricingInput, ...], list[object]] = {}
+    for missing in _inputs_missing(parents, graph):
+        by_inputs.setdefault(missing.inputs, []).append(missing.obj)
+    for inputs, objects in by_inputs.items():
+        _reselect(objects, inputs)
 
 
 def _priced_each(
@@ -222,27 +237,28 @@ def _refusals_as_none(
 
 
 def _reselect(
-    rows: Iterable[Priced],
-    graph: Mapping[type, tuple[PricingInput, ...]] | None,
+    objects: Iterable[object], inputs: tuple[PricingInput, ...],
 ) -> None:
-    """Re-select *rows* by primary key, one ``SELECT`` per table.
+    """Re-select *objects* by primary key for *inputs*, one ``SELECT`` per table.
 
-    Each input beneath is one more batched statement whatever the set's
-    size.  The primary key is read off the row's identity rather than its
-    ``id`` attribute, because reading the attribute of an expired row would
-    refresh it by a statement of its own, once per row.
+    Each input, and each beneath it, is one more batched statement whatever
+    the set's size.  The primary key is read off the object's identity
+    rather than its ``id`` attribute, because reading the attribute of an
+    expired object would refresh it by a statement of its own, once per
+    object.
 
     Args:
-        rows: Persistent rows and transfers, or definitions.
-        graph: The graph whose options to apply per table, or ``None`` to
-            refresh the rows' own columns alone.
+        objects: Persistent mapped objects.  With *inputs* they are all of
+            the one table the nodes are declared on; without, of any.
+        inputs: The nodes to load (:func:`~._input_graph._load_options`),
+            or ``()`` to refresh the objects' own columns alone.
     """
     ids_by_table: dict[type, set[int]] = {}
-    for row in rows:
-        (row_id,) = inspect(row).identity
-        ids_by_table.setdefault(type(row), set()).add(row_id)
+    for obj in objects:
+        (obj_id,) = inspect(obj).identity
+        ids_by_table.setdefault(type(obj), set()).add(obj_id)
+    options = _load_options(inputs)
     for table, ids in ids_by_table.items():
-        options = () if graph is None else _load_options(graph[table])
         db.session.execute(
             select(table).where(table.id.in_(sorted(ids))).options(*options)
         ).scalars().all()
@@ -282,7 +298,7 @@ def load_settlement_inputs(
     """
     parents = [parent_of(item) for item in items]
     with db.session.no_autoflush:
-        _reselect([row for row in parents if _has_expired_columns(row)], None)
+        _reselect([row for row in parents if _has_expired_columns(row)], ())
     for parent in parents:
         refuse(parent)
     _load_inputs(parents, SETTLEMENT)

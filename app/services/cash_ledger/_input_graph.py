@@ -13,8 +13,9 @@ them:
 
 * :func:`_load_options` turns a graph into the ``selectinload`` options the
   amount model's loader re-selects with (``cash_ledger._inputs``);
-* :func:`_rows_missing_an_input` turns the same graph into the test that
-  loader asks: which of a set of rows pricing would fetch something for.
+* :func:`_inputs_missing` turns the same graph into the test that loader
+  asks: which object beneath a set of rows pricing would fetch something
+  for, and what (ruling plan#4594).
 
 So the load and the test cannot name different relations, which is what made
 the two a design rather than a convention: until plan#4093 the graph was
@@ -61,6 +62,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from sqlalchemy import inspect
 from sqlalchemy.orm import QueryableAttribute, selectinload
@@ -83,7 +85,7 @@ class PricingInput:
     A node of the declared graph.  :func:`_load_options` reads the
     relationship and ``beneath`` (one ``selectinload`` chain per node,
     unconditionally: a loader does not know which rule will price each row it
-    selects), and :func:`_rows_missing_an_input` reads all three.
+    selects), and :func:`_inputs_missing` reads all three.
 
     **The relationship is named by its table and key and looked up when it
     is read** (:func:`_relation_of`), never held as the attribute:
@@ -103,11 +105,11 @@ class PricingInput:
             this relationship off the object at all, or ``None`` when they
             always do.  It reads only the object's own columns and the nodes
             declared BEFORE it in the same tuple, which is the order the
-            rules' dispatch reads them in, and :func:`_misses` asks it only
-            once it has found those loaded, so asking it fetches nothing.  It
-            is what keeps the test exact (ruling plan#4122, "exactly as
-            today"; ruling plan#4594): an object is missing nothing the rules
-            do not read for it.
+            rules' dispatch reads them in, and :func:`_nodes_missing` asks
+            it only once it has found those loaded, so asking it fetches
+            nothing.  It is what keeps the test exact (ruling plan#4122,
+            "exactly as today"; ruling plan#4594): an object is missing
+            nothing the rules do not read for it.
     """
 
     table: type
@@ -166,9 +168,9 @@ def _priced_by_rule_4(xfer) -> bool:
 
     The dispatch reads the transfer's own column, then its definition and the
     definition's settings row: the ``template`` node declared before the
-    period in :data:`PRICING`, which :func:`_misses` has found loaded before
-    it asks.  A transfer that owns its figure is answered from the column
-    alone, as the ``template`` node is skipped for it.
+    period in :data:`PRICING`, which :func:`_nodes_missing` has found
+    loaded before it asks.  A transfer that owns its figure is answered from
+    the column alone, as the ``template`` node is skipped for it.
 
     Args:
         xfer: A :class:`~app.models.transfer.Transfer`.
@@ -360,22 +362,47 @@ def _load_options(inputs: Iterable[PricingInput]) -> tuple:
     )
 
 
-def _rows_missing_an_input(
+class _Missing(NamedTuple):
+    """One object pricing would fetch for, and the inputs it would fetch.
+
+    An entry of :func:`_inputs_missing`'s report, which the amount model's
+    loader re-selects from the object's OWN table with the options of
+    :attr:`inputs` alone (``cash_ledger._inputs._load_inputs``).
+
+    Attributes:
+        obj: A persistent row, transfer or definition, or an object one of
+            them holds (a definition, a salary profile, a settings row, a
+            price version, an entry, a pay period).
+        inputs: The nodes of its graph it misses, in declared order: each
+            relationship the rules read off it that is not loaded and that
+            the session's identity map cannot answer.  Empty where it misses
+            only its own expired columns, which re-selecting it refreshes.
+    """
+
+    obj: object
+    inputs: tuple[PricingInput, ...]
+
+
+def _inputs_missing(
     rows: Iterable[object], graph: Mapping[type, tuple[PricingInput, ...]],
-) -> list[object]:
-    """Return the rows of *rows* that reading *graph* would make fetch something.
+) -> list[_Missing]:
+    """Return each object reading *graph* off *rows* would fetch for, with what it misses.
 
-    **The test the amount model's loader asks** (ruling plan#4122): a row is
-    missing an input when pricing it would issue a statement -- one of its
-    own columns is expired, or a relationship the rules read for it is not
-    loaded and cannot be answered from the session's identity map, or the
-    same holds of an object beneath one.  A row missing nothing costs
-    pricing no statement and so never flushes the session, exactly as
-    before the loader existed; a row missing something is what the loader
-    re-selects.
+    **The test the amount model's loader asks** (rulings plan#4122 and
+    plan#4594).  Every object the graph reaches is judged on its own -- a
+    row, the definition it holds, and the salary profiles, settings row,
+    price series and entries beneath -- and each one pricing would issue a
+    statement for is reported with the inputs IT misses: one of its own
+    columns expired, or a relationship the rules read off it not loaded and
+    not answerable from the session's identity map.  So the loader re-selects
+    that object, from its own table, for exactly those inputs (finding
+    plan#4577): a row whose definition lacks its series is not re-selected
+    at all, the definition is, for its series alone, and an input an object
+    holds is never read again.  An object missing nothing is not reported,
+    and a set missing nothing reports nothing: pricing it costs no statement
+    and so never flushes the session, exactly as before the loader existed.
 
-    Exact in the three ways a statement can be avoided, so the loader never
-    re-selects a row pricing would not have fetched for:
+    Exact in the three ways a statement can be avoided:
 
     * **only what the rules read** -- a node's ``read_when`` asks the rules'
       own question of the object (ruling plan#4594): a row that owns its
@@ -389,26 +416,37 @@ def _rows_missing_an_input(
       what reading the relationship would have done
       (``get_history(..., PASSIVE_NO_FETCH)`` performs exactly that lookup
       and stores the object, so the read that follows is free);
-    * **an object with no identity fetches nothing** -- a pending or transient
-      object's collections initialize empty and its many-to-ones are not
-      loaded, so it and everything beneath it are left alone, as the ruling
-      says of a pending row.  A DETACHED row has no session to fetch through,
-      so it is left alone too, and pricing it raises where it always did.
+    * **an object with no identity fetches nothing of its own** -- a pending
+      or transient object's collections initialize empty and its
+      many-to-ones are not loaded, so it is never reported, as the ruling
+      says of a pending row.  What it HOLDS may be saved, though (a row built
+      in memory on a saved definition), and pricing reads through it, so
+      each object it holds is judged under its own graph: a row's definition
+      under :data:`DEFINITION`'s nodes, which :data:`PRICING` composes
+      beneath the row's link.  A DETACHED object has no session to fetch
+      through, so it and what it holds are left alone, and pricing it raises
+      where it always did.
 
     Each object is judged once per call: a definition shared by a thousand
-    rows is walked once, and a row whose definition another row was already
-    found to miss needs nothing of its own for it, because re-selecting that
-    other row fills the shared definition in.
+    rows is walked, and reported, once.
 
-    **The check itself never fetches, and that fixes the order a condition
-    is asked in.**  A ``read_when`` reads the nodes declared before it (the
-    definition before a transfer's period, the salary link or the settings
-    row before the series), so :func:`_misses` asks it only when every
-    object those nodes hold was found missing nothing, by this row's walk or
-    by the walk that judged it first.  Where one was found missing, the
-    node counts unasked: the object's own miss already re-selects a row, and
-    asking would read through the unloaded object, a statement (and a flush)
-    of the check's own making.
+    **The check itself never fetches, and that fixes when a condition is
+    asked.**  A ``read_when`` reads the object's own columns and the nodes
+    declared before it (the definition before a transfer's period, the
+    salary link or the settings row before the series), so
+    :func:`_nodes_missing` asks it only while the object's columns are
+    loaded and every node before it is loaded with everything beneath it
+    reading free, by this walk or by the walk that judged it first.  Where
+    one is not, the node counts unasked: the object, or one it holds, is
+    already reported, so the set issues statements whatever this node's
+    answer, and asking would read through the unloaded part, a statement
+    (and a flush) of the check's own.  What counting unasked costs is a
+    relationship loaded that the object's rule may not read, and the object
+    re-selected for it: a re-priced row's definition, when the row's expired
+    columns hide that it owns its figure or an earlier node of its graph
+    (its entries) is missing too; a rule 3 transfer's pay period, when its
+    definition misses its series.  It never costs a statement for a set
+    missing nothing.
 
     Args:
         rows: The rows (or definitions) to judge, each of a table *graph*
@@ -417,84 +455,126 @@ def _rows_missing_an_input(
             :data:`PROJECTION` or :data:`DEFINITION`.
 
     Returns:
-        The rows the loader must re-select, in *rows*' order.
+        The objects the loader must re-select, each with what it misses, in
+        the order the walk judged them: an object after those it holds.
 
     Raises:
         KeyError: For a row of a table *graph* does not name.
     """
     judged: dict[int, bool] = {}
-    return [row for row in rows if _misses(row, graph[type(row)], judged)]
+    report: list[_Missing] = []
+    for row in rows:
+        _reads_free(row, graph[type(row)], judged, report)
+    return report
 
 
-def _misses(
+def _reads_free(
     obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
+    report: list[_Missing],
 ) -> bool:
-    """Return whether pricing would fetch something for *obj* or beneath it.
+    """Return whether reading *inputs* off *obj*, and all beneath it, fetches nothing.
 
-    The recursive half of :func:`_rows_missing_an_input`, one object at a
-    time, judged by :func:`_fetches_for` the first time this call reaches it
-    and its verdict kept, so a later reach is answered without a second walk.
+    The recursive half of :func:`_inputs_missing`, one object at a time:
+    judged by :func:`_nodes_missing` the first time this call reaches it,
+    reported where it misses something of its own, and its verdict kept, so
+    a later reach is answered without a second walk or a second report.
 
     Args:
         obj: A row, or an object a row's graph reaches.
         inputs: The nodes read off *obj*.
         judged: Each object already judged in this call, by ``id()``, with
-            its verdict: ``True`` where it was found missing something.
+            its verdict: ``True`` where it and everything beneath it read
+            free.
+        report: The call's report, which *obj* joins where it misses
+            something of its own.
 
     Returns:
-        ``True`` when reading *inputs* off *obj* would issue a statement and
-        this call had not judged *obj* before; ``False`` for an object
-        judged before, whose miss belongs to the walk that judged it first.
+        ``True`` when neither *obj* nor any object beneath it would issue a
+        statement; ``True`` too for a detached object, which is left alone.
     """
     if id(obj) in judged:
-        return False
-    judged[id(obj)] = missed = _fetches_for(obj, inputs, judged)
-    return missed
+        return judged[id(obj)]
+    state = inspect(obj)
+    free = True
+    if state.persistent or state.pending or state.transient:
+        expired = _has_expired_columns(obj)
+        missing, held_free = _nodes_missing(
+            obj, inputs, judged, report, askable=not expired,
+        )
+        if expired or missing:
+            report.append(_Missing(obj, missing))
+        free = held_free and not expired and not missing
+    judged[id(obj)] = free
+    return free
 
 
-def _fetches_for(
+def _nodes_missing(
     obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
-) -> bool:
-    """Return whether reading *inputs* off *obj* would issue a statement.
+    report: list[_Missing], *, askable: bool,
+) -> tuple[tuple[PricingInput, ...], bool]:
+    """Return the nodes of *inputs* *obj* misses, and whether all it holds reads free.
 
-    Its own columns first, then each node in its declared order, then what
-    each loaded node holds.  A node's ``read_when`` is asked only while every
-    object held by the nodes before it is known to miss nothing -- found so
-    here, or by the walk that judged it first (*judged*'s verdict) -- since
-    the condition reads through them; once one is known to miss something,
-    each later node counts unasked (:func:`_rows_missing_an_input`).
+    Each node in its declared order: skipped where its ``read_when`` is
+    asked and says the rules do not read it; missing where it is not loaded
+    on a persistent *obj* (:func:`_holds`); otherwise each object it holds is
+    judged under the node's ``beneath`` (:func:`_reads_free`).  A node of a
+    pending or transient *obj* that is not loaded is no miss, since reading
+    it fetches nothing.  The ``read_when`` is asked only while *askable*:
+    once a node is missing or holds an object that does not read free, every
+    later node counts unasked (:func:`_inputs_missing`).
 
     Args:
-        obj: A row, or an object a row's graph reaches.
+        obj: A row, or an object a row's graph reaches, persistent, pending
+            or transient.
         inputs: The nodes read off *obj*.
-        judged: As :func:`_misses` takes it.
+        judged: As :func:`_reads_free` takes it.
+        report: As :func:`_reads_free` takes it.
+        askable: Whether *obj*'s own columns are loaded, so the first
+            node's condition can be asked with no statement.
 
     Returns:
-        ``True`` when reading *inputs* off *obj*, or off an object beneath it
-        this call had not judged, would issue a statement.
+        ``(missing, held_free)``: the nodes *obj* misses, in declared order,
+        and whether every object its loaded nodes hold reads free.
+    """
+    persistent = inspect(obj).persistent
+    missing = []
+    held_free = True
+    for node in inputs:
+        if askable and node.read_when is not None and not node.read_when(obj):
+            continue
+        if not _holds(obj, node.key):
+            if persistent:
+                missing.append(node)
+                askable = False
+            continue
+        for held in _held(node, inspect(obj).dict[node.key]):
+            if not _reads_free(held, node.beneath, judged, report):
+                held_free = askable = False
+    return tuple(missing), held_free
+
+
+def _holds(obj, key: str) -> bool:
+    """Return whether *obj*'s relationship *key* is loaded, asking the identity map first.
+
+    An unloaded many-to-one of a persistent object whose target the session
+    already holds is answered with no statement
+    (``get_history(..., PASSIVE_NO_FETCH)``, which stores the object it
+    finds, so the read that follows is free); an unloaded collection, or a
+    many-to-one whose target is not held or whose foreign key is expired,
+    stays unloaded.
+
+    Args:
+        obj: A mapped object.
+        key: One of its relationships' attribute names.
+
+    Returns:
+        ``True`` when reading the relationship issues no statement because
+        its value is in the object's state.
     """
     state = inspect(obj)
-    if not state.persistent:
-        return False
-    if _has_expired_columns(obj):
-        return True
-    known_loaded = True
-    for node in inputs:
-        if (
-            known_loaded and node.read_when is not None
-            and not node.read_when(obj)
-        ):
-            continue
-        key = node.key
-        if key in state.unloaded:
-            get_history(obj, key, passive=PASSIVE_NO_FETCH)
-        if key in state.unloaded:
-            return True
-        for held in _held(node, state.dict[key]):
-            if _misses(held, node.beneath, judged):
-                return True
-            known_loaded = known_loaded and not judged[id(held)]
-    return False
+    if key not in state.dict and state.persistent:
+        get_history(obj, key, passive=PASSIVE_NO_FETCH)
+    return key in state.dict
 
 
 def _has_expired_columns(obj) -> bool:

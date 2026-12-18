@@ -88,7 +88,7 @@ def planned_deltas(
     ruling plan#4568), the set door the seam's cash fold asks ONCE per
     account (``balance_at._cash_fold._cash_plan``) before it adds the
     figures up by landing day and by pay period.  It loads what it prices
-    for the whole set first -- the parents missing an input of
+    for the whole set first -- what the parents miss of
     :data:`~._input_graph.PROJECTION`, re-selected in one
     batched statement per input (:func:`._inputs._load_inputs`) -- so a plan
     of one item and a plan of a thousand cost the same statements, a plan

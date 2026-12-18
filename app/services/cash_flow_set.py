@@ -592,8 +592,8 @@ def load_plan_items(
 
     **Each table's loads are the screen's, and only for a read of its own**
     (task plan#4569, rulings plan#4121 and plan#4123).  What pricing reads is
-    the amount model's to load: each of its set doors re-selects the parents
-    it is handed that miss an input, so a load a screen applied for pricing's
+    the amount model's to load: each of its set doors re-selects what the
+    parents it is handed miss, so a load a screen applied for pricing's
     sake would be a second home of the door's.  Until that task this loader
     applied ``transfer_pricing_load_options`` to every screen's transfers, the
     grid's, the dashboard's, the calendar's and the Spending report's alike;

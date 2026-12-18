@@ -201,8 +201,8 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     settled row RECORD what moved.
 
     **What pricing reads, the amount model loads** (plan step plan#4093,
-    ruling plan#4121): each set door re-selects the rows it is handed that
-    miss an input, over the graph :mod:`._input_graph`
+    ruling plan#4121): each set door re-selects what the rows it is handed
+    miss, where it is missing, over the graph :mod:`._input_graph`
     declares, so a caller loads only what its own screen reads.  That graph
     was a paragraph naming seven relationships every routed loader had to
     remember, then from plan step X-au-g-2c-2 an option set,
@@ -390,7 +390,7 @@ def amounts_by_key(
     here is a fabricated figure in a money path.
 
     **It loads what it prices before it prices** (plan step plan#4093,
-    ruling plan#4121): the parents missing an input the rules read are
+    ruling plan#4121): whatever the parents miss of what the rules read is
     re-selected first, over
     :data:`~._input_graph.PRICING`, so the resolve below
     runs no query whatever its caller loaded, and a set already loaded

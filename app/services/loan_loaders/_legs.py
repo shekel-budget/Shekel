@@ -201,8 +201,10 @@ def settled_income_legs(
     that builds the legs reads none), and NOTHING ELSE.  Every settled-payment
     consumer reads this ONE set, so no two can disagree on which payments are
     settled: the fold's event stream
-    (:func:`app.services.loan_ledger.walk_loan_ledger`), the fold's display bound
-    (:func:`app.services.loan_ledger.confirmed_shadows_through`), the ledger's
+    (:func:`app.services.loan_ledger.walk_loan_ledger`), the read pass's record
+    and the display bound applied to it
+    (:meth:`app.services.loan_ledger.LoanCalendars.recorded_stream_of`,
+    :func:`app.services.loan_ledger.load_loan_stream`), the ledger's
     per-payment principal reader, the asset contribution pass,
     :func:`_settled_payment_due_dates` (the escrow forward-only guard's
     boundary :func:`latest_settled_payment_due_date`, since finding N-34), and

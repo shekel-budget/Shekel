@@ -47,7 +47,7 @@ split, because the replay never places one ahead of a fact
 Reads the loan's rows; no writes, no commit.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -55,17 +55,17 @@ from app.models.loan_params import LoanParams
 from app.services import loan_loaders
 from app.services.loan_loaders import LoanAnchorFact, LoanRecords
 
-from ._calendars import LoanCalendars, build_loan_calendar
-from ._events import confirmed_shadows_through, loan_event_stream
-from ._replay import LoanEventStream, PaymentOutcome, replay_loan_events
+from ._calendars import NO_TERMS_STREAM, LoanCalendars, build_loan_calendar
+from ._events import loan_event_stream
+from ._replay import (
+    LoanEventStream,
+    PaymentOutcome,
+    replay_loan_events,
+    with_contract_charges,
+)
 from ._visible import anchor_visible_on
 
 _ZERO_MONEY = Decimal("0.00")
-
-# The stream of a loan carrying no ``LoanParams`` (the N1 guard): no charge, no
-# payment, no reset.  One value, so the ledger's walks and a pass's walk cannot
-# disagree on what an unconfigured loan walks to.
-_NO_TERMS_STREAM = LoanEventStream(charges=(), payments=(), resets=())
 
 
 @dataclass(frozen=True)
@@ -243,11 +243,25 @@ def load_loan_stream(
     records (:func:`_ledger_walks`), which takes every fact.  Nothing here
     reads the clock.
 
+    **It is the part of the pass's one load of the loan's record that the
+    pass has seen** (plan step recurrence:R16-f): the record whole
+    (:meth:`._calendars.LoanCalendars.recorded_stream_of`) is what a
+    derive-mode payment's last installment is priced on (ruling plan#3980),
+    so the pass loads it once and both readers take it, this one bounded.
+    The bound is applied to the stream's own events, which carry the very
+    days the load filtered by before: a payment's ``visible_on`` is the
+    :func:`._visible.payment_visible_on` the load read, and an assertion's
+    ``on_date`` is the anchor's date.  The charges are then re-composed
+    through the last event that enters, as the load composed them.  It
+    filtered the rows as it loaded them until that step
+    (``_events.confirmed_shadows_through``, deleted with it).
+
     **The visibility bound, stated once.**  A payment enters iff it is
     visible by *visible_by* -- its SETTLED day, the one clock, or a ``$0.00``
-    close's installment (:func:`._events.confirmed_shadows_through`, the same
-    set the balance readers count as confirmed) -- and an assertion iff its own date
-    has arrived (:func:`._visible.anchor_visible_on`), EXCEPT the opening,
+    close's installment (:func:`._visible.payment_visible_on`, the day the
+    balance readers count it as confirmed from) -- and an assertion iff its
+    own date has arrived (:func:`._visible.anchor_visible_on`), EXCEPT the
+    opening,
     which always enters: a loan's origination assertion is a term of the
     note -- the balance it will owe the day it closes, synthesized from the
     immutable params -- not an observation made on a day, and a loan
@@ -292,10 +306,10 @@ def load_loan_stream(
     recorded earlier than the start after the start was written, or from a
     row held before those refusals existed.
 
-    **The loan's params and calendar come from the caller's pass**
+    **The loan's params, calendar and record come from the caller's pass**
     (:class:`._calendars.LoanCalendars`, plan step recurrence:R25), so a pass
     that also prices the loan's payments reads the SAME calendar its charges
-    are built from (ruling **R-R105**).
+    are built from (ruling **R-R105**), and the same load of its facts.
 
     Args:
         loan_account_id: The loan account whose facts to load.
@@ -305,45 +319,38 @@ def load_loan_stream(
             that day has seen enter.
 
     Returns:
-        The loan's recorded stream -- EMPTY (no charge, no payment, no reset)
-        when the loan has no :class:`~app.models.loan_params.LoanParams`, the
-        N1 guard; a configured loan always has at least its origination
-        assertion, which is synthesized.
+        The loan's recorded stream as of *visible_by* -- EMPTY (no charge, no
+        payment, no reset) when the loan has no
+        :class:`~app.models.loan_params.LoanParams`, the N1 guard; a
+        configured loan always has at least its origination assertion, which
+        is synthesized.
     """
-    params = terms.loan_params_of(loan_account_id)
-    if params is None:
+    recorded = terms.recorded_stream_of(loan_account_id, scenario_id)
+    if recorded.calendar is None:
         # Not a configured loan yet (e.g. a payment settled before its
         # LoanParams was created); nothing to walk until it is resolvable.
-        return _NO_TERMS_STREAM
-    # The origination anchor is SYNTHESIZED from the immutable params, so a
-    # configured loan ALWAYS has at least one fact -- the old "no anchor
-    # events" degenerate-fixture guard is structurally unreachable now.
-    anchor_facts = [
-        fact for fact in loan_loaders.load_loan_anchor_facts(params)
-        if fact.is_opening
-        or anchor_visible_on(fact.anchor_date) <= visible_by
-    ]
-
-    # The loan's ONE calendar (ruling R-R100), read before the payments load
-    # because the visibility bound reads it too: a ``$0.00`` close is visible
-    # from the installment it skips (ruling R-BAL139), its interval's on this
-    # calendar (ruling R-R107) -- the installment the replay charges it
-    # against.  Its escrow lines carry their full version history, so each
-    # accrual period's escrow is resolved on the period's own date and a later
-    # escrow change never re-splits a past payment (plan Section 2 / D3).
-    calendar = terms.loan_calendar_of(loan_account_id)
-    # The stream reads each settled payment's LEG: its parent's due date and
-    # pay period (the producer loads the period as its sort key) and its
-    # RECORD, the covering movement the producer's one join attaches (plan
-    # step balance:X-bi-6-4b).  So it states no load: it traverses no pricing
-    # relationship (plan step balance:X-bl-2a), and the shadow's ENTRIES it
-    # loaded while the shadow was the payment are not read.  The name
-    # ``shadows`` is the shadow era's.
-    shadows = confirmed_shadows_through(
-        loan_account_id, scenario_id, visible_by,
-        calendar.origination_date, calendar.payment_day,
+        return recorded
+    # The charges are re-composed through the last event that enters (ruling
+    # R-R100), on the calendar the record was charged on, so a dropped payment
+    # leaves its installment charged and unpaid exactly as a never-recorded
+    # one would.  A ``$0.00`` close's ``visible_on`` is the installment it
+    # skips (ruling R-BAL139), its interval's on that calendar (ruling
+    # R-R107), worked out when the record was mapped.
+    return with_contract_charges(
+        replace(
+            recorded,
+            payments=[
+                payment for payment in recorded.payments
+                if payment.visible_on <= visible_by
+            ],
+            resets=[
+                reset for reset in recorded.resets
+                if reset.is_opening
+                or anchor_visible_on(reset.on_date) <= visible_by
+            ],
+        ),
+        recorded.calendar,
     )
-    return loan_event_stream(anchor_facts, shadows, calendar)
 
 
 def walk_loan_ledger(
@@ -475,7 +482,7 @@ def _ledger_walks(
     )
     return {
         account_id: replay_loan_stream(
-            _NO_TERMS_STREAM if params is None
+            NO_TERMS_STREAM if params is None
             else _ledger_stream(params, records[account_id]),
         )
         for account_id, params in terms.items()

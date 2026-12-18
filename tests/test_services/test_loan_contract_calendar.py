@@ -590,6 +590,18 @@ class TestInstallmentAfter:
                 day += timedelta(days=1)
 
 
+def _no_record():
+    """The record thunk for an installment before the term's last, which never reads it.
+
+    ``_installment_cash`` loads a loan's record only to price the term's last
+    installment (ruling plan#3980), and every case in
+    :class:`TestAPaymentIsPricedOnItsInterval` prices one in 2026 of a
+    360-month term; reaching this would mean an earlier installment read
+    the record, so it refuses rather than answering.
+    """
+    raise AssertionError("an installment before the term's last loaded its record")
+
+
 def _escrow_line(*versions: tuple[date, str]) -> SimpleNamespace:
     """One escrow line with its versions, as ``(effective_date, annual)`` pairs."""
     return SimpleNamespace(
@@ -640,7 +652,7 @@ class TestAPaymentIsPricedOnItsInterval:
         """The derive-mode cash of a payment due *due*, no standing extra."""
         return _installment_cash(
             basis if basis is not None else self._basis(),
-            due, date(2026, 1, 1), _ZERO,
+            due, date(2026, 1, 1), _ZERO, _no_record,
         )
 
     def test_an_off_day_payment_carries_its_intervals_escrow(self):
@@ -667,6 +679,7 @@ class TestAPaymentIsPricedOnItsInterval:
         )]
         assert _installment_cash(
             self._basis(lines=lines), date(2026, 2, 10), date(2026, 1, 1), _ZERO,
+            _no_record,
         ) == Decimal("500.00")
 
     def test_an_off_day_payment_carries_its_intervals_rate_period(self):

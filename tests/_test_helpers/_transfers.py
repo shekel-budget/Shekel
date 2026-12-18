@@ -112,11 +112,13 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     # Pylint: import-outside-toplevel, shekel-private-module-import -- as
     # above, and the seam publishes the contract line's projections over a
     # stored loan alone (``balance_at.loan_contract_installments``), so the
-    # line replayed with an extra is read off the seam module that composes
-    # and replays it, as the contract line's own tests do.
+    # line replayed with an extra is replayed by the seam module's own
+    # what-if, as the contract line's own tests do.
     from app.services.balance_at._loan_stream import (  # pylint: disable=import-outside-toplevel,shekel-private-module-import
-        contract_line, replayed_with,
+        replayed_with,
     )
+    # Pylint: import-outside-toplevel -- as above: the line itself, the leaf's.
+    from app.services.loan_ledger import contract_line  # pylint: disable=import-outside-toplevel
 
     loan = db.session.get(Account, loan_params.account_id)
     pass_ctx = balance_at.BalanceContext(

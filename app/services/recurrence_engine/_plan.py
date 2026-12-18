@@ -243,20 +243,20 @@ def resolve_generation_plan(
     (plan ledger row **D46**).  The developer ruled root cause first: R16-b-2
     shipped AHEAD of this step carrying R-R64 (ruling **R-R65**), and the
     step was re-cut on that tree.  Closed there: the past unanswered slot
-    (D46), the second definition (**D47**) and the paycheck-dated row.  What
-    remains is a cent, and it is stable rather than a break: on ``$3,000`` at
-    5% over three months the amount model's derive arm bills the level
-    ``$1,008.34`` where the contract bills ``$1,008.35`` on the last
-    installment, both tiers agree on it, ``$0.01`` is left owing and the
-    payoff reads one installment late before the rows exist and after them
-    (plan ledger row **REC-517**, owned by R16-f; ``$0.00`` live).  Each of
-    the three is pinned in
-    ``tests/test_services/test_loan_bound_at_generation/`` on the re-cut
-    tree (2026-09-11): the reset door reads ``2026-04-15`` in its hole and
-    writes three rows; two full definitions into one loan close it on
-    ``2026-03-15`` before any row exists and generate to that stop; and the
-    ``$3,000`` loan reads ``2026-05-15``, writes four rows on the first pass
-    and none on the second.
+    (D46), the second definition (**D47**) and the paycheck-dated row.  A
+    cent remained, stable rather than a break, until plan step R16-f: on
+    ``$3,000`` at 5% over three months the amount model's derive arm billed
+    the level ``$1,008.34`` where the contract bills ``$1,008.35`` on the
+    last installment, so ``$0.01`` was left owing and the payoff read one
+    installment late (plan ledger row **REC-517**); the derive arm bills the
+    last installment what closes the loan on its record since (ruling
+    plan#3980).  Each of the three is pinned in
+    ``tests/test_services/test_loan_bound_at_generation/``: the reset door
+    reads ``2026-04-15`` in its hole and writes three rows; two full
+    definitions into one loan close it on ``2026-03-15`` before any row
+    exists and generate to that stop (both on the re-cut tree, 2026-09-11);
+    and the ``$3,000`` loan reads ``2026-04-15``, writes three rows on the
+    first pass and none on the second.
 
     **It answers in ``(occurrence, period)`` pairs** (plan step R4b-2).  It
     used to answer in periods alone, so the date a row's cadence actually

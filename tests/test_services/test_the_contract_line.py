@@ -6,7 +6,7 @@ installment after the record's last event
 (:func:`~app.services.loan_ledger.contract_projections`), each at its level
 P&I and escrow, the term's last closing the loan
 (:class:`~app.services.loan_ledger.ClosingCash`), composed and replayed by
-``balance_at._loan_stream.contract_line``.  An installment due before the read
+``loan_ledger.contract_line``.  An installment due before the read
 that nothing paid is billed the day after the read and splits as its
 installment would (ruling plan#4029, amending plan#3983's figures).
 
@@ -21,20 +21,18 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
 # line's projections alone (``balance_at.loan_contract_installments``), so the
-# tests of the line itself, its fact prefix and its from-origination reading
-# reach the seam module that composes it, as the timeline's do
-# (``test_loan_plan_assembly``).
+# tests of its from-origination reading reach the seam module that composes
+# it, as the timeline's do (``test_loan_plan_assembly``); the line itself is
+# the leaf's (``loan_ledger.contract_line``) since plan task plan#4002.
 # pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._loan_stream import (
-    contract_line,
-    origination_contract_line,
-)
+from app.services.balance_at._loan_stream import origination_contract_line
 from app.services.loan_ledger import (
     ClosingCash,
     LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     LoanResetEvent,
+    contract_line,
     contract_projections,
     replay_loan_stream,
     with_contract_charges,

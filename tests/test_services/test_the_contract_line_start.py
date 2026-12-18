@@ -1,7 +1,7 @@
 """Where the contract line starts: the first installment after the record's last event.
 
 Ruling **plan#3382** (1A), plan step **recurrence:R16-e**.  The loan's
-contract line (``balance_at._loan_stream.contract_line``, the band chart's
+contract line (``loan_ledger.contract_line``, the band chart's
 contract end and the lever's contract reference) bills every installment from
 the first one after the loan record's LAST EVENT -- its latest payment's own
 due date or its latest balance assertion's date
@@ -48,18 +48,17 @@ from app.services.amortization_engine import RateChangeRecord
 from app.services.balance_at import BalanceContext
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
 # line's projections alone (``balance_at.loan_contract_installments``), so a
-# test of where the line starts over a hand-stated stream reaches the seam
-# module that composes it, as ``test_the_contract_line`` does.
+# test of where the from-origination line starts over a hand-stated stream
+# reaches the seam module that composes it, as ``test_the_contract_line``
+# does; the line itself is the leaf's since plan task plan#4002.
 # pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._loan_stream import (
-    contract_line,
-    origination_contract_line,
-)
+from app.services.balance_at._loan_stream import origination_contract_line
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     LoanResetEvent,
+    contract_line,
     latest_recorded_on,
     with_contract_charges,
 )

@@ -2,7 +2,7 @@
 
 What a loan must add each month to the payments its CONTRACT bills to be clear
 by a date: the seam's one search (``balance_at._plan_fold.required_extra``)
-over the loan's contract line (``balance_at._loan_stream.contract_line``),
+over the loan's contract line (``loan_ledger.contract_line``),
 each probe replaying the line's own stream with the candidate extra
 (``balance_at._loan_stream.replayed_with``), published as
 ``balance_at.loan_contract_required_extra``.  The plan-aware answer is the
@@ -34,10 +34,10 @@ from app.services.balance_at import BalanceContext
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the search
 # over a stored loan alone (``balance_at.loan_contract_required_extra``), so
 # the tests of the search over a hand-stated loan reach the seam modules that
-# compose the line and run the search, as the contract line's own tests do
+# replay the line and run the search, as the contract line's own tests do
 # (``test_the_contract_line``).
 # pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._loan_stream import contract_line, replayed_with
+from app.services.balance_at._loan_stream import replayed_with
 # Pylint: ``shekel-private-module-import`` -- as above: the search itself.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._plan_fold import installments_payoff, required_extra
@@ -46,6 +46,7 @@ from app.services.loan_ledger import (
     LoanEventStream,
     LoanLedgerWalk,
     LoanResetEvent,
+    contract_line,
     with_contract_charges,
 )
 from app.services.loan_loaders import LoanAnchorFact

@@ -21,8 +21,11 @@ installment: the copy read the contract's residual last row where the row
 reads the rate period's level payment, so a `$3,000` loan at 5% over three
 months read its payoff `2026-04-15` before the rows existed and `2026-05-15`
 after (finding **REC-517**).  Two spellings that agree today are still two
-spellings (``CLAUDE.md`` rule 14).  The copy is deleted; the cent that
-remains is the amount model's own question, re-owned to ``recurrence:R16-f``.
+spellings (``CLAUDE.md`` rule 14).  The copy is deleted, and the cent went
+with plan step ``recurrence:R16-f`` (ruling plan#3980): the derive arm bills
+a loan's last installment what closes the loan on its record, so the row and
+its estimate both bill the `$1,008.35` and the payoff reads `2026-04-15`
+either way.
 
 Two arms, decided the way :func:`._amount_rule.transfer_amount_rule` decides
 them for a written row:
@@ -259,8 +262,9 @@ def definition_cash(
     residual last row where the row reads the rate period's level payment, so
     the payoff flipped one installment the moment the rows existed).  A row
     and its estimate now share one function, so the two cannot part, and the
-    remaining cent is the amount model's own question (REC-517, re-owned to
-    ``recurrence:R16-f``).
+    cent that remained in that function's derive arm went with plan step
+    ``recurrence:R16-f``: a loan's last installment bills what closes the
+    loan on its record (ruling plan#3980).
 
     Which rule prices a generated transfer is decided the way
     :func:`._amount_rule.transfer_amount_rule` decides it for a written one:

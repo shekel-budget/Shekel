@@ -36,15 +36,20 @@ plan step X-bi-6a made that sentence false BY DESIGN: the plan loader
 from ``budget.transfers`` through :mod:`app.services.transfer_legs` (ruling
 R-BAL13; Transfer Invariant 5 restated).  What this module still makes no
 statement against is that table for a FIGURE of its own: a loan's price is its
-terms, never its payment rows.*
+terms, never its payment rows -- save the term's last installment, which since
+plan step recurrence:R16-f reads the loan's SETTLED payments, at the figure
+each transfer stores as having moved (ruling plan#3980), and never an
+unsettled one.*
 
-**It takes no SCENARIO either, and that is the same deletion one level down.**
-The scenario only ever scoped the config map; a loan's terms are not
-scenario-scoped, which ``_loan_installment._resolve_loan_basis`` already
-recorded when it lost its own scenario argument at plan step X-au-g-1 (*"the
-parameter only ever existed to scope the payment rows this no longer reads"*);
-the terms are the pass's :class:`~app.services.loan_ledger.LoanCalendars`
-since plan step recurrence:R25 deleted that resolver.
+**It takes the basis's SCENARIO again since plan step recurrence:R16-f, for
+one installment** (ruling plan#3980).  It took none from plan step X-au-g-1
+(*"the parameter only ever existed to scope the payment rows this no longer
+reads"*): the scenario only ever scoped the config map, and a loan's terms
+are not scenario-scoped.  The term's LAST installment bills what closes the
+loan on its record, and the record's settled payments live in a scenario, so
+that one installment's price reads the loan's record under the basis's own
+scenario (:meth:`~app.services.loan_ledger.LoanCalendars
+.recorded_stream_of`) -- the one the basis was built for, so it has one home.
 The pin a caller can still get wrong -- pricing a row against another
 scenario's basis -- is refused by
 :func:`._amount_source.resolve_transaction_amount`, which asks the row's own
@@ -115,14 +120,17 @@ class LoanPricing:
     separate question, answered above this tier.
     """
 
-    def __init__(self, terms: LoanCalendars) -> None:
-        """Hold the pass's loan terms; resolve nothing until a payment asks.
+    def __init__(self, terms: LoanCalendars, scenario_id: int) -> None:
+        """Hold the pass's loan terms and scenario; resolve nothing until a payment asks.
 
         Args:
             terms: The read pass's
                 :class:`~app.services.loan_ledger.LoanCalendars`.
+            scenario_id: The scenario the basis prices under, which scopes
+                the record a term's last installment is priced on.
         """
         self._terms = terms
+        self._scenario_id = scenario_id
 
     def derive_cash(
         self,
@@ -160,17 +168,22 @@ class LoanPricing:
         Returns:
             The derived cash, or ``None`` when the loan will not resolve -- an
             account carrying no ``LoanParams``, which rule 4 turns into a
-            refusal rather than a fallback to a stored snapshot.
+            refusal rather than a fallback to a stored snapshot.  The term's
+            last installment is what closes the loan on its record
+            (:func:`._loan_installment._installment_cash`).
         """
         calendar = self._terms.loan_calendar_of(loan_account_id)
         if calendar is None:
             return None
         return _installment_cash(
             calendar, due_date, period_start, extra_principal,
+            lambda: self._terms.recorded_stream_of(
+                loan_account_id, self._scenario_id,
+            ),
         )
 
 
-def loan_pricing(terms: LoanCalendars) -> LoanPricing:
+def loan_pricing(terms: LoanCalendars, scenario_id: int) -> LoanPricing:
     """Return a read pass's :class:`LoanPricing` over its loan terms.
 
     The named constructor the amount model calls, so no caller reaches for the
@@ -178,17 +191,20 @@ def loan_pricing(terms: LoanCalendars) -> LoanPricing:
     pass that prices no loan payment issues no query.
 
     It took an ``as_of`` until plan step X-au-g-2b and a ``scenario_id`` until
-    X-au-g-2c-2, and the argument for the absence of both is on
+    X-au-g-2c-2, and the argument for the absence of the date is on
     :class:`LoanPricing`: a loan's contractual terms resolve on the installment
-    they govern (ruling **R-IJ**) and are not scenario-scoped, so a read pass
-    has neither a date nor a scenario to hand this.
+    they govern (ruling **R-IJ**), so a read pass has no date to hand this.
+    It takes the basis's scenario again since plan step recurrence:R16-f, for
+    the record a term's last installment is priced on (ruling plan#3980).
 
     Args:
         terms: The read pass's
             :class:`~app.services.loan_ledger.LoanCalendars`, shared with the
             pass's loan walk (plan step recurrence:R25).
+        scenario_id: The scenario the basis prices under (plan step
+            recurrence:R16-f; see :class:`LoanPricing`).
 
     Returns:
         The unresolved :class:`LoanPricing` handle.
     """
-    return LoanPricing(terms)
+    return LoanPricing(terms, scenario_id)

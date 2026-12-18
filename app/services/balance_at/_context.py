@@ -264,7 +264,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             recurrence:R25): each loan's params and contract calendar, loaded
             at most once and read by BOTH :meth:`loan_walk` and the loan
             pricer inside :meth:`amounts`, so a loan's charges and its
-            payments' price read one calendar (ruling **R-R105**).  It is not
+            payments' price read one calendar (ruling **R-R105**).  Since
+            plan step recurrence:R16-f it holds each loan's RECORD too,
+            loaded once for both: the walk takes the part this pass has seen,
+            and the pricer bills a term's last installment what closes the
+            loan on the whole of it (ruling plan#3980).  It is not
             the pass's only home for a loan's terms: the loan resolver's
             bundle loads them again (finding **REC-559**, owned by plan step
             recurrence:R16-f).  Private, with no accessor, for the binding

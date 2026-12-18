@@ -5,7 +5,7 @@ its own, ``amortization_engine.project_forward``, graded in
 ``test_amortization_engine`` (its regression baseline and its
 ``TestProjectForward``).  The step deleted it: the contract is the one replay
 with the contract's cash (:func:`~app.services.loan_ledger.contract_projections`),
-composed by ``balance_at._loan_stream.contract_line``, and a what-if extra is
+composed by ``loan_ledger.contract_line``, and a what-if extra is
 that line's own stream replayed with it (``balance_at._loan_stream.replayed_with``).
 Its tests are re-cut here onto the contract line, each over the loan it
 described: a loan opening at the projection's starting balance a month before
@@ -55,15 +55,16 @@ from app.services.amortization_engine import calculate_monthly_payment
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
 # line's projections over a stored loan alone
 # (``balance_at.loan_contract_installments``), so the tests of the line over a
-# hand-stated note reach the seam module that composes it and replays it with
+# hand-stated note reach the seam module that replays it with
 # an extra, as the contract line's own tests do (``test_the_contract_line``).
 # pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._loan_stream import contract_line, replayed_with
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanEventStream,
     LoanLedgerWalk,
     LoanResetEvent,
+    contract_line,
     replay_loan_stream,
     with_contract_charges,
 )

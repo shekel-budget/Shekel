@@ -120,10 +120,7 @@ itself.
 Plan step **B1** (shipped at ``e227de08``).
 """
 
-from ._events import (
-    confirmed_shadows_through,
-    loan_event_stream,
-)
+from ._events import loan_event_stream
 from ._walk import (
     LoanAnchorCorrection,
     LoanLedgerWalk,
@@ -136,7 +133,7 @@ from ._walk import (
 )
 from ._charges import AccrualCharge, LoanCalendar
 from ._calendars import LoanCalendars
-from ._contract import contract_projections
+from ._contract import closing_cash, contract_line, contract_projections
 from ._replay import (
     ClosingCash,
     LoanCashEvent,
@@ -171,7 +168,8 @@ __all__ = [
     "ResetOutcome",
     "anchor_visible_on",
     "compute_loan_payment_splits",
-    "confirmed_shadows_through",
+    "closing_cash",
+    "contract_line",
     "contract_projections",
     "dated_deltas",
     "latest_recorded_on",

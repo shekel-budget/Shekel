@@ -571,11 +571,15 @@ class TestPropertyEquityChartProducer:
         """The OTHER ``None``: a loan that never pays off keeps a forward line.
 
         Trued up so far above the schedule that its recurring payment at the
-        level P&I cannot cover the monthly interest, the balance grows and the
-        fold never reaches zero.  (A loan with no recurring payment is planned
-        as its contract line, whose last installment closes it with the
-        balloon, ruling plan#3982; this fixture had none until plan step
-        recurrence:R16-f.)
+        level P&I cannot cover the monthly interest (240,000 x (0.05 / 12) /
+        (1 - (1 + 0.05 / 12)^-360) = $1,288.37 against 900,000 x 0.05 / 12 =
+        $3,750.00), the balance grows and the fold never reaches zero.  (A
+        loan with no recurring payment is planned as its contract line, whose
+        last installment closes it with the balloon, ruling plan#3982, and a
+        DERIVE-mode payment bills that balloon on the term's last installment,
+        ruling plan#3980, so the payment STATES its figure; this fixture had
+        none until plan step recurrence:R16-f, and a derive-mode one within
+        it.)
         The loan still owes money every month ahead, so the span must run out to
         the last installment the PLAN models.  Ending it at today instead would
         draw no forward debt beside a market value that keeps appreciating --
@@ -593,7 +597,10 @@ class TestPropertyEquityChartProducer:
                 origination_date=date(2026, 4, 1), payment_day=1,
             )
             loan.collateral_account_id = prop.id
-            make_loan_payment_template(db.session, seed_user, loan)
+            make_loan_payment_template(
+                db.session, seed_user, loan, amount="1288.37",
+                derive_from_loan=False,
+            )
             db.session.commit()
             insert_trueup_event(
                 load_loan_params(loan.id), Decimal("900000.00"),

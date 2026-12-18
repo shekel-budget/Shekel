@@ -11,7 +11,6 @@ from app.extensions import db
 from app.services import loan_loaders
 from app.services.loan_ledger import (
     LoanCalendars,
-    confirmed_shadows_through,
     load_loan_stream,
     payment_visible_on,
     walk_loan_ledger,
@@ -24,6 +23,22 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _ORIGINATION, _PAYMENT_DAY, _DUE, _PERIOD, _CLOSED_ON, _loan
+
+
+def _seen_by(loan, scenario_id, day):
+    """The settled legs a read pass on *day* has seen: its walk's payments' sources.
+
+    The pass's visibility bound (``loan_ledger.load_loan_stream``), which is
+    the part of the loan's record whose ``visible_on`` has arrived since plan
+    task plan#4002 deleted ``confirmed_shadows_through``, the loader that
+    applied the same bound to the legs as it read them.
+    """
+    return [
+        event.source
+        for event in load_loan_stream(
+            loan.id, scenario_id, LoanCalendars(), visible_by=day,
+        ).payments
+    ]
 
 
 class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
@@ -66,12 +81,8 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
                 Decimal("0.00"), Decimal("500.00"), Decimal("-500.00"),
             )
 
-            assert confirmed_shadows_through(
-                loan.id, scenario_id, date(2026, 3, 2), _ORIGINATION, _PAYMENT_DAY,
-            ) == legs
-            assert confirmed_shadows_through(
-                loan.id, scenario_id, date(2026, 2, 28), _ORIGINATION, _PAYMENT_DAY,
-            ) == []
+            assert _seen_by(loan, scenario_id, date(2026, 3, 2)) == legs
+            assert _seen_by(loan, scenario_id, date(2026, 2, 28)) == []
 
     def test_the_ledger_books_the_unpaid_charge_on_the_installment(
         self, app, db, seed_user, seed_periods,
@@ -179,14 +190,8 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
                 Decimal("0.00"), Decimal("500.00"), Decimal("-500.00"),
             )
 
-            assert confirmed_shadows_through(
-                loan.id, scenario_id, installment,
-                _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
-            ) == [leg]
-            assert confirmed_shadows_through(
-                loan.id, scenario_id, date(2026, 2, 21),
-                _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
-            ) == []
+            assert _seen_by(loan, scenario_id, installment) == [leg]
+            assert _seen_by(loan, scenario_id, date(2026, 2, 21)) == []
             # The read pass's bound, which takes its origination and due day
             # off the loan's calendar: seen from 02-22, not before.
             [seen] = load_loan_stream(

@@ -417,7 +417,7 @@ def _estimated_from_contract(
     as_of + 1d)``, so an installment missed before the read is billed the day
     after it and splits as if paid on its due date (rulings **plan#3983**,
     **plan#4029**).  With no planned record, the plan's timeline IS the
-    contract line (``_loan_stream.contract_line``): one projection, closing at
+    contract line (``loan_ledger.contract_line``): one projection, closing at
     maturity with the balloon.
 
     Made-up figures (ruling plan#3982's): $12,000.00 at 6% over 12 months from

@@ -53,12 +53,15 @@ class TestTargetDatePanelAgreesWithTheChip:
 
         That window is exactly where the two models disagreed.  The loan is trued
         up $5,000 above its contractual schedule and paid by a recurring payment
-        at its level P&I, so the fold retires it well after the contract does; a
+        STATING its level P&I (240,000 x (0.05 / 12) / (1 - (1 + 0.05 / 12)^-360)
+        = $1,288.37), so the fold retires it well after the contract does; a
         target inside the gap is one the schedule walk called "already met" and
-        the fold does not.  The recurring payment is what keeps the gap: a loan
+        the fold does not.  The stated payment is what keeps the gap: a loan
         with none is planned as its contract line and closes on the contract's
-        date with the balloon (ruling plan#3982), and this fixture had none
-        until plan step recurrence:R16-f.
+        date with the balloon (ruling plan#3982), and so does one a DERIVE-mode
+        payment pays as billed, whose last installment bills that balloon
+        (ruling plan#3980).  This fixture had no payment until plan step
+        recurrence:R16-f, and a derive-mode one within it.
         """
         acct = create_loan_account(
             seed_user, db.session, name="Behind Schedule",
@@ -68,7 +71,10 @@ class TestTargetDatePanelAgreesWithTheChip:
         insert_trueup_event(
             loan_params_for(db.session, acct.id), Decimal("245000.00"),
         )
-        make_loan_payment_template(db.session, seed_user, acct)
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1288.37",
+            derive_from_loan=False,
+        )
         _create_transfer_to_loan(
             seed_user, acct, seed_periods[2], Decimal("1500.00"),
             status_enum=StatusEnum.PROJECTED,
@@ -167,18 +173,24 @@ class TestPayoffChipDisplayStates:
         """The third state: legible text, not a hidden chip.
 
         Trued up so high the level payment cannot cover the monthly interest
-        ($900,000 at 6.5% accrues ~$4,875/mo against a ~$1,580 payment), the
-        balance grows and the fold never reaches zero.  The user is told, which
-        reinforces C7's drift warning rather than leaving a gap where a payoff
-        date used to be.  The payment is a recurring one at the level P&I: a
-        loan with none is planned as its contract line, whose last installment
-        closes it with the balloon (ruling plan#3982), and this fixture had
-        none until plan step recurrence:R16-f.
+        (900,000 x 0.065 / 12 = $4,875.00 a month against the $1,580.17 level
+        P&I of $250,000 at 6.5% over 360 months), the balance grows and the
+        fold never reaches zero.  The user is told, which reinforces C7's
+        drift warning rather than leaving a gap where a payoff date used to
+        be.  The payment is a recurring one STATING the level P&I: a loan with
+        none is planned as its contract line, whose last installment closes it
+        with the balloon (ruling plan#3982), and a DERIVE-mode one bills that
+        balloon on the term's last installment (ruling plan#3980).  This
+        fixture had no payment until plan step recurrence:R16-f, and a
+        derive-mode one within it.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
         )
-        make_loan_payment_template(db.session, seed_user, acct)
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1580.17",
+            derive_from_loan=False,
+        )
         db.session.commit()
         insert_trueup_event(
             loan_params_for(db.session, acct.id), Decimal("900000.00"),
@@ -328,20 +340,26 @@ class TestOneWalkEdges:
     ):
         """"Never, at this extra" carries no months and no dollars saved.
 
-        Trued up to $900,000 against a ~$1,580 payment the balance grows and
-        neither trajectory reaches zero: the lever says "Never, at this
-        extra", and both savings chips read "--" -- a difference between two
-        sums cut at the plan's horizon is not a saving.  The plan-vs-contract
-        line says the plan never pays off.  The loan's recurring payment at the
-        level P&I is what keeps it from clearing: with none, its plan is the
-        contract line and the term's last installment closes it (ruling
-        plan#3982), and this fixture had none until plan step
-        recurrence:R16-f.
+        Trued up to $900,000 against a $1,580.17 payment (the level P&I of
+        $250,000 at 6.5% over 360 months; the interest is 900,000 x 0.065 /
+        12 = $4,875.00 a month) the balance grows and neither trajectory
+        reaches zero: the lever says "Never, at this extra", and both savings
+        chips read "--" -- a difference between two sums cut at the plan's
+        horizon is not a saving.  The plan-vs-contract line says the plan
+        never pays off.  The loan's recurring payment STATING the level P&I
+        is what keeps it from clearing: with none, its plan is the contract
+        line and the term's last installment closes it (ruling plan#3982),
+        and a DERIVE-mode one bills that installment what closes the loan
+        (ruling plan#3980).  This fixture had no payment until plan step
+        recurrence:R16-f, and a derive-mode one within it.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
         )
-        make_loan_payment_template(db.session, seed_user, acct)
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1580.17",
+            derive_from_loan=False,
+        )
         _create_transfer_to_loan(
             seed_user, acct, seed_periods[2], Decimal("1580.17"),
             status_enum=StatusEnum.DONE,

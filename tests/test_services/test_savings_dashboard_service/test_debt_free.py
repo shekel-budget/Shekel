@@ -30,12 +30,16 @@ class TestUnclearingDebtHasNoDebtFreeDate:
     def _never_clearing_loan(self, seed_user, db_session, periods):
         """A loan whose recurring level payment cannot cover its own monthly interest.
 
-        Trued up to $900,000 against a $240,000/30yr contract (a ~$1,439 payment
-        versus $4,500 of monthly interest at 6%), so the balance grows and the
-        fold never reaches zero.  The payment is the loan door's recurring
-        one: a loan with none is planned as its contract line, whose last
-        installment closes it with the balloon (ruling plan#3982), and this
-        fixture had none until plan step recurrence:R16-f.
+        Trued up to $900,000 against a $240,000/30yr contract (a $1,438.92
+        payment, 240,000 x 0.005 / (1 - 1.005^-360), versus 900,000 x 0.005 =
+        $4,500.00 of monthly interest at 6%), so the balance grows and the
+        fold never reaches zero.  The payment is the loan door's recurring one
+        in MANUAL mode, STATING that level figure: a loan with none is planned
+        as its contract line, whose last installment closes it with the
+        balloon (ruling plan#3982), and a DERIVE-mode one bills that balloon
+        on the term's last installment (ruling plan#3980).  This fixture had
+        no payment until plan step recurrence:R16-f, and a derive-mode one
+        within it.
         """
         # Pylint: ``import-outside-toplevel`` -- test-local helpers, matching
         # this module's convention of importing them where used.
@@ -48,7 +52,10 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
             origination_date=date(2026, 1, 1),
         )
-        make_loan_payment_template(db_session, seed_user, acct)
+        make_loan_payment_template(
+            db_session, seed_user, acct, amount="1438.92",
+            derive_from_loan=False,
+        )
         insert_trueup_event(
             loan_params_for(db_session, acct.id), Decimal("900000.00"),
         )

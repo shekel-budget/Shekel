@@ -141,8 +141,8 @@ def confirmed_loan_payment_history(
     One :class:`LoanPaymentHistoryRow` per confirmed payment whose SETTLED date
     has arrived by *as_of* (plan step C2's one clock: the outcome's
     ``visible_on``, the same cut the balance readers and the seam's confirmed
-    view apply through :func:`~app.services.loan_ledger.confirmed_shadows_through`,
-    so the table agrees with the balance and the schedule) -- chronological by
+    view apply through :func:`~app.services.loan_ledger.load_loan_stream`'s
+    bound, so the table agrees with the balance and the schedule) -- chronological by
     installment, each carrying the ACTUAL cash paid and its real principal /
     interest / escrow split as the ONE walk allocated it
     (:func:`~app.services.loan_ledger.walk_loan_ledger`), never the schedule's

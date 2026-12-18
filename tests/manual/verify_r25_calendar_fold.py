@@ -149,7 +149,20 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
             origination_date=origination, payment_day=payment_day,
             periods=periods, escrow_lines=lines, **note,
         )
-        return _loan_installment._installment_cash(
+        if "record" in params:
+            # Plan step recurrence:R16-f: the term's last installment reads
+            # the loan's record.  The sweep prices none: its due dates fall
+            # at most 790 days after origination on a 360-month note
+            # (:data:`_SWEEP_NOTE`), so a record read is a harness defect.
+            def _no_record():
+                raise AssertionError("the sweep priced a term's last installment")
+            return _loan_installment._installment_cash(
+                calendar, due, period_start, extra, _no_record,
+            )
+        # Pylint: ``no-value-for-parameter`` -- the signature of a tree before
+        # plan task plan#4002, which took no ``record``; this tree takes the
+        # branch above, and the harness runs on both.
+        return _loan_installment._installment_cash(  # pylint: disable=no-value-for-parameter
             calendar, due, period_start, extra,
         )
     basis = _loan_installment._LoanCashBasis(  # pylint: disable=no-member

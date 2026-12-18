@@ -459,6 +459,14 @@ _FENCED_MODULE_RULINGS = {
             "build_loan_calendar",
             "loan_calendar_of",
             "loan_params_of",
+            # ``LoanCalendars.recorded_stream_of`` (plan step recurrence:R16-f,
+            # ruling plan#3980) is the pass's one load of a loan's RECORD --
+            # its opening, later assertions and settled payments mapped onto
+            # the stream before any replay -- which the pass's walk bounds
+            # (``load_loan_stream``) and a derive-mode payment's last
+            # installment is priced on.  ``loan_event_stream``'s ruling below
+            # with the loads attached: facts, never a balance at T.
+            "recorded_stream_of",
             # The CHARGE calendar (plan step X-au-g-2c-3b-1; the contract's
             # since recurrence:R16-c-2, ruling R-R100) -- the TIME half of a
             # walk, and it does not answer balance-at-T.  Its DATES
@@ -550,8 +558,9 @@ _FENCED_MODULE_RULINGS = {
             #   * ``load_loan_stream`` (plan step recurrence:R16-c-1) is the
             #     seam's per-pass load: a loan's rows mapped onto its stream,
             #     before any replay -- ``loan_event_stream``'s ruling with the
-            #     loads attached; its ``visible_by`` bound is
-            #     ``confirmed_shadows_through``'s, below, applied at the load.
+            #     loads attached; its ``visible_by`` bound selects which of
+            #     the record's facts enter (``recorded_stream_of``'s, above,
+            #     since plan task plan#4002).
             #     It was ``walk_loan_ledger``'s load half too, unbounded, until
             #     plan task plan#2649.
             "load_loan_stream",
@@ -574,6 +583,20 @@ _FENCED_MODULE_RULINGS = {
             #     EVENTS -- each installment the contract still bills, at its
             #     level P&I and escrow, the last closing -- before any replay:
             #     what the loan WILL be paid, never what it owes on a date.
+            #   * ``contract_line`` (recurrence:R16-f; the seam's until plan
+            #     task plan#4002 moved it here for the pricer) is those
+            #     projections behind a stream's facts, charged and replayed:
+            #     ``contract_projections``, ``with_contract_charges`` and
+            #     ``replay_loan_stream`` composed, all public, so it carries
+            #     ``replay_loan_stream``'s ruling and adds nothing to it --
+            #     its outcomes are keyed by contract time, and the fold that
+            #     turns them into what is owed on a date stays seam-private.
+            #   * ``closing_cash`` (the same task, ruling plan#3980) returns
+            #     ONE payment's cash: what the term's last installment bills,
+            #     the closing payment of that line over a record.  A price,
+            #     the cash one installment moves, never a balance on a date.
+            "closing_cash",
+            "contract_line",
             "contract_projections",
             "latest_recorded_on",
             "projection_boundary",
@@ -636,10 +659,12 @@ _FENCED_MODULE_RULINGS = {
             # copy of the one clock; the prefix-sum that turns the list into a
             # balance-at-T stays seam-private (``balance_at._fold``).
             "dated_deltas",
-            # A date-bounded loader of settled payments -- their transfers' legs
-            # since plan step balance:X-bi-6-4b.  It selects records, and
-            # carries no balance of any kind.
-            "confirmed_shadows_through",
+            # ``confirmed_shadows_through``, a date-bounded loader of settled
+            # payments' legs, was ruled here until plan task plan#4002 deleted
+            # it: the pass's bound is applied to the loan's mapped record
+            # (``load_loan_stream`` over ``recorded_stream_of``).  Its entry
+            # goes in the same edit, for the reason the ``row_valuation``
+            # entry gives.
             # ``payment_installments``, the payment feed's DATE half (plan step
             # balance:X-bl-2a), was ruled here on that loader's ground until
             # plan task plan#3389 deleted it (plan step recurrence:R16-e).  Its

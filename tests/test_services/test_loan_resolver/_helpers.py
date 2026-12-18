@@ -12,18 +12,12 @@ from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
 from app.services import loan_resolver
 from app.services.amortization_engine import RateChangeRecord
-# Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
-# line's projections alone, for a stored loan
-# (``balance_at.loan_contract_installments``); these tests' loans are
-# duck-typed params with no row, so their contract is read off the seam
-# module that composes it, as ``test_the_contract_line`` does.
-# pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._loan_stream import contract_line
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanEventStream,
     LoanResetEvent,
     PaymentOutcome,
+    contract_line,
     with_contract_charges,
 )
 
@@ -157,7 +151,7 @@ def _contract_installments(
     day and each of *true_ups*, with no payment, so every installment after
     the latest of them is billed at its period's level P&I (escrowing
     nothing) and the term's last closes the loan
-    (``balance_at._loan_stream.contract_line``).  The calendar is the
+    (``loan_ledger.contract_line``).  The calendar is the
     loan's terms over its full rate-period set
     (:func:`~app.services.loan_resolver.resolve_periods` over
     *rate_changes*), the set :func:`~app.services.loan_resolver.resolve_loan`

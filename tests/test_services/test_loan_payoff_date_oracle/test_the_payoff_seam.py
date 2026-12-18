@@ -13,7 +13,7 @@ from app.services.balance_at._positions import memoized_payoff
 from app.services.installment_calendar import final_installment_date
 from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
-from tests._test_helpers import insert_trueup_event
+from tests._test_helpers import insert_trueup_event, make_loan_payment_template
 
 from ._helpers import (
     _PRINCIPAL,
@@ -22,6 +22,22 @@ from ._helpers import (
     _reference_payoffs,
     _current_period,
 )
+
+#: The fixture loan's level P&I, STATED as an underpaying loan's payment:
+#: 300,000.00 x 0.005 / (1 - 1.005^-360) = $1,798.65.  A DERIVE-mode payment
+#: bills the term's last installment what closes the loan on its record
+#: (ruling plan#3980), so a loan it pays as billed clears at maturity
+#: whatever it has drifted to; only a stated figure keeps paying the level
+#: payment past the term, or never clears.
+_STATED_LEVEL_PI = "1798.65"
+
+
+def _attach_stated_level_payment(seed_user, account):
+    """Attach the loan door's monthly payment in MANUAL mode at :data:`_STATED_LEVEL_PI`."""
+    make_loan_payment_template(
+        db.session, seed_user, account, amount=_STATED_LEVEL_PI,
+        derive_from_loan=False,
+    )
 
 
 class TestLoanPayoffDateSeam:
@@ -145,12 +161,16 @@ class TestPayoffTailExtension:
     """C8c (N-16): a recurring payment pays past the contractual date until the loan clears.
 
     A loan with NO recurring payment is planned as its contract line, whose
-    last installment closes it at maturity (ruling **plan#3982**), so the
-    window past the contract is a recurring payment's alone, and every case
-    here but the balloon's pays by one: a derive-mode payment at the level
-    P&I with no extra.  Until plan step recurrence:R16-f these fixtures had
-    no recurring payment, and the contract-priced estimate carried sixty
-    level payments past the term instead.
+    last installment closes it at maturity (ruling **plan#3982**), and a
+    DERIVE-mode payment bills that installment what closes the loan on its
+    record (ruling **plan#3980**), so the window past the contract is a
+    STATED payment's: every underpaying case here pays the level P&I as a
+    manual figure (:func:`_attach_stated_level_payment`), and the healthy one
+    a derive-mode payment with no extra.  Until plan step recurrence:R16-f
+    these fixtures had no recurring payment, and the contract-priced estimate
+    carried sixty level payments past the term instead; within that step
+    they paid by a derive-mode payment, until its last installment closed
+    the loan (ruling plan#3980).
     """
 
     def test_underpaying_loan_clears_in_the_extension(
@@ -161,7 +181,7 @@ class TestPayoffTailExtension:
         A true-up leaves the balance $500 above where the contractual schedule
         expects it (an underpayment / drift), so the fold does not reach zero at
         the contractual installment.  Before C8c that residue made
-        ``loan_payoff_date`` return ``None``; the recurring payment's
+        ``loan_payoff_date`` return ``None``; the stated recurring payment's
         occurrences past the contract now clear it, so it derives a REAL date
         -- and a LATER one than the resolver's ``is_last_month``-forced
         contractual payoff (the deliberate N-16 move).
@@ -172,7 +192,7 @@ class TestPayoffTailExtension:
             account, loan_params = _create_loan(
                 seed_user, current, current.start_date, name="Payoff Underpaid",
             )
-            _attach_derive_extra(seed_user, account, Decimal("0.00"))
+            _attach_stated_level_payment(seed_user, account)
             # $500 behind the contractual schedule -- the underpayment residue.
             insert_trueup_event(loan_params, _PRINCIPAL + Decimal("500.00"))
             db.session.commit()
@@ -237,8 +257,9 @@ class TestPayoffTailExtension:
         and the recurring payment never clears it: the fold reports ``None``
         rather than inventing a payoff.  (The resolver's ``is_last_month`` would
         force a date by absorbing the grown balance in a phantom final payment;
-        the fold does not, and nor does the plan of a loan its recurring payment
-        pays.)
+        the fold does not, and nor does the plan of a loan its STATED recurring
+        payment pays.  A derive-mode one bills that balance on the term's last
+        installment, a real bill rather than a phantom, ruling plan#3980.)
         """
         with app.app_context():
             today = date.today()
@@ -246,7 +267,7 @@ class TestPayoffTailExtension:
             account, loan_params = _create_loan(
                 seed_user, current, current.start_date, name="Payoff Negam",
             )
-            _attach_derive_extra(seed_user, account, Decimal("0.00"))
+            _attach_stated_level_payment(seed_user, account)
             insert_trueup_event(loan_params, Decimal("400000.00"))
             db.session.commit()
 
@@ -321,9 +342,10 @@ class TestPayoffCutover:
         A loan its recurring payment pays, trued up $500 above the contractual
         schedule, clears two installments LATER than the resolver's
         ``is_last_month``-forced contractual payoff (the C8c window), so the two
-        answers differ and the figure must carry the fold's.  It had no
-        recurring payment until plan step recurrence:R16-f; such a loan closes
-        at maturity now (ruling plan#3982), where the two answers agree.
+        answers differ and the figure must carry the fold's.  The payment is a
+        STATED level payment: a loan with no recurring payment (ruling
+        plan#3982) and one a derive-mode payment pays as billed (ruling
+        plan#3980) both close at maturity, where the two answers agree.
         """
         with app.app_context():
             today = date.today()
@@ -331,7 +353,7 @@ class TestPayoffCutover:
             account, loan_params = _create_loan(
                 seed_user, current, current.start_date, name="Cutover Underpaid",
             )
-            _attach_derive_extra(seed_user, account, Decimal("0.00"))
+            _attach_stated_level_payment(seed_user, account)
             insert_trueup_event(loan_params, _PRINCIPAL + Decimal("500.00"))
             db.session.commit()
             scenario_id = seed_user["scenario"].id

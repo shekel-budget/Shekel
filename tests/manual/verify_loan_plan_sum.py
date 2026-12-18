@@ -417,11 +417,12 @@ def _confirmed_legs(account_id):
     """Return the loan's settled payments visible by ``AS_OF``, as their legs.
 
     Read off the posted ledger's walk -- each settled split whose
-    ``visible_on`` has arrived -- which is the set
-    ``loan_ledger.confirmed_shadows_through`` filters by the same
-    ``payment_visible_on``.  That function's signature changed at plan step
-    R16-c-2's leaf (ruling R-R107 dates a ``$0.00`` close on the loan's
-    installment grid, so it takes the origination too); the walk's outcomes
+    ``visible_on`` has arrived -- which is the set the read pass's bound
+    keeps by the same ``payment_visible_on`` (``loan_ledger.load_loan_stream``;
+    ``confirmed_shadows_through`` until plan task plan#4002, whose signature
+    changed at plan step R16-c-2's leaf: ruling R-R107 dates a ``$0.00``
+    close on the loan's installment grid, so it took the origination too);
+    the walk's outcomes
     carry ``source``, ``due_date`` and ``visible_on`` on both trees, so the one
     file keeps running on both.
     """

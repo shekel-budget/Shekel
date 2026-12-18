@@ -265,11 +265,19 @@ class TestTheOtherTwoDerivedShapes:
         """Negative amortization: the rule's own bound is the whole answer.
 
         The shape ``test_loan_recurrence_sync`` pins: a $240,000 / 30-year
-        contract at 6% trued up to $900,000, whose ~$1,439 level payment cannot
-        cover $4,500 of monthly interest, so the balance GROWS.  A small stated
+        contract at 6% trued up to $900,000, whose $1,438.92 level payment
+        (240,000 x 0.005 / (1 - 1.005^-360)) cannot cover 900,000 x 0.005 =
+        $4,500.00 of monthly interest, so the balance GROWS.  A small stated
         payment on a healthy loan is NOT a substitute: the ESTIMATED tier's
         post-contractual extension lets a tiny payment clear a loan at its
         contractual last installment, and the window comes back a date.
+
+        **The payment STATES that level figure** (plan step recurrence:R16-f).
+        A DERIVE-mode payment priced it until then, and bills a term's last
+        installment what closes the loan on its record since (ruling
+        plan#3980): the growing balance's balloon, so it clears this loan at
+        maturity (the case below).  A stated payment has no such arm, so it
+        is the loan that never pays off.
         """
         with app.app_context():
             loan = create_loan_account(
@@ -281,13 +289,51 @@ class TestTheOtherTwoDerivedShapes:
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
             )
-            template = _payment(db.session, seed_user, loan)
+            # The only payment into the loan: ``_second_payment`` is the
+            # module's one MANUAL payment, the generic form's shape.
+            template = _second_payment(
+                db.session, seed_user, loan, amount=Decimal("1438.92"),
+            )
             db.session.commit()
 
             resolved = resolved_definition(template, _ctx(seed_user))
             assert resolved.closing.derived == INDEFINITE, (
                 "precondition: the loan never pays off"
             )
+            assert _plan(template, _ctx(seed_user)) == [
+                *INSTALLMENTS, PAST_PAYOFF,
+            ]
+
+    def test_a_derive_mode_payment_closes_a_growing_loan_with_its_balloon(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Ruling plan#3980: the term's last installment bills what closes the loan.
+
+        The same growing loan as above, paid by the loan door's DERIVE-mode
+        payment: every installment but the last bills the $1,438.92 level
+        payment, which leaves the balance growing, and the 360th, due
+        2056-01-15 (the 360th 15th from the first installment, 2026-02-15),
+        bills the balloon that closes it, as a real note does.  So the loan
+        closes on that day and the bound is a date, though one far past the
+        saved schedule, which still names its four occurrences.  It read
+        :data:`INDEFINITE` until plan step recurrence:R16-f, when the last
+        installment billed the level payment too (finding REC-517).
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Clears At Maturity",
+                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=ORIGINATION,
+                payment_day=PAYMENT_DAY,
+            )
+            insert_trueup_event(
+                loan_params_for(db.session, loan.id), Decimal("900000.00"),
+            )
+            template = _payment(db.session, seed_user, loan)
+            db.session.commit()
+
+            resolved = resolved_definition(template, _ctx(seed_user))
+            assert resolved.closing.derived == ClosesOn(on=date(2056, 1, 15))
             assert _plan(template, _ctx(seed_user)) == [
                 *INSTALLMENTS, PAST_PAYOFF,
             ]

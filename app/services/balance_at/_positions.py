@@ -66,13 +66,12 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 
 from app.services import loan_resolver, rate_period_engine
-from app.services.loan_ledger import PaymentOutcome
+from app.services.loan_ledger import PaymentOutcome, contract_line
 
 from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
 from ._fold import fold_from_walk
 from ._loan_stream import (
-    contract_line,
     loan_timeline,
     new_loan_contract_line,
     replayed_with,
@@ -413,7 +412,11 @@ def loan_payoff_date(
     deleted that walk (ruling R-R53).*  The drift is what C7's payment-drift
     warning surfaces.  A loan with NO recurring payment is planned as its
     contract line, whose last installment closes it at maturity whatever it
-    owes then (ruling **plan#3982**).
+    owes then (ruling **plan#3982**), and a DERIVE-mode payment bills that
+    installment what closes the loan on its record (ruling **plan#3980**), so
+    a loan it pays as billed clears at maturity too: the later date, and
+    ``None``, are a stated payment's, or a derive-mode plan's that paid less
+    than the contract billed.
 
     ``None`` for a loan already retired (owing nothing at ``ctx.as_of`` -- no
     forward crossing), negative amortization, an underpayment too severe to clear
@@ -551,7 +554,7 @@ def loan_contract_installments(
 
     The loan page's contractual reference (plan step recurrence:R16-f, ruling
     **R-R53**): the projected outcomes of the loan's contract line
-    (:func:`~._loan_stream.contract_line`), the pass's recorded facts with
+    (:func:`~app.services.loan_ledger.contract_line`), the pass's recorded facts with
     every installment after the record's last event paid at its level P&I and
     escrow and the term's last closing the loan.  The pay-off-sooner lever's
     "current plan vs. original" line, the band chart's contract end and the
@@ -754,7 +757,7 @@ def loan_contract_required_extra(
     to add each month to the payments the contract bills, for a loan with no
     plan of its own or beside the plan-aware :func:`loan_required_extra`.  It
     is the same search (:func:`~app.services.balance_at._plan_fold.required_extra`)
-    over the loan's contract line (:func:`~._loan_stream.contract_line`, the
+    over the loan's contract line (:func:`~app.services.loan_ledger.contract_line`, the
     pass's recorded facts, then every installment the contract still bills at
     its level P&I and escrow, the term's last closing the loan), each probe
     replaying that line's own stream with the candidate extra

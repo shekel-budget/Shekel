@@ -960,12 +960,16 @@ class TestLoanPaymentWindowResolver:
     ):
         """The shape that must not be spelled as a date.
 
-        A $240,000 / 30-year contract at 6% trued up to $900,000: the ~$1,439
-        level payment cannot cover $4,500 of monthly interest, so the balance
+        A $240,000 / 30-year contract at 6% trued up to $900,000: the
+        $1,438.92 level payment (240,000 x 0.005 / (1 - 1.005^-360)) cannot
+        cover 900,000 x 0.005 = $4,500.00 of monthly interest, so the balance
         grows and the fold never reaches zero.  The payments must keep
         generating -- the loan still owes -- which is why ``None`` from
         :attr:`~app.services.balance_at.LoanFigures.closing_date` is a window
-        shape rather than a missing answer.
+        shape rather than a missing answer.  The payment STATES that figure:
+        a DERIVE-mode one bills the term's last installment what closes the
+        loan on its record (ruling plan#3980), so it would close this one at
+        maturity with the balloon.
         """
         with app.app_context():
             loan = create_loan_account(
@@ -976,7 +980,10 @@ class TestLoanPaymentWindowResolver:
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
             )
-            tpl = make_loan_payment_template(db.session, seed_user, loan)
+            tpl = make_loan_payment_template(
+                db.session, seed_user, loan, amount="1438.92",
+                derive_from_loan=False,
+            )
             db.session.commit()
 
             ctx = self._ctx(seed_user)

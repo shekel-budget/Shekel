@@ -213,7 +213,7 @@ def amount_basis(
         user_id=paychecks.user_id,
         scenario_id=scenario_id,
         salary=income_service.salary_pricing(scenario_id, paychecks),
-        loans=loan_pricing(loan_calendars),
+        loans=loan_pricing(loan_calendars, scenario_id),
     )
 
 

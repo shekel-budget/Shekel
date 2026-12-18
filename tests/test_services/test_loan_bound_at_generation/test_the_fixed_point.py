@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.services.cash_ledger import resolve_transfer_amount
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
 from tests._test_helpers import create_loan_account
@@ -14,6 +15,7 @@ from tests._test_helpers import create_loan_account
 from ._helpers import (
     ORIGINATION,
     PAYMENT_DAY,
+    PAYOFF,
     TERM_MONTHS,
     INSTALLMENTS,
     D47_PAYMENT,
@@ -123,47 +125,54 @@ class TestOnePassIsAFixedPoint:
     def test_the_rounding_cent_is_stable_rather_than_a_break(
         self, app, db, seed_user, seed_periods,
     ):
-        """Plan ledger row REC-517, pinned as the STABLE shape it is on this tree.
+        """Plan ledger row REC-517, re-pinned where plan step R16-f put it.
 
         ``$3,000.00`` at 5% over three months: the contract's last installment
-        is ``$1,008.35`` and the level payment ``$1,008.34``.  The amount
-        model's derive arm bills the level payment on every installment,
-        the estimate is priced by that same arm (ruling **R-R67**), so three
-        installments leave ``$0.01`` owing and the fold needs a fourth: the
-        payoff reads 2026-05-15 -- ONE INSTALLMENT LATE, the contract's is
-        2026-04-15 -- before any row exists, the pass writes four rows, the
-        payoff still reads 2026-05-15, and a second pass writes nothing.
-        **The date pinned here is the DEFECT's, deliberately**: plan step
-        R16-f owns the residual (the contract bills it on the final
-        installment) and re-pins this case at 2026-04-15 and three rows.
-        What this module's first cut measured on the tree before R16-b-2 was
-        the two tiers PARTING on that cent (payoff 04-15 before the rows,
-        05-15 after); the cent is now one tier's, and it does not move.
+        is ``$1,008.35`` and the level payment ``$1,008.34`` -- 1,008.34 twice
+        leaves 1,004.17, whose last month's interest is 1,004.17 x 0.05 / 12
+        = $4.18, so the third bill is 1,004.17 + 4.18 = $1,008.35.  The
+        amount model's derive arm bills the term's last installment what
+        closes the loan on its record (ruling plan#3980) and the estimate is
+        priced by that same arm (ruling **R-R67**), so the payoff reads
+        2026-04-15, the contract's, before any row exists, the pass writes
+        the three rows priced $1,008.34, $1,008.34 and $1,008.35, the payoff
+        still reads 2026-04-15, and a second pass writes nothing.  *Until
+        R16-f the arm billed the level payment on the last installment too,
+        so three installments left ``$0.01`` owing and this case pinned the
+        DEFECT's date, 2026-05-15, and four rows.*  What this module's first
+        cut measured on the tree before R16-b-2 was the two tiers PARTING on
+        that cent (payoff 04-15 before the rows, 05-15 after).
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Leaves A Cent",
+                seed_user, db.session, name="Closes On The Cent",
                 principal=Decimal("3000.00"), rate=Decimal("0.05000"),
                 term=TERM_MONTHS, origination_date=ORIGINATION,
                 payment_day=PAYMENT_DAY,
             )
             template = _payment(db.session, seed_user, loan)
             db.session.commit()
-            one_late = date(2026, 5, 15)
             before = resolved_definition(template, _ctx(seed_user)).closing
-            assert before.derived == ClosesOn(on=one_late), (
-                "REC-517: the level payment leaves a cent, so the fold needs a "
-                "fourth installment -- R16-f re-pins this at 2026-04-15"
+            assert before.derived == ClosesOn(on=PAYOFF), (
+                "REC-517: the last installment bills what closes the loan, "
+                "so the contract's payoff is the definition's"
             )
 
             first = _generate(template, _ctx(seed_user))
             db.session.commit()
-            after = resolved_definition(template, _ctx(seed_user)).closing
+            ctx = _ctx(seed_user)
+            priced = sorted(
+                (row.occurs_on, resolve_transfer_amount(row, ctx.amounts()))
+                for row in first
+            )
+            after = resolved_definition(template, ctx).closing
             again = _generate(template, _ctx(seed_user))
             db.session.commit()
 
-            assert sorted(row.occurs_on for row in first) == [
-                *INSTALLMENTS, one_late,
+            assert priced == [
+                (INSTALLMENTS[0], Decimal("1008.34")),
+                (INSTALLMENTS[1], Decimal("1008.34")),
+                (INSTALLMENTS[2], Decimal("1008.35")),
             ]
             assert after == before
             assert again == []

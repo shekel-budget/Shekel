@@ -195,7 +195,12 @@ def timeline_payoff_date(
     loan on the term's last installment with whatever it then owes, a CLOSING
     payment, :class:`~app.services.loan_ledger.ClosingCash`).  A loan with no
     recurring payment is planned as its contract line, which closes it on the
-    term's last installment (ruling **plan#3982**).  *The contract's own walk,
+    term's last installment (ruling **plan#3982**), and a DERIVE-mode payment
+    bills that installment what closes the loan on its record (ruling
+    **plan#3980**), so it clears at maturity too when every installment
+    before it was paid as billed: the window past the contract is a STATED
+    payment's, or a derive-mode plan's that paid less than the contract
+    billed.  *The contract's own walk,
     ``amortization_engine.project_forward``, gave both reference dates until
     plan step recurrence:R16-f deleted it (ruling R-R53).*
 

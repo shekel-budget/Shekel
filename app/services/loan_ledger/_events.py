@@ -39,13 +39,14 @@ rule stated twice.  The order between KINDS is now
 loader's, preserved by a stable sort.  What survives here is the mapping: which
 rows are facts, which date governs each, and what figure each carries.
 
-The one exception is :func:`confirmed_shadows_through`, which IS a reader's
-bound and lives here only because it is the same settled-payment set narrowed:
-see its docstring.  Since plan step recurrence:R16-c-1 it is also the payment
-half of the pass's visibility bound (:func:`.._walk.load_loan_stream`).
+*A reader's bound lived here too until plan step recurrence:R16-f*:
+``confirmed_shadows_through``, the settled payments whose cash had moved by a
+day, the payment half of a pass's visibility bound.  That bound is applied to
+the loan's mapped record now (:func:`.._walk.load_loan_stream`, over
+:meth:`.._calendars.LoanCalendars.recorded_stream_of`), whose events carry
+the same day (:func:`._visible.payment_visible_on`), so a pass loads a loan's
+facts once for its walk and its pricer.
 """
-
-from datetime import date
 
 from app.services import loan_loaders
 from app.services.loan_loaders import LoanAnchorFact
@@ -60,70 +61,6 @@ from ._replay import (
     with_contract_charges,
 )
 from ._visible import payment_visible_on
-
-
-def confirmed_shadows_through(
-    loan_account_id: int,
-    scenario_id: int,
-    as_of: date,
-    origination_date: date,
-    payment_day: int,
-) -> list[TransferLeg]:
-    """Return the settled payments whose CASH had moved by ``as_of``.
-
-    The DISPLAY subset of
-    :func:`~app.services.loan_loaders.settled_income_legs`: the payments the
-    balance readers count as confirmed history at ``as_of`` (their shared
-    visible-on bound).  It returns LEGS since plan step balance:X-bi-6-4b and
-    keeps its shadow-era name until ``X-bi-6-4d``.  The posted ledger's
-    payment-history table
-    (:func:`app.services.loan_posting_service.confirmed_loan_payment_history`)
-    consumed this until plan step ``balance:X-bi-6-3``, when it began reading
-    the walk's outcomes by the same ``visible_on`` bound, and since plan
-    step recurrence:R16-c-1 it is the payment half of a read pass's visibility
-    bound (:func:`.._walk.load_loan_stream`'s ``visible_by``, ruling R-R91);
-    the LEDGER's walk deliberately does NOT take it (it splits every settled
-    payment -- see :func:`~app.services.loan_loaders.settled_income_legs`
-    for why).
-
-    A payment's visible-on date is its SETTLED date (step C2, ruling R-A) --
-    or, for a ``$0.00`` close that moved nothing, the installment it skips
-    (ruling **R-BAL139**), its interval's (ruling **R-R107**) -- read through
-    the SAME
-    :func:`._visible.payment_visible_on` the fold uses, so the history rows and
-    the fold cannot key a payment on two different days.  The SQL reader that
-    must agree with this (:func:`app.services.loan_posting_service`) bounds the
-    same postings by their ``entry_date``, which the writer stamps with that
-    identical day.
-
-    Args:
-        loan_account_id: The loan account whose payments to load.
-        scenario_id: The budget scenario to scope to.
-        as_of: The display boundary; a payment whose settled date has not arrived
-            by it is a forward projection, excluded.
-        origination_date: The loan's origination, where its installment
-            grid starts, for R-BAL139's day (see
-            :func:`._visible.payment_visible_on`).
-        payment_day: The loan's contractual day-of-month due day, the day
-            that grid falls on and the fallback for a payment storing no
-            ``due_date``.
-
-    Returns:
-        The settled payments' legs through ``as_of``, ascending by pay-period
-        start then transfer id.
-    """
-    return [
-        leg
-        # No load stated: a leg's record rides the producer's one join, and
-        # this reads ``payment_visible_on`` -- the record's ``settled_on``, or
-        # the parent's due date and period -- while its callers read the same
-        # legs.  The shadow's ENTRIES were loaded here while the shadow was the
-        # payment (plan step balance:X-bl-2a to X-bi-6-4b).
-        for leg in loan_loaders.settled_income_legs(
-            loan_account_id, scenario_id, options=(),
-        )
-        if payment_visible_on(leg, origination_date, payment_day) <= as_of
-    ]
 
 
 def loan_event_stream(

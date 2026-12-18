@@ -46,9 +46,11 @@ TODAY = date(2026, 2, 1)
 #: arm (ruling **R-R67**), so the cent is STABLE rather than a break in the
 #: fixed point: the payoff reads ``2026-05-15`` before the rows exist and
 #: after them, and a second generate writes nothing (measured on this tree,
-#: 2026-09-11).  It is still one installment late -- the derive arm bills
-#: the level payment where the contract bills the residual -- which is plan
-#: ledger row **REC-517**, owned by R16-f, ``$0.00`` live.
+#: 2026-09-11).  It was still one installment late -- the derive arm billed
+#: the level payment where the contract bills the residual, plan ledger row
+#: **REC-517** -- until plan step R16-f billed the last installment what
+#: closes the loan on its record (ruling plan#3980); that case is
+#: ``test_the_fixed_point``'s.
 ORIGINATION = date(2026, 1, 15)
 
 

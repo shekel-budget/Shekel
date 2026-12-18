@@ -29,11 +29,21 @@ last event, ruling plan#3382) through the contract's last
   installment would, as the plan treats a recurring payment's missed
   occurrence (rulings plan#3983, plan#4029).
 
+The contract LINE is those projections behind the facts, replayed
+(:func:`contract_line`), and what the term's last installment bills on a
+loan's record is that line's closing payment (:func:`closing_cash`), the
+price of a derive-mode payment's last installment (ruling plan#3980).  Both
+live in this leaf since that ruling: the line was composed in the balance
+seam beside the plan's timeline, where the amount model, a tier below the
+seam, could not reach it.
+
 Pure: plain data in, plain values out.  No I/O, no clock, no Flask.  All money
 is :class:`~decimal.Decimal`.
 """
 
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 
 from app.services.installment_calendar import (
     final_installment_date,
@@ -47,8 +57,10 @@ from ._replay import (
     LoanCashEvent,
     LoanEventStream,
     latest_recorded_on,
+    with_contract_charges,
 )
 from ._visible import projection_visible_on
+from ._walk import LoanLedgerWalk, replay_loan_stream
 
 
 def contract_projections(
@@ -114,3 +126,106 @@ def contract_projections(
         for charge in contract_charges(calendar, last)
         if charge.on_date >= first
     ]
+
+
+def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
+    """Return the loan's CONTRACT line: its facts, then each installment it still owes as billed.
+
+    What the loan is charged and pays if every installment the contract
+    still bills is paid as the contract bills it: *facts* with the contract's
+    remaining installments as its projections (:func:`contract_projections`),
+    charged by the one composer from the calendar the facts were charged on
+    (:func:`.._replay.with_contract_charges`, ruling **R-R100**) and replayed
+    once (:func:`.._walk.replay_loan_stream`).  Handed a pass's facts, the
+    fact prefix is that pass's facts walk exactly, as the plan's timeline's is
+    (``balance_at._loan_stream.merged_stream``), so the contract line, the
+    plan and the history agree on every recorded payment by construction,
+    and the term's last installment closes the loan on whatever balance the
+    walk reached.  An installment due before the read that nothing paid
+    counts from the day after it and splits as its installment would (ruling
+    plan#4029).
+
+    Made-up figures (ruling plan#4029's): $3,000.00 at 5% over three months
+    from Jan 15, nothing paid, read on Mar 20.  Feb 15's $1,008.34 and Mar
+    15's both count from Mar 21, paying $12.50 and $8.35 of interest; Apr 15
+    closes it for $1,008.35, $25.03 of interest in all.
+
+    Args:
+        facts: The loan's recorded stream (a pass's: the
+            :attr:`.._walk.LoanLedgerWalk.stream` of its memoized walk).
+        as_of: The read's as-of, the day before which no projection counts.
+
+    Returns:
+        The contract line's :class:`.._walk.LoanLedgerWalk` -- the facts'
+        outcomes, then the contract's as projected outcomes.  The facts
+        replayed as they stand when they carry no calendar (an account that
+        is not a configured loan, whose stream is empty).
+    """
+    calendar = facts.calendar
+    if calendar is None:
+        return replay_loan_stream(facts)
+    return replay_loan_stream(with_contract_charges(
+        replace(
+            facts, projections=contract_projections(facts, calendar, as_of),
+        ),
+        calendar,
+    ))
+
+
+def closing_cash(record: LoanEventStream) -> Decimal:
+    """Return what the term's last installment bills: what closes the loan on its *record*.
+
+    Ruling **plan#3980** (finding **REC-517**): the last installment of a loan
+    is not its level payment, so a derive-mode payment's last installment
+    bills what closes the loan on its record, assuming each installment before
+    it is paid as billed.  That is the closing payment of the contract line
+    (:func:`contract_line`) over the record's facts dated BEFORE that
+    installment: its settled payments at the cash each moved and its balance
+    assertions, then each installment the record has not reached at its level
+    P&I and escrow, then the closing payment, which pays the running balance
+    and every charge standing (:attr:`.._replay.ClosingCash
+    .WHAT_CLOSES_THE_LOAN`).  The line is read on the day of the record's
+    last fact before the installment, so every installment after it counts
+    on its own due date; the read day moves no figure, since the replay reads
+    no visibility.
+
+    **No price reads a price, its own or another's.**  Only an unsettled
+    payment is priced, and nothing unsettled is in a record at all: a settled
+    one carries the figure its transfer stores as having moved
+    (``row_valuation.settled_contribution``).  **Nothing dated on or after
+    the installment is read**, so no fact in its own future moves its bill: a
+    payment due on the last installment itself, settled or not, is not part
+    of the record that installment is billed on.
+
+    Made-up figures (the root-cause check's on plan#1249, re-derived through
+    this producer): $200,000.00 at 6% over 360 months, nothing recorded but
+    the opening, bills $1,200.14 on its last installment against a level
+    payment of $1,199.10; $3,000.00 at 5% over three months bills $1,008.35
+    against $1,008.34.  A loan the record has already paid off bills
+    ``0.00``: the closing payment faces a closed loan, which charges nothing.
+
+    Args:
+        record: The loan's recorded stream, carrying the calendar it was
+            charged on (:meth:`.._calendars.LoanCalendars.recorded_stream_of`).
+
+    Returns:
+        The last installment's cash: the balance it closes plus the interest
+        and escrow standing, all of them cents.
+    """
+    calendar = record.calendar
+    last = final_installment_date(
+        calendar.origination_date, calendar.payment_day, calendar.term_months,
+    )
+    before = replace(
+        record,
+        payments=[event for event in record.payments if event.on_date < last],
+        resets=[reset for reset in record.resets if reset.on_date < last],
+    )
+    (closing,) = [
+        outcome
+        for outcome in contract_line(
+            before, latest_recorded_on(before),
+        ).projected_splits
+        if outcome.event.closes
+    ]
+    return closing.cash

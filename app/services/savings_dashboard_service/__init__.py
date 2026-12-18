@@ -60,8 +60,9 @@ Module map:
   per-category composition split, and the per-account sparklines.
 * :mod:`app.services.savings_dashboard_service._horizon` -- the ``Horizon``
   range producer (P-AC1 Loop B P1): the annual net-worth composition +
-  net-trajectory series with milestone flags, reusing the /retirement
-  engine, per-account growth params, and the loan resolver schedules.
+  net-trajectory series with milestone flags, valuing each retirement or
+  investment account by the /retirement engine and every other account by
+  the balance seam's forward view (``balance_at.forward_balances``).
 * :mod:`app.services.savings_dashboard_service._orchestrator` --
   ``compute_dashboard_data`` (the full-page entry point),
   ``compute_debt_summary`` (the narrow debt producer behind the

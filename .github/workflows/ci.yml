@@ -14,10 +14,11 @@
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
 #   test           the suite in six shards, each on its own runner through
-#                  ``scripts/test.sh`` (steps 5d-7b), and the rehearsal kit's
+#                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
-#                  and checks what it holds (step 8).
+#                  checks what it holds, and deploys it three ways: from
+#                  scratch, over main's release, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
 #                  NEEDS the first six and runs ``if: always()``, because a
@@ -41,8 +42,7 @@
 # .pre-commit-config.yaml and pytest.ini cite them.  Every job that runs
 # Python on the runner takes it and its packages from
 # .github/actions/install-lock: ``.python-version``'s interpreter and
-# ``uv.lock``'s packages, installed by the Dockerfile's uv.  The image job runs
-# Python only inside the image it builds.
+# ``uv.lock``'s packages, installed by the Dockerfile's uv.
 #
 # THE TIME LIMITS (rulings plan#2328, plan#2330).  Every job carries a
 # ``timeout-minutes`` of twice its longest successful run, rounded up to a
@@ -57,8 +57,8 @@
 # from GitHub's jobs API; a job GitHub lists again, unchanged, under a re-run
 # attempt counts once), each job's figure on its own limit's line.  Re-checked
 # on ubuntu-26.04 with every install uncached (run 41845380601, 2026-11-04):
-# each job took under half its limit, and the image job, with no run before
-# it, is sized from that one.
+# each job took under half its limit.  The image job's limit is from its first
+# run that makes its deploys (step 8; run 49966392636, 2026-12-16).
 
 name: CI
 
@@ -94,9 +94,10 @@ permissions:
 env:
   # ── The process clock is skewed off the app's ON PURPOSE ──────
   # ``date.today()`` reads the PROCESS timezone; the app's civil day is
-  # ``app.utils.dates.display_today()`` (America/New_York).  Production and
-  # docker-compose.dev.yml both pin ``TZ: America/New_York``, so a test that
-  # mixes the two passes everywhere a human runs it and fails only here --
+  # ``app.utils.dates.display_today()`` (America/New_York).  The image pins
+  # ``TZ=America/New_York`` (its Dockerfile), so production and the dev stack
+  # run it, and a test that mixes the two passes everywhere a human runs it
+  # and fails only here --
   # and, before this line, only for the four hours a night UTC and Eastern
   # disagreed.  That is how three "flaky" tests reached main: each was a
   # deterministic failure with a four-hour window (2026-08-01).
@@ -433,6 +434,17 @@ jobs:
         with:
           install: all
 
+      # ── 5c2. The forge's gitleaks ────────────────────────────────
+      # tests/test_forge pushes into throwaway repositories holding the
+      # forge's secret check, which runs gitleaks (plan#4444).  Any shard
+      # may draw those tests, so every shard installs it: the build the
+      # forge runs, pinned by version and sha256.  Without it the tests
+      # fail rather than skip.
+      - name: Install the forge's gitleaks
+        run: |
+          forge/gitea/secret-check/install-gitleaks.sh "${HOME}/.local/bin"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+
       # ── 5d. Record the runner's capacity ─────────────────────────
       # The hosted fleet is not one machine: the X-gy measurement drew AMD
       # EPYC 7763, 9V74 and 9V45 and an Intel Xeon 6973P, the slowest
@@ -551,12 +563,9 @@ jobs:
   # the two share and why, and which of its refusals is read rather than
   # measured.  This job runs on the release's runner label.
   #
-  # Its time limit has no run of its own to be sized from yet (rulings
-  # plan#2328, plan#2330): it is twice the release build's longest
-  # (docker-publish.yml's build-and-push: this build plus its push and
-  # signing, longest of 200 successful runs to 2026-10-30, each with the
-  # layer cache on, whether or not it restored one), rounded up to a whole
-  # five minutes, until this job's own runs, which restore none, re-size it.
+  # Its time limit is sized from one run (rulings plan#2328, plan#2330), the
+  # first to make the deploys: 3.43 min, 2.08 of them the deploys' (run
+  # 49966392636, 2026-12-16).
   #
   # Each check's refusal is measured against real images, dated where it is
   # written.  Measured 2026-10-30, the checks' texts run on the rootless
@@ -564,7 +573,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 1 run: 1.35 min (run 41845380601)
+    timeout-minutes: 10  # longest of 1 run: 3.43 min
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -573,6 +582,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The interpreter alone, for the deploys below, whose tool reads the
+      # standard library.  Its venv is no part of the image: .dockerignore
+      # leaves it out of the build.
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: python
 
       - name: Build the image
         id: build
@@ -707,6 +724,26 @@ jobs:
           sys.exit(wrong)
           '
 
+      # The image, deployed (ruling plan#3755): from scratch, over main's
+      # newest release, and by a restore of the upgraded stack's own backup,
+      # on this runner's daemon, each ending in a healthy app and a sign-in.
+      # The commands are README.md's own blocks, so a step the README lacks
+      # fails here.  The tool's docstring says what each run must end in and
+      # what stands in for the registry and GitHub, where a pull request's
+      # image and files are not.  It pulls main's image with no credential,
+      # as whoever follows the README does.
+      # Measured 2026-12-16 on the rootless daemon: the built image passes;
+      # one defect planted in the checkout's files for each run fails that
+      # run and none before it (from scratch, Nginx's cache tmpfs without its
+      # mode; the upgrade, a hand-over that skips the functions; the restore,
+      # one that leaves schema public the superuser's, finding plan#3735).
+      # So does the first on the superuser's or the owner's password given to
+      # the app under another variable's name, inside a URL, or by .env
+      # mounted in its folder, each of which the check by name passed.
+      - name: The image deploys from scratch, over main's release, and by a restore
+        shell: bash
+        run: python -m tools.ci.deploy_runs --image "${IMAGE}"
+
   lint-and-test:
     needs: [landing, tools, tax-law, lint, test, image]
     if: always()
@@ -764,7 +801,9 @@ jobs:
       # step. shellcheck is pinned rather than the runner's own, whose version
       # moves with the runner image; the optional masked-errexit groups
       # .shellcheckrc enables need 0.8 or later (both are in v0.8.0's source
-      # and in neither of v0.7.2's, read 2026-11-01).
+      # and in neither of v0.7.2's, read 2026-11-01).  gitleaks comes from the
+      # forge's own installer, which pins it by version and sha256, so this
+      # scan, the test job and the forge's secret check run one build.
       - name: Install pinned binary linters
         run: |
           set -euo pipefail
@@ -774,13 +813,13 @@ jobs:
           tmp="$(mktemp -d)"
           curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJf - -C "${tmp}"
           curl -fsSL https://github.com/crate-ci/typos/releases/download/v1.50.2/typos-v1.50.2-x86_64-unknown-linux-musl.tar.gz | tar -xzf - -C "${tmp}"
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xzf - -C "${tmp}"
           curl -fsSL -o "${tmp}/shfmt" https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64
           curl -fsSL -o "${tmp}/biome" "https://github.com/biomejs/biome/releases/download/@biomejs/biome@2.5.14/biome-linux-x64"
           curl -fsSL -o "${tmp}/hadolint" https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
-          for t in shellcheck typos gitleaks; do
+          for t in shellcheck typos; do
               install -m 0755 "$(find "${tmp}" -type f -name "${t}" | head -1)" "${bin}/${t}"
           done
+          forge/gitea/secret-check/install-gitleaks.sh "${bin}"
           install -m 0755 "${tmp}/shfmt" "${bin}/shfmt"
           install -m 0755 "${tmp}/biome" "${bin}/biome"
           install -m 0755 "${tmp}/hadolint" "${bin}/hadolint"
@@ -809,8 +848,8 @@ jobs:
       - name: biome (JS + CSS)
         run: biome lint app/static/js app/static/css
 
-      - name: hadolint (Dockerfile)
-        run: hadolint Dockerfile
+      - name: hadolint (Dockerfiles)
+        run: git ls-files -z 'Dockerfile' '*/Dockerfile' | xargs -0 -r hadolint
 
       - name: gitleaks (committed-secret scan)
         run: gitleaks dir . --no-banner --redact
@@ -829,7 +868,8 @@ jobs:
 
       - name: docker compose schema validation
         run: |
-          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml; do
+          for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml \
+              forge/gitea/docker-compose.yml; do
               docker compose -f "${f}" config --no-interpolate -q
           done
           docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --no-interpolate -q

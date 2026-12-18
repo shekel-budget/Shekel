@@ -4,31 +4,28 @@ Ruling plan#2518 works the chart of accounts out instead of storing it: a
 ledger line names a :class:`~app.services.ledger_lines.ChartKey` -- its kind,
 its class and the record behind it -- and two pure rules answer its class and
 its label.  These tests build, for every kind the records can name, the key
-from a fixture's RECORDS and grade it against the row today's writer stores
-for the same thing (``ledger_account_service``): the same kind, the same
-class, the key the stored row's own columns spell (the mapping the parity test
-plan#2527 maps by), and the label a statement shows.  That was graded against
-the store's label reader too until plan task plan#2771 moved the statements
-onto these keys and deleted it; a statement's label is :func:`chart_label`'s
-now.  Every expected class and label is written out by hand, so the writer --
-which stamps its rows from these same rules since this task -- is never its
-own grader.
+from a fixture's RECORDS and grade its kind, its class and the label a
+statement shows (:func:`chart_label`'s since plan task plan#2771), each
+written out by hand.  Until plan step plan#2914 they also graded the key
+against the row the store's writer (``ledger_account_service``) kept for the
+same thing; that grade went with the store.
 
-Then the ruled difference (a rename relabels a worked-out line, where a stored
-snapshot kept its minted name), the deleted category no key names, and the
-refusals the constructors and the label rule raise.
+Then the ruled difference (a rename relabels a worked-out line, where the
+store's rows kept the name they were minted with), the deleted category no key
+names, the refusals the constructors and the label rule raise, and ruling R-FO's
+dispatch of what a true-up's difference was, which moved here from the chart
+writer's own tests when the writer went (plan#2914).
 """
 
 import pytest
 
-from app import ref_cache
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.account import Account
 from app.models.category import Category
-from app.models.ledger_account import LedgerAccount
 from app.models.transaction import Transaction
-from app.services import ledger_account_service
+from app.services import ledger_lines
+from app.services.account_projection import AccountProjectionKind
 from app.services.ledger_lines import (
     ChartKey,
     account_counter_key,
@@ -41,34 +38,13 @@ from app.services.ledger_lines import (
     owner_bucket_key,
     transit_key,
 )
-from tests._stored_ledger import (
-    linked_ledger_account,
-    stored_chart_key,
-)
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
 )
 
 
-def _assert_key_matches_stored_row(stored, key, record, expected_label):
-    """Assert *key* and its label agree with the *stored* row the writer made.
-
-    Args:
-        stored: The :class:`LedgerAccount` today's writer stores for the line.
-        key: The key worked out from the records.
-        record: The record *key* names (an account, a category, or ``None``).
-        expected_label: The hand-written label a statement shows.
-    """
-    assert stored.kind_id == ref_cache.ledger_account_kind_id(key.kind)
-    assert stored.class_id == ref_cache.ledger_account_class_id(
-        key.ledger_class,
-    )
-    assert stored_chart_key(stored) == key
-    assert chart_label(key, record) == expected_label
-
-
-class TestEveryKindMatchesTheRowTheWriterStores:
+class TestEveryKindIsClassedAndLabelledByHand:
     """One test per kind the records can name, class and label by hand."""
 
     @pytest.mark.parametrize("type_name,expected_class", [
@@ -86,8 +62,7 @@ class TestEveryKindMatchesTheRowTheWriterStores:
 
         Asset, Retirement and Investment categories are all Asset class; only
         the Liability category (a card, a loan) is Liability.  The label is
-        the account's own name, and the stored linked row carries no name of
-        its own (it reads the account's too).
+        the account's own name.
         """
         with app.app_context():
             account = create_account_of_type(
@@ -99,11 +74,7 @@ class TestEveryKindMatchesTheRowTheWriterStores:
             assert key == ChartKey(
                 LedgerAccountKindEnum.LINKED, expected_class, account.id,
             )
-            stored = linked_ledger_account(_db.session, account.id)
-            assert stored.name is None
-            _assert_key_matches_stored_row(
-                stored, key, account, "Chart Own Line",
-            )
+            assert chart_label(key, account) == "Chart Own Line"
 
     @pytest.mark.parametrize("is_income,expected_class", [
         (True, LedgerAccountClassEnum.INCOME),
@@ -131,12 +102,7 @@ class TestEveryKindMatchesTheRowTheWriterStores:
             assert key == ChartKey(
                 LedgerAccountKindEnum.CATEGORY, expected_class, groceries.id,
             )
-            stored = ledger_account_service.get_or_create_category_ledger_account(
-                seed_user["user"].id, groceries.id, expected_class,
-            )
-            _assert_key_matches_stored_row(
-                stored, key, groceries, "Family: Groceries",
-            )
+            assert chart_label(key, groceries) == "Family: Groceries"
 
     @pytest.mark.parametrize("is_income,expected_class,expected_label", [
         (True, LedgerAccountClassEnum.INCOME, "Uncategorized Income"),
@@ -159,12 +125,9 @@ class TestEveryKindMatchesTheRowTheWriterStores:
             assert key == ChartKey(
                 LedgerAccountKindEnum.FALLBACK, expected_class, None,
             )
-            stored = ledger_account_service.get_or_create_category_ledger_account(
-                seed_user["user"].id, None, expected_class,
-            )
-            _assert_key_matches_stored_row(stored, key, None, expected_label)
+            assert chart_label(key, None) == expected_label
 
-    def test_transit_is_the_owners_asset_bucket(self, app, db, seed_user):
+    def test_transit_is_the_owners_asset_bucket(self, app, db):
         """Transfers in transit is an Asset bucket with no record behind it."""
         with app.app_context():
             key = transit_key()
@@ -174,12 +137,7 @@ class TestEveryKindMatchesTheRowTheWriterStores:
                 LedgerAccountClassEnum.ASSET,
                 None,
             )
-            stored = ledger_account_service.get_or_create_transit_ledger_account(
-                seed_user["user"].id,
-            )
-            _assert_key_matches_stored_row(
-                stored, key, None, "Transfers in transit",
-            )
+            assert chart_label(key, None) == "Transfers in transit"
 
     @pytest.mark.parametrize("kind,expected_class,component", [
         (LedgerAccountKindEnum.ANCHOR_EQUITY,
@@ -201,12 +159,7 @@ class TestEveryKindMatchesTheRowTheWriterStores:
             key = account_counter_key(kind, account.id)
 
             assert key == ChartKey(kind, expected_class, account.id)
-            stored = ledger_account_service.get_or_create_account_counter_account(
-                seed_user["user"].id, account.id, kind,
-            )
-            _assert_key_matches_stored_row(
-                stored, key, account, f"Chart Counter -- {component}",
-            )
+            assert chart_label(key, account) == f"Chart Counter -- {component}"
 
     @pytest.mark.parametrize("kind,expected_class,component", [
         (LedgerAccountKindEnum.LOAN_INTEREST,
@@ -230,49 +183,33 @@ class TestEveryKindMatchesTheRowTheWriterStores:
             key = loan_key(kind, loan.id)
 
             assert key == ChartKey(kind, expected_class, loan.id)
-            stored = ledger_account_service.get_or_create_loan_ledger_account(
-                seed_user["user"].id, loan.id, kind,
-            )
-            _assert_key_matches_stored_row(
-                stored, key, loan, f"Chart Loan -- {component}",
-            )
+            assert chart_label(key, loan) == f"Chart Loan -- {component}"
 
 
 class TestLabelsAreTodaysNames:
     """Ruling plan#2518: "Statements show current names"."""
 
-    def test_a_rename_relabels_counter_and_loan_lines_the_store_kept(
-        self, app, db, seed_user,
+    def test_a_rename_relabels_counter_and_loan_lines(
+        self, app, seed_user,
     ):
         """A renamed account's counter and loan lines read the new name.
 
-        The stored counter and loan rows snapshotted the name they were minted
-        with and keep it; the worked-out label follows the rename.  This is
+        The store's counter and loan rows snapshotted the name they were minted
+        with and kept it; the worked-out label follows the rename.  This is
         the one difference the ruling chose, shown on both families.
         """
         with app.app_context():
-            user_id = seed_user["user"].id
             account = create_account_of_type(
                 seed_user, _db.session, "Checking", "Old Checking",
             )
             loan = create_account_of_type(
                 seed_user, _db.session, "Mortgage", "Old Loan",
             )
-            counter_row = (
-                ledger_account_service.get_or_create_account_counter_account(
-                    user_id, account.id, LedgerAccountKindEnum.ANCHOR_EQUITY,
-                )
-            )
-            loan_row = ledger_account_service.get_or_create_loan_ledger_account(
-                user_id, loan.id, LedgerAccountKindEnum.LOAN_INTEREST,
-            )
 
             account.name = "New Checking"
             loan.name = "New Loan"
             _db.session.flush()
 
-            assert counter_row.name == "Old Checking -- Opening"
-            assert loan_row.name == "Old Loan -- Interest"
             assert chart_label(
                 account_counter_key(
                     LedgerAccountKindEnum.ANCHOR_EQUITY, account.id,
@@ -286,44 +223,37 @@ class TestLabelsAreTodaysNames:
     def test_a_long_category_label_is_not_clipped(self, app, db, seed_user):
         """The label is the whole ``"Group: Item"``, as a statement shows today.
 
-        The stored snapshot is clipped to its 100-character column; the
+        The store's snapshot was clipped to its 100-character column; the
         worked-out label has no column, and is the live ``"Group: Item"`` a
         statement shows.
         """
         with app.app_context():
-            user_id = seed_user["user"].id
             long_category = Category(
-                user_id=user_id, group_name="G" * 100, item_name="I" * 100,
+                user_id=seed_user["user"].id,
+                group_name="G" * 100, item_name="I" * 100,
             )
             _db.session.add(long_category)
             _db.session.flush()
-            stored = ledger_account_service.get_or_create_category_ledger_account(
-                user_id, long_category.id, LedgerAccountClassEnum.EXPENSE,
-            )
 
             label = chart_label(
                 category_key(long_category.id, LedgerAccountClassEnum.EXPENSE),
                 long_category,
             )
 
-            # 100 + len(": ") + 100 = 202, against the snapshot's 100.
+            # 100 + len(": ") + 100 = 202 characters, none clipped.
             assert label == "G" * 100 + ": " + "I" * 100
-            assert len(stored.name) == 100
 
 
 class TestADeletedCategoryIsNamedByNoKey:
-    """The stored ``category`` row outlives its category; no key names it."""
+    """A deleted category is named by no key; its rows' lines are Uncategorized."""
 
     def test_its_rows_book_on_the_uncategorized_bucket(
         self, app, db, seed_user, seed_periods,
     ):
         """After the delete the row reads no category, so it is Uncategorized.
 
-        The stored row keeps its kind and loses its ``category_id`` (SET
-        NULL), so its columns spell a category key with no record, which no
-        constructor builds; the transaction's own ``category_id`` is SET NULL
-        too, so worked out from the records its line is the Uncategorized
-        Expense bucket's.
+        The transaction's ``category_id`` is SET NULL by the delete, so worked
+        out from the records its line is the Uncategorized Expense bucket's.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -339,10 +269,7 @@ class TestADeletedCategoryIsNamedByNoKey:
                 "25.00",
             )
             txn.category_id = doomed.id
-            stored = ledger_account_service.get_or_create_category_ledger_account(
-                user_id, doomed.id, LedgerAccountClassEnum.EXPENSE,
-            )
-            txn_id, stored_id = txn.id, stored.id
+            txn_id = txn.id
             _db.session.commit()
 
             _db.session.execute(_db.text(
@@ -351,12 +278,6 @@ class TestADeletedCategoryIsNamedByNoKey:
             _db.session.commit()
             _db.session.expire_all()
 
-            stored = _db.session.get(LedgerAccount, stored_id)
-            assert stored_chart_key(stored) == ChartKey(
-                LedgerAccountKindEnum.CATEGORY,
-                LedgerAccountClassEnum.EXPENSE,
-                None,
-            )
             txn = _db.session.get(Transaction, txn_id)
             assert category_key(
                 txn.category_id, ledger_class_of(txn),
@@ -502,3 +423,91 @@ class TestEachKeyNamesOneTypeOfRecord:
                 LedgerAccountClassEnum.EXPENSE,
                 None,
             ))
+
+
+class TestTrueUpCounterKindIsTotal:
+    """``anchor_correction_counter_kind`` -- ruling R-FO's dispatch, TOTAL.
+
+    The rule the whole step turns on: what a balance assertion's difference
+    MEANS is a property of the ACCOUNT.  These cases pin both halves of it --
+    the per-kind answers, and the totality that makes "a new projection kind
+    silently books its return to equity" impossible.
+    """
+
+    @pytest.mark.parametrize("projection_kind,expected", [
+        (AccountProjectionKind.PLAIN, LedgerAccountKindEnum.ANCHOR_EQUITY),
+        (AccountProjectionKind.INTEREST, LedgerAccountKindEnum.INTEREST_INCOME),
+        (AccountProjectionKind.INVESTMENT, LedgerAccountKindEnum.UNREALIZED_CHANGE),
+        (AccountProjectionKind.APPRECIATING,
+         LedgerAccountKindEnum.UNREALIZED_CHANGE),
+    ])
+    def test_a_true_up_names_what_the_difference_was(
+        self, projection_kind, expected,
+    ):
+        """Each non-loan kind's true-up books to the counter R-FO names.
+
+        Pinned by hand, one row per kind, because these four values ARE the
+        ruling: an ``INVESTMENT`` true-up that resolved to ``ANCHOR_EQUITY``
+        would tie out, pass every balance assertion, and leave ``$10,623.66`` of
+        measured investment return off the income statement -- which is the
+        defect this step exists to close.
+        """
+        assert ledger_lines.anchor_correction_counter_kind(
+            projection_kind, is_opening=False,
+        ) is expected
+
+    @pytest.mark.parametrize("projection_kind", list(AccountProjectionKind))
+    def test_an_opening_always_books_to_equity(self, projection_kind):
+        """An OPENING books to the equity row for EVERY kind, loans included.
+
+        An opening is capital brought onto the books, not something earned: a
+        Property's $350,000.00 opening as a "change in value" would say the house
+        appreciated by its whole value on the day it was recorded.  Parametrized
+        over the WHOLE enum -- ``AMORTIZING`` included -- because the opening
+        arm answers before the dispatch is consulted, and that is exactly the
+        property worth pinning.
+        """
+        assert ledger_lines.anchor_correction_counter_kind(
+            projection_kind, is_opening=True,
+        ) is LedgerAccountKindEnum.ANCHOR_EQUITY
+
+    def test_a_true_up_refuses_the_kind_that_books_elsewhere(self):
+        """``AMORTIZING`` has no true-up rule here and says so loudly.
+
+        A loan's corrections are the loan rules' entirely
+        (:func:`app.services.ledger_lines.loan_correction_targets`), so there
+        is no honest answer to give -- and returning a default would put a
+        loan's balance on two equity accounts.
+        """
+        with pytest.raises(ValueError, match="no true-up counter rule"):
+            ledger_lines.anchor_correction_counter_kind(
+                AccountProjectionKind.AMORTIZING, is_opening=False,
+            )
+
+    def test_the_dispatch_covers_every_kind_the_classifier_returns(self):
+        """No projection kind is left without an answer or a refusal.
+
+        THE totality guard.  ``classify_account`` returns one of five members;
+        this asserts each is either dispatched or explicitly refused, so adding
+        a sixth kind to the enum fails HERE -- at a named test -- instead of
+        booking that kind's return to equity in silence.  A dict lookup cannot
+        be made exhaustive by the language, so it is made exhaustive by a test.
+        """
+        answered, refused = [], []
+        for projection_kind in AccountProjectionKind:
+            try:
+                ledger_lines.anchor_correction_counter_kind(
+                    projection_kind, is_opening=False,
+                )
+            except ValueError:
+                refused.append(projection_kind)
+            else:
+                answered.append(projection_kind)
+
+        # The loop above puts every member in exactly one list, so asserting
+        # their union is the enum would be a tautology; the refusal set is the
+        # guard, and a kind added without a rule lands in it.
+        assert refused == [AccountProjectionKind.AMORTIZING], (
+            "every non-loan projection kind must name what its true-up WAS; "
+            f"unruled kinds: {refused}"
+        )

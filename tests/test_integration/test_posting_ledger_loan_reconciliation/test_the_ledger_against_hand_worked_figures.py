@@ -1,5 +1,5 @@
 """The loan's posted ledger against hand-worked figures: on and off schedule, the cash invariant
-it supersedes, the full sweep, scenario and owner isolation, and backfill against go-forward.
+it supersedes, the full sweep, and scenario and owner isolation.
 """
 
 from __future__ import annotations
@@ -7,32 +7,21 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
-from app.models.journal_entry import JournalEntry, Posting
-from app.models.ledger_account import LedgerAccount
 from app.models.loan_features import RateHistory
 from app.models.scenario import Scenario
-from app.services import loan_ledger, loan_loaders, loan_posting_service, posting_service
+from app.services import loan_ledger, loan_loaders
 from app.services.ledger_lines import loan_key
 from tests._ledger_reads import (
     account_net,
     ledger_net,
     loan_correction_lines,
 )
-from tests._stored_ledger import (
-    loan_correction_entries,
-    stored_account_net,
-    stored_loan_balance_at,
-    stored_loan_balance_map,
-    stored_per_loan_net,
-)
+from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_loan_account,
-    derived_span,
     insert_tracking_start_event,
-    load_migration_module,
 )
 
 from ._helpers import (
@@ -47,27 +36,12 @@ from ._helpers import (
     _ONE_SCHEDULED_MONTH,
     _TWO_SCHEDULED_MONTHS,
     _ORIGINATION_BEFORE_P1,
-    _AS_OF,
     _make_loan,
     _settle,
     _per_loan_correction_net,
     _ledger_balance,
     _posted_balance,
     _assert_loan_reconciles,
-)
-
-
-# The two boundary migrations, loaded so their raw-SQL teardowns can reproduce
-# the pre-wiring historical state directly (the same pattern the backfill suite
-# uses).  The genesis teardown (opening / true-up + equity accounts) runs before
-# the Step-4 payment teardown -- the real downgrade-chain order.
-_BACKFILL_MIGRATION = load_migration_module(
-    "e2a9f1c7b4d6_backfill_loan_payment_split_postings.py"
-)
-
-
-_GENESIS_MIGRATION = load_migration_module(
-    "f3d6b1a8c2e4_loan_genesis_postings_data_boundary.py"
 )
 
 
@@ -98,35 +72,14 @@ def _make_tracking_start_loan(
 def _add_rate_change(loan, effective_date, rate):
     """Append a :class:`RateHistory` rate change (an ARM recast) to a loan.
 
-    Mirrors the unit suite's helper
-    (``test_loan_posting_service._helpers._add_rate_change``) so both suites
-    drive an ARM step the same way: the rate feed the walk reads picks it up,
-    so the step governs the installment due on its day.
+    Mirrors the unit suite's helper (``test_a_loans_lines._helpers._add_rate_change``)
+    so both suites drive an ARM step the same way: the rate feed the walk reads
+    picks it up, so the step governs the installment due on its day.
     """
     _db.session.add(RateHistory(
         account_id=loan.id, effective_date=effective_date, interest_rate=rate,
     ))
     _db.session.flush()
-
-
-def _clear_all_loan_postings():
-    """Reproduce the pre-wiring historical state: remove EVERY loan posting.
-
-    Runs the two boundary migrations' own raw-SQL teardowns in real
-    downgrade-chain order -- the genesis teardown FIRST (the opening / true-up
-    entries + per-loan opening-equity accounts), THEN the Step-4 payment teardown
-    (the loan_payment corrections + interest / escrow / refund accounts) -- then
-    commits.  The order is load-bearing: the genesis boundary migration
-    (``f3d6b1a8c2e4``) is the head, above the Step-4 boundary, so its teardown
-    runs first in a real downgrade; running the payment teardown first would
-    strand the per-loan opening-equity legs on an already-deleted account.
-    Single-sources that ordering so the callers (the backfill-equivalence and the
-    reader-gap tests) cannot drift on it -- the same helper the backfill suite
-    keeps as ``_clear_corrections``.
-    """
-    _GENESIS_MIGRATION._remove_loan_genesis_postings(_db.session)
-    _BACKFILL_MIGRATION._remove_loan_payment_postings(_db.session)
-    _db.session.commit()
 
 
 def _loan_ledger_net(loan, kind, scenario_id: int) -> Decimal:
@@ -157,7 +110,7 @@ class TestLedgerAgainstHandWorkedFigures:
         500.00, principal 1498.88 - 500.00 = 998.88, so the ledger owes
         100000.00 - 998.88 = 99,001.12.  The genesis linked net is the opening
         (-250000) + the true-up (+150000) + that principal (+998.88) =
-        -99,001.12.  One correction posted (the sweep is not vacuous).
+        -99,001.12.  Its correction is booked (the sweep is not vacuous).
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -171,9 +124,7 @@ class TestLedgerAgainstHandWorkedFigures:
             assert account_net(
                 _db.session, loan.id, scenario_id,
             ) == Decimal("-99001.12")
-            assert len(
-                loan_correction_entries(db.session, xfer.id, loan.id),
-            ) == 1
+            assert loan_correction_lines(db.session, xfer.id, loan.id) != []
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_tracking_start_opening_books_from_the_tracking_balance(
@@ -343,13 +294,6 @@ class TestLedgerAgainstHandWorkedFigures:
             assert splits[0].interest == Decimal("1250.00")
             assert loan_correction_lines(db.session, xfer.id, loan.id) != []
 
-            # Post the opening + true-up (the read-switch corrections): the
-            # ONE sync since plan step ``balance:X-bi-6-3`` (the anchor-only
-            # door went with the split's row key, ruling R-BAL102; the split
-            # it reconciles beside is already at target, so nothing moves).
-            loan_posting_service.sync_loan_postings(loan.id, scenario_id)
-            db.session.commit()
-
             # -(linked net) is the verified true-up, which subsumes P1.
             assert account_net(
                 _db.session, loan.id, scenario_id,
@@ -370,8 +314,8 @@ class TestSupersedesCashInvariantForLoans:
         """Once a correction exists, the loan nets to principal, not to the cash.
 
         The Step-2 / Step-3 oracle's per-account invariant is
-        ``account_posting_total(A) == settled_transfer_effect(A) +
-        settled_transaction_effect(A)``.  For this loan after one $1,000 payment
+        ``account_net(A) == settled_transfer_effect(A) +
+        posted_purchase_effect(A)``.  For this loan after one $1,000 payment
         the settled transfer effect (cash in) is +1,000 and there are no ordinary
         transactions, so the cash invariant would demand the ledger net +1,000 --
         but under genesis the loan-linked ledger nets -99500 (the $500 interest
@@ -388,10 +332,10 @@ class TestSupersedesCashInvariantForLoans:
             db.session.commit()
 
             linked = account_net(_db.session, loan.id, scenario_id)
-            cash_effect = posting_service.settled_transfer_effect(
+            cash_effect = settled_transfer_effect(
                 loan.id, scenario_id,
             )
-            txn_effect = posting_service.posted_purchase_effect(
+            txn_effect = posted_purchase_effect(
                 loan.id, scenario_id,
             )
             non_principal = _per_loan_correction_net(loan.id, scenario_id)
@@ -431,8 +375,7 @@ class TestRichFixtureFullSweep:
         (Expense), refund +895.00 (Asset), and the loan leg -1,000.00.  The
         payment contributes +1,000 of principal; with the opening (-250000) and
         true-up (+249000 = 250000 - 1000) the loan-linked ledger nets 0.00 -- the
-        loan is paid off.  FOUR per-loan ledgers are minted (interest, escrow,
-        refund, opening-equity) and the whole sweep ties (this is the only fixture
+        loan is paid off, and the whole sweep ties (this is the only fixture
         exercising interest + escrow + refund together).
         """
         with app.app_context():
@@ -465,12 +408,6 @@ class TestRichFixtureFullSweep:
             ) == Decimal("2000.00")
             # The loan is paid off: the ledger balance is zero.
             assert _ledger_balance(loan.id, scenario_id) == Decimal("0.00")
-            # Four per-loan ledger accounts: interest, escrow, refund, opening-equity.
-            assert (
-                db.session.query(LedgerAccount)
-                .filter_by(loan_account_id=loan.id)
-                .count()
-            ) == 4
             _assert_loan_reconciles(loan, scenario_id)
 
 
@@ -531,10 +468,8 @@ class TestScenarioAndOwnerIsolation:
 
         Owner 1 settles a $1,000 payment on their loan (real principal 500); owner
         2 settles a $2,000 payment on theirs (real principal 1,500).  Each loan
-        reconciles in its owner's own baseline scenario, every correction's
-        journal entry carries its own owner's ``user_id``, and a ``Posting``
-        carries no ``user_id`` of its own -- so ownership is reachable only through
-        the entry and cannot cross-contaminate.
+        reconciles in its owner's own baseline scenario, and neither owner's
+        figure carries the other's.
         """
         with app.app_context():
             loan1 = _make_loan(seed_user, name="Owner1 Loan")
@@ -557,150 +492,5 @@ class TestScenarioAndOwnerIsolation:
                 _db.session, loan2.id, scenario2,
             ) == Decimal("-98500.00")
 
-            # Ownership is normalized onto the journal entry, not the posting.
-            assert not hasattr(Posting, "user_id")
-            owner1_id = seed_user["user"].id
-            owner2_id = seed_second_user["user"].id
-            loan_payment_source = ref_cache.posting_source_id(
-                PostingSourceEnum.LOAN_PAYMENT,
-            )
-            corrections = (
-                db.session.query(JournalEntry)
-                .filter_by(source_kind_id=loan_payment_source)
-                .all()
-            )
-            assert corrections  # both owners posted at least one
-            for entry in corrections:
-                assert entry.user_id in (owner1_id, owner2_id)
-                for posting in entry.postings:
-                    assert posting.ledger_account.user_id == entry.user_id
-
             _assert_loan_reconciles(loan1, scenario1)
             _assert_loan_reconciles(loan2, scenario2)
-
-
-# ---------------------------------------------------------------------------
-# 5. Backfill == go-forward (plan 8.8)
-# ---------------------------------------------------------------------------
-
-
-class TestBackfillEqualsGoForward:
-    """The backfill reproduces the go-forward ledger AND makes the reader authoritative.
-
-    Two faces of the C7 backfill guarantee (plan 8.8 / Section 4 commit 7): a
-    ledger rebuilt by the backfill reconciles identically to the go-forward one
-    (leg for leg), and the dated posting window -- ``None`` while no opening is
-    posted -- reads back the hand-worked balance to the penny once the backfill
-    posts it.
-    The second is the plan's "the oracle detects the unposted-opening gap before
-    and zero mismatches after," proven at a point in time AND at every period
-    boundary, so the historical-data path is pinned directly, not only by
-    transitivity through Sections 5 and 7.
-    """
-
-    def test_backfilled_ledger_reconciles_identically(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Clearing then backfilling a payment's correction restores the same ledger.
-
-        Settling posts the payment corrections AND the opening / true-up
-        go-forward; the sweep ties.  Clearing every loan posting (the anchor
-        corrections first, then the migration's own payment teardown) reproduces
-        the pre-wiring historical state (settled, no postings), and the historical
-        backfill (``backfill_all_loan_postings``, reusing the identical go-forward
-        sync) re-posts them all.  The linked and per-loan nets return to their
-        exact go-forward values and the whole sweep reconciles again -- backfill
-        == go-forward, leg for leg.
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _make_loan(seed_user)
-            _settle(seed_user, loan, seed_periods[_P1], amount=Decimal("1000.00"))
-            _settle(seed_user, loan, seed_periods[_P2], amount=Decimal("1000.00"))
-            db.session.commit()
-
-            # The store's own act, so its own figures: the read follows the
-            # records and never saw the clearing.  Goes with the store.
-            forward_linked = stored_account_net(loan.id, scenario_id)
-            forward_per_loan = stored_per_loan_net(loan.id, scenario_id)
-            # Opening (-250000) + true-up (+150000) + principal (500 + 502.50).
-            assert forward_linked == Decimal("-98997.50")
-            # Interest (500 + 497.50) + opening-equity legs (+100000).
-            assert forward_per_loan == Decimal("100997.50")
-            _assert_loan_reconciles(loan, scenario_id)
-
-            # Reproduce the pre-wiring state (no loan postings), then backfill.
-            _clear_all_loan_postings()
-            assert stored_per_loan_net(loan.id, scenario_id) == Decimal("0")
-            loan_posting_service.backfill_all_loan_postings()
-            db.session.commit()
-
-            # The backfilled nets equal the go-forward nets, and the sweep ties.
-            assert stored_account_net(loan.id, scenario_id) == forward_linked
-            assert stored_per_loan_net(loan.id, scenario_id) == forward_per_loan
-            _assert_loan_reconciles(loan, scenario_id)
-
-    def test_reader_reads_none_before_backfill_then_the_hand_worked_balance_after(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The reader shows the unposted-opening gap before backfill, the true balance after.
-
-        The read switch (plan Section 8) turns every displayed loan balance onto the
-        genesis reader, so the C7 backfill is what makes that reader authoritative on
-        HISTORICAL data -- a loan / payment settled before the go-forward wiring
-        shipped, carrying no postings.  This is the plan's "gap before, zero
-        mismatches after," pinned on the exact producers the switch flips onto:
-
-        * BEFORE the backfill (openings cleared) the reader returns ``None`` --
-          needs-setup, the unposted-opening GAP -- in BOTH forms of the window.
-          Any surface reading the postings HERE would wrongly show this loan
-          needs-setup.
-        * AFTER the backfill both read back the hand-worked balance to the penny.
-
-        Arithmetic (:data:`_SCHEDULED_PI`): one on-schedule payment in P1 (the
-        period starting 2026-01-16) books 998.88 of principal, so the scalar at
-        today is 99,001.12.  The map reads each period at its END: period 0
-        (2026-01-02 .. 01-15) holds the opening and the 2026-01-10 true-up and
-        no payment, so 100,000.00; every later period holds the payment too, so
-        99,001.12.  It went through the same go-forward value before the clear,
-        so backfill == go-forward on this figure as well.
-        """
-        with app.app_context():
-            scenario_id = seed_user["scenario"].id
-            loan = _make_loan(seed_user)
-            _settle(seed_user, loan, seed_periods[_P1], amount=_SCHEDULED_PI)
-            db.session.commit()
-
-            # The go-forward reader (the C6 gate); the contrast is the point:
-            # authoritative now, None in a moment, the same figure after.
-            assert stored_loan_balance_at(
-                loan.id, scenario_id, _AS_OF,
-            ) == _ONE_SCHEDULED_MONTH
-
-            # Reproduce the pre-wiring historical state (no loan postings).
-            _clear_all_loan_postings()
-
-            # BEFORE: the unposted-opening gap.  No OPENING leg -> the reader
-            # cannot produce a balance (both producers return None).
-            assert stored_loan_balance_at(
-                loan.id, scenario_id, _AS_OF,
-            ) is None
-            assert stored_loan_balance_map(
-                loan.id, scenario_id, seed_periods,
-            ) is None
-
-            loan_posting_service.backfill_all_loan_postings()
-            db.session.commit()
-
-            # AFTER: zero mismatch.  The scalar (C8 producer) and every period of
-            # the map (C9 producer) read back the hand-worked balance.
-            assert stored_loan_balance_at(
-                loan.id, scenario_id, _AS_OF,
-            ) == _ONE_SCHEDULED_MONTH
-            balance_map = stored_loan_balance_map(loan.id, scenario_id, seed_periods)
-            assert balance_map[seed_periods[0].id] == _ANCHOR_BALANCE
-            for period in seed_periods[_P1:]:
-                assert balance_map[period.id] == _ONE_SCHEDULED_MONTH, (
-                    f"period {derived_span(period).period_index}: "
-                    f"map {balance_map[period.id]} != {_ONE_SCHEDULED_MONTH}"
-                )

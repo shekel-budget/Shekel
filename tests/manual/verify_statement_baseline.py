@@ -31,7 +31,9 @@ uncompilable on HEAD reports every line moved and grades nothing.  So the
 report fields that step ADDS are read through :func:`getattr` with a default,
 and section lines are keyed by LABEL rather than by ``ledger_account_id`` --
 a chart row minted by the new code has an id the old side never had, which
-would diff as a moved line even where the money did not move.
+would diff as a moved line even where the money did not move.  The day
+picker's read is bridged by its own signature across finding plan#2875,
+which took its calendar source away (:func:`_lines_on_this_side`).
 
 **What a clean diff does and does not prove.**  Identical output means no
 statement figure moved; it does not mean either figure is right.  X-f3d's own
@@ -45,7 +47,7 @@ not".
 
     DATABASE_URL=postgresql://.../shekel_xf3d \\
         .venv/bin/python tests/manual/verify_statement_baseline.py before.json
-    # ... deploy the change and run the anchor backfill ...
+    # ... deploy the change ...
     DATABASE_URL=postgresql://.../shekel_xf3d \\
         .venv/bin/python tests/manual/verify_statement_baseline.py after.json
     diff before.json after.json
@@ -59,10 +61,12 @@ This file is deliberately outside pytest's collection (``pytest.ini`` sets
 populated database chosen by the operator, not the seeded test template.
 """
 
+import inspect
 import json
 import pathlib
 import sys
 from decimal import Decimal
+from functools import partial
 
 # Python puts the SCRIPT's own directory on ``sys.path``, not the working
 # directory, so ``app`` is not importable when this is run as
@@ -79,6 +83,7 @@ from app import create_app
 from app.extensions import db
 from app.models.user import User
 from app.services import ledger_report_service
+from app.services.ledger_lines import worked_out_lines
 from app.services.ledger_report_service import StatementWindow
 from app.services.pay_calendar import calendar_for
 from app.services.scenario_resolver import get_baseline_scenario
@@ -158,6 +163,31 @@ def _balance_sheet(user_id, as_of):
     }
 
 
+def _lines_on_this_side(user_id, scenario_id):
+    """Return *user_id*'s worked-out lines in *scenario_id*, asked as this side asks.
+
+    Finding plan#2875 (57d2e0ee3) took the read's ``calendar_source`` away,
+    and plan#2915's proof runs this copy on a base without that commit too,
+    the commit before this leaf's merge (``run_statements_on_dump``'s "one
+    instrument, two apps"), where the read requires one.  So whether to pass
+    it is read off the read's own signature, the way
+    ``verify_generation_pass``'s ``_CF_KW`` reads its door's and
+    ``cf_argument`` builds the keyword from it.  It is handed by keyword, so
+    the value lands in the parameter the check found by name, and through a
+    splat, so the call names no argument the other side's read lacks: this
+    directory's E/F gate lints each tree against its own ``app``, and refuses
+    a call naming one there (``unexpected-keyword-arg``, or
+    ``too-many-function-args`` for a third positional).  Where the read asks,
+    it gets what that side's callers handed it, the owner's calendar bound and
+    asked only when a correction is to be filed
+    (``tests/_ledger_reads.scenario_lines`` there).
+    """
+    asks_a_calendar = {
+        "calendar_source": partial(calendar_for, user_id),
+    } if "calendar_source" in inspect.signature(worked_out_lines).parameters else {}
+    return worked_out_lines(user_id, scenario_id, **asks_a_calendar)
+
+
 def _ledger_days(user_id, scenario_id):
     """Return every civil day the ledger could attribute a source into, ascending.
 
@@ -167,23 +197,27 @@ def _ledger_days(user_id, scenario_id):
     Sampling months would have walked straight past the ones plan step X-f3d
     moves.
 
-    Deliberately a raw two-table union rather than a call into the reader's own
-    attribution core: this harness must stay a SECOND OPINION about what the
-    statements say, and it must not reach into a reader's private module to
-    decide what to ask.  It over-covers on purpose -- a settle day with no
-    posted effect yields an empty window, which costs one statement and proves
-    the window really is empty on both sides.
+    **The ledger's own days are its lines' days** (finding plan#2953): the
+    day of every line the worked-out read books
+    (:func:`app.services.ledger_lines.worked_out_lines`, the public read both
+    statements fold), so which record books a line on which day is stated
+    once, by the read, and never again here.  This read
+    ``budget.journal_entries`` until plan task plan#3080, and on a copy whose
+    stored ledger was emptied it found only the settle days.  Neither is the
+    statements' attribution core (``ledger_report_service``'s private
+    modules), which this harness must not reach into to decide what to ask:
+    it stays a SECOND OPINION about what the statements say.  It over-covers on
+    purpose -- a settle day with no booked effect yields an empty window,
+    which costs one statement and proves the window really is empty on both
+    sides.
     """
-    rows = db.session.execute(db.text("""
-        SELECT DISTINCT je.entry_date AS day
-        FROM budget.journal_entries je
-        WHERE je.user_id = :user_id AND je.scenario_id = :scenario_id
-        UNION
+    lines = _lines_on_this_side(user_id, scenario_id)
+    settled = db.session.execute(db.text("""
         SELECT DISTINCT t.settled_on
         FROM budget.transactions t
         WHERE t.scenario_id = :scenario_id AND t.settled_on IS NOT NULL
-    """), {"user_id": user_id, "scenario_id": scenario_id}).all()
-    return sorted(row[0] for row in rows)
+    """), {"scenario_id": scenario_id}).scalars()
+    return sorted({line.entry_date for line in lines} | set(settled))
 
 
 def _user_blob(user_id):

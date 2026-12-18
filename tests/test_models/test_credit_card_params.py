@@ -373,7 +373,7 @@ class TestTheTableIsAudited:
     """The table is in the audited set and carries its trigger."""
 
     def test_the_table_is_in_the_audited_set(self):
-        """``AUDITED_TABLES`` names it, so the entrypoint's trigger count includes it."""
+        """``AUDITED_TABLES`` names it, so the deploy's trigger count includes it."""
         assert ("budget", "credit_card_params") in AUDITED_TABLES
 
     def test_a_write_leaves_an_audit_row(self, app, seed_user):

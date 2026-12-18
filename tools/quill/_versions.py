@@ -10,7 +10,8 @@ reason (ruling plan#2449), and mentions the developer once for each thing one wa
 card on (:class:`Reason`; rulings plan#2450, plan#2467).  The third is the Monday lock
 refresh, over the lock alone (:func:`lock_unversioned`): it judges the week's lock by it
 before any pull request carries it, and each package it moves alone with
-``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card.
+``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card or
+uv refuses to install it (plan#4406).
 
 **A version-only change moves only version data in each file it changes** (:func:`moves`),
 and only in the files that pin versions (:func:`pins_versions`):
@@ -44,14 +45,13 @@ and only in the files that pin versions (:func:`pins_versions`):
   (``docker-compose*.yml``), each pinning an image by tag and digest
   (``name:<version><variant>@sha256:<digest>``): only the tag's version and the digest
   move, the image's name, the tag's variant (``-alpine``) and the rest of the line as they
-  were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, the
-  daily scan's, ruling plan#3704), which is part of the line and no part of the version, as
-  a ``uses:`` line's release is read: the major is read from the digits, and a move that
-  adds or drops the ``v`` moves more than the version.  **An image's version is read from
-  its tag alone** (ruling plan#2474): Docker pulls
-  a digest only from the image's own repository, so no other repository's image can stand
-  in, and which digests a tag named before cannot be read, so whether a digest is its tag's
-  is not asked.
+  were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, say,
+  as the daily scan's does, ruling plan#3704), which is part of the line and no part of the
+  version, as a ``uses:`` line's release is read: the major is read from the digits, and a
+  move that adds or drops the ``v`` moves more than the version.  **An image's version is
+  read from its tag alone** (ruling plan#2474): Docker pulls a digest only from the image's
+  own repository, so no other repository's image can stand in, and which digests a tag named
+  before cannot be read, so whether a digest is its tag's is not asked.
 - a ``uses:`` line of a workflow or of one of this repository's own actions (the files
   Dependabot's ``github-actions`` entry moves), pinning an action by commit with its
   release beside it (``owner/repo@<sha> # v<version>``): only the commit and the release

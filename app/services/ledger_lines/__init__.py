@@ -2,17 +2,17 @@
 Shekel Budget App -- The ledger worked out from the records
 
 The package that outlives the stored ledger (balance:X-ew, plan#2023).  X-ew's
-first leaf (plan#2513) builds here, BESIDE the stored journal, the ledger worked
-out from today's records, and proves the two equal to the cent; its second leaf
-moves every reader onto it, and its third deletes the store.
+first leaf (plan#2513) built here, BESIDE the stored journal, the ledger worked
+out from today's records, and proved the two equal to the cent; its second leaf
+(plan#2515) moved every reader onto it, and its third (plan#2516) deletes the
+store, whose writers plan task plan#3133 deleted.
 
 ## Package layout
 
 * :mod:`._chart` -- the chart of accounts worked out from the records (ruling
   plan#2518): the :class:`ChartKey` a line is booked on, the class rule applied
   when one is built, the label rule a statement reads, and ruling R-FO's
-  counter dispatch.  The stored chart's writer (``ledger_account_service``)
-  reads its class and label from here while the store lives.
+  counter dispatch.
 * :mod:`._movements` -- the movement rule: whether a dated movement books
   (:func:`purchase_posts`), its two legs (:func:`purchase_target`), and the
   source and leg kinds its parent's shape decides.
@@ -20,9 +20,9 @@ moves every reader onto it, and its third deletes the store.
   (:data:`CorrectionKey`), their shape (:data:`ChartLegMap`) and the
   same-key merge.
 * :mod:`._account_walk` and :mod:`._account_anchors` -- a non-loan account's
-  opening and true-ups: the walk over the records that frames each correction
-  (:func:`walk_account_ledger`) and the legs each books
-  (:func:`account_correction_targets`).
+  opening and true-ups: the framing of its records' walk into each correction
+  (:func:`._account_walk.account_corrections`, which the read calls) and the
+  legs each books (:func:`account_correction_targets`).
 * :mod:`._loan_anchors`, :mod:`._loan_payments` and :mod:`._loan_corrections`
   -- a loan's opening, true-ups and payment splits off its one walk
   (:func:`loan_correction_targets`).
@@ -31,12 +31,12 @@ moves every reader onto it, and its third deletes the store.
   (:func:`worked_out_lines`), issuing no write of its own, and whether an
   account holds one (:func:`accounts_hold_lines`).
 
-**The rules are the worked-out ledger's, and the writer imports them back**
-(plan task plan#2526): every target rule the stored ledger's writers posted
-from moved here, so the read sums the very legs the writer posts and the
-rules outlive the store.  What stays with the writers is only the store's
-part: resolving each chart key to a stored row, reading what is posted, and
-emitting the difference.
+**The rules are the worked-out ledger's** (plan task plan#2526): every
+target rule the stored ledger's writers posted from moved here, so the read
+summed the very legs the writers posted, and the rules outlived the writers
+when plan task plan#3133 deleted them with the store's own part (resolving
+each chart key to a stored row, reading what was posted, and emitting the
+difference).
 
 Flask-isolated per the project architecture rule (``CLAUDE.md`` Architecture
 section): plain data in, plain data out; nothing here issues a write of
@@ -44,10 +44,8 @@ its own.
 """
 
 from ._account_anchors import account_correction_targets
-from ._account_walk import AccountAnchorCorrection, walk_account_ledger
+from ._account_walk import AccountAnchorCorrection
 from ._chart import (
-    ACCOUNT_COUNTER_KINDS,
-    LOAN_KINDS,
     ChartKey,
     account_counter_key,
     anchor_correction_counter_kind,
@@ -75,8 +73,6 @@ from ._targets import ChartLegMap, CorrectionKey, merge_target_legs
 from ._worked_out import LedgerLine, accounts_hold_lines, worked_out_lines
 
 __all__ = [
-    "ACCOUNT_COUNTER_KINDS",
-    "LOAN_KINDS",
     "AccountAnchorCorrection",
     "ChartKey",
     "ChartLegMap",
@@ -104,6 +100,5 @@ __all__ = [
     "purchase_source",
     "purchase_target",
     "transit_key",
-    "walk_account_ledger",
     "worked_out_lines",
 ]

@@ -7,6 +7,8 @@ Split from ``tests/test_services/test_balance_at.py`` by ``tools/split`` (ruling
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.services import balance_at, liability_sign
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
@@ -52,7 +54,7 @@ class TestLoanNotYetOriginated:
     AFTER_FIRST_PAYMENT = Decimal("199759.69")
     ZERO = Decimal("0.00")
 
-    def _upcoming_mortgage(self, seed_user, db_session, periods):
+    def _upcoming_mortgage(self, seed_user, db_session):
         """Create the mortgage that has not closed yet."""
         # pylint: disable=import-outside-toplevel
         from app.enums import AcctTypeEnum
@@ -65,8 +67,9 @@ class TestLoanNotYetOriginated:
             account_type=AcctTypeEnum.MORTGAGE,
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_scalar_owes_nothing_before_origination_then_its_opening(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """balance_at across all four regions of the trajectory.
 
@@ -75,8 +78,7 @@ class TestLoanNotYetOriginated:
         each read goes through ``liability_sign.owed``.
         """
         with app.app_context():
-            periods = seed_periods
-            acct = self._upcoming_mortgage(seed_user, db.session, periods)
+            acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
             assert bctx.as_of == date(2026, 3, 20)
 
@@ -115,7 +117,7 @@ class TestLoanNotYetOriginated:
         """
         with app.app_context():
             periods = seed_periods
-            acct = self._upcoming_mortgage(seed_user, db.session, periods)
+            acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
             bmap = balance_at.balance_map(acct, bctx)
 
@@ -192,13 +194,13 @@ class TestLoanNotYetOriginated:
             unclamped = positions(acct, bctx, [last_covered_day(current)])
             assert unclamped[last_covered_day(current)] == self.OPENING
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_liability_band_owes_nothing_before_origination(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """The long-horizon liability band walks the same trajectory."""
         with app.app_context():
-            periods = seed_periods
-            acct = self._upcoming_mortgage(seed_user, db.session, periods)
+            acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
             current = balance_at.balance_at(acct, bctx, bctx.as_of)
 
@@ -211,8 +213,9 @@ class TestLoanNotYetOriginated:
                 self.ZERO, self.OPENING, self.AFTER_FIRST_PAYMENT,
             ]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_seam_reports_nothing_owed_today(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """An unclosed mortgage owes $0.00 on every surface -- the fold's rule.
 
@@ -231,8 +234,7 @@ class TestLoanNotYetOriginated:
         balance following the events) would have collapsed it to nothing.
         """
         with app.app_context():
-            periods = seed_periods
-            acct = self._upcoming_mortgage(seed_user, db.session, periods)
+            acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
             resolved = resolved_loan(acct, bctx)
 
@@ -243,7 +245,7 @@ class TestLoanNotYetOriginated:
             assert (resolved.state.schedule[0].remaining_balance
                     == self.AFTER_FIRST_PAYMENT)
 
-    def test_the_day_it_closes_the_seam_answers_without_a_re_sync(
+    def test_the_day_it_closes_the_seam_answers_with_no_write_between(
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """B-1: the loan must not break simply because its closing date arrived.
@@ -251,15 +253,16 @@ class TestLoanNotYetOriginated:
         The loan is configured on 2026-03-20 (the suite's frozen today) to close
         on 2026-04-15.  Then the CLOCK MOVES to 2026-05-07 and nothing else
         happens -- which is production: no chokepoint fires because a date
-        arrived, so no sync re-runs between configuring the loan and reading it.
+        arrived, so nothing is written between configuring the loan and reading
+        it.
 
         Before A3 the write walk dropped any anchor dated after its as-of, so the
         params-create sync posted NO OPENING for this loan.  The moment the clock
         passed 2026-04-15 the seam considered it originated, found no opening, and
         raised the fail-loud error -- taking the loan card, /savings, the net-worth
         trend, the Horizon and the property equity chart down with a 500, fired by
-        the clock alone, with the user's data untouched and correct.  (A3 posts the
-        opening, so no raise fires here now; and since the seam folds a missing
+        the clock alone, with the user's data untouched and correct.  (A3 posted the
+        opening, so no raise fired after it; and since the seam folds a missing
         opening from source, steps C3b1/C3b3, that read-outage class is retired
         entirely.)
 
@@ -288,7 +291,7 @@ class TestLoanNotYetOriginated:
 
         with app.app_context():
             periods = seed_periods
-            acct = self._upcoming_mortgage(seed_user, db.session, periods)
+            acct = self._upcoming_mortgage(seed_user, db.session)
 
             freeze_today(monkeypatch, date(2026, 5, 7))
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -321,7 +324,7 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
     MORTGAGE = Decimal("200000.00")
     AUTO = Decimal("100000.00")
 
-    def _both_loans(self, seed_user, db_session, periods):
+    def _both_loans(self, seed_user, db_session):
         """An unclosed mortgage beside a real, never-paid auto loan."""
         # pylint: disable=import-outside-toplevel
         from app.enums import AcctTypeEnum
@@ -341,8 +344,9 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
         )
         return auto, mortgage
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_debt_track_does_not_count_an_unborrowed_loan_as_repaid(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """The dashboard debt marker: 0% repaid, not 66.67%.
 
@@ -383,8 +387,7 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
         from app.services import savings_dashboard_service
 
         with app.app_context():
-            periods = seed_periods
-            auto, mortgage = self._both_loans(seed_user, db.session, periods)
+            auto, mortgage = self._both_loans(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             # The fixture really is in the hazardous state: an unclosed mortgage
@@ -410,8 +413,9 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
             # The mortgage is in NEITHER sum -- it has not been borrowed.
             assert summary.principal_paid_fraction == Decimal("0")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_property_chart_keeps_a_mortgage_that_closes_next_month(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """The equity chart: the upcoming mortgage is charted, not dropped.
 
@@ -430,8 +434,7 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
         from tests._test_helpers import create_account_of_type
 
         with app.app_context():
-            periods = seed_periods
-            _auto, mortgage = self._both_loans(seed_user, db.session, periods)
+            _auto, mortgage = self._both_loans(seed_user, db.session)
             # The mortgage is secured BY a Property, as production's is: the seam
             # walks ``property_account.secured_loans``, so the fixture has to build
             # the real collateral link rather than hand the producer a list.
@@ -466,7 +469,7 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
 
 
 class TestBrokenLoanFailsLoud:
-    """A configured, ORIGINATED loan whose POSTING ledger is missing.
+    """A configured, ORIGINATED loan, read from the fold of its source facts.
 
     The seam used to fall back to the loan's amortization SCHEDULE when the genesis
     ledger could not answer for a past date.  A schedule row is a payment the
@@ -481,21 +484,22 @@ class TestBrokenLoanFailsLoud:
     The scalar ``balance_at.balance_at`` (C3b1) and the per-period map
     ``balance_at.balance_map`` (C3b3) both read
     :func:`~app.services.balance_at.positions`, which folds the loan's origination
-    anchor and settled shadows -- neither of which lives in the posting ledger --
-    so a missing OPENING posting is a repairable cache inconsistency (plan step
-    E1), not a read-time outage (B-8).  They answer the CORRECT balance the
-    schedule-walk fallback could not, without the posting cache; the fail-loud
-    ``LoanLedgerNotOpenedError`` is retired.  The class name is kept for the B-21
-    finding its cash-degrade value assertion pins.
+    anchor and settled payments (each a settled transfer's leg on the loan, its
+    income shadow until plan step balance:X-bi-6-4b) -- neither of which lives in
+    the posting ledger -- so no stored posting is read and none can be missing
+    (plan step E1, B-8).
+    They answer the CORRECT balance the schedule-walk fallback could not; the
+    fail-loud ``LoanLedgerNotOpenedError`` is retired.  The class name is kept for
+    the B-21 finding its cash-degrade value assertion pins.
 
     Replaces ``TestUnpaidScheduleRowsNeverReduceTheDebt``, which pinned the
     behaviour of the fallback this deletes.
     """
 
-    def _broken_loan(
-        self, seed_user, db_session, periods, origination_date=date(2024, 9, 1),
+    def _originated_loan(
+        self, seed_user, db_session, origination_date=date(2024, 9, 1),
     ):
-        """A configured loan whose genesis POSTING ledger has been removed.
+        """A configured $240,000 loan, originated on *origination_date*.
 
         A case that settles a payment passes the month before that payment's
         installment as *origination_date*: every contractual installment from
@@ -505,40 +509,34 @@ class TestBrokenLoanFailsLoud:
         """
         # pylint: disable=import-outside-toplevel
         from app.enums import AcctTypeEnum
-        from tests._test_helpers import clear_loan_ledger, create_loan_account
+        from tests._test_helpers import create_loan_account
 
-        acct = create_loan_account(
+        return create_loan_account(
             seed_user, db_session, name="Broken",
             principal=Decimal("240000.00"), rate=Decimal("0.06000"),
             term=360, origination_date=origination_date, payment_day=1,
             account_type=AcctTypeEnum.MORTGAGE,
         )
-        # The ONE way to build a ledger-less loan: production cannot make one.
-        # It clears only the POSTINGS; the source facts (LoanParams + shadows) that
-        # the fold reads are untouched.
-        clear_loan_ledger(acct.id)
-        return acct
 
-    def test_scalar_folds_source_events_when_the_posting_ledger_is_missing(
-        self, app, db, seed_user, seed_periods,
+    @pytest.mark.usefixtures("seed_periods")
+    def test_scalar_folds_a_never_paid_loan_flat_not_down_the_schedule(
+        self, app, db, seed_user,
     ):
-        """balance_at answers a broken loan from the fold, not a raise (step C3b).
+        """balance_at answers an unpaid loan from the fold, not a raise (step C3b).
 
-        The $240,000 loan originated 2024-09-01 and never paid; its posting ledger
-        is cleared.  The scalar folds the loan's SOURCE facts -- the synthesized
-        origination anchor ($240,000) plus its (empty) settled shadows -- and the
-        loan owes $240,000.00, flat: the honest balance of a loan borrowed and
-        never paid down.  The missing posting is a repairable cache miss (plan E1),
-        not the read-time outage the old fail-loud raised, and NOT the
-        schedule-walk's phantom $236,544.21 paid down by installments never made.
+        The $240,000 loan originated 2024-09-01 and never paid.  The scalar folds
+        the loan's SOURCE facts -- the synthesized origination anchor ($240,000)
+        plus its (empty) settled payments -- and the loan owes $240,000.00, flat:
+        the honest balance of a loan borrowed and never paid down.  Not the
+        read-time outage the old fail-loud raised, and NOT the schedule-walk's
+        phantom $236,544.21 paid down by installments never made.
 
         The scalar reports what the loan HOLDS, negative when owed (ruling
         R-CC47, plan step credit_card:CC-5-5c), so it is read through
         ``liability_sign.owed``.
         """
         with app.app_context():
-            periods = seed_periods
-            acct = self._broken_loan(seed_user, db.session, periods)
+            acct = self._originated_loan(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             # Originated 2024-09-01, no payments: the fold holds the origination
@@ -547,23 +545,22 @@ class TestBrokenLoanFailsLoud:
                 balance_at.balance_at(acct, bctx, bctx.as_of),
             ) == Decimal("240000.00")
 
-    def test_map_folds_source_events_when_the_posting_ledger_is_missing(
+    def test_map_folds_a_never_paid_loan_flat_like_the_scalar(
         self, app, db, seed_user, seed_periods,
     ):
-        """balance_map on a broken loan folds from source, like the scalar (C3b3).
+        """balance_map on an unpaid loan folds from source, like the scalar (C3b3).
 
         The per-period map cut over to :func:`~app.services.balance_at.positions`
-        at step C3b3, so it no longer raises for a broken loan -- it folds the same
-        SOURCE facts the scalar does.  Originated 2024-09-01, never paid: every
-        begun period owes the origination principal ($240,000.00) flat, no debt
-        paid because no cash moved.  Same E1 repairable-cache decision as C3b1's
-        scalar.  The map reports what the loan HOLDS, negative when owed (ruling
+        at step C3b3, so it folds the same SOURCE facts the scalar does.
+        Originated 2024-09-01, never paid: every begun period owes the
+        origination principal ($240,000.00) flat, no debt paid because no cash
+        moved.  The map reports what the loan HOLDS, negative when owed (ruling
         R-CC47, plan step credit_card:CC-5-5c), so it is read through
         ``liability_sign.owed``.
         """
         with app.app_context():
             periods = seed_periods
-            acct = self._broken_loan(seed_user, db.session, periods)
+            acct = self._originated_loan(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             result = balance_at.balance_map(acct, bctx)
@@ -575,16 +572,16 @@ class TestBrokenLoanFailsLoud:
                 result[begun[-1].id],
             ) == Decimal("240000.00")
 
-    def test_broken_loan_figures_follow_the_fold_not_the_replay(
+    def test_loan_figures_follow_the_fold_not_the_replay(
         self, app, db, seed_user, seed_periods,
     ):
-        """A broken loan's is_retired / payoff read the FOLD (plan step D2a).
+        """A loan's is_retired / payoff read the FOLD (plan step D2a).
 
-        The control for the D2a re-route: with the posting ledger cleared, the
-        pre-D2a ``LoanState.current_balance`` fell back to the money-blind
-        anchor replay (it advances one SCHEDULED step per confirmed payment and
-        discards the cash), while every displayed balance already folded the
-        SOURCE facts -- one loan, one page, two derivations.  D2a deleted the
+        The control for the D2a re-route: for a loan whose posting ledger could
+        not answer, the pre-D2a ``LoanState.current_balance`` fell back to the
+        money-blind anchor replay (it advances one SCHEDULED step per confirmed
+        payment and discards the cash), while every displayed balance already
+        folded the SOURCE facts -- one loan, one page, two derivations.  D2a deleted the
         field and pointed the seam's last two readers (the ``is_retired``
         predicate and the forward projection's seed) at the fold.
 
@@ -610,7 +607,7 @@ class TestBrokenLoanFailsLoud:
         """
         # pylint: disable=import-outside-toplevel
         from tests._test_helpers import (
-            clear_loan_ledger, create_settled_transfer,
+            create_settled_transfer,
         )
 
         with app.app_context():
@@ -620,8 +617,8 @@ class TestBrokenLoanFailsLoud:
             # ahead of it (ruling R-R103; it was originated 2024-09-01 and
             # settled 2024-10-01 until plan step recurrence:R16-c-2 began
             # charging every installment from origination).
-            acct = self._broken_loan(
-                seed_user, db.session, periods,
+            acct = self._originated_loan(
+                seed_user, db.session,
                 origination_date=date(2026, 1, 1),
             )
             create_settled_transfer(
@@ -629,9 +626,6 @@ class TestBrokenLoanFailsLoud:
                 periods[1], amount=Decimal("241200.00"),
                 settled_on=periods[1].start_date,
             )
-            db.session.commit()
-            # Re-break the cache: settling re-synced the loan's postings.
-            clear_loan_ledger(acct.id)
             db.session.commit()
 
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -653,13 +647,14 @@ class TestBrokenLoanFailsLoud:
     ):
         """A Mortgage account whose loan terms were never filled in routes to CASH.
 
-        Two clicks in the UI produce it, and it has no OPENING posting either -- so
-        the ledger answers ``None`` for it exactly as a broken loan does.  What
-        keeps them apart is ORDER: the seam resolves the loan BEFORE reading the
-        ledger, and no schedule means "not a configured loan", not "corrupt".
+        Two clicks in the UI produce it, and it has no OPENING line either, so the
+        worked-out ledger answers ``None`` for it.  What keeps it off the fail-loud
+        path is ORDER: the seam resolves the loan BEFORE it folds, and no schedule
+        means "not a configured loan", not "corrupt".
 
-        Without that ordering the fail-loud raise would 500 the /savings page for a
-        user who did nothing wrong.
+        Without that ordering ``positions()``'s refusal of a schedule-less loan
+        (``balance_at/_positions.py``) would 500 the /savings page for a user who
+        did nothing wrong.
 
         The account is seeded owing $150,000.00, which it HOLDS as
         ``-150,000.00`` (ruling R-CC47; every door that takes a liability's

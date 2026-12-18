@@ -74,8 +74,8 @@ def _create_loan_account(seed_user, db_session, *,
     Deliberately NOT routed through ``_test_helpers.create_loan_account``, unlike
     every other loan builder in the suite.  These are MODEL tests (the append-only
     ``before_update`` / ``before_delete`` listeners and the same-day unique
-    index).  They never read a balance through the ``balance_at`` seam, so the
-    genesis posting ledger the factory opens is irrelevant to them -- they assert
+    index).  They never read a balance through the ``balance_at`` seam, so what
+    the factory sets up for a balance read is irrelevant to them -- they assert
     on table rows, not on money.  (A second reason, a ``current_principal``
     DIFFERING from ``original_principal``, died with that column at plan step
     R20; the account's cash anchor still differs, as a decoy.)
@@ -207,15 +207,17 @@ class TestSchemaShape:
         It could not do that job without also refusing a correction, because a
         retry and a deliberate re-assertion carry identical values -- so the
         rule moved to the write door
-        (``loan_anchor_service._append_loan_anchor_and_sync``), which compares the
+        (``loan_anchor_service._append_loan_anchor_and_commit``), which compares the
         submission against the event that GOVERNS and can tell them apart.  The
         door's coverage is
-        ``test_anchor_service.TestApplyLoanAnchorTrueUpUnchanged``.
+        ``test_anchor_service/test_the_loan_true_up.py``'s
+        ``TestApplyLoanAnchorTrueUpUnchanged``.
 
         Kept as a POSITIVE assertion rather than deleted so the permission is
         recorded as a decision: an ``IntegrityError`` reappearing here would
         mean the index had been re-added behind the door's rule, which is the
-        state ``test_anchor_service`` grades against ``pg_indexes``.
+        state ``test_anchor_service/test_the_cash_true_up.py``'s
+        ``TestApplyAnchorTrueUpModuleContract`` grades against ``pg_index``.
         """
         with app.app_context():
             account, _ = _create_loan_account(seed_user, _db.session)
@@ -475,10 +477,10 @@ class TestAuditTableRegistration:
 
     The table holds financial state mutations; per the coding
     standard "Every new table in auth, budget, or salary MUST be
-    added to AUDITED_TABLES."  The trigger-count health check is
+    added to AUDITED_TABLES."  The deploy's trigger-count check is
     derived from this constant via ``EXPECTED_TRIGGER_COUNT =
-    len(AUDITED_TABLES)``, so a missing entry would also fail the
-    entrypoint health gate at container start.
+    len(AUDITED_TABLES)``, so a listed table without its trigger
+    refuses the deploy.
     """
 
     def test_table_registered(self):
@@ -502,8 +504,8 @@ class TestAuditTableRegistration:
             "  AND NOT t.tgisinternal"
         )).scalar()
         assert count == 1, (
-            "audit_loan_anchor_events trigger missing -- the entrypoint "
-            "trigger-count health check would refuse to start the container."
+            "audit_loan_anchor_events trigger missing -- the deploy's "
+            "trigger-count check would refuse the deploy."
         )
 
     def test_audit_log_captures_inserts(self, app, db, seed_user):

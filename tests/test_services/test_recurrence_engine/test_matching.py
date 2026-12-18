@@ -407,14 +407,14 @@ class TestMatchPeriodsEdgeCaseSafety:
     """Behaviour of period selection on values the DB CHECKs forbid.
 
     These values are prevented at the storage tier but could reach the
-    service via FakeRule objects, direct calls, or an unflushed in-memory
-    rule.  The contract differs by field:
+    service via a direct call or an unflushed in-memory rule.  The contract
+    differs by field:
 
       * ``interval_n`` is NOT NULL with CHECK ``> 0``
         (``ck_recurrence_rules_positive_interval``), so an invalid 0 / None
-        is a programming error and is REFUSED, naming the value -- never
-        coerced to 1, which would mis-generate on every period instead of
-        every N.
+        is a programming error: 0 is REFUSED, naming the value, and ``None``
+        raises ``TypeError`` at the same check -- neither is coerced to 1,
+        which would mis-generate on every period instead of every N.
       * ``day_of_month`` and ``month_of_year`` USED to be here too, with
         their own domains and their own NULL defaults.  Plan step R7c-b made
         both ENCODED columns rather than authored ones -- a rule states its
@@ -464,9 +464,9 @@ class TestMatchPeriodsEdgeCaseSafety:
         """interval_n=None raises TypeError (fail-loud, no coercion).
 
         Distinct failure mode from 0: None means the column default was
-        not applied (an unflushed / invalid in-memory rule).  ``% None``
-        raises TypeError rather than the old ``or 1`` silently treating
-        the rule as every-period.
+        not applied (an unflushed / invalid in-memory rule).  The door's
+        ``interval_n < 1`` raises TypeError on it, rather than the old
+        ``or 1`` silently treating the rule as every-period.
         """
         rule = build_rule(
             cadence=EVERY_N_PERIODS,

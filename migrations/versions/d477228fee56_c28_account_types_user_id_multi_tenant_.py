@@ -45,7 +45,7 @@ without the storage tier it depends on:
      premise no longer holds for ``account_types`` once owners can
      create, rename, and delete their own rows.  The matching entry
      in ``AUDITED_TABLES`` is added in the same commit and the
-     entrypoint trigger-count health check picks up the new total
+     deploy's trigger-count health check picks up the new total
      automatically (``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``).
 
 Pre-flight semantics

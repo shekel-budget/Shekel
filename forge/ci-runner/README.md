@@ -1,0 +1,704 @@
+# CI's job machines: the runbook
+
+Shekel's CI runs on this host once its code moves to Gitea (plan#4358). Each CI job runs in a
+Firecracker machine of its own, made fresh from a read-only image and deleted when the job ends
+(rulings plan#4430, plan#4431). A machine reaches no internet: only a few ports on one address of
+this host, where Gitea, the local copies of CI's inputs (plan#4458) and the tracker's CI door
+(plan#4459) answer (ruling plan#4457). This file says how to set the host up and how to rebuild it.
+Every step is written to name no address of this host or the LAN (ruling plan#4447). The proofs'
+output and the sizing's record are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling
+plan#4448); any other figure here was read on this host on the date beside it. The folder is beside
+Gitea's and not in `deploy/`, which is what production runs (ruling plan#4693).
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `README.md` | This runbook. |
+| `sysusers.conf` | The `shekel-ci` system account, installed as `/etc/sysusers.d/shekel-ci.conf`. |
+| `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; the pin of every download but Ubuntu's packages. |
+| `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
+| `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
+| `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
+| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the runner for one job, or a shell on the console when it was handed no registration. |
+| `as-runner.sh` | The machine's `/usr/local/sbin/shekel-as-runner`: a command run as the runner, in a job's environment. |
+| `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
+| `hosts` | The machine's `/etc/hosts`. |
+| `machine.json` | The machine's Firecracker config: kernel, disks, CPUs and memory. |
+| `network.sh` | The sealed network: its table, the CI address, firewalld's zone, the relays, and each slot's tap. |
+| `network-test.sh` | The sealed network's proof, from inside two machines. |
+| `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
+| `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
+| `job-test.sh` | The whole path's proof: one job, pushed to Gitea's scratch repository, in one machine. |
+| `proof.sh` | What the three proofs share: their verdicts, the test's slot, the network's targets. |
+| `suite-inputs.sh` | Builds the suite's inputs disk: one commit's checkout, uv, Python, packages and images. |
+| `suite-job.sh` | CI's test job, run in a machine from the inputs disk. |
+
+## Prerequisites
+
+Each step needs `sudo` and is run once per host. Step 2 is not safe to run twice: it creates the
+subvolume and appends a line to `/etc/fstab`.
+
+### 1. Firecracker
+
+The jailer locks each machine's Firecracker into a chroot, an account and a cgroup, and Firecracker
+then puts a seccomp filter on each of its threads (its `docs/seccomp.md`). The jailer copies
+`firecracker` into that empty chroot, so `firecracker` must be Firecracker's own static build:
+Firecracker supports no other under the jailer, and a dynamically linked one finds no C library
+there. Arch's package is linked against glibc (CachyOS's 1.18.0-1.1, measured 2026-12-14), so it is
+not used. `build.sh` fetches the release the Dockerfile pins, checks its sha256 and unpacks the two
+programs; it needs the rootless daemon running.
+
+```bash
+out="$(mktemp -d)"
+forge/ci-runner/build.sh firecracker "${out}"
+file "${out}"/firecracker-* "${out}"/jailer-*
+sudo install -m 0755 "${out}"/firecracker-* /usr/local/bin/firecracker
+sudo install -m 0755 "${out}"/jailer-* /usr/local/bin/jailer
+rm -r "${out}"
+pacman -Q firecracker && sudo pacman -R firecracker
+firecracker --version && jailer --version
+```
+
+Firecracker's policy tests it on host kernels 5.10, 6.1 and 6.18 alone, and calls any other
+unvalidated (its `docs/kernel-policy.md`). This host runs a later one (7.3 on 2026-12-16), so the
+proofs below are what says that it works here.
+
+`file` must call each `static-pie linked`. The last line must print `v1.18.0` twice, and
+`command -v firecracker` must name `/usr/local/bin`.
+
+### 2. The storage subvolume
+
+The machines' scratch disks are written hard and deleted after every job. They live in a btrfs
+subvolume of their own, `@shekel-ci`, a sibling of `@` at the top of the filesystem, as `@docker`
+is. So snapper's snapshots of `/` never hold them. The subvolume is mounted at `/var/lib/shekel-ci`
+with copy-on-write off for everything made in it.
+
+```bash
+uuid="$(findmnt -no UUID /)"
+sudo mkdir -p /mnt/btrfs-top
+sudo mount -o subvolid=5 "UUID=${uuid}" /mnt/btrfs-top
+sudo btrfs subvolume create /mnt/btrfs-top/@shekel-ci
+sudo umount /mnt/btrfs-top && sudo rmdir /mnt/btrfs-top
+```
+
+Then add the fstab line, with the same options as `@docker`'s, and mount it:
+
+```bash
+sudo cp /etc/fstab "/etc/fstab.bak-$(date +%F)"
+printf 'UUID=%s\t/var/lib/shekel-ci\tbtrfs\trw,noatime,compress=zstd:1,ssd,discard=async,space_cache=v2,subvol=/@shekel-ci\t0 0\n' \
+    "${uuid}" | sudo tee -a /etc/fstab
+sudo mkdir -p /var/lib/shekel-ci
+sudo systemctl daemon-reload
+sudo findmnt --verify
+sudo mount /var/lib/shekel-ci
+sudo chattr +C /var/lib/shekel-ci
+```
+
+`findmnt --verify` must report `0 errors`; it is run after `mkdir`, since it counts a missing mount
+point as an error. `lsattr -d /var/lib/shekel-ci` then shows `C`.
+
+### 3. The `shekel-ci` account
+
+The account that registers each job's runner with Gitea; the machines `network-test.sh` boots, and
+one booted by hand, run as it too. It is in no group but its own, so it cannot reach the system
+Docker daemon, which is root on this host.
+
+```bash
+sudo install -D -m 0644 forge/ci-runner/sysusers.conf /etc/sysusers.d/shekel-ci.conf
+sudo systemd-sysusers /etc/sysusers.d/shekel-ci.conf
+id shekel-ci
+```
+
+`/etc/sysusers.d` may not exist yet, so `install -D` makes it.
+
+### 4. CI's address range
+
+CI takes `10.250.0.0/16`:
+
+- each machine's tap gets a `/30` from `10.250.0.0/24`;
+- the one host address the machines may reach is `10.250.255.1`.
+
+`network.sh` holds both, and only it.
+
+Before building on a host, check that the range is still clear:
+
+- none of the router's networks, including VPN tunnels, may overlap it;
+- no Docker network on the host may hold it (`docker network inspect`);
+- `ip route get 10.250.255.1` must name the default gateway, not a local interface.
+
+## A machine's images
+
+Each machine boots from two read-only files: its kernel, `vmlinux-<sha256>`, and its root disk,
+`rootfs-<sha256>.ext4`. They are built on the rootless daemon, never the system daemon, which runs
+production. On this host the kernel's build took 78 seconds and the root disk's 27 (2026-12-14).
+
+```bash
+out="$(mktemp -d)"
+forge/ci-runner/build.sh kernel "${out}"
+forge/ci-runner/build.sh rootfs "${out}"
+sudo install -d -m 0755 /var/lib/shekel-ci/images
+sudo install -m 0444 "${out}"/vmlinux-* "${out}"/rootfs-*.ext4 /var/lib/shekel-ci/images/
+rm -r "${out}"
+```
+
+The images belong to root and nobody may write them, so no slot's account can change one. A machine
+reaches them through hard links in its jail, on the same subvolume.
+
+**The kernel** is a kernel.org 6.18 long-term release: Firecracker 1.18 supports 6.18 guests until
+at least 2028-06-01 (its `docs/kernel-policy.md`). Its config is Firecracker's own for 6.18 guests,
+with `kernel.config` merged in; the build fails if any line of `kernel.config` does not hold in the
+result. Firecracker builds that config on Amazon Linux's kernel, whose public source lags the
+release it was written from (6.18.25 published, 6.18.39 in the config's header, on 2026-12-14), so
+this one is built on kernel.org's, and booting it is the test. In a machine, `/proc/config.gz` holds
+the config it was built from.
+
+**The root disk** is Ubuntu 26.04 with Docker's own packages, git, Node 24 and Gitea's runner, and
+`init.sh` as its first process. It also carries what CI's test job takes from GitHub's runner image,
+as that image does (ruling plan#4610). Each was missing from the root disk on 2026-12-15:
+
+- `libpq5`, which psycopg loads;
+- `gcc`, `libc6-dev` and `libpq-dev`: every job's `uv sync --locked` builds `psycopg-c`, which
+  `uv.lock` holds only as source;
+- `curl` and `openssl`, which the nginx tests run on the job's machine; without `openssl`, they
+  skip;
+- `python3`, run as `/usr/bin/python3` by the stub `docker` the private cluster's tests write;
+- `tzdata`, the system's time zones: the app cannot start without `America/New_York`.
+
+`init.sh` formats the blank scratch disk and puts on it Docker's data, `/tmp`, `/var/tmp`, `/root`
+and the runner's home: everything a job writes. It also makes `/dev/fd`, which the kernel's `/dev`
+lacks and a shell's process substitution opens. The runner's account is GitHub's: `runner`, uid
+1001, in `docker`. A job runs as it through `shekel-as-runner` (`as-runner.sh`), the one home of a
+job's environment, which makes the runner's runtime directory, where `scripts/test.sh`'s cluster
+puts its socket. Docker keeps images in containerd's store, its default since Docker 29, under
+`/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
+
+## Booting a machine by hand
+
+A machine booted by hand runs a shell on its serial console, in this terminal, in the place of the
+runner. Each step is root's. Name the two images `build.sh` printed:
+
+```bash
+id=by-hand
+jail="/var/lib/shekel-ci/jail/firecracker/${id}/root"
+sudo install -d -m 0755 "${jail}"
+sudo ln /var/lib/shekel-ci/images/vmlinux-<sha256> "${jail}/vmlinux"
+sudo ln /var/lib/shekel-ci/images/rootfs-<sha256>.ext4 "${jail}/rootfs.ext4"
+sudo install -m 0444 forge/ci-runner/machine.json "${jail}/machine.json"
+sudo truncate -s 20G "${jail}/scratch.img"
+sudo chown shekel-ci:shekel-ci "${jail}/scratch.img"
+sudo jailer --id "${id}" --exec-file /usr/local/bin/firecracker \
+    --uid "$(id -u shekel-ci)" --gid "$(id -g shekel-ci)" \
+    --chroot-base-dir /var/lib/shekel-ci/jail --cgroup-version 2 \
+    -- --no-api --config-file machine.json
+```
+
+`truncate` makes the scratch disk a sparse file of zeros, so it takes no space until written. A
+machine booted this way has no network device; `network-test.sh` boots machines that have one. The
+machine's shell opens once Docker is up. There, `docker info` names the containerd store
+(`driver-type: io.containerd.snapshotter.v1`), and `touch /x` is refused (`Read-only file system`).
+`exit` powers the machine off and Firecracker exits. Then delete the jail, scratch disk and all:
+
+```bash
+sudo rm -r "/var/lib/shekel-ci/jail/firecracker/${id}"
+```
+
+## The suite's inputs disk
+
+A machine reaches no internet, and until the local copies (plan#4458) nothing here serves CI's
+inputs. So for the suite to run in a machine, `suite-inputs.sh` builds a read-only disk of one
+commit's inputs, on the rootless daemon:
+
+- a depth-1 clone of the commit, as CI's checkout makes, its `origin` the repository this checkout's
+  names;
+- the Dockerfile's uv and the gitleaks the forge's secret check pins, and uv's Python and cache once
+  `uv sync --locked` has run. The sync runs in a container of the commit's own root disk, so
+  `psycopg-c` is built with the root disk's compiler.
+- each image the suite runs, by the reference the commit gives it. They come through the rootless
+  daemon's containerd, which keeps each image's digest, so `docker load` names it as the commit
+  does.
+- `suite-job.sh`, CI's test job. It loads the images, copies the rest to the runner's home, syncs
+  the lock offline, and runs `scripts/test.sh` as `ci.yml`'s test job does, with `CI=true`.
+
+```bash
+forge/ci-runner/suite-inputs.sh HEAD /var/tmp/shekel-ci-inputs
+```
+
+It prints what the disk holds and its path, `suite-inputs-<sha256>.ext4`. On this host it took 38
+seconds, and the disk is 1.2 GB (2026-12-15). `/var/tmp` is outside snapper's snapshots.
+
+A machine given the disk as its third drive, `/dev/vdc`, runs the job from its console:
+
+```bash
+mkdir /scratch/inputs && mount -o ro /dev/vdc /scratch/inputs
+bash /scratch/inputs/suite-job.sh /scratch/inputs        # the whole suite
+bash /scratch/inputs/suite-job.sh /scratch/inputs 0/6    # shard 0 of 6, as ci.yml's test (0)
+```
+
+Each step prints `SUITE-STEP NAME SECONDS STATUS`, and the last line is `SUITE-EXIT STATUS`. An
+image the suite runs and the disk lacks cannot be pulled in the machine: its tests fail or skip.
+
+## The sealed network
+
+A machine reaches one address on this host, `10.250.255.1` (the CI address), and on it only the
+ports in `network.sh`'s `CI_PORTS`: nothing else, on any address, over IPv4 or IPv6 (ruling
+plan#4457). Each listed port is a relay, `shekel-ci-relay@PORT.socket`. It listens on the CI
+address, accepts only CI's range, and hands each connection to the same port on `127.0.0.1`, where
+the service itself is published (ruling plan#4479). So no service is published for the machines
+through Docker, and nothing a machine sends is forwarded anywhere.
+
+Each machine has a tap of its own, `shekel-ci-N` for slot N, so machines cannot reach each other.
+Its address and its default route, through the tap's host end, come from the kernel command line
+(`network.sh machine-config`). It has no name server: a local name a machine needs goes in `hosts`,
+mapped to the CI address.
+
+What refuses a machine's packet, by where it is sent:
+
+| Sent to | Refused by |
+| --- | --- |
+| Any port of this host but a listed one on the CI address | Our table; firewalld's `shekel-ci` zone. |
+| A port Docker publishes on every address | Our table; the tap's forwarding switch. firewalld and Docker's own rules both pass a packet Docker has rewritten. |
+| A container's address | Our table; the forwarding switch; for most containers, Docker's own raw-table drop. |
+| A sibling machine, the LAN or the internet | Our table; the forwarding switch; firewalld's zone; Docker's `FORWARD` policy. |
+| Anything over IPv6 | Our table; firewalld's zone; this host forwards no IPv6, and takes no route advertisement from a tap. |
+| A listed port, from an address not the machine's own | Our table: it admits a listed port only from an address whose route leads back out the tap the packet came in by. |
+
+- **Our table**, `inet shekel_ci`, drops every IP packet from a tap but those to a listed port. It
+  runs at prerouting priority `raw - 50` (ruling plan#4480), ahead of every other chain on that
+  hook: Docker's raw-table drops at `raw` and its port publishing at `dstnat`. It checks a machine's
+  sender address itself, so a machine cannot send as another (ruling plan#4516): the kernel's own
+  reverse-path filter is not used, since systemd sets every device's to loose
+  (`/usr/lib/sysctl.d/50-default.conf`) as udev adds it, and again after an update. It records each
+  dropped TCP and UDP flow, with a counter of its own, until the flow has been quiet for a day:
+  `sudo nft list set inet shekel_ci dropped4` (and `dropped6`) says which sender tried what. Each
+  record holds 16,384 flows. A machine that tries more ports than that fills it, and later flows are
+  dropped unrecorded until `apply` empties it; the counter `dropped` still counts their packets.
+- **The tap's switches**, set by `tap-up`:
+  - IPv4 forwarding off. A write that turns this host's IPv4 forwarding off and on again turns it
+    back on for every tap that exists then.
+  - No IPv6 route advertisements.
+  - ARP answered for the tap's own address alone (`arp_ignore=1`). ARP is not IP, so the table never
+    sees it, and without this a machine could ask which other addresses this host holds.
+- **firewalld's `shekel-ci` zone** takes every tap (`shekel-ci-+`), target `DROP`, and admits only
+  the listed ports. Without it a tap would fall into this host's default zone, whose rules are not
+  CI's.
+- **NetworkManager** leaves every `shekel-ci` device alone.
+
+### Applying it
+
+```bash
+sudo forge/ci-runner/network.sh apply
+```
+
+`apply` installs the script as `/usr/local/sbin/shekel-ci-network`, writes firewalld's zone, the
+NetworkManager setting and three units, and starts them:
+
+- `shekel-ci-network.service` loads the table, then makes the CI address, at every boot after
+  firewalld and Docker;
+- `shekel-ci-relay@.socket` and `shekel-ci-relay@.service` are the relays, one instance per listed
+  port.
+
+Run again, it repairs what a run that failed part way left, since each step asks the live state:
+
+- It loads the table every time, in one step, which empties the table's counters and records.
+- It reloads firewalld only when the running zone is not the one the script writes (the first time,
+  and when `CI_PORTS` changes). firewalld then rebuilds its own table, and Docker re-adds its
+  bridges to the `docker` zone when told of the reload.
+- It starts a relay again only when its unit file is newer than it, which ends the connections that
+  relay holds.
+
+Then apply the slots ("Applying them" below): the proofs share their names and images.
+
+### The proof
+
+```bash
+sudo forge/ci-runner/network-test.sh
+```
+
+It needs the slots applied too, and `shekel-prod-db`, `socket-proxy` and `gitea` running, whose
+addresses it reads. It boots two machines from the installed images, on slots 62 and 63. The sibling
+listens on its own address. From the prober, every target is tried at once:
+
+- each listed port on the CI address must answer, through its relay;
+- every other target must be refused, and its flow must gain packets in the table's record.
+
+Then the prober borrows the sibling's address and tries each listed port from it, which must be
+refused and recorded under the sibling's address.
+
+The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
+gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
+own container, the sibling, two internet addresses, unlisted ports on the CI address and this host
+over IPv6. The test reads each address when it runs. The table's record is what shows a refusal to
+be the table's. This host also tries each target first, and each line prints what it saw, so a
+reader can tell which targets were answering; no verdict rests on it. Two never answer this host:
+
+- the sibling, whose replies the table drops; its own probe of itself shows it answers;
+- this host's IPv6 address on the tap, which was still tentative when the run of 2026-12-15 read it
+  (the test prints its state). An address is not assigned while it is tentative (RFC 4862).
+
+Where nothing listens on a listed port, a stand-in does. The test also checks the switches of every
+tap that exists, and that a relay refuses a connection from outside CI's range. It stops before its
+first probe if the table's record has no room left. It deletes its machines, taps and stand-ins when
+it ends.
+
+Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
+
+### Adding a port
+
+A service the machines need is published on `127.0.0.1` alone. Its port goes in `CI_PORTS`, with a
+comment naming the service; then run `apply` and the test again (ruling plan#4481).
+
+### The slots' taps
+
+A slot's unit makes its tap before its machine boots and deletes it after:
+
+```bash
+shekel-ci-network tap-up SLOT USER        # USER's Firecracker opens the tap
+shekel-ci-network machine-config SLOT < machine.json > jail/machine.json
+shekel-ci-network tap-down SLOT
+```
+
+`machine-config` adds the tap and the machine's address to `machine.json`; it needs no root.
+
+### Removing it
+
+```bash
+sudo shekel-ci-network remove
+```
+
+It is refused while any slot's tap exists. It takes away the relays, the units, the table, the CI
+address, the zone (reloading firewalld) and the NetworkManager setting.
+
+## The slots
+
+A slot runs one job machine after another. Slot N is the unit `shekel-ci-slot@N`, in CI's slice, and
+each of its machines lives from one start of the unit to the next:
+
+1. `prepare` deletes whatever a machine left when the host went down, then makes the slot's tap and
+   its jail: hard links to the installed kernel and root disk, `machine.json`, and a new sparse
+   scratch disk.
+2. `register` registers one ephemeral runner with Gitea, as `shekel-ci`, and hands the machine only
+   that runner's `.runner` file, on a read-only drive, which the kernel command line names
+   (`shekel.runner=/dev/vdc`).
+3. `boot` starts the jailer. The machine runs the runner, which takes one job and exits, and the
+   machine powers off.
+4. `clean` deletes the jail, scratch disk and all, and the tap. systemd starts the unit again 5
+   seconds later.
+
+A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
+
+**The console.** A machine's console goes to a journal of CI's own, the namespace `shekel-ci`, and
+not to this host's. A job can write its console without end, and in a shared journal that would push
+out every other service's history. CI's holds 256 MB (`/etc/systemd/journald@shekel-ci.conf`). With
+a `+`, this shows it together with systemd's own lines about the unit:
+
+```bash
+journalctl --namespace=+shekel-ci -u shekel-ci-slot@N
+```
+
+**A machine's longest life** is a day (`RuntimeMaxSec=`). Gitea and its runner end a job after 3
+hours, but that runner is inside the machine, where a job can stop it. This limit is the host's, so
+a job that tries to keep its slot loses it within the day. It also replaces a machine that has
+waited a day for a job. A job that such a machine took in its last minutes ends with it, and is run
+again by hand.
+
+**Accounts.** Each slot's Firecracker runs as an account of its own, `shekel-ci-slot-N`, so a
+machine that broke out of its jail would reach no other slot's files (Firecracker's
+`docs/prod-host-setup.md`). `apply` makes one for each of the network's 64 slots. The registration
+token is read by `shekel-ci`, and never by a slot's account.
+
+**The slice.** `shekel_ci.slice` holds every slot. It is a top-level slice, beside `system.slice`,
+where production's containers run, because a slice's CPU weight counts only against its siblings. A
+dash would make it a child of `shekel.slice`, where it would have none. It sets:
+
+- `AllowedCPUs=6-11,18-23`: one CCD, whose CPUs share an L3 (measured 2026-12-14);
+- `CPUWeight=10`, against the default 100 of `system.slice` and `user.slice`;
+- `MemoryMax=17179869184` (16 GiB) and `MemorySwapMax=0`, so no machine's memory is swapped;
+- `TasksMax=256`;
+- 1 GiB a second read and 512 MiB written, as a backstop, on the disk under
+  `/var/lib/shekel-ci/jail`. systemd sets them on the whole disk, which production's data shares;
+  they hold back only the slice's own reads and writes. systemd looks the disk up by that folder as
+  it starts the slice, so `apply` makes the folder and the slice waits for its mount. Without that,
+  a boot left both limits unset (measured 2026-12-16).
+
+Sizes are written in bytes: systemd reads `1G` as 1,073,741,824 bytes in `MemoryMax` but as
+1,000,000,000 in a bandwidth limit (measured 2026-12-15). Each limit is measured: "Sizing" below
+says why each is what it is.
+
+One thread of each machine runs outside the slice: `kvm-pit/PID`, the kernel's timer thread for
+Firecracker PID's machine, which the kernel makes in the root cgroup (measured 2026-12-15).
+
+### Applying them
+
+The network comes first (`network.sh apply`): `slot.sh` reads its installed script. Then:
+
+```bash
+sudo forge/ci-runner/slot.sh apply
+```
+
+`apply` installs the script as `/usr/local/sbin/shekel-ci-slot` and `machine.json` in
+`/usr/local/share/shekel-ci/`, makes the slots' accounts, and writes their journal's settings, the
+slice and the slot unit. It enables no slot. A running slot takes a changed script at its next
+machine, and the slice takes a changed limit when `apply` reloads systemd (measured 2026-12-15).
+
+### The proof
+
+```bash
+sudo forge/ci-runner/slot-test.sh
+```
+
+The test runs the real slot unit on slot 63, with a drop-in of its own in `/run`. The drop-in leaves
+out the register step and connects the console to the test. Three machines boot in turn. Each must
+find no marker file (in the runner's home, `/root`, `/tmp`, `/var/tmp` and the scratch disk's root),
+no image and no build cache, where the machine before it left all three. Each then writes all three
+and must find them. While the second machine runs every vCPU flat out, the test samples which CPUs
+its vCPU threads run on: only the slice's. It also checks:
+
+- the slice's limits, as the kernel holds them, and that the slice waits for their disk's mount;
+- the unit's limit on a machine's life, and that no console line reached this host's own journal;
+- that each machine had a Firecracker and a scratch disk of its own;
+- that the jail and the tap are gone once the unit stops.
+
+It refuses a slot whose unit is enabled or running, and deletes its drop-in when it ends.
+
+### The runner on the host and the registration token
+
+`register` runs Gitea's runner on the host. `build.sh` exports the binary the Dockerfile pins:
+
+```bash
+out="$(mktemp -d)"
+forge/ci-runner/build.sh gitea-runner "${out}"
+sudo install -m 0755 "${out}"/gitea-runner-* /usr/local/bin/gitea-runner
+rm -r "${out}"
+```
+
+The registration token of the one repository the slots take jobs from, `OWNER/NAME`, is a systemd
+encrypted credential, which only the slot unit imports. Gitea's command line makes it, and it goes
+from there to its file without reaching a terminal:
+
+```bash
+sudo install -d -m 0700 /etc/credstore.encrypted
+docker exec gitea gitea actions generate-runner-token --scope OWNER/NAME \
+    | sudo systemd-creds encrypt --name=shekel-ci.registration-token - \
+        /etc/credstore.encrypted/shekel-ci.registration-token
+```
+
+Gitea gives the same token each time it is asked, until someone resets it (measured 2026-12-16 on
+28.4.0). Each of the six slots, 0 to 5 ("Sizing"), then starts:
+
+```bash
+sudo systemctl enable --now shekel-ci-slot@{0..5}.service
+```
+
+plan#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
+needs neither.
+
+### Removing them
+
+```bash
+sudo shekel-ci-slot remove
+```
+
+It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
+accounts, CI's journal and all it holds, `machine.json` and the script.
+
+## A real job
+
+What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and its runner 6.2.0:
+
+- **Gitea's address** is the one its runner registered with, the CI address: the job's
+  `github.server_url`, and where `actions/checkout` clones from. It is not Gitea's `ROOT_URL`, which
+  stays `http://127.0.0.1:3000/` (`forge/gitea/config/app.ini`).
+- **An action** (`uses: OWNER/NAME@REF`) is fetched from GitHub.com, Gitea's default, which a
+  machine cannot reach, so a job that uses one fails until the local copies (plan#4458).
+- **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
+  refuses the credential from then on (`unregistered runner`).
+
+A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
+nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
+
+```bash
+sudo forge/ci-runner/job-test.sh
+```
+
+The test starts the real slot unit on slot 63, its register step included, for one machine. A
+drop-in of its own, in `/run`, gives the unit the registration token of Gitea's scratch repository
+in place of the installed one, so the test neither needs nor changes the token CI's slots use. It
+then pushes a workflow to the scratch repository as the sessions' account, on the branch
+`ci-runner-job-test`, and requires of its one job that:
+
+- it succeeds, as `runner`, on the runner that machine registered;
+- it builds a container image from nothing and runs it;
+- the Docker daemon it has is not this host's, and held no container and no image;
+- it reaches Gitea's port on the CI address and no other target of the network's proof, each refusal
+  in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
+- Gitea takes the machine's credential before the job and refuses it after.
+
+No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
+register no runner, and this test runs one machine. plan#4378 proves it as it enables the slots.
+
+It needs the runner on the host, Gitea running, and the sessions' token in the git of the account
+that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch and its checkout
+when it ends; the run and its log stay in the scratch repository. Both name this host's addresses,
+so the test's record goes to `shekel-audits` (ruling plan#4448).
+
+## Rebuilding a host
+
+The nightly off-site copy holds `/etc`, so CI's units, its firewalld zone, its `/etc/fstab` line and
+the registration token's encrypted file come back with it, the slots still enabled. The programs,
+the images, the storage and the key that file is encrypted with do not.
+
+First take away what would run or mount without them: delete the line for `/var/lib/shekel-ci` from
+`/etc/fstab`, since it names the old filesystem, and stop the slots:
+
+```bash
+sudo systemctl disable --now shekel-ci-slot@{0..5}.service
+```
+
+Then each part is made again from this folder, in this order. Each step is its own section above.
+
+1. The prerequisites, 1 to 4.
+2. The machine's images.
+3. The runner on the host.
+4. The network, then the slots: `network.sh apply`, then `slot.sh apply`.
+5. What the proofs need running: production's stack and Gitea (`forge/gitea/README.md`, "After
+   losing the host").
+6. The three proofs: `network-test.sh`, `slot-test.sh`, then `job-test.sh`.
+7. The registration token, then the six slots. The token's restored file is no use: `systemd-creds`
+   encrypts it with a key of the host it was made on (`/var/lib/systemd/credential.secret`).
+
+## Upgrading
+
+A pin moves by a pull request ("Updating a pin"). Once it has landed, from a checkout that holds it:
+
+- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages, the runner and
+  every file here that goes into a machine: build and install both as "A machine's images" says,
+  then delete the files they replace from `/var/lib/shekel-ci/images`. That folder must hold one of
+  each: while it holds two, a slot starts no machine, and tries again every 5 seconds.
+- **Firecracker**: prerequisite 1's block again.
+- **The runner**: the root disk, and the host's copy with the block in "The runner on the host".
+- **`network.sh`, `slot.sh` or `machine.json`**: `apply` again, the network's first. `slot.sh` reads
+  the installed `network.sh`, so a change to either is followed by both.
+
+Nothing running has to stop, but a changed relay ends the connections it holds. A machine keeps the
+kernel and root disk it booted from, through its jail's own links, and its slot takes the new ones
+at its next machine. A machine waiting for a job would take that job on the old ones;
+`sudo systemctl restart shekel-ci-slot@N.service` replaces it now, and ends its job if it has one.
+
+Then run the three proofs, `network-test.sh`, `slot-test.sh` and `job-test.sh`. Run `job-test.sh`
+after an upgrade of Gitea too: the runner and Gitea are two halves of one protocol.
+
+## Removing all of it
+
+The slots first. `shekel-ci-slot` reads the network's script, so the network goes after it:
+
+```bash
+sudo systemctl disable --now shekel-ci-slot@{0..5}.service
+sudo shekel-ci-slot remove
+sudo shekel-ci-network remove
+```
+
+Then the credential, the programs and the account:
+
+```bash
+sudo rm -f /etc/credstore.encrypted/shekel-ci.registration-token
+sudo rm -f /usr/local/bin/firecracker /usr/local/bin/jailer /usr/local/bin/gitea-runner
+sudo userdel shekel-ci
+sudo rm -f /etc/sysusers.d/shekel-ci.conf
+```
+
+Then the storage, images and all. Delete its line from `/etc/fstab` by hand, between the two blocks:
+
+```bash
+sudo umount /var/lib/shekel-ci && sudo rmdir /var/lib/shekel-ci
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo mkdir -p /mnt/btrfs-top
+sudo mount -o subvolid=5 "UUID=$(findmnt -no UUID /)" /mnt/btrfs-top
+sudo btrfs subvolume delete /mnt/btrfs-top/@shekel-ci
+sudo umount /mnt/btrfs-top && sudo rmdir /mnt/btrfs-top
+```
+
+Last, in Gitea, Josh resets the repository's registration token and deletes the runners left in its
+list (the repository's Settings, Actions, Runners).
+
+## Sizing
+
+CI runs six slots, 0 to 5. Each runs machines of 2 vCPUs and 2560 MiB, in the slice as "The slots"
+sets it (ruling plan#4645). The figures below were measured on 2026-12-15 (task plan#4453), and
+their record is in `shekel-audits/ci-runner-2026-12-14/`. Six machines ran in the slice at once,
+each running one sixth of the suite (`suite-job.sh DIR N/6`) from the suite's inputs disk, while
+production was timed.
+
+| Limit | Set to | Measured in the run |
+| --- | --- | --- |
+| Slots | 6 | One per test shard of `ci.yml`; their 12 vCPUs match the slice's 12 CPUs. |
+| vCPUs, each machine | 2 (`machine.json`) | Each guest kept 1.5-1.7 of its 2 busy for its whole job; about 0.1 more waited for a host CPU. |
+| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since plan#4640 ("The writes" below); none ran out. |
+| Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
+| CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
+| Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
+| Tasks, all of CI | 256 | 4 each machine, as it runs (2026-12-16). |
+| Disk, all of CI | 1 GiB/s read, 512 MiB/s written | 9.5 MB/s read and 95 MB/s written on average; written peaked at 537 MB/s over 2 s. |
+
+With all six running (13.5 minutes), production slowed little:
+
+- **`/health`** through nginx on this host took 12.2 ms at the 95th percentile, against 10.2 ms
+  before CI started, and 24.0 ms at the 99th, against 17.0. Every answer was 200. One to five local
+  test runs were going throughout. In the run of 2026-12-16 ("The writes" below) there were none,
+  and the 95th percentile was 6.1 ms with the six machines going, against 7.8 before them.
+- **Commits.** A one-row commit was timed each second on a throwaway database in the dev cluster,
+  which has production's commit settings and the same Docker volume placement. It took 13.5 ms at
+  the 95th percentile. It took over 100 ms 0-4 times a minute while CI ran, and up to 22 times a
+  minute while local test runs wrote and CI was idle (plan#4640).
+- **Production's containers** waited on CPU, memory or the disk 0.02% of the time or less, against
+  0.04% or less before CI started.
+
+Each shard's tests took 13-14 minutes. A whole CI run on GitHub took 12-21 minutes from 12-11 to
+12-15.
+
+**No machine has a rate limit of its own (ruling plan#4646).** The slice's disk limits are CI's one
+disk limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below that would
+only slow jobs. The suite here used no network, since its inputs came on a disk, so plan#4458 sets
+the network's limit from the machines' first real traffic.
+
+**Slots and memory go together.** Six machines of 2560 MiB are 15 GiB of the slice's 16 GiB. A
+seventh slot, or more memory per machine, needs the slice's memory raised and the sizing measured
+again. So does a change in the shard count (plan#4378), in the host, or a guest's memory nearing
+2560 MiB as the suite grows.
+
+**The writes (ruling plan#4644).** In that run the six machines wrote 93 GB to their scratch disks,
+11.6-20.1 GB each, and CI's move (plan#4378) waited for the suite to write less. plan#4640 moved the
+suite's throwaway databases into memory, and six machines run again on 2026-12-16 wrote 14.7 GB,
+2.1-3.9 GB each. The databases now take the guest's memory instead: the least any guest had left was
+373 MiB, against 547 before, and none ran out. Each shard's test step took about 9 minutes, with no
+other suite running on this host. That run had the slice's CPUs, memory cap and weight, but ran
+outside it, with no disk limit.
+
+**How it was measured.** A driver, kept with the record, booted the six machines with `firecracker`
+from the installed kernel and root disk, as the developer's own account, started in the slice with
+`sudo systemd-run --slice=shekel_ci.slice`. It used no jailer and no tap; "The slots" proof covers
+both. An observer outside the slice timed production and read the kernel's pressure figures and each
+cgroup's counters every 2 seconds.
+
+## Updating a pin
+
+Every download but Ubuntu's packages is pinned in the `Dockerfile` alone. Those come as Ubuntu's
+archive has them on the day of the build, and `apt` checks them by the archive's signature. A new
+pin is checked against its publisher before it goes in:
+
+| Download | Checked against |
+| --- | --- |
+| Ubuntu 26.04 | `docker buildx imagetools inspect ubuntu:26.04`, the index's digest. |
+| Firecracker's release | The release's `.sha256.txt`; the two programs then match its `SHA256SUMS`. |
+| Firecracker's kernel config | The file at the release tag's commit, which the URL names. |
+| The kernel | kernel.org's `sha256sums.asc`, signed by its checksum autosigner, `B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1`. |
+| Docker's packages | The repository's `InRelease`, signed by Docker's key, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`, names `Packages.gz`'s sha256, which names each package's. |
+| Node | `SHASUMS256.txt.asc`, signed by a releaser Node's `README.md` lists. |
+| Gitea's runner | The binary's `.sha256` on `dl.gitea.com`; its `.xz` on `gitea.com` unpacks to the same. The host's copy is installed again from `build.sh gitea-runner`. |
+
+The kernel's config follows its series: a new series takes Firecracker's config for that series, and
+only a series Firecracker's `kernel-policy.md` supports. After a change, build and install the
+images again and boot one by hand.

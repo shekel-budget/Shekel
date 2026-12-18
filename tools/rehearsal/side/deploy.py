@@ -1,6 +1,9 @@
-"""The side probe's deploy (step X-cx's K1b-2): a side's ``scripts/init_database.py``, entrypoint
-step 3, run as the image runs it, under the instant the rehearsal pins every side's clock at
-(``design.md`` s.3 item 4; the K1b plan's D2).
+"""The side probe's deploy (step X-cx's K1b-2): a side's ``scripts/init_database.py``, the
+deploy's step 3, run as the image runs it but for the login and the configuration, under the
+instant the rehearsal pins every side's clock at (``design.md`` s.3 item 4; the K1b plan's D2).
+It connects by the ``DATABASE_URL`` it is given, the cluster's superuser's, under
+``FLASK_ENV=production``, where production since plan#2166 runs the step as the owner under the
+deploy configuration (:mod:`tools.rehearsal.rows` says what that leaves unmeasured).
 
 Run BY PATH under the side's venv, with the side's worktree as its directory, in the
 environment :func:`tools.rehearsal.sides.side_environment` builds::
@@ -11,7 +14,7 @@ THE CLOCK.  The instant is frozen (``time_machine``, no tick) before the step's 
 so the wall clocks the step and the app read -- ``datetime.now()``, ``date.today()``,
 ``time.time()`` -- read it.  The orchestrator writes it with its fixed UTC offset, which
 ``time_machine`` applies without touching the process's zone: that stays the ``TZ`` the
-environment carries from the side's production compose file, so local time reads noon.
+environment carries from the side's image, its ``Dockerfile``, so local time reads noon.
 ``time.monotonic()`` is not frozen, so a timeout still runs out.  What no pin here reaches is
 PostgreSQL's clock: every row stamp is the server's ``now()``, so a row a deploy writes carries
 the moment the deploy ran (``kit_design/design_corrections.md`` entry 1), and a column that

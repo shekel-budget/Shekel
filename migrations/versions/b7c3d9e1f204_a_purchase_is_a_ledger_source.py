@@ -95,7 +95,7 @@ depends_on = None
 # Inline seed SQL.  The ``name`` value MUST match ``PostingSourceEnum.PURCHASE``
 # in ``app/enums.py`` exactly or ``ref_cache.init()`` raises at app start, and it
 # MUST also match the list in ``app/ref_seeds.py``.  ``ON CONFLICT (name) DO
-# NOTHING`` keeps it idempotent against a re-run and against the entrypoint's
+# NOTHING`` keeps it idempotent against a re-run and against the deploy's
 # later reseed; the duplication between a migration and ``ref_seeds`` is the
 # established project pattern (``f5037400dc5e`` / ``d1b22f59ba5b`` /
 # ``e6b4a2d8c713``).

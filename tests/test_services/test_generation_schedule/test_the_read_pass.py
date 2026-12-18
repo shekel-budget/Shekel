@@ -208,7 +208,6 @@ class TestTheGeneratePassTakesTheReadPass:
             db.session.flush()
 
             created = _append_period(seed_user, seed_periods)
-            new_ids = {period.id for period in created}
 
             with counting_read_passes() as passes:
                 written = populate_new_periods(seed_user["user"].id, created)

@@ -61,6 +61,7 @@ class TestProdComposeSecretsBlock:
             "secret_key",
             "postgres_password",
             "app_role_password",
+            "owner_role_password",
             "totp_encryption_key",
             "valkey_password",
         ],
@@ -87,7 +88,6 @@ class TestProdComposeSecretsBlock:
         "secret_name",
         [
             "secret_key",
-            "postgres_password",
             "app_role_password",
             "totp_encryption_key",
             "valkey_password",
@@ -96,7 +96,11 @@ class TestProdComposeSecretsBlock:
     def test_app_service_grants_access_to_secret(
         self, prod_compose: dict[str, object], secret_name: str,
     ) -> None:
-        """The app service's ``secrets:`` list grants access to every required secret."""
+        """The app service's ``secrets:`` list grants access to each of its own secrets.
+
+        Its own and no other: which secrets each service may NOT be given is
+        ``test_compose_layout.py``'s (rulings plan#3412, plan#3413).
+        """
         granted = _service_secret_names(prod_compose, "app")
         assert secret_name in granted, (
             f"app service in deploy/docker-compose.prod.yml does not "
@@ -212,6 +216,7 @@ class TestProdComposeMergedConfig:
             "secret_key",
             "postgres_password",
             "app_role_password",
+            "owner_role_password",
             "totp_encryption_key",
         ):
             expected = f"file: /opt/docker/shekel/secrets/{secret}"
@@ -246,7 +251,6 @@ class TestProdComposeMergedConfig:
         app_secrets = _service_secret_names(merged_doc, "app")
         for secret in (
             "secret_key",
-            "postgres_password",
             "app_role_password",
             "totp_encryption_key",
         ):

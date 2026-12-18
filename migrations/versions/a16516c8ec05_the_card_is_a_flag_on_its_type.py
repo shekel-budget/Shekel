@@ -26,7 +26,7 @@ the populated table in one step; every existing type is non-revolving.
 flagged INLINE here, the dual-seed pattern every ref-row migration in this
 tree follows, so the flag is true the moment this revision is applied rather
 than at the next ``seed_reference_data`` upsert (which writes the same value
-from ``app.ref_seeds.ACCT_TYPE_SEEDS`` on every container start and keeps it
+from ``app.ref_seeds.ACCT_TYPE_SEEDS`` on every deploy and keeps it
 there).  Idempotent: the UPDATE sets a value the row either lacks or already
 holds.
 

@@ -61,11 +61,11 @@ class TestTheSubtotalsCountEveryAttributedRow:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[2], Decimal("500.00"),
+            seed_user, seed_periods[2], Decimal("500.00"),
             is_income=True, settled_on=date(2026, 2, 3), name="paycheck",
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[2], Decimal("200.00"),
+            seed_user, seed_periods[2], Decimal("200.00"),
             settled_on=date(2026, 2, 5), name="rent",
         )
         add_txn(db.session, seed_user, seed_periods[2], "bill", "75.00")
@@ -309,7 +309,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[3], Decimal("300.00"),
+            seed_user, seed_periods[3], Decimal("300.00"),
             settled_on=date(2026, 3, 20), name="late rent",
         )
         db.session.commit()
@@ -413,7 +413,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         # needs on the day it names, which is what an owner does.
         reassert_balance_on(db.session, account, _instant(2026, 1, 5))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("400.00"),
+            seed_user, seed_periods[0], Decimal("400.00"),
             settled_on=date(2026, 1, 3), name="pre-assertion spend",
         )
         db.session.commit()

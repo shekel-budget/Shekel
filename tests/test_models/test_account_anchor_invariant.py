@@ -219,10 +219,11 @@ class TestCreationPathsWriteAnchor:
         :func:`~app.utils.dates.display_today` ONCE and uses it for both the
         payday bound and the origination assertion's day.  Asserting
         ``date.today()`` here pinned the PROCESS zone instead: it passes in a
-        dev shell running Eastern and FAILS in CI, which runs UTC, for the four
-        hours a day the two calendars disagree -- which is exactly how it
-        failed the merge gate at 03:56 UTC on 2026-08-01, reading
-        ``2026-07-31 != 2026-08-01``.
+        dev shell running Eastern and FAILS in CI while the two calendars
+        disagree: eighteen hours out of every twenty-four since CI runs
+        ``TZ=Pacific/Kiritimati``, and four a day when it ran UTC -- which is
+        exactly how it failed the merge gate at 03:56 UTC on 2026-08-01,
+        reading ``2026-07-31 != 2026-08-01``.
         """
         from app.services import auth_service
 

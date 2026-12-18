@@ -69,10 +69,12 @@ class LoanAnchorFact:
     """One dated balance assertion for a loan, as plain data.
 
     The single anchor shape BOTH anchor consumers walk (the read switch's
-    final commit): the genesis posting walk derives its opening / true-up
-    corrections from these, and the loan resolver's replay fallback consumes
-    them as its duck-typed anchor events (it reads ``anchor_date`` /
-    ``anchor_balance`` / ``created_at`` / ``event_id``, all here).  Three
+    final commit): the loan walk (``loan_ledger.walk_loan_ledger``) derives
+    its opening / true-up corrections from these, and the loan resolver
+    starts a view-less contract line from the latest of them (it reads its
+    ``anchor_date`` and ``anchor_balance``, ``loan_resolver._payoff``); the
+    resolver's replay fallback consumed them as duck-typed anchor events
+    until plan step recurrence:R16-e deleted it.  Three
     provenances:
 
     * **The origination anchor is SYNTHESIZED from the immutable
@@ -97,8 +99,8 @@ class LoanAnchorFact:
       is a separate ESTIMATED tier).
     * **A user true-up is a real stored fact** (the ``user_trueup``
       :class:`LoanAnchorEvent` the balance-edit flow appends): the operator's
-      dated balance assertion, the source document the self-healing TRUEUP
-      correction is derived from and re-derived against.  Also an
+      dated balance assertion, the source document the loan ledger's TRUEUP
+      correction is worked out from on every read.  Also an
       ``is_opening=False`` assertion (``is_tracking_start=False``).
 
     Attributes:
@@ -571,50 +573,21 @@ def load_loans_params(account_ids: Collection[int]) -> dict[int, LoanParams]:
     }
 
 
-def load_all_loan_account_ids() -> list[int]:
-    """Return every configured loan account's id, ascending (all owners).
-
-    The account id of every :class:`LoanParams` row -- one per amortizing loan,
-    across all owners.  A loan can carry a Build-Order Step 4 split correction
-    only once it has a :class:`LoanParams` row (:func:`load_loan_params`;
-    :func:`app.services.loan_ledger.compute_loan_payment_splits` returns
-    ``[]`` otherwise), so this is exactly the set the one-time historical backfill
-    (:func:`app.services.loan_posting_service.backfill_all_loan_postings`)
-    iterates.  Deliberately NOT user-scoped: it is a system / deploy-time sweep
-    over every owner's loans -- like the Step-2 / Step-3 settled-row backfills --
-    and each posted correction still carries its own owner (its loan
-    account's, resolved per loan by ``_posting_reconcile.filing_calendar_for``;
-    a payment split's per-loan ledgers are its transfer's owner's, read
-    through its leg, which ``fk_transfers_owner_to_account`` holds equal), so
-    no row is mis-attributed.
-
-    Returns:
-        The loan account ids, ascending (``account_id`` is unique per
-        :class:`LoanParams`, so already distinct); empty on a loan-free database.
-    """
-    rows = (
-        db.session.query(LoanParams.account_id)
-        .order_by(LoanParams.account_id)
-        .all()
-    )
-    return [account_id for (account_id,) in rows]
-
-
 def load_loan_account_ids_for_user(user_id: int) -> list[int]:
     """Return the given user's configured loan account ids, ascending.
 
-    The per-OWNER counterpart to :func:`load_all_loan_account_ids`: every
-    :class:`LoanParams` row whose account belongs to *user_id*, joined through
-    :class:`~app.models.account.Account`.  Where the all-owners sweep backs the
-    system / deploy-time backfill
-    (:func:`app.services.loan_posting_service.backfill_all_loan_postings`), this
-    scoped set backs a PER-USER re-sync: ``pay_period_admin`` calls it (via
-    :func:`app.services.loan_posting_service.resync_user_loan_postings`, from
-    ``_refile_ledger``) to rebuild only one user's loan genesis postings after a
-    reset's wipe or a "Remove earlier paychecks" delete (plan step
+    Every :class:`LoanParams` row whose account belongs to *user_id*, joined
+    through :class:`~app.models.account.Account`.  Its all-owners counterpart
+    backed the deploy-time backfill until plan task plan#3077 deleted both.
+    The loan form's destination locks read it
+    (``routes._loan_destination._loan_destination_lock_set``).  It also backed
+    a PER-USER re-sync (``loan_posting_service.resync_user_loan_postings``),
+    which ``pay_period_admin._refile_ledger`` called until plan task plan#3076
+    to rebuild only one user's loan genesis postings after a reset's wipe or a
+    "Remove earlier paychecks" delete (plan step
     ``pay_calendar:C21``) -- the period CASCADE (``journal_entries.pay_period_id
-    ON DELETE CASCADE``) disposes THIS user's loan opening / true-up entries
-    along with the periods, so each stays inside its own single-user
+    ON DELETE CASCADE``) disposed THIS user's loan opening / true-up entries
+    along with the periods, so each stayed inside its own single-user
     transaction rather than reconciling every owner's loans.
 
     Args:
@@ -711,7 +684,7 @@ def installment_for(
 
     Extracted so a payment that does not EXIST yet can be keyed on the same rule
     as one that does.  The transfer write boundary
-    (:func:`app.services.transfer_service._loan_posting._reject_payment_before_origination`,
+    (:func:`app.services.transfer_service._validation._reject_payment_before_origination`,
     plan step C9b) must decide "which installment would this be?" before any row
     is written, and a guard keying on a rule of its own would refuse a different
     set of payments than the fold erases -- the boundary-predicate drift this
@@ -747,7 +720,7 @@ def precedes_origination(params: LoanParams, installment: date) -> bool:
     the fold -- it splits against a running balance of zero and the
     origination anchor resets over it -- while the cash side still debits the
     funding account.  The write door refuses it
-    (``transfer_service._loan_posting._reject_payment_before_origination``).
+    (``transfer_service._validation._reject_payment_before_origination``).
 
     **It is the post-anchor boundary applied to the loan's FIRST assertion,
     and is spelled through it** (ruling **R-R72**,
@@ -785,7 +758,7 @@ def loan_payment_due_date(
     contractual day.  The due date is read by the fold's event stream
     (:func:`app.services.loan_ledger.loan_event_stream`),
     the payment-history table
-    (:func:`app.services.loan_posting_service.confirmed_loan_payment_history`),
+    (:func:`app.services.loan_walk_reads.confirmed_loan_payment_history`),
     the forward plan's PLANNED tier and the settled-payment guards below, so no
     two of them can disagree on a payment's due date.
 
@@ -866,9 +839,10 @@ def loan_payment_due_date(
     (``loan_ledger.replay_loan_events``) orders on that date and applies its
     strict ``anchor_date < due_date`` post-anchor boundary against it, and the
     interval it falls in names the charge it clears -- so moving it moves the
-    POSTED balance.  Any writer of
-    ``due_date`` must therefore follow it with a posting reconcile --
-    ``transfer_service._POSTING_RELEVANT_FIELDS`` is what enforces that.
+    loan's balance, which every reader works out from it as it stands.  A
+    writer of ``due_date`` had to follow it with a posting reconcile, which
+    ``transfer_service._POSTING_RELEVANT_FIELDS`` enforced, until plan task
+    plan#3075 deleted the stored ledger's transfer doors.
 
     Its ``pay_period`` is read on EVERY call since the derivation moved into the
     shared :func:`installment_for` (previously only the no-``due_date`` branch

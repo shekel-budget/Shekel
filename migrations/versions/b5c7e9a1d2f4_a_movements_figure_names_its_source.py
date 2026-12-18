@@ -81,7 +81,7 @@ the new column with no change here.
 **Inline seed rationale.**  The three rows are seeded here so
 ``ref_cache.init()`` resolves ``MovementFigureSourceEnum`` immediately after a
 bare ``flask db upgrade``; ``app/ref_seeds.py`` carries the identical rows for
-the entrypoint's idempotent reseed (the dual-seed pattern
+the deploy's idempotent reseed (the dual-seed pattern
 ``tests/test_models/test_posting_ref_seed_parity.py`` guards).
 
 **The downgrade is lossless for every value the older schema can hold.**  It

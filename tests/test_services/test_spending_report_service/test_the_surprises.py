@@ -94,7 +94,7 @@ class TestTheActualHalfAsksTheAmountModel:
 
     **The kernel was public, documented as the shared "what did this row
     actually cost" rule, and reached by exactly one settled-only caller** -- so
-    every case in this file drove it through the arm that returns a settlement,
+    every case in this package drove it through the arm that returns a settlement,
     and the arm below ran nowhere in the suite.  Two neutral adversarial reviews
     of plan step X-bu found what was hiding there: it read the row's own
     ``estimated_amount`` column and REFUSED a row carrying none, which is
@@ -112,7 +112,7 @@ class TestTheActualHalfAsksTheAmountModel:
     coordinator's ruling, 10-15; not an R-BAL167 class).  A transfer LEG
     takes the fall-through's other arm --
     :func:`~app.services.cash_ledger._amount_source._resolve_amount` prices it off its
-    parent -- and
+    parent -- and ``test_the_scope_and_the_cash_flow_set.py``'s
     :meth:`TestATransferIsALegOfItsParent.test_a_leg_reads_its_record_when_settled_else_its_plan`
     grades that arm (an unsettled leg's actual is its plan, ``$75.00``).
 
@@ -268,7 +268,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
         resolver's own OWN arm, so the one-token answer this list reached for is
         gone.  X-bu also took the ACTUAL half's fall-through onto the same
         resolver, which is the sibling case ``TestTheActualHalfAsksTheAmountModel``
-        below pins.*
+        above pins.*
 
         **It asserts the FIGURE, not the absence of an exception.**  A test that
         only proved this returns at all would pass against a fix that priced the
@@ -353,28 +353,28 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             )
 
             assert report is not None
-            shadow = [
+            leg_rows = [
                 row for row in report.surprises.rows
                 if row.delta == Decimal("79.00")
             ]
-            assert len(shadow) == 1, (
-                "the settled derived shadow reaches the rendered report, and "
-                "before the fix this call raised AmountUnresolvable instead"
+            assert len(leg_rows) == 1, (
+                "the settled derived transfer's leg reaches the rendered "
+                "report, and before the fix this call raised AmountUnresolvable"
             )
-            assert shadow[0].estimated == Decimal("321.00")
+            assert leg_rows[0].estimated == Decimal("321.00")
 
     def test_a_template_priced_row_reads_the_version_for_its_own_due_date(
         self, app, db, seed_user, seed_periods,
     ):
         """The rule that prices 59 of production's 78 affected rows.
 
-        The transfer shadow above is rule 5.  Rule 3 -- a row generated from a
-        recurring definition, priced by that definition's dated series -- is a
-        different path (``_rule_within_definition`` -> ``_stated_amount`` ->
-        ``amount_as_of``) with refusal arms the transfer path never reaches, and
-        it is the DOMINANT shape among the settled rows the cutovers declared.
-        Raised by an adversarial review, which observed the first test covered
-        the minority shape.
+        The leg above is priced by its parent (rule 5 priced its shadow, which
+        went at balance:X-bi-6-4d-2).  Rule 3 -- a row of a recurring
+        definition, priced by its dated series -- is a different path
+        (``_rule_within_definition`` -> ``_stated_amount`` -> ``amount_as_of``)
+        with refusal arms the transfer path never reaches, and it is the
+        DOMINANT shape among the settled rows the cutovers declared.  An
+        adversarial review raised it: the first test covered the minority.
 
         It asserts the series is read on the ROW'S OWN DUE DATE and not at its
         newest version: the definition is re-priced to ``$200.00`` effective

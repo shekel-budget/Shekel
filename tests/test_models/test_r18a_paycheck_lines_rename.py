@@ -255,7 +255,7 @@ class TestHeadCarriesTheNewNamesOnly:
 
         The ``hysa_params`` lesson (``44893a9dbcc3``): a trigger left behind
         under the old name beside the new one logs every write twice.  The
-        trigger census is the entrypoint's own count.
+        trigger census is the deploy's own count.
         """
         with app.app_context():
             line_id = _seed_line(seed_user)

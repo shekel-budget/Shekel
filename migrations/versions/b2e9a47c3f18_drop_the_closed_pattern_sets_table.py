@@ -65,11 +65,11 @@ tolerates by design.
 Three independent reasons the previous image is safe, and the first is the one
 that actually fires:
 
-1. **It never reaches ``ref_cache`` at all.**  ``entrypoint.sh`` step 3 runs
-   ``scripts/init_database.py``, which builds the app with
+1. **It never reaches ``ref_cache`` at all.**  That image's ``entrypoint.sh``
+   step 3 runs ``scripts/init_database.py``, which builds the app with
    ``init_ref_cache=False`` and then calls ``command.upgrade(cfg, "head")``.
    The previous image's Alembic tree cannot resolve ``b2e9a47c3f18``, so that
-   raises, and ``set -eEuo pipefail`` aborts the entrypoint before step 4's
+   raises, and ``set -eEuo pipefail`` aborts that script before step 4's
    seed and before any cache is constructed.  This is finding **F-8**.
 2. **``shekel-deploy.sh`` refuses to put it there.**  ``repin_is_safe`` re-pins
    the previous digest only when that image's Alembic tree can RESOLVE the

@@ -1,86 +1,64 @@
-"""Tests for the target rules keyed by chart key (plan task plan#2524).
+"""Tests for the rules that book, keyed by chart key (plan task plan#2524).
 
-Every family's target rule -- a movement's cash and counter legs, an account's
+Every family's rule -- a movement's cash and counter legs, an account's
 opening and true-ups, a loan payment's split and a loan's opening and
-true-ups -- answers what the ledger should hold keyed by
-:class:`~app.services.ledger_lines.ChartKey`, and the writer resolves the keys
-to stored rows only at its emit step
-(:func:`app.services._posting_write.resolve_chart_targets`).  That is what
-lets the worked-out read (plan#2526) sum the very targets the writer posts.
+true-ups -- answers what it books keyed by
+:class:`~app.services.ledger_lines.ChartKey`, and the worked-out read
+(:func:`app.services.ledger_lines.worked_out_lines`, plan#2526) is their
+lines, but for those of ``$0.00``, which it alone drops.
 
 What these cases pin:
 
-* **the rules touch no stored chart row**: each is run under a statement
-  capture, and none issues a statement naming ``budget.ledger_accounts`` (the
-  rules each found or got-or-created a row there, on every call, until this
-  task) or leaves a new object in the session;
+* **the rules stage no row**: none leaves a new object in the session (each
+  found or got-or-created a stored chart row, on every call, until plan task
+  plan#2524);
 * **the keys are the right ones**, with the amounts the rule books, written
   out by hand where the arithmetic is the rule's own;
-* **the writer's resolve covers every kind** a rule names, and refuses the two
-  broken cases (an account with no linked row, a kind no rule books on);
-* **the writer mints what it minted before**: a key is resolved even when its
-  merged leg nets to zero, so two same-day true-ups that cancel still mint
-  their counter row, as the rule did when it resolved each correction's row
-  before the merge.
+* **a loan payment's split nets to zero by construction**: with a component
+  planted out of its table, the loan's own leg drops it too (finding
+  plan#2972), so no store need refuse an unbalanced split;
+* **a correction books only its own account's lines** (ruling plan#2784).
 
-The writer's own behaviour is the posting suites' to grade, and they pass
-unchanged.
+The stored ledger's writer resolved each key to a stored row at its emit step
+(``_posting_write.resolve_chart_targets``), and two classes here graded that
+resolve and what it minted until plan step plan#2914 deleted the writer.
 """
 
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
 
-from app import ref_cache
-from app.enums import (
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
-)
+from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
-from app.models.journal_entry import JournalEntry
-from app.services import account_posting_service, ledger_account_service
 from app.services.ledger_lines import (
-    ChartKey,
-    account_correction_targets,
+    LedgerLine,
+    account_correction_lines,
     account_counter_key,
-    anchor_correction_targets,
+    anchor_correction_lines,
     category_key,
     chart_record_type,
     linked_key,
-    loan_correction_targets,
+    loan_correction_lines,
     loan_key,
-    owner_bucket_key,
-    payment_split_targets,
+    payment_split_lines,
     purchase_target,
     transit_key,
-    walk_account_ledger,
     worked_out_lines,
 )
+from app.services.cash_ledger import walk_cash_ledger
 from app.services.loan_ledger import walk_loan_ledger
-from app.services.pay_calendar import calendar_for
-from app.services.posting_reads import PostingError
-from app.services.transfer_legs import movement_parent, transfer_family_movements
+from app.services.transfer_legs import movement_parent, transfer_sides
 from app.utils.dates import display_today
-# The rules under test live in the worked-out ledger since plan task plan#2526,
-# which moved them out of the writers that post them; the account half's two
-# pieces are package-private there, and these cases reach them by name rather
-# than asking for a re-export that would exist only for a test (the posture
-# ``test_chart.py`` keeps for the report's label).
-from app.services._posting_write import ledger_row_for, resolve_chart_targets
-from app.services.ledger_lines._account_anchors import (
-    _account_anchor_correction_targets,
-    _counter_keys,
-)
-from tests._stored_ledger import (
-    ledger_account_of_kind,
-    stored_chart_key,
-    stored_ledger_net,
-)
+# The framing of an account's walk into its corrections, which the read calls
+# over each account's walk, is package-private, and these cases reach it by
+# name rather than asking for a re-export that would exist only for a test
+# (the posture ``test_chart.py`` keeps for the report's label).
+from app.services.ledger_lines._account_walk import account_corrections
+# The split's component table, read to plant a component out of it (finding
+# plan#2972); the plant itself names the module by path.
+from app.services.ledger_lines._loan_payments import _LOAN_CORRECTION_COMPONENTS
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_with_trueup,
@@ -90,27 +68,14 @@ from tests._test_helpers import (
 )
 
 
-def _statements_of(fn):
-    """Run *fn* and return its result and every SQL statement it issued."""
-    statements = []
-
-    def _capture(_conn, _cursor, statement, *_args):
-        """Record the statement's text."""
-        statements.append(statement)
-
-    event.listen(_db.engine, "before_cursor_execute", _capture)
-    try:
-        result = fn()
-    finally:
-        event.remove(_db.engine, "before_cursor_execute", _capture)
-    return result, statements
-
-
-def _assert_the_chart_is_untouched(statements):
-    """Assert no statement named the stored chart and nothing new is pending."""
-    chart = [s for s in statements if "ledger_accounts" in s]
-    assert chart == [], chart
+def _assert_nothing_is_staged():
+    """Assert the rule left no new object pending in the session."""
     assert not _db.session.new
+
+
+def _booked(lines):
+    """Return each line's chart key and amount, in the rule's order."""
+    return [(line.key, line.amount) for line in lines]
 
 
 def _opened_money_market(seed_user, name):
@@ -164,21 +129,19 @@ class TestTheMovementRuleNamesKeys:
         with app.app_context():
             groceries = seed_user["categories"]["Groceries"]
             txn = create_settled_cash_transaction(
-                seed_user, _db.session, seed_periods[0], Decimal("40.00"),
+                seed_user, seed_periods[0], Decimal("40.00"),
                 category=groceries,
             )
             (movement,) = txn.entries
 
-            target, statements = _statements_of(
-                lambda: purchase_target(movement, movement_parent(movement)),
-            )
+            target = purchase_target(movement, movement_parent(movement))
 
             assert target == {
                 linked_key(seed_user["account"]): Decimal("-40.00"),
                 category_key(groceries.id, LedgerAccountClassEnum.EXPENSE):
                     Decimal("40.00"),
             }
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
     def test_each_side_of_a_transfer_books_against_transit(
         self, app, db, seed_user, seed_periods,
@@ -198,10 +161,10 @@ class TestTheMovementRuleNamesKeys:
                 seed_periods[0], amount=Decimal("250.00"),
             )
 
-            targets, statements = _statements_of(lambda: {
-                movement.account_id: purchase_target(movement, leg)
-                for movement, leg in transfer_family_movements(xfer)
-            })
+            targets = {
+                leg.record.account_id: purchase_target(leg.record, leg)
+                for leg in transfer_sides(xfer)
+            }
 
             assert targets == {
                 seed_user["account"].id: {
@@ -213,11 +176,11 @@ class TestTheMovementRuleNamesKeys:
                     transit_key(): Decimal("-250.00"),
                 },
             }
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
 
 class TestTheAccountCorrectionRuleNamesKeys:
-    """The account corrections' targets, by key (``ledger_lines._account_anchors``)."""
+    """The account corrections' lines, by key (``ledger_lines._account_anchors``)."""
 
     def test_an_opening_and_a_true_up_name_their_two_counters(
         self, app, db, seed_user,
@@ -228,47 +191,38 @@ class TestTheAccountCorrectionRuleNamesKeys:
         ``-1,000.00`` on its equity counter; the true-up ``+150.00``
         (``1,150.00 - 1,000.00``) and ``-150.00`` on its Interest Income
         counter, an INTEREST account's true-up being interest (ruling R-FO).
-        The opening's own assertion, on the opening's day, is a true-up of
-        nothing (``1,000.00 - 1,000.00``): its key holds an empty target, so
-        an entry it once posted would reverse, and it names no counter.
+        Between them, the assertion its opening balance was entered as is a
+        true-up of nothing (``1,000.00 - 1,000.00``), booked at ``0.00`` on
+        both lines, which the read drops
+        (:func:`app.services.ledger_lines.worked_out_lines`).
         """
         with app.app_context():
             account = _opened_money_market(seed_user, "Keys Money Market")
             _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             scenario_id = seed_user["scenario"].id
-            corrections = walk_account_ledger(account.id, scenario_id)
-            calendar = calendar_for(seed_user["user"].id)
-
-            targets, statements = _statements_of(
-                lambda: _account_anchor_correction_targets(
-                    corrections, calendar, linked_key(account),
-                    _counter_keys(account, corrections),
-                ),
+            corrections = account_corrections(
+                walk_cash_ledger(account.id, scenario_id),
             )
 
-            opening_kind = ref_cache.posting_kind_id(PostingKindEnum.OPENING)
-            trueup_kind = ref_cache.posting_kind_id(PostingKindEnum.TRUEUP)
+            lines = account_correction_lines(account, corrections)
+
             own = linked_key(account)
-            assert sorted(targets.values(), key=len) == [
-                {},
-                {
-                    own: (Decimal("1000.00"), opening_kind),
-                    account_counter_key(
-                        LedgerAccountKindEnum.ANCHOR_EQUITY, account.id,
-                    ): (Decimal("-1000.00"), opening_kind),
-                },
-                {
-                    own: (Decimal("150.00"), trueup_kind),
-                    account_counter_key(
-                        LedgerAccountKindEnum.INTEREST_INCOME, account.id,
-                    ): (Decimal("-150.00"), trueup_kind),
-                },
+            equity = account_counter_key(
+                LedgerAccountKindEnum.ANCHOR_EQUITY, account.id,
+            )
+            interest = account_counter_key(
+                LedgerAccountKindEnum.INTEREST_INCOME, account.id,
+            )
+            assert _booked(lines) == [
+                (own, Decimal("1000.00")), (equity, Decimal("-1000.00")),
+                (own, Decimal("0.00")), (interest, Decimal("0.00")),
+                (own, Decimal("150.00")), (interest, Decimal("-150.00")),
             ]
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
 
 
 class TestTheLoanRulesNameKeys:
-    """A loan's split and anchor targets, by key (``loan_posting_service``)."""
+    """A loan's split and anchor lines, by key (``ledger_lines``' loan rules)."""
 
     @pytest.fixture(autouse=True)
     def _freeze_today(self, monkeypatch):
@@ -282,7 +236,8 @@ class TestTheLoanRulesNameKeys:
 
         The month's interest is ``100,000.00 x 0.06 / 12 = 500.00``, so the
         split moves ``-500.00`` off the loan's own line onto its Interest line
-        (no escrow, no excess).  The anchors book the $250,000.00 opening and
+        (no escrow and no excess, ``0.00`` each), in the payment's paycheck on
+        the day it settled.  The anchors book the $250,000.00 opening and
         the true-up to $100,000.00 (owed ``250,000.00`` before it, so
         ``150,000.00`` down) on the loan's own line against its opening
         equity.
@@ -300,72 +255,118 @@ class TestTheLoanRulesNameKeys:
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
-            calendar = calendar_for(seed_user["user"].id)
 
-            (splits, anchors), statements = _statements_of(lambda: (
-                payment_split_targets(walk.settled_splits, loan),
-                anchor_correction_targets(
-                    walk.anchor_corrections, loan, calendar,
-                ),
-            ))
+            splits = payment_split_lines(walk.settled_splits, loan)
+            anchors = anchor_correction_lines(walk.anchor_corrections, loan)
 
             own = linked_key(loan)
             equity = loan_key(LedgerAccountKindEnum.EQUITY_OPENING, loan.id)
-            opening_kind = ref_cache.posting_kind_id(PostingKindEnum.OPENING)
-            trueup_kind = ref_cache.posting_kind_id(PostingKindEnum.TRUEUP)
-            assert list(splits.values()) == [{
-                own: (
-                    Decimal("-500.00"),
-                    ref_cache.posting_kind_id(PostingKindEnum.PRINCIPAL),
-                ),
-                loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id): (
-                    Decimal("500.00"),
-                    ref_cache.posting_kind_id(PostingKindEnum.INTEREST),
-                ),
-            }]
+            assert _booked(splits) == [
+                (own, Decimal("-500.00")),
+                (loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id),
+                 Decimal("500.00")),
+                (loan_key(LedgerAccountKindEnum.LOAN_ESCROW, loan.id),
+                 Decimal("0.00")),
+                (loan_key(LedgerAccountKindEnum.LOAN_REFUND, loan.id),
+                 Decimal("0.00")),
+            ]
+            assert {
+                (line.budgeted_period_id, line.entry_date) for line in splits
+            } == {(seed_periods[1].id, date(2026, 5, 15))}
             # A loan's ledger is debit-positive owed-negative: the opening
             # puts 250,000.00 owed on (-), the true-up takes 150,000.00 off (+).
-            assert sorted(
-                anchors.values(), key=lambda legs: legs[own][0],
-            ) == [
-                {
-                    own: (Decimal("-250000.00"), opening_kind),
-                    equity: (Decimal("250000.00"), opening_kind),
-                },
-                {
-                    own: (Decimal("150000.00"), trueup_kind),
-                    equity: (Decimal("-150000.00"), trueup_kind),
-                },
+            assert _booked(anchors) == [
+                (own, Decimal("-250000.00")), (equity, Decimal("250000.00")),
+                (own, Decimal("150000.00")), (equity, Decimal("-150000.00")),
             ]
-            _assert_the_chart_is_untouched(statements)
+            _assert_nothing_is_staged()
+
+    def test_a_split_missing_a_component_still_nets_to_zero(
+        self, app, seed_user, seed_periods, monkeypatch,
+    ):
+        """$150,000.00 on a loan trued up to $100,000.00, then the excess planted out.
+
+        The month's interest is ``100,000.00 x 0.06 / 12 = 500.00``; the
+        principal is capped at the ``100,000.00`` that closes the loan, so the
+        excess is ``150,000.00 - 500.00 - 100,000.00 = 49,500.00``.  The split
+        moves ``500.00 + 49,500.00 = 50,000.00`` off the loan's own line, and
+        the four legs, a ``0.00`` escrow among them, net to zero.
+
+        The plant is finding plan#2972's dropped excess.  The finding dropped
+        it from the loan's own leg, which restated ``interest + escrow +
+        excess`` beside the component table; that leg is now summed from the
+        component legs as built, so the one place left to drop the excess is
+        the table, and the loan's leg drops it too: ``-500.00`` against
+        ``+500.00``, still balanced.  The old leg kept ``-50,000.00`` here,
+        ``49,500.00`` out of balance, which only the stored ledger's writer
+        refused.  What the plant leaves wrong is the loan's balance, and the
+        loan's figure tests grade that (``test_payoff_overpayment`` in
+        ``test_loan_fold_oracle.py``).
+        """
+        with app.app_context():
+            loan = create_loan_with_trueup(
+                seed_user, _db.session,
+                origination_principal=Decimal("250000.00"),
+                anchor_balance=Decimal("100000.00"),
+                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
+                origination_date=date(2025, 1, 1), name="Payoff Keys Loan",
+            )
+            create_settled_transfer(
+                seed_user, _db.session, seed_user["account"], loan,
+                seed_periods[1], amount=Decimal("150000.00"),
+            )
+            walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
+            own = linked_key(loan)
+            interest = loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id)
+            escrow = loan_key(LedgerAccountKindEnum.LOAN_ESCROW, loan.id)
+
+            whole = _booked(payment_split_lines(walk.settled_splits, loan))
+            assert whole == [
+                (own, Decimal("-50000.00")),
+                (interest, Decimal("500.00")),
+                (escrow, Decimal("0.00")),
+                (loan_key(LedgerAccountKindEnum.LOAN_REFUND, loan.id),
+                 Decimal("49500.00")),
+            ]
+            assert sum(amount for _key, amount in whole) == 0
+
+            monkeypatch.setattr(
+                "app.services.ledger_lines._loan_payments."
+                "_LOAN_CORRECTION_COMPONENTS",
+                tuple(
+                    component for component in _LOAN_CORRECTION_COMPONENTS
+                    if component[0] is not LedgerAccountKindEnum.LOAN_REFUND
+                ),
+            )
+            planted = _booked(payment_split_lines(walk.settled_splits, loan))
+
+            assert planted == [
+                (own, Decimal("-500.00")),
+                (interest, Decimal("500.00")),
+                (escrow, Decimal("0.00")),
+            ]
+            assert sum(amount for _key, amount in planted) == 0
 
 
-# Every source kind that is a correction rather than a movement.  Listed by hand
-# rather than by subtraction, so a new kind fails the census below until its rule
-# is shown here, rather than joining the set unmeasured.
-_CORRECTION_SOURCES = {
-    PostingSourceEnum.ACCOUNT_OPENING,
-    PostingSourceEnum.ACCOUNT_TRUEUP,
-    PostingSourceEnum.LOAN_OPENING,
-    PostingSourceEnum.LOAN_TRUEUP,
-    PostingSourceEnum.LOAN_PAYMENT,
-}
-
-
-def _assert_books_only_its_own_lines(account, targets):
-    """Assert every leg of *account*'s corrections is on one of its own lines.
-
-    Args:
-        account: The account the corrections are of.
-        targets: Its correction targets, ``{correction key: {chart key: leg}}``.
-    """
+def _assert_books_only_its_own_lines(account, lines):
+    """Assert every one of *account*'s correction *lines* is on one of its own keys."""
     foreign = [
-        key for legs in targets.values() for key in legs
-        if chart_record_type(key) is not Account or key.record_id != account.id
+        line.key for line in lines
+        if chart_record_type(line.key) is not Account
+        or line.key.record_id != account.id
     ]
     assert not foreign, (
         f"a correction of account {account.id} books on another's line: {foreign}"
     )
+
+
+def _bookings_on(account, lines):
+    """Return how many corrections move *account*'s own line: no paycheck's, and a paycheck's."""
+    budgeted = [
+        line.budgeted_period_id is not None for line in lines
+        if line.key == linked_key(account) and line.amount != 0
+    ]
+    return budgeted.count(False), budgeted.count(True)
 
 
 def _sorted_lines(lines):
@@ -394,10 +395,11 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
     ):
         """A true-up of each projection kind, and a loan's opening, true-up and split.
 
-        The census says every correction source was booked, so no rule's
-        absence reads as a pass; and the targets are all the read's corrections
-        (it books none of its own), so a family the read adds cannot sit outside
-        this.
+        The census says every correction was booked, so no rule's absence
+        reads as a pass: Checking's opening; each other account's opening and
+        true-up; and the loan's opening, true-up and one payment's split.  And
+        the rules' lines with the payment's own two movements' are the whole
+        read, so a family the read adds cannot sit outside this.
         """
         with app.app_context():
             owner_id = seed_user["user"].id
@@ -420,44 +422,36 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 origination_date=date(2025, 1, 1), name="Own Lines Loan",
                 escrow_annual=Decimal("1200.00"),
             )
-            create_settled_transfer(
+            xfer = create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
-            calendar = calendar_for(owner_id)
 
             checking = seed_user["account"]
-            targets_by_account = [
-                (account, account_correction_targets(
-                    account, walk_account_ledger(account.id, scenario_id), calendar,
+            lines_by_account = [
+                (account, account_correction_lines(
+                    account,
+                    account_corrections(walk_cash_ledger(account.id, scenario_id)),
                 ))
                 for account in (checking, *accounts)
             ]
-            targets_by_account.append((loan, loan_correction_targets(
-                walk_loan_ledger(loan.id, scenario_id), loan, calendar,
+            lines_by_account.append((loan, loan_correction_lines(
+                walk_loan_ledger(loan.id, scenario_id), loan,
             )))
 
-            for account, targets in targets_by_account:
-                _assert_books_only_its_own_lines(account, targets)
+            for account, lines in lines_by_account:
+                _assert_books_only_its_own_lines(account, lines)
 
-            assert {
-                source_kind_id
-                for _, targets in targets_by_account
-                for (source_kind_id, _period, _day), legs in targets.items()
-                if legs
-            } == {
-                ref_cache.posting_source_id(source) for source in _CORRECTION_SOURCES
-            }
-            assert _sorted_lines(
-                (key, amount)
-                for _, targets in targets_by_account
-                for legs in targets.values()
-                for key, (amount, _kind) in legs.items()
-            ) == _sorted_lines(
-                (line.key, line.amount)
-                for line in worked_out_lines(owner_id, scenario_id, lambda: calendar)
-                if line.movement_id is None
-            )
+            assert [
+                _bookings_on(account, lines) for account, lines in lines_by_account
+            ] == [(1, 0), *[(2, 0)] * len(accounts), (2, 1)]
+            assert _sorted_lines([
+                *(pair for _, lines in lines_by_account for pair in _booked(lines)),
+                *(
+                    leg for side in transfer_sides(xfer)
+                    for leg in purchase_target(side.record, side).items()
+                ),
+            ]) == _sorted_lines(_booked(worked_out_lines(owner_id, scenario_id)))
 
     def test_the_assertion_fires_on_a_leg_on_another_accounts_line(
         self, app, db, seed_user,
@@ -469,173 +463,13 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 LedgerAccountKindEnum.ANCHOR_EQUITY, account.id + 1,
             )
             own = linked_key(account)
+            day = display_today()
+            with pytest.raises(AssertionError, match="another's line"):
+                _assert_books_only_its_own_lines(account, [
+                    LedgerLine(own, None, day, Decimal("1")),
+                    LedgerLine(other, None, day, Decimal("-1")),
+                ])
             with pytest.raises(AssertionError, match="another's line"):
                 _assert_books_only_its_own_lines(
-                    account, {("key",): {own: (Decimal("1"), 0), other: (Decimal("-1"), 0)}},
+                    account, [LedgerLine(transit_key(), None, day, Decimal("1"))],
                 )
-            with pytest.raises(AssertionError, match="another's line"):
-                _assert_books_only_its_own_lines(
-                    account, {("key",): {transit_key(): (Decimal("1"), 0)}},
-                )
-
-
-class TestTheWriterResolvesEveryKind:
-    """``_posting_write.ledger_row_for``: a key to the stored row it names."""
-
-    def test_every_kind_a_rule_names_resolves_to_its_own_row(
-        self, app, db, seed_user,
-    ):
-        """Each key resolves to a row whose own columns spell that key back.
-
-        Graded by ``stored_chart_key``, which reads the row as stored, and
-        against the family resolver's own answer, so the dispatch can neither
-        cross two families nor mint a second row for one key.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            groceries = seed_user["categories"]["Groceries"]
-            interest = _opened_money_market(seed_user, "Resolve Money Market")
-            loan = create_loan_with_trueup(
-                seed_user, _db.session,
-                origination_principal=Decimal("20000.00"),
-                anchor_balance=Decimal("15000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Resolve Loan",
-            )
-            keys = [
-                linked_key(seed_user["account"]),
-                category_key(groceries.id, LedgerAccountClassEnum.EXPENSE),
-                owner_bucket_key(
-                    LedgerAccountKindEnum.FALLBACK,
-                    LedgerAccountClassEnum.INCOME,
-                ),
-                transit_key(),
-                account_counter_key(
-                    LedgerAccountKindEnum.INTEREST_INCOME, interest.id,
-                ),
-                loan_key(LedgerAccountKindEnum.LOAN_ESCROW, loan.id),
-            ]
-
-            rows = [ledger_row_for(user_id, key) for key in keys]
-
-            assert [stored_chart_key(row) for row in rows] == keys
-            assert [row.id for row in rows] == [
-                ledger_account_of_kind(
-                    _db.session, seed_user["account"].id,
-                    LedgerAccountKindEnum.LINKED,
-                ).id,
-                ledger_account_service.get_or_create_category_ledger_account(
-                    user_id, groceries.id, LedgerAccountClassEnum.EXPENSE,
-                ).id,
-                ledger_account_service.get_or_create_category_ledger_account(
-                    user_id, None, LedgerAccountClassEnum.INCOME,
-                ).id,
-                ledger_account_service.get_or_create_transit_ledger_account(
-                    user_id,
-                ).id,
-                ledger_account_service.get_or_create_account_counter_account(
-                    user_id, interest.id, LedgerAccountKindEnum.INTEREST_INCOME,
-                ).id,
-                ledger_account_service.get_or_create_loan_ledger_account(
-                    user_id, loan.id, LedgerAccountKindEnum.LOAN_ESCROW,
-                ).id,
-            ]
-
-    def test_an_account_with_no_linked_row_fails_loud(
-        self, app, db, seed_user,
-    ):
-        """A linked key whose account has no pairing raises, never mints one."""
-        with app.app_context():
-            unpaired = ChartKey(
-                LedgerAccountKindEnum.LINKED, LedgerAccountClassEnum.ASSET,
-                2_000_000_000,
-            )
-
-            with pytest.raises(PostingError, match="No ledger account is linked"):
-                ledger_row_for(seed_user["user"].id, unpaired)
-
-    def test_a_kind_no_rule_books_on_is_refused(self, app, db, seed_user):
-        """An ``orphan`` key -- which no constructor builds -- names no row."""
-        with app.app_context():
-            orphan = ChartKey(
-                LedgerAccountKindEnum.ORPHAN, LedgerAccountClassEnum.EXPENSE,
-                None,
-            )
-
-            with pytest.raises(ValueError, match="no target rule books on"):
-                ledger_row_for(seed_user["user"].id, orphan)
-
-
-class TestTheWriterMintsWhatItMinted:
-    """``resolve_chart_targets``: each key once, a zero leg included."""
-
-    def test_a_key_shared_by_two_targets_is_resolved_once(
-        self, app, db, seed_user,
-    ):
-        """Two targets naming one key map it to one row, looked up once.
-
-        The cash key and the category key are each read from the store once,
-        however many targets name them: two lookups of ``ledger_accounts``.
-        """
-        with app.app_context():
-            groceries = seed_user["categories"]["Groceries"]
-            cash = linked_key(seed_user["account"])
-            counter = category_key(groceries.id, LedgerAccountClassEnum.EXPENSE)
-            targets = {
-                "first": {cash: Decimal("-5.00"), counter: Decimal("5.00")},
-                "second": {cash: Decimal("-7.00"), counter: Decimal("7.00")},
-            }
-
-            resolved, statements = _statements_of(
-                lambda: resolve_chart_targets(seed_user["user"].id, targets),
-            )
-
-            cash_id = ledger_row_for(seed_user["user"].id, cash).id
-            counter_id = ledger_row_for(seed_user["user"].id, counter).id
-            assert resolved == {
-                "first": {cash_id: Decimal("-5.00"), counter_id: Decimal("5.00")},
-                "second": {
-                    cash_id: Decimal("-7.00"), counter_id: Decimal("7.00"),
-                },
-            }
-            lookups = [
-                s for s in statements
-                if s.lstrip().upper().startswith("SELECT")
-                and "FROM BUDGET.LEDGER_ACCOUNTS" in s.upper()
-            ]
-            assert len(lookups) == 2, lookups
-
-    def test_two_cancelling_same_day_true_ups_still_mint_their_counter(
-        self, app, db, seed_user,
-    ):
-        """$1,000.00 -> $1,150.00 -> $1,000.00 on one day: nothing posts, the row is minted.
-
-        The first true-up books ``+150.00`` and the second ``-150.00``
-        (``1,000.00 - 1,150.00``); sharing their source kind, period and day,
-        they merge to a target that nets to zero on both legs, so no true-up
-        entry is written.  The Interest Income counter row is minted all the
-        same, because each correction's own delta was non-zero -- the row the
-        rule minted when it resolved each correction's counter before the
-        merge, and the one the writer's resolve mints now.
-        """
-        with app.app_context():
-            account = _opened_money_market(seed_user, "Cancel Money Market")
-            _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
-            _assert_on(account, "1000.00", days_after_opening=1, seconds=2)
-
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                account.id,
-            )
-
-            counter = ledger_account_of_kind(
-                _db.session, account.id, LedgerAccountKindEnum.INTEREST_INCOME,
-            )
-            assert counter is not None
-            assert stored_ledger_net(
-                _db.session, counter.id, seed_user["scenario"].id,
-            ) == Decimal("0")
-            assert _db.session.query(JournalEntry).filter_by(
-                source_kind_id=ref_cache.posting_source_id(
-                    PostingSourceEnum.ACCOUNT_TRUEUP,
-                ),
-            ).count() == 0

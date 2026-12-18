@@ -12,7 +12,8 @@ this owner have", which plan step C2-f points at ``pay_calendar.PayCalendar``.
 **Three readers' tests moved out at C2-f1, WITH the behaviour they grade** --
 none was deleted, because none of the behaviour was:
 
-* ``get_next_period`` -> ``test_pay_calendar_value.TestPeriodStartingAfter``,
+* ``get_next_period`` ->
+  ``test_pay_calendar_value.test_which_period_holds_a_day.TestPeriodStartingAfter``,
   beside the ``period_starting_before`` mirror that also replaced
   ``companion_service.get_previous_period``.
 * ``get_current_and_future_periods`` ->
@@ -42,9 +43,9 @@ six to be DELETED rather than re-pointed: ``get_periods_in_range`` had all
 three of its ``app/`` call sites in the grid route (``page.py`` twice,
 ``partials.py`` once), so moving the grid onto ``PayCalendar.window`` left it
 with no caller.  Its four cases went to
-``test_pay_calendar_value.TestAWindowIsAViewAndKeepsTheRealEnds``, which
-already graded three of them (the exact window, the partial one past the end,
-and the empty one) on the method that now answers.  The fourth -- a NEGATIVE
+``test_pay_calendar_value.test_windows_and_axes.TestAWindowIsAViewAndKeepsTheRealEnds``,
+which already graded three of them (the exact window, the partial one past the
+end, and the empty one) on the method that now answers.  The fourth -- a NEGATIVE
 ``first_index``, which the SQL expressed as ``period_index >= -1`` and which
 comes back one period SHORT rather than re-based -- had no equivalent there
 and is now its own test in that class, named as inherited coverage.  Reachable

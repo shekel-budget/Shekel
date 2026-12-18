@@ -14,10 +14,11 @@ find the rule whose OPENING bound it re-derives from the loan's contract
 (:func:`~app.services.loan_recurrence_sync.sync_loan_payment_start`).
 Centralising it keeps those surfaces from drifting on what counts as an
 account's recurring funding transfer.  **Since plan step**
-``pay_calendar:C9`` **the balance seam's cash fold reads the same set from
-either side of an account** (:func:`active_recurring_transfer_templates_on`),
-to estimate its transfers past the last saved paycheck; both loaders read the
-one load of the owner's recurring transfers (:func:`_recurring_transfers`).
+``pay_calendar:C9`` **the balance seam's cash fold reads recurring transfers
+to estimate them past the last saved paycheck**, every one the owner has at
+once since card plan#4524 (:func:`owners_active_recurring_transfer_templates`);
+both loaders read the one load of an owner's recurring transfers
+(:func:`_recurring_transfers`).
 
 **The loan-payment SETTINGS read moved here at plan step R7d-a**, from
 ``loan_payment_service``.  It is a read OF this module's own subject -- the
@@ -55,7 +56,7 @@ an estimate is priced through those arms now
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ColumnElement, or_
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
@@ -124,25 +125,25 @@ def destination_account(
 
 
 def _recurring_transfers(
-    user_id: int, side: "ColumnElement[bool]",
+    user_id: int, *scope: "ColumnElement[bool]",
 ) -> list[TransferTemplate]:
-    """Return *user_id*'s active recurring transfer templates on *side*, oldest first.
+    """Return *user_id*'s active recurring transfer templates in *scope*, oldest first.
 
-    The ONE load of "an active recurring transfer" and of what its readers
-    price it from, called by each public loader below with the side of the
-    account it reads (:func:`active_recurring_transfer_templates`, the
-    transfers INTO an account; :func:`active_recurring_transfer_templates_on`,
-    those on either side of it), so the two cannot come to disagree about
-    which definitions count.
+    The ONE load of "an active recurring transfer", called by each public
+    loader below
+    (:func:`active_recurring_transfer_templates`, the transfers INTO one
+    account; :func:`owners_active_recurring_transfer_templates`, every one the
+    owner has), so the two cannot come to disagree about which definitions
+    count.
 
-    **It loads the owner's templates on that side and keeps those
+    **It loads the owner's templates in that scope and keeps those
     :func:`~app.services.recurrence.definition_recurs` admits** (plan step
     ``pay_calendar:C9``, task plan#4154).  Until then this was a query
     spelling the predicate in SQL, ``is_active IS TRUE`` and an ``EXISTS``
     over the rule, which ruling **R-IZ** names as a second body of one rule;
     the readers load and ask.  The rule is ``lazy="joined"`` on the template,
     so asking costs no statement.  An archived template is loaded and then
-    dropped, which is a row per archived template on the account and no more.
+    dropped, which is a row per archived template in the scope and no more.
 
     The 1:1 ``settings`` row is eager-loaded on every row: the loan page's
     mode and tracking controls read it (:func:`loan_payment_config`,
@@ -164,17 +165,16 @@ def _recurring_transfers(
     Args:
         user_id: The owning user (scopes the query -- ownership is established
             by the caller's chokepoint).
-        side: The clause naming which side of the account the templates are
-            on.
+        scope: Clauses narrowing the owner's templates; none reads them all.
 
     Returns:
-        The active recurring :class:`TransferTemplate` rows on *side*,
+        The active recurring :class:`TransferTemplate` rows in *scope*,
         ascending by id.
     """
     templates = (
         db.session.query(TransferTemplate)
         .options(joinedload(TransferTemplate.settings))
-        .filter(TransferTemplate.user_id == user_id, side)
+        .filter(TransferTemplate.user_id == user_id, *scope)
         .order_by(TransferTemplate.id)
         .all()
     )
@@ -215,33 +215,26 @@ def active_recurring_transfer_templates(
     )
 
 
-def active_recurring_transfer_templates_on(
-    account_id: int, user_id: int,
+def owners_active_recurring_transfer_templates(
+    user_id: int,
 ) -> list[TransferTemplate]:
-    """Return every active recurring transfer template *account_id* is on, either side.
+    """Return every active recurring transfer template *user_id* has.
 
-    The definitions a generate pass writes transfer rows from that move money
-    out of or into the account: the balance seam's cash fold estimates each
-    one's occurrences past the last saved paycheck (plan step
-    ``pay_calendar:C9``, ruling plan#3930), the transfer twin of the rows
-    :func:`app.services.cash_ledger.planned_cash_rows` loads on either side.
+    The definitions a generate pass writes the owner's transfer rows from:
+    the balance seam estimates each one's occurrences past the last saved
+    paycheck (plan step ``pay_calendar:C9``, ruling plan#3930), and loads them
+    once for every account a read pass reads (card plan#4524, finding
+    plan#4525; until then each account loaded the ones on either side of it).
 
     Args:
-        account_id: The account a template moves money out of or into.
         user_id: The owning user (scopes the query -- ownership is established
             by the caller's chokepoint).
 
     Returns:
-        The active recurring :class:`TransferTemplate` rows from or to the
-        account, ascending by id; ``[]`` when there are none.
+        The active recurring :class:`TransferTemplate` rows, ascending by id;
+        ``[]`` when there are none.
     """
-    return _recurring_transfers(
-        user_id,
-        or_(
-            TransferTemplate.from_account_id == account_id,
-            TransferTemplate.to_account_id == account_id,
-        ),
-    )
+    return _recurring_transfers(user_id)
 
 
 def active_recurring_transfer_template(

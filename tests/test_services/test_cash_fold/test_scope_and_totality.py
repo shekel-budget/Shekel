@@ -99,7 +99,7 @@ class TestTotality:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("500.00"),
+            seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
         )
         db.session.commit()
@@ -196,7 +196,7 @@ class TestTotality:
         )
         _opened_at(card, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[4], Decimal("75.00"),
+            seed_user, seed_periods[4], Decimal("75.00"),
             account=card, settled_on=date(2026, 3, 1), name="charge",
         )
         db.session.commit()

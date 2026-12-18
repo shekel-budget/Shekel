@@ -211,19 +211,19 @@ class TestTheReportReadsTheCashFlowSet:
         INTO checking (allowed), its source re-pointed onto the card by
         assignment, and only THEN settled through ``update_transfer`` -- the
         settle half of ``create_settled_transfer``, split out because the
-        order decides where the POSTINGS land.  A side's payment record
+        order decided where the POSTINGS landed.  A side's payment record
         follows its endpoint whenever the endpoint moves
         (``fk_transaction_entries_expense_side`` is ON UPDATE CASCADE, ruling
-        R-BAL168), but the settle books each record's postings on that
-        record's account as it stands at the settle
+        R-BAL168), and until plan task plan#3075 the settle also booked each
+        record's postings on that record's account as it stood at the settle
         (``_posting_purchases``'s ``_ledger_account_for(entry.account_id)``),
-        and a re-point by assignment passes no door that books them again:
-        settled first, the card side's record follows the source onto the
-        card while its postings stay on the helper's ledger.  Measured 10-15
-        both ways; in this order the card side's record and its postings are
-        on the card, checking's on checking, and the helper holds none.
-        Neither reader here reads postings; the order is kept so the planted
-        state is whole.  The re-point moved the transfer's expense
+        which a re-point by assignment never booked again: settled first, the
+        card side's record followed the source onto the card while its postings
+        stayed on the helper's ledger.  Measured 10-15 both ways; in this order
+        the card side's record and its postings were on the card, checking's on
+        checking, and the helper held none.  Neither reader here reads postings,
+        and the worked-out ledger reads each record where it stands, so the
+        order is kept as it was.  The re-point moved the transfer's expense
         shadow row too until plan step balance:X-bi-6-4d-2 made a transfer
         one row (ruling R-BAL258); the transfer is the whole plant now
         (ruling R-BAL167 class 1).  The savings account is not a member of
@@ -242,7 +242,7 @@ class TestTheReportReadsTheCashFlowSet:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             out_of_card = create_transfer(
-                seed_user, db.session, helper, seed_user["account"],
+                seed_user, helper, seed_user["account"],
                 seed_periods[0], amount=Decimal("40.00"),
             )
             db.session.flush()
@@ -330,7 +330,7 @@ class TestATransferIsALegOfItsParent:
             # A still-planned transfer is not spend; a settled transfer INTO
             # checking is its income leg on this set, not spend either.
             create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("75.00"),
             )
             create_settled_transfer(
@@ -428,7 +428,7 @@ class TestATransferIsALegOfItsParent:
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
             )
             planned = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[1],
+                seed_user, checking, savings, seed_periods[1],
                 amount=Decimal("75.00"),
             )
             db.session.commit()
@@ -459,10 +459,10 @@ class TestATransferIsALegOfItsParent:
         self, app, seed_user, seed_periods, db,
     ):
         """Both loaders' ``Transfer.is_deleted`` term (the review of leaf
-        X-bi-6-1b): nothing here re-checks in Python, and a deleted settled
-        transfer's leg would otherwise publish as a $0.00-versus-plan surprise
-        with its name on the list (its shadow's movement is excluded by the
-        record join, so the leg would read the $0.00 record)."""
+        X-bi-6-1b): nothing here re-checks in Python, so a deleted settled
+        transfer's leg would otherwise publish with its name on the list (a
+        $0.00-versus-plan surprise while shadows were born: the record join
+        excluded its shadow's movement, so the leg read the $0.00 record)."""
         with app.app_context():
             checking = seed_user["account"]
             savings = create_savings_account(

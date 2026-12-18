@@ -23,7 +23,7 @@ ledger -- two producers, not one read twice -- but no screen reads either
 schedule's rows: the year-end consumer went at plan step F2, and the one
 ``app/`` reader left asks only whether the schedule is empty.  A narrower
 form of that comparison, a read before origination, stays in
-``tests/test_services/test_confirmed_view.py``.  Hand-computed expectations
+``tests/test_services/test_confirmed_view/test_the_guards.py``.  Hand-computed expectations
 follow the arithmetic conventions in
 ``tests/test_integration/test_loan_resolver_single_source.py``; the
 two files reinforce each other on the loan single-source-of-truth
@@ -41,13 +41,7 @@ from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import (
-    balance_at,
-    loan_loaders,
-    loan_payment_service,
-    loan_posting_service,
-    loan_resolver,
-)
+from app.services import balance_at, loan_loaders, loan_payment_service, loan_resolver
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import transfer_side_leg
 from app.utils.dates import add_months, months_between
@@ -121,9 +115,9 @@ def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
     Mirrors ``test_loan_resolver_single_source._create_fixed_loan``
     (same arithmetic, same anchor) so the assertions in the two files
     reinforce each other: both route through the shared
-    :func:`create_loan_account` factory, which opens the loan's genesis
-    posting ledger in the same transaction as the ``LoanParams`` insert --
-    what every production loan write does (``app/routes/loan/params.py``).
+    :func:`create_loan_account` factory, which writes the ``LoanParams`` and
+    its origination rate in one transaction -- what every production loan
+    write does (``app/routes/loan/params.py``).
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
@@ -143,9 +137,8 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
 
     The shared factory carries no ARM knobs, so the ARM columns are set the way
     production's own ARM edit does (``loan.update_params``): assign the params,
-    then re-sync the genesis ledger for every scenario before committing, so the
-    postings and the params land in one transaction and the loan is never left
-    on the no-ledger fallback.
+    then commit.  (Both the door and this helper re-synced the stored ledger's
+    genesis postings before the commit until plan tasks plan#3076 and plan#3132.)
 
     It originates :data:`ARM_STARTS_MONTHS_AGO` months before the first of TODAY's
     month, on the seam's own clock (``date.today()``, the default
@@ -170,7 +163,6 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
     loan_params.is_arm = True
     loan_params.arm_first_adjustment_months = ARM_WINDOW
     loan_params.arm_adjustment_interval_months = 12
-    loan_posting_service.sync_loan_postings_all_scenarios(account.id)
     db.session.commit()
     return account, loan_params
 

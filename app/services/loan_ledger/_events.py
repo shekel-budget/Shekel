@@ -75,26 +75,24 @@ def confirmed_shadows_through(
     :func:`~app.services.loan_loaders.settled_income_legs`: the payments the
     balance readers count as confirmed history at ``as_of`` (their shared
     visible-on bound).  It returns LEGS since plan step balance:X-bi-6-4b and
-    keeps its shadow-era name until ``X-bi-6-4d``.  The posted ledger's
+    keeps its shadow-era name until ``X-bi-6-4d``.  The loan page's
     payment-history table
-    (:func:`app.services.loan_posting_service.confirmed_loan_payment_history`)
+    (:func:`app.services.loan_walk_reads.confirmed_loan_payment_history`)
     consumed this until plan step ``balance:X-bi-6-3``, when it began reading
-    the walk's outcomes by the same ``visible_on`` bound, and since plan
-    step recurrence:R16-c-1 it is the payment half of a read pass's visibility
-    bound (:func:`.._walk.load_loan_stream`'s ``visible_by``, ruling R-R91);
-    the LEDGER's walk deliberately does NOT take it (it splits every settled
-    payment -- see :func:`~app.services.loan_loaders.settled_income_legs`
-    for why).
+    the ledger's walk's outcomes by the same ``visible_on`` bound.  Since plan
+    step recurrence:R16-c-1 this is the payment half of a read pass's visibility
+    bound (:func:`.._walk.load_loan_stream`'s ``visible_by``, ruling R-R91),
+    and since plan task plan#3081 that table reads the pass's walk, so this is
+    its bound again, stated once at the load.  The LEDGER's walk deliberately
+    does NOT take it (it splits every settled payment -- see
+    :func:`~app.services.loan_loaders.settled_income_legs` for why).
 
     A payment's visible-on date is its SETTLED date (step C2, ruling R-A) --
     or, for a ``$0.00`` close that moved nothing, the installment it skips
     (ruling **R-BAL139**), its interval's (ruling **R-R107**) -- read through
     the SAME
     :func:`._visible.payment_visible_on` the fold uses, so the history rows and
-    the fold cannot key a payment on two different days.  The SQL reader that
-    must agree with this (:func:`app.services.loan_posting_service`) bounds the
-    same postings by their ``entry_date``, which the writer stamps with that
-    identical day.
+    the fold cannot key a payment on two different days.
 
     Args:
         loan_account_id: The loan account whose payments to load.
@@ -149,7 +147,7 @@ def loan_event_stream(
     tests (:func:`app.services.rate_period_engine.due_after_anchor`).  The
     resolver's replay applied it too, through ``is_confirmed_payment_eligible``
     fed the same derivation, until plan step recurrence:R16-e deleted the
-    replay; while it stood the two had to stay on one derivation, or the posted
+    replay; while it stood the two had to stay on one derivation, or the
     ledger and the replayed balance drifted on which payments an anchor
     subsumed.
 
@@ -214,7 +212,7 @@ def loan_event_stream(
         The loan's :class:`~._replay.LoanEventStream` -- its RECORDED facts.
         It carries no projection: the seam appends the forward plan's to a
         copy of this stream (``balance_at._loan_stream``) for a read, and the
-        posted ledger replays it as it is.
+        ledger's walk replays it as it is.
     """
     payments = [
         LoanCashEvent(
@@ -223,8 +221,8 @@ def loan_event_stream(
             ),
             cash=settled_contribution(parent_of(leg)),
             source=leg,
-            # The ONE clock, read once here: the settled day the posting
-            # writer stamps the entry with, and the day the fold counts the
+            # The ONE clock, read once here: the settled day the ledger books
+            # the payment's split on, and the day the fold counts the
             # principal from (plan step recurrence:R16-c-1 moved the read
             # from ``dated_deltas`` onto the event, so the projections the
             # seam appends carry their own day under the same name).

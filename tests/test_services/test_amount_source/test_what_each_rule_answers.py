@@ -50,7 +50,8 @@ from ._helpers import (
     _salary_template,
     _template_row,
     _legs_of,
-    _generated_transfer,
+    _priced_transfer_template,
+    _template_transfer,
     _loan_payment,
     _declare_loan_payment_derived,
     _derive_mode_payment_to_a_non_loan,
@@ -130,7 +131,7 @@ class TestWhatEachRuleAnswers:
         written against.  **It could not, from plan step X-cf-3b until
         X-ch**: under the every-paycheck cadence the engine dates a row on
         its paycheck's start, so both readings named one day, and the only
-        thing in this file that caught the substitution on the transaction
+        thing in this package that caught the substitution on the transaction
         arm was the no-due-date refusal, which plan step X-bv-2 deletes.  The
         adversarial review of X-ch measured it on the transfer twin and the
         same mutation was run here.
@@ -237,12 +238,8 @@ class TestWhatEachRuleAnswers:
         is its LEG, priced by ``amounts_by_key``; the shadow's empty column
         went with the shadow, and the parent's empty column stands.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _ = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         expense_leg, _income_leg = _legs_of(xfer)
         assert xfer.amount is None
         assert amounts_by_key([expense_leg], _basis_for(seed_user)) == {
@@ -256,8 +253,8 @@ class TestWhatEachRuleAnswers:
 
         The two legs used to be stored at DIFFERENT figures so a resolver reading
         each shadow's own column would answer two numbers where one is right.
-        The declaration empties both columns instead, so such a resolver now
-        answers ``None`` twice -- the same discrimination, made structural.
+        The declaration emptied both columns instead, so such a resolver
+        answered ``None`` twice until plan step balance:X-bi-6-4d-2.
 
         **Renamed and re-expressed at plan step balance:X-bi-6-4d-2** (it was
         ``test_both_shadows_of_one_transfer_answer_the_same_figure``; ruling
@@ -266,15 +263,11 @@ class TestWhatEachRuleAnswers:
         that transfer each, so they cannot answer two figures: what is
         asserted is that BOTH sides are priced, each at the parent's rule.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _ = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         assert amounts_by_key(_legs_of(xfer), _basis_for(seed_user)) == {
             (xfer.id, seed_user["account"].id): _OLD_PRICE,
-            (xfer.id, savings.id): _OLD_PRICE,
+            (xfer.id, template.to_account_id): _OLD_PRICE,
         }
 
     def test_a_leg_of_an_adhoc_transfer_answers_the_parents_own_figure(
@@ -296,7 +289,7 @@ class TestWhatEachRuleAnswers:
             seed_user, db.session, "Money Market", Decimal("5000.00"),
         )
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_periods[0], amount=Decimal("75.00"),
         )
         expense_leg, _income_leg = _legs_of(xfer)
@@ -317,7 +310,7 @@ class TestTheTransferRule:
             seed_user, db.session, "Money Market", Decimal("5000.00"),
         )
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_periods[0], amount=Decimal("75.00"),
         )
         assert _resolve(seed_user, xfer) == Decimal("75.00")
@@ -326,12 +319,8 @@ class TestTheTransferRule:
         self, app, db, seed_user, seed_periods,
     ):
         """There is no stored column to bypass: the series is asked on the due date."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _ = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         assert xfer.amount is None
         assert _resolve(seed_user, xfer) == _OLD_PRICE
 
@@ -354,12 +343,9 @@ class TestTheTransferRule:
         the same day; the adversarial review of plan step balance:X-ch caught
         the conversion disarming it exactly that way.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _ = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_STRADDLING_THE_PRICE_FALL], savings,
-            cadence=MONTHLY, fires_on_day=1,
+        template = _priced_transfer_template(seed_user, cadence=MONTHLY, fires_on_day=1)
+        xfer = _template_transfer(
+            seed_periods[_PAYCHECK_STRADDLING_THE_PRICE_FALL], template,
         )
         assert xfer.pay_period.start_date < _PRICE_FELL_ON <= xfer.due_date
         assert _resolve(seed_user, xfer) == _NEW_PRICE
@@ -369,18 +355,15 @@ class TestTheTransferRule:
     ):
         """A definition behind it does not make a transfer derived: the column does.
 
-        The transfer twin of
+        The transfer twin of ``test_which_rule_prices_a_row.py``'s
         :meth:`TestWhichRulePricesARow.test_a_row_that_took_its_figure_back_owns_it_again`,
         and the shape a re-priced transfer and a frozen one both leave.  Its
         definition still states ``$178.00`` on this due date, and the transfer
         answers its own ``$111.11``.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, template = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-            owns=True,
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(
+            seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template, owns=True,
         )
         assert template_amount_service.amount_as_of(
             template, _DUE_UNDER_OLD_PRICE,
@@ -401,12 +384,8 @@ class TestTheTransferRule:
         transfer never enters the settled band, so no freeze writes it a figure,
         and a status-driven OWN arm would refuse the empty column that is left.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _ = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-        )
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
         xfer.status_id = ref_cache.status_id(status)
         db.session.flush()
         assert _resolve(seed_user, xfer) == _OLD_PRICE
@@ -530,7 +509,7 @@ class TestEveryRefusalFires:
             seed_user, db.session, "Money Market", Decimal("5000.00"),
         )
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_periods[0], amount=Decimal("75.00"),
         )
         with db.session.no_autoflush:
@@ -546,7 +525,7 @@ class TestEveryRefusalFires:
 
 
 class TestTheLoanPaymentRule:
-    """The rule production cannot exercise: ``loan_payment_settings`` is empty there."""
+    """The one rule the production oracle never prices: a loan payment is a TRANSFER."""
 
     def test_a_derive_mode_payment_answers_the_loans_own_figure(
         self, app, db, seed_user, seed_periods,
@@ -600,7 +579,7 @@ class TestTheLoanPaymentRule:
         """One mode, one expression: the extra is added, never a different base.
 
         The defect this test exists for, reproduced by an adversarial review:
-        ``live_loan_transfer_amounts`` prices a manual payment from
+        ``live_loan_transfer_amounts`` priced a manual payment from
         ``shadow.estimated_amount + extra``, so a rule that used the live map
         whenever it had an entry answered ``$1,200.00 + $150.00`` with a standing
         extra and ``$1,300.00`` (the series) without one -- the same payment
@@ -614,8 +593,8 @@ class TestTheLoanPaymentRule:
         afterwards so the resolver could be watched ignoring it.  That producer
         is deleted, so what stands is the arithmetic it would have done --
         ``$1,200.00 + $150.00`` -- asserted against the column while the shadow
-        still holds one, and then contradicted by the resolver once the shadow
-        is derived.  The discrimination is the same and one producer shorter.
+        still held one, and then contradicted by the resolver once the shadow
+        was derived.  The discrimination was the same and one producer shorter.
 
         **The rival base is the TRANSFER's stored ``$1,250.00`` since plan
         step balance:X-bi-6-4d-2** -- ruling **R-BAL272**, the developer's

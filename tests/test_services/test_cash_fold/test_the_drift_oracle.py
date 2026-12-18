@@ -279,11 +279,11 @@ def _build_drift_shape(db_session, seed_user, periods):
         period = periods[index]
         income_day, expense_day = _drift_settle_days(period, index)
         create_settled_cash_transaction(
-            seed_user, db_session, period, _DRIFT_INCOME, is_income=True,
+            seed_user, period, _DRIFT_INCOME, is_income=True,
             name=f"paycheck p{index}", settled_on=income_day,
         )
         create_settled_cash_transaction(
-            seed_user, db_session, period, _DRIFT_EXPENSE,
+            seed_user, period, _DRIFT_EXPENSE,
             name=f"rent p{index}", settled_on=expense_day,
             settled_amount=(
                 _DRIFT_ACTUAL_EXPENSE if index == _DRIFT_ACTUAL_INDEX else None
@@ -475,7 +475,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
     2026-10-08, so the fixture is production-shaped only when read as "today is
     2026-10-08".  Nothing under test consults that clock: the walk takes none,
     the read's ``as_of`` is explicit, and neither live-override seam has a
-    candidate row here (no salary-linked template, no loan-payment shadow).
+    candidate row here (no salary-linked template, no loan-payment transfer).
     """
 
     def test_every_period_end_matches_the_independent_running_total(

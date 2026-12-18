@@ -46,13 +46,13 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
 
         Hand-computed: the transfer is attributed AFTER the assertion, so it
         rides on top of it and the fold reads $5,644.27 through 03-31 and
-        $3,644.27 from 04-01.  $3,644.27 is also what the posted double-entry
-        ledger holds for the real account, while every projected balance on
-        screen answers $5,644.27 -- the divergence is the finding.
+        $3,644.27 from 04-01.  $3,644.27 was also what the stored double-entry
+        ledger held for the real account, while every projected balance on
+        screen answered $5,644.27 -- the divergence was the finding.
 
-        The transfer reaches the fold as its SHADOW rows (Transfer Invariant 5),
-        exactly as it reaches the shipping projection; neither queries
-        ``Transfer``.
+        The transfer reaches the fold as each LEG's covering movement, read
+        with its transfer (Transfer Invariant 5); it reached it as its SHADOW
+        rows until plan step balance:X-bi-6-4a.
         """
         freeze_today(monkeypatch, date(2026, 4, 5))
         scenario = seed_user["scenario"]
@@ -104,7 +104,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[4], Decimal("50.00"),
+            seed_user, seed_periods[4], Decimal("50.00"),
             settled_on=date(2026, 3, 1), name="earlier",
         )
         append_balance_assertion(
@@ -138,7 +138,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[4], Decimal("40.00"),
+            seed_user, seed_periods[4], Decimal("40.00"),
             settled_on=date(2026, 3, 1), name="before",
         )
         append_balance_assertion(
@@ -146,7 +146,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
             _instant(2026, 3, 1, 12, 57, 8),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[4], Decimal("60.00"),
+            seed_user, seed_periods[4], Decimal("60.00"),
             settled_on=date(2026, 3, 1), name="after",
         )
         db.session.commit()
@@ -178,7 +178,7 @@ class TestEveryAssertionIsReplayed:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[2], Decimal("200.00"),
+            seed_user, seed_periods[2], Decimal("200.00"),
             settled_on=date(2026, 2, 1), name="feb spend",
         )
         append_balance_assertion(
@@ -186,7 +186,7 @@ class TestEveryAssertionIsReplayed:
             _instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[6], Decimal("300.00"),
+            seed_user, seed_periods[6], Decimal("300.00"),
             settled_on=date(2026, 4, 1), name="apr spend",
         )
         append_balance_assertion(

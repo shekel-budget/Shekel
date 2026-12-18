@@ -267,8 +267,12 @@ def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
     since plan step recurrence:R16-c-2, so the builder's 2026-01-01 would
     leave February (its row generated, never settled) standing for the March
     payment to clear (ruling R-R103).  Generation runs over the pay periods
-    after the origination only, since the payment door refuses the February
-    occurrence as falling on it (ruling R-C).
+    after the origination only, a window drawn while the payment door's
+    refusal (ruling R-C) was what kept out the February occurrence, which
+    falls on it.  The walk drops that occurrence now, as it drops each one
+    on or before the loan's books, which open on its origination (rulings
+    R-PC85, plan#3954): this case passes with the window removed (measured
+    at plan#4235).
 
     The settled payment is read as the transfer and its loan side's record,
     where it was read off the loan-side twin row (ruling R-BAL167 class 1,
@@ -353,9 +357,13 @@ def test_an_off_day_payment_is_priced_on_its_intervals_installment(
         300.00 = 1,499.10 against the same 100.00 backed out, so 399.10 went
         to principal and the recorded balance read $200.00 low.
 
-    Generation runs over the pay periods after the origination, since the
-    payment door refuses an occurrence at or before it (ruling R-C); the 02-10
-    row it writes is an early extra and stays projected.
+    Generation runs over the pay periods after the origination, a window
+    drawn while the payment door's refusal of an occurrence at or before it
+    (ruling R-C) was what kept such an occurrence out; the walk drops it now,
+    on or before the loan's books, which open on its origination (rulings
+    R-PC85, plan#3954), and this case passes with the window removed
+    (measured at plan#4235).  The 02-10 row it writes is an early extra and
+    stays projected.
 
     The settled payment is read as the transfer and its loan side's record,
     where it was read off the loan-side twin row (ruling R-BAL167 class 1,

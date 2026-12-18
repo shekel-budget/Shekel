@@ -11,11 +11,13 @@ The artifacts under audit are:
     cloudflared/config.yml                Adds metrics: 127.0.0.1:2000 +
                                           originRequest.access block.
     deploy/docker-compose.prod.yml        Adds db service TLS command +
-                                          volumes for cert/key + app
-                                          DATABASE_URL ?sslmode=require +
-                                          DB_SSLMODE + PGSSLMODE.
-    entrypoint.sh                         Honours DB_SSLMODE in the
-                                          DATABASE_URL_APP construction.
+                                          volumes for cert/key +
+                                          DB_SSLMODE + PGSSLMODE on the
+                                          app and migrate services.
+    scripts/_entrypoint_lib.sh            Honours DB_SSLMODE in the
+                                          database URL each entrypoint
+                                          builds (its behaviour is
+                                          tested in test_entrypoints.py).
     scripts/generate_pg_cert.sh           Generates the self-signed
                                           cert/key with proper modes
                                           and ownership.

@@ -55,10 +55,10 @@ class TestAcctCategoryMemberRefCache:
     def test_an_unmodelled_category_id_answers_none(self, app, db):
         """An id no member names answers ``None`` -- it does NOT raise.
 
-        **This is the deliberate difference from
-        ``ledger_class_is_debit_normal`` beside it**, which raises on an
-        unknown id.  That accessor reads a CLOSED set this application wrote
-        from its own enum, so an unknown id is a data error.  This one reads
+        **This is the deliberate difference from ``acct_category_id``**,
+        which raises on a member it cannot resolve.  That accessor takes a
+        member of a CLOSED set, this application's own enum, so one it cannot
+        resolve is a programming error.  This one takes an id read from
         ``ref.account_type_categories``, where ``init`` requires the four
         enum rows and does not forbid a fifth -- so an unmodelled category is a
         state the schema permits, and the application's answer for it is "no
@@ -122,7 +122,9 @@ class TestRaiseTypeMemberRefCache:
         with app.app_context():
             for row in db.session.query(RaiseType).all():
                 member = ref_cache.raise_type_member(row.id)
-                assert member is not None, f"ref.raise_types row {row.name!r} is not an enum member"
+                assert member is not None, (
+                    f"ref.raise_types row {row.name!r} is not an enum member"
+                )
                 assert member.value == row.name
 
     def test_an_unmodelled_type_id_answers_none(self, app, db):

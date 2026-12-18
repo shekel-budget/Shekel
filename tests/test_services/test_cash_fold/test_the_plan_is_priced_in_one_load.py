@@ -71,7 +71,7 @@ def _plan_in(seed_user, period, savings):
         is_income=True, category_key="Salary",
     )
     create_transfer(
-        seed_user, _db.session, from_account=seed_user["account"],
+        seed_user, from_account=seed_user["account"],
         to_account=savings, period=period, amount=_SAVED,
     )
 

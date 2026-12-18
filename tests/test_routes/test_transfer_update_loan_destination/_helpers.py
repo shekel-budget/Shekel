@@ -45,9 +45,11 @@ _FIRST_INSTALLMENT = date(2026, 5, 1)
 
 #: The start an OWNER types into the open "Starts on" box.  After origination,
 #: so the only thing separating it from the derived date is the derivation
-#: itself -- a typed date before origination would also be refused by the
-#: transfer service at generation (ruling R-C), which would hide a missing
-#: derivation behind a different failure.
+#: itself -- a typed date on or before origination would also lose its
+#: earliest occurrences to the loan's books floor (the walk drops each one on
+#: or before the books, and a configured loan's books open on its
+#: origination: rulings R-PC85, plan#3954), which would hide a missing
+#: derivation behind a different mechanism.
 _TYPED_START = date(2026, 5, 15)
 
 

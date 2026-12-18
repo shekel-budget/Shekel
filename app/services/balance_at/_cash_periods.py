@@ -339,8 +339,8 @@ def _column_for(window: PeriodWindow, day: date) -> "int | None":
     (:meth:`app.services.pay_calendar.PayCalendar.filing_period`) does clamp,
     to the latest period that OPENED on or before the target, which is right
     for the question it answers (every per-period reader must be able to place
-    every ledger entry, which ``journal_entries.pay_period_id``'s ``NOT NULL``
-    EXPRESSES rather than causes -- ruling **pay_calendar:R-PC53**) and wrong
+    every ledger entry, a requirement of the readers rather than of any column
+    -- ruling **pay_calendar:R-PC53**) and wrong
     for this one: the
     identity these columns satisfy reads a period's balance change as the steps
     inside its OWN span, so a step outside every reported span belongs to no

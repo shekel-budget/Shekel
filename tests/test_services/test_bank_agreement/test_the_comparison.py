@@ -304,8 +304,8 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (date(2026, 1, 30), "-10.00"),
                 (self._LAST_LINE, "-20.00"),
             )
-            _settle(seed_user, db, seed_periods[4], "40.00", date(2026, 2, 15))
-            _settle(seed_user, db, seed_periods[4], "60.00", date(2026, 2, 23))
+            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+            _settle(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, self._NOW)
@@ -386,7 +386,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (self._LAST_LINE, "-20.00"),
                 (date(2026, 2, 25), "-5.00"),
             )
-            _settle(seed_user, db, seed_periods[4], "40.00", date(2026, 2, 15))
+            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, self._NOW)
@@ -409,8 +409,8 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
-            _settle(seed_user, db, seed_periods[4], "40.00", date(2026, 2, 15))
-            _settle(seed_user, db, seed_periods[4], "60.00", date(2026, 2, 23))
+            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+            _settle(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 2, 20))
@@ -483,7 +483,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (date(2024, 1, 10), "-10.00"),
                 (date(2026, 3, 20), "-20.00"),
             )
-            _settle(seed_user, db, seed_periods[4], "40.00", date(2026, 4, 19))
+            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
@@ -505,7 +505,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(db, seed_user, (date(2024, 1, 10), "-10.00"))
-            _settle(seed_user, db, seed_periods[4], "40.00", date(2026, 4, 19))
+            _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))

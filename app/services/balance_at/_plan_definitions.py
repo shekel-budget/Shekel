@@ -43,7 +43,7 @@ from ._context import BalanceContext
 from ._definition_walk import (
     UnwrittenOccurrence,
     WalkedPaychecks,
-    unwritten_occurrences,
+    unwritten_occurrences_each,
 )
 from ._landing import landing_day
 from ._plan_records import PlannedPayment
@@ -67,7 +67,8 @@ def estimated_from_definitions(
     against it):
 
     1. walk it through the seam's one definition walk
-       (:func:`~._definition_walk.unwritten_occurrences`) on every paycheck,
+       (:func:`~._definition_walk.unwritten_occurrences_each`, every one of
+       the loan's definitions in one batch, ruling plan#4624) on every paycheck,
        saved or projected (:attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`):
        its occurrences under its AUTHORED closing alone, each placed on the
        paycheck its row would live in, less any a row of the definition
@@ -122,6 +123,10 @@ def estimated_from_definitions(
             occurrence (an empty series, a derive-mode payment whose loan will
             not resolve) -- exactly where its written row would refuse.
     """
+    walked = unwritten_occurrences_each(
+        resolved.definitions, ctx,
+        through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
+    )
     # A list, not the map the door takes: two occurrences whose rows would
     # carry the same four values are two payments, and the map below prices
     # them once because the rule is a function of those four alone.
@@ -139,11 +144,10 @@ def estimated_from_definitions(
                 f"{unwritten.occurrence.isoformat()}"
             ),
         )
-        for template in resolved.definitions
-        for unwritten in unwritten_occurrences(
-            template, ctx,
-            through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
+        for template, unwrittens in zip(
+            resolved.definitions, walked, strict=True,
         )
+        for unwritten in unwrittens
     ]
     cash = definition_cash_by_row(
         {row: subject for _unwritten, row, subject in occurrences},

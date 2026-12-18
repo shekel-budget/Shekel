@@ -16,9 +16,10 @@ equals what its written row resolves to, so the two cannot part.
 biweekly paychecks from 2026-01-02 (01-02 .. 05-08), so the saved horizon is
 2026-05-21, and the projected paydays through :data:`_THROUGH` are 05-22,
 06-05 and 06-19.  The occurrences are the seam's own walk's
-(:func:`app.services.balance_at._definition_walk.unwritten_occurrences`, the
-walk the cash tier will price them from), on projected paychecks only (ruling
-plan#3932).  An every-paycheck definition's row is due on its payday.
+(:func:`app.services.balance_at._definition_walk.unwritten_occurrences_each`
+over the one definition, the walk the cash tier prices them from), on
+projected paychecks only (ruling plan#3932).  An every-paycheck definition's
+row is due on its payday.
 """
 
 from datetime import date
@@ -31,7 +32,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
     WalkedPaychecks,
-    unwritten_occurrences,
+    unwritten_occurrences_each,
 )
 from app.services.cash_ledger import (
     TransactionDefinitionRow,
@@ -76,9 +77,9 @@ def _priced_projected_occurrences(template):
             due_date=unwritten.due_date,
             period=unwritten.period,
         ): f"occurrence {unwritten.occurrence.isoformat()}"
-        for unwritten in unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
-        )
+        for unwritten in unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+        )[0]
     }
     prices = transaction_definition_cash_by_row(rows, ctx.amounts)
     return [(row.due_date, prices[row]) for row in rows]

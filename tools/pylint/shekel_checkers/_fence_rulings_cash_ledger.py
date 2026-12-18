@@ -224,7 +224,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # here from ``posting_service._signed_cash_leg`` -- stood here as a
     # non-producer until plan step ``balance:X-bi-4a`` deleted it under
     # ruling **R-BAL81**: a settled row is worth what its covering movement
-    # moves, ``status_seam.covered_cash_leg``, and the walk and the writer
+    # moves, ``status_seam.covered_cash_leg``, and the walk and the ledger
     # read movements alone.  The two terms below outlive it for the reconcile
     # panel.)
     # One TERM of that rule -- ``Sigma(credit entry amounts)`` for one
@@ -353,13 +353,27 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # the reason ``governing_anchor`` carries ``resolve_anchor``'s: same
     # row, same query, and only the empty-state policy differs.
     "governing_account_opening",
-    # ``_books`` (X-f3c-2b, N-378; X-f3c-2b-2a; X-f3c-2b-2b, N-383) -- FIVE
-    # REFUSALS stating the books boundary, each returning nothing, plus the
-    # three DAYS they bound against.
+    # ``books_start`` and ``required_books_start`` (card plan#2436, task
+    # plan#3964, ruling plan#3954) -- the DAY an account's books start and
+    # the figure a refusal names beside it: a configured loan's origination
+    # and original principal off its terms, else the governing opening
+    # record above, under that pair's two empty-state policies.
+    # ``books_starts`` (card plan#4524, ruling plan#4626) is the first of
+    # them over many accounts.  A loader of
+    # stored facts, read by the boundary's refusals and floors; the fold
+    # seeds from ``account_opening_fact`` and never from this, and nothing
+    # here sums a movement.
+    "books_start",
+    "books_starts",
+    "required_books_start",
+    # ``_books`` (X-f3c-2b, N-378; X-f3c-2b-2a; X-f3c-2b-2b, N-383; card
+    # plan#2436) -- SIX REFUSALS stating the books boundary, each returning
+    # nothing, plus the three DAYS they bound against.
     # (It read "FOUR ... two DAYS" until the counts were taken against the
     # module: it states five ``reject_*`` and three ``earliest_*``, and its
     # own docstring says so.  A count in a ruling is a claim like any
-    # other.)  A
+    # other.  The sixth, ``reject_loan_start_on_or_after_records``, is the
+    # loan setup door's, task plan#4090.)  A
     # refusal compares ONE date against a stored row, and "may this day be
     # recorded" is the opposite direction from "what is held at T"; the
     # readers are a bare ``MIN`` over a date column, public because the
@@ -384,6 +398,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "reject_books_open_on_or_after_matched_lines",
     "earliest_matched_line_day",
     "reject_books_open_on_or_after_movements",
+    # ``reject_loan_start_on_or_after_records`` (card plan#2436, task
+    # plan#4090) reads ``earliest_recorded_movement_day`` and
+    # ``earliest_matched_line_day``, compares each against a loan's submitted
+    # origination and returns nothing: the restatement refusals' two bounds,
+    # asked from the loan setup door.
+    "reject_loan_start_on_or_after_records",
     # ``reject_line_before_books_open`` (X-f3c-2b-2b) takes a LOADED
     # opening rather than an account id, which is the one shape difference
     # in this group and does not change the ruling: it is handed the fact

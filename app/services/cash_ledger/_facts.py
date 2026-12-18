@@ -336,8 +336,11 @@ def reconciled_through(account_id: int) -> ReconciledThrough:
     The boundary every "is this already inside the balance the user declared"
     question is asked through
     (:meth:`~app.services.cash_ledger.ReconciledThrough.covers`), for the
-    callers that do NOT already hold a walk: the posting self-heal's skip
-    predicate, the entry list's reconciled indicator, and the reconcile panel.
+    callers that do NOT already hold a walk: in ``app/``, the dashboard's pulse
+    (``dashboard_service._pulse``) alone.  The posting self-heal's skip
+    predicate read it too until plan task plan#3133 deleted the self-heal, and
+    the entry list's indicator and the reconcile panel named here call it no
+    longer.
     One indexed lookup (``idx_anchor_history_account`` leads on
     ``account_id``), no rows materialised, no anchor resolution.
 
@@ -552,8 +555,8 @@ def _unwindowed_contributing_rows(
     of two, and is rejected: the Projected half is roughly two years of forward
     projection, so a post-filter would eager-load entries for the whole horizon to
     keep the ~130 settled rows the walk wants -- and the settled half has a
-    consumer (the walk, and at plan step X-d the posting writer) that never wants
-    the plan at all.
+    consumer (the walk, and from plan step X-d until plan task plan#3133 the
+    posting writer) that never wants the plan at all.
 
     Args:
         account_id: The account whose rows to load.

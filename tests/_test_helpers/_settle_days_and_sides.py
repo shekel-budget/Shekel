@@ -407,10 +407,9 @@ def transfer_side_record(db_session, transfer_id, account_id):
     ruling **R-BAL88**): it hangs off the TRANSFER by ``expense_transfer_id``
     / ``income_transfer_id``, on its endpoint, at most one per side.  It hung
     off the side's shadow row until then (``shadow.covering_movements``).
-    The row-shaped twin of :func:`transfer_side_journal_filter`, and
-    independent SQL over the side links for that helper's reason (ruling
-    **R-BAL167** class 4): a test reading a side's record through
-    ``transfer_legs``, the producer it grades, could not catch its fault.
+    Independent SQL over the side links (ruling **R-BAL167** class 4): a test
+    reading a side's record through ``transfer_legs``, the producer it
+    grades, could not catch its fault.
 
     Args:
         db_session: The test ``db.session``.

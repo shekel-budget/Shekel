@@ -137,7 +137,7 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("500.00"),
+                seed_user, seed_periods[0], Decimal("500.00"),
                 settled_on=date(2026, 1, 15), name="pre-opening",
             )
         message = str(exc.value)
@@ -172,7 +172,7 @@ class TestTheOpeningEquityIsTheSeed:
         db.session.flush()
         with pytest.raises(ValidationError):
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("500.00"),
+                seed_user, seed_periods[0], Decimal("500.00"),
                 settled_on=date(2026, 1, 31), name="on-the-opening-day",
             )
         db.session.rollback()
@@ -180,7 +180,7 @@ class TestTheOpeningEquityIsTheSeed:
             account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("500.00"),
+            seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 2, 1), name="the-first-recordable-day",
         )
         db.session.commit()
@@ -227,7 +227,7 @@ class TestTheOpeningEquityIsTheSeed:
             (Decimal("1500.00"), 23, False),
         ):
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[7], amount,
+                seed_user, seed_periods[7], amount,
                 account=account, is_income=is_income,
                 settled_on=date(2026, 4, day), name=f"apr-{day}",
             )
@@ -282,7 +282,7 @@ class TestTheOpeningEquityIsTheSeed:
         )
         _opened_at(account, _instant(2026, 3, 26))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[6], Decimal("500.00"),
+            seed_user, seed_periods[6], Decimal("500.00"),
             account=account, is_income=True,
             settled_on=date(2026, 3, 27), name="deposit",
         )
@@ -334,7 +334,7 @@ class TestTheOpeningEquityIsTheSeed:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("500.00"),
+            seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
         )
         append_balance_assertion(
@@ -342,7 +342,7 @@ class TestTheOpeningEquityIsTheSeed:
             _instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[6], Decimal("250.00"),
+            seed_user, seed_periods[6], Decimal("250.00"),
             settled_on=date(2026, 4, 1), name="post",
         )
         db.session.commit()

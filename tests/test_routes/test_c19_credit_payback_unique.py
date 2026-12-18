@@ -680,9 +680,10 @@ class TestSyncEntryPaybackTOCTOUPrevention:
 
         # The APP's today.  ``entry_service._reject_future_purchase_date`` refuses
         # an entry dated after ``display_today()`` (ruling R-M), so posting the
-        # PROCESS date makes this a 400 for the four hours a day the two
-        # calendars disagree -- which is exactly how it failed CI at 23:39 ET
-        # on 2026-07-31.
+        # PROCESS date makes this a 400 while the two calendars disagree:
+        # eighteen hours out of every twenty-four in CI
+        # (TZ=Pacific/Kiritimati), and four a day when it ran UTC -- which is
+        # exactly how it failed there at 23:39 ET on 2026-07-31.
         today_iso = display_today().isoformat()
 
         def _post_entry(amount):

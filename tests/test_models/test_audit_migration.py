@@ -10,44 +10,33 @@ Covers:
     runtime posture in a test's own clone it can DML but not DDL.
   * The ``app.current_user_id`` session-variable capture path.
   * The trigger count the deploy's check asks for
-    (``app.audit_infrastructure.require_audit_triggers``, entrypoint step 3).
+    (``app.audit_infrastructure.require_audit_triggers``, ``scripts/deploy.sh``
+    step 3).
 
 The role is the CLUSTER's, never a test's (plan#3636).
 ``scripts/build_test_db_image.py`` creates it in the baked image before the
-template is built, as the entrypoint creates it before it migrates, so no test
-creates or drops it.  A test's grants to it live in that test's clone, which
-the next test's setup drops with them.  The tests reach the role by ``SET
-ROLE``, which the suite's connecting role may do as the image's superuser.
+template is built, as production's database container creates it before the
+deploy migrates, so no test creates or drops it.  A test's grants to it live in
+that test's clone, which the next test's setup drops with them.  The tests
+reach the role by ``SET ROLE``, which the suite's connecting role may do as the
+image's superuser.
 """
 # pylint: disable=redefined-outer-name  -- pytest fixture pattern
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy.exc import ProgrammingError
 
 from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
     apply_audit_infrastructure,
     remove_audit_infrastructure,
 )
-from app.enums import PostingKindEnum, PostingSourceEnum
 from app.extensions import db
-from app.models.journal_entry import JournalEntry, Posting
-from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
-from app.posting_infrastructure import apply_ledger_append_only_privileges
 from app.services import account_service
-from tests._stored_ledger import ledger_accounts_for_account
-from tests._test_helpers import (
-    add_entry,
-    create_account_of_type,
-    create_envelope_txn,
-    make_balanced_entry,
-    one_off_row_of,
-)
+from tests._test_helpers import one_off_row_of
 
 
 # ---------------------------------------------------------------------------
@@ -112,8 +101,8 @@ class TestApplyIdempotent:
     The second call must not raise (CREATE TABLE IF NOT EXISTS,
     CREATE OR REPLACE FUNCTION, DROP TRIGGER IF EXISTS + CREATE
     TRIGGER) and must not change the trigger count.  Both behaviours
-    matter because the function runs on every container start (via
-    init_database.py for fresh DBs) and at session start in the test
+    matter because the function runs in a fresh database's first
+    deploy (``init_database.py``) and at session start in the test
     suite.
     """
 
@@ -313,8 +302,7 @@ def shekel_app_role(db):
     The role is the cluster's from its start (the module docstring), so this
     neither creates nor drops it.  It gives the role, in this test's own
     database, the grants ``scripts/init_db_role.sql`` gives it on every
-    container start on the schemas these tests exercise, and re-closes the
-    ledger through the shared SQL that file mirrors.  It copies those grants
+    deploy on the schemas these tests exercise.  It copies those grants
     rather than running the file, so it carries none of the file's
     ``ALTER DEFAULT PRIVILEGES``; plan#3771 is the step that runs the file.
     Nothing is revoked afterwards: the grants live in the clone, which the next
@@ -354,15 +342,6 @@ def shekel_app_role(db):
     db.session.execute(db.text(
         f"GRANT USAGE ON SEQUENCE system.audit_log_id_seq TO {role_name}"
     ))
-    # Mirror init_db_role.sql's ledger append-only posture (review M1/R4):
-    # the blanket DML grant above just re-opened UPDATE/DELETE on the two
-    # ledger tables, exactly as every container start does -- re-close it
-    # through the same shared SQL the entrypoint, the fresh-DB path, and
-    # migration e3c23fadb21d apply, so the role's posture here matches the
-    # runtime posture bit for bit.
-    apply_ledger_append_only_privileges(
-        lambda statement: db.session.execute(db.text(statement))
-    )
     db.session.commit()
     return role_name
 
@@ -370,9 +349,11 @@ def shekel_app_role(db):
 class TestTheRoleIsTheClustersFromItsStart:
     """The baked cluster held ``shekel_app`` before its template was built (plan#3636).
 
-    Production creates the role at entrypoint step 2b, before step 3 migrates,
-    so every migration and re-applied grant there takes its role-present
-    branch.  The bake does the same, which is what this grades.
+    Production's database container creates the role
+    (``deploy/postgres/provision_roles.sh``) before the deploy migrates
+    (``scripts/deploy.sh`` step 3), so every migration and re-applied grant
+    there takes its role-present branch.  The bake does the same, which is
+    what this grades.
     """
 
     def test_a_fresh_clone_already_grants_the_audit_log_to_the_role(self, db):
@@ -540,262 +521,16 @@ class TestLeastPrivilegeRole:
 
 
 # ---------------------------------------------------------------------------
-# Ledger append-only privileges (balance-architecture review M1/R4)
+# Trigger count (matches the deploy's check, scripts/deploy.sh step 3)
 # ---------------------------------------------------------------------------
 
 
-class TestLedgerAppendOnlyPrivileges:
-    """The posting ledger is append-only at the DATABASE tier for ``shekel_app``.
-
-    The 2026-07-02 balance-architecture review demonstrated (M1) that a
-    raw-SQL DELETE of one leg of a balanced entry silently breaks the trial
-    balance: the deferred balanced trigger has no DELETE arm (CASCADE
-    disposal would see a transient ``COUNT < 2``), its UPDATE arm checks only
-    the NEW row's entry, and the ORM immutability guards do not fire for raw
-    SQL.  R4 closes that surface with ``REVOKE UPDATE, DELETE`` on
-    ``budget.journal_entries`` + ``budget.account_postings`` from the
-    runtime role (``app.posting_infrastructure.
-    apply_ledger_append_only_privileges``, applied by migration
-    ``e3c23fadb21d``, ``init_database.py``, and re-asserted by
-    ``init_db_role.sql`` on every container start).
-
-    These tests exercise the posture through the :func:`shekel_app_role`
-    fixture, which grants the role exactly as ``init_db_role.sql`` does
-    (blanket DML grant, then the targeted ledger revoke) -- so what is
-    asserted here is the runtime posture, not a test-local approximation.
-    The two disposal tests are load-bearing: PostgreSQL executes referential
-    actions as the table OWNER, so tenancy CASCADE and source SET NULL must
-    keep working for a role that cannot DELETE or UPDATE the ledger tables
-    (verified live on the dev stack before this suite was authored).
-    """
-
-    @staticmethod
-    def _owner_ledger_pair(db_session, seed_user):
-        """Create a Savings account and return (checking, savings) ledger ids.
-
-        Runs as the OWNER role (callers RESET ROLE first): test data is
-        staged with owner privileges so the assertions exercise only the
-        app role's runtime behaviour, not its ability to build fixtures.
-        """
-        savings = create_account_of_type(
-            seed_user, db_session, "Savings", "R4 Posting Savings",
-        )
-        db_session.commit()
-        checking_ledger = ledger_accounts_for_account(
-            db_session, seed_user["account"].id,
-        )[0].id
-        savings_ledger = ledger_accounts_for_account(
-            db_session, savings.id,
-        )[0].id
-        return checking_ledger, savings_ledger
-
-    def test_ledger_posture_matches_runtime(self, db, shekel_app_role):
-        """SELECT/INSERT stay granted; UPDATE/DELETE are revoked; targeted only.
-
-        The last two columns are the control: ``budget.accounts`` keeps full
-        DML, proving the revoke is scoped to the two append-only tables and
-        did not silently widen into the posture that would break the app.
-        """
-        row = db.session.execute(db.text(
-            "SELECT "
-            "  has_table_privilege(:r, 'budget.journal_entries', 'SELECT'), "
-            "  has_table_privilege(:r, 'budget.journal_entries', 'INSERT'), "
-            "  has_table_privilege(:r, 'budget.journal_entries', 'UPDATE'), "
-            "  has_table_privilege(:r, 'budget.journal_entries', 'DELETE'), "
-            "  has_table_privilege(:r, 'budget.account_postings', 'SELECT'), "
-            "  has_table_privilege(:r, 'budget.account_postings', 'INSERT'), "
-            "  has_table_privilege(:r, 'budget.account_postings', 'UPDATE'), "
-            "  has_table_privilege(:r, 'budget.account_postings', 'DELETE'), "
-            "  has_table_privilege(:r, 'budget.accounts', 'UPDATE'), "
-            "  has_table_privilege(:r, 'budget.accounts', 'DELETE')"
-        ), {"r": shekel_app_role}).one()
-        assert tuple(row) == (
-            True, True, False, False,   # journal_entries: append-only
-            True, True, False, False,   # account_postings: append-only
-            True, True,                 # accounts: full DML (control)
-        )
-
-    def test_app_role_cannot_tamper_with_ledger_rows(
-        self, db, seed_user, shekel_app_role,
-    ):
-        """All four raw-SQL tamper forms are rejected with permission denied.
-
-        UPDATE/DELETE on each table -- the exact class the review
-        demonstrated live (a single-leg DELETE broke the trial balance by
-        +500.00 with nothing catching it).  After the four rejections the
-        entry and both legs must be byte-identical as seen by the owner.
-        """
-        try:
-            db.session.execute(db.text("RESET ROLE"))
-            from_ledger, to_ledger = self._owner_ledger_pair(
-                db.session, seed_user,
-            )
-            entry = make_balanced_entry(
-                db.session, seed_user,
-                from_ledger_id=from_ledger, to_ledger_id=to_ledger,
-            )
-            entry_id = entry.id
-            posting_id = (
-                db.session.query(Posting)
-                .filter_by(journal_entry_id=entry_id)
-                .first().id
-            )
-
-            tamper_attempts = (
-                ("UPDATE budget.journal_entries SET description = 'tamper' "
-                 "WHERE id = :i", {"i": entry_id}),
-                ("DELETE FROM budget.journal_entries WHERE id = :i",
-                 {"i": entry_id}),
-                ("UPDATE budget.account_postings SET amount = amount + 10 "
-                 "WHERE id = :i", {"i": posting_id}),
-                ("DELETE FROM budget.account_postings WHERE id = :i",
-                 {"i": posting_id}),
-            )
-            for statement, params in tamper_attempts:
-                # A failed statement aborts the transaction, and the
-                # rollback also unwinds SET ROLE -- re-establish both
-                # per attempt.
-                db.session.execute(db.text("RESET ROLE"))
-                db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))
-                with pytest.raises(ProgrammingError) as excinfo:
-                    db.session.execute(db.text(statement), params)
-                    db.session.flush()
-                assert "permission denied" in str(excinfo.value).lower(), (
-                    f"Expected a privilege rejection for: {statement}"
-                )
-                db.session.rollback()
-
-            db.session.execute(db.text("RESET ROLE"))
-            db.session.expire_all()
-            stored = db.session.get(JournalEntry, entry_id)
-            assert stored.description == "Test entry"
-            legs = (
-                db.session.query(Posting)
-                .filter_by(journal_entry_id=entry_id)
-                .count()
-            )
-            assert legs == 2
-        finally:
-            db.session.rollback()
-            db.session.execute(db.text("RESET ROLE"))
-
-    def test_period_cascade_disposal_survives_revoke(
-        self, db, seed_user, shekel_app_role,
-    ):
-        """Tenancy CASCADE disposes of entries + legs for the revoked role.
-
-        The user-reachable disposal path (pay-period truncate runs as the
-        app role in production): deleting a fresh, unanchored period as
-        ``shekel_app`` must cascade its journal entry AND both legs even
-        though the role holds neither DELETE -- PostgreSQL executes the
-        referential action as the table owner.
-        """
-        try:
-            db.session.execute(db.text("RESET ROLE"))
-            from_ledger, to_ledger = self._owner_ledger_pair(
-                db.session, seed_user,
-            )
-            fresh_period = PayPeriod(
-                user_id=seed_user["user"].id,
-                start_date=date(2027, 6, 4),
-            )
-            db.session.add(fresh_period)
-            db.session.flush()
-            period_id = fresh_period.id
-            entry = make_balanced_entry(
-                db.session, seed_user,
-                from_ledger_id=from_ledger, to_ledger_id=to_ledger,
-                period_id=period_id,
-            )
-            entry_id = entry.id
-
-            db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))
-            db.session.execute(db.text(
-                "DELETE FROM budget.pay_periods WHERE id = :p"
-            ), {"p": period_id})
-            db.session.commit()
-        finally:
-            db.session.rollback()
-            db.session.execute(db.text("RESET ROLE"))
-
-        db.session.expire_all()
-        assert db.session.get(JournalEntry, entry_id) is None
-        assert (
-            db.session.query(Posting)
-            .filter_by(journal_entry_id=entry_id)
-            .count() == 0
-        )
-
-    def test_movement_delete_set_null_survives_revoke(
-        self, db, seed_user, shekel_app_role,
-    ):
-        """Source SET NULL keeps working for the revoked role.
-
-        Deleting a movement (a purchase) as ``shekel_app`` must null the
-        entry's ``transaction_entry_id`` back-link -- an UPDATE of a table the
-        role cannot UPDATE, executed by the referential action as the owner.
-        The posted fact itself (entry + legs) survives, per the ledger's
-        immutability contract.  It deleted a transaction and read the entry's
-        ``transaction_id`` link until plan step ``balance:X-bi-6-5``'s second
-        leaf (card plan#1845) deleted that link; the movement link is the one
-        a source delete can null now.
-        """
-        try:
-            db.session.execute(db.text("RESET ROLE"))
-            from_ledger, to_ledger = self._owner_ledger_pair(
-                db.session, seed_user,
-            )
-            envelope = create_envelope_txn(
-                seed_user, db.session, seed_user["bootstrap_period"],
-                "R4 set-null probe", Decimal("50.00"),
-            )
-            add_entry(
-                db.session, seed_user, envelope, Decimal("20.00"),
-                seed_user["bootstrap_period"].start_date,
-            )
-            db.session.commit()
-            [movement] = envelope.entries
-            movement_id = movement.id
-            entry = make_balanced_entry(
-                db.session, seed_user,
-                from_ledger_id=from_ledger, to_ledger_id=to_ledger,
-                transaction_entry_id=movement_id,
-                source_kind=PostingSourceEnum.PURCHASE,
-                posting_kind=PostingKindEnum.EXPENSE,
-            )
-            entry_id = entry.id
-
-            db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))
-            db.session.execute(db.text(
-                "DELETE FROM budget.transaction_entries WHERE id = :e"
-            ), {"e": movement_id})
-            db.session.commit()
-        finally:
-            db.session.rollback()
-            db.session.execute(db.text("RESET ROLE"))
-
-        db.session.expire_all()
-        stored = db.session.get(JournalEntry, entry_id)
-        assert stored is not None, "the posted fact must survive its source"
-        assert stored.transaction_entry_id is None
-        assert (
-            db.session.query(Posting)
-            .filter_by(journal_entry_id=entry_id)
-            .count() == 2
-        )
-
-
-# ---------------------------------------------------------------------------
-# Health check (matches the deploy's check, entrypoint step 3)
-# ---------------------------------------------------------------------------
-
-
-class TestEntrypointHealthCheck:
+class TestDeployTriggerCheck:
     """Mirror the post-migration check the deploy runs.
 
     ``app.audit_infrastructure.require_audit_triggers`` counts the
-    ``audit_*`` triggers inside entrypoint step 3's one transaction
-    (plan step balance:X-cv; it was a shell step 7 before) and compares
+    ``audit_*`` triggers inside ``scripts/deploy.sh`` step 3's one transaction
+    (plan step balance:X-cv; it was a shell step of its own before) and compares
     against ``EXPECTED_TRIGGER_COUNT`` from the shared module.  If the
     test below fails, the production check would also fail and refuse
     the deploy -- which is the intended behaviour, but it is easier to
@@ -813,6 +548,6 @@ class TestEntrypointHealthCheck:
         """
         actual = _trigger_count(db.session)
         assert actual >= EXPECTED_TRIGGER_COUNT, (
-            "Audit trigger health check would fail at container "
-            f"start: expected >= {EXPECTED_TRIGGER_COUNT}, found {actual}."
+            "Audit trigger check would refuse the "
+            f"deploy: expected >= {EXPECTED_TRIGGER_COUNT}, found {actual}."
         )

@@ -1,6 +1,6 @@
-"""The migration pre-flight, before anything is written: both images' listings read whole, a target
-older than the database refused, a broken probe never read as safe, and the stamp read that
-waits for a step 3 still ending.
+"""The pre-flight, before anything is written: both images' listings read whole; a target older than
+the database, compose files with no migrate service and a target they cannot run each refused; a
+broken probe never read as safe; and the stamp read that waits for a step 3 still ending.
 """
 
 from __future__ import annotations
@@ -18,16 +18,19 @@ from ._helpers import (
     _OLD,
     _NEW,
     _flat,
+    _as_read,
     _said,
     _MIGRATION_BEARING,
+    _NO_MIGRATIONS,
     _DOWNGRADE,
     _refusal,
     _NEW_SHORT,
+    _OLD_SHORT,
 )
 
 
 class TestThePreflightIsHonest:
-    """The classification itself, since every branch above turns on it."""
+    """The classification itself, since every branch the other parts grade turns on it."""
 
     def test_it_reports_a_migration_bearing_release(self, stack):
         """The added revisions are named, not merely counted."""
@@ -177,6 +180,165 @@ class TestABrokenProbeIsNeverReadAsSafe:
         assert stack.dumps == []
 
 
+class TestThePreflightAsksWhetherThePreviousImageRunsHere:
+    """Card plan#2166: a re-pin is a recovery only under compose files the image can run.
+
+    The migrate service runs ``scripts/owner_entrypoint.sh`` from the app's
+    image, which an image built before the card does not hold, so the
+    pre-flight asks the CURRENT image for it and the dry run reports the
+    answer.  The first release of the card is the case it is absent.
+    """
+
+    def test_an_image_that_runs_here_keeps_the_rollback_claim(self, stack):
+        """The probe answers yes: the ordinary claim, and no other."""
+        result = stack.run(dry_run=True, **_NO_MIGRATIONS)
+        output = _as_read(result.stdout + result.stderr)
+        assert result.returncode == 0, output
+        assert "runs under the compose files in place, so the rollback applies as usual" in (
+            output)
+        assert "CANNOT run" not in output
+
+    def test_an_image_that_cannot_run_here_is_named_and_no_rollback_claimed(
+        self, stack,
+    ):
+        """The probe answers no: the dry run says a failure is refused, and changes nothing."""
+        result = stack.run(dry_run=True, old_layout_rc="1", **_NO_MIGRATIONS)
+        output = _as_read(result.stdout + result.stderr)
+        assert result.returncode == 0, output
+        assert (
+            f"{_OLD_SHORT} CANNOT run under the compose files in place: their migrate "
+            "service runs /home/shekel/app/scripts/owner_entrypoint.sh" in output
+        ), output
+        assert "A failure is NOT rolled back by re-pinning it" in output, output
+        assert "rollback applies" not in output, output
+        assert stack.pin == _OLD
+        assert stack.dumps == []
+
+    def test_a_probe_docker_cannot_answer_stops_before_the_dump(self, stack):
+        """docker fails the probe itself: no guess, no dump, no pin written."""
+        result = stack.run(old_layout_rc="125", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        output = _as_read(result.stdout + result.stderr)
+        assert result.returncode == 1, _said(result, calls)
+        assert "could not ask the CURRENT image" in output, _said(result, calls)
+        assert "docker run exited 125" in output, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not any(c.startswith("compose") for c in calls), _said(result, calls)
+
+
+class TestComposeFilesWithNoMigrateServiceAreRefused:
+    """Card plan#2166: the compose files in place must hold the service that runs the deploy.
+
+    The files reach the host by a release's host steps and the image by this script, so a run
+    before those steps meets files from before the card: nothing there would run the target's
+    deploy, and its web server refuses the superuser's password they hand it.
+    """
+
+    #: What compose lists of the release before the card: no service that runs a deploy.  One
+    #: whose name only holds the migrate service's is not it.
+    _BEFORE = "db\nvalkey\napp\nmigrate-notes\n"
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    @pytest.mark.parametrize("old_layout_rc", ["0", "1"])
+    def test_a_run_is_refused_with_nothing_changed(self, stack, dry_run, old_layout_rc):
+        """A dry run and a deploy alike: refused naming the folder and the host steps, after
+        the stamp and the migrations are reported, before the dump, the pin and any
+        container; and nothing is claimed of either image under a migrate service the files
+        do not hold."""
+        result = stack.run(dry_run=dry_run, health="healthy", services=self._BEFORE,
+                           old_layout_rc=old_layout_rc, new_layout_rc=old_layout_rc,
+                           **_MIGRATION_BEARING)
+        calls = stack.invocations
+        said = _flat(result.stderr)
+        assert result.returncode == 1, _said(result, calls)
+        assert f"the compose files in {stack.shekel_dir} hold no migrate service" in said, (
+            _said(result, calls))
+        assert "docs/runbook/2_deployment.md 2.5 and 2.6. Nothing has been changed." in said, (
+            _said(result, calls))
+        assert "database is stamped at: 0001" in result.stdout, _said(result, calls)
+        assert "MIGRATION-BEARING release" in result.stdout, _said(result, calls)
+        assert "run under the compose files in place" not in _as_read(
+            result.stdout + result.stderr), _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not any(c.startswith("compose") for c in calls), _said(result, calls)
+
+    def test_a_rollback_by_hand_is_refused_too(self, stack):
+        """``--rollback`` to an image the machine holds asks the files the same question."""
+        result = stack.run(rollback=_NEW, services=self._BEFORE, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert "hold no migrate service" in _flat(result.stderr), _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+
+    def test_files_compose_cannot_read_are_refused_in_its_own_words(self, stack):
+        """Compose refuses the files, as for a setting ``.env`` lacks: no guess, its error
+        shown, no dump, no pin written."""
+        result = stack.run(health="healthy", config_rc="1", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _flat(result.stderr)
+        assert result.returncode == 1, _said(result, calls)
+        assert "required variable OWNER_ROLE_PASSWORD is missing a value" in said, (
+            _said(result, calls))
+        assert f"could not read the compose files in {stack.shekel_dir}" in said, (
+            _said(result, calls))
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+
+    def test_the_files_read_are_the_stacks(self, stack):
+        """The question is asked in the stack's folder, whose files ``up`` would run."""
+        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert "files-read: compose config --services" in calls, _said(result, calls)
+        assert f"files-read-in: {stack.shekel_dir}" in calls, _said(result, calls)
+
+    def test_a_dump_only_run_asks_nothing_of_the_files(self, stack):
+        """The release's same-day dump is taken before its host steps, under the old files."""
+        result = stack.run(args=["--dump-only"], services=self._BEFORE, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert not any(c.startswith("files-read") for c in calls), _said(result, calls)
+        assert len(stack.dumps) == 1, _said(result, calls)
+
+
+class TestATargetThatCannotRunHereIsRefused:
+    """Card plan#2166: an image that cannot run under the compose files in place is never deployed.
+
+    ``--rollback`` takes any image the machine holds, one built before the card among them.  Its
+    migrate container could not start, so its ``up`` would fail once the app serving now had been
+    replaced: the pre-flight refuses it instead, though it resolves the stamp.
+    """
+
+    def test_it_is_refused_before_the_dump_naming_the_compose_files(self, stack):
+        """The probe answers no for the target: no dump, no pin written, no container."""
+        result = stack.run(health="healthy", new_layout_rc="1", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _flat(result.stderr)
+        assert result.returncode == 1, _said(result, calls)
+        assert "the TARGET image cannot run under the compose files in place" in said, (
+            _said(result, calls))
+        assert "/home/shekel/app/scripts/owner_entrypoint.sh" in said, _said(result, calls)
+        assert "takes the compose files it ran under as well as its reference" in said, (
+            _said(result, calls))
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+        assert not any(c.startswith("compose") for c in calls), _said(result, calls)
+
+    def test_a_probe_docker_cannot_answer_stops_before_the_dump(self, stack):
+        """docker fails the target's probe: no guess, no dump, no pin written."""
+        result = stack.run(health="healthy", new_layout_rc="125", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _flat(result.stderr)
+        assert result.returncode == 1, _said(result, calls)
+        assert "could not ask the TARGET image" in said, _said(result, calls)
+        assert "docker run exited 125" in said, _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
+        assert stack.dumps == [], _said(result, calls)
+
+
 class TestInitDatabaseStillRaises:
     """R-R14's other prohibition, tested by behaviour rather than by shape.
 
@@ -236,10 +398,11 @@ def _the_script_s_stamp_read() -> str:
 class TestTheStampReadWaitsForAStep3StillEnding:
     """Plan step balance:X-cv, ruling R-BAL115: the re-read's SQL, on real PostgreSQL.
 
-    The stub above can pin only how the stamp question is SPELLED.  This runs
+    The stub (``_helpers.py``'s ``_write_fake_docker``) can pin only how the
+    stamp question is SPELLED.  This runs
     the script's own statement against the test database while another
     connection holds an uncommitted stamp UPDATE -- the state a stopped
-    container's entrypoint step 3 leaves when its COMMIT is still on the
+    deploy's step 3 leaves when its COMMIT is still on the
     wire -- and measures that the read WAITS for it (PostgreSQL reports the
     reader blocked on a lock) and then returns the COMMITTED stamp, not the
     one it would have read past.

@@ -15,9 +15,10 @@ changes ``budget.pay_periods``.  That single home is why plan step
 ``pay_calendar:C4-c`` could drop ``end_date`` and ``period_index`` in one
 place: while they were stored, the rule that they equalled the derivation
 over the owner's paydays lived there and nowhere else.  What stays here is
-the orchestration -- the doors, and which reconciles a wipe owes; the two
-gates they consult (which periods may go: the lock classifier and the discard
-count) moved to :mod:`app.services.pay_period_gates` at plan step
+the orchestration -- the doors, and which ledger re-syncs a wipe owed until
+plan task plan#3076 deleted them; the two gates they consult (which periods
+may go: the lock classifier and the discard count) moved to
+:mod:`app.services.pay_period_gates` at plan step
 ``pay_calendar:C14-f``.
 
 **Nothing here REPOPULATES any more, and that is ruling R-R38** (plan step
@@ -63,12 +64,12 @@ benign only because a period cannot become historical between two statements of
 one transaction.  And the day it read was ``date.today()``, the PROCESS clock,
 where these decisions are made against the OWNER's calendar: finding
 **balance:N-191** named this module's two sites, and the developer ruled the
-owner's day on 2026-08-19.  **TWO of the repository's THREE compose files pin
-``TZ: America/New_York``** -- ``deploy/docker-compose.prod.yml`` (what is
-deployed) and ``docker-compose.dev.yml`` -- so the two clocks are equal there;
-the repo-root ``docker-compose.yml``, whose own first line calls it the
-production compose, pins nothing, and neither does CI, a script or a bare
-``flask run``.  Where they differ the owner's day is the EARLIER one, so exactly
+owner's day on 2026-08-19.  **The image pins ``TZ=America/New_York``** (its
+``Dockerfile``), so every container of the app runs it -- production's
+(``deploy/docker-compose.prod.yml``), the dev stack's and the repo-root
+``docker-compose.yml``'s -- and the two clocks are equal there; CI, a script
+and a bare ``flask run`` run whatever zone their process is given.  Where they
+differ the owner's day is the EARLIER one, so exactly
 two decisions flip and both admit MORE: a paycheck ending yesterday-in-UTC is
 still current, and a paycheck opening tomorrow-in-UTC is still unstarted.
 Settled money and a held payment or purchase lock either way.
@@ -90,8 +91,6 @@ from app.exceptions import (
     PayPeriodUnresolved,
 )
 from app.services import (
-    account_posting_service,
-    loan_posting_service,
     pay_period_gates,
     pay_period_write,
 )
@@ -251,20 +250,23 @@ def remove_earlier_pay_periods(user_id: int, start_from_period_id: int) -> int:
       amending **R-PC114**, which refused a removal that moved a booked
       total).  Worked out from the records
       (:func:`~app.services.ledger_lines.worked_out_lines`), a total moves
-      only if a record holding money goes.  The delete reaches only rows,
-      transfers and journal entries, the three tables keyed to a paycheck,
-      and the gate refuses a row or a transfer holding money.  An opening or
-      a true-up holds no paycheck of its own: the ledger files one dated
-      before the first paycheck in the earliest, so an added paycheck can
+      only if a record holding money goes.  The delete reaches only rows and
+      transfers, the tables keyed to a paycheck that hold money (the stored
+      ledger's journal entries are keyed to one too, and hold no row since
+      migration ``d913d743c78c`` emptied them), and the gate refuses a row
+      or a transfer holding money.  An opening or
+      a true-up holds no paycheck of its own: a reader windowing the ledger
+      by paycheck files one dated before the first paycheck in the earliest
+      (``ledger_lines.LedgerLine.filed_period_id``), so an added paycheck can
       hold a loan's opening from years back, and once that paycheck goes it
-      files in the new first one.  What this door
-      still owes is the store's upkeep: its delete takes the stored entries
-      the head holds, and Reset's two re-syncs (:func:`_refile_ledger`) book
-      them on the kept paychecks until the store is deleted.
+      files in the new first one.  *Until plan task plan#3076 this door also
+      kept the stored ledger up: its delete took the stored entries the head
+      held, and Reset's two re-syncs (``_refile_ledger``) booked them on the
+      kept paychecks.  No door writes the store now.*
 
     Nothing is populated: a removal records no payday.  Deletion is the
     writer's one bulk ``DELETE``, whose cascade takes the template rows and
-    transfers the gate let go and the head's journal entries.  **Every
+    transfers the gate let go.  **Every
     refusal is asked before any write**: the gate's before the writer is
     called, R-PC110's inside it before its first write, so a refusal leaves
     nothing behind whoever called.
@@ -303,35 +305,9 @@ def remove_earlier_pay_periods(user_id: int, start_from_period_id: int) -> int:
     )
     if not doomed:
         return 0
-    removed = pay_period_write.retire_paydays(
+    return pay_period_write.retire_paydays(
         user_id, {period.period_id for period in doomed},
     )
-    _refile_ledger(user_id)
-    return removed
-
-
-def _refile_ledger(user_id: int) -> None:
-    """Re-derive the owner's loan and account ledger corrections onto their schedule.
-
-    The two re-syncs a schedule change owes the posted ledger, in the order
-    :func:`reset_pay_periods` has always run them: a loan's opening and
-    true-up entries, then every account's opening and anchor corrections,
-    each re-derived from the records they come from (``LoanParams`` and the
-    loan's statements, the account's assertions) and filed through
-    ``PayCalendar.filing_period`` on the schedule as it now stands.  The
-    loan half does more than its name says: it also reconciles a loan
-    payment's split corrections and re-dates a settled payment's cash
-    entries (``sync_transfer_postings``, which reaches the paying
-    account's ledger too).  Reset
-    needs it because its wipe took them; "Remove earlier paychecks"
-    (**R-PC114**) because its delete took the ones the ledger had filed in
-    the removed paychecks.
-
-    Args:
-        user_id: The owning user's id.
-    """
-    loan_posting_service.resync_user_loan_postings(user_id)
-    account_posting_service.resync_user_account_anchor_postings(user_id)
 
 
 def truncate_pay_periods(
@@ -639,34 +615,34 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
          writer's own rule rather than a cascade (plan step C17-a).
       4. Generate the fresh schedule from ``new_start_date``, minting its
          one era there.
-      5. Re-sync each of the user's loans' genesis postings onto the
-         rebuilt schedule (:func:`loan_posting_service.resync_user_loan_postings`).
-         A loan's opening / true-up ledger entries carry a ``pay_period_id``
-         and so CASCADE-delete with the wiped periods, but they exist
-         independently of any settled row or transfer, so the zero-settled gate
-         does NOT keep them; their SOURCE facts (``LoanParams`` and the
-         ``user_trueup`` ``LoanAnchorEvent`` rows) survive, so this re-derives
-         and re-posts them attributed to the new periods.  Then the same for
-         the non-loan accounts' anchor corrections (Build-Order Step 5,
-         :func:`account_posting_service.resync_user_account_anchor_postings`):
-         the wipe took their correction ENTRIES, which are keyed on a pay
-         period, but not the assertions those entries derive from -- so this
-         re-derives every one of the user's real assertions onto the rebuilt
-         schedule rather than one fabricated opening per account.
+
+    The worked-out ledger files each loan's and account's opening and
+    true-ups on the rebuilt schedule by their days: their SOURCE facts
+    (``LoanParams``, the loan's statements, the accounts' assertions) carry no
+    pay period, so the wipe does not reach them.
+
+    *A step 5 stood here until plan task plan#3076, which deleted it with the
+    stored ledger's doors:* it re-synced each loan's genesis postings and
+    every account's anchor corrections onto the rebuilt schedule
+    (``_refile_ledger``), because their stored ENTRIES carry a
+    ``pay_period_id`` and CASCADE-deleted with the wiped periods while the
+    facts they derive from survived.
 
     **The REPOPULATION left this list at plan step R7d-c-1** (ruling
     **R-R38**), and it moved to the CALLER rather than merely to the end: it
-    used to run between steps 4 and 5, and it runs after both re-syncs now.
+    used to run between steps 4 and 5, and it ran after both re-syncs from
+    then until plan task plan#3076.
 
-    **Neither re-sync can see what the repopulation writes, and the reason is
-    ONE property rather than a list of readers: both read only what has
-    SETTLED.**  The account side reads the account's DATED movements
-    (``cash_ledger.settled_cash_facts``, through the read fold's assertion
-    replay since plan task plan#2525; it read the linked ledger's nonzero
-    per-row nets until then), and every read the loan side makes of
-    ``budget.transactions`` or ``budget.transfers`` is keyed on a set of ids
-    taken from ``budget.journal_entries`` -- the stale lineage transfers and
-    stale payment shadows, and the loan walk's own ``settled_income_legs``.
+    *History, with the re-syncs:* **neither re-sync could see what the
+    repopulation writes, and the reason was ONE property rather than a list of
+    readers: both read only what has SETTLED.**  The account side read the
+    account's DATED movements (``cash_ledger.settled_cash_facts``, through the
+    read fold's assertion replay since plan task plan#2525; it read the linked
+    ledger's nonzero per-row nets until then), and the loan side read only the
+    loan walk's own
+    ``settled_income_legs`` (its lineage pass's reads of stale transfers, keyed
+    on ids taken from ``budget.journal_entries``, went at plan task
+    plan#3093).
     A freshly generated row is ``Projected``, carries no dated movement and
     posts nothing, so it is in none of those sets.  *A first
     draft of this paragraph said the account half "reads no transaction or
@@ -677,10 +653,10 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     property is stated instead of the roll-call.*  The pre-split order was
     measured equal on 82 journal entries (2026-08-27); this is why it is equal.
 
-    **The other direction is what R7d-c-2 makes load-bearing.**  The wipe
-    CASCADE-deletes the loan's genesis entries, so the OLD order generated
-    against an EMPTIED loan ledger and the new one generates against the
-    re-posted ledger.  Before plan step R7d-c-2 nothing on the generation
+    **The other direction is what R7d-c-2 made load-bearing**, while the
+    re-syncs stood.  The wipe CASCADE-deleted the loan's genesis entries, so
+    the OLD order generated against an EMPTIED loan ledger and the new one
+    against the re-posted ledger.  Before plan step R7d-c-2 nothing on the generation
     path read a loan (its reads off the schedule were four of
     ``schedule.calendar`` and two of ``schedule.write_period_ids``), so the
     order was invisible; since R7d-c-2 the pass folds the loan through
@@ -728,26 +704,22 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
         ValidationError: ``record_paydays`` rejects the batch (an invalid
             start date or cadence).
     """
-    # Reset is gated on zero settled, non-deleted rows and transfers.
-    # Build-Order Step 3 note: this same gate keeps the CASH double-entry
-    # postings consistent across a reset -- the wipe below deletes the user's
-    # pay periods, and journal_entries.pay_period_id is ON DELETE CASCADE, so a
-    # period holding settled (posted) rows or transfers would dispose its cash
-    # journal entries + legs at the DB tier (outside the ORM, where the
-    # balanced-journal trigger never fires on DELETE).  Because any settled,
-    # non-deleted row or transfer blocks the reset entirely, no live settled
-    # item's posting is ever wiped.  Whoever relaxes this gate MUST first
-    # reverse those postings, a row's and a transfer's alike, through the one
-    # act that reverses and deletes a movement
-    # (movement_removal.remove_movements, ruling plan#2564).
+    # Reset is gated on zero settled, non-deleted rows and transfers, so no
+    # settled paycheck's history is rewritten under it (the docstring's
+    # reason).  While the stored ledger was written the same gate also kept
+    # its CASH double-entry postings consistent across a reset (Build-Order
+    # Step 3): journal_entries.pay_period_id was ON DELETE CASCADE, so a period
+    # holding settled (posted) rows or transfers would have disposed of their
+    # cash journal entries + legs at the DB tier.  No door wrote that ledger
+    # after plan task plan#3097, and plan step plan#2915 dropped its tables.
     #
-    # The gate does NOT protect a LOAN's genesis postings: a loan's opening /
-    # true-up entries exist without any settled row or transfer (a payment-less
-    # configured loan posts its opening at params-create), so the wipe DOES
-    # CASCADE-delete them.  That is safe because their source facts (LoanParams,
-    # user_trueup LoanAnchorEvent) survive the wipe, and
-    # ``resync_user_loan_postings`` below re-posts them onto the rebuilt
-    # schedule in this same transaction (review M2 / R7).
+    # The gate never protected a LOAN's stored genesis postings: a loan's
+    # opening / true-up entries existed without any settled row or transfer,
+    # so the wipe CASCADE-deleted them, safely, because nothing read them and
+    # their source facts (LoanParams, the loan's statements) survive the wipe,
+    # which the worked-out ledger reads.  (A re-sync below re-posted them onto
+    # the rebuilt schedule in this same transaction until plan task plan#3076,
+    # review M2 / R7.)
     settled = pay_period_gates.settled_item_count(user_id)
     if settled > 0:
         raise PayPeriodResetBlocked(settled_count=settled)
@@ -775,22 +747,10 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
         user_id, new_start_date, num_periods, rhythm,
         retiring_ids=pay_period_write.owner_period_ids(user_id),
     )
-    # Re-post the loan genesis (opening / true-up) corrections the period
-    # CASCADE wiped: their source facts survived, so this re-derives them
-    # onto the rebuilt schedule inside this transaction (review M2 / R7).
-    # Then the same for the NON-loan accounts' anchor corrections (Build-Order
-    # Step 5): the wipe CASCADEd their opening / true-up ENTRIES with the old
-    # periods, but no longer their assertions (ruling R-EO), so this re-derives
-    # every real assertion's correction onto the rebuilt schedule.  Both are
-    # ``_refile_ledger``, which "Remove earlier paychecks" runs too.  Post-reset
-    # is clean by construction, and since plan step X-f3b the reason is the
-    # CASCADE rather than the gate alone: a PURCHASE whose bank posting day is
-    # recorded posts its own cash leg even under a Projected envelope (ruling
-    # **R-FM**), so the zero-settled gate no longer implies "nothing has
-    # posted".  What it does still imply, and what matters here, is that every
-    # journal entry the wipe reaches carries a ``pay_period_id`` and goes WHOLE
-    # -- both legs of each balanced pair -- along with the transactions and
-    # purchases that sourced them.  So each account walks to exactly the
-    # balance its latest assertion declares.
-    _refile_ledger(user_id)
+    # The two re-syncs of the stored ledger (``_refile_ledger``, which "Remove
+    # earlier paychecks" ran too) stood here until plan task plan#3076: the
+    # wipe CASCADEd the loans' genesis entries and the accounts' opening /
+    # true-up ENTRIES with the old periods, and they re-posted them onto the
+    # rebuilt schedule.  The worked-out ledger files each one by its day, and
+    # plan step plan#2915 dropped the stored ledger's tables.
     return new_periods

@@ -60,10 +60,11 @@ def insert_origination_rate(loan_params, interest_rate):
         ``db.session.add()``'d but not committed.  The caller's existing
         ``db.session.commit()`` carries the row into the same transaction.
     """
-    # pylint: disable=import-outside-toplevel  -- avoid module-load
-    # circular deps via models package; tests/_test_helpers loads
-    # early enough that an unconditional top-level import would
-    # snowball into ref_cache / Flask app bootstrapping.
+    # Pylint: ``import-outside-toplevel`` -- avoid module-load circular deps
+    # via the models package; tests/_test_helpers loads early enough that an
+    # unconditional top-level import would snowball into ref_cache / Flask
+    # app bootstrapping.
+    # pylint: disable=import-outside-toplevel
     from app.extensions import db
     from app.models.loan_features import RateHistory
 
@@ -77,182 +78,32 @@ def insert_origination_rate(loan_params, interest_rate):
     return row
 
 
-def _sync_loan_ledger(loan_account_id):
-    """Reconcile a loan's genesis ledger, exactly as every production writer does.
-
-    The shared write-through step of the three loan fixtures below
-    (:func:`create_loan_account`, :func:`insert_trueup_event`,
-    :func:`insert_tracking_start_event`).  Every production path that creates or
-    re-bases a loan's anchors reconciles the genesis postings in the SAME
-    transaction as the source row:
-
-    * ``loan.create_params`` / ``loan.update_params`` call
-      :func:`~app.services.loan_posting_service.sync_loan_postings_all_scenarios`
-      (``app/routes/loan/params.py:125`` and ``:177``).
-    * The balance true-up and the tracking-start opening both route through
-      :func:`app.services.loan_anchor_service._append_loan_anchor_and_sync`, which
-      appends the event, re-syncs, and commits (``anchor_service.py:390``).
-
-    The property that matters, and the one this helper reproduces, is that the
-    event and its postings land in the SAME transaction -- never an event alone.
-    This helper flushes rather than commits, keeping the existing fixture contract
-    (the caller owns the transaction and commits with the rest of its setup).
-
-    Without this, a fixture-built loan carries anchor rows but NO opening
-    posting -- a state production cannot produce, and the one every loan built
-    through these helpers used to be in (so it exercised the no-ledger fallback
-    while production always took the ledger path).
-
-    **Scope, stated plainly so nobody over-trusts it.**  This reaches only loans
-    built through :func:`create_loan_account` / :func:`create_loan_with_trueup` /
-    :func:`insert_trueup_event` / :func:`insert_tracking_start_event`.  Roughly
-    twenty test modules still hand-roll a loan (a bare ``LoanParams(...)`` insert;
-    e.g. ``tests/test_services/test_balance_at/_helpers.py::_make_mortgage``, a near-copy of
-    :func:`create_loan_account`).  Such a loan gets a ledger only if one of the
-    anchor helpers above happens to be called on it afterwards, and otherwise has
-    none at all -- ``test_year_end_summary_service.py``'s hand-built loan is in
-    exactly that state.  That coupling is invisible at the call site and is a real
-    trap; routing the hand-rolled builders through this factory is a follow-up
-    (and a prerequisite for the fail-loud read seam, which turns a ledger-less loan
-    into a raise).
-
-    Deliberately calls the PLAIN sync rather than production's
-    :func:`~app.services.loan_posting_service.sync_all_scenarios_or_duplicate`:
-    the duplicate-translating wrapper exists to turn a user's double-click into
-    idempotent success, and it does so by ROLLING BACK.  In a fixture that would
-    silently discard the test's setup; a duplicate anchor written by a fixture is
-    a bug in the fixture and must fail loud.
-
-    Flushes but does NOT commit -- the caller owns the transaction boundary, the
-    same contract the production chokepoints keep.
-
-    **No future-anchor guard, because there is nothing left to guard.**  This
-    helper used to assert that no user-asserted anchor was dated after the sync's
-    as-of, because the walk DROPPED such an anchor and left the loan half-opened
-    (opening present, true-up missing) -- a state that looked ledger-backed and
-    was not.  The walk no longer reads a clock: it records every anchor the loan
-    carries, whatever its date, and the readers decide what has happened
-    (``loan_ledger.walk_loan_ledger``).  So a fixture's anchor
-    posts whatever its date, and a fixture can no longer build the half-opened
-    loan by accident.
-
-    Args:
-        loan_account_id: The loan whose genesis ledger to reconcile.
-    """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as every
-    # other helper in this module: the services package must not load at
-    # tests/_test_helpers import time.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.services import loan_posting_service
-
-    loan_posting_service.sync_loan_postings_all_scenarios(loan_account_id)
-    db.session.flush()
-
-
-def clear_loan_ledger(loan_account_id):
-    """Delete a loan's genesis postings -- the BROKEN state production cannot make.
-
-    The exact inverse of :func:`_sync_loan_ledger`: removes the journal entries
-    the loan sync produces (``loan_opening``, ``loan_trueup``, and the
-    ``loan_payment`` split corrections) on any of the loan's own ledger accounts,
-    leaving the Step-2/3 CASH entries untouched.  The posting ledger is
-    append-only (the ORM blocks deletes on ``budget.journal_entries`` /
-    ``budget.account_postings``), so it clears them via raw SQL.
-
-    A configured loan with no opening posting is NOT a legitimate state: the
-    opening is written in the same transaction as the ``LoanParams``
-    (``app/routes/loan/params.py:125``), the Step-4 migration backfilled every
-    pre-existing loan, and ``pay_period_admin.reset_pay_periods`` re-syncs.  This
-    helper exists so the handful of tests that pin behaviour ON that broken state
-    -- the readers' ``None`` contract, and the seam's fail-loud raise -- can
-    construct it EXPLICITLY and say so at the call site.
-
-    It is deliberately the only way to build a ledger-less loan THROUGH THESE
-    HELPERS (a hand-rolled ``LoanParams`` insert still yields one by omission --
-    see :func:`_sync_loan_ledger`).  A boolean ``open_ledger=False`` knob on
-    :func:`create_loan_account` would leave a casual escape hatch back onto the
-    fallback path this arc exists to delete; a call to something named
-    ``clear_loan_ledger`` cannot be made by accident.
-
-    Commits.
-
-    Args:
-        loan_account_id: The loan whose genesis ledger to remove.
-    """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention every
-    # helper in this module follows.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import PostingSourceEnum
-    from app.extensions import db
-
-    # ID-based, never a name-string compare (the project's ref-table rule): the
-    # three source kinds the loan sync emits.
-    genesis_source_ids = [
-        ref_cache.posting_source_id(source)
-        for source in (
-            PostingSourceEnum.LOAN_OPENING,
-            PostingSourceEnum.LOAN_TRUEUP,
-            PostingSourceEnum.LOAN_PAYMENT,
-        )
-    ]
-    # A loan owns two shapes of ledger account: the LINKED one (``account_id``)
-    # and its derived opening-equity / interest / escrow / refund ones
-    # (``loan_account_id``).  Scope to entries of a genesis kind touching either.
-    #
-    # The entry ids are resolved to a Python list FIRST, deliberately: the
-    # predicate reaches the entry THROUGH its postings, so deleting the postings
-    # would empty the predicate and strand every journal-entry header behind it.
-    entry_ids = [
-        row[0] for row in db.session.execute(db.text("""
-            SELECT DISTINCT je.id
-            FROM budget.journal_entries je
-            JOIN budget.account_postings p ON p.journal_entry_id = je.id
-            JOIN budget.ledger_accounts la ON la.id = p.ledger_account_id
-            WHERE je.source_kind_id = ANY(:src)
-              AND (la.account_id = :a OR la.loan_account_id = :a)
-        """), {"a": loan_account_id, "src": genesis_source_ids}).all()
-    ]
-    if not entry_ids:
-        return
-    # Legs before the header, for explicitness -- the FK CASCADE would do it
-    # either way, and the ordering carries no safety property: the balanced-entry
-    # constraint trigger fires AFTER INSERT OR UPDATE only
-    # (``app/posting_infrastructure.py:151``), never on DELETE, so an entry cannot
-    # be caught mid-delete with too few legs.
-    db.session.execute(db.text(
-        "DELETE FROM budget.account_postings "
-        "WHERE journal_entry_id = ANY(:ids)"
-    ), {"ids": entry_ids})
-    db.session.execute(db.text(
-        "DELETE FROM budget.journal_entries WHERE id = ANY(:ids)"
-    ), {"ids": entry_ids})
-    db.session.commit()
-
-
 def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
     """Append a user-trueup :class:`LoanAnchorEvent` asserting a balance.
 
     Mirrors the production balance-trueup path
     (:func:`app.services.loan_anchor_service.apply_loan_anchor_true_up`,
-    E-18 / Commit 16): the operator asserts a new dated balance and the
-    resolver replays forward from this latest event.  Under the
-    contractual-schedule balance model, a cash overpayment does NOT
-    auto-reduce the balance, so a fixture that needs a loan in a known
-    state -- in particular paid off (``anchor_balance`` of
-    ``Decimal("0.00")``) -- records it as the explicit operator action
-    it now is: a balance true-up, exactly as the user does after making
-    an extra or lump-sum payment.
+    E-18 / Commit 16): the operator asserts a new dated balance and every
+    loan surface walks the loan from this latest event.  A fixture that
+    needs a loan in a known state -- in particular paid off
+    (``anchor_balance`` of ``Decimal("0.00")``) -- states it with this
+    assertion rather than settling the payments that would reach it.  An
+    extra or lump-sum payment needs none: the walk splits a payment's actual
+    cash, interest and escrow first and the rest principal up to what is
+    owed, so the fold books the excess (``test_the_row_economics.py``'s
+    ``test_extra_payment_row_shows_the_actual_split_and_extra``).  *It said
+    that "under the contractual-schedule balance model" a cash overpayment
+    did not reduce the balance and a true-up recorded it, until plan task
+    plan#3736 measured the fold booking it.*
 
-    Like production, the event is RECONCILED INTO POSTINGS in the same
-    transaction (:func:`_sync_loan_ledger`): ``apply_loan_anchor_true_up`` appends
-    the row and re-syncs every scenario
-    (``loan_anchor_service._append_loan_anchor_and_sync``, which then commits; this
-    helper leaves the commit to its caller).  An un-reconciled true-up
-    does not exist as far as the ledger is concerned -- and the ledger is what
-    every loan surface now reads -- so a fixture that only wrote the event left
-    the loan reporting its pre-true-up balance on every page.
+    Like production, the event row is the whole of the act:
+    ``apply_loan_anchor_true_up`` appends it
+    (``loan_anchor_service._append_loan_anchor_and_commit``, which then
+    commits; this helper leaves the commit to its caller), and every loan
+    surface walks the loan from it on its next read.  *It re-synced the stored
+    ledger's genesis postings here too, as the door did, until plan task
+    plan#3132 deleted that call after plan task plan#3076 had deleted the
+    door's.*
 
     Args:
         loan_params: The :class:`LoanParams` ORM instance, already
@@ -264,11 +115,11 @@ def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
             origination event and becomes the resolver's latest anchor.
 
     Returns:
-        The newly added :class:`LoanAnchorEvent` (added and reconciled into
-        postings, not committed).
+        The newly added :class:`LoanAnchorEvent`, flushed and not committed.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as insert_origination_rate above.
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
+    # insert_origination_rate above.
+    # pylint: disable=import-outside-toplevel
     from datetime import timedelta
     from app import ref_cache
     from app.enums import LoanAnchorSourceEnum
@@ -286,7 +137,7 @@ def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
         ),
     )
     db.session.add(event)
-    _sync_loan_ledger(loan_params.account_id)
+    db.session.flush()
     return event
 
 
@@ -305,11 +156,12 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
     origination (step C1), so a date at/after the tracking-start reads this
     asserted balance and a date before it reads the origination opening held flat.
 
-    Like production, the event is RECONCILED INTO POSTINGS in the same
-    transaction (:func:`_sync_loan_ledger`): ``record_loan_tracking_start``
-    appends the row and re-syncs every scenario (it shares
-    ``loan_anchor_service._append_loan_anchor_and_sync`` with the true-up, which then
-    commits; this helper leaves the commit to its caller).
+    Like production, the event row is the whole of the act:
+    ``record_loan_tracking_start`` appends it (it shares
+    ``loan_anchor_service._append_loan_anchor_and_commit`` with the true-up,
+    which then commits; this helper leaves the commit to its caller).  It
+    re-synced the stored ledger here too until plan task plan#3132, as
+    :func:`insert_trueup_event` says.
 
     Args:
         loan_params: The :class:`LoanParams` ORM instance, already flushed.
@@ -317,11 +169,11 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
         anchor_date: The date the balance was asserted.
 
     Returns:
-        The newly added :class:`LoanAnchorEvent` (added and reconciled into
-        postings, not committed).
+        The newly added :class:`LoanAnchorEvent`, flushed and not committed.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as insert_trueup_event above.
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
+    # insert_trueup_event above.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import LoanAnchorSourceEnum
     from app.extensions import db
@@ -336,7 +188,7 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
         ),
     )
     db.session.add(event)
-    _sync_loan_ledger(loan_params.account_id)
+    db.session.flush()
     return event
 
 
@@ -353,30 +205,24 @@ def create_loan_account(
     Routes the account through the canonical ``account_service.create_account``
     factory (so it gets its origination ``AccountAnchorHistory`` row), inserts a
     ``LoanParams`` row, seeds the origination ``RateHistory`` the loan resolver
-    requires, records the balance stated at setup as the ``tracking_start``
-    assertion the setup door writes (when a caller states one), and OPENS the
-    genesis posting ledger -- so a caller never has to repeat that dance, and
-    cannot accidentally omit a step.
+    requires, and records the balance stated at setup as the
+    ``tracking_start`` assertion the setup door writes (when a caller states
+    one) -- so a caller never has to repeat that dance, and cannot
+    accidentally omit a step.
 
     Seventeen suites used to hand-roll this block (a ``LoanParams(...)`` insert
     beside a copy of the account-factory call).  Every one of them omitted the
-    ledger open, so their loans silently exercised the no-ledger FALLBACK that
-    production never takes -- which is exactly how a $3,455.79 divergence between
-    the two balance producers stayed invisible to the whole suite.  They differed
-    from this factory in only two respects, which are the two knobs below:
-    the account TYPE and the anchor PERIOD.  Everything else was duplication.
+    stored ledger's open, so their loans silently exercised a no-ledger
+    FALLBACK production never took -- which is exactly how a $3,455.79
+    divergence between the two balance producers stayed invisible to the whole
+    suite.  They differed from this factory in only two respects, which are the
+    two knobs below: the account TYPE and the anchor PERIOD.  Everything else
+    was duplication.
 
-    **Always OPENS the loan's genesis ledger** (:func:`_sync_loan_ledger`), which
-    is what ``loan.create_params`` does in the same transaction as the
-    ``LoanParams`` insert (``app/routes/loan/params.py:125``).  There is no
-    opt-out: a configured loan without an opening posting is a state production
-    cannot produce, and a suite built on it exercises the no-ledger fallback that
-    production never takes.  A test that needs that broken loan on purpose builds
-    it explicitly with :func:`clear_loan_ledger`.
-
-    The sync runs after the ``RateHistory`` insert because the genesis walk
-    resolves the loan's rate periods, and the resolver raises on an empty
-    rate-change feed.
+    *It opened the loan's genesis postings in the stored ledger too, as
+    ``loan.create_params`` did, until plan task plan#3132 deleted that call
+    after plan task plan#3076 had deleted the door's; a loan's ledger is
+    worked out from these rows when read.*
 
     Commits before returning so the loan is fully resolvable.
 
@@ -388,8 +234,7 @@ def create_loan_account(
     shape, a loan whose balance today is not what amortizing its origination
     would say.  ``tracked_balance`` / ``tracked_from`` are that pair; given,
     the assertion is appended through :func:`insert_tracking_start_event`
-    (the row the door writes, reconciled into the ledger the way the door
-    does) before the ledger opens.  Omitted, the loan carries only its
+    (the row the door writes).  Omitted, the loan carries only its
     synthesized origination assertion -- the shape of a loan set up on its
     origination day -- and under ruling R-R71 every contractual month after
     origination that a test leaves unrecorded is CHARGED, so a fixture that
@@ -453,9 +298,10 @@ def create_loan_account(
         ValueError: When exactly one of *tracked_balance* / *tracked_from* is
             given, or *tracked_from* is not after *origination_date*.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers above; these pull the models/services
-    # package, which must not load at tests/_test_helpers import time.
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
+    # the loan helpers above; these pull the models/services package, which
+    # must not load at tests/_test_helpers import time.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import AcctTypeEnum, InterestAccrualConventionEnum
     from app.models.loan_params import LoanParams
@@ -509,14 +355,13 @@ def create_loan_account(
     # origination forward -- which is before the wall clock in every fixture
     # here.
     #
-    # Origination alone was measured too tight.  An installment may be settled
-    # EARLY, before the loan closes, and the developer ruled that legitimate:
-    # ``test_balance_at.test_loan_origination.TestLoanNotYetOriginated`` pays a
-    # 2026-05-01 installment on 2026-03-10 against a loan originating
-    # 2026-04-15, which is the ONE shape in which the origination guard is the
-    # guard doing the work.  So the bound is the earliest of the origination,
-    # the assertion and the owner's calendar, which is what the shared helper
-    # already computes.
+    # Once the terms below exist, this record decides nothing: a configured
+    # loan's books open on its origination (ruling plan#3954), and money moved
+    # on or before that day is refused (ruling plan#4040; it said an
+    # installment settled before the loan closes was legitimate until then).
+    # The record is still opened this early because the account exists before
+    # its terms, as at the setup door, and until they are written its record
+    # is the boundary the account is judged by.
     open_books_before_the_first_assertion(
         db_session, account, also_before=origination_date,
     )
@@ -535,11 +380,7 @@ def create_loan_account(
     db_session.flush()
     insert_origination_rate(params, rate)
     if tracked_from is not None:
-        # The door's own order: the assertion is staged before the one ledger
-        # open, and this helper's re-sync IS that open.
         insert_tracking_start_event(params, tracked_balance, tracked_from)
-    else:
-        _sync_loan_ledger(account.id)
     db_session.commit()
     return account
 
@@ -563,8 +404,9 @@ def loan_params_for(db_session, account_id):
         NoResultFound: If the account has no ``LoanParams`` (not a configured
             loan) -- a fixture bug, surfaced rather than papered over with None.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
+    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention
+    # every helper in this module follows.
+    # pylint: disable=import-outside-toplevel
     from app.models.loan_params import LoanParams
 
     return db_session.query(LoanParams).filter_by(account_id=account_id).one()
@@ -599,8 +441,9 @@ def add_escrow_line(
         ``line`` relationship carries the parent line), so a caller can mutate
         ``annual_amount`` to exercise a live escrow change.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
+    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention
+    # every helper in this module follows.
+    # pylint: disable=import-outside-toplevel
     from app.models.escrow_line import EscrowComponentVersion, EscrowLine
     from app.models.loan_params import LoanParams
 
@@ -684,5 +527,54 @@ def create_loan_with_trueup(
             db_session, loan.id, "Tax & Insurance", escrow_annual,
             effective_date=origination_date,
         )
+    db_session.commit()
+    return loan
+
+
+def create_loan_with_a_late_opening_record(
+    seed_user, db_session, *, principal, originated, recorded,
+):
+    """Create a configured loan whose opening RECORD is later than its origination.
+
+    Production's shape (card plan#2436, ruling plan#3954): the Van Loan
+    originated 2023-02-14, and its governing ``budget.account_openings`` row
+    says 2026-04-22, dated by migration ``d3b6f1c8a274`` from the app's own
+    records.  A reader of the record and a reader of the loan's start answer
+    differently on every day after *originated* up to and including
+    *recorded*, which is the window each caller's cases sit in or on the edge
+    of.
+
+    :func:`create_loan_account` opens the record before the origination; the
+    later record is appended with no door in front of it, since the restate
+    door refuses a loan.  The database accepts it: the loan records no money,
+    and its books open on its origination anyway (plan task plan#3960).
+    Commits, so the loan is fully resolvable.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        db_session: The test ``db.session``.
+        principal: What the loan originated owing.  The account takes
+            :func:`create_loan_account`'s default name.
+        originated: The loan's origination date, the day its books start.
+        recorded: The later day its governing opening record names.
+
+    Returns:
+        The committed loan :class:`~app.models.account.Account`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as the
+    # loan helpers above: the models package must not load at import time.
+    from app.models.account_opening import AccountOpening  # pylint: disable=import-outside-toplevel
+    # Pylint: ``import-outside-toplevel`` -- the services package, likewise.
+    from app.services.cash_ledger import account_opening_fact  # pylint: disable=import-outside-toplevel
+
+    loan = create_loan_account(
+        seed_user, db_session, principal=principal, origination_date=originated,
+    )
+    db_session.add(AccountOpening(
+        account_id=loan.id,
+        opened_on=recorded,
+        opening_equity=Decimal("0.00"),
+        source_id=account_opening_fact(loan.id).source_id,
+    ))
     db_session.commit()
     return loan

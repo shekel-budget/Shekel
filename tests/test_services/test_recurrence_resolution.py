@@ -837,8 +837,8 @@ class TestTotality:
 
         **It swept the closed pattern set's own enum until plan step
         R7c-c**, which dropped the column that enum named; plan step R9
-        deleted the enum itself.  ``TestTheOfferSetIsTotal`` in
-        ``test_recurrence_frequency`` is what now sweeps the whole AUTHORABLE
+        deleted the enum itself.  ``TestTheOfferSetIsWhatTheAppCanHonour`` in
+        ``test_recurrence_frequency`` is what now grades the whole AUTHORABLE
         space -- wider than this one, because the closed set could not name
         every cadence the resolver walks.
         """

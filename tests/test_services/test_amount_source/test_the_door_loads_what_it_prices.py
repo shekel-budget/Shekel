@@ -53,9 +53,6 @@ from tests._test_helpers import (
     add_entry,
     add_txn,
     capture_sql_statements,
-    create_savings_account,
-    generate_transfer_of,
-    transfer_repriced_by_the_owner,
 )
 
 from ._helpers import (
@@ -64,13 +61,14 @@ from ._helpers import (
     _OLD_PRICE,
     _PAYCHECK_UNDER_OLD_PRICE,
     _basis_for,
-    _generated_transfer,
     _legs_of,
     _loan_payment,
     _mortgage,
     _priced_template,
+    _priced_transfer_template,
     _salary_template,
     _template_row,
+    _template_transfer,
 )
 
 
@@ -190,18 +188,11 @@ def _forty_legs(seed_user, seed_periods):
     definition is missing (``_inputs_missing``).  A leg is priced as its
     transfer (ruling plan#1983): forty items over twenty parents.
     """
-    savings = create_savings_account(
-        seed_user, _db.session, "Money Market", Decimal("5000.00"),
-    )
     ids = set()
     for number in range(2):
-        first, template = _generated_transfer(
-            seed_user, seed_periods[0], savings, name=f"Contribution {number}",
-        )
-        ids.add(first.id)
+        template = _priced_transfer_template(seed_user, name=f"Fund {number}")
         ids.update(
-            generate_transfer_of(template, period).id
-            for period in seed_periods[1:]
+            _template_transfer(period, template).id for period in seed_periods
         )
     _db.session.commit()
     assert len(ids) == 20
@@ -350,14 +341,9 @@ def _every_arm(seed_user, seed_periods):
             status_enum=StatusEnum.DONE, settled_amount="41.00",
         ),
     ]
-    savings = create_savings_account(
-        seed_user, _db.session, "Money Market", Decimal("5000.00"),
-    )
-    generated, template = _generated_transfer(
-        seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
-    )
-    owned = generate_transfer_of(template, seed_periods[1])
-    transfer_repriced_by_the_owner(owned, Decimal("111.11"))
+    template = _priced_transfer_template(seed_user)
+    generated = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
+    owned = _template_transfer(seed_periods[1], template, owns=True)
     payment = _loan_payment(seed_user, derive=True)
     manual = _loan_payment(
         seed_user, derive=False,
@@ -595,11 +581,9 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         The edit is staged on the transfer itself, so a flush writes it and
         takes the transfer out of the dirty set.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer, _template = _generated_transfer(
-            seed_user, seed_periods[_PAYCHECK_UNDER_OLD_PRICE], savings,
+        xfer = _template_transfer(
+            seed_periods[_PAYCHECK_UNDER_OLD_PRICE],
+            _priced_transfer_template(seed_user),
         )
         db.session.commit()
         basis = _basis_for(seed_user)
@@ -724,13 +708,9 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         of its own: the report is the definition alone, which is where its
         missing inputs are (ruling plan#4594).
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        first, template = _generated_transfer(
-            seed_user, seed_periods[0], savings,
-        )
-        second = generate_transfer_of(template, seed_periods[1])
+        template = _priced_transfer_template(seed_user)
+        first = _template_transfer(seed_periods[0], template)
+        second = _template_transfer(seed_periods[1], template)
         db.session.commit()
         rows = _loaded(
             Transfer, [first.id, second.id],

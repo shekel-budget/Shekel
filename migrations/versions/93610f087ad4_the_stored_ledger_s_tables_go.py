@@ -51,12 +51,15 @@ transaction:
   holding settled money, could meet it; a copy of production from 2026-05-13
   is refused well below here, at ``a7c41f9d2b60``.
 
-**The downgrade recreates the empty structure exactly as ``d913d743c78c`` left
-it**, read off production's catalogue on 2026-12-16, which a database built
-from the empty chain matches line for line over the seven tables (``pg_dump
+**The downgrade recreates the empty structure as ``d913d743c78c`` left it**,
+read off production's catalogue on 2026-12-16, which a database built from the
+empty chain matches line for line over the seven tables (``pg_dump
 --schema-only``, the owner's name aside): every column in its order, every key,
 CHECK, index and sequence under its name, ``is_owner_bucket``'s NOT NULL still
-under the name it took as ``is_fallback``.  With it come:
+under the name it took as ``is_fallback``.  One thing differs: the three
+budget tables' id sequences restart at 1, where ``d913d743c78c`` left them past
+every id ``system.audit_log`` names for a deleted row (finding plan#4804, step
+plan#4803).  With it come:
 
 * **The reference rows**, under the ids production and the chain both hold,
   each sequence set to the last of them.  ``system.audit_log`` keeps the

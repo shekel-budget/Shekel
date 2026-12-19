@@ -4,15 +4,16 @@ Shekel Budget App -- Transaction Service: what SETTLING a row means
 Ruling **R-FA**'s verb and everything it is made of: the branch predicate that
 says whether a row's amount is DERIVED from its entries, the two preconditions
 no settle door may skip, the valuation the panel displays and the verb books,
-the predicate that tells a human's correction from the panel's own prefill, and
-the envelope primitive underneath it all.
+and the predicate that tells a human's correction from the panel's own prefill.
+The envelope primitive underneath it all is :mod:`._envelope_close`'s.
 
 **Two settle entry points, and the difference is deliberate.**
 :func:`settle_transaction` is what settling a row MEANS -- amount and status
-together.  :func:`settle_from_entries` is the envelope PRIMITIVE underneath it,
-and it stays public for ``carry_forward_service``, which settles a BATCH whose
-unspent budget it has already rolled forward, so an empty envelope settles at
-``$0.00`` there and at its estimate through the verb (ruling **R-FJ**).
+together.  :func:`._envelope_close.settle_from_entries` is the envelope
+PRIMITIVE underneath it, and it stays public for ``carry_forward_service``,
+which settles a BATCH and names the row each envelope's unspent budget rolls
+into, so an empty envelope settles at ``$0.00`` there and at its estimate
+through the verb (ruling **R-FJ**).
 
 **The rule this module holds is that a door states an INTENT and the service
 decides what it costs.**  Every public function here is one of those decisions,
@@ -32,11 +33,9 @@ Architecture:
     plan#3097 deleted it.
 """
 
-import logging
 from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
 
-from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.services.cash_ledger import (
     AmountBasis,
@@ -58,18 +57,12 @@ from app.services.status_seam import (
     tender_account_id_of,
     tender_for_status,
 )
+from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
 from app.utils.balance_predicates import is_identity_move, settled_status_ids
-from app.utils.log_events import (
-    BUSINESS,
-    EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
-    log_event,
-)
 
 from ._row_rules import reject_unsettleable, settles_from_entries
-
-logger = logging.getLogger(__name__)
 
 
 def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
@@ -402,7 +395,7 @@ def is_correction(
     **What it replaced was a reading of the COLUMN, and that over-reported by
     construction.**  ``reconcile_service`` counted rows whose ``actual_amount``
     changed -- but an envelope's close always writes that column
-    (:func:`settle_from_entries` sets it to ``sum(entries)``), so every envelope
+    (:func:`~._envelope_close.settle_from_entries` sets it to ``sum(entries)``), so every envelope
     tick incremented a count whose whole purpose is to tell a human's figure
     from a machine's.  Measured before the fix: a probe settling one envelope
     with no correction submitted logged ``corrected_count: 1``.  Ruling
@@ -466,7 +459,7 @@ def settle_transaction(
 
     1. **The amount, which is what the row is worth right now** (ruling
        **R-FE**, plan step X-aq).  An envelope-tracked row WITH entries settles
-       at ``sum(entries)`` (:func:`settle_from_entries`), because its entries
+       at ``sum(entries)`` (:func:`~._envelope_close.settle_from_entries`), because its entries
        ARE the record of what it cost -- and its record stores NO figure at
        all, for that reason.  Everything else resolves ONCE
        (:func:`settle_amounts_by_key`, the row a set of one) and RECORDS
@@ -511,8 +504,8 @@ def settle_transaction(
     ledger's transaction doors (ruling plan#2516, option A), which also closes
     finding **N-221** -- a reconcile tick looped this verb, so it reconciled
     the ledger once per ticked row.  ``carry_forward_service`` still calls
-    :func:`settle_from_entries` directly rather than this verb, because it
-    settles a BATCH whose unspent budget it has already rolled forward (ruling
+    :func:`~._envelope_close.settle_from_entries` directly rather than this verb, because it
+    settles a BATCH whose unspent budgets roll into the next paycheck (ruling
     **R-FJ**); its own reconcile after the batch went with this one.  That is
     the layering: the primitive for a batch, this verb for a settle, and since
     plan step X-ap the batch is the ONLY non-caller -- the full-edit Status
@@ -530,7 +523,7 @@ def settle_transaction(
 
     **A verb owns its own preconditions** (:func:`reject_unsettleable`).  A
     first draft borrowed the refusal of a transfer's twin row from
-    :func:`settle_from_entries`, a branch such a row never reached, and an
+    :func:`~._envelope_close.settle_from_entries`, a branch such a row never reached, and an
     adversarial review settled one leg of a pair through it, silently.  No
     row can be a twin since plan step ``balance:X-bi-6-4d-2`` deleted them
     (ruling **R-BAL166**) and plan step ``balance:X-bi-6-5`` the
@@ -786,206 +779,3 @@ def settle_transaction(
         )
 
     return correction is not None
-
-
-def settle_from_entries(
-    txn: Transaction, *, settle_day: SettleDay | None = None,
-    press: Press | None = None,
-) -> None:
-    """Settle a tracked-envelope transaction at sum(entries).
-
-    The envelope PRIMITIVE: the three writes an envelope's close needs --
-    ``status_id``, the settle day, and the settlement RECORD -- as a single
-    source of truth.  It is reached two ways, and the split is
-    :func:`settle_transaction`'s docstring: every DOOR settles through that
-    verb, which chooses this branch when the row holds purchases (ruling
-    **R-BAL78**: whatever its definition's flag says), while
-    ``carry_forward_service._execute`` calls this directly
-    because it settles a batch whose leftover it has already rolled forward
-    (see ``docs/carry-forward-aftermath-design.md`` Option F, and ruling
-    **R-FJ** below).
-
-    **An EMPTY entry list settles at ``Decimal("0")`` here and at the row's own
-    estimate through :func:`settle_transaction`, and that difference is RULED
-    rather than incidental** (ruling **R-FJ**, finding **N-230**).  The two are
-    answering different questions.  This primitive's caller,
-    ``carry_forward_service``, has ALREADY relocated the unspent money -- it
-    rolls ``estimated - sum(entries)`` into the next period's row and then
-    settles the source at what was spent -- so booking the estimate here would
-    count the same dollars twice.  A DOOR has relocated nothing: pressing Paid
-    on an envelope says the budget is finished, and booking ``$0.00`` would
-    record that no money left the account while marking the row Paid.  The
-    discriminator is therefore the CALLER's act, not the row, which is why the
-    rule cannot live in a shared branch and why :func:`settle_transaction` gates
-    its entries branch on ``txn.purchases``.
-
-    Production carries both signatures, which is how the difference was found:
-    of 9 settled entry-less envelopes, 8 were booked at their estimate
-    (`$794.79`) through a door and 1 -- ``Kayla's Spending Money``, `$157.60` --
-    at `$0.00` through carry-forward.
-
-    Effect on *txn* (in place):
-      - **NO figure is stored at all** (plan step X-au-c3).  The record is
-        ``Settlement(None, None)`` and the seam writes no covering movement
-        for it, because the row's own entries ARE the record:
-        ``row_valuation.settled_figure`` sums them on demand.  It USED to set
-        ``actual_amount = sum(entries)``, and dropping that copy is what deleted
-        ``entry_service``'s re-derivation of a settled envelope's figure -- with
-        one copy there is nothing for a reconciler to keep in step, and a
-        purchase corrected later moves the close by exactly its own difference.
-        What the close BOOKS is still ``sum(e.amount for e in txn.purchases)``
-        -- the row's purchases, never the covering movement a revert kept
-        (ruling **R-BAL68**; the ``purchases`` record withdraws it) -- which is
-        ``Decimal("0")`` when the row holds no purchase -- see the ruling
-        above.
-      - ``status_id`` is set to ``DONE`` for expense transactions and
-        ``RECEIVED`` for income transactions, matching the display
-        convention used by ``app/routes/transactions.py:mark_done``.
-      - ``settled_on`` is *settle_day*'s day when the caller supplied one, else the
-        status seam's own rule: the user's today on the first entry into a
-        settled status, preserved on a re-settle.
-
-    **The day parameter is BACK, and this time it has a caller** -- the
-    reconcile panel's envelope close, which knows the statement's date and must
-    not date the money to the day the user got round to reconciling.  Ruling
-    **R-EC** deleted the previous one (``paid_at``) because NO call site passed
-    it and its docstring named a caller that never had; the test rule 13 sets is
-    a real caller, not a plausible one, and :func:`settle_transaction` now
-    threads this from ``reconcile_service``.  ``carry_forward_service`` still
-    passes nothing, which is correct: a carried-forward envelope settles today,
-    not on some statement's day.
-
-    **It took an explicit ``paid_at`` until plan step X-f1, and that parameter
-    was DEAD** (ruling R-EC, rule 13).  Its docstring named the carry-forward
-    envelope branch as the caller that supplied it;
-    ``carry_forward_service._execute`` calls this with no such argument and
-    always has.  Measured across ``app/``: zero call sites passed it.  A knob
-    with no caller and a false justification is exactly the speculative
-    flexibility the coding standards forbid, so it went rather than being
-    renamed -- the seam owns the day, and a caller that genuinely means "this
-    settled on a different day" corrects it on the row afterwards (ruling
-    R-ED).
-
-    The function does NOT flush or commit -- the caller owns the
-    session boundary so the settlement can participate in a larger
-    atomic operation (e.g. the carry-forward batch).
-
-    Preconditions (defensively validated, not assumed):
-
-      1. Neither a row naming a transfer (one the database refuses to store)
-         nor a soft-deleted row (:func:`reject_unsettleable`).  Both rules
-         are shared with the two other public settle surfaces rather than
-         restated here -- this
-         helper's own wording of the transfer rule was a SECOND spelling of
-         it (finding **N-233**).
-      2. ``txn.tracks_purchases`` is True -- the row is purchase-tracked
-         through its definition's ``is_envelope`` flag.  Envelope semantics
-         are the
-         contract this helper relies on; calling on a non-tracked row is
-         a programming error and surfaces as a ``ValidationError``.
-      3. ``txn.status`` is mutable (``status.is_immutable`` is False).
-         The only mutable status in the current schema is ``Projected``;
-         settling a row that is already Paid, Received, Cancelled or
-         Credit is meaningless and indicates a caller bug.
-
-    Args:
-        txn: The Transaction to settle.  Must be attached to the
-            current SQLAlchemy session so the entries relationship
-            resolves correctly.
-        settle_day: The civil day the money moved and HOW that day is known
-            (:class:`app.services.settle_day.SettleDay`), when the caller knows
-            it.  ``None`` leaves the seam to derive it -- the owner's today on
-            the ``entered`` basis.  Passed straight through -- every refusal
-            that guards it (a future day, a day beside a non-settled status) is
-            the seam's, so this helper adds no second opinion about a value it
-            does not own.
-        press: The save's press, or ``None`` when its door named nothing:
-            a ``purchases`` record takes a kept payment off the
-            books, and the act asks (ruling **R-CC127**;
-            :func:`settle_transaction`).
-
-    Raises:
-        ValidationError: If any precondition is violated.  The error
-            message names the txn ID and the specific violated rule
-            so the route layer can surface an actionable message.
-
-    Returns:
-        None.  Mutations are applied in place; the caller is
-        responsible for committing the surrounding transaction.
-    """
-    # Preconditions are checked cheap-first so an early bailout never
-    # triggers an autoflush of pending mutations on the txn.  Column
-    # checks come before relationship accesses (which lazy-load and
-    # therefore autoflush) to keep the failure path side-effect-free.
-    # The shared pair reads two columns (and, for a deleted row's sentence,
-    # one more read), none of which flushes, so it belongs at the front.
-    reject_unsettleable(txn)
-    # Resolved purchase-tracking check: the DEFINITION's ``is_envelope``
-    # (``tracks_purchases`` accesses the template exactly as the prior guard
-    # did; a row naming no definition answers False off its own
-    # ``template_id``, so the cheap-first / autoflush-safe ordering holds for
-    # it).
-    if not txn.tracks_purchases:
-        raise ValidationError(
-            f"Transaction {txn.id} is not envelope-tracked; "
-            "settle_from_entries requires individual purchase tracking "
-            "(the definition's is_envelope).",
-        )
-    # Guard against settling an already-finalised row.  ``status`` may
-    # be unloaded if the caller passed a detached or freshly-constructed
-    # transaction; treat the missing relationship as a precondition
-    # violation rather than silently coercing it to mutable.
-    if txn.status is None or txn.status.is_immutable:
-        status_label = (
-            txn.status.name if txn.status is not None else "<unset>"
-        )
-        raise ValidationError(
-            f"Transaction {txn.id} has an immutable status "
-            f"({status_label!r}); settle_from_entries requires a "
-            "mutable status (Projected).",
-        )
-
-    new_status_id = settled_status_id(txn)
-
-    # Route the status mechanics (transition check, status_id, the settlement
-    # record, status expire) through the single seam so this helper cannot drift
-    # from the manual mark-done / PATCH / credit paths.  The day is the caller's
-    # when it has one -- the reconcile tick's statement date -- and otherwise
-    # None, which is the seam's "stamp the user's today on entering the settled
-    # status and preserve an existing one".
-    #
-    # The record STORES NO FIGURE (plan step X-au-c3): its basis is
-    # ``purchases``, and the row's own entries are what state the amount.  That
-    # is what deleted ``entry_service``'s re-derivation of a settled envelope's
-    # figure -- with one copy there is nothing for a reconciler to keep in step,
-    # and a purchase corrected next week moves the close by exactly its own
-    # difference with no second write.
-    apply_status_change(
-        txn, new_status_id, settle_day=settle_day,
-        settlement=Settlement(amount=None, source=None), press=press,
-    )
-
-    log_event(
-        logger, logging.INFO,
-        EVT_TRANSACTION_SETTLED_FROM_ENTRIES, BUSINESS,
-        "Envelope transaction settled at sum(entries)",
-        # The owner, read off the ROW (plan step ``pay_calendar:C13-b``).  It
-        # was ``txn.pay_period.user_id``, and the note here said the
-        # relationship was already loaded by the caller so the read triggered
-        # no autoflush -- true, and true of a load this site no longer needs.
-        # ``reconcile_service._rows.outstanding_rows``' eager
-        # ``joinedload(Transaction.pay_period)`` was KEPT for this one line;
-        # its docstring carries what removing it now costs and what has still
-        # not been established.  It is a read that STAMPS a log event rather
-        # than one that refuses, so it was never one of finding **P75**'s
-        # nineteen -- that census excludes it by name.
-        user_id=txn.user_id,
-        transaction_id=txn.id,
-        new_status_id=new_status_id,
-        # What the close BOOKS, computed for the log rather than read back off
-        # the row: a ``purchases`` settlement stores nothing to read.
-        # ``purchases_total`` answers ``Decimal("0")`` for an empty entry list,
-        # which is the carry-forward "no spend, full rollover" case.
-        settled_amount=str(purchases_total(txn.purchases)),
-        settled_on=txn.settled_on.isoformat(),
-    )

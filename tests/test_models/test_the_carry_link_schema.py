@@ -3,8 +3,9 @@
 Task **plan#3985** under plan step **balance:X-ax**, ruling **plan#3973**:
 migration ``0ec92ce1634b`` gives ``budget.transactions`` a ``rolled_into_id``,
 set on the SOURCE row, naming the row a carry-forward rolled its unspent budget
-into.  Nothing in ``app/`` writes the column yet (plan#3989 does), so nothing
-in the suite exercises these rules but this module.
+into.  Carry-forward writes it, through the settle (plan#3989), and writes only
+links these rules admit, so nothing in the suite reaches a refusal but this
+module.
 
 **Every refusal here is a FIRING CONTROL** (``docs/plans/verification.md``
 standard 4): it writes the state the schema refuses and asserts the refusal by

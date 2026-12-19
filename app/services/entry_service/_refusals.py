@@ -144,15 +144,16 @@ def _reject_settled_parent(
     keeping all three in one function meant an optimistic direction and two
     neutral ones shared a refusal.
 
-    **The reason it is the BAND and not the archive is carry-forward, and it is
-    the argument that decides this.**  ``carry_forward_service`` rolls an
-    envelope's UNSPENT remainder (``estimated - Sigma(entries)``) into the next
-    period's row and then settles the source at what was spent.  So the moment
-    an envelope closes, its leftover has already moved on and is sitting in a
-    LATER row.  A purchase recorded against the closed source afterwards would
-    raise its cost while that later row still holds the rolled-forward money --
-    the same dollars counted twice, in two periods, with nothing to reconcile
-    them.  A forgotten purchase belongs in the period that now holds the money.
+    **What decides it is the close, not carry-forward.**  A settled row says its
+    money moved, on a day a statement may have been reconciled against, and a
+    re-price changes how much of it did with nothing behind it but an edit.
+    Through plan task plan#3987 the argument here was the carry: a
+    carry-forward had already written the envelope's leftover into a LATER
+    row, so raising the closed source's cost counted the same dollars twice.
+    It no longer can.  The leftover is derived from the source each time the
+    later row is priced (plan step ``balance:X-ax``, ruling **plan#3973**), so
+    the two always divide one budget, and a figure the BANK states re-costs a
+    carried purchase through the statement matcher with both following.
 
     **What a user does instead**: put the row back to Projected, record the
     purchase, and close it again.  That is the same act the refusal names, and
@@ -229,10 +230,8 @@ def _reject_settled_parent(
         return
     raise ValidationError(
         f"{txn.name} has settled; its purchases are closed and "
-        "cannot be removed or re-priced. Doing so would change what "
-        "the row cost after its money moved -- and a carry-forward has "
-        "already rolled its leftover into a later period, so the same dollars "
-        "would be counted twice. Set the row back to Projected to change a "
+        "cannot be re-priced. Doing so would change what the row cost after "
+        "its money moved. Set the row back to Projected to change a "
         "purchase, then mark it paid again. Recording the day your bank took "
         "a purchase, or the day you made it, is still allowed: those say when "
         "this money moved, not how much of it did."
@@ -319,14 +318,16 @@ def _reject_settled_addition(txn: Transaction) -> None:
     posting-day field, reaches a closed envelope again, and the reconcile
     panel offers the purchase it adds.
 
-    **It does NOT answer the carry-forward double count, and it does not have
-    to** (finding **N-249**, owner ``balance:X-ax``).  Every carried-forward
-    source settles on this very basis, so a purchase added afterwards leaves
-    the target period holding a leftover computed from the old sum.  The
-    developer RULED that remedy on 2026-08-12 -- reconcile the rollover --
-    and explicitly REJECTED refusing late purchases on a rolled-forward
-    source, which is the reason :func:`_reject_settled_parent`'s message still
-    gives for a refusal this rule lifts.
+    **A carried-forward source is admitted like any other, and the carry
+    follows it** (finding **N-249**, closed by plan step ``balance:X-ax``).
+    Every such source settles on this very basis, so until that step a
+    purchase added afterwards left the next paycheck holding a leftover
+    computed from the old sum.  The developer ruled the remedy on 2026-08-12 --
+    reconcile the rollover -- and REJECTED refusing a late purchase on a
+    rolled-forward source, which would refuse a genuinely forgotten one.  The
+    leftover is derived from the source's purchases now
+    (``cash_ledger.amounts_by_key``), so a `$30.00` purchase added here takes
+    `$30.00` off the row it rolled into.
 
     **It carried a THIRD arm until plan step X-am** (ruling **balance:R-HA**):
     the terminal ``Settled`` ARCHIVE was refused whatever its basis, because an
@@ -424,27 +425,19 @@ def removal_refusal(txn: Transaction) -> "str | None":
     lock reasons that left its set by becoming unreachable rather than by being
     argued down.  R-HA says so explicitly so no later reader has to infer it.
 
-    **It does NOT answer the carry-forward staleness** (finding **N-249**,
-    owner ``balance:X-ax``), and it WIDENS the door that reaches it -- which is
-    exactly what plan step ``bank_import:X-f6a-3b`` did to the same row from
-    the other side, and the row records that widening rather than changing its
-    remedy.  **The direction is the OPTIMISTIC one and a first version of this
-    paragraph had it backwards**, which matters because the inverted claim was
-    being offered as the safety argument.  A rollover writes ``max(0, budget -
-    Sigma(entries))`` into the NEXT period's row as an EXPENSE
-    (``carry_forward_service._execute._settle_source_and_roll_leftover``).
-    Removing a purchase RAISES the true leftover, so the already-written target
-    is too SMALL -- less spending projected, and the balance reads HIGH.
-    Measured on a `$500.00` envelope carried forward at `$442.04` after one
-    `$57.96` purchase: removing that purchase leaves `$0.00` recorded in the
-    source period and `$442.04` in the target, against `$500.00` budgeted, so
-    `$57.96` of budget has left the projection.  The ADDITION direction is the
-    conservative one, which is why N-249 tolerated it.
-    **What the developer already ruled stands**: RECONCILE the rollover, and
-    *refusing late purchases on a rolled-forward source* is rejected, because
-    it also refuses a genuinely forgotten one -- and here it would refuse
-    exactly the errant rows this step exists to remove.  Found by adversarial
-    financial review 2026-08-24.
+    **A carried-forward source is admitted like any other, and the carry
+    follows it** (finding **N-249**, closed by plan step ``balance:X-ax``;
+    :func:`_reject_settled_addition` states the ruling).  This was the
+    direction that hid money: a rollover wrote the leftover into the NEXT
+    period's row once, so removing a purchase afterwards left that row too
+    SMALL and the projected balance reading HIGH.  On a `$500.00` envelope
+    carried forward at `$442.04` after one `$57.96` purchase, removing that
+    purchase left `$0.00` in the source and `$442.04` in the target, and
+    `$57.96` of budget had left the projection.  The leftover is derived from
+    the source's purchases now (``cash_ledger.amounts_by_key``), so the target
+    takes the whole `$500.00` -- and an envelope FULLY SPENT when it was
+    carried is linked as well (ruling **plan#3976**), so the same is true of
+    one that rolled nothing on the day.
 
     **It ANSWERS where its sibling refusals RAISE, and that shape is what a
     second reader needs** (plan step ``bank_import:X-f6f``).  The statement

@@ -6,16 +6,17 @@ source settles at what it spent and the rest rolls into the next paycheck's row
 of the same definition (plan step ``balance:X-ax``, ruling **plan#3973**).  The
 rollover is RECORDED as a link on the source (``Transaction.rolled_into_id``,
 plan#3985) and its amount is DERIVED from the source every time it is read,
-never stored, so a purchase added, removed or re-costed on the source later
+never stored, so money added to, removed from or re-costed on the source later
 moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 
 **What lives here is the one statement of an envelope's unspent budget**
 (:func:`unspent_budget`).  It is what a still-projected envelope holds back from
-its account (:func:`._amounts._entry_aware_amount`) and what a settled one
-carries forward (:func:`._amount_source._resolve_transaction_amount`), one
+its account (:func:`._amounts._entry_aware_amount`), what a settled one
+carries forward (:func:`._amount_source._resolve_transaction_amount`) and what
+the carry-forward confirmation says one will carry, one
 quantity read at two moments.  It was ``_amounts._entry_checking_impact`` and
 two copies in ``carry_forward_service`` (the execute path and the preview)
-until this task; three spellings that agreed are still three spellings.  It is
+until plan#3987; three spellings that agreed are still three spellings.  It is
 a module of its own because :mod:`._amount_source` is the rule dispatch, near
 its line cap, and a carry is not a fifth rule but a composition over them.
 
@@ -40,12 +41,12 @@ from decimal import Decimal
 from app.services.row_valuation import purchases_total
 
 
-def unspent_budget(budget: Decimal, purchases: Iterable) -> Decimal:
-    """Return an envelope's UNSPENT BUDGET: its budget less every purchase, floored at zero.
+def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
+    """Return an envelope's UNSPENT BUDGET: its budget less what it spent, floored at zero.
 
     One expression::
 
-        unspent = max(budget - sum(purchases), 0)
+        unspent = max(budget - sum(spent), 0)
 
     Read at two moments of one envelope.  While it is Projected, it is what the
     envelope still holds back from its account
@@ -106,21 +107,29 @@ def unspent_budget(budget: Decimal, purchases: Iterable) -> Decimal:
     developer with those numbers and refused.  An envelope budgeting `$100.00`
     that spent `$130.00` carries `$0.00`, never `-$30.00`.
 
-    **The purchases, never the family** (ruling **R-BAL68**): a caller hands
-    ``Transaction.purchases``, which leaves out the settle's covering movement,
-    so a reverted manual close's kept movement is not spend and the whole
-    budget rolls.
+    **What "spent" is depends on which moment is asked, and each caller hands
+    the entries that moment calls spend.**  A PROJECTED envelope has spent its
+    PURCHASES (``Transaction.purchases``, ruling **R-BAL68**): a payment a
+    reverted close left under it is not spend, so the whole budget still
+    stands.  A SETTLED envelope has spent everything it RECORDED
+    (``Transaction.entries``, whose sum is ``row_valuation.settled_figure``):
+    its purchases, or, for one carried with none, the payment an owner records
+    afterwards by typing its Actual.  Read as purchases alone, that envelope
+    would carry its whole `$100.00` forward beside the `$20.00` it was just
+    said to have spent, and one budget would pay out `$120.00` (plan step
+    ``balance:X-ax``).  A carry's close takes any kept payment off the books,
+    so on the day it is made the two readings agree.
 
     Args:
         budget: The envelope's budget: its resolved amount, carried money
             included (:func:`._amount_source._resolve_transaction_amount`).
-        purchases: The envelope's purchases (``Transaction.purchases``), each
-            exposing ``amount``; empty for none.
+        spent: The entries the envelope spent, each exposing ``amount``;
+            empty for none.
 
     Returns:
         The unspent budget, never negative.
     """
-    return max(budget - purchases_total(purchases), Decimal("0"))
+    return max(budget - purchases_total(spent), Decimal("0"))
 
 
 def _still_carries(source) -> bool:

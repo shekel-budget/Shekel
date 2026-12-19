@@ -73,10 +73,10 @@ class _CarryForwardContext:  # pylint: disable=too-many-instance-attributes
     # query -- and the forward occurrence walk -- once per row.
     schedule: object  # GenerationSchedule
     # The request's amount basis (plan step X-au-c2b), for the same reason and
-    # on the same terms: a rollover's leftover is the source row's BUDGET minus
-    # what was spent, and its top-up adds that to the target's, so both ends
-    # read what the row's amount RESOLVES to rather than the column a derived
-    # row does not carry.  Pinned to ``user_id`` / ``scenario_id`` above, so it
+    # on the same terms.  The PREVIEW's alone since plan step balance:X-ax: the
+    # figures the modal names are what each row's amount RESOLVES to, rather
+    # than the column a derived row does not carry, and the execution links
+    # rows without pricing one.  Pinned to ``user_id`` / ``scenario_id`` above, so it
     # is those two facts in the form the amount model takes them.
     basis: AmountBasis
 
@@ -214,8 +214,9 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     discrete_txns: List[Transaction] = []
     for txn in projected_txns:
         if txn.template_id is not None and txn.tracks_purchases:
-            # Envelope ROLLOVER folds the unspent leftover into the
-            # definition's next-period row: a RECURRING definition's canonical
+            # Envelope ROLLOVER links the row to its definition's next-period
+            # row, which the unspent leftover rolls into: a RECURRING
+            # definition's canonical
             # (created via recurrence_engine.generate_for_template) or, where
             # the rule names no row there, a fresh override row; a RULE-LESS
             # definition's placed row there, or one PLACED for it through
@@ -295,7 +296,7 @@ def _target_canonical_rows(source_txn, target_period_id, scenario_id, *,
     different rows.  The preview path passes ``include_deleted=True``
     (it must distinguish "no row at all" from "only soft-deleted rows",
     a known engine-skip condition); the mutating path passes
-    ``include_deleted=False`` (it bumps a live row).
+    ``include_deleted=False`` (it rolls into a live row).
 
     Args:
         source_txn: The source transaction; its ``template_id`` is read.
@@ -321,12 +322,12 @@ def _target_canonical_rows(source_txn, target_period_id, scenario_id, *,
 
 
 def _is_finalised(target_row):
-    """True if *target_row* cannot receive a rollover bump.
+    """True if *target_row* cannot receive a carry.
 
     A row is finalised when it has no status or an immutable one (Paid,
-    Received, Credit, Cancelled).  Bumping it would silently
-    override the user's prior status decision, so both the preview
-    (blocks) and the mutating path (raises) gate on this one rule.
+    Received, Credit, Cancelled).  Its money is already spoken for, so
+    nothing rolled into it would be budget still to spend; both the preview
+    and the mutating path look past it by this one rule.
     """
     return target_row.status is None or target_row.status.is_immutable
 
@@ -356,12 +357,12 @@ def _leftover_recipient(mutable):
     the index made every multi-row paycheck corrupt.
 
     Args:
-        mutable: The target period's rows that can still receive a bump --
+        mutable: The target period's rows that can still receive a carry --
             non-deleted and not finalised, as
             :func:`_classify_leftover_target` selects them.
 
     Returns:
-        The row to top up, or ``None`` when there is none to choose (an empty
+        The row to carry into, or ``None`` when there is none to choose (an empty
         period) or the choice cannot be made honestly.
     """
     if not mutable:
@@ -374,10 +375,15 @@ def _leftover_recipient(mutable):
     # the owner moved into this paycheck through the PATCH door is not one of
     # those -- it carries ``is_override = True`` and its own earlier
     # ``occurs_on``, so an occurrence tie-break would select it over the
-    # paycheck's own canonical and the caller would then write
-    # ``estimated_amount = resolve + leftover`` and clear ``amount_source_id``
-    # ON THE FIGURE THE OWNER TYPED.  The old ``len(mutable) > 1`` guard
+    # paycheck's own canonical, and which of the two the owner means the
+    # unspent money for is a guess.  (A carry writes nothing on the row it
+    # lands in since plan step balance:X-ax, so the figure the owner typed was
+    # never at risk after it; until then the caller wrote over it.)  The old
+    # ``len(mutable) > 1`` guard
     # refused that, and nothing in the 2026-08-28 ruling asked for it to stop.
+    # Only the OWNER's acts and a fresh CREATE row set the flag now: a carry
+    # set it on its target until that step, which made a second envelope of
+    # one definition read its own batch as ambiguous (finding plan#4553).
     # Permitting that sibling is the entire reason both indexes are partial on
     # ``is_override = FALSE``, so it is the more reachable producer of a
     # multi-row target, not the rarer one.
@@ -400,7 +406,7 @@ class _TargetKind(enum.Enum):
     two paths can never drift.
     """
 
-    TOP_UP = "top_up"        # exactly one mutable row exists -> bump it
+    TOP_UP = "top_up"        # a mutable row exists -> carry into it
     GENERATE = "generate"    # empty + active template -> engine creates canonical
     CREATE = "create"        # no usable row -> a fresh override row (recurring)
     #                          or a row placed for the definition (rule-less)
@@ -414,14 +420,14 @@ class _TargetResolution:
 
     Read-only output of :func:`_classify_leftover_target`.  **A decision and
     no figure** (plan step plan#4093, ruling plan#4123): it carried ``base``,
-    the destination's pre-bump amount, priced here one destination at a time,
-    which only the preview read -- the execution prices the row it bumps,
-    once that row exists.  The preview prices every destination it describes
-    as one set (``_preview._target_bases``).
+    the destination's amount before the carry, priced here one destination at
+    a time, which only the preview read.  The preview prices every destination
+    it describes as one set (``_preview._target_bases``), and the execution
+    prices none (plan step balance:X-ax).
 
     Attributes:
         kind: One of the :class:`_TargetKind` outcomes.
-        row: The row to bump for ``TOP_UP``; for ``CLOSED``, the target's
+        row: The row to carry into for ``TOP_UP``; for ``CLOSED``, the target's
             finalised row of the definition where that is the arm that
             fired, and ``None`` where a row elsewhere answers the target's
             start (the callers word the refusal by which); ``None``
@@ -429,7 +435,7 @@ class _TargetResolution:
         generated: For ``GENERATE``, what the FIRST row the engine would
             create in the target carries
             (``recurrence_engine.rows_to_generate_in_period``, in creation
-            order): the row the execution bumps, so the preview prices it.
+            order): the row the execution links to, so the preview prices it.
             ``None`` otherwise.
     """
 
@@ -439,15 +445,18 @@ class _TargetResolution:
 
 
 def _classify_leftover_target(source_txn, target_period, scenario_id, schedule):
-    """Decide where an envelope leftover lands in the destination period.
+    """Decide where an envelope's carry lands in the destination period.
 
     Pure read-only classification shared by ``carry_forward_unpaid``
     (which acts on the result) and ``preview_carry_forward`` (which
     describes it), so the destination decision lives in one place and the
-    two paths can never diverge.
+    two paths can never diverge.  Both ask it ONCE per definition in a batch:
+    it reads the definition and the target paycheck, never the source's
+    figures, so every envelope of one definition gets one answer -- a fully
+    spent one included (ruling **plan#3976**).
 
-    The rule -- find a *mutable* (still-Projected) destination row to top
-    up; if none exists, create one:
+    The rule -- find a *mutable* (still-Projected) destination row to carry
+    into; if none exists, create one:
 
       * ``AMBIGUOUS`` -- more than one mutable row matches ``(template,
         period, scenario)`` and :func:`_leftover_recipient` cannot choose
@@ -456,14 +465,14 @@ def _classify_leftover_target(source_txn, target_period, scenario_id, schedule):
         row to credit.
       * ``TOP_UP`` -- one mutable row, or several answering DIFFERENT
         occurrences of a cadence that names this paycheck more than once, in
-        which case the earliest occurrence is bumped
+        which case the earliest occurrence receives it
         (:func:`_leftover_recipient`).
       * ``GENERATE`` -- no rows at all and the template is active in the
         destination; the recurrence engine would create the canonical,
-        which the caller then bumps.
+        which the caller then links to.
       * ``CREATE`` -- otherwise (inactive template, only finalised rows,
         or only soft-deleted rows); the caller creates a fresh override
-        row carrying the leftover -- or, for a RULE-LESS definition, PLACES
+        row of no amount of its own -- or, for a RULE-LESS definition, PLACES
         a row of it in the target (ruling **R-BAL44**).
       * ``CLOSED`` -- a RULE-LESS definition whose row in the target has
         FINALISED, or a row of it -- the source itself, dated by its owner
@@ -482,8 +491,7 @@ def _classify_leftover_target(source_txn, target_period, scenario_id, schedule):
     predictor) rather than ``generate_for_template`` (which would create
     rows), so calling this never has a side effect.  **It prices nothing**
     (plan step plan#4093, ruling plan#4123): the preview prices the
-    destinations it describes as one set, and the execution prices the row it
-    bumps once it holds it.
+    destinations it describes as one set, and the execution prices none.
 
     Args:
         source_txn: The envelope source row being carried forward; its

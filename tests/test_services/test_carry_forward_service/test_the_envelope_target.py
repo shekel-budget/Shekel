@@ -16,7 +16,13 @@ from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import generate_row_of, moved_by_the_owner
 
-from ._helpers import _create_envelope_template, _fires_in_no_seed_paycheck, _plan_of, _add_entry
+from ._helpers import (
+    _add_entry,
+    _assert_rolled_into,
+    _create_envelope_template,
+    _fires_in_no_seed_paycheck,
+    _plan_of,
+)
 
 
 class TestCarryForwardEnvelopeMissingTarget:
@@ -25,15 +31,15 @@ class TestCarryForwardEnvelopeMissingTarget:
     def test_engine_creates_canonical_when_missing(
         self, app, db, seed_user, seed_periods,
     ):
-        """No target row + active rule: engine creates canonical, branch bumps it.
+        """No target row + active rule: engine creates canonical, branch links to it.
 
         Setup: $100 envelope with EVERY_PERIOD rule.  Source row in
         period 0 has a $30 entry.  Period 1 has NO row (recurrence
         engine has not run for period 1 yet).
 
         Expected: branch calls generate_for_template, engine creates
-        a canonical at $100, branch bumps it by 70 -> $170 with
-        is_override=True.  The newly-created row's pay_period_id ==
+        a canonical at $100, and the linked source's $70 makes it worth
+        $170.  The newly-created row's pay_period_id ==
         seed_periods[1].id and template_id == template.id.
         """
         with app.app_context():
@@ -69,21 +75,20 @@ class TestCarryForwardEnvelopeMissingTarget:
                 ).all()
             )
             # Exactly one row in target after the engine generated +
-            # the branch bumped.
+            # the branch linked the source to it.
             assert len(target_rows) == 1
             target = target_rows[0]
             # 100 (engine-generated canonical) + 70 (leftover) = 170.
-            assert target.estimated_amount == Decimal("170.00")
-            assert target.is_override is True
+            _assert_rolled_into(target, "170.00", source)
 
     def test_template_inactive_in_target_creates_override_row(
         self, app, db, seed_user, seed_periods,
     ):
         """A rule that names no row in the target + empty target: create a row.
 
-        The engine places nothing there, so there is no canonical to bump.
+        The engine places nothing there, so there is no canonical to roll into.
         Instead of refusing, the branch settles the source and creates a
-        fresh ``is_override`` row in the target carrying the leftover -- the
+        fresh ``is_override`` row in the target holding the leftover -- the
         Father's Day case (a yearly envelope rolling into an off-anniversary
         period).  The source is the engine's row under the every-paycheck
         cadence; the owner then re-authors the cadence to a yearly one
@@ -91,7 +96,7 @@ class TestCarryForwardEnvelopeMissingTarget:
 
         Source: $100 envelope, $30 spent -> settles Paid at $30,
         leftover $70.  Target had no row -> one new Projected override
-        row at $70 appears.
+        row appears, $0 of its own and worth the $70.
         """
         with app.app_context():
             template = _create_envelope_template(seed_user)
@@ -129,8 +134,7 @@ class TestCarryForwardEnvelopeMissingTarget:
             target = target_rows[0]
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
             # 0 (fresh row) + 70 (leftover) = 70.
-            assert target.estimated_amount == Decimal("70.00")
-            assert target.is_override is True
+            _assert_rolled_into(target, "70.00", source_after, own="0.00")
             assert target.status_id == projected_id
 
 
@@ -198,12 +202,14 @@ class TestCarryForwardEnvelopeSettledTarget:
             )
             assert len(new_rows) == 1
             # 0 (fresh row) + 60 (leftover) = 60.
-            assert new_rows[0].estimated_amount == Decimal("60.00")
+            _assert_rolled_into(
+                new_rows[0], "60.00", source_after, own="0.00",
+            )
             assert new_rows[0].status_id == projected_id
 
 
 class TestCarryForwardEnvelopeMultiHop:
-    """Chain A -> B -> C: each hop settles + bumps cleanly."""
+    """Chain A -> B -> C: each hop settles its source and links it on."""
 
     def test_two_hop_chain_settles_each_and_bumps_each(
         self, app, db, seed_user, seed_periods,
@@ -214,13 +220,11 @@ class TestCarryForwardEnvelopeMultiHop:
         row.
 
         First call: source A (period 0, $0 entries) settles at $0,
-        target B's canonical bumps to $200 (100 + 100 leftover).
-        is_override flips True on B.
+        target B's canonical is worth $200 (100 + 100 leftover).
 
-        Second call: source = B's canonical (now $200, is_override=True,
-        Projected) -- still envelope-tracked by template flag.  $0
-        entries.  Settles at $0, target C's canonical bumps by 200 ->
-        $300.  is_override flips True on C.
+        Second call: source = B's canonical (now worth $200, Projected) --
+        still envelope-tracked by template flag.  $0 entries.  Settles at
+        $0, and all $200 of it rolls on, so C's canonical is worth $300.
 
         Net forward cash flow over A+B+C: A excluded (settled), B
         excluded (settled), C reduces balance by $300.  All three
@@ -247,8 +251,7 @@ class TestCarryForwardEnvelopeMultiHop:
             assert row_a.status_id == done_id
             assert settled_figure(row_a) == Decimal("0.00")
             # B got the full $100 leftover from A.
-            assert row_b.estimated_amount == Decimal("200.00")
-            assert row_b.is_override is True
+            _assert_rolled_into(row_b, "200.00", row_a)
             assert row_b.status_id == projected_id
 
             # Hop 2: B (now $200) -> C.
@@ -263,8 +266,7 @@ class TestCarryForwardEnvelopeMultiHop:
             assert row_b.status_id == done_id
             assert settled_figure(row_b) == Decimal("0.00")
             # C absorbs B's full $200.
-            assert row_c.estimated_amount == Decimal("300.00")
-            assert row_c.is_override is True
+            _assert_rolled_into(row_c, "300.00", row_b)
             assert row_c.status_id == projected_id
 
             # Sanity: still exactly one row per period for this template.
@@ -285,13 +287,10 @@ class TestCarryForwardEnvelopeMultiHop:
 
 
 class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
-    """Two sources from different past periods bump the same target.
+    """Two sources from different past periods roll into the same target.
 
-    The target canonical was promoted to is_override=True by the
-    first carry-forward.  The second carry-forward must find the
-    SAME row (despite is_override=True) and re-bump it, NOT create a
-    new sibling.  This test demonstrates why the lookup omits the
-    is_override filter.
+    The second carry-forward must find the SAME row the first one landed in
+    and roll into it too, NOT create a new sibling.
     """
 
     def test_two_sources_compound_into_single_target_row(
@@ -303,15 +302,13 @@ class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
         period 2 (rule-generated canonical at $100).  No entries on
         either source.
 
-        First call: A -> C.  Target canonical at $100, lookup finds
-        is_override=False row, bumps to $200, sets is_override=True.
+        First call: A -> C.  Target canonical at $100, now worth $200.
 
-        Second call: B -> C.  Target now at $200, is_override=True.
-        Lookup MUST find this row (not skip it) and bump it again to
-        $300.
+        Second call: B -> C.  Lookup MUST find this row (not skip it),
+        which is then worth $300.
 
-        Expected: one row in target with estimated=$300, is_override=
-        True.  Both sources DONE at $0.
+        Expected: one row in target worth $300, both sources linked to it
+        and DONE at $0.
         """
         with app.app_context():
             template = _create_envelope_template(seed_user)
@@ -327,11 +324,9 @@ class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
             )
             db.session.commit()
             db.session.refresh(row_c)
-            assert row_c.estimated_amount == Decimal("200.00")
-            assert row_c.is_override is True
+            _assert_rolled_into(row_c, "200.00", row_a)
 
-            # Hop 2: B -> C.  C is now is_override=True; lookup must
-            # still find it.
+            # Hop 2: B -> C.  The lookup must find the same row again.
             carry_forward_service.carry_forward_unpaid(
                 seed_periods[1].id, seed_periods[2].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
@@ -345,9 +340,8 @@ class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
             done_id = ref_cache.status_id(StatusEnum.DONE)
             assert row_a.status_id == done_id
             assert row_b.status_id == done_id
-            # Two $100 leftovers compounded onto the original $100.
-            assert row_c.estimated_amount == Decimal("300.00")
-            assert row_c.is_override is True
+            # Two $100 leftovers on top of the original $100.
+            _assert_rolled_into(row_c, "300.00", row_a, row_b)
 
             # Single row in target -- the second hop did NOT create a
             # sibling.
@@ -374,7 +368,7 @@ class TestCarryForwardEnvelopeCorruptDoubledRow:
         Reproduces the production state the user has from pre-Phase-4
         carry-forwards (relaxed unique index allowed is_override=True
         + canonical to coexist).  The branch refuses rather than
-        bumping one and ignoring the other; the user must clean up
+        choosing one and ignoring the other; the user must clean up
         manually.
         """
         with app.app_context():
@@ -401,7 +395,7 @@ class TestCarryForwardEnvelopeCorruptDoubledRow:
 
 
 class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
-    """No mutable canonical to bump -> create a fresh override row.
+    """No mutable canonical to roll into -> create a fresh override row.
 
     Covers the cases that used to refuse: an inactive (e.g. yearly)
     template, and a destination whose only row is finalised or
@@ -456,26 +450,27 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             )
             assert len(target_rows) == 1
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-            assert target_rows[0].estimated_amount == Decimal("100.00")
-            assert target_rows[0].is_override is True
+            _assert_rolled_into(
+                target_rows[0], "100.00", source_after, own="0.00",
+            )
             assert target_rows[0].status_id == projected_id
 
     def test_repeated_carry_forward_tops_up_created_row_no_duplicate(
         self, app, db, seed_user, seed_periods,
     ):
-        """Second carry-forward bumps the created row, never duplicates it.
+        """Second carry-forward rolls into the created row, never duplicates it.
 
         Target period already has a Paid canonical.  A first carry-
-        forward creates a separate $100 override row beside it; a second
-        carry-forward from another source finds that one mutable row and
-        bumps it to $200 -- the destination keeps exactly two rows (the
+        forward creates a separate override row beside it, worth $100; a
+        second carry-forward from another source finds that one mutable row,
+        which is then worth $200 -- the destination keeps exactly two rows (the
         Paid canonical + one override), proving idempotency.
         """
         with app.app_context():
             template = _create_envelope_template(seed_user)
-            generate_row_of(template, seed_periods[0])
-            generate_row_of(template, seed_periods[1])
-            # Target (period 2) canonical already Paid -> not bumpable.
+            first = generate_row_of(template, seed_periods[0])
+            second = generate_row_of(template, seed_periods[1])
+            # Target (period 2) canonical already Paid -> nothing rolls in.
             paid = generate_row_of(template, seed_periods[2])
             transaction_service.settle_transaction(paid)
             db.session.commit()
@@ -509,7 +504,9 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             overrides = [r for r in rows if r.is_override]
             assert len(overrides) == 1
             # 0 + 100 (hop 1) + 100 (hop 2) = 200.
-            assert overrides[0].estimated_amount == Decimal("200.00")
+            _assert_rolled_into(
+                overrides[0], "200.00", first, second, own="0.00",
+            )
             # The Paid canonical was never touched: still the rule's row.
             paid_after = db.session.get(Transaction, paid_id_pk)
             assert paid_after.is_override is False
@@ -523,7 +520,7 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
 
         The engine refuses to regenerate over a soft-deleted row.  The
         branch creates an is_override row (excluded from the partial
-        unique index) carrying the leftover, leaving the soft-deleted
+        unique index) holding the leftover, leaving the soft-deleted
         row untouched.
 
         Source: $100 envelope, $30 spent -> leftover $70.
@@ -554,5 +551,4 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             )
             assert len(live_rows) == 1
             # 0 (fresh row) + 70 (leftover) = 70.
-            assert live_rows[0].estimated_amount == Decimal("70.00")
-            assert live_rows[0].is_override is True
+            _assert_rolled_into(live_rows[0], "70.00", source, own="0.00")

@@ -7,14 +7,18 @@ transactions into three categories and applies the right semantic to
 each:
 
   * **Envelope-tracked templates** (``template.is_envelope = True``) --
-    settle the source row at ``sum(entries)`` and roll the unspent
-    leftover (``estimated - entries_sum``) into the target period.  The
-    leftover bumps an existing mutable row, the engine-generated
-    canonical, or -- when neither exists (an inactive template like a
-    yearly envelope, or a destination whose only row is finalised or
-    soft-deleted) -- a freshly created ``is_override`` row carrying the
-    leftover.  See ``docs/carry-forward-aftermath-design.md`` Option F
-    for the rationale.
+    settle the source row at ``sum(entries)`` and LINK it to the row its
+    unspent budget rolls into (``Transaction.rolled_into``, plan step
+    ``balance:X-ax``, ruling **plan#3973**): an existing mutable row, the
+    engine-generated canonical, or -- when neither exists (an inactive
+    template like a yearly envelope, or a destination whose only row is
+    finalised or soft-deleted) -- a freshly created ``is_override`` row of
+    no amount of its own.  The money is never written on the target: the
+    amount model adds the source's unspent budget to it whenever it is
+    priced (``cash_ledger.amounts_by_key``), so a purchase changed on the
+    source afterwards moves both.  A fully spent envelope is linked too
+    (ruling **plan#3976**).  See ``docs/carry-forward-aftermath-design.md``
+    Option F for why the source settles rather than moves.
 
   * **Discrete rows** (everything that is not a recurring envelope) -- the
     pre-existing 33cd21e behaviour: relocate the row to the target period
@@ -33,10 +37,12 @@ each:
     period, and each side's leg reads it there.
 
 The whole batch is atomic.  The envelope branch raises a
-``ValidationError`` only on the AMBIGUOUS guard -- a destination period
+``ValidationError`` on the AMBIGUOUS guard -- a destination period
 with more than one mutable row for the same (template, scenario), a
-corrupt pre-existing state.  The route catches it and rolls back the
-session, so no source is settled and no target is bumped on failure.
+corrupt pre-existing state -- and on the CLOSED one (a rule-less
+definition whose row there has closed, ruling **R-BAL44**).  The route
+catches it and rolls back the session, so no source is settled and no
+row is linked or created on failure.
 
 The module also exposes ``preview_carry_forward`` -- a read-only
 inspection that returns one ``CarryForwardPlan`` per source row,

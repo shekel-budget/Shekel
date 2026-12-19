@@ -459,7 +459,9 @@ def apply_status_change(
         settlement: WHAT moved, when this change RECORDS a settle
             (:class:`Settlement`).  Written as the row's COVERING MOVEMENT
             (``status_seam._covering.sync_covering_movement``) in the same act
-            as the day above, so one call states everything a settle knows;
+            as the day above, so one call states everything a settle knows,
+            the row a carried envelope rolled into among it
+            (:attr:`Settlement.rolled_into`, written as the row's link);
             the movement carries the figure and who wrote it, and it is the
             record's ONE home since plan step ``balance:X-bi-4b-2`` deleted
             the row's own ``settled_amount`` / ``settled_basis_id`` (ruling
@@ -684,6 +686,17 @@ def apply_status_change(
             )
         if released:
             row.reconciled_by_id = None
+        # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here,
+        # beside the day it depends on** (plan step ``balance:X-ax``, ruling
+        # **plan#3973**): ``ck_transactions_carry_needs_settle_day`` refuses a
+        # linked row with no day, and the covering writer below may flush.
+        # Through the RELATIONSHIP, never ``rolled_into_id``: the target may
+        # not have been flushed yet, and a target already priced holds its
+        # ``carried_from``, which only the relationship updates.  A record
+        # naming no row leaves the link alone: the corrections a settled row
+        # admits say nothing about where its budget went.
+        if settlement is not None and settlement.rolled_into is not None:
+            row.rolled_into = settlement.rolled_into
         # **WHAT MOVED IS RETAINED WHEN THE ASSERTION IS RELEASED**, and that
         # asymmetry with the two lines above is the whole point (plan step
         # X-au-c3).  ``settled_on``, ``settled_day_basis_id`` and

@@ -6,10 +6,12 @@ carry-forward linked into it (``Transaction.rolled_into_id``, plan#3985), each
 source's budget being its own resolved amount, so a chain composes::
 
     amount(row)  = own amount(row) + sum(unspent(source) for source into row)
-    unspent(src) = max(amount(src) - sum(src.purchases), 0)
+    unspent(src) = max(amount(src) - sum(src.entries), 0)
 
-Nothing in ``app/`` writes a link yet (plan#3989 does), so every case here
-writes one by hand on a source settled through the app's own envelope close
+A carry-forward writes the link (plan#3989; ``test_carry_forward_service/
+test_a_carry_follows_its_source.py`` grades the two together).  The cases here
+grade the amount model alone, so each writes its link by hand on a source
+settled through the app's own envelope close
 (``transaction_service.settle_from_entries``).  With no link, a row answers its
 own amount exactly, which the whole suite grades as unchanged figures; the first
 class here states it once directly.

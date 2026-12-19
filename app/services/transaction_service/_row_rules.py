@@ -309,7 +309,7 @@ def reject_unsettleable(parent: PlanParent) -> None:
     while transfers had them;
     :func:`~._settle.settle_amounts_by_key`, which would otherwise price one
     off the loan-payment seam and hand a caller a figure that module refuses
-    to book; and :func:`~._settle.settle_from_entries`, which asked BOTH
+    to book; and :func:`~._envelope_close.settle_from_entries`, which asked BOTH
     questions in its own words and so gave the transfer rule a
     second, shorter spelling.  A verb owns its own preconditions; three verbs
     owning the same two own them once.

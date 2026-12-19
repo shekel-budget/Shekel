@@ -431,7 +431,8 @@ class Transaction(
     # rather than a gap -- so this is nullable where plan step R5's
     # specification said ``NOT NULL``.  One live writer creates a
     # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope forward as an ``is_override`` row.  The
+    # rolls an unspent envelope into a fresh ``is_override`` row where the
+    # next paycheck holds none to take it.  The
     # one-time branch of ``routes/transfers/_instances.py``, named here as a
     # second, writes a TRANSFER and no row of this table, and that transfer
     # records its due date as the occurrence it answers (ruling **R-BAL94**,
@@ -742,7 +743,7 @@ class Transaction(
         delegates to :attr:`TransactionTemplate.recurs` and is what every
         site that used to read ``template_id IS NULL`` as *one-off* reads
         instead -- soft-versus-hard delete, the due-date edit refusal,
-        carry-forward's rollover gate and override flip, the override-on-move
+        carry-forward's rollover gate, the override-on-move
         flip, the discardable count and the popover.  A row of a RULE-LESS
         definition (a one-off's, since the family's cutover at leaf 7d-2
         minted every bare row one; a cleared cadence's survivors) answers

@@ -166,10 +166,23 @@
                         forward.
                       {% endif %}
                     {% else %}
-                      Settle source at
+                      {{ 'Would settle' if plan.blocked else 'Settle' }} source at
                       <strong>{{ money(plan.entries_sum) }}</strong>;
                       no leftover to roll forward
                       (estimate {{ money(plan.budget) }}).
+                      {# A fully spent envelope is carried too (ruling
+                         plan#3976), so what a later change does is said
+                         here, and the row it needs is named when the batch
+                         creates it. "Leaves some unspent", because removing
+                         a purchase from an OVERSPENT one may not. #}
+                      {% if not plan.blocked %}
+                        {% if plan.target_will_be_generated %}
+                        Create a row in {{ current_period.label }} at
+                        <strong>{{ money(plan.target_estimated_after) }}</strong>.
+                        {% endif %}
+                        If a later change leaves some of it unspent, that
+                        rolls into {{ current_period.label }}.
+                      {% endif %}
                     {% endif %}
                   {% elif plan.kind == "discrete" %}
                     Defer entire row

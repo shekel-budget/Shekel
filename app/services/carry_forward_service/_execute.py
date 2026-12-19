@@ -22,11 +22,6 @@ from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
-from app.services.cash_ledger import (
-    amounts_by_key,
-    own_amounts_by_key,
-    unspent_budget,
-)
 from app.services.one_off import (
     due_date_after_move,
     due_date_for,
@@ -106,8 +101,9 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             (c) The envelope branch's ``CLOSED`` guard and (d) the discrete
             branch's twin of it (ruling **R-BAL44**, leaf 7b-3): a rule-less
             definition's row carried into a paycheck that already holds a
-            row of it, or whose leftover would answer a day a row of it
-            answers.
+            row of it, or whose carry would be placed on a day a row of it
+            answers.  Both envelope guards apply to a fully spent envelope too
+            (ruling **plan#3976**).
             (b) Since plan step C9b, a carried TRANSFER that is a loan payment
             whose destination period would place its installment at or before
             the loan's origination (``transfer_service.update_transfer``
@@ -284,20 +280,12 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
                     )
                 )
 
-        # Envelope branch.  Each iteration settles the source row and
-        # rolls the unspent leftover into the destination -- bumping an
-        # existing mutable row, generating the canonical, or creating a
-        # fresh override row when none exists.  The helper raises
-        # ValidationError only on the AMBIGUOUS guard (>1 mutable
-        # destination row); the route catches that and rolls back the
-        # session for batch atomicity.  Every source's BUDGET is priced as
-        # ONE set first (plan step plan#4093, ruling plan#4123): an iteration
-        # writes its own target row and settles its own source, and neither
-        # is an input to another source's price.
-        budgets = amounts_by_key(ctx.envelope_txns, ctx.basis)
-        for txn in ctx.envelope_txns:
-            _settle_source_and_roll_leftover(txn, budgets[txn.id], ctx, press)
-            count += 1
+        # Envelope branch.  Each source settles at what it spent and is
+        # linked to the target paycheck's row of its definition, whose amount
+        # counts whatever the source did not spend.  It prices nothing.  The
+        # route catches its refusals (AMBIGUOUS, CLOSED) and rolls back the
+        # session for batch atomicity.
+        count += _settle_and_link_envelopes(ctx, press)
 
     # Move transfers via the service, one call per TRANSFER: the context
     # walks ``budget.transfers`` since plan step ``balance:X-bi-6-4c-2``, where
@@ -441,168 +429,106 @@ def _partition_discrete(ctx, target_period_id: int) -> _DiscretePartition:
     )
 
 
-def _settle_source_and_roll_leftover(source_txn, budget, ctx, press):
-    """Settle an envelope source row and roll its leftover into the target.
+def _settle_and_link_envelopes(ctx, press) -> int:
+    """Settle every envelope of the batch and link each to the row it rolls into.
 
-    Implements the envelope branch of Option F (see
-    ``docs/carry-forward-aftermath-design.md``):
+    The envelope branch of Option F (see
+    ``docs/carry-forward-aftermath-design.md``), as plan step ``balance:X-ax``
+    rebuilt it (ruling **plan#3973**).  For each source row:
 
-      1. Compute ``entries_sum`` as ``sum(e.amount for e in
-         source.purchases)`` -- the row's purchases, never a covering
-         movement a revert kept (ruling **R-BAL68**).  No purchases ->
-         ``Decimal("0")`` so the full estimated amount rolls forward.
-      2. Compute ``leftover = max(Decimal("0"), budget - entries_sum)``,
-         *budget* being the source's RESOLVED amount.  Overspend
-         (``entries_sum > budget``)
-         clamps to zero -- the actual overspend is recorded on the
-         settled source row's settlement record and on its entries.
-      3. If ``leftover > 0``, resolve the destination row via
-         ``_resolve_or_create_target_row``, which (a) bumps the single
-         mutable (Projected) row for ``(template_id, target period,
-         scenario_id)`` when one exists, (b) lets
-         ``recurrence_engine.generate_for_template`` create the canonical
-         when the destination is empty and the template is active there,
-         or (c) creates a fresh ``is_override`` row carrying the leftover
-         when neither applies (an inactive template, or a destination
-         whose only row is finalised or soft-deleted).
-         Then bump the resolved row: its own resolved amount plus the
-         leftover becomes the row's OWNERSHIP through
-         ``amount_ownership.state_own_amount`` -- one act over one attribute
-         since plan step X-au-k, where it was a figure write and a separate
-         source clear whose PAIRING the CHECK had to catch -- and
-         ``is_override`` flips ``True``.  The flip blocks future
-         recurrence-engine passes from regenerating the row (verified by
-         the ``is_override`` skip clause in
-         ``app/services/recurrence_engine.py``).  A freshly created row
-         starts at ``Decimal("0")`` so the bump lands it on exactly the
-         leftover.  The only refusal is the ``AMBIGUOUS`` guard -- more
-         than one mutable destination row, a corrupt pre-existing state.
-      4. Settle the source row via
-         ``transaction_service.settle_from_entries``.  The helper
-         enforces its own preconditions (envelope template,
-         non-deleted, mutable status, no transfer_id), all of which
-         are already guaranteed by the partitioning in
-         ``carry_forward_unpaid``.
+      1. Find the one row of its definition in the target paycheck that takes
+         what it did not spend (:func:`_resolve_or_create_target_row`):
+         the open row there, the one the recurrence engine generates, or a
+         fresh one at ``$0.00`` of its own.
+      2. Close the source at what its purchases came to, the close naming that
+         row (``transaction_service.settle_from_entries``), which the status
+         seam writes as the source's link beside its settle day.
 
-    Mutations land on ``source_txn`` and the target row in place; the
-    caller owns the session/commit lifecycle.  Two flushes can happen here:
-    ``recurrence_engine.generate_for_template``'s, when it has to create a
-    canonical, and ``one_off.place_row_of``'s, when a rule-less
-    definition's leftover row is placed (ruling **R-BAL44**) -- the
-    recurring ``CREATE`` branch only ``db.session.add``s.  Both are
-    acceptable inside the surrounding ``no_autoflush`` block: an
-    ``is_override`` row is index-safe in every intermediate state, and a
-    placed row is written only after ``CLOSED`` has refused the states it
-    could collide with.  A THIRD since plan step ``credit_card:CC-5-4a-3``,
-    and only for a source holding a kept payment an accepted match still
-    names: the settle below takes that payment off the books
-    (``movement_removal.remove_movements``, ruling **R-CC54**), whose match
-    step flushes the withdrawn act, or the member taken out of a surviving
-    group act, before the payment goes.  An
-    unmatched kept payment flushes nothing, as before that step; a matched
-    one was measured on no production row (2026-09-22: 0 matched movements
-    under a non-settled row).  That this third flush is index-safe in every
-    intermediate state is READ, not measured: that leaf's review traced every
-    branch and found none it could break.
+    **No figure is computed here, and the target's own figure is never
+    written.**  What rolled is the source's unspent budget,
+    ``max(amount - what it recorded, 0)``, and the amount model adds it to the
+    target's own amount each time the target is priced
+    (``cash_ledger.amounts_by_key``), so a purchase added, removed or re-costed
+    on the source afterwards moves the target with nothing to keep in step.
+    Until that step this branch priced both rows, stated ``target + leftover``
+    as the target's OWN figure and flipped its ``is_override``; nothing
+    recorded where the money came from, so the two halves of one budget stopped
+    summing to it the first time the source changed (finding **N-249**).  The
+    flag went with the figure: it was there to keep regeneration off the
+    folded amount, and a target that still takes its definition's price has
+    nothing to protect.
+
+    **A FULLY SPENT envelope is linked too** (ruling **plan#3976**), so a
+    purchase removed from it later rolls forward.  So it needs a row to point
+    at: one is created where the target holds none, and the ``AMBIGUOUS`` and
+    ``CLOSED`` refusals apply to it, where until that step it settled without
+    looking at the target.
+
+    **The target is decided ONCE per definition**, because every envelope of
+    one definition carried out of one paycheck lands in one row of the next.
+    Asked per source, the second ask met a paycheck the first had already
+    changed: the flag the first carry set made two legitimate rows read as
+    ambiguous and refused a batch the preview had allowed (finding
+    **plan#4553**), and a fresh row not yet flushed was invisible to it, so a
+    second was created beside it.
+
+    Mutations land on the rows in place; the caller owns the session and its
+    ``no_autoflush`` block.  Three flushes can happen inside it, each
+    index-safe: ``recurrence_engine.generate_for_template``'s, when it creates
+    a canonical; ``one_off.place_row_of``'s, when a rule-less definition's row
+    is placed (ruling **R-BAL44**), written only after ``CLOSED`` has refused
+    the states it could collide with; and, since plan step
+    ``credit_card:CC-5-4a-3``, the close's own when it takes a kept payment an
+    accepted match still names off the books
+    (``movement_removal.remove_movements``, ruling **R-CC54**).  A source's
+    settle day and its link are written together, ahead of that last one, and
+    the mapped relationship puts a new target's INSERT before the link to it.
 
     Args:
-        source_txn: A Projected, non-deleted, envelope-tracked transaction of
-            a DEFINITION (recurring, or rule-less since ruling **R-BAL44**) in
-            the source period.  Partitioning in ``carry_forward_unpaid``
-            guarantees the preconditions.
-        budget: What *source_txn*'s amount resolves to, priced with the
-            batch's other sources (:func:`_carry_forward`).
-        ctx: The batch's context (:func:`_build_carry_forward_context`): its
-            target paycheck, its schedule (pre-fetched, ownership already
-            checked) and its basis, whose ``scenario_id`` scopes the
-            target-row lookup and the recurrence-engine call so
-            cross-scenario data is never touched, and which prices the
-            target's end of the rollover.
+        ctx: The batch's context (:func:`_build_carry_forward_context`).  Its
+            ``envelope_txns`` are Projected, non-deleted, envelope-tracked rows
+            of a DEFINITION, which are ``settle_from_entries``' preconditions.
         press: The batch's one :class:`~app.services.match_press.Press`
             (:func:`carry_forward_unpaid`).
 
+    Returns:
+        The number of envelopes carried.
+
     Raises:
-        ValidationError: On the ``AMBIGUOUS`` guard -- more than one mutable
-            destination row for ``(template, period, scenario)``, a corrupt
-            pre-existing state the user must resolve manually -- and on
-            ``CLOSED`` (a rule-less definition whose target already answers
-            the occurrence, ruling **R-BAL44**).  Each names the source row.
+        ValidationError: On the ``AMBIGUOUS`` guard -- a paycheck holding more
+            than one open row of the definition that no rule can choose between
+            -- and on ``CLOSED`` (a rule-less definition whose target already
+            answers the occurrence, ruling **R-BAL44**).  Each names the source
+            row.
     """
-    # Pylint: ``import-outside-toplevel`` -- defer the recurrence-engine
-    # import to avoid a circular dependency at module load time:
-    # recurrence_engine is service-layer code and this module is
-    # service-layer code; importing at top level works in current code
-    # but the deferred form documents the intentional one-way dependency
-    # (carry-forward depends on recurrence-engine, never the reverse).
-    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
-    # Pylint: ``import-outside-toplevel`` -- same deferred-import
-    # rationale: transaction_service is service-layer code reached only
-    # from inside this function, so the local import keeps the module's
+    # Pylint: ``import-outside-toplevel`` -- transaction_service is reached
+    # only from inside this function, so the local import keeps the module's
     # top-level dependency graph free of the service-to-service cycle.
     from app.services import transaction_service  # pylint: disable=import-outside-toplevel
 
-    # Compute leftover BEFORE looking at the target so a downstream
-    # validation failure leaves source.entries (and any pending
-    # mutations on this row) untouched.  Reading entries triggers a
-    # lazy-load SELECT inside no_autoflush, which is safe because
-    # this function never mutates entries.  The PURCHASES, never the
-    # family (ruling R-BAL68): a reverted manual close's kept movement is
-    # not spend, so the whole budget rolls -- and the settle below then
-    # withdraws that movement (a ``purchases`` record covers nothing).
-    # *budget* is the source's BUDGET, resolved rather than read off the column
-    # (plan step X-au-c2b): ruling E-21 fixes an envelope's base on its own
-    # amount unconditionally, and a derived row stores none.  The reduction,
-    # its refund rule and its overspend floor are the one producer's
-    # (``cash_ledger.unspent_budget``, rulings bank_import:R-IK and R-BAL68),
-    # the figure the preview promised.
-    leftover = unspent_budget(budget, source_txn.purchases)
-
-    # Bump the target only when there is unspent leftover.  Overspend
-    # and exact-spend cases (leftover == 0) settle the source without
-    # touching the target -- the target's own canonical (or its
-    # absence) is irrelevant to a zero rollover, and validating it
-    # would fail surprises like a fully-paid target period that the
-    # user does not need to mutate.
-    if leftover > 0:
-        target_row = _resolve_or_create_target_row(
-            source_txn, ctx.target_period, ctx.basis, recurrence_engine,
-            ctx.schedule,
+    targets: "dict[int, Transaction]" = {}
+    for source in ctx.envelope_txns:
+        if source.template_id not in targets:
+            targets[source.template_id] = _resolve_or_create_target_row(
+                source, ctx,
+            )
+        # Its ``purchases`` record takes a kept payment off the books, and any
+        # match left naming no row with it: the confirmation named those lines
+        # first (``_preview._what_each_close_frees``, ruling **R-CC76**), and
+        # the batch's press compares (:func:`carry_forward_unpaid`).
+        transaction_service.settle_from_entries(
+            source, press=press, rolled_into=targets[source.template_id],
         )
-        # Resolve BEFORE writing: a topped-up row states its own figure from
-        # then on, and reading the column instead of resolving it would meet a
-        # ``None`` on a derived target.  Priced ALONE, as a set of one (ruling
-        # plan#4123), because it is priced between writes: an earlier source's
-        # bump may have been this row's, and the row may be one this call has
-        # just generated, placed or created -- the last not flushed, which the
-        # door prices as it stands -- so its one figure is read off the set's
-        # values rather than under an id it may not have yet.
-        #
-        # **Releasing the relation is no longer a second statement** (plan step
-        # X-au-k).  This read "write the column, then clear the source", two
-        # lines whose ORDER did not matter but whose PAIRING did, and a caller
-        # that wrote the first without the second was an ``IntegrityError`` at
-        # flush.  ``state_own_amount`` assigns one attribute holding one of two
-        # shapes, so the release IS the write.
-        (target_base,) = own_amounts_by_key([target_row], ctx.basis).values()
-        state_own_amount(target_row, target_base + leftover)
-        target_row.is_override = True
-
-    # Its ``purchases`` record takes a kept payment off the books, and any
-    # match left naming no row with it: the confirmation named those lines
-    # first (``_preview._what_each_close_frees``, ruling **R-CC76**), and the
-    # batch's press compares (:func:`carry_forward_unpaid`).
-    transaction_service.settle_from_entries(source_txn, press=press)
+    return len(ctx.envelope_txns)
 
 
-def _resolve_or_create_target_row(source_txn, target_period,
-                                  basis, recurrence_engine, schedule):
-    """Return the destination row that receives *source_txn*'s leftover.
+def _resolve_or_create_target_row(source_txn, ctx) -> Transaction:
+    """Return the destination row *source_txn*'s unspent budget rolls into.
 
     Thin switch over ``_classify_leftover_target`` (the single source of
     truth shared with the preview):
 
-      * ``TOP_UP`` -- exactly one mutable row already exists; return it
-        for the caller to bump.
+      * ``TOP_UP`` -- a mutable row already exists; return it, unwritten.
       * ``GENERATE`` -- the destination is empty and the template is
         active there; ask the recurrence engine to create the canonical
         and return it.  A race that leaves nothing falls through to
@@ -610,7 +536,8 @@ def _resolve_or_create_target_row(source_txn, target_period,
       * ``CREATE`` -- no usable row and the engine will not generate one
         (inactive template, or a destination whose only row is finalised
         or soft-deleted); create a fresh override row -- or, for a
-        rule-less definition, place a row of it (ruling **R-BAL44**).
+        rule-less definition, place a row of it (ruling **R-BAL44**) -- at
+        ``$0.00`` of its own, so its amount is exactly what rolls into it.
       * ``CLOSED`` -- a rule-less definition whose row in the target has
         finalised; refused, since a second row there would answer the same
         occurrence.
@@ -623,41 +550,31 @@ def _resolve_or_create_target_row(source_txn, target_period,
         a refusal.  The route catches the ``ValidationError`` and rolls the
         whole batch back.
 
-    The returned row is the caller's to bump (its resolved amount plus the
-    leftover, with its ``amount_source_id`` cleared); a freshly created row
-    starts at ``Decimal("0")`` so the bump lands it on exactly the leftover.
-
     Args:
-        source_txn: The envelope source row being carried forward.
-        target_period: The destination
-            :class:`~app.services.pay_calendar.DerivedPeriod`.
-        basis: The request's amount basis; its ``scenario_id`` is the scenario
-            the rollover stays within.
-        recurrence_engine: The recurrence-engine module, used for the
-            ``GENERATE`` branch's ``generate_for_template`` call.  It was
-            threaded "to avoid a circular import at module top", and **that
-            reason no longer holds**: this module now imports
-            ``compute_due_date`` from this same package at module top and
-            every import order resolves -- ``recurrence_engine`` imports
-            nothing from ``carry_forward_service``, only mentions it in a
-            comment.  Left threaded rather than deleted because dropping a
-            parameter is a signature change this step did not scope; doing so
-            is the cleanup this note exists to name.
-        schedule: The request's
-            :class:`~app.services.generation_schedule.GenerationSchedule`
-            (``ctx.schedule``) -- the owner's whole pay-period schedule with
-            its write window narrowed to *target_period*.  Threaded rather
-            than built here because this runs once per envelope row.
+        source_txn: The envelope source row being carried forward, the first
+            of its definition's in the batch: what is decided here is true of
+            them all.
+        ctx: The batch's context.  Its ``scenario_id`` is the scenario the
+            carry stays within, and its ``schedule`` is the owner's whole
+            pay-period schedule with its write window narrowed to the target
+            paycheck.
 
     Returns:
-        The Transaction row to bump.
+        The Transaction row to link the source to.  A created one may not be
+        flushed yet, so it may hold no id.
 
     Raises:
         ValidationError: On the ``AMBIGUOUS`` corrupt-state guard, and on
             ``CLOSED``.
     """
+    # Pylint: ``import-outside-toplevel`` -- the deferred form documents the
+    # one-way dependency, as ``_context._classify_leftover_target``'s does:
+    # carry-forward depends on recurrence-engine, never the reverse.
+    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
+
+    target_period = ctx.target_period
     resolution = _classify_leftover_target(
-        source_txn, target_period, basis.scenario_id, schedule,
+        source_txn, target_period, ctx.scenario_id, ctx.schedule,
     )
 
     if resolution.kind is _TargetKind.AMBIGUOUS:
@@ -679,18 +596,20 @@ def _resolve_or_create_target_row(source_txn, target_period,
             raise ValidationError(
                 f"Carry forward refused for source transaction "
                 f"{source_txn.id} ('{source_txn.name}'): its envelope in the "
-                f"next paycheck has already closed, so the unspent "
-                f"{source_txn.name} budget has nowhere to roll.  Add the "
-                f"unspent amount to a later paycheck's envelope yourself."
+                f"next paycheck has already closed, so any unspent "
+                f"{source_txn.name} budget has nowhere to roll.  Add an "
+                f"unspent amount to a later paycheck's envelope yourself, or "
+                f"mark this envelope paid if it is fully spent."
             )
         raise ValidationError(
             f"Carry forward refused for source transaction "
             f"{source_txn.id} ('{source_txn.name}'): a row of "
             f"{source_txn.name} is already due on "
-            f"{due_date_for(None, target_period).isoformat()}, the day the "
+            f"{due_date_for(None, target_period).isoformat()}, the day any "
             f"unspent budget would be placed on, so it has nowhere to roll.  "
-            f"Move that row's due date, or add the unspent amount to a later "
-            f"paycheck's envelope yourself."
+            f"Move that row's due date, add an unspent amount to a later "
+            f"paycheck's envelope yourself, or mark this envelope paid if it "
+            f"is fully spent."
         )
 
     if resolution.kind is _TargetKind.TOP_UP:
@@ -704,7 +623,7 @@ def _resolve_or_create_target_row(source_txn, target_period,
         # "fires here" for any period at all, so the row this branch created
         # was a duplicate the correct engine never names.
         created = recurrence_engine.generate_for_template(
-            source_txn.template, schedule, basis.scenario_id,
+            source_txn.template, ctx.schedule, ctx.scenario_id,
         )
         generated = next(
             (t for t in created
@@ -717,15 +636,17 @@ def _resolve_or_create_target_row(source_txn, target_period,
     # CREATE (or a GENERATE race that produced nothing).  A RULE-LESS
     # definition's row is PLACED, through the one producer of such a row
     # (ruling **R-BAL44**): dated at the target paycheck's start and
-    # answering that day.  **It starts at ``Decimal("0")``, OWN, exactly as
-    # the override row does**, so the caller's bump lands it on the leftover
-    # alone (**R-BAL43**: one occurrence among many): no rule budgets this
-    # definition in the target, so the row exists only to carry what rolled
-    # -- the CREATE arm's ``base`` the preview already promises.  Left
-    # priced by the definition, the bump read its standing price and wrote
-    # price PLUS leftover, `$170.00` where the preview said `$70.00`
-    # (measured by this leaf's own test before this line existed).  It
-    # flushes, and that is index-safe here because CLOSED above refused
+    # answering that day.  **Its own amount is ``Decimal("0")``, exactly as
+    # the override row's is**, so it is worth the carried money alone
+    # (**R-BAL43**: one occurrence among many): no rule budgets this
+    # definition in the target, so the row exists only to hold what rolled
+    # -- the CREATE arm's "before" the preview already promises.  Left
+    # priced by the definition, it was worth its standing price PLUS what
+    # rolled, `$170.00` where the preview said `$70.00`
+    # (measured by this leaf's own test before this line existed).  The
+    # override flag goes with the figure, the pair every row holding one of
+    # its own carries (``_create_target_override_row`` below, and the edit
+    # door).  It flushes, and that is index-safe here because CLOSED above refused
     # both states a placed row could collide with: a live row of the
     # definition in the target, and a row of it -- the source dated there
     # by its owner, or any sibling -- answering the target's start.  A
@@ -733,19 +654,20 @@ def _resolve_or_create_target_row(source_txn, target_period,
     if not source_txn.recurs:
         placed = place_row_of(
             source_txn.template, target_period,
-            scenario_id=basis.scenario_id,
+            scenario_id=ctx.scenario_id,
         )
         state_own_amount(placed, Decimal("0"))
+        placed.is_override = True
         return placed
     # The occurrences the rule names in the target, read off the pass's
     # memoised walk (the one the classifier's prediction reads when it asks),
     # so the override row is dated from what the rule says about THIS
     # paycheck (ruling R-R97) rather than from a guess about it.
     return _create_target_override_row(
-        source_txn, target_period, basis.scenario_id,
+        source_txn, target_period, ctx.scenario_id,
         recurrence_engine.occurrences_in_period(
-            source_txn.template, target_period.period_id, basis.scenario_id,
-            schedule=schedule,
+            source_txn.template, target_period.period_id, ctx.scenario_id,
+            schedule=ctx.schedule,
         ),
     )
 
@@ -760,7 +682,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     for a calendar cadence funded by the paycheck containing it and the payday
     otherwise -- taking the
     EARLIEST where it fires there twice, the one
-    ``_context._leftover_recipient`` bumps; where it fires nowhere in it, the
+    ``_context._leftover_recipient`` chooses; where it fires nowhere in it, the
     paycheck's payday.  The first arm is
     R-BAL6's rule, "the date the definition's own rule gives for that
     paycheck", kept wherever its premise holds: the leftover is dated exactly
@@ -882,10 +804,9 @@ def _create_target_override_row(
     yearly Father's Day envelope rolling into an off-anniversary period, or
     a destination whose only row is finalised or soft-deleted (a RULE-LESS
     definition's leftover row is placed by ``one_off.place_row_of`` instead,
-    ruling **R-BAL44**).  The row is created at
-    ``Decimal("0")``; the caller folds the leftover on top via the same
-    bump every branch uses, so the row ends at exactly the leftover
-    amount.
+    ruling **R-BAL44**).  The row's own amount is
+    ``Decimal("0")``: the source's link is what puts the carried money on it,
+    as it does on every target, so the row is worth exactly what rolled in.
 
     The row copies its identity (account, template, name, category, type)
     from *source_txn* and is flagged ``is_override = True`` so (a) it is

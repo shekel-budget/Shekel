@@ -52,6 +52,7 @@ from app.services import account_service
 from tests._test_helpers import (
     figure_source_columns,
     current_pay_period,
+    derived_span,
     generate_row_of,
     last_covered_day,
     make_expense_template,
@@ -202,6 +203,40 @@ class TestCarryForwardPreviewSuccess:
             assert ">Envelope<" in html, (
                 "Envelope rows must be visibly labeled in the modal."
             )
+
+    def test_a_fully_spent_envelope_says_what_a_later_change_does(
+        self, app, auth_client, db, seed_user, seed_periods_today,
+    ):
+        """Nothing rolls, a row is created, and money left unspent later would roll.
+
+        `$100.00` spent of `$100.00`.  It is linked all the same (ruling
+        plan#3976), so the modal names the row the batch creates, worth its
+        definition's `$100.00`, and what that link does later.
+        """
+        with app.app_context():
+            template = _make_envelope_template(seed_user)
+            source = generate_row_of(template, seed_periods_today[0])
+            _add_entry(source, seed_user, "100.00")
+            db.session.commit()
+            current = derived_span(current_pay_period(seed_user["user"].id))
+
+            resp = auth_client.get(
+                f"/pay-periods/{seed_periods_today[0].id}/carry-forward-preview"
+            )
+            assert resp.status_code == 200
+            said = " ".join(
+                resp.data.decode().replace("<strong>", "")
+                .replace("</strong>", "").split()
+            )
+            assert (
+                "Settle source at $100.00; no leftover to roll forward "
+                "(estimate $100.00)."
+            ) in said
+            assert f"Create a row in {current.label} at $100.00." in said
+            assert (
+                "If a later change leaves some of it unspent, that rolls "
+                f"into {current.label}."
+            ) in said
 
     def test_discrete_row_labeled_as_discrete(
         self, app, auth_client, db, seed_user, seed_periods_today,
@@ -662,8 +697,8 @@ class TestCarryForwardPreviewEndToEnd:
             assert settled_figure(source) == Decimal("65.00")
 
             # Engine auto-generated the canonical at the current
-            # period's default ($100) and the carry-forward bumped
-            # it by the leftover (35) -> 135.
+            # period's default ($100), and the linked source's leftover
+            # (35) makes it worth 135, derived and never stored on it.
             target = (
                 db.session.query(Transaction)
                 .filter_by(
@@ -674,4 +709,6 @@ class TestCarryForwardPreviewEndToEnd:
                 ).one()
             )
             assert resolved_amount(target) == Decimal("135.00")
-            assert target.is_override is True
+            assert source.rolled_into_id == target.id
+            assert target.estimated_amount is None
+            assert target.is_override is False

@@ -653,7 +653,7 @@
 
     Carry-forward preservation: if `matched_by_row_period[(rk, period)]`
     contains more than one transaction (the carry-forward case where
-    a leftover envelope amount is split into a sibling row), the
+    a leftover envelope amount has a row of its own beside a closed one), the
     macro emits one static `<li>` per match -- same shape as
     `render_row_card` -- so the Plan view does not silently flatten
     the multi-row reality.

@@ -78,7 +78,7 @@ from ._loan_stream import (
     replayed_with,
     what_if_timeline,
 )
-from ._plan_fold import is_retired, required_extra, timeline_payoff_date
+from ._plan_fold import required_extra
 from ._resolution import resolved_loan
 
 ZERO_MONEY = Decimal("0.00")
@@ -382,15 +382,15 @@ def loan_payoff_date(
 
     The payoff-date sibling of :func:`positions`: it composes the SAME confirmed
     timeline :func:`positions` folds
-    (:func:`~._loan_stream.loan_timeline`) and reads the first projected
-    outcome whose balance reaches zero
-    (:func:`~app.services.balance_at._plan_fold.timeline_payoff_date`), so the
+    (:func:`~._loan_stream.loan_timeline`) and reads the projected payment
+    that pays the loan off, where the replay ends the walk
+    (:attr:`~app.services.loan_ledger.LoanLedgerWalk.payoff`), so the
     payoff is the date :func:`positions` shows the balance reaching ``0.00`` -- the
     chip, the equity chart, and the payoff cannot disagree about WHETHER the loan
     clears.  (They can differ on the DATE only in one rare edge: an overdue-but-
     projected installment that itself clears the loan folds at its past DUE date
-    here but its future EFFECTIVE date in :func:`positions`; see
-    :func:`~app.services.balance_at._plan_fold.timeline_payoff_date`.)  DERIVED, never
+    here but its future EFFECTIVE date in :func:`positions`: the payoff month
+    is the installment's own, in contract time.)  DERIVED, never
     stored: it replaces the persisted-from-a-blind-walk copies
     (``LoanState.payoff_date``, ``RecurrenceRule.end_date``) the arc retires (plan
     step C8).
@@ -401,7 +401,7 @@ def loan_payoff_date(
     loan paying extra reaches zero at an EARLIER installment, and this returns that
     earlier date.  **The baseline is unmoved for a HEALTHY or OVERPAYING loan** --
     the fold reaches zero at or before the contractual last installment, the same
-    date the loan's contract line reports (:func:`installments_payoff` over
+    date the loan's contract line ends on (the last of
     :func:`loan_contract_installments`).  A loan whose recurring payment UNDERPAYS
     gets a slightly-LATER date -- the fold keeps paying its occurrences past the
     contractual date until it clears -- where the contract line closes the loan on
@@ -450,11 +450,9 @@ def loan_payoff_date(
             (the seam degrades a non-loan to the cash producer before reaching
             here).
     """
-    return timeline_payoff_date(
-        what_if_timeline(account, ctx, extra_monthly),
-        _owed_from(account, ctx, "loan_payoff_date"),
-        ctx.as_of,
-    )
+    _configured_params(account, ctx, "loan_payoff_date")
+    payoff = what_if_timeline(account, ctx, extra_monthly).payoff
+    return None if payoff is None else payoff.due_date
 
 
 def memoized_payoff(account: Account, ctx: BalanceContext) -> date | None:
@@ -528,24 +526,21 @@ def loan_installments(
 
     Returns:
         The timeline's projected :class:`~app.services.loan_ledger.PaymentOutcome`
-        list in walk order, running to the plan's end -- a recurring payment's
+        list in walk order, through the one that pays the loan off
+        (:attr:`~app.services.loan_ledger.PaymentOutcome.is_projected_payoff`),
+        or to the plan's end for a plan that never does: a recurring payment's
         window past the contract, or the contract's last installment for a loan
-        with none (rows after the payoff carry a zero balance and pay nothing
-        down).  EMPTY for a
-        loan already retired (owing nothing at ``ctx.as_of``): its plan's
-        payments would fold to refunds against nothing owed, and no surface
-        lists a payment a paid-off loan will not make -- the same guard
-        :func:`~._plan_fold.timeline_payoff_date` answers ``None`` under.
+        with none.  EMPTY for a loan already retired (owing nothing at
+        ``ctx.as_of``), which has no payment left to make.  Both are the
+        replay's rule, that nothing is projected on a loan owing nothing
+        (finding **REC-539**), and no reader of this list states a stop.
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    owed_from = _owed_from(account, ctx, "loan_installments")
-    walk = what_if_timeline(account, ctx, extra_monthly)
-    if is_retired(walk, owed_from, ctx.as_of):
-        return []
-    return walk.projected_splits
+    _configured_params(account, ctx, "loan_installments")
+    return what_if_timeline(account, ctx, extra_monthly).projected_splits
 
 
 def loan_contract_installments(
@@ -579,23 +574,21 @@ def loan_contract_installments(
     Returns:
         The contract line's projected
         :class:`~app.services.loan_ledger.PaymentOutcome` list in installment
-        order, through the term's last.  An installment after the one that
-        clears the loan pays into a zero balance, as the plan's do
-        (:func:`loan_installments`; finding REC-539).  EMPTY for a loan whose
-        record already reaches past its term, and for a loan already retired
-        (owing nothing at ``ctx.as_of``): its remaining installments would be
-        refunds of money it does not owe, the guard :func:`loan_installments`
-        applies.
+        order, through the one that pays the loan off: the term's last, which
+        closes whatever is left, or an earlier one for a loan its record paid
+        ahead.  So the last of a list that is not empty is always the payoff.
+        EMPTY for a loan whose record already reaches past its term, and for a
+        loan already retired (owing nothing at ``ctx.as_of``), as
+        :func:`loan_installments` is.
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    owed_from = _owed_from(account, ctx, "loan_contract_installments")
-    walk = contract_line(ctx.loan_walk(account).stream, ctx.as_of)
-    if is_retired(walk, owed_from, ctx.as_of):
-        return []
-    return walk.projected_splits
+    _configured_params(account, ctx, "loan_contract_installments")
+    return contract_line(
+        ctx.loan_walk(account).stream, ctx.as_of,
+    ).projected_splits
 
 
 def loan_refinance_installments(

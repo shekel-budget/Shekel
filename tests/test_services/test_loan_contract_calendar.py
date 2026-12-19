@@ -733,20 +733,15 @@ class TestAPaymentIsPricedOnItsInterval:
         )
 
 
-def _cleared(on: date) -> SimpleNamespace:
-    """A trajectory's installment due *on* that leaves nothing owed: what ends a grid.
+def _due(on: date) -> SimpleNamespace:
+    """A trajectory's installment due *on*.
 
-    The two fields :func:`band_chart_dates` reads off an installment, through
-    the one payoff rule (``balance_at.installments_payoff``): the contract
-    line's (``balance_at.loan_contract_installments``) and the plan's
-    (``balance_at.loan_installments``).
+    The one field :func:`band_chart_dates` reads off an installment, the
+    contract line's (``balance_at.loan_contract_installments``) and the plan's
+    (``balance_at.loan_installments``) alike: a trajectory ends with the one
+    that pays the loan off (finding REC-539), so the grid ends with it.
     """
-    return SimpleNamespace(due_date=on, balance_after=Decimal("0.00"))
-
-
-def _owing(on: date) -> SimpleNamespace:
-    """A trajectory's installment due *on* that still leaves money owed."""
-    return SimpleNamespace(due_date=on, balance_after=Decimal("1000.00"))
+    return SimpleNamespace(due_date=on)
 
 
 class TestTheBandChartsExtension:
@@ -757,7 +752,7 @@ class TestTheBandChartsExtension:
     _START = date(2026, 12, 31)
     _HISTORY = [SimpleNamespace(payment_date=date(2027, 1, 31))]
     # A contract whose last installment is a CLAMPED February 28th.
-    _CONTRACT = [_cleared(date(2027, 2, 28))]
+    _CONTRACT = [_due(date(2027, 2, 28))]
 
     def test_a_contract_ending_on_a_clamped_february_returns_to_the_31st(self):
         """Due the 31st, the contract ends 2027-02-28, the payoff is 2027-06-30.
@@ -767,7 +762,7 @@ class TestTheBandChartsExtension:
         would keep the clamp: Mar 28, Apr 28, and so on.
         """
         assert band_chart_dates(
-            self._HISTORY, self._CONTRACT, [_cleared(date(2027, 6, 30))],
+            self._HISTORY, self._CONTRACT, [_due(date(2027, 6, 30))],
             self._PARAMS, self._START,
         ) == [
             date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31),
@@ -777,7 +772,7 @@ class TestTheBandChartsExtension:
     def test_a_payoff_between_installments_runs_to_the_next_one(self):
         """A payoff on 2027-04-15 (a definition's own cadence) ends on Apr 30."""
         assert band_chart_dates(
-            self._HISTORY, self._CONTRACT, [_cleared(date(2027, 4, 15))],
+            self._HISTORY, self._CONTRACT, [_due(date(2027, 4, 15))],
             self._PARAMS, self._START,
         )[-2:] == [date(2027, 3, 31), date(2027, 4, 30)]
 
@@ -804,9 +799,9 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
             SimpleNamespace(payment_date=date(2026, 2, 22)),
             SimpleNamespace(payment_date=date(2026, 2, 22)),
         ]
-        contract = [_owing(date(2026, 4, 22)), _cleared(date(2026, 5, 22))]
+        contract = [_due(date(2026, 4, 22)), _due(date(2026, 5, 22))]
         assert band_chart_dates(
-            history, contract, [_cleared(date(2026, 5, 22))], self._PARAMS,
+            history, contract, [_due(date(2026, 5, 22))], self._PARAMS,
             date(2026, 1, 22),
         ) == [
             date(2026, 2, 22), date(2026, 3, 22), date(2026, 4, 22),
@@ -816,7 +811,7 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
     def test_a_loan_tracked_mid_life_starts_at_its_first_tracked_installment(self):
         """Tracked from Mar 1: the first installment after it is Mar 22."""
         assert band_chart_dates(
-            [], [_cleared(date(2026, 5, 22))], [], self._PARAMS,
+            [], [_due(date(2026, 5, 22))], [], self._PARAMS,
             date(2026, 3, 1),
         ) == [date(2026, 3, 22), date(2026, 4, 22), date(2026, 5, 22)]
 
@@ -828,7 +823,7 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
         installment, and the first installment the record owes is Mar 22.
         """
         assert band_chart_dates(
-            [], [_cleared(date(2026, 4, 22))], [], self._PARAMS,
+            [], [_due(date(2026, 4, 22))], [], self._PARAMS,
             date(2026, 2, 22),
         ) == [date(2026, 3, 22), date(2026, 4, 22)]
 

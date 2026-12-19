@@ -476,14 +476,12 @@ class TestRefinanceForwardOnlyBaseline:
     ):
         """The current side is the contract's installments through the one that clears it.
 
-        The contract line here bills three installments: Mar 2026 (interest
-        400.00, leaving 98,500.00), Apr 2026 (interest 300.00, clearing the
-        loan) and May 2026, which pays into the zero balance Apr left
-        (interest 0.00; projections run past the payoff until finding
-        REC-539 is fixed).  The current side must report 2 remaining
-        installments, 400.00 + 300.00 = 700.00 of interest and an Apr 2026
-        payoff: counting May would read 3, and the route context's payoff
-        (a stand-in dated Mar 2026) is the fallback for a contract that bills
+        The contract line here bills two installments: Mar 2026 (interest
+        400.00, leaving 98,500.00) and Apr 2026 (interest 300.00, the one that
+        pays the loan off, which ends the line: finding REC-539).  The current
+        side must report 2 remaining installments, 400.00 + 300.00 = 700.00 of
+        interest and an Apr 2026 payoff: the route context's payoff (a
+        stand-in dated Mar 2026) is the fallback for a contract that bills
         nothing more, so reading it would date the payoff a month early.
         Until plan step recurrence:R16-f the same figures came off the
         composer's ``original_forward`` rows.  The refinance side is read off
@@ -498,17 +496,16 @@ class TestRefinanceForwardOnlyBaseline:
             _build_refinance_comparison,
         )
 
-        def _installment(month, interest, balance_after):
+        def _installment(month, interest, is_projected_payoff):
             """A contract-line outcome's stand-in: the fields the builder reads."""
             return SimpleNamespace(
                 due_date=date(2026, month, 1), interest=interest,
-                balance_after=balance_after,
+                is_projected_payoff=is_projected_payoff,
             )
 
         contract = [
-            _installment(3, Decimal("400.00"), Decimal("98500.00")),
-            _installment(4, Decimal("300.00"), Decimal("0.00")),
-            _installment(5, Decimal("0.00"), Decimal("0.00")),
+            _installment(3, Decimal("400.00"), False),
+            _installment(4, Decimal("300.00"), True),
         ]
         # The balance the route threads in explicitly (C4); the route reads the
         # seam's fold.

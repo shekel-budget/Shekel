@@ -446,12 +446,12 @@ class TestTheLoanPagesReading:
     def test_a_retired_loan_has_no_contract_left(self, app, db, seed_user):
         """Trued up to $0.00 on Mar 15, 2026, read Mar 20: nothing for the page to show.
 
-        The same $12,000.00 loan.  The line itself still bills the ten
-        installments after the true-up, Apr 1, 2026 through Jan 1, 2027:
-        the first nine each $1,032.80 of P&I into a zero balance, every cent
-        of it a refund (finding REC-539), and the last pays nothing, nothing
-        standing to close.  The page reads none of them, as it reads no
-        planned payment of a retired loan (``balance_at.loan_installments``).
+        The same $12,000.00 loan.  Its contract still names the ten
+        installments after the true-up, Apr 1, 2026 through Jan 1, 2027, and
+        the replay walks none of them: the loan owes nothing to pay (finding
+        REC-539).  So the line holds no payment to make, and the page reads
+        none, as it reads no planned payment of a retired loan
+        (``balance_at.loan_installments``).
         """
         with app.app_context():
             loan = create_loan_with_trueup(
@@ -465,10 +465,9 @@ class TestTheLoanPagesReading:
 
             line = contract_line(ctx.loan_walk(loan).stream, ctx.as_of)
 
-            assert len(line.projected_splits) == 10
-            assert {
-                (outcome.excess, outcome.balance_after)
-                for outcome in line.projected_splits[:-1]
-            } == {(Decimal("1032.80"), _ZERO)}
-            assert line.projected_splits[-1].cash == _ZERO
+            assert [event.on_date for event in line.stream.projections] == [
+                date(2026, month, 1) for month in range(4, 13)
+            ] + [date(2027, 1, 1)]
+            assert line.projected_splits == []
+            assert line.payoff is None
             assert balance_at.loan_contract_installments(loan, ctx) == []

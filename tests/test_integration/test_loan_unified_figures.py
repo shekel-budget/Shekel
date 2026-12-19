@@ -54,6 +54,7 @@ from tests._test_helpers import (
     bind_rule_to_loan,
     contract_forward_references,
     create_loan_account,
+    first_zero_balance_due,
     last_covered_day,
     loan_params_for,
     make_cadence_rule,
@@ -262,8 +263,8 @@ def test_months_saved_single_quantity(
     one definition is the loan page's lever now
     (``routes/loan/calculators._build_payoff_summary``): the seam's fold
     read twice -- as it stands and with the lever's extra on top
-    (``balance_at.loan_installments`` -> ``_plan_trajectory`` ->
-    ``balance_at.installments_payoff``) -- and the figure is the calendar
+    (``balance_at.loan_installments`` -> ``_plan_trajectory``, the payoff the
+    one the replay marks) -- and the figure is the calendar
     months between the two payoff dates.  The
     "Projected payoff" chip reads the same fold
     (:attr:`LoanFigures.payoff_date`), so the lever's "current plan"
@@ -389,7 +390,7 @@ def test_arm_payoff_date_consistent_across_surfaces(
         # The CONTRACTUAL endpoint, which the control below separates from the
         # seam's: the contract line's payoff (the resolver schedule's last row
         # until plan step recurrence:R16-f deleted it).
-        resolver_payoff = balance_at.installments_payoff(
+        resolver_payoff = first_zero_balance_due(
             balance_at.loan_contract_installments(account, ctx),
         )
 
@@ -523,7 +524,7 @@ def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
         today = date.today()
 
         balance_ctx = BalanceContext.build(seed_user["user"].id, as_of=today)
-        contractual_payoff = balance_at.installments_payoff(
+        contractual_payoff = first_zero_balance_due(
             balance_at.loan_contract_installments(account, balance_ctx),
         )
 
@@ -714,8 +715,7 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         # planned slices (ruling **R-R88**), then ``project_forward`` with the
         # same figure as ``extra_monthly`` until plan step recurrence:R16-f
         # deleted that walk; the contract line replayed with the extra gives
-        # its dates and balances through the payoff, and refunds every
-        # installment past it into a zero balance (REC-539).  The extra-free
+        # its dates and balances, ending at the payoff.  The extra-free
         # side was the composer's ``original_forward`` until that step.
         contract, accelerated_forward = contract_forward_references(
             loan_params, scenario_id, as_of, extra,
@@ -727,16 +727,16 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         # Not vacuous: the schedule runs years out (so the tail is genuinely past
         # the ~24-month horizon), and the extra genuinely accelerates payoff.
         assert accelerated_forward, "no accelerated forward to parallel-run against"
-        assert balance_at.installments_payoff(accelerated_forward) < (
-            balance_at.installments_payoff(contract)
+        assert first_zero_balance_due(accelerated_forward) < (
+            first_zero_balance_due(contract)
         ), "standing extra did not accelerate payoff; test would be vacuous"
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
 
         # The fold reproduces the contract line with the extra on EVERY
-        # installment it bills, including the ESTIMATED tail and the zero
-        # balance past the payoff -- a second cash source over the one replay
-        # agreeing with the fold that the extra is applied for the whole term.
+        # installment it bills through the payoff, the ESTIMATED tail
+        # included -- a second cash source over the one replay agreeing with
+        # the fold that the extra is applied until the loan is clear.
         #
         # Rows dated at or before the resolver's NOW are excluded, and the
         # exclusion is the seam's own rule rather than a convenience: a date at or

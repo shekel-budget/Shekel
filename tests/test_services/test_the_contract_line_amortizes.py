@@ -15,7 +15,7 @@ origination day.*
 
 Where the two walks agree -- every installment's date, interest and running
 balance through the payoff, measured on both on 2026-11-14 for every case here
--- the figures are the engine's, unchanged.  They part in three ways, each a
+-- the figures are the engine's, unchanged.  They part in two ways, each a
 rule of the replay's rather than a new figure:
 
 * **An extra is principal.**  The replay's split has no extra column: a
@@ -27,12 +27,11 @@ rule of the replay's rather than a new figure:
 * **The payoff installment pays its stated cash.**  What the balance and the
   charges standing leave of it is ``excess``, a refund (plan D4), where the
   engine shrank that row's payment to what closed the loan.
-* **The line runs to the term's last installment.**  Past the payoff each
-  installment is a refund in full into a zero balance and the last pays
-  nothing (finding REC-539, plan task plan#4004), where the engine stopped at
-  the payoff.  So the payoff is the first installment whose balance reaches
-  zero (:func:`~app.services.balance_at.installments_payoff`), the engine's
-  last row.
+
+Both end at the payoff: the line's last installment is the engine's last row.
+*The line ran on to the term's last installment, each one past the payoff a
+refund in full into a zero balance, until the replay stopped projecting on a
+loan that owes nothing (finding REC-539, plan task plan#4004).*
 
 Three engine tests have no re-cut, their state graded elsewhere: a zero starting
 balance (a retired loan, ``test_the_contract_line``'s
@@ -50,7 +49,6 @@ Every interest figure is the balance x rate / 12, rounded once to the cent
 from datetime import date
 from decimal import Decimal
 
-from app.services import balance_at
 from app.services.amortization_engine import calculate_monthly_payment
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
 # line's projections over a stored loan alone
@@ -123,14 +121,6 @@ def _split(outcome) -> tuple:
     return (
         outcome.due_date, outcome.cash, outcome.interest,
         outcome.principal, outcome.balance_after,
-    )
-
-
-def _payoff_index(installments) -> int:
-    """The index of the first installment whose balance reaches zero."""
-    return next(
-        index for index, outcome in enumerate(installments)
-        if outcome.balance_after <= _ZERO
     )
 
 
@@ -281,23 +271,21 @@ class TestARecastPaysItsPeriodsPayment:
         the engine's last row.  *The engine's
         ``test_recorded_recast_pi_paid_verbatim``.  That row paid $1,734.35
         there, what closed the loan; the replay pays the $2,500.00 billed and
-        refunds the $765.65 it does not need (plan D4), and bills on past it
-        (REC-539).*
+        refunds the $765.65 it does not need (plan D4).*
         """
         recorded = Decimal("2500.00")
         line = self._recast_line(recorded)
-        payoff = _payoff_index(line)
-        through_payoff = [
-            outcome for outcome in line[:payoff + 1]
-            if outcome.due_date > self._RECAST_ON
+        recast = [
+            outcome for outcome in line if outcome.due_date > self._RECAST_ON
         ]
 
-        assert through_payoff
+        assert recast
         assert {
-            (outcome.cash, outcome.period.annual_rate) for outcome in through_payoff
+            (outcome.cash, outcome.period.annual_rate) for outcome in recast
         } == {(recorded, Decimal("0.075"))}
-        assert (payoff + 1, line[payoff].due_date) == (229, date(2045, 2, 1))
-        assert (line[payoff].principal + line[payoff].interest, line[payoff].excess) == (
+        assert (len(line), line[-1].due_date) == (229, date(2045, 2, 1))
+        assert line[-1].balance_after == _ZERO
+        assert (line[-1].principal + line[-1].interest, line[-1].excess) == (
             Decimal("1734.35"), Decimal("765.65"),
         )
 
@@ -312,34 +300,31 @@ class TestAWhatIfExtraIsPrincipal:
         = $798.65 (the engine's $298.65 and its $500.00 extra), leaving
         $299,201.35.  Every installment before the payoff carries the whole
         $500.00.  The 212th pays the $2,193.65 left with its $10.97 of
-        interest and refunds $94.03 of its $2,298.65 (plan D4); each after it
-        refunds its $1,798.65 in full into a zero balance and the term's last
-        pays nothing (REC-539, plan task plan#4004).  *The engine's
-        ``test_extra_monthly_only_no_override``, whose last row was the
-        212th; the dates and balances are unchanged.*
+        interest and refunds $94.03 of its $2,298.65 (plan D4), and the line
+        ends there: the term's other 148 installments have no loan to pay
+        (REC-539).  *The engine's ``test_extra_monthly_only_no_override``,
+        whose last row was the 212th; the dates and balances are unchanged.*
         """
         extra = Decimal("500.00")
-        line = replayed_with(_line(_THREE_HUNDRED_K), extra).projected_splits
-        payoff = _payoff_index(line)
+        walk = replayed_with(_line(_THREE_HUNDRED_K), extra)
+        line = walk.projected_splits
 
         assert _split(line[0]) == (
             date(2026, 2, 1), _LEVEL_300K, Decimal("1500.00"),
             Decimal("798.65"), Decimal("299201.35"),
         )
-        assert (payoff + 1, line[payoff].due_date) == (212, date(2043, 9, 1))
-        assert balance_at.installments_payoff(line) == date(2043, 9, 1)
+        assert (len(line), line[-1].due_date) == (212, date(2043, 9, 1))
         assert all(
             outcome.principal == outcome.cash - outcome.interest + extra
-            for outcome in line[:payoff]
+            for outcome in line[:-1]
         )
         assert (
-            line[payoff].interest, line[payoff].principal, line[payoff].excess,
-        ) == (Decimal("10.97"), Decimal("2193.65"), Decimal("94.03"))
-        assert {
-            (outcome.excess, outcome.balance_after)
-            for outcome in line[payoff + 1:-1]
-        } == {(_LEVEL_300K, _ZERO)}
-        assert line[-1].cash == _ZERO
+            line[-1].interest, line[-1].principal, line[-1].excess,
+            line[-1].balance_after,
+        ) == (Decimal("10.97"), Decimal("2193.65"), Decimal("94.03"), _ZERO)
+        assert walk.payoff is line[-1]
+        # The contract still names all 360: the walk stopped, not the plan.
+        assert len(walk.stream.projections) == 360
 
     def test_200_a_month_on_a_30th_pays_off_on_a_leap_day(self):
         """$279,985.00 at 6% over 336 months with $200.00: paid off Feb 29, 2048.
@@ -355,40 +340,34 @@ class TestAWhatIfExtraIsPrincipal:
         line = replayed_with(_line(_calendar(
             "279985.00", "0.06", 336, date(2026, 4, 30), level, payment_day=30,
         )), Decimal("200.00")).projected_splits
-        payoff = _payoff_index(line)
 
         assert line[0].due_date == date(2026, 5, 30)
-        assert (payoff + 1, line[payoff].due_date) == (262, date(2048, 2, 29))
-        assert line[payoff].balance_after == _ZERO
+        assert (len(line), line[-1].due_date) == (262, date(2048, 2, 29))
+        assert line[-1].balance_after == _ZERO
 
     def test_each_installment_divides_its_cash_and_extra_into_its_parts(self):
         """With $100.00 a month, each payment's parts sum to its cash and the extra.
 
-        Through the payoff, ``interest + principal + excess`` is the
-        installment's cash plus the $100.00 (the allocation keeps every cent);
-        past it the loan is closed, nothing is charged and no extra joins, so
-        an installment's whole cash is its refund.  *The engine's
+        ``interest + principal + excess`` is the installment's cash plus the
+        $100.00, the payoff's included (the allocation keeps every cent).
+        *The engine's
         ``test_schedule_payment_equals_principal_plus_interest``, whose
         invariant was the payment less its extra column.*
         """
         extra = Decimal("100.00")
         line = replayed_with(_line(_TWO_FIFTY_K), extra).projected_splits
-        payoff = _payoff_index(line)
 
-        for outcome in line[:payoff + 1]:
+        assert line[-1].balance_after == _ZERO
+        for outcome in line:
             assert outcome.interest + outcome.principal + outcome.excess == (
                 outcome.cash + extra
             ), f"{outcome.due_date}: the parts do not sum to the cash and extra"
-        for outcome in line[payoff + 1:]:
-            assert outcome.excess == outcome.cash, (
-                f"{outcome.due_date}: a closed loan's installment is not a refund"
-            )
 
     def test_the_balance_never_rises(self):
         """With $50.00 a month, no installment leaves more owing than the one before.
 
         Every installment pays at least its interest, so the balance can only
-        fall, then hold at zero past the payoff.  *The engine's
+        fall, to the zero the line ends on.  *The engine's
         ``test_balance_monotonically_decreasing``.*
         """
         line = replayed_with(_line(_TWO_FIFTY_K), Decimal("50.00")).projected_splits
@@ -416,15 +395,15 @@ class TestAWhatIfExtraIsPrincipal:
 
         Feb 1, 2024 pays the whole $250,000.00 with its $1,354.17 of interest
         and refunds the rest of its 1,580.17 + 999,999.00: $750,225.00 (plan
-        D4).  *The engine's ``test_huge_extra_payment_one_month_payoff``, whose
-        one row capped the extra at the balance instead; every installment after
-        it is the replay's refund in full (REC-539).*
+        D4).  It is the line's one installment.  *The engine's
+        ``test_huge_extra_payment_one_month_payoff``, whose one row capped the
+        extra at the balance instead.*
         """
         line = replayed_with(
             _line(_TWO_FIFTY_K), Decimal("999999.00"),
         ).projected_splits
 
-        assert _payoff_index(line) == 0
+        assert len(line) == 1
         assert (
             line[0].due_date, line[0].interest, line[0].principal,
             line[0].excess, line[0].balance_after,
@@ -439,15 +418,16 @@ class TestAWhatIfExtraIsPrincipal:
         The true-up on Jan 15 leaves $1,000.00 owing; Feb 1's interest is
         1,000.00 x 0.005 = $5.00, so the installment pays the $1,000.00 and
         the $5.00, $1,005.00, and refunds the rest of its 1,798.65 + 500.00:
-        $1,293.65 (plan D4).  *The engine's ``test_overpayment_cap_final_row``,
-        whose one row paid the $1,005.00 alone; every installment after it is
-        the replay's refund in full (REC-539).*
+        $1,293.65 (plan D4).  It is the line's one installment.  *The engine's
+        ``test_overpayment_cap_final_row``, whose one row paid the $1,005.00
+        alone.*
         """
         line = replayed_with(
             _line(_THREE_HUNDRED_K, true_up=(date(2026, 1, 15), "1000.00")),
             Decimal("500.00"),
         ).projected_splits
 
+        assert len(line) == 1
         assert (
             line[0].due_date, line[0].interest, line[0].principal,
             line[0].excess, line[0].balance_after,

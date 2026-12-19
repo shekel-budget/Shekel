@@ -62,6 +62,8 @@ from ._stream import (
 )
 from ._walk import LoanLedgerWalk, replay_loan_stream
 
+_ZERO_MONEY = Decimal("0.00")
+
 
 def contract_projections(
     facts: LoanEventStream, calendar: LoanCalendar, as_of: date,
@@ -141,9 +143,10 @@ def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
     (``balance_at._loan_stream.merged_stream``), so the contract line, the
     plan and the history agree on every recorded payment by construction,
     and the term's last installment closes the loan on whatever balance the
-    walk reached.  An installment due before the read that nothing paid
-    counts from the day after it and splits as its installment would (ruling
-    plan#4029).
+    walk reached.  A loan the record paid ahead can clear on an earlier
+    installment, and the line ends there (finding **REC-539**).  An
+    installment due before the read that nothing paid counts from the day
+    after it and splits as its installment would (ruling plan#4029).
 
     Made-up figures (ruling plan#4029's): $3,000.00 at 5% over three months
     from Jan 15, nothing paid, read on Mar 20.  Feb 15's $1,008.34 and Mar
@@ -202,7 +205,8 @@ def closing_cash(record: LoanEventStream) -> Decimal:
     the opening, bills $1,200.14 on its last installment against a level
     payment of $1,199.10; $3,000.00 at 5% over three months bills $1,008.35
     against $1,008.34.  A loan the record has already paid off bills
-    ``0.00``: the closing payment faces a closed loan, which charges nothing.
+    ``0.00``, and so does one an earlier installment clears: the line ends
+    where the loan is paid off and never reaches the closing payment.
 
     Args:
         record: The loan's recorded stream, carrying the calendar it was
@@ -221,11 +225,13 @@ def closing_cash(record: LoanEventStream) -> Decimal:
         payments=[event for event in record.payments if event.on_date < last],
         resets=[reset for reset in record.resets if reset.on_date < last],
     )
-    (closing,) = [
-        outcome
-        for outcome in contract_line(
-            before, latest_recorded_on(before),
-        ).projected_splits
-        if outcome.event.closes
-    ]
-    return closing.cash
+    return next(
+        (
+            outcome.cash
+            for outcome in contract_line(
+                before, latest_recorded_on(before),
+            ).projected_splits
+            if outcome.event.closes
+        ),
+        _ZERO_MONEY,
+    )

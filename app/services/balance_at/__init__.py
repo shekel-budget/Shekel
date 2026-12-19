@@ -353,7 +353,6 @@ from ._outstanding import (
     CashOutstandingDifference,
     cash_outstanding_difference,
 )
-from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
     loan_contract_installments,
     loan_contract_required_extra,
@@ -421,8 +420,6 @@ __all__ = [
     "GridRowFlags",
     "LoanFigures",
     "LoanTerms",
-    "first_installment_at_most",
-    "installments_payoff",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
     "TIER_ESTIMATED",

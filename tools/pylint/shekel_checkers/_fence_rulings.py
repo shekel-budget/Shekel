@@ -641,6 +641,10 @@ _FENCED_MODULE_RULINGS = {
             # resolved: the cash one payment moved, never a balance.
             # ``LoanCashEvent.closes`` (the same step) is a ``bool``, whether
             # an event's cash is that closing figure, and cannot yield one.
+            # ``PaymentOutcome.is_projected_payoff`` (the same step, plan task
+            # plan#4004) is another, whether a projection left the loan owing
+            # nothing, and ``LoanLedgerWalk.payoff`` hands back that one
+            # outcome of the walk's own list: no figure either did not hold.
             "balance_after",
             "cash",
             "charge_date",
@@ -649,6 +653,8 @@ _FENCED_MODULE_RULINGS = {
             "escrow",
             "excess",
             "interest",
+            "is_projected_payoff",
+            "payoff",
             "principal",
             "projected_splits",
             "settled_splits",

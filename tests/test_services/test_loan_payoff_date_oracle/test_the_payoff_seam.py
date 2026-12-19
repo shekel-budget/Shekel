@@ -149,12 +149,24 @@ class TestLoanPayoffDateSeam:
             ctx = BalanceContext.build(seed_user["user"].id)
             assert balance_at.loan_payoff_date(account, ctx) == expected
 
-    def test_non_loan_account_raises(self, app, seed_user):
-        """A non-loan account is a caller error -- fail loud, like ``positions``."""
+    @pytest.mark.parametrize("producer", [
+        balance_at.loan_payoff_date,
+        balance_at.loan_installments,
+        balance_at.loan_contract_installments,
+    ])
+    def test_non_loan_account_raises(self, app, seed_user, producer):
+        """A non-loan account is a caller error -- fail loud, like ``positions``.
+
+        Checking has no loan facts, so without the refusal each of the three
+        would answer as a paid-off loan does: no payoff, and no installments.
+        """
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
-            with pytest.raises(ValueError, match="requires a configured loan"):
-                balance_at.loan_payoff_date(seed_user["account"], ctx)
+            with pytest.raises(
+                ValueError,
+                match=rf"{producer.__name__}\(\) requires a configured loan",
+            ):
+                producer(seed_user["account"], ctx)
 
 
 class TestPayoffTailExtension:

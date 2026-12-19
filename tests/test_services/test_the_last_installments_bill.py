@@ -137,12 +137,25 @@ class TestTheClosingPaymentOnTheRecord:
     def test_a_loan_the_record_paid_off_bills_nothing(self):
         """$3,012.50 settled for Feb 15 clears it, so the last installment bills $0.00.
 
-        3,000.00 + 12.50 interest is the whole of what Feb 15 owes; the
-        contract's Mar 15 installment pays into a closed loan and is refunded,
-        and Apr 15's closing payment faces nothing standing.
+        3,000.00 + 12.50 interest is the whole of what Feb 15 owes, so the
+        contract has no installment left to bill: the line ends with the
+        record and never reaches Apr 15's closing payment (finding REC-539).
         """
         assert closing_cash(
             _record(payments=((date(2026, 2, 15), "3012.50"),)),
+        ) == Decimal("0.00")
+
+    def test_a_loan_an_earlier_installment_clears_bills_nothing(self):
+        """$2,500.00 settled for Feb 15: Mar 15 clears it, so Apr 15 bills $0.00.
+
+        Feb 15: $12.50 of interest, so 2,500.00 - 12.50 = $2,487.50 of
+        principal leaves $512.50.  Mar 15's $1,008.34 faces 512.50 x 0.05 / 12
+        = $2.14 and pays the $512.50: the line ends there, a month before the
+        installment that would have closed the loan, with the record itself
+        still owing.
+        """
+        assert closing_cash(
+            _record(payments=((date(2026, 2, 15), "2500.00"),)),
         ) == Decimal("0.00")
 
 

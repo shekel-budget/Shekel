@@ -41,11 +41,11 @@ def _plan_trajectory(installments):
     Read off the seam's own split (:func:`~app.services.balance_at.loan_installments`,
     plan step R7d-g-3, ruling **R-R88**; the contract line's
     :func:`~app.services.balance_at.loan_contract_installments` since plan
-    step recurrence:R16-f): the payoff is the ONE rule
-    :func:`~app.services.balance_at.installments_payoff` states -- the same
-    the "Projected payoff" chip's fold applies -- and the interest is summed
-    over the whole trajectory (a split past the payoff accrues on a zero
-    balance and adds nothing) and rounded once at this boundary
+    step recurrence:R16-f): the payoff is the installment the replay marked
+    as paying the loan off
+    (:attr:`~app.services.loan_ledger.PaymentOutcome.is_projected_payoff`),
+    the one the "Projected payoff" chip reads, and the interest is summed over
+    the whole trajectory, which ends there, and rounded once at this boundary
     (ROUND_HALF_UP, E-26).  Pure over the installments the caller already
     holds, so the lever folds each trajectory once, not once per figure.
 
@@ -62,7 +62,14 @@ def _plan_trajectory(installments):
         (installment.interest for installment in installments),
         Decimal("0.00"),
     ))
-    return balance_at.installments_payoff(installments), interest
+    payoff = next(
+        (
+            installment.due_date for installment in installments
+            if installment.is_projected_payoff
+        ),
+        None,
+    )
+    return payoff, interest
 
 
 def _plan_vs_contract(contract, committed):
@@ -371,12 +378,10 @@ def _contract_remainder(contract, fallback_payoff) -> _ContractRemainder:
     """Return what a contract still has ahead, through the installment that clears it.
 
     Each side of the refinance comparison, read off its contract
-    (:func:`_plan_trajectory` for the interest, rounded once): the interest
+    (:func:`_plan_trajectory`, the interest rounded once): the interest
     every remaining installment pays, the due date of the one that clears the
-    loan (:func:`~app.services.balance_at.first_installment_at_most`, the ONE
-    statement of "when does this trajectory get to X"), and how many
-    installments that is, counting it.  The installments after it pay into a
-    zero balance (finding REC-539) and are not counted.  The current loan's
+    loan, and how many installments that is, counting it, which is all of
+    them: a contract's installments end with its payoff.  The current loan's
     contract line and the new loan's contract
     (:func:`~app.services.balance_at.loan_refinance_installments`) are the
     same replay's outcomes, so one reading serves both (plan step
@@ -396,12 +401,9 @@ def _contract_remainder(contract, fallback_payoff) -> _ContractRemainder:
     Returns:
         The :class:`_ContractRemainder`.
     """
-    _, interest = _plan_trajectory(contract)
-    clearing = balance_at.first_installment_at_most(contract, Decimal("0.00"))
-    if clearing is None:
-        return _ContractRemainder(interest, fallback_payoff, 0)
+    payoff, interest = _plan_trajectory(contract)
     return _ContractRemainder(
-        interest, clearing.due_date, contract.index(clearing) + 1,
+        interest, fallback_payoff if payoff is None else payoff, len(contract),
     )
 
 
@@ -437,9 +439,7 @@ def _build_refinance_comparison(current_owed, ctx, contract, data):
     projections are its installments after the record's last event --
     because the refinance side is inherently forward-only (a brand-new loan
     from today): "Remaining Term" is the count of installments still ahead
-    through the one that clears the loan
-    (:func:`~app.services.balance_at.first_installment_at_most`; the ones
-    after it pay into a zero balance, finding REC-539), and "Total Interest"
+    through the one that clears the loan, and "Total Interest"
     the interest still to be paid.  Counting sunk history rows would skew the
     comparison against a from-today refinance.
 

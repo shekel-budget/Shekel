@@ -53,10 +53,7 @@ from app.services.balance_at._loan_stream import (
     merged_stream,
     projection_events,
 )
-from app.services.balance_at._plan_fold import (
-    required_extra,
-    timeline_payoff_date,
-)
+from app.services.balance_at._plan_fold import required_extra
 from app.services.balance_at._plan_records import (
     LoanForwardPlan,
     PlannedPayment,
@@ -180,7 +177,7 @@ def fold_forward(
 def split_plan(
     seed: Decimal, plan: LoanForwardPlan | HandPlan, extra_monthly: Decimal = _ZERO,
 ) -> list[PaymentOutcome]:
-    """The retired ``_split_plan``: one outcome per plan payment, in walk order."""
+    """The retired ``_split_plan``: one outcome per payment, through the payoff, in walk order."""
     return timeline_from_plan(
         seed, _BEFORE_EVERYTHING, plan, extra_monthly,
     ).projected_splits
@@ -190,10 +187,10 @@ def plan_payoff_date(
     seed: Decimal, plan: LoanForwardPlan | HandPlan, extra_monthly: Decimal = _ZERO,
 ) -> date | None:
     """The retired ``plan_payoff_date``: the DUE date the plan clears *seed* on."""
-    return timeline_payoff_date(
-        timeline_from_plan(seed, _BEFORE_EVERYTHING, plan, extra_monthly),
-        _BEFORE_EVERYTHING, _BEFORE_EVERYTHING,
-    )
+    payoff = timeline_from_plan(
+        seed, _BEFORE_EVERYTHING, plan, extra_monthly,
+    ).payoff
+    return None if payoff is None else payoff.due_date
 
 
 def plan_required_extra(

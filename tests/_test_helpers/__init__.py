@@ -30,6 +30,7 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    first_zero_balance_due,
     insert_origination_rate,
     insert_trueup_event,
     insert_tracking_start_event,

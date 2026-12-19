@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.models.loan_features import RateHistory
 from app.services import balance_at, liability_sign, property_equity_chart
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
@@ -379,6 +380,67 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
                 month: entry for month, entry in series.month_balances.items()
                 if entry[1] == estimated
             } == {month: (contract[month], estimated) for month in estimated_months}
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_contract_that_clears_early_estimates_zero_until_tracking(
+        self, app, db, seed_user,
+    ):
+        """A recast that pays the note off in November estimates $0.00 for December and January.
+
+        Made-up figures: ``$3,000.00`` at 5% over six months from 2025-08-15,
+        due the 15th, level payment ``$507.32``, recast by the lender on Sep
+        15 to a stated ``$1,500.00``.  Each installment charges the balance
+        times 0.05 / 12, rounded to the cent: Sep 15 bills the old payment
+        (the day the terms change), ``12.50`` of interest and ``494.82`` of
+        principal leaving ``$2,505.18``; Oct 15 ``10.44`` and ``1,489.56``
+        leave ``$1,015.62``; Nov 15 owes ``4.23`` and pays it off.  The
+        contract still names Dec 15 and Jan 15, with no loan to pay.
+
+        Tracked from 2026-02-01, so all five months are estimated.  The
+        replay walks no payment past the payoff (finding REC-539), so an
+        estimate read off the payments alone would leave December and January
+        to the fold's flat ``$3,000.00`` origination principal, tiered
+        ``confirmed``.
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Recast Loan",
+                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=6, origination_date=date(2025, 8, 15), payment_day=15,
+            )
+            house = create_account_of_type(
+                seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
+                anchor_balance=Decimal("400000.00"),
+            )
+            db.session.flush()
+            loan.collateral_account_id = house.id
+            db.session.add(RateHistory(
+                account_id=loan.id, effective_date=date(2025, 9, 15),
+                interest_rate=Decimal("0.05000"),
+                monthly_pi=Decimal("1500.00"),
+            ))
+            db.session.commit()
+            insert_tracking_start_event(
+                loan_params_for(db.session, loan.id), Decimal("1000.00"),
+                date(2026, 2, 1),
+            )
+            db.session.commit()
+
+            (series,) = balance_at.secured_loan_series(
+                house, BalanceContext.build(seed_user["user"].id),
+            )
+
+            estimated = property_equity_chart.TIER_ESTIMATED
+            assert {
+                month: entry for month, entry in series.month_balances.items()
+                if (2025, 9) <= month < (2026, 2)
+            } == {
+                (2025, 9): (Decimal("2505.18"), estimated),
+                (2025, 10): (Decimal("1015.62"), estimated),
+                (2025, 11): (Decimal("0.00"), estimated),
+                (2025, 12): (Decimal("0.00"), estimated),
+                (2026, 1): (Decimal("0.00"), estimated),
+            }
 
 
 class TestNoPaymentMovesTheRecordedStart:

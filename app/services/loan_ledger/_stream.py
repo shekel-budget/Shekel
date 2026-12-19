@@ -164,9 +164,10 @@ class LoanEventStream:
         resets: The asserted balances, in the caller's own within-date order.
         projections: The cash events that have NOT happened -- the forward
             plan's projected rows and estimated occurrences -- in the caller's
-            own order.  Walked after every recorded fact (see the module
-            docstring); empty for the ledger's replay, which books
-            facts and nothing else.
+            own order.  Walked after every recorded fact, through the one that
+            pays the loan off and no further (:mod:`._replay`'s docstring), so
+            a caller names every payment its plan holds and states no stop;
+            empty for the ledger's replay, which books facts and nothing else.
         calendar: The loan's :class:`~._charges.LoanCalendar` the charges were
             built from (:func:`with_contract_charges`), or ``None`` for a
             hand-built stream that states its charges itself.  Its rate

@@ -528,12 +528,10 @@ def band_chart_dates(
 
     Pure over values the caller already holds -- the confirmed history, the
     contract line's and the plan's installments and the loan's terms -- so
-    the grid costs the page no fold of its own.  Both ends are read off
-    their trajectory by the one payoff rule
-    (:func:`~app.services.balance_at.installments_payoff`): the plan's payoff
-    is the seam's derived payoff exactly (``loan_installments`` is empty for
-    a retired loan, whose payoff is ``None``), so it is read here rather than
-    passed beside the installments it is a reading of.  *Until plan step
+    the grid costs the page no fold of its own.  Each end is its
+    trajectory's last installment, which is where the loan is paid off: the
+    replay walks no payment past it (finding **REC-539**), and a plan that
+    never clears the loan ends with its last payment.  *Until plan step
     recurrence:R16-f the contract's end was the composer's
     ``original_forward``'s last row, a walk of its own, and the payoff came in
     as a separate argument.*
@@ -547,8 +545,8 @@ def band_chart_dates(
         contract: The contract line's remaining installments
             (:func:`~app.services.balance_at.loan_contract_installments`).
         installments: The plan as it stands
-            (:func:`~app.services.balance_at.loan_installments`): its payoff,
-            or its last date when it never clears the loan.
+            (:func:`~app.services.balance_at.loan_installments`), ending with
+            its payoff, or with its last payment when it never clears the loan.
         params: The loan's :class:`~app.models.loan_params.LoanParams`, whose
             origination and due day name its installment calendar.
         start: The day the loan's record starts
@@ -561,19 +559,20 @@ def band_chart_dates(
         installment (a tracking start recorded at or after a loan's end), so
         no point ever falls past it.
     """
-    contract_end = balance_at.installments_payoff(contract)
-    if contract_end is None:
-        if not history_rows:
-            return []
+    if contract:
+        contract_end = contract[-1].due_date
+    elif history_rows:
         contract_end = history_rows[-1].payment_date
-    payoff = balance_at.installments_payoff(installments)
-    if payoff is None:
-        payoff = installments[-1].due_date if installments else contract_end
+    else:
+        return []
     # Through the contract's last installment, or the first installment on or
     # after a later payoff (a payoff on a definition's own cadence can fall
     # between two).  The end is tested whether or not an installment is
     # charted, so a start on or after it charts nothing past it.
-    last = max(contract_end, payoff)
+    last = max(
+        contract_end,
+        installments[-1].due_date if installments else contract_end,
+    )
     dates: list[date] = []
     for due in installment_dates(
         params.origination_date, params.payment_day, add_months(last, 1),
@@ -784,7 +783,7 @@ def _compute_schedule_totals(schedule, row_escrow):
 
 
 def planned_periods(installments) -> list[list]:
-    """Group the plan's installments by accrual period, through the payoff.
+    """Group the plan's installments by accrual period.
 
     The ONE grouping the loan page reads the plan by: the schedule's
     month-by-month rows and the allocation bar's "this month" both take a
@@ -801,11 +800,11 @@ def planned_periods(installments) -> list[list]:
     the plan pays the day after it (ruling **R-R64**, the D1 clamp) --
     belongs to the period whose charge it meets: its own installment's, or,
     behind a later settled payment, the installment that payment cleared.
-    The plan runs past the payoff into the post-contractual
-    extension (installments there carry a zero balance and pay nothing
-    down), so the groups stop with the one whose balance reaches zero; a
-    plan that never clears the loan yields every period of the extension,
-    which is the honest length of what it would pay.
+    The groups end where the plan does: with the payment that pays the loan
+    off, past which the replay walks none (finding **REC-539**), or, for a
+    plan that never clears the loan, with the last period of the
+    post-contractual extension, which is the honest length of what it would
+    pay.
 
     Args:
         installments: :func:`~app.services.balance_at.loan_installments`'s
@@ -820,8 +819,6 @@ def planned_periods(installments) -> list[list]:
             periods[-1].append(installment)
         else:
             periods.append([installment])
-        if installment.balance_after <= Decimal("0.00"):
-            break
     return periods
 
 

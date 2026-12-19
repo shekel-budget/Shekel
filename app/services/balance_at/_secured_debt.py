@@ -78,6 +78,7 @@ from app.services.loan_ledger import LoanEventStream
 from app.utils.dates import add_months, months_between
 
 from ._context import BalanceContext
+from ._fold import fold_from_walk
 from ._loan_figures import LoanFigures, loan_figures
 from ._loan_stream import origination_contract_line
 from ._plan import memoized_plan
@@ -165,6 +166,15 @@ def _back_projection_by_month(
     last closing the loan), keyed by its installment's calendar month and
     clipped to the installments due strictly before the record starts.
 
+    **Every installment the contract names has its month, a paid-off one
+    included**: the months come off the line's own stream and the balance is
+    the line folded on that installment's day (:func:`._fold.fold_from_walk`),
+    so a contract that clears early (a lender's stated recast that pays more
+    than the term needs) estimates ``0.00`` for the months after it.  Read off
+    the line's outcomes, which end at the payoff (finding **REC-539**), those
+    months would have no estimate and show the fold's flat origination
+    principal as ``confirmed``.
+
     **The clip is the loan's RECORDED start** (ruling **R-R111**,
     :attr:`~app.services.balance_at._resolution.ResolvedLoan.recorded_start`):
     its ``tracking_start`` assertion's date, else its origination; no payment
@@ -206,12 +216,13 @@ def _back_projection_by_month(
         ``{(year, month): contractual balance}`` for the pre-tracking months, or
         ``{}`` when there is no pre-tracking gap.
     """
-    return {
-        (outcome.due_date.year, outcome.due_date.month):
-            outcome.split.balance_after
-        for outcome in origination_contract_line(facts).projected_splits
-        if outcome.due_date < recorded_start
-    }
+    line = origination_contract_line(facts)
+    billed = [
+        event.on_date for event in line.stream.projections
+        if event.on_date < recorded_start
+    ]
+    owed = fold_from_walk(line, billed)
+    return {(due.year, due.month): owed[due] for due in billed}
 
 
 def _debt_span_months(origination: date, upper: date) -> list[date]:

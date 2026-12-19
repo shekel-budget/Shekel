@@ -39,6 +39,8 @@ PAYMENT  (cash arrived)    allocate cash + standing.extra against standing,
                            CLOSING payment's cash is balance +
                            standing.interest + standing.escrow, no extra,
                            so the loan closes at 0.00
+PROJECTION (cash planned)  balance <= 0  -> the walk ends (REC-539)
+                           otherwise     -> a PAYMENT
 RESET    (an assertion)    record the balance just before, overwrite it, and
                            clear standing (R-R72 part (2)) -- save the loan's
                            first balance when that balance is a tracking
@@ -146,10 +148,24 @@ month, a true-up), so its cash is not a figure the caller can state: the
 event says it closes (:attr:`._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`), and the
 replay pays the running balance and every charge standing, arrears included.
 The hypothetical ``extra_per_period`` does not join it, since nothing is left
-for it to pay; on a loan already at 0.00 it pays nothing.  The contractual
-projection's own walk stated this rule for itself
-(``amortization_engine._projection._apply_contractual_payment``'s
+for it to pay.  The contractual projection's own walk stated this rule for
+itself (``amortization_engine._projection._apply_contractual_payment``'s
 ``is_last_month``) until a later task of that step deleted the walk.
+
+**Nothing is projected on a loan that owes nothing** (plan step
+recurrence:R16-f, finding **REC-539**).  A plan names its payments without
+knowing where they clear the loan: a recurring payment's occurrences run years
+past its contract, and the contract's own run to the term's last installment
+whatever was paid early.  Every recorded fact walks before any projection
+(:func:`._stream.projection_boundary`), so when a projection meets a loan
+owing nothing no fact is left to walk, no balance can rise again, and the
+walk ends: the last projection walked is the one that paid the loan off
+(:attr:`PaymentOutcome.is_projected_payoff`), and a loan its facts had
+already closed walks none.  A FACT is never dropped: a settled payment made
+after the loan closed moved real cash, which its outcome refunds.  Until that
+step the replay walked every projection it was handed, each one past the
+payoff a refund in full into a zero balance, and each reader of the plan
+stated for itself where to stop.
 
 Pure: plain data in, plain values out.  No I/O, no clock, no Flask.  All money is
 :class:`~decimal.Decimal`.
@@ -207,6 +223,24 @@ class _Due:
 
 
 _NOTHING_DUE = _Due(_ZERO_MONEY, _ZERO_MONEY, _ZERO_MONEY)
+
+
+def _is_closed(balance: Decimal) -> bool:
+    """Return whether a loan at *balance* owes nothing.
+
+    The replay's ONE test of a closed loan: such a loan is charged nothing
+    (:func:`_accrued`), is projected no payment (:func:`replay_loan_events`),
+    and the projection that left it so is its payoff
+    (:attr:`PaymentOutcome.is_projected_payoff`).
+
+    Args:
+        balance: The running balance owed.
+
+    Returns:
+        ``True`` at or below ``0.00``.
+    """
+    return balance <= _ZERO_MONEY
+
 
 # The kind order applied WITHIN one date, and the whole of what this module
 # decides about ordering.  A CHARGE lands before the payments that clear it,
@@ -350,6 +384,19 @@ class PaymentOutcome:
         return self.split.balance_after
 
     @property
+    def is_projected_payoff(self) -> bool:
+        """Whether this payment, not made yet, is the one that pays the loan off.
+
+        The projection that leaves the loan owing nothing.  The replay walks
+        no projection after it (:func:`replay_loan_events`), so a walk holds
+        at most one and nothing follows it.  A RECORDED payment that closed
+        the loan is not one, whatever its balance: what it did is the past's,
+        a later assertion can reopen the loan, and the day a loan last closed
+        is the seam's fold to say (``balance_at.loan_closing_date``).
+        """
+        return self.is_projected and _is_closed(self.balance_after)
+
+    @property
     def charge_date(self) -> date | None:
         """The standing charge's date -- the accrual period's identity -- or ``None``."""
         return None if self.charge is None else self.charge.on_date
@@ -380,7 +427,10 @@ class LoanReplay:
     Attributes:
         payments: One :class:`PaymentOutcome` per :class:`._stream.LoanCashEvent`, the
             recorded payments and then the projections -- ONE list, in the order
-            the replay applied them; ``is_projected`` tells them apart.
+            the replay applied them; ``is_projected`` tells them apart.  Every
+            recorded payment is here; the projections end with the one that
+            pays the loan off (:attr:`PaymentOutcome.is_projected_payoff`),
+            and a loan its recorded facts closed has none.
         resets: One :class:`ResetOutcome` per :class:`._stream.LoanResetEvent` (empty when
             the stream asserts nothing).
     """
@@ -600,7 +650,7 @@ def _accrued(
     Returns:
         The :class:`_Due` the installment adds.
     """
-    if balance <= _ZERO_MONEY:
+    if _is_closed(balance):
         return _NOTHING_DUE
     return _Due(
         interest=installment_interest(
@@ -632,14 +682,16 @@ def replay_loan_events(
     :func:`~app.utils.money.installment_interest`, the ONE accrual).
 
     A CLOSED loan (``balance <= 0``) accrues nothing and impounds nothing
-    (:func:`_accrued`), so its charge adds nothing to what stands; a payment
-    that follows is a refund in full, which the allocator's own closed-loan
-    arm answers.
+    (:func:`_accrued`), so its charge adds nothing to what stands; a RECORDED
+    payment that follows is a refund in full, which the allocator's own
+    closed-loan arm answers.  A PROJECTED one is never walked: the walk ends at
+    the first projection that meets a closed loan (finding **REC-539**; the
+    module docstring says why nothing is left to walk by then).
 
     A CLOSING payment (:class:`._stream.ClosingCash`) is allocated ``balance +
     standing interest + standing escrow``, so its principal is the whole
-    balance, its excess ``0.00`` and the loan closes at ``0.00``; on a loan
-    already closed nothing stands, so it pays nothing.
+    balance, its excess ``0.00`` and the loan closes at ``0.00``.  It is a
+    projection, so on a loan already closed it is not walked.
 
     **That skip is a TRANSCRIPTION of the fold it replaced, and no current test
     distinguishes it** -- an adversarial review deleted the skip and all 101
@@ -648,12 +700,12 @@ def replay_loan_events(
     only at exactly ``0.00`` (principal caps at the balance), the interest
     on a zero balance is ``0.00`` anyway, and whatever escrow the arm would
     accumulate is discarded by the allocator's own closed-loan arm at the next
-    payment, or cleared by the next balance statement first.  It is kept
-    because it is not unobservable in PRINCIPLE: without it,
-    ``extra_per_period`` would join a
-    closed loan's refund, so a what-if search would report an ``excess`` inflated
-    by money the owner never pays.  No reader consumes ``excess`` on the forward
-    path today, which is the whole of why no test can see it.
+    payment, or cleared by the next balance statement first.  It is kept as
+    the rule's own statement, that a closed loan is charged nothing, rather
+    than left to follow from three other facts.  *Until plan step
+    recurrence:R16-f ended the walk at the payoff it also kept
+    ``extra_per_period`` out of a closed loan's projected refunds; no
+    projection is walked there now.*
 
     Args:
         seed: The balance the replay starts from.  ``0.00`` for every
@@ -688,6 +740,11 @@ def replay_loan_events(
     for kind, event, recharges in _flag_recharging_starts(
         _ordered(stream, boundary), first_start,
     ):
+        if kind == _PROJECTION and _is_closed(balance):
+            # Every recorded fact has walked (``projection_boundary``), so
+            # what is left is charges a closed loan does not accrue and
+            # payments nobody will make.
+            break
         if kind == _CHARGE:
             # Recorded BEFORE the closed-loan test, so a payment always carries
             # its own accrual period's charge -- what governs its rate is a fact

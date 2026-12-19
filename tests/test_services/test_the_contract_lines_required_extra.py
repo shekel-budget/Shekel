@@ -40,7 +40,7 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._loan_stream import replayed_with
 # Pylint: ``shekel-private-module-import`` -- as above: the search itself.
 # pylint: disable-next=shekel-private-module-import
-from app.services.balance_at._plan_fold import installments_payoff, required_extra
+from app.services.balance_at._plan_fold import required_extra
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanEventStream,
@@ -50,7 +50,7 @@ from app.services.loan_ledger import (
     with_contract_charges,
 )
 from app.services.loan_loaders import LoanAnchorFact
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, first_zero_balance_due
 from tests.oracles.loan_monthly_composition import rate_period
 
 _ZERO = Decimal("0.00")
@@ -118,7 +118,7 @@ def _search(
 
 def _payoff_with(line: LoanLedgerWalk, extra: Decimal) -> date | None:
     """The due date *line* clears on with *extra* a month joined."""
-    return installments_payoff(replayed_with(line, extra).projected_splits)
+    return first_zero_balance_due(replayed_with(line, extra).projected_splits)
 
 
 #: The $200,000 / 6.5% / 360 loan the engine's locks shared, from Jan 1, 2026,
@@ -235,7 +235,7 @@ class TestTheSearchOverTheContract:
 
         assert extra == Decimal("283.77")
         cleared = replayed_with(line, extra).projected_splits
-        assert installments_payoff(cleared) == date(2044, 1, 1)
+        assert first_zero_balance_due(cleared) == date(2044, 1, 1)
         assert min(outcome.balance_after for outcome in cleared) == _ZERO
         assert _payoff_with(line, extra - _CENT) == date(2044, 2, 1)
 
@@ -252,6 +252,26 @@ class TestTheSearchOverTheContract:
             line, _THIRTY_YEARS, _THIRTY_YEARS.origination_date, target,
         ) is None
 
+    def test_an_overdue_payoff_counts_from_the_day_it_can_be_paid(self):
+        """A one-month $5,000.00 note unpaid on Feb 15: clear by the 16th, never by the 10th.
+
+        Its one installment was due Feb 1 and closes the loan, but nothing
+        paid it, so its money can move on Feb 16 at the earliest, the day
+        after the read (ruling D1).  A target of Feb 10 is past the due date
+        and before that day: no extra reaches it.  Read on the due date
+        instead, the search would call the loan clear by Feb 10 for $0.00.
+        """
+        calendar = _calendar(
+            _Terms(Decimal("5000.00"), Decimal("0.065"), 1, 1, Decimal("5027.08")),
+            date(2026, 1, 1),
+        )
+        read = date(2026, 2, 15)
+        line = _line(calendar, read)
+
+        assert line.payoff.due_date == date(2026, 2, 1)
+        assert _search(line, calendar, read, date(2026, 2, 10)) is None
+        assert _search(line, calendar, read, date(2026, 2, 16)) == _ZERO
+
     def test_a_target_after_the_contracts_payoff_needs_nothing(self):
         """The contract closes the loan on Jan 1, 2056, so a 2060 target needs $0.00.
 
@@ -261,7 +281,7 @@ class TestTheSearchOverTheContract:
         """
         line = _line(_THIRTY_YEARS, _THIRTY_YEARS.origination_date)
 
-        assert installments_payoff(line.projected_splits) == date(2056, 1, 1)
+        assert first_zero_balance_due(line.projected_splits) == date(2056, 1, 1)
         assert _search(
             line, _THIRTY_YEARS, _THIRTY_YEARS.origination_date,
             date(2060, 1, 1),

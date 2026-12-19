@@ -17,10 +17,9 @@ The contract line is the one replay over the loan's facts with the contract's
 cash, so each case here states the FACTS that view or assertion stood for, and
 the start is the contract's own rule
 (:func:`~app.services.loan_ledger.contract_projections`).  The figures are the
-composer's, unchanged, where the two walks agree.  They part in one place: an
-installment the contract still bills after the one that clears the loan pays
-into a zero balance on the contract line, where the composer's walk stopped at
-the clearing row (finding **REC-539**, owned by plan#4004).
+composer's, unchanged, and both stop at the installment that clears the loan.
+*The contract line ran on past it, each later installment paid into a zero
+balance, until plan task plan#4004 (finding **REC-539**).*
 
 Until plan step recurrence:R16-e the start was the deleted walk 3's
 (``rate_period_engine.replay_schedule``): one contractual step per payment
@@ -180,13 +179,13 @@ class TestTheLineStartsAfterTheRecordsLastPayment:
         Walk 3 counted the two February records as two months and started
         the line on Apr 1.  The record's last event is February's due date,
         so the line starts Mar 1, installment 2 of 12 (Feb 1 is installment
-        1), and runs 12 - 2 + 1 = 11 installments, through Jan 1 2027.
-        February's second payment paid principal ahead, so the balance clears
-        on the tenth, Dec 1 2026, with the interest stated at
-        :data:`_LINE_INTEREST`; Jan 1 2027 pays into the zero balance
-        (finding REC-539, plan#4004), where the composer's walk stopped at
-        Dec 1.  Row one, Mar 1: interest round(9994.40 x 0.005) = 49.97,
-        principal 1032.80 - 49.97 = 982.83, leaving 9,011.57.
+        1), with 12 - 2 + 1 = 11 left, through Jan 1 2027.  February's second
+        payment paid principal ahead, so the balance clears on the tenth, Dec
+        1 2026, with the interest stated at :data:`_LINE_INTEREST`, and the
+        line ends there, as the composer's walk did: Jan 1 2027 has no loan
+        to pay (finding REC-539).  Row one, Mar 1: interest
+        round(9994.40 x 0.005) = 49.97, principal 1032.80 - 49.97 = 982.83,
+        leaving 9,011.57.
         """
         line = contract_line(
             _two_february_payments(_params()), date(2026, 2, 10),
@@ -194,12 +193,11 @@ class TestTheLineStartsAfterTheRecordsLastPayment:
 
         assert [outcome.due_date for outcome in line] == [
             date(2026, month, 1) for month in range(3, 13)
-        ] + [date(2027, 1, 1)]
-        assert [outcome.interest for outcome in line[:10]] == _LINE_ROW_INTEREST
+        ]
+        assert [outcome.interest for outcome in line] == _LINE_ROW_INTEREST
         assert sum(_LINE_ROW_INTEREST, _ZERO) == _LINE_INTEREST
         assert line[0].balance_after == Decimal("9011.57")
-        assert line[9].balance_after == _ZERO
-        assert (line[10].interest, line[10].balance_after) == (_ZERO, _ZERO)
+        assert line[-1].balance_after == _ZERO
         # The line is the contract's estimate, never recorded fact.
         assert all(outcome.is_projected for outcome in line)
 
@@ -425,8 +423,8 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         """The walk folds 9,994.40, its last event is Feb 1, and the line starts Mar 1.
 
         The loan page's contract reference is the two February payments'
-        record, then the contract's Mar 1 - Dec 1 at :data:`_LINE_INTEREST`
-        and Jan 1 2027 into the zero balance (REC-539, plan#4004).  It read
+        record, then the contract's Mar 1 - Dec 1 at :data:`_LINE_INTEREST`,
+        the last of them clearing the loan a month inside its term.  It read
         the resolved schedule's unconfirmed rows until plan step
         recurrence:R16-f deleted ``LoanState.schedule``, and the balance and
         the last event off the confirmed view until plan task plan#4165: the
@@ -454,9 +452,9 @@ class TestTheSeamCarriesTheRecordsLastEvent:
             forward = balance_at.loan_contract_installments(loan, ctx)
             assert [outcome.due_date for outcome in forward] == [
                 date(2026, month, 1) for month in range(3, 13)
-            ] + [date(2027, 1, 1)]
+            ]
             assert [
-                outcome.interest for outcome in forward[:10]
+                outcome.interest for outcome in forward
             ] == _LINE_ROW_INTEREST
             params = _db.session.query(LoanParams).filter_by(account_id=loan.id).one()
             assert (

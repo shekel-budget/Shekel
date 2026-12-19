@@ -18,6 +18,7 @@ from app.services.balance_at import BalanceContext
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import months_between
 from app.services import balance_at
+from tests._test_helpers import first_zero_balance_due
 
 from ._helpers import (
     _behind_by_unplanned_installments,
@@ -427,8 +428,7 @@ def _band_inputs(seed_user, acct):
     ``band_chart_dates`` over the confirmed history, the contract line
     (``balance_at.loan_contract_installments``, plan step
     recurrence:R16-f) and the plan as it stands, as the dashboard hands
-    it.  The contract of each loan here is behind or on its schedule, so
-    none of its installments falls after the one that closes it.
+    it.
     """
     # Pylint: import-outside-toplevel -- route-private helpers under test.
     from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
@@ -508,7 +508,7 @@ class TestBandChartLongestBaseline:
                 seed_user, acct,
             )
             band = build_band_chart(acct, balance_ctx, dates)
-            contract_end = balance_at.installments_payoff(contract)
+            contract_end = first_zero_balance_due(contract)
             grid_end = balance_at.loan_payoff_date(acct, balance_ctx)
         assert not history_rows
         assert len(band["labels"]) == len(band["balance"])
@@ -562,7 +562,7 @@ class TestBandChartLongestBaseline:
                     acct, balance_ctx,
                 )
             ]
-        contract_end = balance_at.installments_payoff(contract)
+        contract_end = first_zero_balance_due(contract)
         assert contract_end.day == 31
         assert payoff is not None and payoff > contract_end
         assert payoff in plan_dates

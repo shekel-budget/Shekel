@@ -171,20 +171,22 @@ class TestTheLastInstallmentClosesTheLoan:
 class TestTheCloseFollowsTheWalk:
     """The figure that closes the loan is whatever the walk reached, not a schedule's."""
 
-    def test_a_loan_already_paid_off_closes_for_nothing(self):
-        """February pays the whole $3,012.50; March's close pays $0.00.
+    def test_a_loan_already_paid_off_has_no_close_left_to_make(self):
+        """February pays the whole $3,012.50; March's closing payment is not walked.
 
         February's $12.50 of interest and $3,000.00 of principal close the
-        loan, so March charges nothing on a $0.00 balance and nothing stands:
-        the closing payment moves no cash, where a stated $1,008.34 would be
-        refunded whole.
+        loan, so the plan has nothing left to pay and the walk ends with it
+        (finding REC-539).  Until plan task plan#4004 the closing payment was
+        walked for $0.00, and a stated $1,008.34 refunded whole.
         """
         payments = replay_loan_events(_ZERO, _stream([
             _payment(_FEB, "3012.50"), _payment(_MAR, _CLOSES),
         ])).payments
 
-        assert _parts(payments[0])[-1] == _ZERO
-        assert _parts(payments[-1]) == (_ZERO,) * 6
+        assert [_parts(outcome) for outcome in payments] == [
+            (Decimal("3012.50"), Decimal("12.50"), _ZERO,
+             Decimal("3000.00"), _ZERO, _ZERO),
+        ]
 
     def test_a_true_up_before_the_close_is_the_figure_it_closes(self):
         """A Feb 15 true-up to $1,200.00: March's close pays $1,205.00.

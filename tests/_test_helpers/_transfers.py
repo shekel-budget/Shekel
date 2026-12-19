@@ -69,9 +69,9 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     escrow, where the fold's plan prices the loan's recurring payment (ruling
     **R-R53**, one fold with three cash sources).  Agreement says the plan
     bills each installment as the contract does, with the standing extra on
-    top, on every month.  Past the payoff each of its installments is a refund
-    in full into a zero balance (finding REC-539), so its payoff is the first
-    whose balance reaches zero (:func:`app.services.balance_at.installments_payoff`).
+    top, on every month.  It ends with the installment that pays the loan off
+    (finding REC-539), whose date :func:`first_zero_balance_due` reads off the
+    balances.
 
     *It was the amortization engine's own walk with the extra
     (``project_forward``'s what-if ``extra_monthly``), started at the seam's

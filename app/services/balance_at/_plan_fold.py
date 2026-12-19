@@ -6,24 +6,31 @@ its fold.  It held ``_split_plan``, a second replay of the loan's plan from a
 SEED the settled fold had resolved, and four readers over that replay; the
 seam's ONE timeline (:mod:`._loan_stream`) now carries the plan's outcomes
 behind the recorded facts, so the balance is :func:`._fold.fold_from_walk` over
-the timeline exactly as the past always was, and what survives here is the two
-readings of the future that are not a balance at a date:
+the timeline exactly as the past always was, and what survives here is the
+reading of the future that is not a balance at a date, and its guard:
 
-* :func:`timeline_payoff_date` -- the date the balance first reaches zero.
 * :func:`required_extra` -- what must be added per month to clear it by a
   target date.
-* :func:`is_retired` -- the predicate both guard on: borrowed, and now owing
-  nothing.  THE one definition, shared with :mod:`._loan_figures` (it lived
-  there until this step, and the two forward readers restated its arithmetic
-  as ``seed <= 0``).
+* :func:`is_retired` -- borrowed, and now owing nothing.  THE one definition,
+  shared with :mod:`._loan_figures` (it lived there until this step, and the
+  forward readers restated its arithmetic as ``seed <= 0``).
 
-Both read the SAME timeline :func:`~app.services.balance_at.positions` folds,
-so a loan's projected balance, its derived payoff, its required extra, its
+**The payoff is the replay's own answer, read off the walk**
+(:attr:`~app.services.loan_ledger.LoanLedgerWalk.payoff`).  Until plan step
+recurrence:R16-f the replay walked every payment a plan names, years past the
+one that clears the loan, and this module found the payoff again by scanning
+for the first zero balance, in three functions beside the search's own copy
+(``first_installment_at_most``, ``installments_payoff``,
+``timeline_payoff_date``; finding **REC-539**).  The walk ends at the payoff
+now, so no reader looks for it.
+
+The search reads the SAME timeline :func:`~app.services.balance_at.positions`
+folds, so a loan's projected balance, its derived payoff, its required extra, its
 projected interest (:mod:`._loan_interest`) and its rendered schedule cannot
 disagree about what a future payment pays.  ``fold_forward``, ``_split_plan``,
-``plan_interest_in_year`` and the ``PlannedInstallment`` record are DELETED:
-the timeline's :class:`~app.services.loan_ledger.PaymentOutcome` is the record
-for a projected payment as it is for a settled one.
+``plan_interest_in_year`` and the ``PlannedInstallment`` record are DELETED: the
+timeline's :class:`~app.services.loan_ledger.PaymentOutcome` is the record for a
+projected payment as it is for a settled one.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE -- W9910 refuses an import of it from
@@ -34,7 +41,7 @@ from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_CEILING, Decimal
 
-from app.services.loan_ledger import LoanLedgerWalk, PaymentOutcome
+from app.services.loan_ledger import LoanLedgerWalk
 
 from ._fold import fold_from_walk
 
@@ -50,63 +57,6 @@ _CENTS = Decimal("0.01")
 # is a factor of a million on the loan's own balance; a target that survives it is
 # not a rounding matter but a date no payment schedule can reach.
 _EXTRA_SEARCH_DOUBLINGS = 20
-
-
-def first_installment_at_most(
-    installments: list[PaymentOutcome],
-    owed_at_most: Decimal,
-) -> PaymentOutcome | None:
-    """Return the first installment leaving at most *owed_at_most* owed, or ``None``.
-
-    The ONE statement of "when does this trajectory get the loan down to X",
-    whose DUE date is the payoff at ``X = 0.00`` (:func:`installments_payoff`)
-    and whose VISIBLE date is a debt goal's projected day (plan step
-    credit_card:CC-5-5d, rulings R-CC73 and R-CC88: the day the loan's tile,
-    which folds on the visible date, first shows the balance at or under the
-    goal's target).  One walk, one predicate, two readings of the installment
-    it finds -- the two dates differ only for an installment that is overdue
-    and still projected, whose visible date ruling D1 clamps to the day after
-    the pass's.  Public through :mod:`app.services.balance_at`.
-
-    Args:
-        installments: A timeline's projected outcomes
-            (:attr:`~app.services.loan_ledger.LoanLedgerWalk.projected_splits`),
-            in walk order.
-        owed_at_most: The balance the trajectory must reach.
-
-    Returns:
-        The first installment whose ``balance_after`` is ``<= owed_at_most``, or
-        ``None`` when none is (the plan never gets there, or there is none).
-    """
-    for installment in installments:
-        if installment.balance_after <= owed_at_most:
-            return installment
-    return None
-
-
-def installments_payoff(installments: list[PaymentOutcome]) -> date | None:
-    """Return the DUE date of the first installment whose balance reaches zero.
-
-    The ONE statement of "when does this trajectory clear the loan", read by
-    :func:`timeline_payoff_date` over the pass's timeline and by a surface
-    already holding the timeline's projected outcomes (the loan page's
-    pay-off-sooner lever, plan step R7d-g-3), so a caller with the split in
-    hand does not replay the loan a second time to learn what it already holds.
-    Public through :mod:`app.services.balance_at`.  It is
-    :func:`first_installment_at_most` at ``0.00``, read on its due date
-    (contract time, the month the payoff has always keyed on).
-
-    Args:
-        installments: A timeline's projected outcomes
-            (:attr:`~app.services.loan_ledger.LoanLedgerWalk.projected_splits`),
-            in walk order.
-
-    Returns:
-        The DUE date the balance first reaches ``<= 0``, or ``None`` when no
-        installment does (the plan never clears the loan, or there is none).
-    """
-    installment = first_installment_at_most(installments, _ZERO_MONEY)
-    return None if installment is None else installment.due_date
 
 
 def owed_at(walk: LoanLedgerWalk, as_of: date) -> Decimal:
@@ -152,9 +102,11 @@ def is_retired(walk: LoanLedgerWalk, owed_from: date, as_of: date) -> bool:
 
     THE one definition of "this loan has no debt line left", shared by
     :attr:`~app.services.balance_at.LoanFigures.is_retired` (through
-    :mod:`._loan_figures`), the payoff, the required extra and the loan page's
-    installment list, so the seam cannot answer it two ways.  The owed figure is
-    the fold of the walk at the pass's ``as_of`` -- the SAME derivation
+    :mod:`._loan_figures`) and the required extra, so the seam cannot answer it
+    two ways.  The payoff and the loan page's installment list ask it no more:
+    the replay projects no payment on a loan its facts have closed (finding
+    **REC-539**), so a retired loan has neither.  The owed figure is the fold
+    of the walk at the pass's ``as_of`` -- the SAME derivation
     :func:`~app.services.balance_at.positions` reads through, so this predicate
     and the balance rendered beside it cannot disagree.
 
@@ -178,77 +130,6 @@ def is_retired(walk: LoanLedgerWalk, owed_from: date, as_of: date) -> bool:
     return is_originated(owed_from, as_of) and owed_at(walk, as_of) <= _ZERO_MONEY
 
 
-def timeline_payoff_date(
-    walk: LoanLedgerWalk, owed_from: date, as_of: date,
-) -> date | None:
-    """Return the DUE date *walk*'s plan drives its balance to zero on, or ``None``.
-
-    The loan's derived payoff date: the DUE date of the FIRST projected payment
-    whose running balance reaches ``<= 0`` -- the installment that pays the loan
-    off (:func:`installments_payoff`).  This is a fold-to-zero, NOT the plan's
-    last date: a recurring payment's plan runs PAST the contractual payoff (its
-    occurrences' window, ``_plan._PAYOFF_EXTENSION_MONTHS`` installments past the
-    contract's last), so a loan paying extra reaches zero at an EARLIER
-    installment (the date the contract line replayed with that extra reaches,
-    :func:`._loan_stream.replayed_with`) and an underpaying one at a LATER
-    installment in the window (a real date, where the contract line closes the
-    loan on the term's last installment with whatever it then owes, a CLOSING
-    payment, :class:`~app.services.loan_ledger.ClosingCash`).  A loan with no
-    recurring payment is planned as its contract line, which closes it on the
-    term's last installment (ruling **plan#3982**), and a DERIVE-mode payment
-    bills that installment what closes the loan on its record (ruling
-    **plan#3980**), so it clears at maturity too when every installment
-    before it was paid as billed: the window past the contract is a STATED
-    payment's, or a derive-mode plan's that paid less than the contract
-    billed.  *The contract's own walk,
-    ``amortization_engine.project_forward``, gave both reference dates until
-    plan step recurrence:R16-f deleted it (ruling R-R53).*
-
-    Two ``None`` cases, kept distinct from a real payoff date so the caller can
-    tell "already done" from "never pays off" (both differ from "pays off on date
-    D"):
-
-    * **Already retired** (:func:`is_retired`: originated, and owing nothing at
-      *as_of*): there is no FORWARD crossing to date.  The caller reads
-      :attr:`~app.services.balance_at.LoanFigures.is_retired` for the paid-off
-      state; this does not invent a future payoff for a loan already at zero
-      (the first planned payment would otherwise look like a "payoff").  A loan
-      NOT yet originated is not retired: its whole plan lies ahead and this
-      dates it.
-    * **Never reaches zero within the plan**: negative amortization (a payment
-      below the period interest, so the balance grows), an underpayment so
-      severe the balance is still positive after the window past the contract,
-      or a loan with no recurring payment that its contract no longer closes
-      (its record past the term, or a projected transfer on the term's last
-      installment leaving it owing).  A MILDER underpayment is NOT here -- the
-      window lets it clear a few months past the contractual date, and this
-      returns that later date.
-      Recurrence stays indefinite; the ``None`` the retired case and this share
-      is disambiguated by ``is_retired`` (retired here is False).
-
-    The DUE date (contract time), not the visible date, is returned so the
-    payoff month is the installment's own -- matching the contract line's
-    payoff (:func:`installments_payoff`, the composer's
-    ``original_forward[-1].payment_date`` until plan step recurrence:R16-f) the
-    payoff has always keyed on, and,
-    for a normal future loan, equal to the visible date anyway (they differ only
-    for an overdue-but-projected installment, which almost never clears a loan).
-
-    Args:
-        walk: The loan's timeline (:func:`._loan_stream.loan_timeline`, or a
-            what-if replay of the same stream).
-        owed_from: The loan's ``origination_date``.
-        as_of: The read pass's as-of -- the day the retired test values.
-
-    Returns:
-        The DUE date the balance first reaches ``<= 0``, or ``None`` when the loan
-        is already retired at *as_of* or never pays off.
-    """
-    if is_retired(walk, owed_from, as_of):
-        return None
-    return installments_payoff(walk.projected_splits)
-
-
 def required_extra(
     walk: LoanLedgerWalk,
     owed_from: date,
@@ -259,13 +140,14 @@ def required_extra(
     """Return the extra PER MONTH that clears *walk*'s balance by *target_date*.
 
     The target-date calculator's answer, searched over the SAME timeline
-    :func:`timeline_payoff_date` and :func:`~app.services.balance_at.positions`
-    read (plan step C8f).  It answers "what must I add each month to be done by
-    then" -- per ACCRUAL PERIOD since plan step R16-a, which is what the panel
-    has always printed (``loan/_payoff_results.html`` renders it ``/mo``) and
-    what a fortnightly payer was never given: added per RECORD it was 26
-    helpings of "a month".  Where "done" is the date the BALANCE reaches zero --
-    so the figure and the payoff chip beside it rest on one forward model.
+    :func:`~app.services.balance_at.loan_payoff_date` and
+    :func:`~app.services.balance_at.positions` read (plan step C8f).  It answers
+    "what must I add each month to be done by then" -- per ACCRUAL PERIOD since
+    plan step R16-a, which is what the panel has always printed
+    (``loan/_payoff_results.html`` renders it ``/mo``) and what a fortnightly
+    payer was never given: added per RECORD it was 26 helpings of "a month".
+    Where "done" is the date the BALANCE reaches zero -- so the figure and the
+    payoff chip beside it rest on one forward model.
 
     **Why it is not the schedule search it replaced.**  The retired
     ``loan_resolver.target_date_outlook`` binary-searched
@@ -286,13 +168,13 @@ def required_extra(
     **Every comparison here is on the VISIBLE date, not the due date.**  The
     payoff DATE this seam reports is the clearing installment's DUE date (contract
     time, matching what the loan card has always shown -- see
-    :func:`timeline_payoff_date`), but "will I be clear by X" is a question about
-    when the money MOVES, and those differ for an overdue-but-still-projected
-    payment: ruling D1 clamps its visible date to ``as_of + 1d`` while its due
-    date stays in the past.  Comparing due dates let a target in the PAST look
-    reachable -- the fold "cleared" the loan on a past due date, so the search
-    happily returned a six-figure extra for a date the user cannot pay on any
-    more.
+    :func:`~app.services.balance_at.loan_payoff_date`), but "will I be clear by X"
+    is a question about when the money MOVES, and those differ for an
+    overdue-but-still-projected payment: ruling D1 clamps its visible date to
+    ``as_of + 1d`` while its due date stays in the past.  Comparing due dates let
+    a target in the PAST look reachable -- the fold "cleared" the loan on a past
+    due date, so the search happily returned a six-figure extra for a date the
+    user cannot pay on any more.
 
     Args:
         walk: The loan's timeline as it stands (:func:`._loan_stream.loan_timeline`).
@@ -327,10 +209,8 @@ def required_extra(
         moves -- so a past due date can never stand in for a payment that has not
         happened (see the note above).
         """
-        for installment in replay_with(extra).projected_splits:
-            if installment.balance_after <= _ZERO_MONEY:
-                return installment.visible_on <= target_date
-        return False
+        payoff = replay_with(extra).payoff
+        return payoff is not None and payoff.visible_on <= target_date
 
     if _clears_by(_ZERO_MONEY):
         return _ZERO_MONEY

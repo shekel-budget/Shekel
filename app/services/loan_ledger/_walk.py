@@ -128,8 +128,9 @@ class LoanLedgerWalk:
         payment_splits: One :class:`~._replay.PaymentOutcome` per payment the
             stream carried -- every settled payment, including one whose pay
             period has not yet begun (settlement is the confirming event; the
-            readers' period bound governs display), then every projection --
-            chronological in walk order.
+            readers' period bound governs display), then the projections,
+            through the one that pays the loan off -- chronological in walk
+            order.
         anchor_corrections: One :class:`LoanAnchorCorrection` per anchor the loan
             carries (its opening + every user-trueup), whatever its date,
             chronological.  A reader that shows them applies its own display
@@ -155,10 +156,32 @@ class LoanLedgerWalk:
 
     @property
     def projected_splits(self) -> list[PaymentOutcome]:
-        """The outcomes of the payments that have NOT happened -- the plan's half."""
+        """The outcomes of the payments that have NOT happened -- the plan's half.
+
+        They end with the one that pays the loan off (:attr:`payoff`) when the
+        plan clears it, and there is none for a loan its recorded facts have
+        closed: the replay walks no projection on a loan owing nothing
+        (:func:`._replay.replay_loan_events`, finding **REC-539**).
+        """
         return [
             outcome for outcome in self.payment_splits if outcome.is_projected
         ]
+
+    @property
+    def payoff(self) -> PaymentOutcome | None:
+        """The projected payment that pays the loan off, or ``None``.
+
+        ``None`` for a loan its recorded facts have already closed, which has
+        no payment left to make, and for a plan that never clears the loan;
+        what the loan owes at the read tells the two apart.
+        """
+        return next(
+            (
+                outcome for outcome in self.payment_splits
+                if outcome.is_projected_payoff
+            ),
+            None,
+        )
 
 
 def replay_loan_stream(

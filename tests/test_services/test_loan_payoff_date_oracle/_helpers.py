@@ -16,6 +16,7 @@ from tests._test_helpers import (
     bind_rule_to_loan,
     contract_forward_references,
     create_loan_account,
+    first_zero_balance_due,
     last_covered_day,
     loan_params_for,
     make_cadence_rule,
@@ -129,9 +130,10 @@ def _reference_payoffs(loan_params, scenario_id, as_of, extra):
     paying the contract's own installments rather than the plan's priced
     payments -- a different cash source from the seam's fold, so agreement
     says the plan bills what the contract does, not that the fold agrees with
-    itself; without, the contract line itself.  Each side's payoff is the one
-    payoff rule (:func:`app.services.balance_at.installments_payoff`), the
-    date its balance first reaches zero.  *The extra side was the composer's
+    itself; without, the contract line itself.  Each side's payoff is read off
+    its balances (:func:`tests._test_helpers.first_zero_balance_due`), the
+    date one first reaches zero, not off the mark the producer reads.  *The
+    extra side was the composer's
     ACCELERATED slice until plan step R7d-g-3 deleted the composer's planned
     slices (ruling **R-R88**), then the amortization engine's own walk
     (``project_forward``, whose last row was the payoff) until plan step
@@ -142,8 +144,8 @@ def _reference_payoffs(loan_params, scenario_id, as_of, extra):
         loan_params, scenario_id, as_of, extra,
     )
     return (
-        balance_at.installments_payoff(with_extra),
-        balance_at.installments_payoff(contract),
+        first_zero_balance_due(with_extra),
+        first_zero_balance_due(contract),
     )
 
 

@@ -38,6 +38,7 @@ reads the dispatch, joined by date) and the FORWARD-ONLY domain (a past date is
 a ledger read, and is refused).
 """
 
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 
@@ -50,6 +51,7 @@ from ._inputs import (
     _require_scenario,
 )
 from ._kind_correct import _account_balances_at_dates
+from ._levers import ProjectionLevers
 
 
 def _spliced_series(
@@ -100,6 +102,7 @@ def forward_balances(
     ctx: BalanceContext,
     sample_dates: list[date],
     current_balances: dict[int, Decimal],
+    levers: Mapping[int, ProjectionLevers] | None = None,
 ) -> dict[int, list[Decimal]]:
     """Return what every account HOLDS at each FORWARD sample date.
 
@@ -138,6 +141,16 @@ def forward_balances(
     handed to the dispatch, as :func:`~app.services.balance_at.build_maps` does
     for the period map.  Read through the single-account
     :func:`._kind_correct.balance_at_dates`, each account would load its own.
+
+    **It reads the stored plan, or the one a page asks about** (plan task
+    plan#4843, ruling plan#4198).  *levers* names, per account, the annual
+    return, the payroll raise set and the typed contribution to project on in
+    place of what is stored; the replay and everything else it reads are the
+    same.  **One call answers one lever set at every date asked**, so a search
+    over many dates at one set asks for them together: a sample does not move
+    when the read runs further (:func:`._asset_fold.resolve`).  Today's point
+    is the caller's current balance whatever is set, since no lever reaches
+    back to it.
 
     **Sign-blind**: the result is what each account HOLDS (ruling R-CC47),
     negative when it owes.  A consumer that wants what a debt OWES crosses the
@@ -181,6 +194,10 @@ def forward_balances(
         current_balances: ``{account_id: Decimal}`` each account's current
             HELD balance as the caller already resolved it (the balance its
             hero figure sums).  A missing account is treated as ``0``.
+        levers: ``{account_id: ProjectionLevers}`` for the accounts to project
+            on something other than their stored plan; an account absent from
+            it, and every account under ``None``, reads what is stored.  A
+            configured loan has no lever and reads none.
 
     Returns:
         ``{account_id: [Decimal held at each sample date]}`` -- one list per
@@ -219,7 +236,7 @@ def forward_balances(
     # ONE feed load for the whole set, indexed per account below: the map is
     # TOTAL over *accounts*, so a missing key is a loader defect, never an
     # account read as unfunded.
-    feeds = _contribution_inputs_for_accounts(accounts, ctx)
+    feeds = _contribution_inputs_for_accounts(accounts, ctx, levers)
     return {
         account.id: _spliced_series(
             sample_dates,

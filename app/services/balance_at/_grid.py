@@ -214,7 +214,7 @@ class GridColumn:  # pylint: disable=too-many-instance-attributes
             payroll puts in, employee plus employer (the read-only
             "Contributions" row).  ``0.00`` for every kind but INVESTMENT, whose
             feed is the only one that exists
-            (:func:`._asset_contributions.contribution_events`).
+            (:func:`._asset_contributions.contribution_tier`).
         accrual: The period's modelled RETURN -- interest, market growth or
             appreciation (the read-only accrual row, whose LABEL the route
             resolves per kind, ruling R-AI).  ``0.00`` for an account that
@@ -566,7 +566,7 @@ def grid_balance_view(
     **EVERY kind reaches the replay** (ruling R-W, plan step X-g3b) and it is the
     replay that decides what each one models: an ACCRUAL tier only for an account
     whose own parameters carry a rate, a CONTRIBUTION tier only for an INVESTMENT
-    whose payroll funds it (:func:`._asset_contributions.contribution_events`
+    whose payroll funds it (:func:`._asset_contributions.contribution_tier`
     returns ``[]`` for every other kind -- an HYSA's payroll does not fund it).
     A PLAIN account resolves neither, so its columns ARE its cash fold: the same
     statement this module's old kind gate made by branching, now made by the

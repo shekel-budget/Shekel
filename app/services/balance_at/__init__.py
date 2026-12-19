@@ -207,8 +207,9 @@ FROM here, not the other way round.  Inside the package the direction is
 ``_grid -> {_asset_fold, _cash_fold, _cash_periods, _inputs}``,
 ``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> _fold``,
 ``{_inputs, _positions, _loan_interest} -> _kernel -> _asset_fold ->
-{_asset_contributions, _cash_fold}``, ``_kind_correct -> {_asset_fold,
-_inputs}``,
+{_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
+_inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"
+about, plan task plan#4843), ``_kind_correct -> {_asset_fold, _inputs}``,
 ``_forward -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
@@ -317,6 +318,7 @@ from ._inputs import (
     ZERO,
     _contribution_inputs_for_account,
 )
+from ._levers import ProjectionLevers
 from ._kernel import (
     interest_by_period_for_account,
     interest_projection_for_account,
@@ -411,6 +413,7 @@ __all__ = [
     "GridRowFlags",
     "LoanFigures",
     "LoanTerms",
+    "ProjectionLevers",
     "first_installment_at_most",
     "installments_payoff",
     "SecuredLoanSeries",

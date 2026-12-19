@@ -57,6 +57,7 @@ answers a pure transaction running balance and models nothing by contract.
 """
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from decimal import Decimal
 
 from app.models.account import Account
@@ -69,6 +70,7 @@ from app.services.projection_inputs import (
 
 from ._asset_contributions import ContributionInputs
 from ._context import BalanceContext
+from ._levers import ProjectionLevers
 from ._memoize import require_scenario
 from . import _kernel
 from ._positions import positions_period_map
@@ -76,9 +78,14 @@ from ._resolution import configured_loan
 
 ZERO = Decimal("0")
 
+# An account the caller set no lever on: its stored plan.
+_AS_STORED = ProjectionLevers()
+
 
 def _contribution_inputs_for_accounts(
-    accounts: list[Account], ctx: BalanceContext,
+    accounts: list[Account],
+    ctx: BalanceContext,
+    levers: Mapping[int, ProjectionLevers] | None = None,
 ) -> dict[int, ContributionInputs]:
     """Batch-load each account's modelled-contribution feed ONCE.
 
@@ -136,6 +143,11 @@ def _contribution_inputs_for_accounts(
             memoized calendar until salary:S3-d, and the loader read the
             saved window off it until salary:S3-e-2; it reads the owner off
             it now and nothing else.
+        levers: ``{account_id: ProjectionLevers}`` for the accounts a page
+            asks "what if" about (plan task plan#4843); an account absent from
+            it reads its stored plan, and ``None`` is every account.  They
+            ride beside what is stored, since what is stored still decides
+            every day up to the read's now.
 
     Returns:
         ``{account_id: ContributionInputs}``, TOTAL over *accounts* -- an
@@ -158,7 +170,7 @@ def _contribution_inputs_for_accounts(
 
     # Feed-scoping rule (mirrors savings ``_load_account_params``): price a
     # payroll feed ONLY for the investment accounts that HAVE an
-    # InvestmentParams row.  ``_asset_contributions.contribution_events`` models
+    # InvestmentParams row.  ``_asset_contributions.contribution_tier`` models
     # a feed ONLY for an INVESTMENT account whose ``investment_params`` is not
     # None, so a params-less account's feed is never consumed -- scoping to the
     # params map's keys is the canonical rule that keeps this seam, savings,
@@ -195,10 +207,12 @@ def _contribution_inputs_for_accounts(
         ctx.paychecks(), list(investment_params_map.keys()),
         investment_params_map,
     )
+    asked = {} if levers is None else levers
     return {
         account.id: ContributionInputs(
             investment_params=investment_params_map.get(account.id),
             feed=feeds.get(account.id, AccountPayrollFeed.absent()),
+            levers=asked.get(account.id, _AS_STORED),
         )
         for account in accounts
     }

@@ -116,9 +116,11 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import chain
 
 from app.models.account import Account
 from app.services.cash_ledger import ReconciledThrough
@@ -126,10 +128,11 @@ from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from . import _asset_contributions, _cash_fold
-from ._asset_contributions import ContributionInputs
+from ._asset_contributions import ContributionInputs, ContributionTier
 from ._asset_return import AccrualWindow, modelled_return
 from ._context import BalanceContext
 from ._fold import sample_cumulative
+from ._levers import LeversInForce
 
 _ZERO = Decimal("0")
 _ZERO_MONEY = Decimal("0.00")
@@ -183,10 +186,10 @@ class ModelledFold:
     """One account's resolved modelled step list, plus what each tier contributed.
 
     The output of :func:`resolve`.  :attr:`steps` is what
-    :func:`~app.services.balance_at._fold.sample_cumulative` reads; the two maps
-    beside it are the same deltas kept apart so a reader can report WHY a
-    balance moved without re-deriving it -- which is what
-    :func:`asset_growth_at` totals.
+    :func:`~app.services.balance_at._fold.sample_cumulative` reads; the accruals
+    and the contribution tier beside it are what the modelled kinds put into
+    them, kept apart so a reader can report WHY a balance moved without
+    re-deriving it -- which is what :func:`asset_growth_at` totals.
 
     Attributes:
         seed: The balance before every step (the cash fold's stored seed).
@@ -194,13 +197,20 @@ class ModelledFold:
             the contributions and the accruals merged into one running total.
         accrual_by_day: day -> the cent-quantized accrual credited on it.  Days
             crediting nothing are absent.
-        contribution_by_day: day -> the modelled contribution landing on it.
+        tier: The account's
+            :class:`~._asset_contributions.ContributionTier`: what each payday
+            put in, the employee's amount and the employer's apart, and how
+            much of the year's limit it left used, every payday from the
+            owner's first through the read's end.  It was
+            ``contribution_by_day``, one sum a day, until plan task plan#4843;
+            that map is the tier's own reading now
+            (:attr:`~._asset_contributions.ContributionTier.credited_by_day`).
     """
 
     seed: Decimal
     steps: "list[tuple[date, Decimal]]"
     accrual_by_day: "dict[date, Decimal]"
-    contribution_by_day: "dict[date, Decimal]"
+    tier: ContributionTier
 
 
 def _latest_assertion_boundary(
@@ -255,7 +265,7 @@ def _latest_assertion_boundary(
 
 def _resolve(
     cash: _cash_fold.AssembledCashFold,
-    contributions: "list[tuple[date, Decimal]]",
+    tier: ContributionTier,
     window: "AccrualWindow | None",
     horizon_end: date,
 ) -> ModelledFold:
@@ -291,7 +301,9 @@ def _resolve(
     Args:
         cash: The account's assembled cash fold -- its seed and its four
             tiers' dated deltas.
-        contributions: The dated CONTRIBUTION events.
+        tier: The account's
+            :class:`~._asset_contributions.ContributionTier`: what each payday
+            puts in, and the cash a typed contribution takes back out.
         window: The account's :class:`AccrualWindow`, or ``None`` when it
             models no return (the result is then the cash fold, unchanged).
         horizon_end: The furthest date this read will be sampled at -- how
@@ -303,8 +315,10 @@ def _resolve(
     Returns:
         The :class:`ModelledFold`.
     """
-    by_day, contribution_by_day = _merged_day_deltas(
-        cash.through(horizon_end).steps, contributions,
+    by_day = _merged_day_deltas(
+        cash.through(horizon_end).steps,
+        tier.replaced_cash,
+        tier.credited_by_day.items(),
     )
     days = set(by_day)
     if window is not None:
@@ -314,36 +328,28 @@ def _resolve(
         seed=cash.seed,
         steps=steps,
         accrual_by_day=accrual_by_day,
-        contribution_by_day=contribution_by_day,
+        tier=tier,
     )
 
 
 def _merged_day_deltas(
-    cash_steps: "list[tuple[date, Decimal]]",
-    contributions: "list[tuple[date, Decimal]]",
-) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
-    """Collapse the additive tiers onto their days, keeping the contributions apart.
+    *tiers: "Iterable[tuple[date, Decimal]]",
+) -> "dict[date, Decimal]":
+    """Collapse the additive tiers onto their days.
 
     Args:
-        cash_steps: The account's cash fold steps through the read's end
-            (:meth:`~._cash_fold.AssembledCashFold.through`), every cash tier.
-        contributions: The dated CONTRIBUTION events.
+        *tiers: Each tier's dated deltas: the account's cash fold steps
+            through the read's end (:meth:`~._cash_fold.AssembledCashFold
+            .through`, every cash tier), the cash a typed contribution takes
+            back out, and what each payday credits.
 
     Returns:
-        ``(all_by_day, contribution_by_day)`` -- every additive delta summed per
-        day, and the CONTRIBUTION half of the same sum kept separately so a
-        reader can report what the modelled tier put in without re-deriving it.
+        Every additive delta summed per day.
     """
     by_day: dict[date, Decimal] = {}
-    for on_date, delta in cash_steps:
+    for on_date, delta in chain.from_iterable(tiers):
         by_day[on_date] = by_day.get(on_date, _ZERO_MONEY) + delta
-    contribution_by_day: dict[date, Decimal] = {}
-    for on_date, amount in contributions:
-        by_day[on_date] = by_day.get(on_date, _ZERO_MONEY) + amount
-        contribution_by_day[on_date] = (
-            contribution_by_day.get(on_date, _ZERO_MONEY) + amount
-        )
-    return by_day, contribution_by_day
+    return by_day
 
 
 def _resolve_days(
@@ -455,7 +461,17 @@ def resolve(
         inputs: The account's
             :class:`~app.services.balance_at._asset_contributions.ContributionInputs`
             -- its ``absent()`` constructor for a reader that cannot have a
-            contribution feed.
+            contribution feed.  **It carries the projection's levers too**
+            (plan task plan#4843, :class:`~._levers.ProjectionLevers`): the
+            annual return, the payroll feed and the typed contribution a page
+            asked about, each in place of what the account stores for the days
+            after the read's now.
+
+    **A sample does not move when the read runs further**, which is what lets
+    a search over many dates ask for them in ONE read per lever set: every
+    tier lands a day's money by facts at or before that day (the paycheck it
+    falls in included), so *horizon_end* says how far the steps run and never
+    what one of them is worth.
 
     Returns:
         The resolved :class:`ModelledFold`.
@@ -464,9 +480,12 @@ def resolve(
         ValueError: When *cash* was assembled for a DIFFERENT account (X-i4).
     """
     cash.require_account(account)
-    accrual = modelled_return(account, inputs.investment_params)
+    accrual = modelled_return(
+        account, inputs.investment_params,
+        LeversInForce.over(inputs.levers, cash),
+    )
     if accrual is None:
-        return _resolve(cash, [], None, horizon_end)
+        return _resolve(cash, ContributionTier(), None, horizon_end)
 
     # ONE resolution of "the account's latest assertion", read two ways on
     # purpose: the contribution feed asks it the COVERAGE question (ruling
@@ -483,7 +502,7 @@ def resolve(
     )
     return _resolve(
         cash,
-        _asset_contributions.contribution_events(
+        _asset_contributions.contribution_tier(
             account, cash, inputs, reconciled_through, horizon_end,
         ),
         window,
@@ -667,7 +686,7 @@ def period_columns(
             _ZERO_MONEY, sorted(folded.accrual_by_day.items()), boundaries,
         ),
         sample_cumulative(
-            _ZERO_MONEY, sorted(folded.contribution_by_day.items()), boundaries,
+            _ZERO_MONEY, sorted(folded.tier.credited_by_day.items()), boundaries,
         ),
     )
 
@@ -719,7 +738,7 @@ def asset_growth_at(
     folded = _assemble(account, ctx, as_of, inputs)
     return (
         _cumulative(folded.accrual_by_day, as_of),
-        _cumulative(folded.contribution_by_day, as_of),
+        _cumulative(folded.tier.credited_by_day, as_of),
     )
 
 

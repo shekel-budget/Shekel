@@ -5,26 +5,24 @@
 from app.services import statement_match
 
 from app.services.ledger_lines import linked_key
-from tests._ledger_reads import family_movement_ids, movement_nets_by_date
+from tests._ledger_reads import budgeted_nets_by_day
 
 from tests.test_services.test_statement_match._builders import a_scope, a_submission
 
 
 def _posted_cash_by_day(db, txn, account):
-    """Return what *txn* books on *account*'s own line, netted per civil day.
+    """Return what *txn*, the one settled row, books on *account*'s own line per civil day.
 
     Args:
         db: The session fixture.
-        txn: The transaction whose movements to read.
+        txn: The transaction, whose scenario is read.
         account: The account whose own line to read.
 
     Returns:
         ``{entry_date: net}`` over the days this row moves cash, a day the
         money left holding nothing.
     """
-    return movement_nets_by_date(
-        db.session, family_movement_ids(txn), linked_key(account), txn.scenario_id,
-    )
+    return budgeted_nets_by_day(db.session, linked_key(account), txn.scenario_id)
 
 
 def _submit(

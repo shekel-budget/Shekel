@@ -178,7 +178,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
     * the valuation the calendar's day cells index for a transfer leg
       (``cash_ledger.contributions_by_key``), asked of the PAID Feb 1
       payment's leg on the loan, still reads 1,499.10: it fails when
-      ``contribution_of`` stops asking the record first
+      ``_contribution_of`` stops asking the record first
       (``fixed_contribution`` of the leg's parent skipped) and reads the
       plan's 1,599.10;
     * the repeat click is answered 200: it fails when the transfer

@@ -20,9 +20,8 @@ from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
+    budgeted_nets_by_period,
     ledger_net,
-    period_nets_of_movements,
 )
 from tests._test_helpers import (
     add_txn,
@@ -198,15 +197,13 @@ class TestRevertAndMoveReconciles:
 
 
 def _period_ledger_nets(transaction_id, pay_period_id):
-    """Return ``{chart key: net}`` for one transaction in one period, off the read.
+    """Return ``{chart key: net}`` for the one settled transaction in one period.
 
-    A period the row books nothing in returns ``{}``.  Scoped by the row's own
-    scenario.
+    Off the read, over the row's own scenario, in which no other row is settled.
+    A period the row books nothing in returns ``{}``.
     """
     scenario_id = _db.session.get(Transaction, transaction_id).scenario_id
-    return period_nets_of_movements(
-        family_movement_ids(transaction_id), scenario_id,
-    ).get(pay_period_id, {})
+    return budgeted_nets_by_period(_db.session, scenario_id).get(pay_period_id, {})
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +357,7 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
     """The contributing gate, graded on the per-row twin and the sweep.
 
     The worked-out ledger books a dated purchase only under a contributing
-    parent (``ledger_lines.purchase_posts``, ruling **R-FM**): cancelling the
+    parent (``cash_ledger``'s one movement scope, ruling **R-FM**): cancelling the
     envelope takes the purchase's line off.  The SQL oracle filters the same
     gate; the per-row twin the counter arm uses must too, or a read that
     dropped the term
@@ -490,7 +487,6 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             db.session.flush()
             transaction_service.settle_transaction(txn)
             db.session.commit()
-            txn_id = txn.id
             assert txn.status.is_settled
             assert txn.covering_movements == []
             (purchase,) = txn.purchases
@@ -509,9 +505,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            assert period_nets_of_movements(
-                family_movement_ids(txn_id), scenario_id,
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, scenario_id) == {}
 
 
 # ---------------------------------------------------------------------------

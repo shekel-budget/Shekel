@@ -90,8 +90,8 @@ from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 # memoized walk rated 10.00/10 with the ruling deleted.  W9910 sees imports,
 # never attribute access on an object a consumer legitimately holds, so W9909
 # is the only gate on this module's surface; a producer belongs in a private
-# seam MODULE, never on the context.  Since ruling **R-BAL146** three of the
-# context's methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
+# seam MODULE, never on the context.  Since ruling **R-BAL146** the context's
+# recurrence methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
 # inherits: the same reach, from a SIBLING module that matches neither
 # ``_context``'s name nor its prefix, so it is scoped here beside it.
 _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
@@ -145,8 +145,9 @@ _LOAN_RESOLVER_ENGINE_MODULES = frozenset({
 # close.  Measured: a new
 # public ``running_balance_map`` folded from ``resolve_anchor`` +
 # ``period_subtotals`` + ``round_money`` (that reduction has since been deleted
-# at plan step X-c2b3; ``sum_projected`` is the surviving one, and the probe
-# reassembles from it unchanged) -- not one fenced name among them --
+# at plan step X-c2b3, and its successor ``sum_projected`` at plan step
+# plan#4541, whose per-item rule ``planned_deltas`` keeps) -- not one
+# fenced name among them --
 # rated 10.00/10, AND so did a route consuming it.  A real balance-at-T on a
 # screen outside the seam with every gate silent, which is the third instance of
 # the miss this checker's header calls "a design defect in the FENCE, not a
@@ -277,8 +278,9 @@ _FENCED_MODULE_RULINGS = {
         # transaction's own column, and the BUDGET twin of the accessor above
         # from plan step X-au-c2b: a public accessor answering "what is this
         # row's plan" from the column is a second spelling of what
-        # ``cash_ledger.resolve_transaction_amount`` answers, and the two
-        # parted on a row a cutover had declared DERIVED (finding **BAL-462**).
+        # ``cash_ledger._amount_source._resolve_transaction_amount`` answers,
+        # and the two parted on a row a cutover had declared DERIVED (finding
+        # **BAL-462**).
         # Plan step **X-bx** then took ``own_figure`` itself, which that
         # deletion had left with callers only inside
         # ``cash_ledger._amount_source``: it MOVED there as the private
@@ -357,23 +359,21 @@ _FENCED_MODULE_RULINGS = {
         "loan_key",
         "owner_bucket_key",
         "transit_key",
-        # The movement rule: a shape test, the leg and source kinds, the
-        # gate, and ONE movement's two legs (its own figure on its account
-        # and its counter line) -- a figure of one record, not a balance.
+        # The movement rule: a shape test, and ONE movement's two legs (its
+        # own figure on its account and its counter line) -- a figure of one
+        # record, not a balance.
         "is_transfer_leg",
-        "posting_kind_of",
-        "purchase_posts",
-        "purchase_source",
         "purchase_target",
-        # The correction rules: what each opening, true-up or payment split
-        # BOOKS, leg by leg, keyed (kind, budgeted period, date) -- the jump a
-        # correction makes, never the balance it lands on -- and the
-        # same-key merge, which returns nothing.
-        "account_correction_targets",
-        "anchor_correction_targets",
-        "loan_correction_targets",
-        "merge_target_legs",
-        "payment_split_targets",
+        # One booking's legs as lines, in one paycheck on one day (plan task
+        # plan#4780): what each rule below hands back, and no sum.
+        "booking_lines",
+        # The correction rules: the lines each opening, true-up or payment
+        # split BOOKS, leg by leg -- the jump a correction makes, never the
+        # balance it lands on.
+        "account_correction_lines",
+        "anchor_correction_lines",
+        "loan_correction_lines",
+        "payment_split_lines",
         # The account walk's framing, over a walk the caller holds (plan task
         # plan#2648, ruling plan#2623), so the worked-out read frames each
         # account's walk from the owner's one load.  It FRAMES the seam's own
@@ -788,8 +788,8 @@ _FENCED_MODULE_RULINGS = {
     # The context's RECURRENCE memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`),
     # split out of ``_context`` as a mixin ``BalanceContext`` inherits (ruling
     # R-BAL146).  A public method here is a public method OF THE CONTEXT, so it
-    # is classified by the entry above's rule; these three rulings moved here
-    # verbatim with their methods.
+    # is classified by the entry above's rule; every ruling but
+    # ``read_books_of``'s moved here verbatim with its method.
     "app.services.balance_at._recurrence_memos": (frozenset(), frozenset({
         # The read pass's RECURRENCE memo (plan step R16-b-2, ruling R-R67's
         # one-walk consequence): what one rule MEANS against the owner's
@@ -808,6 +808,11 @@ _FENCED_MODULE_RULINGS = {
         # NON-producer on the same ground: a cadence, a first occurrence, a
         # bound, one more DATE and a flag, no money anywhere in the value.
         "resolved_for",
+        # ``resolved_for``'s books read, over many definitions before any is
+        # resolved (card plan#4524, ruling plan#4626).  It returns NOTHING:
+        # it fills the pass's memo of the DAY each account's books start, the
+        # one ``resolved_for`` reads, through ``cash_ledger.books_starts``.
+        "read_books_of",
         # The read pass's OCCURRENCE-WALK memo (plan step recurrence:R7d-f-2,
         # ledger row N-513's remedy): every occurrence a resolved recurrence
         # names on the owner's calendar, walked once per pass and split by its
@@ -860,11 +865,11 @@ _FENCED_MODULE_RULINGS = {
         # oldest of them.  Rows, not figures.
         "active_recurring_transfer_templates",
         "active_recurring_transfer_template",
-        # The same rows from EITHER side of the account (plan step
-        # pay_calendar:C9): the definitions the cash fold's estimated tier
-        # walks past the last saved paycheck.  Rows, not figures; the seam
-        # prices them.
-        "active_recurring_transfer_templates_on",
+        # The same rows for the OWNER, every account's at once (plan step
+        # pay_calendar:C9, card plan#4524): the definitions the cash fold's
+        # estimated tier walks past the last saved paycheck.  Rows, not
+        # figures; the seam prices them.
+        "owners_active_recurring_transfer_templates",
         # The other direction: which ACCOUNT a definition pays into.  A row off
         # the template's own FK column, moved here from ``loan_recurrence_sync``
         # at plan step R16-b-2 (ruling R-R70) so the balance seam's identity

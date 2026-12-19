@@ -35,7 +35,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.scenario import Scenario
 from app.services import (
@@ -46,9 +46,9 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.ledger_lines import loan_key
 from tests._ledger_reads import (
     account_net,
+    budgeted_lines,
     ledger_net,
     loan_correction_lines,
-    scenario_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -516,10 +516,10 @@ class TestNonLoanTransferIgnored:
     def test_savings_transfer_posts_no_loan_correction(
         self, app, db, seed_user, seed_periods,
     ):
-        """Settling a Checking -> Savings transfer books no loan_payment line.
+        """Settling a Checking -> Savings transfer books no payment split.
 
         classify_account(Savings) is not AMORTIZING, so the read books no
-        loan-payment line at the transfer's to-side.
+        split line at the transfer's to-side.
 
         **Read at the savings side's key and over the owner's entries since
         plan step ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 1):
@@ -548,15 +548,12 @@ class TestNonLoanTransferIgnored:
             assert loan_correction_lines(
                 db.session, xfer.id, savings.id,
             ) == []
-            # The owner's loan_payment lines are all the loan's own.
-            loan_payment_source = ref_cache.posting_source_id(
-                PostingSourceEnum.LOAN_PAYMENT,
-            )
+            # The owner's interest lines are all the loan's own.
             assert {
-                line.key.record_id
-                for line in scenario_lines(db.session, scenario_id)
-                if line.source_kind_id == loan_payment_source
-            } == {loan.id}
+                line.key
+                for line in budgeted_lines(db.session, scenario_id)
+                if line.key.kind is LedgerAccountKindEnum.LOAN_INTEREST
+            } == {_interest_key(loan)}
 
 
 class TestRouteChokepoints:

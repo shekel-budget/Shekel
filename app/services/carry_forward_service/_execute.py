@@ -22,7 +22,7 @@ from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
-from app.services.cash_ledger import resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.one_off import (
     due_date_after_move,
     due_date_for,
@@ -287,11 +287,13 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
         # fresh override row when none exists.  The helper raises
         # ValidationError only on the AMBIGUOUS guard (>1 mutable
         # destination row); the route catches that and rolls back the
-        # session for batch atomicity.
+        # session for batch atomicity.  Every source's BUDGET is priced as
+        # ONE set first (plan step plan#4093, ruling plan#4123): an iteration
+        # writes its own target row and settles its own source, and neither
+        # is an input to another source's price.
+        budgets = amounts_by_key(ctx.envelope_txns, ctx.basis)
         for txn in ctx.envelope_txns:
-            _settle_source_and_roll_leftover(
-                txn, ctx.target_period, ctx.basis, ctx.schedule, press,
-            )
+            _settle_source_and_roll_leftover(txn, budgets[txn.id], ctx, press)
             count += 1
 
     # Move transfers via the service, one call per TRANSFER: the context
@@ -436,8 +438,7 @@ def _partition_discrete(ctx, target_period_id: int) -> _DiscretePartition:
     )
 
 
-def _settle_source_and_roll_leftover(source_txn, target_period, basis,
-                                    schedule, press):
+def _settle_source_and_roll_leftover(source_txn, budget, ctx, press):
     """Settle an envelope source row and roll its leftover into the target.
 
     Implements the envelope branch of Option F (see
@@ -447,8 +448,9 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
          source.purchases)`` -- the row's purchases, never a covering
          movement a revert kept (ruling **R-BAL68**).  No purchases ->
          ``Decimal("0")`` so the full estimated amount rolls forward.
-      2. Compute ``leftover = max(Decimal("0"), <the source's RESOLVED
-         amount> - entries_sum)``.  Overspend (``entries_sum > budget``)
+      2. Compute ``leftover = max(Decimal("0"), budget - entries_sum)``,
+         *budget* being the source's RESOLVED amount.  Overspend
+         (``entries_sum > budget``)
          clamps to zero -- the actual overspend is recorded on the
          settled source row's settlement record and on its entries.
       3. If ``leftover > 0``, resolve the destination row via
@@ -505,17 +507,14 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
             a DEFINITION (recurring, or rule-less since ruling **R-BAL44**) in
             the source period.  Partitioning in ``carry_forward_unpaid``
             guarantees the preconditions.
-        target_period: The target
-            :class:`~app.services.pay_calendar.DerivedPeriod`.
-        schedule: The request's
-            :class:`~app.services.generation_schedule.GenerationSchedule`
-            (``ctx.schedule``), passed through to the target-row resolution.
-            Passed pre-fetched to avoid a redundant lookup; the
-            caller already validated ownership.
-        basis: The request's :class:`~app.services.cash_ledger.AmountBasis`
-            (``ctx.basis``).  Its ``scenario_id`` scopes the target-row lookup
-            and the recurrence-engine call so cross-scenario data is never
-            touched, and it prices both ends of the rollover.
+        budget: What *source_txn*'s amount resolves to, priced with the
+            batch's other sources (:func:`_carry_forward`).
+        ctx: The batch's context (:func:`_build_carry_forward_context`): its
+            target paycheck, its schedule (pre-fetched, ownership already
+            checked) and its basis, whose ``scenario_id`` scopes the
+            target-row lookup and the recurrence-engine call so
+            cross-scenario data is never touched, and which prices the
+            target's end of the rollover.
         press: The batch's one :class:`~app.services.match_press.Press`
             (:func:`carry_forward_unpaid`).
 
@@ -550,7 +549,7 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
     entries_sum = purchases_total(source_txn.purchases)
     # The source's BUDGET, resolved rather than read off the column (plan step
     # X-au-c2b): ruling E-21 fixes an envelope's base on its own amount
-    # unconditionally, and a derived row stores none.
+    # unconditionally, and a derived row stores none.  *budget* is that.
     # **The floor is against an OVERSPENT envelope and never against a
     # refunded one** (developer ruling **bank_import:R-IK**, 2026-09-01, plan step
     # ``bank_import:X-gj-2b-3``).  Ruling **bank_import:R-II** made a merchant
@@ -563,10 +562,7 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
     # capping it at the budget was put to the developer with those numbers and
     # refused, because it would make the rollover disagree with the figure the
     # owner reads beside it.
-    leftover = max(
-        Decimal("0"),
-        resolve_transaction_amount(source_txn, basis) - entries_sum,
-    )
+    leftover = max(Decimal("0"), budget - entries_sum)
 
     # Bump the target only when there is unspent leftover.  Overspend
     # and exact-spend cases (leftover == 0) settle the source without
@@ -576,12 +572,17 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
     # user does not need to mutate.
     if leftover > 0:
         target_row = _resolve_or_create_target_row(
-            source_txn, target_period, basis, recurrence_engine,
-            schedule,
+            source_txn, ctx.target_period, ctx.basis, recurrence_engine,
+            ctx.schedule,
         )
         # Resolve BEFORE writing: a topped-up row states its own figure from
         # then on, and reading the column instead of resolving it would meet a
-        # ``None`` on a derived target.
+        # ``None`` on a derived target.  Priced ALONE, as a set of one (ruling
+        # plan#4123), because it is priced between writes: an earlier source's
+        # bump may have been this row's, and the row may be one this call has
+        # just generated, placed or created -- the last not flushed, which the
+        # door prices as it stands -- so its one figure is read off the set's
+        # values rather than under an id it may not have yet.
         #
         # **Releasing the relation is no longer a second statement** (plan step
         # X-au-k).  This read "write the column, then clear the source", two
@@ -589,9 +590,8 @@ def _settle_source_and_roll_leftover(source_txn, target_period, basis,
         # that wrote the first without the second was an ``IntegrityError`` at
         # flush.  ``state_own_amount`` assigns one attribute holding one of two
         # shapes, so the release IS the write.
-        state_own_amount(
-            target_row, resolve_transaction_amount(target_row, basis) + leftover,
-        )
+        (target_base,) = amounts_by_key([target_row], ctx.basis).values()
+        state_own_amount(target_row, target_base + leftover)
         target_row.is_override = True
 
     # Its ``purchases`` record takes a kept payment off the books, and any
@@ -664,7 +664,7 @@ def _resolve_or_create_target_row(source_txn, target_period,
             ``CLOSED``.
     """
     resolution = _classify_leftover_target(
-        source_txn, target_period, basis, schedule,
+        source_txn, target_period, basis.scenario_id, schedule,
     )
 
     if resolution.kind is _TargetKind.AMBIGUOUS:
@@ -898,7 +898,7 @@ def _create_target_override_row(
     from *source_txn* and is flagged ``is_override = True`` so (a) it is
     excluded from both partial unique generation indexes and never
     collides with a canonical or soft-deleted sibling, and (b) the recurrence engine
-    skips it on later passes (``_recurrence_common.OccurrenceClaims`` -- a row
+    skips it on later passes (``_occurrence_claims.OccurrenceClaims`` -- a row
     answering no OCCURRENCE claims its whole paycheck).  ``template_id`` is
     copied verbatim, and ``due_date`` is :func:`_leftover_due_date` -- the
     occurrence the definition's rule seats in *target_period*, else that

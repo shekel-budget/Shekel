@@ -15,7 +15,7 @@ reconciliation suites grade.
 
 **They read the RECORDS and restate the posting rule in SQL rather than share
 it** -- the deliberate independence every oracle here keeps.  An oracle that
-imported ``ledger_lines.purchase_posts`` or ``cash_ledger.movement_cash_leg``
+imported ``cash_ledger.movement_cash_leg`` or the ledger's loader
 could not grade them: a wrong rule would move both sides together.  What IS
 shared is the base join and the transfer link,
 :func:`app.services.transfer_legs.transfer_movement_rows`, so gate, scope and
@@ -57,7 +57,7 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
     the worked-out ledger books a movement iff it is dated, a debit, and its
     parent contributes, whatever the parent's status (ruling **R-BAL101**),
     by its loader's clauses (``cash_ledger._movement_scope._dated_arms``)
-    and ``ledger_lines.purchase_posts`` -- and, for a transfer leg, iff it
+    and ``cash_ledger.movement_cash_leg`` -- and, for a transfer leg, iff it
     is the leg's RECORD, which the join this reads returns alone.
 
     **The parent's live and contributing gate is not restated, because no

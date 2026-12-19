@@ -16,8 +16,7 @@ from app.services.balance_at import BalanceContext
 from app.services import transfer_service
 from app.utils.dates import display_today
 from tests._ledger_reads import (
-    net_posted_by_day,
-    transfer_family_movement_ids,
+    net_booked_by_day,
 )
 from tests._test_helpers import (
     an_asserted_day,
@@ -110,16 +109,17 @@ class TestTransferSettleDayEditDoor:
 
     @staticmethod
     def _net_by_day(xfer_id):
-        """Return ``{entry_date: net posted magnitude}`` for one transfer.
+        """Return ``{entry_date: net booked magnitude}`` for the one settled transfer.
 
         Thin wrapper over the shared
-        :func:`tests._ledger_reads.net_posted_by_day`; see it for why the NET
+        :func:`tests._ledger_reads.net_booked_by_day`; see it for why the NET
         rather than the raw ``entry_date`` list is what grades a correction.
-        Over the transfer's FAMILY -- its two per-movement entries since plan
-        step ``balance:X-bi-6-3`` -- whose per-account magnitude on a day is
+        Over the transfer's two sides, whose per-account magnitude on a day is
         the figure either side moved.
         """
-        return net_posted_by_day(transfer_family_movement_ids(xfer_id))
+        return net_booked_by_day(
+            db.session, db.session.get(Transfer, xfer_id).scenario_id,
+        )
 
     @staticmethod
     def _side_days(xfer_id):

@@ -569,7 +569,7 @@ class TestThePanelHoldsONEAmountBasis:
             # And it is the OWNER's own, not some other budget's: a basis
             # prices from a scenario's salary profiles and a scenario's loans,
             # so a foreign one answers a different figure with nothing to say
-            # so (``resolve_transaction_amount`` refuses it).
+            # so (``_resolve_transaction_amount`` refuses it).
             assert built == [
                 (seed_user["user"].id, seed_user["scenario"].id),
             ]

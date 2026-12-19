@@ -11,16 +11,16 @@ plan#3133 deleted the writers.  Three kinds of line:
 * **the movement lines**: each dated, non-card movement under a contributing
   parent books its cash leg on the account its money moved through and its
   counter leg on its parent's category line or the owner's Transfers in
-  transit (:func:`._movements.purchase_target`), filed in its PARENT's
+  transit (:func:`._movements.purchase_target`), budgeted in its PARENT's
   paycheck on its own bank day -- the owner's budgeting choice, which ruling
   pay_calendar:R-PC53 measured off its date 105 times;
 * **the account corrections**: each non-loan account's opening and true-ups
   from the one records walk (:func:`._account_walk.account_corrections`,
-  :func:`._account_anchors.account_correction_targets`), naming no paycheck:
+  :func:`._account_anchors.account_correction_lines`), naming no paycheck:
   a reader windowing by paycheck files each by its day on the paychecks the
   owner has when it asks (ruling plan#2519, :meth:`LedgerLine.filed_period_id`);
 * **the loan lines**: each loan's opening, true-ups and settled payment
-  splits off its one walk (:func:`._loan_corrections.loan_correction_targets`).
+  splits off its one walk (:func:`._loan_corrections.loan_correction_lines`).
 
 **It issues no write of its own and creates no row of any table**: every
 line names its chart account by a :class:`~._chart.ChartKey` (ruling
@@ -60,11 +60,7 @@ could file nothing.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
 
-from app import ref_cache
 from app.extensions import db
 from app.models.account import Account
 from app.models.scenario import Scenario
@@ -75,100 +71,14 @@ from app.services.account_projection import (
 )
 from app.services.cash_ledger import owner_cash_records
 from app.services.loan_ledger import LoanLedgerWalk, walk_loan_ledgers
-from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import PlanItem
 
-from ._account_anchors import account_correction_targets
+from ._account_anchors import account_correction_lines
 from ._account_walk import AccountAnchorCorrection, account_corrections
-from ._chart import ChartKey, chart_record_type
-from ._loan_corrections import loan_correction_targets
-from ._movements import (
-    posting_kind_of,
-    purchase_posts,
-    purchase_source,
-    purchase_target,
-)
-from ._targets import ChartLegMap, CorrectionKey
-
-
-@dataclass(frozen=True)
-class LedgerLine:
-    """One line of the worked-out ledger: an amount on a chart account, when.
-
-    The worked-out twin of one stored posting with its journal header's
-    filing (``budget.account_postings`` under ``budget.journal_entries``):
-    what a statement nets by key and day, and by paycheck through
-    :meth:`filed_period_id`.  A line of ``$0.00`` is never one -- the stored
-    ledger's writers posted no zero leg and the read keeps that rule, and a
-    merged correction key can hold one (two same-day true-ups that cancel).
-
-    **A line carries the paycheck its RECORD names, and only that**
-    (finding plan#2875).  The stored journal's ``NOT NULL pay_period_id``
-    made every line name one, so the read filed each opening and true-up by
-    its day as it read, and asked the owner's pay calendar to do it, though
-    the balance sheet and the re-type refusal read no paycheck at all.  An
-    opening or true-up names none now, and a reader that windows by paycheck
-    files it by its day when it asks (:meth:`filed_period_id`).
-
-    Attributes:
-        key: The chart account the line is booked on (ruling plan#2518).
-        budgeted_period_id: The paycheck the owner budgeted the line's record
-            in, the owner's budgeting choice (ruling pay_calendar:R-PC53): a
-            movement's parent's, a loan payment split's payment's.  ``None``
-            for an opening or true-up, which no paycheck budgets.  A reader
-            asking which paycheck a line files in asks
-            :meth:`filed_period_id`, never this.
-        entry_date: The civil day: a movement's ``settled_on``, an
-            assertion's ``observed_on``, an opening's ``opened_on``, a loan
-            anchor's date, a loan payment's visible day.
-        amount: The signed amount, debit-positive.
-        source_kind_id: The ``ref.posting_sources`` id of what booked it:
-            ``purchase`` or ``transfer_movement`` for a movement, an opening,
-            true-up or payment-split kind for a correction.
-        posting_kind_id: The ``ref.posting_kinds`` id the line carries.
-        movement_id: The ``budget.transaction_entries`` row a movement line
-            comes from, ``None`` for a correction, which is a derivation of
-            a walk and comes from no row.
-    """
-
-    key: ChartKey
-    budgeted_period_id: int | None
-    entry_date: date
-    amount: Decimal
-    source_kind_id: int
-    posting_kind_id: int
-    movement_id: int | None
-
-    def filed_period_id(self, calendar: PayCalendar) -> int:
-        """Return the paycheck a reader windowing by paycheck files this line in.
-
-        The paycheck the line's record names where it names one
-        (:attr:`budgeted_period_id`); else, for an opening or true-up, the one
-        its day files under on *calendar* (ruling plan#2519,
-        :meth:`~app.services.pay_calendar.PayCalendar.filing_period`), so it
-        follows the paychecks the owner holds when it is asked.  The one
-        statement of that rule, which the read applied to every correction
-        as it read until finding plan#2875 moved it here.  Every leg of one
-        booking shares its record's paycheck or its day, so a window by
-        paycheck takes a booking whole.
-
-        Args:
-            calendar: The line's owner's whole pay calendar.  The line names
-                no owner, so a caller handed another owner's would file it in
-                that owner's paychecks, and refuses one
-                (:func:`app.services.ledger_report_service.compute_income_statement`).
-
-        Returns:
-            The ``budget.pay_periods`` id.
-
-        Raises:
-            PayCalendarError: An opening or true-up, and a calendar holding no
-                materialised paycheck to file it in (from
-                :meth:`~app.services.pay_calendar.PayCalendar.filing_period`).
-        """
-        if self.budgeted_period_id is not None:
-            return self.budgeted_period_id
-        return calendar.filing_period(self.entry_date).period_id
+from ._chart import chart_record_type
+from ._line import LedgerLine, booking_lines
+from ._loan_corrections import loan_correction_lines
+from ._movements import purchase_target
 
 
 def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
@@ -192,6 +102,11 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
     same movements; and so are the loans'
     (:func:`app.services.loan_ledger.walk_loan_ledgers`), the loans' terms
     in one statement by their ids.
+
+    **A line of ``$0.00`` is dropped here, and nowhere else**: an opening or
+    true-up the records already explain, an all-principal payment's split and
+    a movement under a parent that contributes to no balance each book
+    ``$0.00``, and no rule leaves one out itself.
 
     **It asks no pay calendar** (finding plan#2875): an opening or true-up
     names no paycheck (:attr:`LedgerLine.budgeted_period_id`), so an owner
@@ -230,9 +145,7 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
     }
     lines = _movement_lines(cash.movements)
     for account in accounts:
-        lines.extend(_correction_lines(
-            _correction_targets(account, corrections, loan_walks),
-        ))
+        lines.extend(_correction_lines(account, corrections, loan_walks))
     return [line for line in lines if line.amount != 0]
 
 
@@ -305,49 +218,40 @@ def _is_loan(account: Account) -> bool:
 def _movement_lines(
     movements: list[tuple[TransactionEntry, PlanItem]],
 ) -> list[LedgerLine]:
-    """Return each posting movement's two lines, by the movement rule.
+    """Return each movement's two lines, by the movement rule.
 
     Every dated movement the owner holds in the scenario
-    (:attr:`app.services.cash_ledger.OwnerCashRecords.movements`), kept where
-    :func:`._movements.purchase_posts` says it books -- a gate the loader's
-    transfer arm does not state in SQL -- and
-    booked as :func:`._movements.purchase_target`'s two legs under the
-    source and leg kinds its parent's shape decides.
+    (:attr:`app.services.cash_ledger.OwnerCashRecords.movements`), booked as
+    :func:`._movements.purchase_target`'s two legs in its parent's paycheck
+    on its own bank day.  Which movements the ledger holds is the loader's
+    answer, and what each is worth the leg's: a second statement of both here,
+    ``purchase_posts``, was deleted at plan task plan#4780 (finding
+    plan#3294).
 
     Args:
         movements: The owner's dated movements, each with its parent, in
             movement-id order.
 
     Returns:
-        Two lines per posting movement, in movement-id order.
+        Two lines per movement, in movement-id order.
     """
-    lines: list[LedgerLine] = []
-    for entry, parent in movements:
-        if not purchase_posts(parent, entry):
-            continue
-        source_kind_id = ref_cache.posting_source_id(purchase_source(parent))
-        posting_kind_id = posting_kind_of(parent)
-        lines.extend(
-            LedgerLine(
-                key=key,
-                budgeted_period_id=parent.pay_period_id,
-                entry_date=entry.settled_on,
-                amount=amount,
-                source_kind_id=source_kind_id,
-                posting_kind_id=posting_kind_id,
-                movement_id=entry.id,
-            )
-            for key, amount in purchase_target(entry, parent).items()
+    return [
+        line
+        for entry, parent in movements
+        for line in booking_lines(
+            purchase_target(entry, parent),
+            budgeted_period_id=parent.pay_period_id,
+            entry_date=entry.settled_on,
         )
-    return lines
+    ]
 
 
-def _correction_targets(
+def _correction_lines(
     account: Account,
     corrections: dict[int, list[AccountAnchorCorrection]],
     loan_walks: dict[int, LoanLedgerWalk],
-) -> dict[CorrectionKey, ChartLegMap]:
-    """Return one account's correction legs, by the walk its kind takes.
+) -> list[LedgerLine]:
+    """Return one account's correction lines, by the walk its kind takes.
 
     An amortizing account is a loan, whose opening, true-ups and payment
     splits come off its loan walk (*loan_walks*); every other account's
@@ -368,35 +272,8 @@ def _correction_targets(
             (:func:`app.services.loan_ledger.walk_loan_ledgers`).
 
     Returns:
-        ``{(source_kind_id, budgeted_period_id, entry_date): {chart key:
-        (amount, posting_kind_id)}}``.
+        The account's correction lines, in its walk's order.
     """
     if _is_loan(account):
-        return loan_correction_targets(loan_walks[account.id], account)
-    return account_correction_targets(account, corrections[account.id])
-
-
-def _correction_lines(
-    targets: dict[CorrectionKey, ChartLegMap],
-) -> list[LedgerLine]:
-    """Return a correction target's legs as lines, each carrying its key's paycheck and day.
-
-    Args:
-        targets: One account's correction legs (:func:`_correction_targets`).
-
-    Returns:
-        One line per leg, in the target's order; no movement behind any.
-    """
-    return [
-        LedgerLine(
-            key=key,
-            budgeted_period_id=budgeted_period_id,
-            entry_date=entry_date,
-            amount=amount,
-            source_kind_id=source_kind_id,
-            posting_kind_id=posting_kind_id,
-            movement_id=None,
-        )
-        for (source_kind_id, budgeted_period_id, entry_date), legs in targets.items()
-        for key, (amount, posting_kind_id) in legs.items()
-    ]
+        return loan_correction_lines(loan_walks[account.id], account)
+    return account_correction_lines(account, corrections[account.id])

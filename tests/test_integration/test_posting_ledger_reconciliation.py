@@ -79,8 +79,8 @@ from app.utils.balance_predicates import settled_status_ids
 from tests import _ledger_reads
 from tests._ledger_reads import (
     account_net,
-    period_nets_of_movements,
-    transfer_family_movement_ids,
+    budgeted_lines,
+    linked_key_of,
     trial_balance,
 )
 from tests._records_oracle import settled_transfer_effect
@@ -459,10 +459,17 @@ class TestEverySettledTransferPosts:
             )
             # Two settled transfers; the Projected $40 is excluded.
             assert len(settled) == 2
+            # $100.00 and $250.00, into two accounts: a line of the transfer's own
+            # figure on the account it paid, in its paycheck, is its own.
+            assert len({xfer.settled_figure for xfer in settled}) == 2
             for xfer in settled:
-                assert period_nets_of_movements(
-                    transfer_family_movement_ids(xfer.id), xfer.scenario_id,
-                ), f"settled transfer {xfer.id} books no line"
+                booked = [
+                    line for line in budgeted_lines(_db.session, xfer.scenario_id)
+                    if line.key == linked_key_of(_db.session, xfer.to_account_id)
+                    and line.budgeted_period_id == xfer.pay_period_id
+                    and line.amount == xfer.settled_figure
+                ]
+                assert booked, f"settled transfer {xfer.id} books no line"
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +673,7 @@ class TestOracleIsNotVacuous:
 
             real_read = _ledger_reads.worked_out_lines
             monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args) if line.movement_id is None
+                line for line in real_read(*args) if line.budgeted_period_id is None
             ])
 
             assert account_net(
@@ -700,7 +707,9 @@ class TestOracleIsNotVacuous:
             real_read = _ledger_reads.worked_out_lines
             monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
                 line for line in real_read(*args)
-                if not (line.key == savings_key and line.movement_id is not None)
+                if not (
+                    line.key == savings_key and line.budgeted_period_id is not None
+                )
             ])
 
             assert trial_balance(_db.session) == Decimal("-100.00")

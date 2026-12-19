@@ -266,8 +266,8 @@ def _drop_trigger_sql(trigger: str, table: str) -> str:
 
     PostgreSQL has no ``CREATE CONSTRAINT TRIGGER IF NOT EXISTS``, so every
     apply pairs a guarded drop with a fresh create to stay idempotent.  The
-    same pattern :mod:`app.posting_infrastructure` uses, spelled as a helper
-    here because this module attaches three triggers rather than one.
+    same pattern :mod:`app.append_only_infrastructure` uses, spelled as a
+    helper here because this module attaches three triggers rather than one.
 
     Args:
         trigger: The trigger's name.

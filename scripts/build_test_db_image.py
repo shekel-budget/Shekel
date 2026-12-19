@@ -60,12 +60,11 @@ silently wrong image:
    :func:`scripts.build_test_template._populate_template` re-applies in-code
    trigger definitions AFTER ``alembic upgrade``, deliberately, so the latest
    definition wins over the migration-frozen one.  Editing
-   ``app/audit_infrastructure.py``, ``app/posting_infrastructure.py`` or
-   ``app/opening_infrastructure/`` changes the template without touching
-   ``migrations/`` at all.  A key that hashed only the migrations would go
-   stale silently, which is the one failure mode that would corrupt results
-   rather than merely slow them.  So the key covers every input that runs
-   during the build (:data:`KEY_INPUTS`), and -- more importantly -- the
+   ``app/audit_infrastructure.py`` or ``app/opening_infrastructure/`` changes
+   the template without touching ``migrations/`` at all.  A key that hashed
+   only the migrations would go stale silently, which is the one failure mode
+   that would corrupt results rather than merely slow them.  So the key covers
+   every input that runs during the build (:data:`KEY_INPUTS`), and -- more importantly -- the
    image is VERIFIED after it is committed, by starting it and re-running the
    builder's own assertions.  A wrong key then costs a rebuild or a loud
    refusal, never a silent wrong-schema run.

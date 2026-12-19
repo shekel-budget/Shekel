@@ -15,10 +15,9 @@ from app.utils.dates import display_today
 
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
+    budgeted_nets_by_day,
     linked_key_of,
-    movement_nets_by_date,
-    net_posted_by_day,
+    net_booked_by_day,
 )
 from tests._test_helpers import (
     an_entered_day,
@@ -323,15 +322,14 @@ class TestSettleDayLifecycle:
             )
 
     def _line_days_for(self, txn_id):
-        """Return the days *txn_id*'s movements book money on its account's own line.
+        """Return the days the one settled row, *txn_id*, books money on its account's own line.
 
         The LEDGER half of a settle-day assertion (ruling **R-ED**): the ledger
         must FOLLOW the column, or the books silently disagree with the screen.
         """
         txn = db.session.get(Transaction, txn_id)
-        return sorted(movement_nets_by_date(
-            db.session, family_movement_ids(txn),
-            linked_key_of(db.session, txn.account_id), txn.scenario_id,
+        return sorted(budgeted_nets_by_day(
+            db.session, linked_key_of(db.session, txn.account_id), txn.scenario_id,
         ))
 
     def _settled_txn_dated(self, seed_user, seed_periods_today, day):
@@ -397,15 +395,17 @@ class TestSettleDayLifecycle:
             )
 
     def _net_by_day(self, txn_id):
-        """Return ``{entry_date: net posted magnitude}`` for one transaction.
+        """Return ``{entry_date: net booked magnitude}`` for the one settled transaction.
 
         Thin wrapper over the shared
-        :func:`tests._ledger_reads.net_posted_by_day` -- the transfer suite asks
-        the same question through the same reduction with a different filter
-        clause, and carrying two copies is the duplication R0801 cannot see
+        :func:`tests._ledger_reads.net_booked_by_day`, over the scenario the row
+        is in -- the transfer suite asks the same question through the same
+        reduction, and carrying two copies is the duplication R0801 cannot see
         because it does not run on ``tests/``.
         """
-        return net_posted_by_day(family_movement_ids(txn_id))
+        return net_booked_by_day(
+            db.session, db.session.get(Transaction, txn_id).scenario_id,
+        )
 
     def test_reverting_to_projected_ignores_the_submitted_settle_day(
         self, app, auth_client, seed_user, seed_periods_today

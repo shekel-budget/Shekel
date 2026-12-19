@@ -28,7 +28,6 @@ from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
-    resolve_transfer_amount,
     settled_amounts_by_key,
 )
 from app.services.account_resolver import (
@@ -44,7 +43,13 @@ from app.services.transaction_service import (
     retained_amount,
     retained_amounts_by_key,
 )
-from app.services.transfer_legs import PlanItem, parent_of, side_legs
+from app.services.transfer_legs import (
+    PlanItem,
+    cell_key,
+    item_of,
+    parent_of,
+    side_legs,
+)
 from app.utils.digit_strings import integer_arg
 
 
@@ -223,8 +228,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     over a figure just corrected, because it was handed neither map).  *A
     first draft of this paragraph cited finding N-296 for that load's cost and an
     adversarial review opened the row: N-296 is a per-DEFINITION eager load in
-    BATCH callers, whose remedy is `pricing_load_options` and whose step is
-    `X-bm`.  It says nothing about this.  The argument above needs no
+    BATCH callers, whose remedy was then `pricing_load_options` and whose step
+    was `X-bm`.  It says nothing about this.  The argument above needs no
     citation.*
 
     **SINGLE-ROW reads only.**  Plan step X-au-f-2 gave a loan payment's PARENT
@@ -235,9 +240,17 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     payment reaches the loan.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
     draws a transfer's LEGS off the parent -- prices them through
     :func:`~app.services.cash_ledger.amounts_by_key` with the page's
-    own basis (``routes/grid/_items.build_amount_maps``), the same resolver
-    this calls; every parent-transfer render site here is a one-row HTMX
+    own basis (``routes/grid/_items.build_amount_maps``), the same door
+    this asks; every parent-transfer render site here is a one-row HTMX
     swap.
+
+    **It asks that door with a set of one** (plan step plan#4093, ruling
+    plan#4123): pricing one transfer is private to the amount model, so the
+    transfer is handed in as its plan item
+    (:func:`~app.services.transfer_legs.item_of`, its from-side leg, which
+    the door values as the transfer) and read back at that item's key, and
+    the door loads what pricing it reads first.  The map this returns stays
+    keyed by the TRANSFER's id, which is what the fragments index.
 
     **The basis is BUILT here rather than threaded, exactly as the transaction
     twin builds one** (:func:`fragment_amounts`, whose comment carries the
@@ -269,11 +282,11 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
             answer.  A refusal is never a fallback (see
             :mod:`app.services.cash_ledger._amount_source`).
     """
-    return {
-        xfer.id: resolve_transfer_amount(
-            xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
-        ),
-    }
+    item = item_of(xfer)
+    budgets = amounts_by_key(
+        [item], derived_amount_basis(xfer.user_id, xfer.scenario_id),
+    )
+    return {xfer.id: budgets[cell_key(item)]}
 
 
 @dataclass(frozen=True)
@@ -382,9 +395,9 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
     contract :class:`RenderAmounts` states: ``retained`` is what a re-settle
     would RE-BOOK, ``None`` where the plan on screen is what it books -- the
     two arms of the settle verb's figure, a retained correction outranking
-    the resolved plan (``transaction_service.settle_amount``).  For a row
-    that settles from its PURCHASES neither map is what it books; the popover
-    asks that arm first (``amount_correctable``).
+    the resolved plan (``transaction_service.settle_amounts_by_key``).  For a
+    row that settles from its PURCHASES neither map is what it books; the
+    popover asks that arm first (``amount_correctable``).
 
     **Why the popover asks it** (plan step ``credit_card:CC-5-4a-5``): a
     ``$0.00`` record moves nothing, so the status seam takes the kept

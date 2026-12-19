@@ -193,13 +193,13 @@ class LoanCalendars:
             self._records[key] = (
                 NO_TERMS_STREAM if params is None else loan_event_stream(
                     loan_loaders.load_loan_anchor_facts(params),
-                    # No load options stated: the stream reads each leg's
-                    # parent's due date and pay period and its RECORD, the
-                    # covering movement the producer's one join attaches
-                    # (plan step balance:X-bi-6-4b), and traverses no
-                    # pricing relationship (plan step balance:X-bl-2a).
+                    # The stream needs no load past the producer's: it reads
+                    # each leg's parent's due date and pay period and its
+                    # RECORD, the covering movement the producer's one join
+                    # attaches (plan step balance:X-bi-6-4b), and traverses
+                    # no pricing relationship (plan step balance:X-bl-2a).
                     loan_loaders.settled_income_legs(
-                        loan_account_id, scenario_id, options=(),
+                        loan_account_id, scenario_id,
                     ),
                     self.loan_calendar_of(loan_account_id),
                 )

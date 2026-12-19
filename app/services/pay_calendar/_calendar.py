@@ -108,8 +108,8 @@ that the column has TWO halves and ledger row **P18**'s premise -- that it
 merely materialises ``entry_date`` -- fits neither as stated: a source-linked
 entry COPIES its source row's own period, and an anchor correction DERIVES its
 period through this method (ruling **balance:R-EA**).  A DROP would have
-deleted this method, so it stayed.  *No writer stamps that column since plan
-task plan#3133, and X-ew's third leaf (plan#2516) drops its table; the method
+deleted this method, so it stayed.  *No writer stamped that column after plan
+task plan#3133, and X-ew's third leaf (plan#2915) dropped its table; the method
 stays because the reader that windows the worked-out ledger by paycheck files
 each line through it* (:meth:`app.services.ledger_lines.LedgerLine
 .filed_period_id`, finding plan#2875).
@@ -515,8 +515,10 @@ class PayCalendar:
         **A different question from containment, ruled so 2026-08-10**, because
         it may never answer ``None``: every per-period reader in this app must
         be able to place every recorded entry, so this rule is TOTAL and CLAMPS
-        rather than answering nothing.  ``journal_entries.pay_period_id`` being
-        ``NOT NULL`` EXPRESSES that requirement rather than causing it.  The
+        rather than answering nothing.  The stored ledger's
+        ``journal_entries.pay_period_id`` being ``NOT NULL`` expressed that
+        requirement rather than causing it, until plan step plan#2915 dropped
+        the table.  The
         causation was stated the other way round here until plan step ``C7``,
         which is how ledger row **P18** came to read a reader requirement as a
         storage artifact (ruling **R-PC53**).

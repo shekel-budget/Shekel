@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AccountOpeningSourceEnum, LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import AccountOpeningSourceEnum, LedgerAccountKindEnum
 from app.exceptions import ValidationError
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
@@ -16,7 +16,12 @@ from app.services.opening_service import (
     apply_opening_restatement,
 )
 from app.services.ledger_lines import account_counter_key, linked_key
-from tests._ledger_reads import scenario_lines
+from tests._ledger_reads import (
+    lines_net,
+    scenario_lines,
+    trueup_lines,
+    unbudgeted_lines,
+)
 from tests._test_helpers import account_never_asserted, match_two_lines
 
 from ._helpers import _ONE_DAY, _cash_account, _opening_count, _linked_ledger_total
@@ -57,17 +62,19 @@ class TestThePostedLedgerFollows:
             # instead would fold the balanced counter leg in beside it and
             # read 0.00 on every state -- broken tree and fixed one alike.
             scenario_id = seed_user["scenario"].id
-            opening = PostingSourceEnum.ACCOUNT_OPENING
             assert _linked_ledger_total(
-                scenario_id, account, opening, new_day,
+                scenario_id, account, new_day,
             ) == Decimal("650.00")
             assert _linked_ledger_total(
-                scenario_id, account, opening, old_day,
+                scenario_id, account, old_day,
             ) == Decimal("0.00")
-            # And ACROSS every day: the opening books exactly once.
-            assert _linked_ledger_total(
-                scenario_id, account, opening,
-            ) == Decimal("650.00")
+            # And ACROSS every day: the opening books exactly once, and the one
+            # other line is the standing $400.00 check's, 400.00 - 650.00.
+            assert [
+                line.amount for line in unbudgeted_lines(
+                    db.session, linked_key(account), scenario_id,
+                )
+            ] == [Decimal("650.00"), Decimal("-250.00")]
 
     def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(
         self, app, db, seed_user, seed_periods,
@@ -101,13 +108,11 @@ class TestThePostedLedgerFollows:
                 opening=BooksOpening(new_day, Decimal("650.00")),
             )
 
-            opening_source = ref_cache.posting_source_id(
-                PostingSourceEnum.ACCOUNT_OPENING,
-            )
             counters = {
                 line.key: line.amount
                 for line in scenario_lines(db.session, seed_user["scenario"].id)
-                if line.source_kind_id == opening_source
+                if line.budgeted_period_id is None
+                and line.entry_date == new_day
                 and line.key.record_id == account.id
                 and line.key != linked_key(account)
             }
@@ -139,9 +144,9 @@ class TestThePostedLedgerFollows:
             standing = account_opening_fact(account.id)
 
             def _trueup_total():
-                return _linked_ledger_total(
-                    seed_user["scenario"].id, account, PostingSourceEnum.ACCOUNT_TRUEUP,
-                )
+                return lines_net(trueup_lines(
+                    db.session, linked_key(account), seed_user["scenario"].id,
+                ))
 
             # The ABSOLUTES, hand-computed, because a delta whose two sides
             # come from one producer read twice passes on a build carrying a

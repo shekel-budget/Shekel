@@ -324,8 +324,9 @@ class OwnerCashRecords:
             its parent -- its plan row, or the
             :class:`~app.services.transfer_legs.TransferLeg` whose record it
             is -- ascending by movement id.  The transfer arm states no
-            contributing gate in SQL (:func:`._movement_scope._dated_arms`),
-            so a reader that books lines asks each parent's.
+            contributing gate in SQL (:func:`._movement_scope._dated_arms`);
+            :func:`~._cash_leg.movement_cash_leg`, which values each for the
+            reader that books its lines, asks the parent's.
         walks: ``{account id: its CashLedgerWalk}``, one per account asked
             for, each equal to :func:`walk_cash_ledger`'s for that account
             (each account is the owner's, which :func:`owner_cash_records`

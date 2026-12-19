@@ -64,6 +64,7 @@ from app.services.recurrence import compute_due_date
 from app.services.settle_day import SettleDay
 from tests._test_helpers import (
     bind_rule_to_loan,
+    capture_sql_statements,
     create_loan_account,
     create_settled_transfer,
     create_transfer,
@@ -206,6 +207,41 @@ class TestEveryDefinitionIsSummed:
         assert by_due[date(2026, 5, 1)] == [_LEVEL, Decimal("500.00")]
         assert by_due[date(2026, 6, 1)] == [_LEVEL, Decimal("500.00")]
         assert balance_at.loan_payoff_date(account, ctx) == date(2026, 6, 1)
+
+    def test_every_definitions_claims_are_read_in_one_statement(
+        self, seed_user,
+    ):
+        """One read of the loan's transfers for one definition, and one for three.
+
+        Which occurrences a written transfer already answers is asked for all
+        of the loan's definitions at once (ruling plan#4624).  Asked one at a
+        time, three definitions would read ``budget.transfers`` by definition
+        three times.  The plan holds every definition's 2026-05-01 payment
+        either way, so the one read answered for all three.
+        """
+        account, ctx = _loan(seed_user)
+        _definition(seed_user, account, _LEVEL, name="Payment")
+
+        def claim_reads_and_may_first(ctx):
+            plan, statements = capture_sql_statements(
+                lambda: loan_plan(account, ctx),
+            )
+            return (
+                sum("definition_id" in statement for statement, _ in statements),
+                [
+                    payment.cash for payment in _estimated(plan)
+                    if payment.due_date == date(2026, 5, 1)
+                ],
+            )
+
+        assert claim_reads_and_may_first(ctx) == (1, [_LEVEL])
+
+        _definition(seed_user, account, Decimal("500.00"), name="Sweep")
+        _definition(seed_user, account, Decimal("25.00"), name="Round up")
+        ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
+        assert claim_reads_and_may_first(ctx) == (
+            1, [_LEVEL, Decimal("500.00"), Decimal("25.00")],
+        )
 
     def test_a_definition_on_its_own_cadence_emits_its_own_occurrences(
         self, seed_user,

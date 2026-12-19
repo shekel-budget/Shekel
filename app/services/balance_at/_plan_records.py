@@ -60,7 +60,7 @@ class PlannedPayment:
         cash: The cash this payment moves -- what the amount model resolves for
             a PLANNED row, or what it would resolve for the row an ESTIMATED
             occurrence has not written yet
-            (:func:`~app.services.cash_ledger.definition_cash`), or, for a
+            (:func:`~app.services.cash_ledger.definition_cash_by_row`), or, for a
             loan with no definition, the contract's own installment, the
             term's last a closing payment
             (:attr:`~app.services.loan_ledger.ClosingCash.WHAT_CLOSES_THE_LOAN`,

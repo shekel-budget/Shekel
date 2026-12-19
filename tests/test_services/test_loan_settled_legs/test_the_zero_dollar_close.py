@@ -69,7 +69,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
             scenario_id = seed_user["scenario"].id
 
             legs = loan_loaders.settled_income_legs(
-                loan.id, scenario_id, options=(),
+                loan.id, scenario_id,
             )
             assert len(legs) == 1
             assert legs[0].record is None, "a $0.00 close carries no movement"
@@ -175,7 +175,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             scenario_id = seed_user["scenario"].id
 
             [leg] = loan_loaders.settled_income_legs(
-                loan.id, scenario_id, options=(),
+                loan.id, scenario_id,
             )
             assert leg.record is None, "a $0.00 close carries no movement"
             assert payment_visible_on(
@@ -238,7 +238,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             scenario_id = seed_user["scenario"].id
 
             [leg] = loan_loaders.settled_income_legs(
-                loan.id, scenario_id, options=(),
+                loan.id, scenario_id,
             )
             assert payment_visible_on(
                 leg, _OFF_DAY_ORIGINATION, _OFF_DAY_PAYMENT_DAY,
@@ -281,7 +281,7 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
             [leg] = loan_loaders.settled_income_legs(
-                loan.id, scenario_id, options=(),
+                loan.id, scenario_id,
             )
             assert leg.due_date is None, "the close must store no due date"
 

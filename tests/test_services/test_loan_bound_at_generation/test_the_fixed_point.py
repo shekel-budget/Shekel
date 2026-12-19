@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.services.cash_ledger import resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, priced_alone
 
 from ._helpers import (
     ORIGINATION,
@@ -161,7 +161,7 @@ class TestOnePassIsAFixedPoint:
             db.session.commit()
             ctx = _ctx(seed_user)
             priced = sorted(
-                (row.occurs_on, resolve_transfer_amount(row, ctx.amounts()))
+                (row.occurs_on, priced_alone(amounts_by_key, row, ctx.amounts()))
                 for row in first
             )
             after = resolved_definition(template, ctx).closing

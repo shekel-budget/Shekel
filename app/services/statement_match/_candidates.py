@@ -118,18 +118,20 @@ from app.utils.balance_predicates import (
 )
 
 from ._leg_valuation import leg_candidate, offered_legs
-from ._settle_price import settle_price
+from ._settle_price import settle_prices
 from ._subjects import CandidateRow, Candidates, HeldElsewhere, RowKind
 from ._valuation import (
     held_elsewhere_of,
     leg_settlement_candidate,
     purchase_candidate,
     settlement_candidate,
-    settlement_price,
+    settlement_prices,
     transaction_candidate,
 )
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from decimal import Decimal
+
     from app.services.pay_calendar import PayCalendar
 
 
@@ -484,15 +486,7 @@ def _transaction_candidates(
     candidates = []
     unpriceable = []
     withheld = []
-    for txn, recorded_elsewhere in rows:
-        if recorded_elsewhere:
-            # Its one payment (``uq_transaction_entries_one_settlement_record``),
-            # priced as that payment's own screen prices it (ruling R-CC139).
-            (payment,) = txn.covering_movements
-            amount = settlement_price(payment, basis)
-        else:
-            payment = None
-            amount = settle_price(txn, basis)
+    for txn, payment, amount in _priced_rows(rows, basis):
         if amount is None:
             unpriceable.append((RowKind.TRANSACTION, txn.id))
         elif payment is not None:
@@ -505,6 +499,43 @@ def _transaction_candidates(
                 candidates.append(candidate)
     candidates.sort(key=lambda row: row.row_id)
     return candidates, unpriceable, tuple(withheld)
+
+
+def _priced_rows(
+    rows: "list[tuple[Transaction, bool]]", basis: "cash_ledger.AmountBasis",
+) -> "list[tuple[Transaction, TransactionEntry | None, Decimal | None]]":
+    """Return each row of :func:`_transaction_candidates` with its held payment and price.
+
+    The arm's two halves, each priced as ONE set (ruling plan#4557), a
+    refused item ``None`` alone: a row offered as itself at what its settle
+    books (:func:`~._settle_price.settle_prices`), and a row whose payment
+    is recorded on another account as that payment, priced as the
+    payment's own screen prices it (ruling **R-CC139**,
+    :func:`~._valuation.settlement_prices`).
+
+    Args:
+        rows: The arm's ``(row, payment recorded elsewhere)`` pairs, in
+            order, each row's entries loaded.
+        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`.
+
+    Returns:
+        ``(row, its payment or None, price or None)`` per row, in order: the
+        payment is the row's one covering movement where it is recorded on
+        another account (``uq_transaction_entries_one_settlement_record``).
+    """
+    payments = {}
+    for txn, recorded_elsewhere in rows:
+        if recorded_elsewhere:
+            (payments[txn.id],) = txn.covering_movements
+    prices = settle_prices(
+        [txn for txn, _held in rows if txn.id not in payments], basis,
+    )
+    payment_prices = settlement_prices(payments.values(), basis)
+    return [
+        (txn, payments[txn.id], payment_prices[payments[txn.id].id])
+        if txn.id in payments else (txn, None, prices[txn.id])
+        for txn, _held in rows
+    ]
 
 
 def _settlement_candidates(
@@ -556,7 +587,7 @@ def _settlement_candidates(
         period_ids: The owner's saved pay-period ids, threaded as every
             other arm takes them.
         basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`, for
-            the un-dated arm of :func:`~._valuation.settlement_price`.
+            the un-dated arm of :func:`~._valuation.settlement_prices`.
 
     Returns:
         ``(candidates, unpriceable)`` -- one :class:`~._subjects.CandidateRow`
@@ -588,10 +619,12 @@ def _settlement_candidates(
         )
         .all()
     )
+    # The arm's movements priced as ONE set (ruling plan#4557).
+    prices = settlement_prices(rows, basis)
     candidates = []
     unpriceable = []
     for entry in rows:
-        amount = settlement_price(entry, basis)
+        amount = prices[entry.id]
         if amount is None:
             unpriceable.append((RowKind.SETTLEMENT, entry.id))
             continue
@@ -641,7 +674,7 @@ def _leg_candidates(
     transfers whose shadow that arm had offered on every door-written state
     (a Projected parent's two shadows were Projected, live and filed in its
     period -- Transfer Invariants 1, 3 and 4).  Priced by
-    :func:`~._settle_price.settle_price`, off the transfer alone: a transfer
+    :func:`~._settle_price.settle_prices`, off the transfer alone: a transfer
     whose twin pair was DAMAGED was offered like any other (ruling
     **R-BAL235**; it was counted among the unpriceable and not offered,
     ruling **R-BAL158**, until plan step ``balance:X-bi-6-4d-2``), and a
@@ -663,8 +696,10 @@ def _leg_candidates(
     candidates = []
     unpriceable = []
     legs = offered_legs(account_id, calendar.user_id, period_ids)
+    # The arm's legs priced as ONE set (ruling plan#4557).
+    prices = settle_prices(legs, basis)
     for leg in legs:
-        amount = settle_price(leg, basis)
+        amount = prices[leg.cell_key]
         if amount is None:
             unpriceable.append((RowKind.LEG, leg.transfer.id))
             continue

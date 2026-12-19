@@ -188,8 +188,10 @@ def query_transactions_for_range(
     apart, were listed in whatever order the planner returned them.
 
     Eager-loads category, status, template -> recurrence_rule, and
-    pay_period on the rows to prevent N+1 queries downstream; the transfers
-    carry the loader's own.
+    pay_period on the rows to prevent N+1 queries downstream.  A leg reads its
+    transfer's own columns and ``lazy="joined"`` relationships alone, so the
+    transfers take no load (task plan#4569; they took the loader's pricing
+    chain until then, which the amount model's door loads).
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
@@ -241,6 +243,7 @@ def query_transactions_for_range(
             ),
             joinedload(Transaction.pay_period),
         ),
+        (),
     )
 
 

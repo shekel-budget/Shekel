@@ -85,7 +85,8 @@ def _movements_of(
     * the parent is BALANCE-CONTRIBUTING -- the shared
       :func:`~app.utils.balance_predicates.balance_contributing_clause`, so a
       soft-deleted or Credit / Cancelled parent's movements are worth nothing
-      here, as they post nothing (``ledger_lines.purchase_posts``).
+      here, and the worked-out ledger, which books this same load, holds no
+      line for one.
     * the parent is a PLAN ROW, by the join on ``transaction_id``: a
       transfer side's movement names no row (plan step
       ``balance:X-bi-6-4d-2``, ruling **R-BAL88**) and is read with its
@@ -145,8 +146,8 @@ def _dated_arms(
     transfer (``app.deleted_row_infrastructure``'s transfer arm) nor under
     one that is not Paid or Received (``app.side_band_infrastructure``), so
     the filter selected nothing the dated narrowing did not; the walk's
-    :func:`~._cash_leg.movement_cash_leg` still asks the leg's gate, and the
-    worked-out ledger's ``ledger_lines.purchase_posts`` asks it too.
+    :func:`~._cash_leg.movement_cash_leg`, which values a movement for the
+    walk and the worked-out ledger alike, still asks the leg's gate.
 
     **Three narrowings, each load-bearing** (:func:`_movements_of` holds the
     scope, scenario and contributing gate):
@@ -217,9 +218,9 @@ def _movement_pairs(
     dated movement beside the parent a reader books its lines from -- its
     plan row, or the :class:`~app.services.transfer_legs.TransferLeg` whose
     record it is.  The transfer arm states no contributing gate in SQL
-    (:func:`_dated_arms`), so a reader that books lines asks the gate of each
-    parent, as the worked-out ledger does through
-    ``ledger_lines.purchase_posts``.
+    (:func:`_dated_arms`), and a reader that books lines need not ask it: it
+    values each through :func:`~._cash_leg.movement_cash_leg`, which is
+    ``0.00`` under a parent that contributes to no balance.
 
     Args:
         rows: The plan-row movements, each with ``.transaction`` populated.

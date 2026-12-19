@@ -19,7 +19,7 @@ from ._helpers import _FILE_CHAIN
 
 
 class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
-    """An anchor is a conclusion drawn from lines at or before its own day.
+    """An anchor is a conclusion drawn from the lines it was worked out over.
 
     Two defects were reproduced as SILENTLY WRONG OPENINGS by independent
     adversarial reviews on 2026-08-23 -- a later export inserting a line into a
@@ -36,7 +36,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
     passes.
     """
 
-    def test_it_releases_an_anchor_at_or_after_the_changed_day(
+    def test_it_releases_an_anchor_worked_out_over_the_changed_day(
         self, app, db, seed_user,
     ):
         """A line recorded inside an anchor's window was not in its solve."""
@@ -221,9 +221,10 @@ class TestWhichPlacementsRestOnAChangedDay:
     ):
         """The boundary is inclusive: a placement at *d* rests on *d*'s lines.
 
-        A placement is a conclusion drawn from the lines at or before its own
-        day, so a line recorded ON that day was not in its solve.  Written
-        ``>`` instead of ``>=`` this reads empty on the first assertion.
+        A placement rests on the days that were imported when it was worked
+        out, its own day the last of them, so a line recorded ON that day was
+        not in its solve.  Written ``<`` instead of ``<=`` in
+        ``Placement.rests_on`` this reads empty on the first assertion.
         """
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",

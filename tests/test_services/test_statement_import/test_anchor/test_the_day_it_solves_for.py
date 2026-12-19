@@ -144,7 +144,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
         ) == date(2026, 3, 2)
 
     def test_a_window_WIDER_than_its_lines_lands_on_the_STATED_day(self):
-        """The sync case R-BAL71 was ruled for, with lines in the window (R-BAL74).
+        """The wide-window case R-BAL71 was ruled for, with a line in it (R-BAL74).
 
         A window 03-01..03-10 holding one line on 03-02; the header states
         1100.00 (the closing after it) as of 03-08.  The figure is the
@@ -163,7 +163,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
         ) == date(2026, 3, 8)
 
     def test_a_window_with_NO_line_lands_on_the_stated_day_or_nowhere(self):
-        """A quiet sync: the figure IS the opening, or the file says nothing."""
+        """A quiet window: the figure IS the opening, or the file says nothing."""
         placed = resolve_anchor(
             ParsedStatement(
                 external_account_id="X", lines=[],

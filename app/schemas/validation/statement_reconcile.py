@@ -93,10 +93,9 @@ _ROWS_PREFIX = "rows-"
 #: group: an act the door validates whole (sums, sides, days, the owner's own
 #: lines only, through ``load_lines``' account scope) and the screen does not
 #: yet draw.  Nothing is bounded here, because the bound would be a fence
-#: X-gn deletes; that step's premise sentence is now false and is reported
-#: with this leaf.  A token naming a line OTHER than the key's is the same
-#: act as ticking that line's own card, and is not refused for the same
-#: reason ``rows-`` tokens the pane did not draw are not.
+#: X-gn (card plan#1110) deletes.  A token naming a line OTHER than the key's
+#: is the same act as ticking that line's own card, and is not refused for the
+#: same reason ``rows-`` tokens the pane did not draw are not.
 _LINE_PREFIX = "line-"
 
 #: What a card's MATCH tab carries the owner's CONSENT in, keyed by its BANK

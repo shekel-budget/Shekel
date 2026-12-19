@@ -84,7 +84,10 @@ def locked_for_write(query):
     owner's data (:mod:`app.db_transaction`, plan step ``balance:X-bn``), an
     account has one owner, and every writer of a bank line or of an answer to
     one is such a command: an import and its delete, the Reconcile page's
-    Apply, a match's release, a skip's undo, the account's own delete.  No
+    Apply, a match's release, a skip's undo, the account's own delete, and
+    every door that takes a movement off the books or onto another account,
+    which withdraws a match left naming no app row
+    (:mod:`app.services.match_withdrawal`, whose docstring names them).  No
     script writes one (censused 2026-12-19).  So two tabs, or a press and a
     re-import, queue on THAT lock and never meet at a line; this one would
     order only a writer that ran without it.  *Until ``balance:X-bn`` this

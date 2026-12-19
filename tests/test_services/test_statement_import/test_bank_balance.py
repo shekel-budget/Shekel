@@ -336,8 +336,8 @@ class TestTheStrongestAnchorIsWalkedFrom:
     ):
         """A report displaying a figure learns nothing, so it caps nothing.
 
-        ``recorded_opening_before`` caps at ``corroborated`` because reaching
-        an answer THERE means two statements agree.  Reading the anchor back
+        ``window_opening`` caps at ``corroborated`` because reaching an answer
+        THERE means two statements agree.  Reading the anchor back
         for a screen is not a second statement, so a ``file_chain`` anchor
         stays ``file_chain`` here -- the distinction the two readers exist to
         keep apart.
@@ -502,9 +502,8 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
 
         **This is the ruled consequence of deleting the owns-a-line gate**,
         graded so the ruling is what the code does rather than what a
-        docstring says: a sync over a window the bank returned no line for
-        (ruling **R-BAL71**, "a zero-line sync with a balance is an
-        observation") covers the days it asked for, so a walk crosses them
+        docstring says: a file whose window holds no line (ruling
+        **R-BAL71**) covers the days it declares, so a walk crosses them
         as quiet days.  *Under **R-BAL53** as first written this import
         contributed no span and the day below was unanswerable.*
         """

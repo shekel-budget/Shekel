@@ -30,12 +30,11 @@ from app.services.statement_import import (
     StatementLine,
     bank_levels,
     record_statement,
-    recorded_opening_before,
     resolve_anchor,
-    window_opening,
 )
 
 from . import _csv_builder as build
+from ._placement_builder import opening_of_a_file_on
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
@@ -61,13 +60,6 @@ def _claiming(stated, stated_on, lines, start, end):
         declared_end=end,
         stated_balance=Decimal(stated),
         stated_balance_on=stated_on,
-    )
-
-
-def _opening_on(account_id, day):
-    """Return :func:`window_opening`'s answer for a file of one line on *day*."""
-    return window_opening(
-        account_id, _claiming("0.00", day, [(day, "-4.00")], day, day),
     )
 
 
@@ -164,7 +156,7 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
         self, app, db, seed_user,
     ):
         """Nothing recorded: ``None``, the first-import state."""
-        assert _opening_on(seed_user["account"].id, date(2026, 3, 2)) is None
+        assert opening_of_a_file_on(seed_user["account"].id, date(2026, 3, 2)) is None
 
     def test_a_day_the_run_reaches_is_priced_and_a_day_past_a_gap_is_a_gap(
         self, app, db, seed_user,
@@ -172,17 +164,15 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
         """The first file's level is 1,575.00 at 03-03.  Before 03-04 the
         crossing is empty, so the opening is the level itself; before 03-10,
         03-04..03-09 were imported by nobody, so the record that prices
-        03-03 does not reach 03-09.  The narrowing read reads the gap as
-        ``None``, as it always did."""
+        03-03 does not reach 03-09."""
         _upload(seed_user, _MARCH_2_TO_3, "1575.00", "03/03/2026", "march.csv")
         account_id = seed_user["account"].id
 
-        priced = _opening_on(account_id, date(2026, 3, 4))
-        gap = _opening_on(account_id, date(2026, 3, 10))
+        priced = opening_of_a_file_on(account_id, date(2026, 3, 4))
+        gap = opening_of_a_file_on(account_id, date(2026, 3, 10))
 
         assert priced == KnownOpening(Decimal("1575.00"), _UNCORROBORATED)
         assert isinstance(gap, CoverageGap)
-        assert recorded_opening_before(account_id, date(2026, 3, 10)) is None
 
     def test_whether_any_day_is_priced_is_the_runs_answer(self):
         """An unanchored run prices nothing, so a fold of one prices no day;

@@ -149,11 +149,12 @@ bank_statement_line_table_args = (
     # never reaches this key.  What only this key stops is two writers
     # recording one account at once: each reads the same group, each mints
     # its next ordinal (``statement_import.fresh_ordinals``), and the second
-    # insert is refused here instead of one bank line being recorded twice
-    # (ruling **R-BI31**, which orders a feed's syncs of one account behind
-    # its mapping row so a sync never reaches this refusal).  The upload
-    # door takes no such lock, so two uploads of one account at the same
-    # moment do reach it.  It does not give a line a stable address either:
+    # insert is refused here instead of one bank line being recorded twice.
+    # **No two uploads reach it** (finding **plan#3223**): a signed-in
+    # command takes its owner's write lock before it reads any of the owner's
+    # data (:mod:`app.db_transaction`), so the second waits and then finds the
+    # first's lines recorded.  What it refuses is a writer that ran without
+    # that lock.  It does not give a line a stable address either:
     # a freed TOP ordinal is minted again (``fresh_ordinals``' docstring).
     db.UniqueConstraint(
         "account_id", "posted_on", "amount", "sequence_in_group",

@@ -85,7 +85,7 @@ class RowKind(enum.Enum):
     subject on either screen: the card's row-member key
     (``fk_statement_match_members_transaction_account``, dropped with its
     column at plan step ``credit_card:CC-5-4a-2``) refused a row on another
-    account, and checking's feed never shows the money.
+    account, and checking's statement never shows the money.
 
     **It is TAGGED by the reader that produced the candidate, never derived
     downstream**, which is the rule :class:`OfferKind` states one package over

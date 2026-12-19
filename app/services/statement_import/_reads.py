@@ -570,7 +570,7 @@ def import_history(
         return []
     # ONE aggregate for the two counts of every import on the page (plan
     # step ``bank_import:X-f6b-1``); an import absent from it wrote no
-    # sighting, which is the zero-line sync R-BAL71 admits.
+    # sighting, which is the file showing no line that R-BAL71 admits.
     counts = {
         import_id: (sighted, first)
         for import_id, sighted, first in db.session.execute(

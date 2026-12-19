@@ -413,7 +413,7 @@ def _settlement_label(txn: Transaction, account_id: int) -> str:
     The row's own name, and where the row is budgeted on
     ANOTHER account -- a checking bill paid from the card, offered on the
     card's screen -- the account it is budgeted on, so the reviewer reading
-    the card's feed is told which plan this payment settles.  The same fact
+    the card's statement is told which plan this payment settles.  The same fact
     the grid's account chip states for a cell whose row is elsewhere
     (plan step ``credit_card:CC-4-2``), spoken here in words because the
     review pane has no chip.

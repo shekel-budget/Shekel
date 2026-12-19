@@ -5,20 +5,28 @@ over the recorded lines, forward and backward, and the gap it will not cross.
 from datetime import date
 from decimal import Decimal
 
-from app.services.statement_import import recorded_opening_before
-from tests.test_services.test_statement_import._placement_builder import _seed_import
+from app.services.statement_import import CoverageGap
+from tests.test_services.test_statement_import._placement_builder import (
+    _seed_import,
+    opening_of_a_file_on,
+)
 
 from ._helpers import _FILE_CHAIN, _CORROBORATED, _UNCORROBORATED
 
 
 class TestTheRecordedHistoryWalk:
-    """What this account's OWN recorded statements say it held before a day."""
+    """What this account's OWN recorded statements say it held before a day.
+
+    Asked the way the import door asks it
+    (:func:`~app.services.statement_import.window_opening`), of a file of one
+    line on the day.
+    """
 
     def test_it_answers_NOTHING_for_an_account_with_no_anchored_import(
         self, app, db, seed_user,
     ):
         """A first import has nothing to check against, and says so."""
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 1),
         ) is None
 
@@ -40,7 +48,7 @@ class TestTheRecordedHistoryWalk:
             evidence=None, lines=[(date(2026, 3, 1), "100.00")],
         )
 
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 5),
         ) is None
 
@@ -61,7 +69,7 @@ class TestTheRecordedHistoryWalk:
                    (date(2026, 3, 3), "25.00")],
         )
 
-        known = recorded_opening_before(
+        known = opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 4),
         )
 
@@ -85,10 +93,10 @@ class TestTheRecordedHistoryWalk:
         )
         account_id = seed_user["account"].id
 
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             account_id, date(2026, 3, 2),
         ).amount == Decimal("1100.00")
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             account_id, date(2026, 3, 1),
         ).amount == Decimal("1000.00")
 
@@ -104,7 +112,7 @@ class TestTheRecordedHistoryWalk:
             lines=[(date(2026, 3, 1), "100.00")],
         )
 
-        known = recorded_opening_before(
+        known = opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 2),
         )
 
@@ -120,7 +128,7 @@ class TestTheRecordedHistoryWalk:
             lines=[(date(2026, 3, 1), "100.00")],
         )
 
-        known = recorded_opening_before(
+        known = opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 2),
         )
 
@@ -150,7 +158,7 @@ class TestTheRecordedHistoryWalk:
             file_name="assumed.csv",
         )
 
-        known = recorded_opening_before(account.id, date(2026, 3, 2))
+        known = opening_of_a_file_on(account.id, date(2026, 3, 2))
 
         assert known.amount == Decimal("1100.00")
         assert known.evidence is _CORROBORATED
@@ -162,7 +170,7 @@ class TestTheRecordedHistoryWalk:
 
         The anchor's import spans 03-01..03-03; 03-04 is covered by nothing, so
         a walk to 03-05 crosses a day whose lines nobody has imported.
-        Answering ``None`` sends the caller to ``uncorroborated``, which the
+        Answering a GAP sends the door to record the claim unsolved, which the
         receipt SAYS.  A pre-existing test asked this three MONTHS past the
         boundary and so could not see an off-by-one; mutating the comparison
         to ``>=`` left the whole suite green.  Found by adversarial review
@@ -176,9 +184,9 @@ class TestTheRecordedHistoryWalk:
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
 
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 5),
-        ) is None
+        ) == CoverageGap()
 
     def test_the_day_IMMEDIATELY_after_the_span_is_still_covered(
         self, app, db, seed_user,
@@ -196,9 +204,9 @@ class TestTheRecordedHistoryWalk:
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
 
-        assert recorded_opening_before(
+        assert opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 4),
-        ) is not None
+        ).amount == Decimal("1100.00")
 
     def test_it_sums_only_ITS_OWN_accounts_lines(
         self, app, db, seed_user, seed_second_user,
@@ -224,7 +232,7 @@ class TestTheRecordedHistoryWalk:
             file_name="other.csv",
         )
 
-        known = recorded_opening_before(
+        known = opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 2),
         )
 
@@ -257,7 +265,7 @@ class TestTheRecordedHistoryWalk:
             lines=[(date(2026, 3, 20), "-5.00")],
         )
 
-        known = recorded_opening_before(account.id, date(2026, 3, 21))
+        known = opening_of_a_file_on(account.id, date(2026, 3, 21))
 
         assert known.amount == Decimal("500.00")
         assert known.evidence is _UNCORROBORATED
@@ -278,7 +286,9 @@ class TestTheRecordedHistoryWalk:
             lines=[(date(2026, 3, 20), "-5.00")],
         )
 
-        assert recorded_opening_before(account.id, date(2026, 3, 10)) is None
+        assert opening_of_a_file_on(
+            account.id, date(2026, 3, 10),
+        ) == CoverageGap()
 
     def test_a_DISAGREEING_checkpoint_between_anchor_and_opening_changes_nothing(
         self, app, db, seed_user,
@@ -306,7 +316,7 @@ class TestTheRecordedHistoryWalk:
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
 
-        known = recorded_opening_before(account.id, date(2026, 3, 2))
+        known = opening_of_a_file_on(account.id, date(2026, 3, 2))
 
         assert known.amount == Decimal("1015.00")
         assert known.evidence is _CORROBORATED

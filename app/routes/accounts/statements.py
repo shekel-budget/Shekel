@@ -215,8 +215,11 @@ EVIDENCE_COPY = {
     #
     # **What replaces it states the RULE and diagnoses nothing**, because the
     # cause is per-import and this map is per-LEVEL: an import lands here
-    # either because the record cannot reach back to its own first day (a
-    # COVERAGE gap) or because the chain behind it is itself unconfirmed.  A
+    # either because the record prices no day at all (a FIRST import, whose
+    # day is assumed) or because the chain behind it is itself unconfirmed.
+    # *A COVERAGE gap was the first of the two until ruling
+    # **bank_import:R-BI35**, since when such a file places no figure and
+    # reaches no rung.*  A
     # first draft said *nothing can confirm it until a self-proving statement
     # is recorded for this account*, which was measured FALSE twice over on
     # 2026-08-25 -- the developer HAS a chained 2026-07-19 export on disk, it
@@ -269,10 +272,13 @@ def _balance_sentence(outcome):
             # the sentence points at; the sentence below names a figure the
             # record REACHED and could not reconcile, which calls for a
             # different act.
+            # **"Give no balance for", and not "cover"**: a second file
+            # after the gap follows on from the first, whose lines DO cover
+            # the day before it and whose own figure was placed nowhere.
             return (
                 f"It states {outcome.balance.stated} as of "
-                f"{outcome.balance.stated_on}, but nothing already recorded "
-                f"for this account reaches back to the day before "
+                f"{outcome.balance.stated_on}, but the statements already "
+                f"recorded for this account give no balance for the day before "
                 f"{outcome.declared_start}, so the figure could not be "
                 f"checked and no balance was recorded from it.  Importing "
                 f"the span that is missing lets a later import place one."
@@ -326,10 +332,12 @@ def _import_flash(outcome):
     """Return the flash text and category for a successful import.
 
     **A file whose figure the app could not CHECK gets a warning, not a green
-    tick**, and there are three such states.  Two are absences: a file stating
-    no balance at all, and one stating a balance its own lines cannot reach.
-    The third is the one this step added, on the developer's ruling **R-GN**
-    (2026-08-25) -- a placement the app GUESSED.
+    tick**, and there are four such states.  Three are absences: a file
+    stating no balance at all, one stating a balance no day it covers
+    reconciles with what was already recorded, and one the record could not
+    check because a span nobody imported lies between them (ruling
+    **bank_import:R-BI35**).  The fourth is a placement the app GUESSED
+    (ruling **R-GN**, 2026-08-25).
 
     **The evidence level cannot tell a guess from a proof, and reading it alone
     was measured wrong.**  ``uncorroborated`` is minted by two different arms of
@@ -351,8 +359,10 @@ def _import_flash(outcome):
     column had made the developer's permanent normal state -- the badge still
     reads ``uncorroborated`` and the sentence still says nothing has confirmed
     the figure.  It did not remove the warning on a guessed day, which is
-    ACTIONABLE where the other was not: it clears by importing the span that is
-    missing, and it does not depend on that column returning.  Measured on the
+    ACTIONABLE where the other was not: a guess is made only where the record
+    prices no day at all, so the next import that continues this one has a
+    balance to solve against, and that does not depend on that column
+    returning.  Measured on the
     developer's real books 2026-08-25 -- one contiguous recorded run,
     2026-01-02 to 2026-08-21, so his next import's day is SOLVED and reports
     green.

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from app.models.statement_import import StatementImport
+from app.models.statement_import import BankStatementLine, StatementImport
 from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 from tests.test_services.test_statement_import import _csv_builder as build
@@ -364,9 +364,9 @@ class TestTheAccountPageLinksHere:
         assert len(toasts) == 1
         category, message = toasts[0]
         assert (
-            "It states 1571.00 as of 2026-03-10, but nothing already recorded "
-            "for this account reaches back to the day before 2026-03-10"
-            in message
+            "It states 1571.00 as of 2026-03-10, but the statements already "
+            "recorded for this account give no balance for the day before "
+            "2026-03-10" in message
         )
         assert "Importing the span that is missing" in message
         assert "no balance was recorded from it" in message
@@ -375,6 +375,47 @@ class TestTheAccountPageLinksHere:
         # ...and it placed nothing: the first file's level stands alone.
         [(level, _release)] = bank_levels(seed_user["account"].id)
         assert level.observed_on == date(2026, 3, 3)
+
+    def test_a_SECOND_file_after_the_gap_is_not_told_its_day_before_is_missing(
+        self, auth_client, db, seed_user,
+    ):
+        """The same sentence where the record DOES cover the day before.
+
+        The first file proves 1,575.00 at 03-03, the second (03-10) falls
+        after a gap and places nothing, and this one follows straight on from
+        it on 03-11.  03-10's line is recorded, so a sentence saying nothing
+        recorded covers or reaches the day before 03-11 would be false: what
+        is missing is a balance for it.
+        """
+        account_id = seed_user["account"].id
+        _upload(auth_client, account_id, _payload())
+
+        def _one_line_on(day, stated):
+            return _upload(
+                auth_client, account_id,
+                build.build(
+                    build.chained(
+                        "100.00",
+                        [(date(2026, 3, day), "-4.00", "POINT OF SALE DEBIT L340 X")],
+                        with_running=False,
+                    ),
+                    balance_as_of=f"03/{day}/2026", stated_balance=stated,
+                ),
+                filename=f"march-{day}.csv",
+            )
+
+        _one_line_on(10, "1571.00")
+        response = _one_line_on(11, "1567.00")
+        _category, message = _flash_toasts(response.get_data(as_text=True))[0]
+
+        assert (date(2026, 3, 10),) in db.session.query(
+            BankStatementLine.posted_on,
+        ).all()
+        assert (
+            "It states 1567.00 as of 2026-03-11, but the statements already "
+            "recorded for this account give no balance for the day before "
+            "2026-03-11" in message
+        )
 
     def test_a_file_stating_NO_balance_says_there_was_none_to_check(
         self, auth_client, db, seed_user,

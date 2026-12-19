@@ -163,8 +163,8 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     receipt still says both, computed by the door that knows them.  A stored
     count beside the rows it counts was a cache with no reconciler, and
     ``ck_statement_imports_line_count_positive`` went with it because a
-    zero-line sync that states a balance is an observation, not a parse that
-    found nothing.
+    file showing no line that states a balance is an observation, not a parse
+    that found nothing.
 
     **The stated day is NOT the day the figure is for, and that is measured
     rather than defensive.**  SECU writes the balance as of the EXPORT INSTANT

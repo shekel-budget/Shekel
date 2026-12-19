@@ -37,9 +37,9 @@ a statement account will hold a few hundred recorded days, so there is nothing
 to buy by writing the second walk.
 
 **Two readers, and they mean different things by EVIDENCE.**
-:func:`~._anchor.recorded_opening_before` asks this for the balance before a
+:func:`~._anchor.window_opening` asks this for the balance before a
 file's first line, and what it learns is that TWO STATEMENTS AGREE -- so it
-caps what it returns at
+caps what it returns (:func:`~._anchor._held_at_end_of`) at
 :attr:`~app.enums.StatementBalanceEvidenceEnum.CORROBORATED` and applies its own
 weakest-link rule on top, against the anchor of the run that priced the day
 (:meth:`BankBalances.anchor_for`).  A REPORT asks this to display a figure and
@@ -54,9 +54,9 @@ evidence ladder.
 anchor.  The walk is exact only if every line between the two days is
 recorded; a gap between imports means lines nobody has imported, and summing
 across one yields a confident wrong number.  Such a day is ABSENT from the
-fold's result rather than present with a guess -- the same direction
-:func:`~._anchor.recorded_opening_before` already fails in, and for the same
-reason.
+fold's result rather than present with a guess, and
+:func:`~._anchor.window_opening` says which kind of absence it met: a gap, or
+an account the record prices nowhere.
 
 **The windows it reads are trustworthy only because deletion releases
 anchors** (:func:`~._anchor.release_anchors_from`): an import's window claims
@@ -252,7 +252,7 @@ class BankBalances:
 
         Non-``None`` exactly when ``balances`` holds *day* (for a day that was
         requested), because both read :meth:`RecordedRun.prices`.  What
-        :func:`~._anchor.recorded_opening_before` caps its evidence against
+        :func:`~._anchor._held_at_end_of` caps an opening's evidence against
         (ruling **R-BAL66**): the strength of the figure the day was actually
         walked from, not of the strongest level the account holds anywhere.
         """

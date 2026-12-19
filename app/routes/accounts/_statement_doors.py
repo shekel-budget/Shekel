@@ -143,10 +143,15 @@ def run_statement_door(
 def log_refusal(logger: logging.Logger, exc: Exception) -> None:
     """Log a designed refusal at WARNING with its class (finding plan#1464).
 
-    **The ONE place a statement door's refusal reaches the log.**  A refusal
-    used to be flashed and never logged, so an operator reading the app log
-    after the fact had no trail of it.  Both door helpers call this from
-    their refusal arm.
+    A refusal used to be flashed and never logged, so an operator reading the
+    app log after the fact had no trail of it.  Both door helpers
+    (:func:`run_statement_door`, :func:`run_statement_fragment_door`) call
+    this from their refusal arm, so what it logs is a refusal that stopped a
+    whole request there.  **That is not every refusal a statement page can
+    show.**  A form its schema refuses never reaches a door's act; an item a
+    pass refused in its own savepoint is counted on the pass's event
+    (:data:`~app.utils.log_events.EVT_STATEMENT_BATCH_APPLIED`); and a
+    merchant-rule form's refusal is answered by :mod:`._statement_rules`.
 
     **The CLASS, not the sentence**: a refusal sentence is written for the
     OWNER's screen and can carry what the screen may show them

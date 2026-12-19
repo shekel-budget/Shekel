@@ -83,7 +83,7 @@ relation is append-only at the database tier as its siblings are.
 module's, and the split is the walk/fold one the cash side already pays for: a
 FOLD is a balance, a walk is a fact.  This module decides which DAY a claimed
 figure is for; that one turns a settled anchor plus the recorded lines into a
-balance for any day, and :func:`recorded_opening_before` is one of its two
+balance for any day, and :func:`window_opening` is one of its two
 readers.  Keeping the arithmetic there is what stops the report added at plan
 step ``bank_import:X-f6e-2`` becoming a second statement of it.
 
@@ -334,7 +334,7 @@ def _candidate_days(parsed: ParsedStatement) -> "list[date]":
     The day before the declared window (a figure that IS the opening states a
     balance no line has moved), every day the file shows a line on, and the
     last day the bank could be stating for -- the window's end, or the day
-    the header names where that is earlier -- so a sync over a quiet window
+    the header names where that is earlier -- so a file over a quiet window
     lands on the day the bank stated.  Deduplicated: for a CSV the window's
     end IS its last line day.
 
@@ -445,9 +445,23 @@ def _held_at_end_of(
     """Return the balance *folded* priced at the end of *day*, as an opening.
 
     The one place a priced day becomes a :class:`KnownOpening`, so every
-    opening carries the same cap: never stronger than ``corroborated``, and
-    never stronger than the anchor of the run that priced the day
-    (:func:`recorded_opening_before` says why).
+    opening carries the same cap.
+
+    **Never stronger than ``corroborated``.**  Reaching an answer here means
+    two statements agree, which is exactly what that level means.  The cap is
+    applied HERE and not in the fold because it states what an opening's
+    reader learned: a report displaying the same figure learns nothing new
+    and carries the anchor's own strength unchanged.
+
+    **And never stronger than the anchor that PRICED the day** (plan step
+    ``balance:X-bj-1b``, ruling **R-BAL66**), so an anchor the app merely
+    assumed yields an assumption rather than laundering itself into a
+    determination.  The walk anchors per run, and
+    :meth:`~._balance.BankBalances.anchor_for` names that anchor off the same
+    membership the price came from: a file continuing an assumed run opens
+    with a SOLVED day held ``uncorroborated``.  A checkpoint in that run that
+    disagrees with the walk changes nothing here: it is reported on the
+    agreement page, and by rank it is the weaker of the two figures.
 
     Args:
         folded: A fold that sampled *day*.
@@ -593,63 +607,6 @@ def window_opening(
         return None
     worked_back = _opening_worked_back(parsed, folded)
     return CoverageGap() if worked_back is None else worked_back
-
-
-def recorded_opening_before(
-    account_id: int, day: date,
-) -> "KnownOpening | None":
-    """Return what this account's RECORDED statements say it held before *day*.
-
-    The question "what did the record say it held", for a reader with no file
-    in hand: the first of :func:`window_opening`'s answers, from the same fold
-    through the same :func:`_held_at_end_of`, so the two cannot price a day
-    apart.  A gap and an unpriced account read alike, as ``None``, because
-    such a reader resolves no claim and has no use for why nothing is said.
-
-    Args:
-        account_id: The account to walk.
-        day: The day to answer for; the balance returned is the one BEFORE any
-            line posted on it.
-
-    Returns:
-        The :class:`KnownOpening`, or ``None`` when no run of this account's
-        recorded lines holds a standing bank level that reaches the day
-        before *day*.
-
-    **The evidence comes back with the figure, and never stronger than
-    ``corroborated``.**  Reaching an answer here means two statements agree,
-    which is exactly what that level means -- and :func:`weaker_of` caps it at
-    the anchor's own strength, so an anchor the app merely assumed yields an
-    assumption rather than laundering itself into a determination.  **The cap
-    is applied HERE and not in the fold**, because it states what THIS reader
-    learned: a report displaying the same figure learns nothing new and carries
-    the anchor's own strength unchanged.
-
-    **The anchor it is capped against is the one that PRICED the day** (plan
-    step ``balance:X-bj-1b``, ruling **R-BAL66**): the walk anchors per run,
-    so the day before a file's first line is walked from the anchor of the
-    run it sits in, and :meth:`~._balance.BankBalances.anchor_for` names that
-    anchor off the same membership the price came from.  A file continuing an
-    assumed run therefore opens with a SOLVED day held ``uncorroborated``,
-    where the account-wide walk gave it no opening and a guessed day.  A
-    checkpoint in that run that disagrees with the walk changes nothing here:
-    it is reported on the agreement page, and by rank it is the weaker of the
-    two figures.
-
-    **Coverage is why this can answer ``None`` on an account that HAS an
-    anchor**, and the direction it fails in is deliberate.  The walk is only
-    exact if every line between the anchor and *day* is recorded; a gap between
-    two imports means lines nobody has imported, and summing across one yields
-    a confident wrong number.  The fold leaves such a day out of its result,
-    and the import door then records the claim UNSOLVED (a gap,
-    :class:`CoverageGap`) or assumes a day on a true first import, and the
-    receipt SAYS which -- an unchecked claim the owner is told about beats a
-    checked one that is false.
-    """
-    day_before = day - _ONE_DAY
-    return _held_at_end_of(
-        fold_bank_balances(account_id, [day_before]), day_before,
-    )
 
 
 @dataclass(frozen=True)

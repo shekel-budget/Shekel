@@ -34,6 +34,7 @@ from app.services.statement_match import (
     RowKind,
     RuleAnswer,
 )
+from tests._repo_root import REPO_ROOT
 
 
 #: Field types that CONTAIN another field rather than declaring one
@@ -571,9 +572,7 @@ class TestNoIdFieldWasMissed:
         Returns:
             list of ``(file, lineno, attribute, field class)`` tuples.
         """
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
-        package = Path(__file__).resolve().parents[2] / "app" / "schemas"
+        package = REPO_ROOT / "app" / "schemas"
         found = []
         for path in sorted(package.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -667,9 +666,7 @@ class TestNoIdFieldWasMissed:
         Returns:
             list of ``(file, attribute, callee token)`` tuples.
         """
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
-        package = Path(__file__).resolve().parents[2] / "app" / "schemas"
+        package = REPO_ROOT / "app" / "schemas"
         found = []
         for path in sorted(package.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))

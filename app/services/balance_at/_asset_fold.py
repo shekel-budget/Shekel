@@ -128,7 +128,11 @@ from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from . import _asset_contributions, _cash_fold
-from ._asset_contributions import ContributionInputs, ContributionTier
+from ._asset_contributions import (
+    ContributionInputs,
+    ContributionTier,
+    PaydayContribution,
+)
 from ._asset_return import AccrualWindow, modelled_return
 from ._context import BalanceContext
 from ._fold import sample_cumulative
@@ -607,6 +611,34 @@ def fold_asset_balances(
         return {}
     folded = _assemble(account, ctx, max(dates), inputs)
     return sample_cumulative(folded.seed, folded.steps, dates)
+
+
+def payday_contribution_on(
+    account: Account,
+    ctx: BalanceContext,
+    as_of: date,
+    inputs: ContributionInputs,
+) -> PaydayContribution | None:
+    """Return what the paycheck *as_of* falls in puts into *account*.
+
+    The contribution tier's own record of one payday, read off the resolution
+    the balance comes from, so a page stating "what this paycheck puts in"
+    states the figure the fold credits.
+
+    Args:
+        account: The account to read.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        as_of: The day whose paycheck is asked about.
+        inputs: The account's
+            :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
+
+    Returns:
+        The record of the latest payday on or before *as_of*, or ``None`` when
+        the account models no contribution and has no yearly limit, or *as_of*
+        precedes the owner's first payday.
+    """
+    paydays = _assemble(account, ctx, as_of, inputs).tier.paydays
+    return paydays[-1] if paydays else None
 
 
 def asset_period_view(

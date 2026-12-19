@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from app.enums import EmployerContributionTypeEnum
 from app.services.growth_engine import project_balance, reverse_project_balance, ZERO
+from app.utils.money import round_money
 
 from tests._test_helpers import biweekly_window
 
@@ -19,11 +20,39 @@ from ._helpers import _emp_type_id
 # ── Reverse Projection Tests ────────────────────────────────────
 
 
+def _grown_from_paydays(start_balance, annual_return, schedule):
+    """Walk *start_balance* forward with each period's money on its PAYDAY.
+
+    The forward half the reverse walk inverts (plan task plan#4844), written
+    out here rather than read off ``project_balance``, which adds a period's
+    money after the period's growth: the balance, the contribution and the
+    employer's share grow together for the period's 14 days,
+    ``end = (start + contribution + employer) * (1 + r) ** (14/365)``.
+
+    Args:
+        start_balance: The balance before the first payday.
+        annual_return: The annual return fraction.
+        schedule: ``project_balance``'s rows, read for each period's CAPPED
+            contribution and employer share alone, which no balance and no
+            landing day moves.
+
+    Returns:
+        The balance at the end of the last period.
+    """
+    growth = (1 + annual_return) ** (Decimal("14") / Decimal("365"))
+    balance = start_balance
+    for row in schedule:
+        balance = round_money(
+            (balance + row.contribution + row.employer_contribution) * growth
+        )
+    return balance
+
+
 class TestReverseProjectBalance:
     """Tests for reverse_project_balance -- backward growth derivation."""
 
     def test_roundtrip_recovers_starting_balance(self):
-        """Forward-project, then reverse-project -- original balance recovered.
+        """Walk forward, then reverse-project -- original balance recovered.
 
         The reverse of the forward formula should recover the starting
         balance within rounding tolerance ($0.01 per period).
@@ -33,14 +62,16 @@ class TestReverseProjectBalance:
         annual_return = Decimal("0.07")
         contribution = Decimal("200.00")
 
-        # Forward project from the known starting balance.
+        # Walk forward from the known starting balance.
         forward = project_balance(
             current_balance=start_balance,
             assumed_annual_return=annual_return,
             periods=periods,
             periodic_contribution=contribution,
         )
-        end_balance = forward[-1].end_balance
+        end_balance = _grown_from_paydays(
+            start_balance, annual_return, forward,
+        )
 
         # Reverse project from the ending balance.
         reversed_proj = reverse_project_balance(
@@ -82,7 +113,9 @@ class TestReverseProjectBalance:
             periodic_contribution=contribution,
             employer_params=employer,
         )
-        end_balance = forward[-1].end_balance
+        end_balance = _grown_from_paydays(
+            start_balance, annual_return, forward,
+        )
 
         reversed_proj = reverse_project_balance(
             anchor_balance=end_balance,
@@ -204,7 +237,7 @@ class TestReverseProjectBalance:
 
         Same binding IRA scenario as the 0% case but at a 7% annual return;
         the forward end balance is recovered within the per-period $0.01
-        rounding tolerance (observed drift is 0.00).
+        rounding tolerance.
         """
         periods = self._year_2026_periods(8)
         start_balance = Decimal("25000.00")
@@ -227,7 +260,9 @@ class TestReverseProjectBalance:
             annual_contribution_limit=limit,
         )
         reversed_proj = reverse_project_balance(
-            anchor_balance=forward[-1].end_balance,
+            anchor_balance=_grown_from_paydays(
+                start_balance, annual_return, forward,
+            ),
             assumed_annual_return=annual_return,
             periods=periods,
             periodic_contribution=periodic,

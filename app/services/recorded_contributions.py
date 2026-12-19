@@ -44,6 +44,41 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import cell_key, parent_of
 
 
+def transfer_linked_account_ids(
+    scenario_id: int, account_ids: list[int], period_ids: list[int],
+) -> frozenset[int]:
+    """Return which of these accounts a transfer pays into, whatever its status.
+
+    A PRESENCE question, not an amount: an account whose every contribution is
+    Cancelled still has one linked, and telling its owner to link one would be
+    wrong.  So this reads every live transfer, where the priced feed below
+    drops the ones that contribute nothing.
+
+    Args:
+        scenario_id: The baseline scenario the transfers live in.
+        account_ids: The accounts asked about.
+        period_ids: The saved pay periods to look in.
+
+    Returns:
+        The ids of *account_ids* that have a live transfer in.  Empty, with no
+        query, when either list is empty (no ``IN ()`` against PostgreSQL).
+    """
+    if not account_ids or not period_ids:
+        return frozenset()
+    linked = (
+        db.session.query(Transfer.to_account_id)
+        .filter(
+            Transfer.to_account_id.in_(account_ids),
+            Transfer.pay_period_id.in_(period_ids),
+            Transfer.scenario_id == scenario_id,
+            Transfer.is_deleted.is_(False),
+        )
+        .distinct()
+        .all()
+    )
+    return frozenset(row[0] for row in linked)
+
+
 def load_transfer_contributions_for_accounts(
     basis: AmountBasis,
     account_ids: list[int], period_ids: list[int],
@@ -196,24 +231,11 @@ def load_transfer_contributions_for_accounts(
             for leg in payments.projected
             if leg.pay_period_id in window
         ]
-    # The LINK set: every live transfer into these accounts in the window,
-    # WHATEVER its status.  A Cancelled contribution counts nothing but is
-    # still a LINK, and the consumer asking whether an account has one is
-    # asking a different question from the consumers that sum amounts.
-    linked = (
-        db.session.query(Transfer.to_account_id)
-        .filter(
-            Transfer.to_account_id.in_(account_ids),
-            Transfer.pay_period_id.in_(period_ids),
-            Transfer.scenario_id == basis.scenario_id,
-            Transfer.is_deleted.is_(False),
-        )
-        .distinct()
-        .all()
-    )
     return TransferContributions(
         records=records,
-        linked_account_ids=frozenset(row[0] for row in linked),
+        linked_account_ids=transfer_linked_account_ids(
+            basis.scenario_id, account_ids, period_ids,
+        ),
     )
 
 

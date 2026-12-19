@@ -44,8 +44,7 @@ def _load_dashboard_core_data(balance_ctx):
     and period queries to one owner while every seam read and the memoized pay
     calendar answered for another, with nothing comparing them.  Unreachable in
     tree (both external callers build the pass from the same id they pass), and
-    widened out of existence rather than documented, for the reason
-    ``retirement_projection._resolve_seed_balances`` widens its memo key.
+    widened out of existence rather than documented.
     **Building the pass moved OUT** with the id: a loader that manufactures a
     read pass is the shape ledger row **P43** records, one layer down.
 

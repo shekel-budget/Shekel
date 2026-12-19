@@ -14,8 +14,10 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
+from app.services.balance_at import ProjectionLevers
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
+from app.services.balance_at._levers import LeversInForce
 from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
 from app.services.recorded_contributions import load_transfer_contributions_for_account
 from app.services.transfer_legs import (
@@ -314,6 +316,20 @@ class TestThePlanDoorOverLegs:
             ) == {leg: Decimal("0.00")}
 
 
+def _recorded(basis, account):
+    """Return the balance seam's recorded contributions, per payday, as stored.
+
+    With no lever set nothing is replaced and nothing settled early, so the
+    second half of the producer's answer is empty whatever day it reads from.
+    """
+    totals, settled_early = _recorded_contributions(
+        basis, account.id,
+        LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
+    )
+    assert settled_early == {}
+    return totals
+
+
 class TestTheContributionFeedsReadTheParent:
     """Sites 3 and 4: the investment feeds' projected half is the parent's."""
 
@@ -335,7 +351,7 @@ class TestTheContributionFeedsReadTheParent:
             feed = load_transfer_contributions_for_account(
                 basis, account.id, [period.id],
             )
-            recorded = _recorded_contributions(basis, account.id)
+            recorded = _recorded(basis, account)
 
             assert [
                 (r.account_id, r.payday, r.amount, r.is_confirmed)
@@ -363,7 +379,7 @@ class TestTheContributionFeedsReadTheParent:
 
             assert feed.records == []
             assert feed.linked_account_ids == frozenset({account.id})
-            assert _recorded_contributions(basis, account.id) == {}
+            assert _recorded(basis, account) == {}
 
     def test_a_settled_contribution_is_its_record_confirmed(
         self, app, db, seed_user, seed_periods,
@@ -392,7 +408,7 @@ class TestTheContributionFeedsReadTheParent:
             assert [(r.amount, r.is_confirmed) for r in feed.records] == [
                 (Decimal("240.00"), True),
             ]
-            assert _recorded_contributions(basis, account.id) == {
+            assert _recorded(basis, account) == {
                 period.start_date: Decimal("240.00"),
             }
 

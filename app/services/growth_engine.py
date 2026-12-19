@@ -659,32 +659,37 @@ def reverse_project_balance(  # pylint: disable=too-many-arguments,too-many-posi
     """Reverse-project investment balance backward through pay periods.
 
     Given the balance at the END of the last period in the list, derives
-    what the balance must have been at the START of each prior period by
-    inverting the forward growth formula from :func:`project_balance`:
+    what the balance must have been at the START of each prior period, each
+    period's contribution landing on its PAYDAY and so earning that whole
+    period:
 
-        Forward:  end = start * (1 + rate) + contribution + employer
-        Reverse:  start = (end - contribution - employer) / (1 + rate)
+        Forward:  end = (start + contribution + employer) * (1 + rate)
+        Reverse:  start = end / (1 + rate) - contribution - employer
+
+    **That is the day the balance seam credits a contribution, not the day
+    :func:`project_balance` does** (plan task plan#4844).  Its one page draws
+    the result beside a projection read off the seam
+    (``retirement_readiness._build_needed_path``), and two lines that put one
+    paycheck's money on two days part by a paycheck's growth on it every
+    period.  It inverted :func:`project_balance`, which adds a contribution
+    after the period's growth, until then.
 
     The per-period employee ``contribution`` here is the annual-limit-capped
     amount, NOT the raw ``periodic_contribution``: this function recovers the
-    exact per-period contribution and employer match the forward projection
-    applied by REPLAYING :func:`project_balance` itself over the same periods
+    per-period contribution and employer match the annual limit allows by
+    REPLAYING :func:`project_balance` itself over the same periods
     with a throwaway zero opening balance, then reverse-walks the balance
     using those figures.  The cap/YTD/employer recurrence reads only the
     periodic contribution, the annual limit, and the running YTD (resetting
-    at each year boundary) -- never the balance -- so the replayed schedule
-    is independent of the (zero) seed, making this an exact inverse of
-    ``project_balance(periodic_contribution, annual_contribution_limit,
-    ytd_contributions_start)`` (with no per-period ``contributions`` list),
-    within the per-period $0.01 rounding tolerance (DH-#28).  Replaying the
-    real engine -- rather than re-deriving the cap here -- guarantees the
-    reverse cannot diverge from the forward cap rule.
+    at each year boundary) -- never the balance, and never the day the money
+    lands -- so the replayed schedule is independent of the (zero) seed.
+    Replaying the real engine -- rather than re-deriving the cap here --
+    guarantees the reverse cannot diverge from the forward cap rule (DH-#28).
+    The walk inverts the formula above within $0.01 a period of rounding.
 
-    The one forward step that is NOT invertible is the M-06
-    ``max(balance, 0)`` clamp; it cannot fire while every period balance
-    stays non-negative (start >= 0, rate >= 0, contributions >= 0), which
-    holds for the year-end investment Jan-1 derivation this serves, so the
-    inverse is exact there.
+    A start the target needs nothing for is held at zero: a contribution
+    stream that overshoots the anchor by itself needs no opening balance, not
+    a negative one.
 
     Args:
         anchor_balance:       Decimal balance at the end of the last period.
@@ -749,14 +754,12 @@ def reverse_project_balance(  # pylint: disable=too-many-arguments,too-many-posi
     end_balance = anchor_balance
     for forward_row in reversed(schedule):
         period = forward_row.period
-        # Inverse of: end = start * (1 + rate) + contribution + employer
+        # Inverse of: end = (start + contribution + employer) * (1 + rate)
         start_balance = round_money(
-            (end_balance - forward_row.contribution
-             - forward_row.employer_contribution)
-            / (1 + span_return_rate(
+            end_balance / (1 + span_return_rate(
                 assumed_annual_return, period.start_date, period.end_date,
             ))
-        )
+        ) - forward_row.contribution - forward_row.employer_contribution
         start_balance = max(start_balance, ZERO)
 
         reversed_results.append(ProjectedBalance(

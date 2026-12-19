@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Retirement Lever Solver Tests (P2a / P2b)
 
-Covers the contribution solver's annuity-factor math (against an engine
-replay oracle), the headroom facts, the retire-later binary search and its
+Covers the contribution solver's annuity-factor math (against a period-by-
+period replay), the headroom facts, the retire-later binary search and its
 degenerate states, and the producer's consistency with the readiness
 picture, which plan step C2-f2d-2 made an IDENTITY rather than an equality.
 
@@ -25,7 +25,6 @@ from app.models.user import UserSettings
 from app.services import account_service, retirement_levers, retirement_readiness
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, PeriodWindow
-from app.services.growth_engine import project_balance
 from app.services.pay_rhythm import FixedDays
 from app.services.retirement_gap_calculator import RetirementGapAnalysis
 from app.services.retirement_levers import (
@@ -37,7 +36,12 @@ from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.utils.dates import add_months
 from app.utils.money import round_money
 
-from tests._test_helpers import biweekly_window, start_test_pay_list
+from tests._test_helpers import (
+    biweekly_window,
+    current_pay_period,
+    last_covered_day,
+    start_test_pay_list,
+)
 
 #: 14 days between paydays, 26 a year -- the cadence the seeded scenarios
 #: build and every hand-computed figure here assumes.
@@ -119,15 +123,27 @@ class TestAnnuityFactor:
             PeriodWindow(periods=()), Decimal("0.07"),
         ) == Decimal("0")
 
-    def test_matches_engine_replay_within_rounding(self):
-        """AF * C reproduces an engine run of C per period from a zero start.
+    def test_one_period_stream_earns_its_own_period(self):
+        """A dollar on the last payday earns that whole paycheck's growth.
 
-        The engine applies growth to the OPENING balance then adds the
-        contribution (end = start * (1+r) + C), which is exactly the
-        AF = sum over p of prod_{q>p}(1+r_q) timing.  The only difference
-        is rounding: the engine rounds growth to the cent each period (max
-        half a cent per period), so over n=26 periods the drift is bounded
-        by 26 * $0.005 = $0.13.  Assert within double that bound.
+        One 14-day period at 7% a year: AF = 1.07 ** (14/365) = 1.00259849...
+        It was 1 while the contribution landed at the period's end (plan task
+        plan#4844 moved it onto the payday).
+        """
+        factor = _annuity_factor(
+            biweekly_window(date(2030, 1, 2), 1), Decimal("0.07"),
+        )
+        assert factor.quantize(Decimal("0.000001")) == Decimal("1.002598")
+
+    def test_matches_a_replay_within_rounding(self):
+        """AF * C reproduces C paid on each payday of 26, from a zero start.
+
+        Each payday: the balance and the new $100.00 grow together for the
+        paycheck's 14 days at 1.07 ** (14/365), which is the
+        AF = sum over p of prod_{q>=p}(1+r_q) timing.  The only difference
+        is rounding: the replay rounds to the cent each period (max half a
+        cent), so over n=26 periods the drift is bounded by about
+        26 * $0.005 = $0.13.  Assert within double that bound.
         """
         periods = biweekly_window(date(2030, 1, 2), 26)
         assert len(periods) == 26
@@ -137,16 +153,15 @@ class TestAnnuityFactor:
         af = _annuity_factor(periods, annual_return)
         closed_form = round_money(contribution * af)
 
-        engine_rows = project_balance(
-            current_balance=Decimal("0"),
-            assumed_annual_return=annual_return,
-            periods=periods,
-            periodic_contribution=contribution,
-        )
-        engine_end = engine_rows[-1].end_balance
-        # |engine - closed form| <= 2 * (26 periods * $0.005) = $0.26.
-        assert abs(engine_end - closed_form) <= Decimal("0.26"), (
-            f"engine {engine_end} vs closed form {closed_form}"
+        replayed = Decimal("0")
+        for _ in periods:
+            replayed = round_money(
+                (replayed + contribution)
+                * Decimal("1.07") ** (Decimal("14") / Decimal("365"))
+            )
+        # |replay - closed form| <= 2 * (26 periods * $0.005) = $0.26.
+        assert abs(replayed - closed_form) <= Decimal("0.26"), (
+            f"replay {replayed} vs closed form {closed_form}"
         )
 
 
@@ -536,6 +551,44 @@ class TestComputeLeverData:
 
 class TestPastHorizon:
     """M1: a positive shortfall with zero remaining periods is honest."""
+
+    def test_a_date_before_the_next_payday_has_no_paycheck_to_solve_with(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """Retiring inside the current paycheck: no payday is left to pay on.
+
+        The plan date is the current paycheck's last day, so it has not passed
+        and the projection still has its one period, but that paycheck's
+        payday has come.  A dollar a paycheck therefore adds nothing: no
+        amount is solved, the typed $500.00 leaves the funded ratio where it
+        was, and the state says why rather than claiming the date has passed.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _seed_scenario(
+                db, seed_user,
+                balance=Decimal("10000.00"),
+                annual_return=Decimal("0.07000"),
+            )
+            settings = db.session.query(UserSettings).filter_by(
+                user_id=user_id,
+            ).one()
+            settings.planned_retirement_date = last_covered_day(
+                current_pay_period(user_id),
+            )
+            db.session.commit()
+
+            data = retirement_levers.compute_lever_data(
+                load_retirement_inputs(BalanceContext.build(user_id)),
+                contribution_override=Decimal("500.00"),
+            )
+            contribution = data["contribution"]
+            assert contribution["state"] == "no_payday_left"
+            assert contribution["solved_amount"] is None
+            assert data["baseline"]["funded_ratio"] < Decimal("1")
+            assert contribution["funded_ratio"] == (
+                data["baseline"]["funded_ratio"]
+            )
 
     def test_past_date_reports_past_horizon_not_funded(
         self, app, db, seed_user, seed_periods_today,

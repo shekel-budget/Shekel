@@ -128,6 +128,10 @@ kill.
   doors read, and outside the seam so the seam's own configured-loan arms can
   read it without a circular import.  They do since CC-5-5c: every balance
   this seam reports is HELD, a configured loan's included (ruling R-CC47).
+* The PAYCHECK entry (:func:`current_paycheck_contributions`) is not a balance:
+  it is the contribution walk's own record of the paycheck the pass falls in
+  (:class:`PaydayContribution`), for a page that states what a paycheck puts in
+  beside the balance it built (plan task plan#4844).  See :mod:`._paycheck`.
 * The LOAN-FIGURES entry (:func:`loan_figures`) answers everything a loan tile
   wants BESIDE its balance -- the payment, the rate, the payoff date, whether it
   is retired -- and deliberately carries NO balance, so a consumer holding it
@@ -210,7 +214,8 @@ FROM here, not the other way round.  Inside the package the direction is
 {_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
 _inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"
 about, plan task plan#4843), ``_kind_correct -> {_asset_fold, _inputs}``,
-``_forward -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
+``_forward -> {_kind_correct, _inputs}``, ``_paycheck -> {_asset_fold,
+_inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
 _loan_interest} -> _loan_stream -> _plan`` -- the ONE timeline, the recorded
@@ -282,6 +287,7 @@ Both classify asset-vs-liability through the one
 """
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._asset_contributions import PaydayContribution
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -348,6 +354,7 @@ from ._outstanding import (
     CashOutstandingDifference,
     cash_outstanding_difference,
 )
+from ._paycheck import current_paycheck_contributions
 from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
     loan_installments,
@@ -413,6 +420,7 @@ __all__ = [
     "GridRowFlags",
     "LoanFigures",
     "LoanTerms",
+    "PaydayContribution",
     "ProjectionLevers",
     "first_installment_at_most",
     "installments_payoff",
@@ -434,6 +442,7 @@ __all__ = [
     "cash_last_record_on",
     "cash_outstanding_difference",
     "confirmed_view",
+    "current_paycheck_contributions",
     "definition_books",
     "definition_money_accounts",
     "empty_grid_view",

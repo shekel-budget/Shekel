@@ -18,7 +18,9 @@ two producers, chosen by its category (:data:`_ENGINE_CATEGORIES`):
   (:func:`app.services.retirement_projection.build_projection_context` plus
   the ``project_accounts_with_batch`` probe seam over the OWNER'S OWN pay
   periods to the horizon end), sampled annually -- so each account's series is
-  the engine's own projection, never a parallel model (ruling R-U, plan#39).
+  /retirement's own projection, never a parallel model (plan#39).  That
+  projection is the account's balance fold since plan task plan#4844 (ruling
+  plan#4198).
   The employer base is the paycheck engine's own gross for every period of the
   axis since plan step **salary:S3-e-2** -- the engine's inside the saved
   calendar and a HELD paycheck past it from **salary:R14-b** until then, and a
@@ -439,7 +441,7 @@ def _engine_held(
 
     Reuses the retirement dashboard's own context builder and the
     ``project_accounts_with_batch`` probe seam over the horizon axis, so each
-    account's series is the engine's projection, never a parallel model.  *Its
+    account's series is /retirement's projection, never a parallel model.  *Its
     band EQUALLED the ret_probe oracle the P-AC1 ruling anchored on --
     $1,187,745.83 at 2049-12-31 -- and plan step salary:R14-b made that
     unreproducible through this path; see the paragraph on the employer base
@@ -476,15 +478,11 @@ def _engine_held(
     "removed" while it was still asserted as a live equality four paragraphs
     up -- a fix describing itself, which is the class round three caught.*
 
-    **The two bands no longer share a growth MODEL**
-    (plan step X-g2b): the ``2 years`` band is the per-period balance map, which
-    is now the daily event replay, while this Horizon band still projects
-    forward through ``growth_engine`` -- ruling R-U keeps the engine for the
-    forward what-if and moves only the balance-at-T half.  What they share is
-    their TODAY point (both read the seam's modelled value there) and, since
-    salary:R14-b, the ENGINE-PRICED employer base rather than a constant one
-    -- so the two ranges of one chart still meet where they touch, and they
-    now meet by pricing the same paycheck rather than by both being flat.
+    **The two ranges share one growth model since plan task plan#4844**
+    (ruling plan#4198): the ``2 years`` band and this one both read each
+    account's balance fold.  From plan step X-g2b until then this one projected
+    forward through ``growth_engine`` (ruling R-U) and met the other only at
+    today.
     **And this band and /retirement's readiness page price the same employer
     base on every payday since plan step salary:S3-e-2.**  Between R14-b
     and then the two differed past the saved calendar -- /retirement
@@ -570,8 +568,10 @@ def _engine_held(
             # valued by two producers.
             continue
         balance_by_index = {
-            row.period.period_index: row.end_balance
-            for row in projection["projection_rows"]
+            period.period_index: held_at_end
+            for period, held_at_end in zip(
+                frame.axis, projection["path"], strict=True,
+            )
         }
         held[account.id] = _sample_projection(
             balance_by_index, today_held[account.id], frame,

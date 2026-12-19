@@ -3,7 +3,6 @@ annual-limit YTD seed covering exactly the periods outside the window, the windo
 seed on a lapsed schedule, and the projection continuing the history line.
 """
 
-import pathlib
 from datetime import timedelta
 from decimal import Decimal
 
@@ -167,29 +166,13 @@ class TestTheAnnualLimitSeedFollowsTheWindow:
         arguments are gone: :func:`._context._projection_start` derives the
         window's opening day from the CALENDAR as the day after the span
         covering the clock ends, so the answer is structurally the same one on
-        every input.  The two tests that graded the other arm are below,
-        re-pointed at the surfaces that still have one.
+        every input.  The other surface that seeded one of these totals,
+        /retirement, reads the balance seam since plan task plan#4844 and
+        seeds neither.
         """
         assert _projection_ytd(
             self._inputs("14000.00", "15000.00"),
         ) == Decimal("15000.00")
-
-    def test_the_two_surfaces_take_DIFFERENT_ytd_fields_by_construction(self):
-        """What replaced the branch: two call sites, one field each.
-
-        ``retirement_projection``'s axis opens at or INSIDE the period covering
-        the clock, so its engine walks that period and charges its contribution
-        against the limit as it applies it -- seeding the through-current total
-        there would charge it twice (deep-quality-hunt #10).  The chart's window
-        opens after it, so it must.  The distinction is now WHICH FIELD each
-        call site reads, which is a property of the source rather than of a
-        date comparison that can be got wrong.
-        """
-        source = pathlib.Path(
-            "app/services/retirement_projection.py",
-        ).read_text(encoding="utf-8")
-        assert "ytd_contributions_start=inputs.ytd_contributions_seed" in source
-        assert "ytd_contributions_start=inputs.ytd_contributions," not in source
 
     def test_the_two_ytd_totals_COINCIDE_with_no_current_period(self):
         """Why the branch's other arm was a no-op, and could be deleted.

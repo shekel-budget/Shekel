@@ -11,14 +11,13 @@ from app.models.investment_params import InvestmentParams
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import calendar_for
-from app.services import account_service, balance_at, growth_engine, retirement_projection
+from app.services import account_service, balance_at, retirement_projection
+from app.utils.money import round_money
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
     all_periods,
     current_pay_period,
-    derived_span,
     last_covered_day,
     make_investment_account,
     open_books_before_the_first_assertion,
@@ -140,7 +139,11 @@ class TestRetirementProjectionEntryAware:
             db.session.add(InvestmentParams(
                 account_id=acct.id,
                 assumed_annual_return=Decimal("0.07000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=(
+                    ref_cache.employer_contribution_type_id(
+                        EmployerContributionTypeEnum.NONE,
+                    )
+                ),
             ))
 
             _add_envelope_expense_with_settled_entries_ret(
@@ -194,136 +197,75 @@ class TestRetirementProjectionEntryAware:
             assert target["current_balance"] == Decimal("49637.72")
 
 
-class TestRetirementAnchorInPastModeledHeadlineDatedSeed:
-    """Anchor-in-past: modelled headline, and a seed read the day before.
+class TestTheProjectionContinuesAnOldBalance:
+    """A balance entered paychecks ago: the headline and the projection are one curve.
 
-    The displayed per-account ``current_balance`` is the model-from-anchor
-    value (so it agrees with the /savings net-worth tile and the /investment
-    dashboard).  The forward growth projection seeds from the MODELLED balance
-    on the day BEFORE its window opens (plan step X-g2b, rulings R-AB / R-AE).
-
-    **The seed's basis changed and the reason it changed is the point.**  It
-    used to be the flat CASH carry, with the current period's own contribution
-    subtracted back out, because the window opened INSIDE the period the seed
-    was read at the end of -- so something had to be removed or the engine
-    re-applied it.  Read the seed a day before the window and the two are
-    disjoint: nothing it holds can be re-applied, and nothing it has earned is
-    thrown away.  Seeding from the flat cash basis instead now DROPS every cent
-    the account earned between its anchor and today, which is the error this
-    class newly locks in the other direction.
-
-    Every other retirement test anchors at the CURRENT period, where the three
-    candidate seeds nearly coincide, so the divergence is invisible to them.
+    Every other retirement test enters the balance in the CURRENT paycheck,
+    where a projection that restarted from the entered figure, or grew the
+    current paycheck twice, would nearly agree with one that did neither.
     """
 
-    def test_displayed_modeled_projection_seeds_cash(
+    def test_the_headline_and_the_projection_are_one_years_growth(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """current_balance == modelled; the projection seeds the day before.
+        """$100,000.00 entered on the first payday, 7% a year, nothing paid in.
 
-        A 401(k) opening at V0 = $100,000, 7% return, no contributions,
-        anchored at the FIRST seeded period while today falls in period 4 --
-        so the anchor is in the past and the model-from-anchor map compounds
-        V0 forward to today, STRICTLY ABOVE the flat $100,000 cash carry.
+        Both figures are the same closed form at their own day, the entered
+        day's own growth included:
 
-        Two locks, both falsifiable because the modeled value diverges from
-        V0:
+            100,000.00 * 1.07 ** (days / 365)
 
-          * ``current_balance`` equals the seam's model-from-anchor value at
-            today (``balance_at.balance_map[current_period]``) -- the
-            DISPLAYED headline is modeled, not the flat cash carry.
-          * ``projected_balance`` equals the growth engine re-run from the
-            MODELLED balance on the day before the window opens, and equals
-            NEITHER the run seeded from the flat cash V0 (which would discard
-            the anchor-to-today growth) NOR the run seeded from the modelled
-            value at the current period's END (which would compound that
-            period twice).  Three seeds, three different answers, so the
-            equality is falsifiable in both directions.
+        with ``days`` counted from the first payday through the current
+        paycheck's last day for the headline, and through the last saved
+        paycheck's last day for the projection (``seed_user`` states no
+        retirement date, so the axis is the saved calendar from today).
 
-        ``seed_user`` sets no retirement horizon (``planned_retirement_date``
-        is None, no pensions), so the projection runs over the real
-        current-period-forward run; with no deductions / employer match the
-        engine inputs are its defaults, so the reconstruction is exact.
+        It was built as three engine runs from three candidate seeds, of which
+        the modelled balance of the day before the window was the right one.
+        There is no seed since plan task plan#4844 (ruling plan#4198), and the
+        projected figure did not move.  The two wrong answers it excluded are
+        excluded below: growth restarted from the entered figure at the current
+        payday, and the current paycheck grown twice.
         """
         with app.app_context():
             user = seed_user["user"]
-            scenario = seed_user["scenario"]
-            v0 = Decimal("100000.00")
-            past_anchor = seed_periods_today[0]
+            entered = Decimal("100000.00")
+            first = seed_periods_today[0]
             acct = make_investment_account(
-                seed_user, db.session, past_anchor, v0, name="Past 401k",
+                seed_user, db.session, first, entered, name="Past 401k",
             )
-
-            owner_periods = all_periods(user.id)
             current_period = current_pay_period(user.id)
             assert current_period is not None
-            assert derived_span(past_anchor).period_index < derived_span(current_period).period_index, (
-                "fixture regressed: the anchor must be strictly before today"
+            assert first.start_date < current_period.start_date, (
+                "fixture regressed: the balance must predate this paycheck"
             )
+            last_day = last_covered_day(all_periods(user.id)[-1])
 
-            # The seam's model-from-anchor value at today (the figure the
-            # rerouted headline now reads), strictly above the flat carry.
-            bctx = BalanceContext.build(seed_user["user"].id)
-            modeled = balance_at.balance_map(
-                acct, bctx,
-            )[current_period.id]
-            assert modeled > v0, (
-                f"modeled {modeled!r} did not compound above the flat anchor "
-                f"{v0!r}; the divergence this lock needs is absent"
-            )
+            def _grown(days):
+                return round_money(
+                    entered * Decimal("1.07") ** (Decimal(days) / Decimal(365))
+                )
 
-            # _project_one_account runs project_balance over the real
-            # current-period-forward run (no retirement horizon -> no
-            # synthetic periods); with no contributions / employer match the
-            # other engine kwargs are their defaults.  Seeding from V0 (cash)
-            # and from the modeled value give DIFFERENT end balances, so the
-            # equality below is non-tautological.
-            # A ``PeriodWindow`` off the owner's own calendar, which is what
-            # ``growth_engine.project_balance`` is typed for and what
-            # ``_project_one_account`` hands it.  It was a list of ORM rows
-            # filtered by ordinal, and that only ran while the row still
-            # carried an ``end_date`` for the engine to read -- the duck type
-            # plan step ``pay_calendar:C4-c`` removed the second inhabitant of.
-            forward_periods = calendar_for(user.id).window(
-                derived_span(current_period).period_index, len(owner_periods),
-            )
-            def _run(seed):
-                return growth_engine.project_balance(
-                    current_balance=seed,
-                    assumed_annual_return=Decimal("0.07000"),
-                    periods=forward_periods,
-                )[-1].end_balance
+            def _days(start, end):
+                return (end - start).days + 1
 
-            # The ruled seed: the modelled balance the day BEFORE the window.
-            dated_seed = balance_at.balance_at(
-                acct, bctx,
-                forward_periods[0].start_date - timedelta(days=1),
+            to_this_paycheck = _days(
+                first.start_date, last_covered_day(current_period),
             )
-            expected_dated = _run(dated_seed)
-            # The two errors it sits between: the retired flat cash carry
-            # (drops the anchor-to-today growth) and the current period's END
-            # (compounds that period twice).
-            expected_cash = _run(v0)
-            expected_end = _run(modeled)
-            assert len({expected_dated, expected_cash, expected_end}) == 3, (
-                "the three candidate seeds must diverge for a "
-                "non-tautological lock"
-            )
-            assert expected_cash < expected_dated < expected_end
+            from_this_paycheck = _days(current_period.start_date, last_day)
 
             target = next(
                 p for p in _picture(user.id).projections
                 if p["account"].id == acct.id
             )
-
-            # Displayed headline is the modelled value.
-            assert target["current_balance"] == modeled
-            # The forward projection continues that curve from the day before
-            # its own window -- neither restarting from the flat basis nor
-            # re-growing the period the window opens in.
-            assert target["projected_balance"] == expected_dated
-            assert target["projected_balance"] != expected_cash
-            assert target["projected_balance"] != expected_end
+            assert target["current_balance"] == _grown(to_this_paycheck)
+            assert target["projected_balance"] == _grown(
+                _days(first.start_date, last_day),
+            )
+            assert target["projected_balance"] != _grown(from_this_paycheck)
+            assert target["projected_balance"] != _grown(
+                to_this_paycheck + from_this_paycheck,
+            )
 
 
 class TestTheProjectionAxisIsTheOwnersOwnCalendar:
@@ -369,7 +311,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
         """
         with app.app_context():
             # pylint: disable=import-outside-toplevel
-            from app.services import pay_period_write
             user_id = seed_user["user"].id
             as_of = BalanceContext.build(user_id).as_of
             record_paydays_across_a_hole(
@@ -409,7 +350,6 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
         """
         with app.app_context():
             # pylint: disable=import-outside-toplevel
-            from app.services import pay_period_write
             user_id = seed_user["user"].id
             as_of = BalanceContext.build(user_id).as_of
             saved = record_paydays_across_a_hole(

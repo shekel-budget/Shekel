@@ -142,6 +142,8 @@ class InvestmentInputs:
       contribution against the limit.  Seeding the through-current value
       instead would charge the current period against the annual limit
       twice.  The two views converge at the engine's current-period row.
+      No page reads it since plan task plan#4844 moved /retirement onto the
+      balance seam; plan task plan#4847 deletes it.
 
     ``periodic_contribution`` is the CURRENT period's employee amount rather
     than a figure held for all time (plan step **salary:R14-b**).  It was

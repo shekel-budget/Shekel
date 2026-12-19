@@ -314,18 +314,15 @@ class RetirementInputs:
             ``None`` here rather than built and thrown away, which is what an
             earlier draft did once per render for nothing.
         batch: The date-independent projection batch (payroll wiring and its
-            stored-set feeds, contributions, params, balances) loaded once from
-            *base_ctx*.  Shared across every point, which is what makes its
-            seed memo a hit rather than a second fold -- the single largest
-            cost this step removes.  Its FEEDS are the one part a point
-            re-derives (:func:`_believed_batch`, plan step salary:S3-f-2b):
-            priced from the same wiring under the point's raise set, on a copy
-            that shares this batch's memo.
+            stored-set feeds, linkage, per-paycheck figures, params, balances)
+            loaded once from *base_ctx* and shared across every point.  Its
+            FEEDS are the one part a point re-derives
+            (:func:`_believed_batch`, plan step salary:S3-f-2b): priced from
+            the same wiring under the point's raise set, on a copy.
         picture_memo: ``{PlanPoint: RetirementPicture}``.  Not a field a caller
             reads: it is :func:`picture_at`'s store, held here because the
             memo's LIFETIME is the render's.  Excluded from ``repr`` and from
-            equality for the reason ``ProjectionBatch.seed_memo`` is: a cache is
-            not part of the value's identity.
+            equality: a cache is not part of the value's identity.
     """
 
     balance_ctx: BalanceContext
@@ -584,7 +581,7 @@ class RetirementPicture:
             folds over exactly it, so a rebuild that came back a different
             length would solve for a contribution that does not close the gap.
         projections: One dict per retirement / investment account (see
-            :func:`app.services.retirement_projection._project_one_account`).
+            :func:`app.services.retirement_projection._projection_of`).
         pension: The :class:`~app.services.retirement_dashboard_service.PensionSummary`
             at this point -- the summed monthly benefit, the salary-by-year
             series behind it, and the per-pension derivation entries the page
@@ -732,7 +729,7 @@ def _stored_blend_percent(projections, params_by_account) -> Decimal:
         params = params_by_account.get(proj["account"].id)
         if params is None or params.assumed_annual_return is None:
             continue
-        # INDEXED, not defaulted: ``_project_one_account`` writes
+        # INDEXED, not defaulted: ``_projection_of`` writes
         # ``current_balance`` on EVERY projection dict it returns, so a missing
         # key is a producer defect and fails loud rather than substituting a
         # different account's fact.
@@ -756,8 +753,10 @@ def _believed_batch(
     salary:S3-f-2b).  So the wiring the batch carries is priced again here
     through the pass's pricer under :meth:`PlanPoint.terms_for` -- the
     resolvers rebuilt, no row re-read -- and the feeds are replaced on a copy.
-    ``dataclasses.replace`` hands the copy the SAME ``seed_memo`` dict, so the
-    forward seed a probe already resolved for an axis is still a hit.
+    The projection hands them to the balance seam as each account's payroll
+    lever (:class:`~app.services.balance_at.ProjectionLevers`), which governs
+    the paychecks after the pass's own: one already paid is the stored plan's
+    at every point.
 
     **What it costs depends on the set.**  At the stored set the pricers are
     the ones the loader built (the memo key is the canonical set): zero

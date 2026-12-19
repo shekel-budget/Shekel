@@ -538,16 +538,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         loud, and reaching for the nullable is a deliberate act that reads as
         one at the call site.
 
-        **THREE callers, and the count read "exactly two, both inside the
-        seam" until plan step X-au-g-2c re-took it.**  The third
-        (``retirement_projection``, below) has read this since `731f6b3c`,
-        2026-08-16, so the claim was false for a fortnight -- which is the
-        failure this very docstring warns about two paragraphs down, committed
-        in the paragraph that warns about it.  A count is a claim; re-grep it
-        rather than carrying it.
-
-        Two of the three are inside the seam, and both because a missing
-        baseline is the degenerate case of their own rule rather than an error:
+        **TWO callers, both inside the seam**, and both because a missing
+        baseline is the degenerate case of their own rule rather than an error.
+        A third, ``retirement_projection``'s memo key, went with the memo at
+        plan task plan#4844.  A count is a claim; re-grep it rather than
+        carrying it.
 
         * :meth:`amounts_or_none` -- the nullable form of this pass's amount
           basis.  Its one caller, since plan step salary:X-av-2, is the
@@ -565,15 +560,6 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
           is scenario-scoped by construction, so with no baseline there is no
           view and the resolver seeds the contract's remaining installments
           from the loan's latest assertion.
-
-        The third is OUTSIDE the seam and takes the nullable for a different
-        reason, which is why it is listed apart rather than folded into the
-        count: ``retirement_projection`` puts it in a MEMO KEY beside the
-        owner and the as-of.  A cache key must be TOTAL over the states its
-        pass can be in -- a key that raises for a no-baseline pass would turn a
-        degraded read into a 500 at the memo rather than at a figure -- so the
-        raise has nothing to protect there.  It scopes no query, which is the
-        line the paragraph below draws.
 
         A seam entry tested the nullable directly rather than its id until
         plan task plan#4146: ``liability_owed_at_dates``, the one entry with no

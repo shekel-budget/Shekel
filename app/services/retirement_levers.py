@@ -135,20 +135,22 @@ def compute_lever_data(
 def _annuity_factor(periods, annual_return):
     """Horizon value of a $1-per-period contribution stream.
 
-    ``AF = sum over periods p of prod(1 + r_q for q > p)`` -- each
-    period's contribution is applied at the period END (matching
-    ``growth_engine._project_one_period``: growth accrues on the opening
-    balance BEFORE the contribution lands), so a contribution in period
-    ``p`` compounds through periods ``p+1..n`` only, and the last
-    period's dollar arrives uncompounded (factor 1).  Per-period rates
-    come from :func:`app.services.growth_engine.span_return_rate` --
-    the engine's own inclusive-day-count formula -- so the closed form
-    cannot drift from an engine replay beyond per-period penny rounding.
+    ``AF = sum over periods p of prod(1 + r_q for q >= p)`` -- each
+    period's contribution lands on its PAYDAY, the period's first day, so it
+    earns that whole period and every one after it, and the last period's
+    dollar earns the last period.  That is the day the balance seam's fold
+    credits a contribution (plan task plan#4844), and the factor has to agree
+    with it: the shortfall this divides is measured against the fold's
+    projection, so a factor one period short solves for an amount that misses
+    its own target.  Per-period rates come from
+    :func:`app.services.growth_engine.span_return_rate`, the period's daily
+    growth compounded, so the closed form and the fold differ by cent
+    rounding alone.
 
     Args:
-        periods: The :class:`~app.services.pay_calendar.PeriodWindow` to the
-            horizon -- the SAME window the probe whose shortfall this divides
-            projected over.
+        periods: The paychecks the stream lands on, in payday order and each
+            ending the day before the next begins; the last one's end is the
+            horizon.
         annual_return: The blended annual return fraction.
 
     Returns:
@@ -157,12 +159,12 @@ def _annuity_factor(periods, annual_return):
     compound_to_horizon = Decimal("1")
     factor = ZERO
     for period in reversed(periods):
-        factor += compound_to_horizon
         compound_to_horizon *= (
             1 + growth_engine.span_return_rate(
                 annual_return, period.start_date, period.end_date,
             )
         )
+        factor += compound_to_horizon
     return factor
 
 
@@ -172,8 +174,10 @@ def _headroom_per_period(
     """Aggregate per-period contribution-limit headroom across accounts.
 
     For each account with a finite ``annual_contribution_limit``, the
-    per-period room is ``limit / paychecks per year - current employee
-    per-period`` (floored at zero); the aggregate is their sum.  An account
+    per-period room is ``limit / paychecks per year - what the owner puts in
+    per paycheck`` (floored at zero), that second figure being the deduction
+    and the recurring transfers in (:mod:`app.services.paycheck_contributions`);
+    the aggregate is their sum.  An account
     with no known limit (no params row, or an uncapped account such as a
     brokerage) makes the aggregate unbounded -- reported as ``None`` so
     the solver never flags a solution that unlimited account could absorb.
@@ -249,9 +253,10 @@ def _contribution_lever(baseline, contribution_override):
     money closes an after-tax gap) and AF is the annuity factor of the
     remaining paychecks at the blended return.  A non-positive
     shortfall is the ``already_funded`` state (solved amount 0.00); a
-    POSITIVE shortfall with a zero annuity factor -- the planned date is
-    today or past, so no paycheck remains for new money to land in -- is
-    the honest ``past_horizon`` state (M1: collapsing it into
+    POSITIVE shortfall with a zero annuity factor -- no paycheck remains for
+    new money to land in -- is the honest ``past_horizon`` state when the
+    planned date is already behind the pass, and ``no_payday_left`` when it is
+    still ahead but falls before the next payday (M1: collapsing it into
     already_funded contradicted the hero's shortfall verdict).  The
     headroom facts are attached honestly: ``exceeds_headroom`` compares
     the DISPLAYED amount against the aggregate per-period limit headroom
@@ -267,8 +272,8 @@ def _contribution_lever(baseline, contribution_override):
 
     Returns:
         dict with ``state`` (``solved`` / ``already_funded`` /
-        ``past_horizon``), ``solved_amount`` (``None`` for
-        ``past_horizon`` -- no per-period solution exists), ``amount``
+        ``past_horizon`` / ``no_payday_left``), ``solved_amount`` (``None``
+        for the last two -- no per-period solution exists), ``amount``
         (the amount the outcome facts describe: the override when one was
         submitted, else the solved default), ``entered`` (the OWNER's
         submitted amount alone, or ``None``), the outcome facts at ``amount``,
@@ -285,13 +290,21 @@ def _contribution_lever(baseline, contribution_override):
         remove.  The assumptions rail's own "Assumed return" row starts empty
         for exactly this reason and says so; these steppers now follow it.
     """
-    # The annuity factor folds over exactly the window this picture projected
-    # over, at exactly the return it grew at -- both read off the picture
-    # rather than rebuilt beside it (plan steps C2-e and C2-f2d-2).  An annuity
-    # factor over a different axis, or at a different rate, than the shortfall
-    # it divides solves for a per-period contribution that does not close the
-    # gap.
-    annuity_factor = _annuity_factor(baseline.axis, baseline.blended_return)
+    # The annuity factor folds over the window this picture projected over, at
+    # the return it grew at -- both read off the picture rather than rebuilt
+    # beside it (plan steps C2-e and C2-f2d-2).  An annuity factor over a
+    # different axis, or at a different rate, than the shortfall it divides
+    # solves for a per-period contribution that does not close the gap.
+    #
+    # **From the NEXT payday.**  The axis opens on the paycheck the pass falls
+    # in, whose payday has come: no new money can land on it, and the seam's
+    # own contribution lever leaves it alone for that reason
+    # (``balance_at.ProjectionLevers``).  Counted here, the solved amount would
+    # be short by a whole paycheck's worth.
+    annuity_factor = _annuity_factor(
+        [p for p in baseline.axis if p.start_date > baseline.as_of],
+        baseline.blended_return,
+    )
     shortfall = (
         baseline.net.required_retirement_savings
         - baseline.net.after_tax_projected_savings
@@ -300,11 +313,12 @@ def _contribution_lever(baseline, contribution_override):
         state = "already_funded"
         solved_amount = Decimal("0.00")
     elif annuity_factor == ZERO:
-        # M1: there IS a shortfall but zero periods remain -- typically a
+        # M1: there IS a shortfall but zero paydays remain -- typically a
         # pension-sourced planned date that has aged into the past (the
-        # settings schema rejects new past dates, but stored data ages).
+        # settings schema rejects new past dates, but stored data ages), which
+        # leaves no axis at all; else the date falls before the next payday.
         # No per-period amount can exist; report the state, never a lie.
-        state = "past_horizon"
+        state = "no_payday_left" if baseline.axis else "past_horizon"
         solved_amount = None
     else:
         state = "solved"
@@ -323,8 +337,8 @@ def _contribution_lever(baseline, contribution_override):
         "solved_amount": solved_amount,
         "amount": amount,
         "entered": contribution_override,
-        # A None amount (past_horizon, no override) evaluates the outcome
-        # at $0 extra: with no periods the annuity factor is zero anyway,
+        # A None amount (no payday left, no override) evaluates the outcome
+        # at $0 extra: with no paydays the annuity factor is zero anyway,
         # so the facts are the baseline picture.
         **_contribution_outcome(
             baseline.net, annuity_factor,

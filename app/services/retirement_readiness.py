@@ -440,15 +440,14 @@ def _build_your_path(projections, axis, effective_tax_rate):
     funded ratio's numerator.  With the F1 explicit-zero rate the after-tax
     value equals the pre-tax sum, so untaxed data plots unchanged.
 
-    A projecting account contributes its per-period end balance from
-    ``projection_rows`` (aligned 1:1 with *axis*); a
-    non-projecting account (no params / no rows) contributes its flat
-    current balance at every period.
+    Every account contributes its ``path``, what it holds at the end of each
+    period.  One that states no return has a path too: it is moved by its
+    planned transfers alone, and flat with none.
 
     Args:
         projections: The per-account projection dicts (``is_traditional``
             selects the taxed bucket).
-        axis: The projection axis the per-account rows were computed over.
+        axis: The projection axis each account's path was read over.
         effective_tax_rate: The explicit (possibly zero) fractional tax
             rate applied to the traditional bucket.
 
@@ -460,15 +459,8 @@ def _build_your_path(projections, axis, effective_tax_rate):
     roth = [Decimal("0")] * count
     for proj in projections:
         bucket = traditional if proj["is_traditional"] else roth
-        rows = proj["projection_rows"]
-        if len(rows) == count:
-            for i in range(count):
-                bucket[i] += rows[i].end_balance
-        else:
-            # Non-projecting account: flat current balance across the axis.
-            current = proj["current_balance"]
-            for i in range(count):
-                bucket[i] += current
+        for i, held in enumerate(proj["path"]):
+            bucket[i] += held
     keep_fraction = 1 - effective_tax_rate
     return [
         round_money(traditional[i] * keep_fraction + roth[i])
@@ -487,7 +479,10 @@ def _build_needed_path(
     (the sum of every account's employee + employer per-period amount,
     folded into one stream because reverse projection takes a single scalar
     contribution).  The result is a reference "what you would need to hold"
-    trajectory whose end equals the target.
+    trajectory whose end equals the target.  Each contribution is on its
+    payday, as "your path" credits it, and the point drawn for the current
+    paycheck is the balance at its END, so the money already paid in is in
+    that point and never taken off it.
 
     Frame note (review L2, documented not changed): the reversal walks
     the AFTER-TAX required target back through the RAW pre-tax
@@ -504,7 +499,7 @@ def _build_needed_path(
         required_target: The net-frame required savings figure.
         projections: The per-account projection dicts (for the aggregate
             contribution).
-        axis: The projection axis the per-account rows were computed over.
+        axis: The projection axis "your path" was read over.
         blended_return: The blended annual return fraction.
 
     Returns:

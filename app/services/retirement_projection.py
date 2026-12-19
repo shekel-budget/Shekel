@@ -8,45 +8,42 @@ ceiling.  Mirrors the :mod:`app.services.year_end_summary_service`
 package precedent: a large service surface decomposes into cohesive
 single-responsibility modules.
 
-Given a projection context (accounts + period / horizon inputs) this
-projects each retirement / investment account forward to the retirement
-date via ``growth_engine.project_balance``, returning per-account dicts
-carrying the displayed balance, the projected balance, the per-period
-projection rows (summed into the readiness "your path" chart), the
-per-account contribution facts, and the traditional/return metadata the
-gap calculator and templates read.
+Given a projection context (accounts + period / horizon inputs) this reads
+each retirement / investment account forward to the retirement date through
+the balance seam (:func:`app.services.balance_at.forward_balances`), at the
+assumptions the plan point makes, returning per-account dicts carrying the
+displayed balance, the projected balance, the balance at each paycheck's end
+(summed into the readiness "your path" chart), the per-account contribution
+facts, and the traditional/return metadata the gap calculator and templates
+read.
+
+**The projection IS the balance every other page reads, run further** (plan
+task plan#4844, ruling plan#4198).  It ran ``growth_engine.project_balance``
+from a balance read the day before the current paycheck until then, a second
+model of one account: a planned withdrawal never reached it, and nor did
+money that settled or a balance entered during the current paycheck (finding
+plan#4203).
 
 All functions accept plain data / ORM instances and return plain data.
 No Flask imports.
 """
 
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
-from app.services import (
-    account_service,
-    balance_at,
-    cash_ledger,
-    growth_engine,
+from app.services import account_service, balance_at, cash_ledger
+from app.services.investment_projection import AccountPayrollFeed
+from app.services.paycheck_contributions import (
+    PaycheckContribution,
+    contributions_per_paycheck,
 )
-from app.services.investment_projection import (
-    AccountPayrollFeed,
-    TransferContributions,
-    build_contribution_timeline,
-)
-from app.services.projection_inputs import (
-    PayrollWiring,
-    build_investment_projection_inputs,
-    load_payroll,
-)
-from app.services.recorded_contributions import (
-    load_transfer_contributions_for_accounts,
-)
-from app.services.balance_at import BalanceContext
+from app.services.projection_inputs import PayrollWiring, load_payroll
+from app.services.recorded_contributions import transfer_linked_account_ids
+from app.services.balance_at import BalanceContext, ProjectionLevers
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 
 
@@ -56,7 +53,7 @@ class RetirementProjectionContext:
 
     Built by :func:`build_projection_context` and threaded through
     :func:`load_projection_batch`, :func:`_resolve_displayed_balances`,
-    and :func:`_project_one_account` so the projection takes one
+    and :func:`project_accounts_with_batch` so the projection takes one
     parameter instead of eight.  All fields are inputs (no derived
     state); the once-loaded batch data lives in :class:`ProjectionBatch`.
 
@@ -122,15 +119,12 @@ class RetirementProjectionContext:
 class ProjectionBatch:
     """Per-request data loaded once and reused across every account.
 
-    Built by :func:`load_projection_batch` before the per-account loop
-    so the shared deduction / contribution / params / salary / balance
-    queries run a single time rather than once per account.  Every FIELD is
-    date-independent -- the projection's period axis is a separate argument to
-    :func:`project_accounts_with_batch` -- so the P2b retire-later probes load
-    ONE batch and re-project it against many candidate horizons without
-    repeating any query.  The one axis-dependent value the projection needs is
-    a keyed MEMO rather than a field, for exactly that reason (see
-    :attr:`seed_memo` below).
+    Built by :func:`load_projection_batch` so the shared payroll / linkage /
+    params / balance queries run a single time rather than once per account.
+    Every field is date-independent -- the projection's period axis is a
+    separate argument to :func:`project_accounts_with_batch` -- so the P2b
+    retire-later probes load ONE batch and re-project it against many
+    candidate horizons.
 
     Attributes:
         payroll: The :class:`~app.services.projection_inputs.PayrollWiring`
@@ -156,13 +150,21 @@ class ProjectionBatch:
             candidate horizon a retire-later probe asks.  The ``/savings``
             horizon band reads this build; the retirement picture reads its
             own per-point build over :attr:`payroll` and never this one.
-        contributions: The priced transfer contributions across all
-            projected accounts (filtered per account in the loop).
+        linked_account_ids: The accounts a transfer pays into, in any status
+            (:func:`~app.services.recorded_contributions
+            .transfer_linked_account_ids`): half of "is anything linked to
+            fund this account", which no amount can answer.
+        per_paycheck: ``{account_id: PaycheckContribution}`` -- what the owner
+            and the employer put in per paycheck
+            (:func:`~app.services.paycheck_contributions
+            .contributions_per_paycheck`), total over the projected accounts.
+            The current paycheck's, so no plan point moves it.
         params_by_account: :class:`InvestmentParams` keyed by account ID
             (accounts with no params row are absent) -- one ``IN`` query
             replacing the pre-P2 per-account ``first()`` lookups.
         balance_map: The model-from-anchor END-of-current-period balance
-            keyed by account ID -- the DISPLAYED current balance (and the
+            keyed by account ID, total over the projected accounts -- the
+            DISPLAYED current balance (and the
             weight in the blended-return average
             :attr:`app.services.retirement_plan.RetirementPicture.blended_return`
             forms), read from the :mod:`app.services.balance_at` seam so it agrees
@@ -183,64 +185,14 @@ class ProjectionBatch:
     built for one pass is indistinguishable from a batch built for another.
     (Ruling R-AZ is about a PUBLISHED key with no consumer, which this is not;
     the rule here is the plainer one that a fact has one home.)
-
-    **The forward projection's SEED is deliberately NOT here** (plan step
-    X-g2b, rulings R-AB / R-AE).  It is read the day BEFORE the projection
-    window opens, so it is a function of the AXIS -- and the axis is this
-    bundle's whole point of NOT being one.  It used to sit here as
-    ``seed_map``, a current-period read that made the date-independence claim
-    above false in spirit and forced a compensating subtraction at every use;
-    :func:`project_accounts_with_batch` now resolves it once per axis instead.
     """
 
     payroll: PayrollWiring
     feeds: dict[int, AccountPayrollFeed]
-    contributions: TransferContributions
+    linked_account_ids: frozenset[int]
+    per_paycheck: dict[int, PaycheckContribution]
     params_by_account: dict[int, InvestmentParams]
     balance_map: dict[int, Decimal]
-    seed_memo: (
-        "dict["
-        "tuple[date, tuple[int, ...], int, int | None, date], "
-        "dict[int, Decimal]]"
-    ) = (
-        field(default_factory=dict, repr=False, compare=False)
-    )
-
-
-@dataclass(frozen=True)
-class _AccountProjectionResult:
-    """The projecting-branch outputs for one account.
-
-    Returned by :func:`_run_account_projection` so :func:`_project_one_account`
-    stays within the local-variable budget: the projecting branch's own
-    intermediates (seed, inputs, per-period rows) live inside the helper
-    and only these five results cross back out.
-
-    Attributes:
-        projected_balance: The account's balance at the retirement horizon.
-        effective_return: The annual return the projection applied (stored
-            rate or slider override), or ``None`` for a non-projecting
-            account.
-        projection_rows: The per-period
-            :class:`~app.services.growth_engine.ProjectedBalance` list
-            (aligned 1:1 with the projection axis, and each row CARRIES its
-            own period since plan step C2-e), empty when the account does not
-            project.
-        employee_per_period: The capped current-period employee
-            contribution fact.
-        employer_per_period: The current-period employer contribution fact,
-            sized at THAT PERIOD's own gross since plan step **salary:R14-b**
-            (it read "at today's gross", one figure standing in for a series
-            every raise moves), and ``$0.00`` when no period covers the
-            pass's clock -- a card that answers "what does a paycheck put in"
-            has no paycheck to mean there.
-    """
-
-    projected_balance: Decimal
-    effective_return: Decimal | None
-    projection_rows: list
-    employee_per_period: Decimal
-    employer_per_period: Decimal
 
 
 def build_projection_context(
@@ -384,14 +336,57 @@ def project_accounts_with_batch(
             empty window leaves every account non-projecting).
 
     Returns:
-        A list of per-account projection dicts (see
-        :func:`_project_one_account` for the keys).
+        One dict per account in ``ctx.accounts``, its keys stated by
+        :func:`_projection_of`.
     """
-    seeds = _resolve_seed_balances(ctx, batch, projection_periods)
+    paths = _balances_along(ctx, batch, projection_periods)
     return [
-        _project_one_account(acct, ctx, batch, projection_periods, seeds)
+        _projection_of(acct, ctx, batch, paths[acct.id])
         for acct in ctx.accounts
     ]
+
+
+def _balances_along(
+    ctx: RetirementProjectionContext,
+    batch: ProjectionBatch,
+    projection_periods: PeriodWindow,
+) -> dict[int, list[Decimal]]:
+    """Return what each account holds at the END of each axis period.
+
+    ONE forward read of the balance seam for the set, at the assumptions this
+    plan point makes: its return override as the annual return, and the
+    payroll feeds it believes as the payroll.  Both govern the days after the
+    pass's own (:class:`~app.services.balance_at.ProjectionLevers`), so every
+    plan starts from one balance today.  Handed the STORED feeds, the payroll
+    lever is the stored plan, which is why no case asks whether a probe is on.
+
+    An account with no :class:`InvestmentParams` is read too: it has no return
+    to model, and a planned transfer still moves it.
+
+    Args:
+        ctx: The read-only projection context.
+        batch: The per-request inputs; its ``feeds`` are the plan point's.
+        projection_periods: The axis.  Its first period holds the pass's
+            ``as_of``, or opens on the owner's first payday when that is still
+            ahead, so no end date is in the past.
+
+    Returns:
+        ``{account_id: [balance, ...]}``, total over ``ctx.accounts``, each
+        list aligned with *projection_periods*.
+    """
+    return balance_at.forward_balances(
+        ctx.accounts,
+        ctx.balance_ctx,
+        [period.end_date for period in projection_periods],
+        batch.balance_map,
+        {
+            acct.id: ProjectionLevers(
+                annual_return=ctx.return_rate_override,
+                payroll=batch.feeds.get(acct.id),
+            )
+            for acct in ctx.accounts
+        },
+    )
 
 
 def resolve_projection_axis(
@@ -416,9 +411,9 @@ def resolve_projection_axis(
     no second value to get wrong and no branch to keep in step.
 
     **The clock is the read pass's, not the process's.**  It used to be
-    ``date.today()`` called here, while the seed each account projects from is
-    read at this axis's own opening day -- so a pass that crossed midnight
-    between the two reads valued the seed against a window that had moved.
+    ``date.today()`` called here, while every balance the projection reads is
+    folded at the pass's own -- so a pass that crossed midnight between the two
+    reads projected over a window that had moved.
     ``ctx.balance_ctx.as_of`` is the one clock for the whole pass, and since
     plan step C2-f2d-1 the pass arrives on ``ctx`` rather than as a second
     parameter this function could be handed a different one through.
@@ -459,11 +454,11 @@ def load_projection_batch(
 ) -> ProjectionBatch:
     """Load the per-request data shared across all account projections.
 
-    Runs the deduction, transfer-contribution, investment-params, salary-gross,
-    and entries-aware balance queries a single time (F-22 / Commit 18 for
-    the shared batch loaders) so the per-account loop does no repeated
-    I/O.  Everything loaded here is date-independent, so the P2b probes
-    reuse one batch across every candidate retirement date.
+    Runs the payroll, transfer-linkage, investment-params and entries-aware
+    balance queries a single time (F-22 / Commit 18 for the shared batch
+    loaders) so the per-account loop does no repeated I/O.  Everything loaded
+    here is date-independent, so the P2b probes reuse one batch across every
+    candidate retirement date.
 
     **It opens no read pass, since plan step C2-f2d-1** (ledger row **P43**).
     This function called ``BalanceContext.build`` -- a LEAF manufacturing the
@@ -475,23 +470,14 @@ def load_projection_batch(
 
     Args:
         ctx: The read-only projection context, carrying the read pass whose
-            scenario scopes the contribution pricing and whose memos the
-            balance read shares.
+            scenario scopes the linkage query and whose memos every balance
+            and contribution read here shares.
 
     Returns:
         A :class:`ProjectionBatch` with all shared inputs.
     """
     account_ids = [a.id for a in ctx.accounts]
     period_ids = [p.period_id for p in _periods(ctx)]
-
-    # Pricing a contribution needs the basis its amount resolves under -- the
-    # owner, the scenario, and the salary / loan derivations behind a live
-    # figure (plan steps X-au-c2 and X-au-c2b).  That basis is the PASS's,
-    # resolved once at the door and shared by every producer in the render,
-    # rather than a second one built here as it was until plan step C2-f2d-1.
-    contributions = load_transfer_contributions_for_accounts(
-        ctx.balance_ctx.amounts(), account_ids, period_ids,
-    )
 
     # One IN query for the params rows (P2: replaces the per-account
     # ``first()`` inside the loop so probes never re-query).  Guarded so an
@@ -524,19 +510,20 @@ def load_projection_batch(
         ctx.balance_ctx.paychecks(), account_ids, params_by_account,
     )
 
-    # The displayed per-account balance is the model-from-anchor value at the
-    # current period's end (so it agrees with /savings and the /investment
-    # dashboard).  The forward projection seeds from the same curve, read a day
-    # before its own AXIS opens, which is why the seed is not a field of this
-    # bundle -- see :class:`ProjectionBatch`.  Both read the pass's one
-    # baseline scenario.
-    balance_map = _resolve_displayed_balances(ctx)
     return ProjectionBatch(
         payroll=payroll,
         feeds=feeds,
-        contributions=contributions,
+        linked_account_ids=transfer_linked_account_ids(
+            ctx.balance_ctx.scenario_id, account_ids, period_ids,
+        ),
+        per_paycheck=contributions_per_paycheck(
+            ctx.accounts, ctx.balance_ctx, params_by_account,
+        ),
         params_by_account=params_by_account,
-        balance_map=balance_map,
+        # The balance at the current period's end, so it agrees with /savings
+        # and the /investment dashboard.  It is also the projection's first
+        # point: the forward read runs on from it.
+        balance_map=_resolve_displayed_balances(ctx),
     )
 
 
@@ -553,130 +540,29 @@ def _resolve_displayed_balances(
     account anchored in the past shows its modeled market value, not the flat
     cash-basis contribution total).
 
-    **It used to return a second map beside it** -- the pre-growth cash basis
-    the forward projection seeded from.  That seed is a function of the
-    projection AXIS, not of the batch (plan step X-g2b, ruling R-AB), so it
-    moved to :func:`_resolve_seed_balances`, which the axis-taking entry calls.
-
-    Empty when there is no scenario or no periods (each account then falls back
-    to its anchor balance in :func:`_project_one_account`).
+    With no pay periods the seam has nothing to project over, so the honest
+    figure is the last balance the user asserted, read from the assertion
+    itself.
 
     Args:
         ctx: The read-only projection context, carrying the read pass this
             reads the seam through.
 
     Returns:
-        ``{account_id: displayed balance}``; empty with no pay periods, in
-        which case each account falls back to its anchor.
+        ``{account_id: displayed balance}``, total over ``ctx.accounts``.
     """
     # The no-baseline arm of this guard went at plan step X-v2 (ruling R-BW):
     # the seam raises and one application-level handler answers, so this
     # producer decides only what it models -- a user with no pay periods.
     if not _periods(ctx):
-        return {}
+        return {
+            acct.id: cash_ledger.resolve_anchor(acct).balance
+            for acct in ctx.accounts
+        }
     return _pick_current_period_balances(
         ctx,
         balance_at.build_maps(ctx.accounts, ctx.balance_ctx),
     )
-
-
-def _resolve_seed_balances(
-    ctx: RetirementProjectionContext,
-    batch: "ProjectionBatch",
-    projection_periods: PeriodWindow,
-) -> dict[int, Decimal]:
-    """Resolve each account's balance the day BEFORE the window opens.
-
-    Ruling R-AB's seed, read once per AXIS rather than once per batch.  Every
-    event inside the window is then the growth engine's to apply and none of
-    them is in the seed, which is what let the
-    current-period contribution subtraction this projection used to
-    carry DELETE rather than be ported (deep-quality-hunt #14): the compensator
-    existed because the seed was read at the current period's END while the
-    window opened at that period's START, so a recorded contribution on the
-    window's first payday was in the seed AND re-applied by the engine.
-
-    **Nothing is filtered out of it** (ruling R-AE).  The window opens strictly
-    after the seed's date, so the engine cannot re-grow a day the seed already
-    grew -- and filtering the modelled return, the correction the earlier design
-    needed, would instead drop every cent earned since the account's last
-    balance assertion.
-
-    **The consequence, stated so it is not discovered later:** a recorded
-    NON-contribution row dated inside the window (a withdrawal next week) leaves
-    the seed and the engine never re-creates it, so it drops out of the
-    projection.  Today it is smuggled in through the seed and then compounded
-    for the whole window, which is wrong in the other direction.  It costs
-    ``$0.00`` on both real databases -- all three investment accounts hold zero
-    transaction rows (ruling R-R's measurement).
-
-    **Memoized on the batch by (SEED DATE, account set, READ PASS).**  The P2b
-    retire-later probes call :func:`project_accounts_with_batch` once per
-    candidate horizon and every one of those axes opens on the same payday --
-    the one covering the pass's ``as_of`` -- so without the memo each account is
-    re-folded once per probe: measured when this was written, the /retirement
-    lever page went 377 ms -> 682 ms without it.  The date is a DATE rather than
-    a flag, so an axis that genuinely opens somewhere else still gets its own
-    seed.
-
-    **Every term of that key is a term of the VALUE**, and the third was added
-    at plan step C2-f2d-1 when the pass moved off this batch onto ``ctx``.
-    Before that move the seed was folded through ``batch.balance_ctx`` -- a
-    field of the very object holding the cache, so key and value could not
-    disagree by construction.  The pass now arrives SEPARATELY, and
-    :func:`balance_at.balance_at` is a function of it: its scenario scopes the
-    row set and its ``as_of`` clamps every still-projected row forward (ruling
-    R-G, ``_cash_fold._assemble``).  A batch shared across two passes would
-    otherwise hand the second one the first one's seeds, silently.  Keyed on the
-    pass's VALUES rather than its identity, so two passes pinned alike share a
-    seed -- which is the answer being memoized.  The account-set term is here
-    for the identical reason and its comment below states it; that one was
-    widened before it was reachable too.
-
-    Args:
-        ctx: The read-only projection context -- its ``balance_ctx`` scopes the
-            read and memoizes the pass's loan resolutions.
-        batch: The per-request bundle; its ``seed_memo`` holds one map per
-            distinct (seed date, account set, pass).
-        projection_periods: The axis about to be projected.  Its FIRST period's
-            ``start_date`` is when the window opens.
-
-    Returns:
-        ``{account_id: seed balance}``; empty when there are no periods or no
-        axis (each account then falls back to its anchor).  The no-scenario arm
-        went at plan step X-v2 (ruling R-BW) -- answered above this route now.
-    """
-    if not _periods(ctx) or not projection_periods:
-        return {}
-    # Keyed on the account SET as well as the date: the map is a function of
-    # both, and ``ctx`` arrives separately from ``batch``, so a caller reusing
-    # one batch across contexts with different account sets would otherwise get
-    # a hit for the first set and silently fall back to the stored anchor for
-    # every account the second set added.  Not reachable in-tree today (the P2b
-    # probes rebuild the context with ``replace``, which preserves ``accounts``)
-    # -- which is exactly why the key is widened rather than the invariant
-    # documented.  The PASS term joins it on that same rule: the next leaf
-    # shares one batch between two producers, which is where a second pass
-    # first becomes expressible.
-    seed_date = projection_periods[0].start_date - timedelta(days=1)
-    key = (
-        seed_date,
-        tuple(acct.id for acct in ctx.accounts),
-        ctx.balance_ctx.user_id,
-        ctx.balance_ctx.scenario_id_or_none,
-        ctx.balance_ctx.as_of,
-    )
-    if key not in batch.seed_memo:
-        # TOTAL over ``ctx.accounts``.  It used to skip an account with
-        # ``current_anchor_period_id IS NULL`` -- a state the schema forbade and
-        # the column no longer exists to express (finding N-73, plan step
-        # X-f1c3a), so the filter admitted nothing and only made the map look
-        # partial to its consumers.
-        batch.seed_memo[key] = {
-            acct.id: balance_at.balance_at(acct, ctx.balance_ctx, seed_date)
-            for acct in ctx.accounts
-        }
-    return batch.seed_memo[key]
 
 
 def _pick_current_period_balances(
@@ -687,9 +573,7 @@ def _pick_current_period_balances(
 
     The current-period extractor for the model-from-anchor map
     :func:`_resolve_displayed_balances` builds: a per-account
-    ``period_id -> balance`` map read at the current period.  It served a second
-    (cash-basis) map until plan step X-g2b made the forward projection's seed a
-    dated read rather than a period one.
+    ``period_id -> balance`` map read at the current period.
 
     **Both of its fallbacks to a stored balance are gone** (plan step X-f1c3a).
     The "account absent from *maps_by_account*" arm covered an account with no
@@ -724,211 +608,67 @@ def _pick_current_period_balances(
     }
 
 
-def _run_account_projection(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def _projection_of(
     acct: Account,
     ctx: RetirementProjectionContext,
     batch: ProjectionBatch,
-    params: InvestmentParams,
-    projection_periods: PeriodWindow,
-    seed: Decimal,
-) -> _AccountProjectionResult:
-    """Run the forward growth projection for one projecting account.
-
-    Builds the account's investment projection inputs from the batch's
-    shared data and runs ``growth_engine.project_balance`` over
-    *projection_periods* from the supplied *seed*, with the feed's own
-    per-period gross as the employer salary basis.
-
-    Also computes the per-account contribution facts (capped current-period
-    employee amount and its employer match at THAT PERIOD's own gross since
-    plan step **salary:R14-b**, mirroring the investment dashboard's HIGH-07
-    per-period card).
-
-    Pylint: ``too-many-arguments`` (6/5) / ``too-many-positional-arguments``
-    (6/5) -- the seed joined the five because ruling R-AB makes it a function
-    of the AXIS rather than of the batch, and it is resolved once per axis by
-    :func:`_resolve_seed_balances` rather than per account here.  Bundling it
-    back into ``batch`` is precisely what that ruling undid.
-
-    Args:
-        acct: The account to project.
-        ctx: The read-only projection context.
-        batch: The shared per-request projection inputs.
-        params: The account's :class:`InvestmentParams` (non-None).
-        projection_periods: The non-empty period axis to project over.
-        seed: The account's balance the day before the window opens
-            (:func:`_resolve_seed_balances`).
-
-    Returns:
-        An :class:`_AccountProjectionResult`.
-    """
-    acct_contributions = [
-        c for c in batch.contributions.records if c.account_id == acct.id
-    ]
-    feed = batch.feeds.get(acct.id, AccountPayrollFeed.absent())
-    current_period = _current_period(ctx)
-    inputs = build_investment_projection_inputs(
-        params, feed, acct_contributions, current_period,
-    )
-    annual_return = (
-        ctx.return_rate_override
-        if ctx.return_rate_override is not None
-        else params.assumed_annual_return
-    )
-    # **The employer basis is the ENGINE's gross for every period of the
-    # axis** (plan step salary:S3-e-2, ruling **R-SAL15**).  From
-    # salary:R14-b to S3-e-1 it was COMPOSED: the engine's gross for the
-    # paydays the saved calendar reached, and past them this page's own
-    # salary path (``build_employer_salary_basis``, deleted) -- a second
-    # producer of a projected paycheck's gross that shared the engine's
-    # termination rule since S3-c (**R-SAL11**) and still differed on AS-OF,
-    # pricing each year at December rather than each payday on its own day.
-    # The feed prices any period through the engine now, so there is one
-    # producer and nothing to compose.
-    proj = growth_engine.project_balance(
-        current_balance=seed,
-        assumed_annual_return=annual_return,
-        periods=projection_periods,
-        periodic_contribution=inputs.periodic_contribution,
-        employer_params=inputs.employer_params,
-        annual_contribution_limit=inputs.annual_contribution_limit,
-        ytd_contributions_start=inputs.ytd_contributions_seed,
-        contributions=build_contribution_timeline(
-            feed=feed,
-            contribution_transactions=acct_contributions,
-            periods=projection_periods,
-            as_of=ctx.balance_ctx.as_of,
-        ),
-        salary_basis=feed.gross_at,
-    )
-    # P1c per-account contribution facts: the capped CURRENT-period employee
-    # amount and its employer match at that period's own gross (plan step
-    # salary:R14-b -- it was "at today's gross", one figure standing in for
-    # the series a raise moves).
-    employee_per_period = growth_engine.cap_contribution_at_limit(
-        inputs.periodic_contribution,
-        inputs.annual_contribution_limit,
-        inputs.ytd_contributions_seed,
-    )
-    # **The no-current-period case REFUSES rather than pricing at zero.**  A
-    # card answering "what does a paycheck put in" has no paycheck to mean
-    # when the clock falls outside the schedule.  Stated here because
-    # ``calculate_employer_contribution`` would otherwise take a ``None``
-    # basis and answer ``$0.00`` silently -- the shape ``income_service``'s
-    # deleted helper was deleted FOR (finding **N-538**, plan#1787).
-    employer_per_period = (
-        Decimal("0") if current_period is None
-        else growth_engine.calculate_employer_contribution(
-            inputs.employer_params, employee_per_period,
-            feed.gross_at(current_period),
-        )
-    )
-    return _AccountProjectionResult(
-        projected_balance=proj[-1].end_balance if proj else seed,
-        effective_return=annual_return,
-        projection_rows=proj,
-        employee_per_period=employee_per_period,
-        employer_per_period=employer_per_period,
-    )
-
-
-def _project_one_account(
-    acct: Account,
-    ctx: RetirementProjectionContext,
-    batch: ProjectionBatch,
-    projection_periods: PeriodWindow,
-    seeds: dict[int, Decimal],
+    path: list[Decimal],
 ) -> dict:
-    """Project a single account forward over the given period axis.
+    """Assemble one account's projection dict from its balances along the axis.
 
-    Delegates the projecting branch to :func:`_run_account_projection`; an
-    account with no :class:`InvestmentParams` or no projectable periods
-    keeps its displayed balance as the projected balance and contributes
-    nothing per period.  Contribution linkage is computed independently of
-    whether the account projects, so a params-less account still reports
-    "none linked" when no deduction and no transfer feed it (finding D2's
-    design half).
+    Contribution linkage and the per-paycheck figures are facts about the
+    account today, so they are stated whether or not there is an axis to
+    project over, and an account with no :class:`InvestmentParams` still
+    reports "none linked" when no deduction and no transfer feed it (finding
+    D2's design half).
 
     Args:
-        acct: The account to project.
+        acct: The account.
         ctx: The read-only projection context.
         batch: The shared per-request projection inputs.
-        projection_periods: The ordered period axis to project over (an
-            empty window leaves the account non-projecting).
-        seeds: Ruling R-AB's ``{account_id: balance}`` the day before the
-            window opens (:func:`_resolve_seed_balances`), resolved once for
-            this axis.  Total over ``ctx.accounts`` whenever
-            ``projection_periods`` is non-empty, which is the only branch that
-            reads it.
+        path: The account's balance at each axis period's end
+            (:func:`_balances_along`); empty when there is nothing to project
+            over, and the projected balance is then today's.
 
     Returns:
         A projection dict with keys ``account``, ``current_balance``,
-        ``projected_balance``, ``is_traditional``, ``annual_return_rate``,
-        ``projection_rows`` (the per-period rows, empty for a non-projecting
-        account), ``employee_per_period`` / ``employer_per_period`` (the
-        contribution facts for the accounts table), ``none_linked``, and
-        ``annual_contribution_limit`` (the account's stored annual cap, or
-        ``None`` for no-params / uncapped accounts -- the P2a headroom
-        input).
+        ``projected_balance`` (the last of *path*), ``is_traditional``,
+        ``annual_return_rate`` (the return the projection ran at, or ``None``
+        when nothing was projected or the account states no return),
+        ``path`` (*path* itself), ``employee_per_period`` /
+        ``employer_per_period`` (the contribution facts for the accounts
+        table), ``none_linked``, and ``annual_contribution_limit`` (the
+        account's stored annual cap, or ``None`` for no-params / uncapped
+        accounts -- the P2a headroom input).
     """
     params = batch.params_by_account.get(acct.id)
-    # ``balance_map`` is EMPTY only for a user with no pay periods at all
-    # (``_resolve_displayed_balances`` returns ``{}`` there); with any schedule
-    # it is total over ``ctx.accounts``.  With no schedule the seam has nothing
-    # to project over, so the honest figure is the last balance the user
-    # asserted -- read from the assertion itself rather than from the cache
-    # column that used to mirror it (plan step X-f1c3a).  This is NOT ruling
-    # R-EM's no-current-period case, which is handled inside the map builder.
-    balance = (
-        batch.balance_map[acct.id] if acct.id in batch.balance_map
-        else cash_ledger.resolve_anchor(acct).balance
-    )
+    balance = batch.balance_map[acct.id]
+    per_paycheck = batch.per_paycheck[acct.id]
+    if params is None or not path:
+        annual_return = None
+    elif ctx.return_rate_override is not None:
+        annual_return = ctx.return_rate_override
+    else:
+        annual_return = params.assumed_annual_return
     # PRESENCE, not contribution -- on BOTH halves.  An account whose every
     # contribution is Cancelled still HAS one linked, and so does one whose
     # payroll deduction currently prices at $0.00; telling either owner to
-    # link a feed would be wrong.  Each half is read off the flag its loader
-    # carries beside the amounts for exactly this reader
-    # (:attr:`TransferContributions.linked_account_ids` and
-    # :attr:`AccountPayrollFeed.is_payroll_linked`), because pricing destroys
-    # the presence -- an adversarial review caught this flipping when the
-    # status screen moved to the boundary, and plan step salary:R14-b would
-    # have flipped the other half the same way had the flag not come with it.
+    # link a feed would be wrong, and an amount cannot say which it is.
+    feed = batch.feeds.get(acct.id, AccountPayrollFeed.absent())
     none_linked = (
-        not batch.feeds.get(acct.id, AccountPayrollFeed.absent()).is_payroll_linked
-        and acct.id not in batch.contributions.linked_account_ids
+        not feed.is_payroll_linked
+        and acct.id not in batch.linked_account_ids
     )
-
-    if params is not None and projection_periods:
-        result = _run_account_projection(
-            acct, ctx, batch, params, projection_periods,
-            # INDEXED: ``projection_periods`` is non-empty here, so
-            # ``_resolve_seed_balances`` built a total map (plan step X-f1c3a
-            # deleted the no-anchor-period filter that used to make it partial).
-            seeds[acct.id],
-        )
-    else:
-        result = _AccountProjectionResult(
-            projected_balance=balance,
-            effective_return=None,
-            projection_rows=[],
-            employee_per_period=Decimal("0"),
-            employer_per_period=Decimal("0"),
-        )
-
     return {
         "account": acct,
         "current_balance": balance,
-        "projected_balance": result.projected_balance,
+        "projected_balance": path[-1] if path else balance,
         "is_traditional": acct.account_type_id in ctx.traditional_type_ids,
-        "annual_return_rate": result.effective_return,
-        # P1c: per-period rows (summed into the "your path" chart series)
-        # and the per-account contribution facts + none-linked flag.
-        "projection_rows": result.projection_rows,
-        "employee_per_period": result.employee_per_period,
-        "employer_per_period": result.employer_per_period,
+        "annual_return_rate": annual_return,
+        "path": path,
+        "employee_per_period": per_paycheck.employee,
+        "employer_per_period": per_paycheck.employer,
         "none_linked": none_linked,
-        # P2a headroom input: the stored annual cap (None = no params row
-        # or an uncapped account -- either way no finite limit is known).
         "annual_contribution_limit": (
             params.annual_contribution_limit if params is not None else None
         ),

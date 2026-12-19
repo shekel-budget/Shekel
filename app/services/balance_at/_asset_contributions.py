@@ -216,6 +216,8 @@ class PaydayContribution:
         is_asserted: Whether the account's latest balance entry already
             contains this payday's money (ruling R-Z), so the fold credits
             none of it.
+        gross: The paycheck's gross the employer percentage is taken of, or
+            ``None`` when no job is recorded as funding the employer's half.
     """
 
     payday: date
@@ -223,6 +225,7 @@ class PaydayContribution:
     employer: Decimal
     year_to_date: Decimal
     is_asserted: bool
+    gross: Decimal | None
 
     @property
     def credited(self) -> Decimal:
@@ -751,9 +754,9 @@ def _walk_paydays(
         employee = growth_engine.cap_contribution_at_limit(
             plan.feed.employee_at(period), plan.annual_limit, ytd,
         )
+        gross = plan.feed.gross_at(period)
         employer = growth_engine.calculate_employer_contribution(
-            plan.employer_params, transferred + employee,
-            plan.feed.gross_at(period),
+            plan.employer_params, transferred + employee, gross,
         )
         ytd += employee
         paydays.append(PaydayContribution(
@@ -762,5 +765,6 @@ def _walk_paydays(
             employer=employer,
             year_to_date=ytd,
             is_asserted=reconciled_through.covers(period.start_date),
+            gross=gross,
         ))
     return tuple(paydays)

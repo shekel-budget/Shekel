@@ -32,6 +32,9 @@
     Your planned retirement date has passed -- no paychecks remain before
     it, so contributions cannot close the gap; update the date in the
     assumptions panel.
+    {% elif c.state == 'no_payday_left' %}
+    No payday is left before your planned retirement date, so contributions
+    cannot close the gap.
     {% else %}
     +{{ money(c.amount) }}/paycheck from now to
     {{ levers.baseline.retirement_date.isoformat() }} reaches

@@ -111,9 +111,19 @@ class Store:
             return 0
 
     def _maps_on_disk(self) -> dict[str, tuple[int, int]]:
-        """Each map's name, with the inode and time that change when it is replaced."""
+        """Each map's name, with the inode and time that change when it is replaced.
+
+        Empty before the filler's first.  Raises OSError when the folder cannot be listed: glob
+        would say nothing of it, and a store read as empty refuses every input it holds.
+        """
         found = {}
-        for path in (self._root / "maps").glob("*.json"):
+        try:
+            listed = list((self._root / "maps").iterdir())
+        except FileNotFoundError:
+            return found
+        for path in listed:
+            if path.suffix != ".json":
+                continue
             try:
                 stat = path.stat()
             except FileNotFoundError:

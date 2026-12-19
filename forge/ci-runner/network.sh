@@ -18,7 +18,8 @@
 #     which would otherwise carry a machine's packet to a container.  It records
 #     each dropped TCP and UDP flow, by sender, destination and port, with a
 #     counter of its own (`sudo nft list set inet shekel_ci dropped4`), for a
-#     day, up to FLOW_RECORDS of them.
+#     day, up to FLOW_RECORDS of them.  It also bounds what one machine takes of
+#     the relays: the connections it holds, and how fast it opens them.
 #   - the tap's IPv4 forwarding is off, so the kernel routes nothing a machine
 #     sends anywhere but to this host.  For a port Docker publishes on every
 #     host address, firewalld and Docker's own forwarding rules both pass a
@@ -36,6 +37,8 @@
 # shekel-ci-N, holding 10.250.0.(4N+1)/30, and its machine is 10.250.0.(4N+2),
 # routed through its tap's host end.  Nothing here names an address of this
 # host or the LAN (ruling plan#4447).
+#
+# Firecracker bounds each machine's network rate, as machine-config tells it.
 #
 # Usage, as root but for show and machine-config:
 #   network.sh apply              install or update all of it, and load it; run
@@ -71,6 +74,20 @@ readonly CI_PORTS=("${GITEA_PORT}" "${INPUTS_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
 readonly SLOT_COUNT=64
+# What one machine may take (README, "What one machine may take"; task
+# plan#4721), so that none starves another or slows this host:
+#   - its network rate each way, in bytes a second;
+#   - the connections it holds at once on one listed port.  A relay passes on
+#     every slot's, so no machine finds it full of another's;
+#   - the connections it opens a second, on all ports, past a first OPENS_BURST.
+#     This host tracks each for two minutes after it closes, in one table that
+#     production's connections are in too.
+# A connection over either count waits: its first packet is dropped, and TCP
+# sends it again a second later.
+readonly MACHINE_RATE=100000000
+readonly MACHINE_CONNECTIONS=100
+readonly MACHINE_OPENS=50
+readonly OPENS_BURST=200
 # The most dropped flows each record holds, so a machine cannot fill this
 # host's memory.  A full record takes no new flow until one has been quiet for
 # a day or apply loads the table again; a flow it lacks is dropped all the same.
@@ -145,8 +162,22 @@ table inet ${TABLE} {
 		counter
 	}
 
+	set held {
+		type ifname . inet_service
+		size $((SLOT_COUNT * ${#CI_PORTS[@]}))
+		flags dynamic
+	}
+
+	set opening {
+		type ifname
+		size ${SLOT_COUNT}
+		flags dynamic
+	}
+
 	counter admitted { comment "machine, from its own address -> a listed port on the CI address" }
 	counter dropped { comment "machine -> anything else, or from another's address" }
+	counter over_opens { comment "a new connection to a listed port, its machine opening them too fast" }
+	counter over_held { comment "a new connection to a listed port, its machine holding its share of it" }
 
 	chain prerouting {
 		type filter hook prerouting priority raw - 50; policy accept;
@@ -158,6 +189,16 @@ table inet ${TABLE} {
 		meta l4proto { tcp, udp } update @dropped4 { ip saddr . ip daddr . meta l4proto . th dport }
 		meta l4proto { tcp, udp } update @dropped6 { ip6 saddr . ip6 daddr . meta l4proto . th dport }
 		counter name dropped drop
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		iifname "${TAP_PREFIX}*" ct state new jump new_connection
+	}
+
+	chain new_connection {
+		update @opening { iifname limit rate over ${MACHINE_OPENS}/second burst ${OPENS_BURST} packets } counter name over_opens drop
+		add @held { iifname . tcp dport ct count over ${MACHINE_CONNECTIONS} } counter name over_held drop
 	}
 }
 EOF
@@ -238,7 +279,7 @@ Requires=${RELAY}@%i.socket
 After=${RELAY}@%i.socket
 
 [Service]
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:%i
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=$((SLOT_COUNT * MACHINE_CONNECTIONS)) 127.0.0.1:%i
 DynamicUser=yes
 CapabilityBoundingSet=
 PrivateDevices=yes
@@ -437,7 +478,8 @@ cmd_tap_down() {
 
 # The machine's kernel configures eth0 from `ip=` (IP_PNP), with no name server.
 # `shekel.inputs=` is the server of CI's inputs, which init.sh hands Docker and
-# the runner as their proxy.
+# the runner as their proxy.  Firecracker takes a rate as a bucket of bytes and
+# the milliseconds that refill it: here, a tenth of a second's worth.
 cmd_machine_config() {
     local slot=$1 tap machine host
     check_slot "${slot}"
@@ -446,7 +488,10 @@ cmd_machine_config() {
     host="$(host_addr "${slot}")"
     jq --arg tap "${tap}" --arg ip "ip=${machine}::${host}:255.255.255.252::eth0:off" \
         --arg inputs "shekel.inputs=http://${CI_ADDR}:${INPUTS_PORT}" \
-        '.["network-interfaces"] = [{"iface_id": "eth0", "host_dev_name": $tap}]
+        --argjson bucket "$((MACHINE_RATE / 10))" \
+        '{"bandwidth": {"size": $bucket, "refill_time": 100}} as $rate
+         | .["network-interfaces"] = [{"iface_id": "eth0", "host_dev_name": $tap,
+                                       "rx_rate_limiter": $rate, "tx_rate_limiter": $rate}]
          | .["boot-source"].boot_args += " " + $ip + " " + $inputs'
 }
 

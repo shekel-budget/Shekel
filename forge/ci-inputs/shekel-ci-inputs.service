@@ -15,11 +15,16 @@ RequiresMountsFor=/var/lib/shekel-ci/inputs
 [Service]
 ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/server.py /var/lib/shekel-ci/inputs %d/server.pem
 Restart=on-failure
-# The most connections one relay passes on, 256, each took at most 356 MB and 278 tasks here,
-# whatever was asked (measured 2026-12-16): server.py runs few gits at once.
+# CI's six machines may hold 600 connections here at once, 100 each (forge/ci-runner/network.sh,
+# MACHINE_CONNECTIONS).  600 took at most 461 MB, 629 tasks and 1,204 open files, whatever was asked
+# (measured 2026-12-19).  With the usual 1,024 files, some were refused a file that is stored.
 MemoryMax=1G
 MemorySwapMax=0
-TasksMax=512
+TasksMax=1024
+LimitNOFILE=4096
+# Jobs drive it, so it yields the CPUs to production as they do (forge/ci-runner/slot.sh,
+# CPU_WEIGHT): their git fetches alone can keep eight busy.
+CPUWeight=10
 # An account that exists while it runs, and may write nothing.  systemd reads the key for it.
 DynamicUser=yes
 LoadCredential=server.pem:/etc/shekel-ci-inputs/certificate/server.pem

@@ -127,6 +127,13 @@ log="$(journalctl -q --since "@${began}" -o cat)"
 lines="$(grep -c -x -F "${logged}" <<<"${log}" || true)"
 check "and in this host's own" "${lines}" 0
 judge_unit "${SERVER_UNIT}" "${SERVER_UNIT%.service}"
+group="$(property "${SERVER_UNIT}" ControlGroup)"
+weight="$(<"/sys/fs/cgroup${group}/cpu.weight")"
+check "its cpu.weight" "${weight}" "${CPU_WEIGHT}"
+pid="$(property "${SERVER_UNIT}" MainPID)"
+files="$(awk '/^Max open files/ { print $4 }' "/proc/${pid}/limits")"
+asked="$(sed -n 's/^LimitNOFILE=//p' "${UNIT_DIR}/${SERVER_UNIT}")"
+check "its open files" "${files}" "${asked}"
 
 echo "what this host reaches, tried by a program under the server's unit:"
 add_targets "$((SLOT_COUNT - 1))"

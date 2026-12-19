@@ -53,8 +53,8 @@ _WAIT_SECONDS = 600
 # How often a waiting request looks at the store, in seconds.
 _LOOK_SECONDS = 0.5
 # How many gits run at once; a fetch past them waits its turn, which takes a tenth of a second.
-# With no such limit, 256 fetches at once, all that one job's connections can ask, took 2.5 GB and
-# more files than a process may open (measured 2026-12-16).
+# With no such limit, 256 fetches at once took 2.5 GB and more files than a process may open
+# (measured 2026-12-16).
 _GITS_AT_ONCE = 8
 # The most a git fetch may ask with.  A fetch of one pinned commit asks with under a kilobyte.
 _MAX_GIT_REQUEST = 64 * 1024

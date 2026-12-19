@@ -284,6 +284,35 @@ What refuses a machine's packet, by where it is sent:
   CI's.
 - **NetworkManager** leaves every `shekel-ci` device alone.
 
+### What one machine may take
+
+No machine can starve another, or slow this host, through the one address they share (task
+plan#4721). Each limit is a constant in `network.sh`, and was measured on 2026-12-19:
+
+| Limit, each machine | Set to | Measured |
+| --- | --- | --- |
+| Network rate, each way | 100 MB/s | A test job downloads 543 MB, and took 28 s at this rate against 26 s with none. |
+| Connections held at once, each listed port | 100 | A job held 50-56, and once 78: uv opens 50 at a time. |
+| Connections opened | 50 a second, after a first 200 | A whole job opens 83. |
+
+- **The rate** is Firecracker's, which `machine-config` sets on the machine's network device. With
+  none, one machine drew 6.0 GB/s, and six together took the server of CI's inputs 6.7 CPUs and
+  production's `/health` from 6.9 ms to 13.2 (the median). Six drawing all they could at 100 MB/s
+  each left it at 6.9.
+- **The connections held** are counted by our table, in a chain of its own at the `input` hook,
+  since the one at prerouting runs before the kernel tracks connections. A relay passes on 6,400,
+  100 for every slot there can be, so no machine finds it full of another's. At its usual 256 it
+  refused 95 connections of two ordinary CI starts, whose jobs passed because their clients asked
+  again.
+- **The connections opened** are limited because this host tracks each for up to two minutes after
+  it closes, in one table of 262,144 that production's connections are in too. One client opening
+  and closing them through a relay left 33,410 there in 4 seconds.
+
+The table counts a machine by its tap, so another address earns it no second share. A connection
+over either count is not refused but waits: its first packet is dropped, and TCP sends it again a
+second later. `sudo nft list counters table inet shekel_ci` shows how many packets each has dropped,
+as `over_held` and `over_opens`.
+
 ### Applying it
 
 ```bash
@@ -325,6 +354,9 @@ listens on its own address. From the prober, every target is tried at once:
 Then the prober borrows the sibling's address and tries each listed port from it, which must be
 refused and recorded under the sibling's address.
 
+Last, the prober takes all it can of each relay. It must hold its share of connections and no more,
+while the sibling is still answered, and open new ones no faster than its limit.
+
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
 own container, the sibling, two internet addresses, unlisted ports on the CI address and this host
@@ -358,7 +390,8 @@ shekel-ci-network machine-config SLOT < machine.json > jail/machine.json
 shekel-ci-network tap-down SLOT
 ```
 
-`machine-config` adds the tap and the machine's address to `machine.json`; it needs no root.
+`machine-config` adds the tap, its rate and the machine's address to `machine.json`; it needs no
+root.
 
 ### Removing it
 
@@ -659,15 +692,16 @@ With all six running (13.5 minutes), production slowed little:
 Each shard's tests took 13-14 minutes. A whole CI run on GitHub took 12-21 minutes from 12-11 to
 12-15.
 
-**No machine has a rate limit of its own (ruling plan#4646).** The slice's disk limits are CI's one
+**No machine has a disk limit of its own (ruling plan#4646).** The slice's disk limits are CI's one
 disk limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below that would
-only slow jobs. The suite here used no network, since its inputs came on a disk, so plan#4458 sets
-the network's limit from the machines' first real traffic.
+only slow jobs. The suite here used no network, since its inputs came on a disk: each machine's
+network limits are in "What one machine may take" above.
 
 **Slots and memory go together.** Six machines of 2560 MiB are 15 GiB of the slice's 16 GiB. A
 seventh slot, or more memory per machine, needs the slice's memory raised and the sizing measured
-again. So does a change in the shard count (plan#4378), in the host, or a guest's memory nearing
-2560 MiB as the suite grows.
+again, the server of CI's inputs with it (`forge/ci-inputs/shekel-ci-inputs.service`). So does a
+change in the shard count (plan#4378), in the host, or a guest's memory nearing 2560 MiB as the
+suite grows.
 
 **The writes (ruling plan#4644).** In that run the six machines wrote 93 GB to their scratch disks,
 11.6-20.1 GB each, and CI's move (plan#4378) waited for the suite to write less. plan#4640 moved the

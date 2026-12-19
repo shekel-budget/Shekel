@@ -247,6 +247,14 @@ class TestMaps:
             inputs.add(address, page, "text/html", name)
         assert inputs.get("pypi.org", "/simple/demo/")[2] == b"newer"
 
+    def test_maps_that_cannot_be_listed_are_a_fault_and_not_an_empty_store(
+        self, tmp_path: Path,
+    ) -> None:
+        """A server out of files once told 91 of 600 clients a stored file was not stored."""
+        (tmp_path / "maps").write_text("no folder", encoding="utf-8")
+        with pytest.raises(NotADirectoryError):
+            Store(tmp_path).file_for("https://pypi.org/a")
+
     def test_a_map_cannot_name_a_path(self, tmp_path: Path) -> None:
         """What a map names becomes a path only when it is a sha256."""
         (tmp_path / "maps").mkdir()

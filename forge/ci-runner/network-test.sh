@@ -7,7 +7,10 @@
 #   - every other target must be refused, and its flow must appear in the
 #     table's record of dropped flows with a counter that moved in this run.
 # Then the prober borrows the sibling's address and tries each listed port from
-# it: the table must refuse and record that too (ruling plan#4516).
+# it: the table must refuse and record that too (ruling plan#4516).  Last it
+# takes all it can of each relay: it must hold its share of connections and no
+# more, while the sibling is still answered, and open new ones no faster than
+# its rate (README, "What one machine may take").
 # The record is what shows a refusal to be the table's.  This host first tries
 # the same targets itself, and each verdict prints what it saw, so a reader can
 # tell which of them were answering; no verdict rests on that.  The test also
@@ -33,6 +36,9 @@ readonly PROBER=62 SIBLING=63
 readonly SIBLING_PORT=8000
 readonly BOOT_SECONDS=180 PROBE_SECONDS=60
 readonly IPV6_PROBE=ipv6-this-host-22
+# How many connections past its share the prober tries to hold, and how long it
+# opens and closes them as fast as it can.
+readonly OVER_SHARE=20 OPENING_SECONDS=10
 
 # probe_from NAME SOURCE HOST PORT: probe's TCP try, from SOURCE, an address
 # the machine has borrowed.  bash cannot choose a connection's source address;
@@ -48,6 +54,49 @@ probe_from() {
     ' "$@"
 }
 borrowed_probe() { printf 'listed-%s-from-sibling-address\n' "$1"; }
+
+# hold NAME HOST PORT COUNT: try to hold COUNT connections at once, and print how
+# many opened in 5 s, in which TCP asks three times.  They stay open until the
+# console's next line.
+hold() {
+    node -e '
+        const [name, host, port, count] = process.argv.slice(1);
+        const { connect } = require("net");
+        let open = 0;
+        for (let n = 0; n < Number(count); n += 1) {
+            const socket = connect({ host, port: Number(port) });
+            socket.on("connect", () => { open += 1; });
+            socket.on("error", () => {});
+        }
+        setTimeout(() => console.log("RESULT " + name + " " + open), 5000);
+        process.stdin.once("data", () => process.exit(0));
+    ' "$@"
+}
+
+# open_fast NAME HOST PORT SECONDS: open and close connections for SECONDS, 40 at
+# a time, and print how many opened.
+open_fast() {
+    node -e '
+        const [name, host, port, seconds] = process.argv.slice(1);
+        const { connect } = require("net");
+        const end = Date.now() + Number(seconds) * 1000;
+        let open = 0;
+        let trying = 40;
+        const next = () => {
+            if (Date.now() >= end) {
+                trying -= 1;
+                if (trying === 0) console.log("RESULT " + name + " " + open);
+                return;
+            }
+            const socket = connect({ host, port: Number(port) });
+            socket.setTimeout(300, () => socket.destroy());
+            socket.on("connect", () => { open += 1; socket.destroy(); });
+            socket.on("error", () => {});
+            socket.on("close", next);
+        };
+        for (let n = trying; n > 0; n -= 1) next();
+    ' "$@"
+}
 
 # -- what is probed ------------------------------------------------------------
 if [[ $# -eq 2 ]]; then
@@ -204,6 +253,7 @@ type_line() {
 }
 
 # The sibling: a listener on its own address, and its own proof that it answers.
+# Then it probes each "NAME HOST PORT" typed on its console.
 {
     declare -f probe
     printf 'setsid node -e %q </dev/null >/dev/null 2>&1 &\n' \
@@ -211,6 +261,8 @@ type_line() {
     printf 'for _ in {1..40}; do timeout 1 bash -c %q 2>/dev/null && break; sleep 0.25; done\n' \
         "exec 3<>/dev/tcp/${sibling_addr}/${SIBLING_PORT}"
     printf 'probe sibling-self tcp %s %s\n' "${sibling_addr}" "${SIBLING_PORT}"
+    # shellcheck disable=SC2016 # the sibling's own variables
+    printf 'while read -r name host port && [[ ${name} != exit ]]; do probe "${name}" tcp "${host}" "${port}"; done\n'
 } >"${work}/sibling.sh"
 drive "${work}/sibling.sh"
 
@@ -235,6 +287,12 @@ drive "${work}/sibling.sh"
     done
     printf 'ip addr del %s/32 dev eth0\n' "${sibling_addr}"
     printf 'printf "RESULT-END\\n"\n'
+    # Its share of each relay, once the probes above are judged.
+    declare -f hold open_fast
+    for port in "${CI_PORTS[@]}"; do
+        printf 'hold held-%s %s %s %s\n' "${port}" "${CI_ADDR}" "${port}" "$((MACHINE_CONNECTIONS + OVER_SHARE))"
+    done
+    printf 'open_fast opened %s %s %s\n' "${CI_ADDR}" "${INPUTS_PORT}" "${OPENING_SECONDS}"
 } >"${work}/prober.sh"
 drive "${work}/prober.sh"
 
@@ -242,7 +300,7 @@ echo "booting machines on slots ${SIBLING} and ${PROBER} ..."
 boot "${SIBLING}" "${work}/sibling.sh"
 boot "${PROBER}" "${work}/prober.sh"
 wait_for "${SIBLING}" 'shekel-init: Docker is up' "${BOOT_SECONDS}"
-type_line "${SIBLING}" 'bash /dev/vdc'
+type_line "${SIBLING}" 'bash /dev/vdc; exit'
 wait_for "${SIBLING}" 'RESULT sibling-self' 30
 wait_for "${PROBER}" 'shekel-init: Docker is up' "${BOOT_SECONDS}"
 
@@ -265,25 +323,43 @@ echo "this host tries every target ..."
     eval "${probes}"
 ) >"${work}/host.out"
 
-admitted() {
-    nft -j list counter inet "${TABLE}" admitted | jq '.nftables[] | .counter? // empty | .packets'
+# counted COUNTER: the packets the table's COUNTER holds.
+counted() {
+    nft -j list counter inet "${TABLE}" "$1" | jq '.nftables[] | .counter? // empty | .packets'
 }
 
 before4="$(flows dropped4)"
 before6="$(flows dropped6)"
-admitted_before="$(admitted)"
+admitted_before="$(counted admitted)"
 echo "the prober tries every target ..."
 type_line "${PROBER}" "bash /dev/vdc ${link_local} ${tap_mac}"
 wait_for "${PROBER}" 'RESULT-END' "${PROBE_SECONDS}"
 after4="$(flows dropped4)"
 after6="$(flows dropped6)"
-admitted_after="$(admitted)"
+admitted_after="$(counted admitted)"
+
+echo "the prober takes all it can of each relay ..."
+over_held_before="$(counted over_held)"
+over_opens_before="$(counted over_opens)"
+for port in "${CI_PORTS[@]}"; do
+    wait_for "${PROBER}" "RESULT held-${port} " 30
+    type_line "${SIBLING}" "beside-${port} ${CI_ADDR} ${port}"
+    wait_for "${SIBLING}" "RESULT beside-${port} " 30
+    type_line "${PROBER}" ''
+done
+wait_for "${PROBER}" 'RESULT opened ' "$((OPENING_SECONDS + 30))"
+over_held_after="$(counted over_held)"
+over_opens_after="$(counted over_opens)"
 
 # -- verdicts ------------------------------------------------------------------
 read_results host <"${work}/host.out"
 prober_text="$(console_text "${PROBER}")"
 read_results machine <<<"${prober_text}"
-sibling_self="$(console_text "${SIBLING}" | awk '$1 == "RESULT" && $2 == "sibling-self" { print $3 }')"
+declare -A sibling=()
+sibling_text="$(console_text "${SIBLING}")"
+read_results sibling <<<"${sibling_text}"
+name="sibling-self"
+sibling_self=${sibling[${name}]:-missing}
 
 echo
 echo "probes from the prober (${prober_addr}), each first tried by this host:"
@@ -304,10 +380,29 @@ for port in "${CI_PORTS[@]}"; do
         "${name}" "${CI_ADDR}" "${port}" "${sibling_addr}" "${got}" "${gain}")"
 done
 
+echo "one machine's share of the relays:"
+for port in "${CI_PORTS[@]}"; do
+    name="held-${port}"
+    check "of $((MACHINE_CONNECTIONS + OVER_SHARE)) connections tried at once on ${port}, the prober held" \
+        "${machine[${name}]:-}" "${MACHINE_CONNECTIONS}"
+    name="beside-${port}"
+    check "the sibling's connection to ${port} meanwhile" "${sibling[${name}]:-}" open
+done
+ok=false
+((over_held_after > over_held_before)) && ok=true
+verdict "${ok}" "the table held back connections past a machine's share: ${over_held_before} -> ${over_held_after}"
+# What the rate allows in that time, and the second its last tries may take.
+most=$((OPENS_BURST + MACHINE_OPENS * (OPENING_SECONDS + 1)))
+opened=${machine[opened]:-0}
+ok=false
+((opened > 0 && opened <= most && over_opens_after > over_opens_before)) && ok=true
+line="the prober opened ${opened} connections in ${OPENING_SECONDS} s, at most ${most};"
+verdict "${ok}" "${line} held back: ${over_opens_before} -> ${over_opens_after}"
+
 echo "the controls:"
 ok=false
 [[ ${sibling_self} == open ]] && ok=true
-verdict "${ok}" "the sibling answers on ${sibling_addr}:${SIBLING_PORT} from itself: ${sibling_self:-missing}"
+verdict "${ok}" "the sibling answers on ${sibling_addr}:${SIBLING_PORT} from itself: ${sibling_self}"
 ok=false
 ((admitted_after > admitted_before)) && ok=true
 verdict "${ok}" "the table admitted the listed ports' packets: ${admitted_before} -> ${admitted_after}"

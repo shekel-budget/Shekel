@@ -241,7 +241,7 @@ class _ForwardInputs:
 
     Attributes:
         calendar: The loan's contract terms -- its rate periods
-            (:func:`app.services.loan_resolver.resolve_periods`), its escrow
+            (:func:`app.services.loan_ledger.resolve_periods`), its escrow
             lines with their full version history, and its contractual due day
             (the due-date fallback) -- as the plan carries them.
         as_of: The read pass's as-of; the clamp floor is ``as_of + 1d``

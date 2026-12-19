@@ -29,7 +29,7 @@ from decimal import Decimal
 import pytest
 
 from app.models.loan_features import RateHistory
-from app.services import loan_ledger, loan_loaders, loan_resolver
+from app.services import loan_ledger, loan_loaders
 from app.services.balance_at._fold import fold_loan_balances
 from app.services.rate_period_engine import period_for_date
 from tests._ledger_reads import (
@@ -800,7 +800,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
 
             # The negative control: the boundary really does fall between the two
             # installments, so re-resolving on P2's own due date would answer 12%.
-            periods = loan_resolver.resolve_periods(
+            periods = loan_ledger.resolve_periods(
                 loan_loaders.load_loan_params(loan.id),
                 loan_loaders.load_rate_changes(loan.id),
             )

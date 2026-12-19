@@ -65,17 +65,18 @@ from dataclasses import replace
 from decimal import Decimal
 
 from app.models.account import Account
-from app.services import rate_period_engine
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     LoanLedgerWalk,
     LoanResetEvent,
+    build_rate_periods,
     contract_line,
     replay_loan_stream,
     with_contract_charges,
 )
+from app.services.rate_period_engine import LoanTerms
 
 from ._context import BalanceContext
 from ._memoize import _memoize_once
@@ -200,7 +201,7 @@ def origination_contract_line(facts: LoanEventStream) -> LoanLedgerWalk:
 
 
 def new_loan_contract_line(
-    terms: rate_period_engine.LoanTerms, payment_day: int,
+    terms: LoanTerms, payment_day: int,
 ) -> LoanLedgerWalk:
     """Return the contract of a loan that is only its terms: its opening, then each installment.
 
@@ -211,10 +212,10 @@ def new_loan_contract_line(
     opening assertion, *terms*' amount lent on *terms*' origination day.  Its
     calendar is the one a stored loan's is built as
     (:func:`app.services.loan_ledger._calendars.build_loan_calendar`): its rate
-    periods are the rate-period engine's
-    (:func:`~app.services.rate_period_engine.build_rate_periods`) over *terms*
+    periods are the one builder's
+    (:func:`~app.services.loan_ledger.build_rate_periods`) over *terms*
     with no rate history and no recorded recast, so a fixed-rate note is one
-    period whose level P&I the engine derives, and it escrows nothing.  So a
+    period whose level P&I the builder derives, and it escrows nothing.  So a
     hypothetical loan is charged, paid and closed by the one replay, as a
     stored loan's contract is, and its level payment is the one its period
     states rather than a second derivation beside it.
@@ -256,8 +257,9 @@ def new_loan_contract_line(
             payment_day=payment_day,
             term_months=terms.term_months,
             original_principal=terms.original_principal,
-            periods=rate_period_engine.build_rate_periods(
-                terms=terms, rate_changes=None, recorded_period_pi=None,
+            periods=build_rate_periods(
+                terms=terms, payment_day=payment_day,
+                rate_changes=None, recorded_period_pi=None,
             ),
             escrow_lines=(),
         ),

@@ -57,7 +57,7 @@ from decimal import Decimal
 
 from app.services import escrow_calculator
 from app.services.installment_calendar import accrual_window, installment_dates
-from app.services.rate_period_engine import RatePeriod, period_for_date
+from app.services.rate_period_engine import RatePeriod, period_billing
 
 
 @dataclass(frozen=True)
@@ -103,15 +103,17 @@ class AccrualCharge:
 
     Attributes:
         on_date: The installment this charge falls on, in CONTRACT time -- the
-            date its rate and its escrow are both resolved AS OF (ruling D5), and
+            date its rate and its escrow are both resolved from (ruling D5), and
             where it sorts against the payments in a walk.  The charge is applied
             BEFORE any payment sharing its date, since interest is charged on the
             balance a payment has not yet reduced.
         period: The :class:`~app.services.rate_period_engine.RatePeriod`
             governing this period's accrual
-            (:func:`~app.services.rate_period_engine.period_for_date` on
-            ``on_date``).  Its ``annual_rate`` drives the accrual; every payment
-            in this accrual period carries the whole period onto its split, so
+            (:func:`~app.services.rate_period_engine.period_billing` on
+            ``on_date``: the one in effect the day before, the last day
+            this charge covers, ruling plan#4832).  Its ``annual_rate``
+            drives the accrual; every payment in this accrual period carries
+            the whole period onto its split, so
             the displayed rate and the accrued interest come from one resolution
             -- except for a payment clearing more than one charge, which
             displays the latest one's.
@@ -176,7 +178,7 @@ class LoanCalendar:
             above ``0.00`` (``ck_loan_params_orig_principal``): the amount
             the note lent on its origination date.
         periods: The loan's rate periods
-            (:func:`app.services.loan_resolver.resolve_periods`).
+            (:func:`.._periods.resolve_periods`).
         escrow_lines: The loan's escrow lines with their full version history
             (:func:`app.services.loan_loaders.load_escrow_lines`); empty for a
             loan that escrows nothing, which charges ``0.00`` escrow.
@@ -188,6 +190,37 @@ class LoanCalendar:
     original_principal: Decimal
     periods: Sequence[RatePeriod]
     escrow_lines: Sequence
+
+
+def installment_charge(calendar: LoanCalendar, on_date: date) -> AccrualCharge:
+    """Return what the installment due *on_date* charges under *calendar*.
+
+    The ONE statement of an installment's charge, every part resolved from
+    the installment's own date (ruling D5): the rate period it bills, which
+    on the day a rate changes is the old one
+    (:func:`~app.services.rate_period_engine.period_billing`, ruling
+    plan#4832); the escrow in force that day; and the window its interest is
+    for.  :func:`contract_charges` lists it for every
+    installment a stream reaches, and the rate periods are derived over it a
+    period at a time (:func:`.._periods.build_rate_periods`, plan step
+    recurrence:R16-f).
+
+    Args:
+        calendar: The loan's :class:`LoanCalendar`.
+        on_date: One of its installment dates
+            (:func:`~app.services.installment_calendar.installment_dates`).
+
+    Returns:
+        The installment's :class:`AccrualCharge`.
+    """
+    return AccrualCharge(
+        on_date=on_date,
+        period=period_billing(calendar.periods, on_date),
+        escrow=escrow_calculator.escrow_monthly_as_of(
+            calendar.escrow_lines, on_date,
+        ),
+        opens_on=accrual_window(on_date, calendar.payment_day)[0],
+    )
 
 
 def contract_charges(calendar: LoanCalendar, through: date) -> list[AccrualCharge]:
@@ -206,9 +239,9 @@ def contract_charges(calendar: LoanCalendar, through: date) -> list[AccrualCharg
     lands in, charged again on its figure when that installment's own
     payment follows it and no Record balance shares its day (ruling
     **R-R118**).  Each charge
-    resolves its rate period and its escrow on its own installment date -- the
-    contract's day, ruling D5 -- so a later rate or escrow change never
-    re-prices an earlier month.
+    (:func:`installment_charge`) resolves its rate period and its escrow from
+    its own installment date -- the contract's day, ruling D5 -- so a later
+    rate or escrow change never re-prices an earlier month.
 
     Args:
         calendar: The loan's :class:`LoanCalendar`.
@@ -219,14 +252,7 @@ def contract_charges(calendar: LoanCalendar, through: date) -> list[AccrualCharg
         the loan's first installment.
     """
     return [
-        AccrualCharge(
-            on_date=on_date,
-            period=period_for_date(calendar.periods, on_date),
-            escrow=escrow_calculator.escrow_monthly_as_of(
-                calendar.escrow_lines, on_date,
-            ),
-            opens_on=accrual_window(on_date, calendar.payment_day)[0],
-        )
+        installment_charge(calendar, on_date)
         for on_date in installment_dates(
             calendar.origination_date, calendar.payment_day, through,
         )

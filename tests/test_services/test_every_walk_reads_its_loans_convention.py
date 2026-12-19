@@ -47,6 +47,7 @@ from app.services.loan_ledger import (
     LoanEventStream,
     LoanResetEvent,
     replay_loan_events,
+    resolve_periods,
     with_contract_charges,
 )
 from app.services.loan_ledger._charges import contract_charges
@@ -63,17 +64,16 @@ _PRINCIPAL = Decimal("100000.00")
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every module that calls the one interest producer, by the walk it is: the
-#: one replay (the posted ledger, the plan's timeline and the contract line),
-#: the contractual schedule (its walk between two rate periods), and the payoff
-#: strategy.  :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that
-#: hold the producer, by identity, so a fourth module cannot bind it under any
+#: one replay (the posted ledger, the plan's timeline, the contract line and the
+#: balance a rate period's payment is derived from) and the payoff strategy.  :class:`TestTheSpiesSeeEveryCaller` holds this to the modules that
+#: hold the producer, by identity, so a third module cannot bind it under any
 #: name unspied.  *The schedule's replay rows (``rate_period_engine.replay_schedule``)
 #: charged through it too until plan step recurrence:R16-e deleted that walk, and
-#: the contract's forward projection (``amortization_engine._projection``) until
-#: plan step recurrence:R16-f deleted that one.*
+#: the contract's forward projection (``amortization_engine._projection``) and the
+#: walk between two rate periods (``rate_period_engine._amortize_forward``) until
+#: plan step recurrence:R16-f deleted those.*
 _WALKS = {
     "replay": "app.services.loan_ledger._replay",
-    "schedule": "app.services.rate_period_engine",
     "strategy": "app.services.debt_strategy_service",
 }
 
@@ -191,13 +191,13 @@ class TestTheConventionEntersOnce:
         with pytest.raises(KeyError, match=refusal):
             loan_resolver.accrual_convention(params)
         with pytest.raises(KeyError, match=refusal):
-            loan_resolver.resolve_periods(params, _origination_rate())
+            resolve_periods(params, _origination_rate())
 
     def test_every_rate_period_carries_what_the_reading_answered(
         self, sentinel_convention,
     ):
         """The loan's periods carry the reading's answer, not a member of their own."""
-        periods = loan_resolver.resolve_periods(_params(), _origination_rate())
+        periods = resolve_periods(_params(), _origination_rate())
         assert periods
         assert all(period.convention is sentinel_convention for period in periods)
 
@@ -270,7 +270,7 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             payment_day=params.payment_day,
             term_months=params.term_months,
             original_principal=params.original_principal,
-            periods=loan_resolver.resolve_periods(params, _origination_rate()),
+            periods=resolve_periods(params, _origination_rate()),
             escrow_lines=[],
         )
         stream = with_contract_charges(
@@ -307,28 +307,30 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
     def test_the_walk_between_two_periods_charges_under_it(
         self, producer_calls, sentinel_convention,
     ):
-        """``rate_period_engine._amortize_forward``: the months from one period to the next.
+        """``loan_ledger._periods``: the installments from one period to the next.
 
-        A rate change Apr 15 starts a second period, so the first is walked
-        forward its three months, Jan 15 to Apr 15, to find the balance the
-        second's payment amortizes; each month's window opens on the start's
-        day.
+        A rate change Apr 15 starts a second period, so the first's three
+        installments, due Feb 1, Mar 1 and Apr 1, are replayed to find the
+        balance the second's payment amortizes, each over its own window.
+        The months were counted from the period's start, Jan 15 to Feb 15 and
+        on, until plan step recurrence:R16-f (ruling plan#3984) made the walk
+        the loan's one replay.
         """
-        loan_resolver.resolve_periods(_params(), [
+        resolve_periods(_params(), [
             *_origination_rate(),
             RateChangeRecord(
                 effective_date=date(2026, 4, 15), interest_rate=Decimal("0.07"),
             ),
         ])
 
-        assert _windows(producer_calls["schedule"]) == [
-            (date(2026, 1, 15), date(2026, 2, 15)),
-            (date(2026, 2, 15), date(2026, 3, 15)),
-            (date(2026, 3, 15), date(2026, 4, 15)),
+        assert _windows(producer_calls["replay"]) == [
+            (date(2026, 1, 1), date(2026, 2, 1)),
+            (date(2026, 2, 1), date(2026, 3, 1)),
+            (date(2026, 3, 1), date(2026, 4, 1)),
         ]
         assert all(
             call.convention is sentinel_convention
-            for call in producer_calls["schedule"]
+            for call in producer_calls["replay"]
         )
 
     def test_the_payoff_strategy_charges_a_stored_loan_under_it(

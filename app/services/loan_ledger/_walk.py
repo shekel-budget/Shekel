@@ -385,10 +385,12 @@ def walk_loan_ledger(
     balance, which the resolver stopped carrying at plan step D2a.*
 
     **Takes no as-of, and reads no clock** (see the module docstring).  Each
-    accrual period's rate and escrow are those IN EFFECT ON the period's own date
-    -- its contractual installment (effective-dated, NO inflation, ruling D5's
-    contract time) -- so a later escrow or rate change never re-splits a past
-    payment.  Reads only (no writes, no commit).
+    accrual period's rate and escrow are read from the period's own date -- its
+    contractual installment (effective-dated, NO inflation, ruling D5's contract
+    time): the escrow in effect that day, and the rate period that installment
+    bills, the old one on the day a rate changes (ruling plan#4832) -- so a
+    later escrow or rate change never re-splits a past payment.  Reads only (no
+    writes, no commit).
 
     A door over :func:`_ledger_walks`, the one assembly
     :func:`walk_loan_ledgers` runs over every loan an owner holds (plan task

@@ -76,8 +76,8 @@ def rate_period(
     An :class:`~app.services.loan_ledger.AccrualCharge` carries the whole
     governing rate period since plan step X-au-g-2c-3b-2, so a hand-built plan
     needs one.  ``start_date`` defaults far enough back that
-    :func:`~app.services.rate_period_engine.period_for_date` would place any test
-    date inside it, and ``period_pi`` defaults to ``0.00`` because no loan FOLD
+    :func:`~app.services.rate_period_engine.period_billing` would bill any test
+    installment to it, and ``period_pi`` defaults to ``0.00`` because no loan FOLD
     reads it -- only the CONFIRMED schedule row does, and a hand-built forward
     plan builds none.  A test that asserts on a displayed contractual P&I states
     it explicitly.

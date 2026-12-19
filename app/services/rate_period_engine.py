@@ -1,9 +1,19 @@
 """
 Shekel Budget App -- Rate-Period Amortization Engine
 
-Pure-function model of a loan as an ordered sequence of fixed-rate
-periods.  No Flask, no ``db`` -- the caller loads the data and passes
-plain values; every function returns plain data.
+The model of a loan as an ordered sequence of fixed-rate periods: the
+period record, the terms it is built from, the lookup of the period
+governing a date, and the confirmed schedule row a period sizes.  No Flask,
+no ``db`` -- the caller loads the data and passes plain values; every
+function returns plain data.
+
+**The periods are BUILT one tier up**
+(:func:`app.services.loan_ledger.build_rate_periods`, plan step
+recurrence:R16-f, ruling **plan#3984**): a recast the lender did not state
+amortizes the balance the loan's one replay reaches, and that replay charges
+by the period this module defines, so it sits above it.  The builder was
+here until that step, over a contract walk of its own
+(``_amortize_forward``).
 
 ## Why this exists
 
@@ -27,13 +37,13 @@ reported.  This module replaces that with the correct model:
    level P&I (principal + interest, NO escrow) held constant for the
    whole period.  The P&I is the recorded recast figure when the user
    supplied one (``RateHistory.monthly_pi``); otherwise it is derived
-   by amortizing the period's contractual start balance over the term
-   remaining at the period start.  Recording is required for a
+   by amortizing the period's contractual start balance over the
+   installments left to bill at the period start.  Recording is required for a
    mid-life loan whose start balance is not reconstructable from the
    app's partial history -- the recorded value is on every statement.
 3. The balance is NOT derived here.  Every payment is charged and
    allocated by the loan's one walk (``loan_ledger.replay_loan_events``),
-   which reads each period's rate and level P&I from this module.  *Item 3
+   which reads each period's rate and level P&I off its record.  *Item 3
    was* ``replay_schedule`` *-- one scheduled step per confirmed payment
    from the latest anchor, ``principal = period_pi - interest`` -- until
    plan step recurrence:R16-e deleted it (ruling plan#3382, finding D60's
@@ -45,19 +55,16 @@ test in this project assumes.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import InterestAccrualConventionEnum
-from app.services.amortization_engine import (
-    AmortizationRow,
-    calculate_monthly_payment,
-)
-from app.services.installment_calendar import accrual_window
-from app.utils.dates import add_months, months_between
-from app.utils.money import installment_interest, round_money
+from app.services.amortization_engine import AmortizationRow
+from app.utils.dates import months_between
+from app.utils.money import round_money
 
 ZERO_MONEY = Decimal("0.00")
+_ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -70,9 +77,10 @@ class RatePeriod:
 
     Attributes:
         index: 0-based position; period 0 always starts at origination.
-        start_date: First calendar day the period's rate/payment apply.
+        start_date: First calendar day the period's rate is in effect.
             Period 0's ``start_date`` equals the loan's origination
-            date.
+            date.  The first installment the period bills is the first due
+            AFTER it (:func:`period_billing`).
         annual_rate: Annual interest rate in effect for the period (a
             decimal fraction, e.g. ``Decimal("0.06")``).
         period_pi: Level P&I held constant for the whole period -- the
@@ -82,9 +90,12 @@ class RatePeriod:
             monthly P&I when ``as_of`` falls in this period.
         start_month_index: Whole calendar months from origination to
             ``start_date`` (period 0 is 0).
-        term_months_at_start: Contractual months remaining at the
-            period start (``original term - start_month_index``); the
-            denominator the level payment amortizes over.
+        term_months_at_start: How many installments the contract still
+            bills after ``start_date``: the term less those due on or before
+            it, and the count a derived level payment amortizes over.  It
+            was ``original term - start_month_index`` until plan step
+            recurrence:R16-f, one too few where the period starts before the
+            due day of its month.
         convention: How the loan's interest accrues
             (:class:`~app.enums.InterestAccrualConventionEnum`), the loan's own
             from :attr:`LoanTerms.convention`, the same on every period.  It
@@ -115,7 +126,7 @@ class LoanTerms:  # pylint: disable=too-many-instance-attributes
     accrual convention (plan step recurrence:R16-d), is one more fact of the
     same note.  One split WOULD gain: the three ARM cadence fields as one
     value, absent for a fixed loan, bring the record to six and delete the
-    guards :func:`_period_boundary_dates` keeps over their meaningless
+    guards ``loan_ledger._periods._period_boundary_dates`` keeps over their meaningless
     combinations.  That changes the ARM path, so it is finding plan#3462,
     owned by plan#2307, and not this step's.
 
@@ -205,264 +216,18 @@ def due_after_anchor(anchor_date: date, due_date: date) -> bool:
     return anchor_date < due_date
 
 
-def _rate_at_date(
-    rate_changes: list | None,
-    target_date: date,
-    base_rate: Decimal,
-) -> Decimal:
-    """Return the annual rate in effect on ``target_date``.
-
-    The most recent rate change with ``effective_date <= target_date``,
-    falling back to ``base_rate`` (the loan's original
-    ``interest_rate``) when none qualifies.  Operates on the unsorted
-    public :class:`RateChangeRecord` list; :func:`period_for_date` (and
-    the projection engine's terms lookup that mirrors it) apply the
-    same latest-at-or-before rule to the built periods.
-
-    Args:
-        rate_changes: Optional :class:`RateChangeRecord` list (unsorted).
-        target_date: Date to query.
-        base_rate: Fallback when no rate change applies.
-
-    Returns:
-        The applicable annual rate as a Decimal.
-    """
-    if not rate_changes:
-        return base_rate
-    applicable = base_rate
-    for change in sorted(rate_changes, key=lambda r: r.effective_date):
-        if change.effective_date <= target_date:
-            applicable = change.interest_rate
-        else:
-            break
-    return applicable
-
-
-def _recorded_pi_at_date(
-    recorded_period_pi: dict[date, Decimal] | None,
-    target_date: date,
-) -> Decimal | None:
-    """Return the recorded recast P&I governing ``target_date``, or None.
-
-    ``recorded_period_pi`` maps a recast effective date to the lender's
-    stated P&I (from ``RateHistory.monthly_pi``).  Returns the value
-    for the most recent key ``<= target_date`` so a recast recorded a
-    few days off the computed period boundary still governs the period;
-    ``None`` when no recorded recast applies (the period's P&I is then
-    derived).
-
-    Args:
-        recorded_period_pi: Optional ``{effective_date: monthly_pi}``.
-        target_date: The period start date being resolved.
-
-    Returns:
-        The governing recorded P&I, or ``None``.
-    """
-    if not recorded_period_pi:
-        return None
-    applicable: Decimal | None = None
-    for effective_date in sorted(recorded_period_pi):
-        if effective_date <= target_date:
-            applicable = recorded_period_pi[effective_date]
-        else:
-            break
-    return applicable
-
-
-def _amortize_forward(
-    balance: Decimal,
-    period: RatePeriod,
-    months: int,
-) -> Decimal:
-    """Walk ``months`` of *period*'s level-payment amortization and return the balance.
-
-    Pure contractual walk used to find a period's start balance from
-    the prior period's start balance (so an unrecorded recast P&I can
-    be derived).  Each month: the interest the period's convention
-    charges for that month (:func:`~app.utils.money.installment_interest`),
-    ``principal = period_pi - interest``, ``balance = round_money(balance
-    - principal)``, floored at zero.  A zero rate accrues no interest.
-
-    **Its months are the period's own, counted from its start** (plan step
-    recurrence:R16-d): month ``k`` is the window ending ``k`` months after
-    ``period.start_date``, through the one window helper
-    (:func:`~app.services.installment_calendar.accrual_window`) with that
-    start's day as the meant day.  The walk holds no payment day --
-    :class:`LoanTerms` carries none, and its step count is the whole months
-    between two boundaries -- so its windows are month-shaped rather than
-    installment-shaped.  Under ``MONTHLY_1_12``, which counts months, the two
-    charge the same; a convention that counts days is taught to the loan's
-    walks at plan#3355 (ruling plan#3345).
-
-    Args:
-        balance: Starting balance.
-        period: The :class:`RatePeriod` walked: its ``start_date``,
-            ``annual_rate``, level ``period_pi`` and ``convention``.
-        months: Number of months to walk (``<= 0`` returns ``balance``).
-
-    Returns:
-        The balance after ``months`` payments, quantized to cents.
-    """
-    for month in range(1, max(0, months) + 1):
-        if balance <= 0:
-            return ZERO_MONEY
-        start, end = accrual_window(
-            add_months(period.start_date, month), period.start_date.day,
-        )
-        interest = installment_interest(
-            balance, period.annual_rate, start, end, period.convention,
-        )
-        principal = period.period_pi - interest
-        if principal >= balance:
-            return ZERO_MONEY
-        balance = round_money(balance - principal)
-        if balance < 0:
-            return ZERO_MONEY
-    return round_money(balance)
-
-
-def _period_boundary_dates(
-    terms: "LoanTerms",
-    rate_changes: list | None,
-) -> list[date]:
-    """Return the dates (ascending) where a fixed-rate period starts.
-
-    Always begins with the origination date.  Two sources add further
-    boundaries:
-
-    * **Recorded rate changes.**  A rate change recasts the payment, so
-      each :class:`RateChangeRecord` whose ``effective_date`` is strictly
-      after origination and before the term end begins a new period.
-      This is what makes a loan whose rate history is recorded -- but
-      whose ARM cadence columns are unset -- recast correctly at the
-      adjustment instead of staying frozen at the origination payment.
-    * **ARM cadence.**  For an ARM, ``arm_first_adjustment_months`` and
-      ``arm_adjustment_interval_months`` project FUTURE boundaries past
-      the last recorded rate change (where no rate-change row exists
-      yet), so the forward schedule still recasts on schedule.
-
-    A fixed-rate loan with no rate changes is a single period spanning
-    the full term.  Boundaries are deduplicated, so a rate change that
-    coincides with a cadence adjustment date counts once.
-
-    A cadence boundary and the term's end are the origination date plus
-    whole months, day-clamped (2026-01-31 + 1 month is 2026-02-28), through
-    the project's one month step, :func:`app.utils.dates.add_months` -- this
-    module wrote its own copy of that step and its clamp until plan step
-    recurrence:R25 (ruling **R-R106**, finding **REC-546**).  The day kept is
-    the ORIGINATION's, not the payment day: a boundary is when a rate takes
-    effect, and a payment is priced on the period containing its
-    installment (:func:`period_for_date`).
-
-    Args:
-        terms: The loan's :class:`LoanTerms`.
-        rate_changes: Optional :class:`RateChangeRecord` list; each
-            change's ``effective_date`` (after origination, within term)
-            begins a period.
-
-    Returns:
-        Ascending, deduplicated list of boundary dates beginning with
-        the origination date.
-    """
-    origination = terms.origination_date
-    term_end = add_months(origination, terms.term_months)
-    boundaries = {origination}
-    for change in (rate_changes or []):
-        if origination < change.effective_date < term_end:
-            boundaries.add(change.effective_date)
-    first = terms.arm_first_adjustment_months
-    if terms.is_arm and first is not None and 0 < first < terms.term_months:
-        interval = terms.arm_adjustment_interval_months
-        offset = first
-        while offset < terms.term_months:
-            boundaries.add(add_months(origination, offset))
-            if interval is None or interval <= 0:
-                break
-            offset += interval
-    return sorted(boundaries)
-
-
-def build_rate_periods(
-    *,
-    terms: LoanTerms,
-    rate_changes: list | None,
-    recorded_period_pi: dict[date, Decimal] | None,
-) -> list[RatePeriod]:
-    """Build the ordered fixed-rate periods spanning the whole loan term.
-
-    Period boundaries come from the recorded rate changes (each recast
-    is a boundary) and, for an ARM, the cadence
-    (``arm_first_adjustment_months`` + ``arm_adjustment_interval_months``)
-    for future boundaries -- see :func:`_period_boundary_dates`.  Each
-    period's rate is sampled at its start via :func:`_rate_at_date`.
-    Each period's level P&I is the
-    recorded recast (:func:`_recorded_pi_at_date`) when supplied, else
-    the amortization of the period's contractual start balance over the
-    term remaining at the start.  Start balances are produced by walking
-    the contractual schedule forward from ``original_principal`` period
-    by period (:func:`_amortize_forward`), so a derived recast matches
-    what a lender would set for an on-schedule loan; the recorded value
-    overrides it where the contractual assumption does not hold (a
-    mid-life loan, a prepayment).
-
-    Pure: no I/O, deterministic for a given input tuple.
-
-    Args:
-        terms: The loan's immutable :class:`LoanTerms` (origination
-            date, original principal, base rate, term, and ARM cadence).
-        rate_changes: Optional :class:`RateChangeRecord` list giving the
-            rate per period.
-        recorded_period_pi: Optional ``{effective_date: monthly_pi}`` of
-            lender-recorded recast payments.
-
-    Returns:
-        A non-empty list of :class:`RatePeriod` in start-date order.
-    """
-    boundaries = _period_boundary_dates(terms, rate_changes)
-    periods: list[RatePeriod] = []
-    balance = Decimal(str(terms.original_principal))
-    for index, start_date in enumerate(boundaries):
-        annual_rate = _rate_at_date(rate_changes, start_date, terms.base_rate)
-        start_month_index = months_between(terms.origination_date, start_date)
-        term_at_start = terms.term_months - start_month_index
-        recorded = _recorded_pi_at_date(recorded_period_pi, start_date)
-        if recorded is not None:
-            period_pi = round_money(Decimal(str(recorded)))
-        else:
-            period_pi = round_money(
-                calculate_monthly_payment(balance, annual_rate, term_at_start)
-            )
-        periods.append(RatePeriod(
-            index=index,
-            start_date=start_date,
-            annual_rate=annual_rate,
-            period_pi=period_pi,
-            start_month_index=start_month_index,
-            term_months_at_start=term_at_start,
-            convention=terms.convention,
-        ))
-        # Advance the contractual balance to the next period start so the
-        # next period's derived recast amortizes the right remaining
-        # balance.  Skipped after the final period.
-        if index + 1 < len(boundaries):
-            months_in_period = months_between(
-                start_date, boundaries[index + 1],
-            )
-            balance = _amortize_forward(
-                balance, periods[-1], months_in_period,
-            )
-    return periods
-
-
 def period_for_date(periods: list[RatePeriod], target: date) -> RatePeriod:
     """Return the period whose half-open span contains ``target``.
 
     The latest period with ``start_date <= target``; the first period
     when ``target`` precedes it (a payment dated before origination is
-    governed by the origination period).
+    governed by the origination period).  It answers which rate is in
+    EFFECT on a day; which period a payment due that day BILLS is
+    :func:`period_billing`'s answer, the old one on the day a rate changes.
 
     Args:
-        periods: Non-empty list from :func:`build_rate_periods`.
+        periods: Non-empty list from
+            :func:`app.services.loan_ledger.build_rate_periods`.
         target: The date to locate.
 
     Returns:
@@ -480,6 +245,41 @@ def period_for_date(periods: list[RatePeriod], target: date) -> RatePeriod:
         else:
             break
     return chosen
+
+
+def period_billing(periods: list[RatePeriod], due: date) -> RatePeriod:
+    """Return the period whose rate and level payment the installment due on *due* bills.
+
+    The period in effect the day BEFORE *due* (:func:`period_for_date`), the
+    last day of the month the installment covers: interest is paid in
+    arrears, so an installment due on the very day a rate changes bills the
+    old rate and the old payment, and the new ones start with the next
+    installment (ruling **plan#4832**, plan step recurrence:R16-f).  Made-up
+    figures, 6% at $2,398.20 a month going to 7% at $2,630.76 on Jan 1, due
+    the 1st: Jan 1 bills $2,398.20 and Feb 1 the first $2,630.76.
+
+    THE one answer for every tier that charges or prices an installment: the
+    walk's charge (:func:`app.services.loan_ledger.contract_charges`), which
+    the level payments are derived over too
+    (:func:`app.services.loan_ledger.build_rate_periods`), and a derive-mode
+    payment's cash (``cash_ledger._loan_installment``).  Until that ruling
+    the charge and the cash took the new period on the change day while the
+    derivation took the old one, so the two parted by an installment at each
+    such change and the last payment made up the difference.
+
+    Args:
+        periods: Non-empty list from
+            :func:`app.services.loan_ledger.build_rate_periods`.
+        due: The installment's due date.
+
+    Returns:
+        The billing :class:`RatePeriod`; the first for an installment due on
+        or before its start.
+
+    Raises:
+        ValueError: If ``periods`` is empty.
+    """
+    return period_for_date(periods, due - _ONE_DAY)
 
 
 @dataclass(frozen=True)

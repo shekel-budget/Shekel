@@ -26,7 +26,7 @@ from app.enums import LoanAnchorSourceEnum
 from app.extensions import db as _db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
-from app.services import loan_ledger, loan_loaders, loan_resolver
+from app.services import loan_ledger, loan_loaders
 from app.utils.dates import anchor_chronology_key
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
@@ -493,7 +493,7 @@ class TestTheOneAnchorChronology:
                         payment_day=params.payment_day,
                         term_months=params.term_months,
                         original_principal=params.original_principal,
-                        periods=loan_resolver.resolve_periods(
+                        periods=loan_ledger.resolve_periods(
                             params, loan_loaders.load_rate_changes(loan.id),
                         ),
                         escrow_lines=[],

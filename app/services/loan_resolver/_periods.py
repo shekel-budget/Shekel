@@ -1,10 +1,16 @@
-"""Loan-resolver shared foundation: rate periods, the confirmed view, the inputs.
+"""Loan-resolver shared foundation: the note's accrual convention, the confirmed view.
 
-The pure machinery both the resolver state (:mod:`._state`) and the payoff
-composer (:mod:`._payoff`) build on: constructing a loan's rate periods from
-its params + rate-change feed, the :class:`ConfirmedLedgerView` the seam hands
-the composer, and the :class:`LoanInputs` bundle that carries a loan's loaded
-data into :func:`._state.resolve_loan`.
+How a loan's note accrues interest (:func:`accrual_convention`), which every
+builder of the loan's terms reads, and the :class:`ConfirmedLedgerView` the
+seam hands the payoff composer (:mod:`._payoff`).
+
+*It built the loan's rate periods too (``resolve_periods``), and carried the
+params and rate changes they came from into the resolver (``LoanInputs``),
+until plan step recurrence:R16-f (ruling plan#3984): a recast the lender did
+not state is derived from the one replay's balance, which the loan ledger
+above this package holds, so the builder is
+:func:`app.services.loan_ledger.resolve_periods` and
+:func:`._state.resolve_loan` takes the periods themselves.*
 
 *It replayed a loan's confirmed payments forward from its governing anchor
 too, one contractual step per payment record (``_replay_from_anchor`` over
@@ -24,59 +30,19 @@ Pure: no Flask, no ``db.session``; the caller loads the data and passes it in.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
-from app.services.amortization_engine import (
-    AmortizationRow,
-    RateChangeRecord,
-)
-from app.services.rate_period_engine import (
-    LoanTerms,
-    build_rate_periods,
-)
+from app.services.amortization_engine import AmortizationRow
 
 if TYPE_CHECKING:
     # Typing-only import: keeps this resolver a runtime model-free leaf
     # (no Flask, no db.session, duck-typed ``loan_params``) while still
-    # giving ``LoanInputs.loan_params`` a precise hint.  ``from __future__
+    # giving :func:`accrual_convention` a precise hint.  ``from __future__
     # import annotations`` makes the reference a lazy string, so the model
     # layer is never imported at runtime.
     from app.models.loan_params import LoanParams
-
-
-def _origination_rate(rate_changes: list | None) -> Decimal:
-    """Return the loan's origination (period-0) rate from the rate-change feed.
-
-    DH-#56 retired ``LoanParams.interest_rate``, so the engine's base /
-    period-0 rate is now the earliest :class:`RateChangeRecord` in the
-    feed -- the origination :class:`RateHistory` row every loan carries
-    (``create_params`` seeds it on setup; the DH-#56 migration backfilled
-    every pre-existing loan).  Because that origination-dated row always
-    covers period 0 via :func:`_rate_at_date`, this value is what
-    :func:`build_rate_periods` resolves for period 0 anyway; populating
-    ``LoanTerms.base_rate`` from it keeps the (now-unreached) fallback
-    consistent with the feed.
-
-    Raises:
-        ValueError: When ``rate_changes`` is empty/``None``.  Every loan
-            must carry an origination :class:`RateHistory` row, so an
-            empty feed is a data-invariant violation the caller must
-            surface loudly rather than paper over with a silent default.
-    """
-    if not rate_changes:
-        raise ValueError(
-            "loan rate resolution requires at least one RateHistory row "
-            "(the origination rate) -- received an empty rate-change "
-            "feed.  create_params seeds the origination row on setup and "
-            "the DH-#56 migration backfilled every pre-existing loan; an "
-            "empty feed means that invariant was violated."
-        )
-    earliest = min(rate_changes, key=lambda change: change.effective_date)
-    return Decimal(str(earliest.interest_rate))
 
 
 def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum:
@@ -85,9 +51,10 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
     THE one reading of ``LoanParams.interest_accrual_convention_id`` (plan step
     recurrence:R16-d, finding **D52**): the stored id becomes the
     :class:`~app.enums.InterestAccrualConventionEnum` member the one interest
-    producer (:func:`app.utils.money.installment_interest`) takes.  The
-    resolver's terms read it here (:func:`_loan_terms_from`), and so do the
-    two readers that hold a loan's params outside the resolver's periods --
+    producer (:func:`app.utils.money.installment_interest`) takes.  A stored
+    loan's rate periods read it here
+    (:func:`app.services.loan_ledger.resolve_periods`), and so do the
+    two readers that hold a loan's params outside those periods --
     the payoff strategy's terms
     (:func:`app.services.balance_at.loan_terms`) and the refinance
     calculator's hypothetical loan
@@ -127,107 +94,6 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
     return member
 
 
-def _loan_terms_from(loan_params, base_rate: Decimal) -> LoanTerms:
-    """Build the rate-period engine's :class:`LoanTerms` from a LoanParams.
-
-    Reads the immutable origination fields a loan's amortization is
-    defined by.  ``base_rate`` is the loan's origination (period-0) rate,
-    supplied by the caller from the origination :class:`RateHistory` row
-    (see :func:`_origination_rate`) since DH-#56 retired the
-    ``LoanParams.interest_rate`` column; the :class:`RateHistory`-layered
-    rate changes override it per period.  The ARM cadence columns drive
-    the fixed-rate period boundaries, and the accrual convention
-    (:func:`accrual_convention`) rides every period the terms build.
-
-    Args:
-        loan_params: A LoanParams-shaped object exposing
-            ``origination_date``, ``original_principal``,
-            ``term_months``, ``is_arm``,
-            ``arm_first_adjustment_months``,
-            ``arm_adjustment_interval_months`` and
-            ``interest_accrual_convention_id``.
-        base_rate: The origination annual rate (decimal fraction) the
-            caller resolved from the loan's earliest rate-change record.
-
-    Returns:
-        The corresponding :class:`LoanTerms`.
-    """
-    return LoanTerms(
-        origination_date=loan_params.origination_date,
-        original_principal=Decimal(str(loan_params.original_principal)),
-        base_rate=base_rate,
-        term_months=loan_params.term_months,
-        is_arm=bool(getattr(loan_params, "is_arm", False)),
-        arm_first_adjustment_months=getattr(
-            loan_params, "arm_first_adjustment_months", None,
-        ),
-        arm_adjustment_interval_months=getattr(
-            loan_params, "arm_adjustment_interval_months", None,
-        ),
-        convention=accrual_convention(loan_params),
-    )
-
-
-def _recorded_pi_from(
-    rate_changes: list[RateChangeRecord] | None,
-) -> dict[date, Decimal]:
-    """Extract the recorded recast-P&I map from the rate-change feed.
-
-    A rate change's ``monthly_pi`` (when present) is the lender's
-    recorded recast payment for the fixed-rate period that change
-    begins.  Keying by ``effective_date`` lets
-    :func:`rate_period_engine.build_rate_periods` hold that exact figure
-    constant for the period instead of deriving it.
-
-    Args:
-        rate_changes: Optional :class:`RateChangeRecord` list; entries
-            without a ``monthly_pi`` are omitted (their period's P&I is
-            derived).
-
-    Returns:
-        A ``{effective_date: monthly_pi}`` dict (empty when none recorded).
-    """
-    if not rate_changes:
-        return {}
-    return {
-        change.effective_date: Decimal(str(change.monthly_pi))
-        for change in rate_changes
-        if change.monthly_pi is not None
-    }
-
-
-def resolve_periods(loan_params, rate_changes):
-    """Build the loan's rate periods from its params and rate-change feed.
-
-    One construction shared by every resolver entry point
-    (:func:`._state.resolve_loan`) so the period set they read cannot drift
-    apart.  The payoff composer read it too until plan step recurrence:R16-f
-    deleted its contractual forward, and so did ``engine_terms``, which mapped
-    the periods onto the amortization engine's projection terms, until the
-    same step deleted that projection.  Re-exported from
-    the package so the out-of-package Build-Order Step 4 split walk
-    (:func:`app.services.loan_ledger.compute_loan_payment_splits`) reads the
-    identical period set -- its accrued-interest rate per payment is sampled
-    from these very periods, so a posted loan-payment split can never disagree
-    with the resolver's contract line on the rate in effect.  *It was the
-    resolver's replayed balance until plan step recurrence:R16-e deleted the
-    replay.*
-
-    Args:
-        loan_params: The loan's :class:`LoanParams`-shaped object.
-        rate_changes: Optional :class:`RateChangeRecord` feed.
-
-    Returns:
-        The ordered :class:`~app.services.rate_period_engine.RatePeriod`
-        list for the loan.
-    """
-    return build_rate_periods(
-        terms=_loan_terms_from(loan_params, _origination_rate(rate_changes)),
-        rate_changes=rate_changes,
-        recorded_period_pi=_recorded_pi_from(rate_changes),
-    )
-
-
 @dataclass(frozen=True)
 class ConfirmedLedgerView:
     """A loan's genesis-ledger confirmed rows: the payments its record holds.
@@ -265,45 +131,3 @@ class ConfirmedLedgerView:
     """
 
     history_rows: list[AmortizationRow]
-
-
-@dataclass(frozen=True)
-class LoanInputs:
-    """The loaded input data :func:`._state.resolve_loan` reads for a single loan.
-
-    Bundles the two pieces of loan data the resolver consumes into one
-    immutable argument: the ``LoanParams`` row and its rate-change feed.  *The
-    payoff composer took it too until plan step recurrence:R16-f deleted its
-    contractual forward.*  The evaluation date (``as_of``) is deliberately NOT
-    bundled here -- it is the per-call question asked of a given loan, not part
-    of the loan's data.
-
-    Frozen so a caller cannot mutate a bundle another consumer is holding.
-
-    *It carried two more pieces.  The loan's prepared payment feed went at plan
-    step recurrence:R16-e (ruling plan#3382): the composer handed the feed's
-    dates to a replay that charged one contractual step per payment record,
-    and what it kept of that walk -- where the contract's remaining
-    installments begin, and how many are left -- the loan's record states
-    without one (:func:`app.services.loan_ledger.latest_recorded_on`).  The
-    loan's anchor events went at plan task plan#4165: the latest of them
-    (``select_latest_anchor``, by
-    :func:`app.utils.dates.anchor_chronology_key`) seeded the composer's
-    contractual forward where no confirmed view was supplied, and nothing
-    read them once plan step recurrence:R16-f deleted that forward.  The
-    resolver's payment and rate are the governing rate period's, which no
-    balance assertion moves.*
-
-    Attributes:
-        loan_params: A :class:`LoanParams`-shaped object exposing the
-            origination / principal / rate / term / ARM-cadence fields
-            and ``payment_day``.  Plain SQLAlchemy ``LoanParams`` rows
-            work unchanged; duck-typed test fixtures work too (the type
-            hint is a typing-only forward reference, not a runtime
-            constraint).
-        rate_changes: Optional :class:`RateChangeRecord` ARM
-            rate-history.  ``None`` or empty for a fixed-rate loan.
-    """
-
-    loan_params: LoanParams
-    rate_changes: list[RateChangeRecord] | None

@@ -72,8 +72,8 @@ def compute_payoff_scenarios(
     contract plus ONE picked definition's extra (plan ledger row **D49**).
 
     **It projected the CONTRACT until plan step recurrence:R16-f** (ruling
-    **R-R53**), and so took the loan's :class:`LoanInputs` to read its terms
-    and, with no view, its latest assertion; the contract line is the one
+    **R-R53**), and so took the loan's terms and rate changes and, with no
+    view, read its latest assertion; the contract line is the one
     replay's now (:func:`app.services.balance_at.loan_contract_installments`),
     and the record's rows need neither.
 

@@ -8,7 +8,8 @@ from decimal import Decimal
 import pytest
 
 from app.services.amortization_engine import RateChangeRecord
-from app.services.loan_resolver import LoanInputs, resolve_loan
+from app.services.loan_ledger import resolve_periods
+from app.services.loan_resolver import resolve_loan
 from app.utils.dates import add_months
 
 from ._helpers import (
@@ -48,7 +49,7 @@ def test_arm_payment_constant_in_fixed_window():
     for month_offset in range(60):
         as_of = add_months(params.origination_date, month_offset)
         state = resolve_loan(
-            LoanInputs(params, _rate_feed(params)), as_of,
+            resolve_periods(params, _rate_feed(params)), as_of,
         )
         payments_observed.add(state.monthly_payment)
 
@@ -72,11 +73,11 @@ def test_arm_no_creep_month_24_vs_25():
     params = _arm_400k_params()
 
     state_24 = resolve_loan(
-        LoanInputs(params, _rate_feed(params)),
+        resolve_periods(params, _rate_feed(params)),
         add_months(params.origination_date, 24),
     )
     state_25 = resolve_loan(
-        LoanInputs(params, _rate_feed(params)),
+        resolve_periods(params, _rate_feed(params)),
         add_months(params.origination_date, 25),
     )
 
@@ -117,12 +118,12 @@ def test_current_rate_is_rate_at_today_not_a_stored_scalar():
     feed = _rate_feed(params, [reset])
 
     in_window = resolve_loan(
-        LoanInputs(params, feed), date(2027, 1, 1),
+        resolve_periods(params, feed), date(2027, 1, 1),
     )
     assert in_window.current_rate == Decimal("0.06")
 
     after_reset = resolve_loan(
-        LoanInputs(params, feed), date(2031, 6, 1),
+        resolve_periods(params, feed), date(2031, 6, 1),
     )
     assert after_reset.current_rate == Decimal("0.07")
 
@@ -160,10 +161,10 @@ def test_rate_change_after_window_applied():
 
     feed = _rate_feed(params, rate_changes)
     state_feb = resolve_loan(
-        LoanInputs(params, feed), date(2031, 2, 1),
+        resolve_periods(params, feed), date(2031, 2, 1),
     )
     state_later = resolve_loan(
-        LoanInputs(params, feed), date(2033, 6, 1),
+        resolve_periods(params, feed), date(2033, 6, 1),
     )
 
     # Period recast of the reduced month-60 balance at 7% (NOT the old
@@ -195,8 +196,8 @@ def test_zero_rate_loan_payment_is_principal_over_n():
         payment_day=1,
     )
 
-    inputs = LoanInputs(params, _rate_feed(params))
-    state = resolve_loan(inputs, date(2026, 2, 1))
+    periods = resolve_periods(params, _rate_feed(params))
+    state = resolve_loan(periods, date(2026, 2, 1))
 
     assert state.monthly_payment == Decimal("1000.00")
     # The contract line's first installment, Feb 1: no interest at 0%, so the
@@ -221,7 +222,7 @@ def test_loan_state_is_frozen():
     """
     params = _arm_400k_params()
     state = resolve_loan(
-        LoanInputs(params, _rate_feed(params)),
+        resolve_periods(params, _rate_feed(params)),
         date(2026, 6, 1),
     )
 
@@ -241,7 +242,7 @@ def test_arm_trueup_does_not_change_payment():
     and it is gone.  The monthly P&I is the current rate period's
     contractual level payment, independent of the anchor balance: since
     plan task plan#4165 the resolver takes no assertion at all
-    (``LoanInputs`` is the loan's params and its rates), so no true-up can
+    (it takes the loan's rate periods alone), so no true-up can
     reach it, and what the true-up moves is the contract line it starts.
 
     Setup: 5/5 ARM, $400k/6%/360mo, origination 2026-01-01.  A
@@ -257,9 +258,9 @@ def test_arm_trueup_does_not_change_payment():
     )
 
     # Resolve at two as_of dates past the trueup.
-    inputs = LoanInputs(params, _rate_feed(params))
-    state_a = resolve_loan(inputs, date(2028, 6, 1))
-    state_b = resolve_loan(inputs, date(2030, 6, 1))
+    periods = resolve_periods(params, _rate_feed(params))
+    state_a = resolve_loan(periods, date(2028, 6, 1))
+    state_b = resolve_loan(periods, date(2030, 6, 1))
 
     # Payment unchanged by the true-up: the origination-period level P&I.
     assert state_a.monthly_payment == Decimal("2398.20")
@@ -313,16 +314,18 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
     # Two as_of dates inside the second period -> the recorded recast,
     # held constant (no month-to-month re-amortization).
     state_early = resolve_loan(
-        LoanInputs(params, feed), date(2032, 6, 1),
+        resolve_periods(params, feed), date(2032, 6, 1),
     )
     state_late = resolve_loan(
-        LoanInputs(params, feed), date(2035, 6, 1),
+        resolve_periods(params, feed), date(2035, 6, 1),
     )
     assert state_early.monthly_payment == Decimal("2500.00")
     assert state_early.monthly_payment == state_late.monthly_payment
 
-    # DH-#25: the contract agrees with the card.  Every second-period
-    # installment bills the recorded $2,500.00 at 7% -- this was the
+    # DH-#25: the contract agrees with the card.  Every installment due
+    # after the adjustment, through the one due on the next boundary
+    # (ruling plan#4832: an installment due on the day a rate changes bills
+    # the old period), bills the recorded $2,500.00 at 7% -- this was the
     # uncovered assertion that let the card ($2,500.00) and the schedule
     # ($2,582.13, re-amortized) silently diverge (DH-#1); proven to fail
     # against the pre-SSOT engine.  Installments past the third boundary
@@ -332,9 +335,9 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
     contract = _contract_installments(params, feed, date(2032, 6, 1))
     second_period = [
         outcome for outcome in contract
-        if date(2031, 1, 1) <= outcome.due_date < date(2036, 1, 1)
+        if date(2031, 1, 1) < outcome.due_date <= date(2036, 1, 1)
     ]
-    assert second_period, "the contract must bill the second period"
+    assert len(second_period) == 60, "the contract must bill the second period"
     for outcome in second_period:
         assert outcome.cash == Decimal("2500.00"), (
             f"{outcome.due_date}: the contract bills {outcome.cash}, the "
@@ -346,15 +349,15 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
     # period's).
     first_period = [
         outcome for outcome in contract
-        if outcome.due_date < date(2031, 1, 1)
+        if outcome.due_date <= date(2031, 1, 1)
     ]
-    assert first_period
+    assert len(first_period) == 60
     for outcome in first_period:
         assert outcome.cash == Decimal("2398.20")
 
     # The origination period is unaffected: still the contractual P&I.
     state_p0 = resolve_loan(
-        LoanInputs(params, feed), date(2028, 1, 1),
+        resolve_periods(params, feed), date(2028, 1, 1),
     )
     assert state_p0.monthly_payment == Decimal("2398.20")
 
@@ -388,7 +391,7 @@ def test_future_recorded_recast_notice_honored_in_schedule():
         ),
     ])
     state = resolve_loan(
-        LoanInputs(params, feed), date(2030, 11, 15),
+        resolve_periods(params, feed), date(2030, 11, 15),
     )
 
     # Card today: still the origination period's contractual P&I.
@@ -402,7 +405,7 @@ def test_future_recorded_recast_notice_honored_in_schedule():
     )
     post_recast = [
         outcome for outcome in contract
-        if outcome.due_date >= date(2031, 1, 1)
+        if outcome.due_date > date(2031, 1, 1)
     ]
     assert post_recast, "the contract must reach the recast"
     for outcome in post_recast[:-1]:
@@ -410,12 +413,15 @@ def test_future_recorded_recast_notice_honored_in_schedule():
             f"{outcome.due_date}: billed {outcome.cash}, the notice "
             f"recorded 2500.00"
         )
-    # The installment before the recast keeps the current contractual.
+    # The installments through the recast day keep the current contractual:
+    # the one due that day covers the month before it (ruling plan#4832).
     pre_recast = [
         outcome for outcome in contract
-        if outcome.due_date < date(2031, 1, 1)
+        if outcome.due_date <= date(2031, 1, 1)
     ]
-    assert [outcome.due_date for outcome in pre_recast] == [date(2030, 12, 1)]
+    assert [outcome.due_date for outcome in pre_recast] == [
+        date(2030, 12, 1), date(2031, 1, 1),
+    ]
     assert all(
         outcome.cash == Decimal("2398.20") for outcome in pre_recast
     )
@@ -446,7 +452,7 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
         ),
     ])
     state = resolve_loan(
-        LoanInputs(params, feed), date(2032, 6, 1),
+        resolve_periods(params, feed), date(2032, 6, 1),
     )
 
     # Hand arithmetic: the derived second-period P&I amortizes the
@@ -460,7 +466,7 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
     contract = _contract_installments(params, feed, date(2032, 6, 1))
     post_recast = [
         outcome for outcome in contract
-        if outcome.due_date >= date(2031, 1, 1)
+        if outcome.due_date > date(2031, 1, 1)
     ]
     assert post_recast
     for outcome in post_recast[:-1]:
@@ -468,12 +474,81 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
             f"{outcome.due_date}: the contract bills {outcome.cash}, the "
             f"card shows {state.monthly_payment}"
         )
-    # The installments before the recast bill the origination period's P&I.
+    # The installments through the recast day bill the origination period's
+    # P&I (ruling plan#4832).
     pre_recast = [
         outcome for outcome in contract
-        if outcome.due_date < date(2031, 1, 1)
+        if outcome.due_date <= date(2031, 1, 1)
     ]
-    assert pre_recast
+    assert len(pre_recast) == 60
     assert all(
         outcome.cash == Decimal("2398.20") for outcome in pre_recast
     )
+
+
+# -- The derived payment reads the contract's own walk (plan task plan#4003) --
+
+
+@pytest.mark.parametrize(("payment_day", "steps", "installments", "last_bill"), [
+    pytest.param(
+        1, [("2031-01-01", "0.07"), ("2036-01-01", "0.08")],
+        [(60, "2398.20"), (60, "2630.76"), (239, "2838.22")], "2837.41",
+        id="each-change-on-a-due-day",
+    ),
+    pytest.param(
+        22, [("2031-01-01", "0.07")],
+        [(59, "2398.20"), (300, "2631.30")], "2634.67",
+        id="a-change-before-the-months-due-day",
+    ),
+])
+def test_a_derived_recast_amortizes_exactly_the_installments_it_bills(
+    payment_day, steps, installments, last_bill,
+):
+    """Each derived payment is worked out from the balance its first installment finds.
+
+    $400,000.00 at 6% over 360 months from 2026-01-01, interest and balance
+    rounded to the cent each month, worked by plain arithmetic outside the
+    app (M = P * i / (1 - (1 + i)^-n), i = rate / 12):
+
+    Due the 1st, each change on a due day, which bills the old rate (ruling
+    plan#4832):
+      60 installments at M(400,000.00, 6%, 360)     = 2,398.20 -> 372,217.58
+      60 installments at M(372,217.58, 7%, 300)     = 2,630.76 -> 339,321.24
+      239 installments at M(339,321.24, 8%, 240)    = 2,838.22, and the last
+      closes the loan at 2,837.41.  Until that ruling the change days'
+      installments billed the new period in the walk and the old one in the
+      derivation, and the last bill made up the difference: 3,757.24.
+
+    Due the 22nd, the change on the 1st: 59 installments are behind it, not
+    the 60 months between the dates, so 301 are left:
+      59 installments at 2,398.20                   -> 372,752.02
+      300 installments at M(372,752.02, 7%, 301)    = 2,631.30, the last
+      2,634.67.  Counted as months (372,217.58 over 300) it was 2,630.76.
+    """
+    params = FakeLoanParams(
+        origination_date=date(2026, 1, 1),
+        term_months=360,
+        original_principal=Decimal("400000.00"),
+        interest_rate=Decimal("0.06"),
+        payment_day=payment_day,
+    )
+    feed = _rate_feed(params, [
+        RateChangeRecord(
+            effective_date=date.fromisoformat(effective),
+            interest_rate=Decimal(rate), monthly_pi=None,
+        )
+        for effective, rate in steps
+    ])
+
+    contract = _contract_installments(params, feed, date(2026, 1, 1))
+
+    assert len(contract) == 360
+    assert [outcome.cash for outcome in contract[:-1]] == [
+        Decimal(level) for count, level in installments for _ in range(count)
+    ]
+    assert contract[-1].cash == Decimal(last_bill)
+    assert contract[-1].balance_after == Decimal("0.00")
+    # The card's payment for each period is the one its installments bill.
+    assert [period.period_pi for period in resolve_periods(params, feed)] == [
+        Decimal(level) for _count, level in installments
+    ]

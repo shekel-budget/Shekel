@@ -122,7 +122,7 @@ from app.services.installment_calendar import (
 )
 from app.services.loan_ledger import LoanCalendar, LoanEventStream, closing_cash
 from app.services.loan_loaders import installment_for
-from app.services.rate_period_engine import period_for_date
+from app.services.rate_period_engine import period_billing
 from app.utils.money import round_money
 
 
@@ -169,8 +169,9 @@ def _installment_cash(
     installment the loan page names the payment by (rulings **R-R108**,
     **R-R109**) -- and that installment
     drives the P&I --
-    the level payment of the rate period containing it
-    (:func:`~app.services.rate_period_engine.period_for_date`) -- and the
+    the level payment of the rate period it bills
+    (:func:`~app.services.rate_period_engine.period_billing`: on the day a
+    rate changes, the old one, ruling plan#4832) -- and the
     escrow -- :func:`~app.services.escrow_calculator.escrow_monthly_as_of` on
     the same day.  One date for both is what makes them one installment's
     price rather than two answers about two moments; deriving it once rather
@@ -282,7 +283,7 @@ def _installment_cash(
 
     Returns:
         For the term's last installment, ``closing_cash(record())``; for every
-        other, ``round_money(period_for_date(calendar.periods, installment)
+        other, ``round_money(period_billing(calendar.periods, installment)
         .period_pi + escrow_monthly_as_of(calendar.escrow_lines, installment)
         + extra_principal)``, where ``installment`` is the one whose interval
         this payment's due date falls in -- the due date itself for a payment
@@ -296,7 +297,7 @@ def _installment_cash(
         calendar.origination_date, calendar.payment_day, calendar.term_months,
     ):
         return closing_cash(record())
-    monthly_pi = period_for_date(calendar.periods, installment).period_pi
+    monthly_pi = period_billing(calendar.periods, installment).period_pi
     escrow = escrow_calculator.escrow_monthly_as_of(
         calendar.escrow_lines, installment,
     )

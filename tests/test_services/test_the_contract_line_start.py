@@ -34,7 +34,7 @@ Every figure is worked by hand from the loan's terms: interest is
 interest``, and the term's last installment closes the loan.
 """
 
-import dataclasses
+import inspect
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -60,9 +60,10 @@ from app.services.loan_ledger import (
     LoanResetEvent,
     contract_line,
     latest_recorded_on,
+    resolve_periods,
     with_contract_charges,
 )
-from app.services.loan_resolver import LoanInputs, resolve_periods
+from app.services.loan_resolver import resolve_loan
 from app.utils.money import round_money
 from tests._test_helpers import (
     create_loan_account,
@@ -119,7 +120,7 @@ def _facts(params, *, payments=(), true_ups=()):
     *payments* as ``(due_date, cash_moved_on, cash)`` -- the replay walks a
     payment on its own due date, in contract time -- and *true_ups* as
     ``(on_date, balance)``.  The calendar is the loan's terms at its one 6%
-    rate period (:func:`~app.services.loan_resolver.resolve_periods`),
+    rate period (:func:`~app.services.loan_ledger.resolve_periods`),
     escrowing nothing.
     """
     calendar = LoanCalendar(
@@ -381,19 +382,21 @@ class TestTheLineStartsAfterAnEarlySettledPayment:
 
 
 def test_the_resolver_takes_no_payment_feed_and_no_assertion():
-    """``LoanInputs`` is the loan's params and its rates: no payments, no assertions.
+    """``resolve_loan`` takes the loan's rate periods and a date: no payments, no assertions.
 
-    Its fourth field, the prepared payment feed, fed the deleted replay and
+    Its inputs' fourth field, the prepared payment feed, fed the deleted replay and
     nothing else (plan step recurrence:R16-e); a bundle without it cannot
     route a payment record back into the contract line.  Its third, the
     loan's anchor events, seeded the composer's contractual forward where no
     confirmed view was supplied, and went at plan task plan#4165 with nothing
     reading it once that forward was deleted (plan step recurrence:R16-f): the
     contract line starts after the record's last event, which the pass's walk
-    holds.
+    holds.  The bundle itself (``LoanInputs``, the loan's params and its rate
+    changes by then) went when the periods built from them began to arrive
+    built (plan step recurrence:R16-f, ruling plan#3984).
     """
-    assert [field.name for field in dataclasses.fields(LoanInputs)] == [
-        "loan_params", "rate_changes",
+    assert list(inspect.signature(resolve_loan).parameters) == [
+        "periods", "as_of",
     ]
 
 

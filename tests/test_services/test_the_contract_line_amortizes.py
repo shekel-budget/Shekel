@@ -229,18 +229,23 @@ class TestTheContractAmortizesTheNote:
 
 
 class TestARecastPaysItsPeriodsPayment:
-    """A second rate period from Feb 1, 2027 at 7.5%: its rate and its P&I, verbatim."""
+    """A second rate period from Jan 1, 2027 at 7.5%: its rate and its P&I, verbatim.
 
-    _RECAST_ON = date(2027, 2, 1)
+    Jan 1's installment, due the day the rate changes, bills the old period
+    and Feb 1's is the first at the new one (ruling plan#4832).  The period
+    started Feb 1 until that ruling; every figure is unchanged.
+    """
+
+    _RECAST_ON = date(2027, 1, 1)
 
     def _recast_line(self, recast_pi: Decimal):
-        """The $300,000.00 note recast on Feb 1, 2027 to 7.5% and *recast_pi*."""
+        """The $300,000.00 note recast on Jan 1, 2027 to 7.5% and *recast_pi*."""
         return _line(_calendar(
             "300000.00", "0.06", 360, date(2026, 1, 1), _LEVEL_300K,
             recast=(self._RECAST_ON, "0.075", recast_pi),
         )).projected_splits
 
-    def test_the_rate_and_the_payment_change_at_the_period(self):
+    def test_the_rate_and_the_payment_change_with_the_next_installment(self):
         """Jan 1, 2027 pays $1,798.65 at 6%; Feb 1, 2027 pays $2,091.16 at 7.5%.
 
         After twelve installments the balance is $296,316.00.  The recast's
@@ -258,16 +263,16 @@ class TestARecastPaysItsPeriodsPayment:
         january, february = line[11], line[12]
 
         assert (january.due_date, january.period.annual_rate, january.cash) == (
-            date(2027, 1, 1), Decimal("0.06"), _LEVEL_300K,
+            self._RECAST_ON, Decimal("0.06"), _LEVEL_300K,
         )
         assert january.balance_after == Decimal("296316.00")
         assert (
             february.due_date, february.period.annual_rate,
             february.interest, february.cash,
-        ) == (self._RECAST_ON, Decimal("0.075"), Decimal("1851.98"), recast_pi)
+        ) == (date(2027, 2, 1), Decimal("0.075"), Decimal("1851.98"), recast_pi)
 
     def test_a_recorded_recast_is_paid_verbatim(self):
-        """A lender's stated $2,500.00 is what every installment pays from the recast.
+        """A lender's stated $2,500.00 is what every installment after the recast pays.
 
         The recorded recast P&I (``RateHistory.monthly_pi``, carried on the
         period) is billed as stated, never re-derived from the balance: every
@@ -284,7 +289,7 @@ class TestARecastPaysItsPeriodsPayment:
         payoff = _payoff_index(line)
         through_payoff = [
             outcome for outcome in line[:payoff + 1]
-            if outcome.due_date >= self._RECAST_ON
+            if outcome.due_date > self._RECAST_ON
         ]
 
         assert through_payoff

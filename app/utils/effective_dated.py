@@ -9,9 +9,10 @@ earliest row (the series did not exist yet).  Escrow line versions
 (:mod:`app.services.card_apr`) both resolve through it; it was spelled in
 each until plan step credit_card:CC-3's review found the second copy (rule 14:
 one walk).  Five more spellings of the family remain, three with a fallback of their
-own and two with this leaf's ``None`` -- three in
-:mod:`app.services.rate_period_engine` (``_rate_at_date``,
-``_recorded_pi_at_date``, ``period_for_date``) and two in
+own and two with this leaf's ``None`` -- two in
+:mod:`app.services.loan_ledger._periods` (``_rate_at_date``,
+``_recorded_pi_at_date``), one in :mod:`app.services.rate_period_engine`
+(``period_for_date``) and two in
 :mod:`app.services.template_amount_service` (``_version_in_effect``,
 ``build_amount_history``) -- and folding them onto this leaf is ledger row
 **BAL-524**'s, owned by plan step ``balance:X-ct`` (filed 2026-09-18; the row

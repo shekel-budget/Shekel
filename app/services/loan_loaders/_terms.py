@@ -506,7 +506,7 @@ def load_rate_changes(account_id: int) -> list[RateChangeRecord] | None:
     need ONLY the feed -- the Build-Order Step 4 split walk
     (:func:`app.services.loan_ledger.compute_loan_payment_splits`)
     builds the loan's rate periods from it via
-    :func:`app.services.loan_resolver.resolve_periods` -- without paying for
+    :func:`app.services.loan_ledger.resolve_periods` -- without paying for
     the rest of ``load_loan_context``'s escrow work (its payment list and
     contractual P&I went at plan task plan#3388).
 

@@ -161,7 +161,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import Enum
 
-from app.services.rate_period_engine import RatePeriod, period_for_date
+from app.services.rate_period_engine import RatePeriod, period_billing
 from app.utils.money import (
     PaymentCashSplit,
     apply_payment_cash,
@@ -462,9 +462,9 @@ class PaymentOutcome:
             charge the displayed rate is provably the rate its interest accrued
             at (plan step X-au-g-2c-3b-2); one clearing arrears across a rate
             change displays its latest charge's -- or,
-            for a payment no charge stands over, the period the loan's calendar
-            puts its installment in (:func:`~app.services.rate_period_engine
-            .period_for_date` over the stream's ``periods``).
+            for a payment no charge stands over, the period a payment due
+            that day bills (:func:`~app.services.rate_period_engine
+            .period_billing` over the stream's ``periods``).
         is_projected: ``True`` for an event from
             :attr:`LoanEventStream.projections` -- a payment that has not
             happened -- ``False`` for a recorded one.  The kind travels as a
@@ -971,7 +971,7 @@ def replay_loan_events(
                 charge=standing,
                 split=split,
                 period=(
-                    period_for_date(
+                    period_billing(
                         () if stream.calendar is None
                         else stream.calendar.periods,
                         event.on_date,

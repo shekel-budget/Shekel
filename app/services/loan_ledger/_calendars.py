@@ -49,11 +49,12 @@ every memo it holds.  A reader holding no pass builds a fresh
 
 from app.models.escrow_line import EscrowLine
 from app.models.loan_params import LoanParams
-from app.services import loan_loaders, loan_resolver
+from app.services import loan_loaders
 from app.services.amortization_engine import RateChangeRecord
 
 from ._charges import LoanCalendar
 from ._events import loan_event_stream
+from ._periods import resolve_periods
 from ._replay import LoanEventStream
 
 #: The stream of a loan carrying no ``LoanParams`` (the N1 guard): no charge, no
@@ -72,7 +73,7 @@ def build_loan_calendar(
     The note's origination, due day, term and amount lent off *params*
     (the term and the amount since plan step recurrence:R16-f, so the terms
     name the contract's last installment), its rate periods
-    (:func:`app.services.loan_resolver.resolve_periods` over the loan's rate
+    (:func:`._periods.resolve_periods` over the loan's rate
     history) and its escrow lines with their full version history.  It reads
     the loan's TERMS and never its payment rows, so pricing a payment cannot
     read the payments it prices (``test_a_loans_price_reads_its_terms
@@ -101,7 +102,7 @@ def build_loan_calendar(
         payment_day=params.payment_day,
         term_months=params.term_months,
         original_principal=params.original_principal,
-        periods=loan_resolver.resolve_periods(params, rate_changes),
+        periods=resolve_periods(params, rate_changes),
         escrow_lines=escrow_lines,
     )
 

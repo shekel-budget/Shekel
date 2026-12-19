@@ -81,24 +81,26 @@ class TestConfirmedViewShapeMatrix:
     def test_an_arm_rate_step_lifts_the_interest_and_the_rows_rate(
         self, app, db, seed_user, seed_periods,
     ):
-        """A rate change to 9% governs every payment DUE on or after it.
+        """A rate change to 9% governs every payment DUE after the day it takes effect.
 
         The rate steps to 9% (monthly 0.0075) effective 2026-02-01.  The split
-        resolves each payment's rate period on its DUE date -- contract time,
-        ruling D5 (see ``test_what_the_walk_reads.py``'s
-        :class:`TestSplitInputsKeyOnTheDueDate`) -- so all three
-        installments, due 02-01 / 03-01 / 04-01, accrue at 9%:
+        resolves each payment's rate period from its DUE date -- contract
+        time, ruling D5 (see ``test_what_the_walk_reads.py``'s
+        :class:`TestSplitInputsKeyOnTheDueDate`) -- and the installment due
+        on the change day itself bills the old rate, since it covers the
+        month before (ruling plan#4832; it accrued at 9% until then).  So of
+        the three, due 02-01 / 03-01 / 04-01, the last two accrue at 9%:
 
-          due 02-01 at 9%:  interest round(100000 x 0.0075) = 750.00, principal
-            1000 - 750 = 250.00 -> 99,750.00
-          due 03-01 at 9%:  interest round(99750 x 0.0075) = round(748.125)
-            = 748.13, principal 251.87 -> 99,498.13
-          due 04-01 at 9%:  interest round(99498.13 x 0.0075) = round(746.2360)
-            = 746.24, principal 253.76 -> 99,244.37
+          due 02-01 at 6%:  interest round(100000 x 0.005) = 500.00, principal
+            1000 - 500 = 500.00 -> 99,500.00
+          due 03-01 at 9%:  interest round(99500 x 0.0075) = 746.25,
+            principal 253.75 -> 99,246.25
+          due 04-01 at 9%:  interest round(99246.25 x 0.0075) = round(744.3469)
+            = 744.35, principal 255.65 -> 98,990.60
 
-        The FIRST row is the one that moves with the keying: period 1 starts
-        2026-01-16, before the change, while its installment falls on the very
-        day the new rate takes effect.  Each row also CARRIES its governing
+        The FIRST row is the one that moves with the keying: its installment
+        falls on the very day the new rate takes effect.  Each row also
+        CARRIES its governing
         rate, so a row's displayed rate is provably the rate its interest
         accrued at (plan step E1c's ruling Q3) -- which is exactly what makes
         the keying visible here rather than silent.
@@ -118,15 +120,15 @@ class TestConfirmedViewShapeMatrix:
 
             view = _view(loan, seed_user)
             assert _economics(view) == [
-                (date(2026, 2, 1), Decimal("750.00"),
-                 Decimal("250.00"), Decimal("99750.00")),
-                (date(2026, 3, 1), Decimal("748.13"),
-                 Decimal("251.87"), Decimal("99498.13")),
-                (date(2026, 4, 1), Decimal("746.24"),
-                 Decimal("253.76"), Decimal("99244.37")),
+                (date(2026, 2, 1), Decimal("500.00"),
+                 Decimal("500.00"), Decimal("99500.00")),
+                (date(2026, 3, 1), Decimal("746.25"),
+                 Decimal("253.75"), Decimal("99246.25")),
+                (date(2026, 4, 1), Decimal("744.35"),
+                 Decimal("255.65"), Decimal("98990.60")),
             ]
             assert [row.interest_rate for row in view.history_rows] == [
-                Decimal("0.09"), Decimal("0.09"), Decimal("0.09"),
+                Decimal("0.06"), Decimal("0.09"), Decimal("0.09"),
             ]
 
     def test_a_severe_underpayment_grows_the_balance_every_month(

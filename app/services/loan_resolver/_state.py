@@ -36,12 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.rate_period_engine import period_for_date
-
-from ._periods import (
-    LoanInputs,
-    resolve_periods,
-)
+from app.services.rate_period_engine import RatePeriod, period_for_date
 
 
 @dataclass(frozen=True)
@@ -100,15 +95,18 @@ class LoanState:
 
 
 def resolve_loan(
-    loan_inputs: LoanInputs,
+    periods: list[RatePeriod],
     as_of: date,
 ) -> LoanState:
     """Resolve a loan to its (payment, rate) on *as_of*.
 
     Single-source-of-truth producer for every loan-touching surface.
-    Reads the rate period governing *as_of* off the loan's full period set
-    (:func:`._periods.resolve_periods`): its level P&I is the monthly payment
-    and its rate the current rate.  **It generated a schedule too until plan
+    Reads the rate period governing *as_of* off the loan's full period set:
+    its level P&I is the monthly payment and its rate the current rate.  The
+    caller hands the set in
+    (:func:`app.services.loan_ledger.resolve_periods`) since plan step
+    recurrence:R16-f, which moved its builder beside the one replay, above
+    this package (ruling plan#3984).  **It generated a schedule too until plan
     step recurrence:R16-f** (ruling **R-R53**), the confirmed history plus
     the composer's contractual forward, and summed its interest; it took the
     loan's confirmed view only to seed that forward, so it takes none now.
@@ -116,25 +114,19 @@ def resolve_loan(
     (plan step D2a): the ``balance_at`` seam folds it from the loan's recorded
     events (see the :class:`LoanState` docstring).
 
-    The function is pure: it takes plain data (the :class:`LoanInputs`
-    bundle of model instances and plain Python lists), returns a frozen
+    The function is pure: it takes plain data, returns a frozen
     :class:`LoanState`, and performs no I/O.  This honors the services
     boundary so the resolver is safe to call from any layer (route,
     service, test) and produces deterministic output for a given input.
 
     Args:
-        loan_inputs: The loan's loaded :class:`LoanInputs` bundle; its
-            ``loan_params`` and ``rate_changes`` are read.
+        periods: The loan's rate periods in start-date order, never empty.
         as_of: The evaluation date.  Selects the governing rate period, and
             so the monthly payment and the current rate.
 
     Returns:
         A :class:`LoanState` with the two resolver fields.
     """
-    periods = resolve_periods(
-        loan_inputs.loan_params, loan_inputs.rate_changes,
-    )
-
     # Monthly P&I is the current rate period's level payment, held
     # constant within the period and recast only at an adjustment
     # boundary -- independent of the anchor balance, so a balance

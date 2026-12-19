@@ -853,6 +853,34 @@ class TestTheOutcomeIsTheRecord:
         )
         assert early.cash == Decimal("250.00")
 
+    def test_a_chargeless_payment_on_the_change_day_names_the_old_period(self):
+        """One payment has one rule: due the day a rate changes, it bills the old rate.
+
+        An early extra dated Jan 20 on a loan whose rate steps to 12% that
+        day names the period a charged payment due then would (ruling
+        plan#4832), and one dated Jan 21 the new one.
+        """
+        old = rate_period(_RATE, start_date=date(2026, 1, 1))
+        new = rate_period(Decimal("0.12"), start_date=date(2026, 1, 20))
+        stream = LoanEventStream(
+            charges=[_charge(date(2026, 3, 1))],
+            payments=[
+                _payment(date(2026, 1, 20), "250.00"),
+                _payment(date(2026, 1, 21), "250.00"),
+            ],
+            resets=[_reset(date(2026, 1, 1), "10000.00")],
+            calendar=LoanCalendar(
+                origination_date=date(2026, 1, 1), payment_day=1,
+                term_months=old.term_months_at_start,
+                original_principal=_PRINCIPAL,
+                periods=[old, new], escrow_lines=[],
+            ),
+        )
+        on_the_day, after_it = replay_loan_stream(stream).payment_splits
+        assert on_the_day.charge is None and after_it.charge is None
+        assert on_the_day.period is old
+        assert after_it.period is new
+
     def test_a_chargeless_payment_with_no_calendar_is_refused(self):
         """No period to name is an error, never a silent default."""
         stream = LoanEventStream(

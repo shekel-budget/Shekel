@@ -165,8 +165,12 @@ class TestFinalInstallmentDate:
 class TestContractCharges:
     """Each installment is priced on its OWN date (ruling D5)."""
 
-    def test_each_charge_takes_the_rate_in_force_on_its_installment(self):
-        """A step to 12% on 03-01 reprices March onward, never February."""
+    def test_each_charge_bills_the_rate_in_force_the_day_before_it(self):
+        """A step to 12% on 03-01 reprices April onward, never March's own installment.
+
+        March 1's installment covers February, so it bills the old rate
+        (ruling plan#4832; it took the 12% until then).
+        """
         periods = [
             rate_period(_RATE, start_date=date(2026, 1, 1)),
             replace(
@@ -179,7 +183,7 @@ class TestContractCharges:
         )
         assert [(c.on_date, c.period.annual_rate, c.escrow) for c in charges] == [
             (date(2026, 2, 1), _RATE, _ZERO),
-            (date(2026, 3, 1), Decimal("0.12"), _ZERO),
+            (date(2026, 3, 1), _RATE, _ZERO),
             (date(2026, 4, 1), Decimal("0.12"), _ZERO),
         ]
 

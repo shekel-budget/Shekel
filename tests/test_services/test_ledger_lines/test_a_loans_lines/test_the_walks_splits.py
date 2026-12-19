@@ -279,12 +279,43 @@ class TestComputeLoanPaymentSplits:
 
         Arithmetic: P1 (due 2026-02-01, governed by the 6% origination rate)
         interest 500.00, principal 500.00, balance 99500.00.  A rate change
-        effective 2026-03-01 to 12% governs P2 (due 2026-03-01, the change's
-        own day): interest = round(99500 * 0.12 / 12) = 995.00, principal =
-        1000 - 995 = 5.00.  P2 and not a later payment since plan step
+        effective 2026-02-02 to 12%, the day after P1's installment, governs
+        P2 (due 2026-03-01): interest = round(99500 * 0.12 / 12) = 995.00,
+        principal = 1000 - 995 = 5.00.  The change was effective 2026-03-01
+        until ruling plan#4832; the test below holds that day.  P2 and not a later payment since plan step
         recurrence:R16-c-2: every contractual installment is charged now, so
         a payment skipping March would clear March's interest too (the
         fixture is restated so nothing is left unpaid, ruling R-R103).
+        """
+        with app.app_context():
+            loan = _make_loan(seed_user)
+            _add_rate_change(loan, date(2026, 2, 2), Decimal("0.12000"))
+            _settle_payment(
+                seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
+            )
+            _settle_payment(
+                seed_user, loan, seed_periods[_P2], Decimal("1000.00"),
+            )
+            db.session.commit()
+
+            splits = loan_ledger.compute_loan_payment_splits(
+                loan.id, seed_user["scenario"].id,
+            )
+            assert [(s.interest, s.principal) for s in splits] == [
+                (Decimal("500.00"), Decimal("500.00")),
+                (Decimal("995.00"), Decimal("5.00")),
+            ]
+
+    def test_a_payment_due_on_the_change_day_is_split_at_the_old_rate(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A rate step to 12% effective 2026-03-01 leaves P2, due that day, at 6%.
+
+        The payment due on the change day covers the month before it (ruling
+        plan#4832).  P1 (due 2026-02-01): interest 500.00, principal 500.00,
+        balance 99,500.00.  P2 (due 2026-03-01): interest
+        round(99500 * 0.06 / 12) = 497.50, principal 1000 - 497.50 = 502.50;
+        at 12% it would be 995.00 and 5.00.
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -300,9 +331,11 @@ class TestComputeLoanPaymentSplits:
             splits = loan_ledger.compute_loan_payment_splits(
                 loan.id, seed_user["scenario"].id,
             )
-            assert [(s.interest, s.principal) for s in splits] == [
-                (Decimal("500.00"), Decimal("500.00")),
-                (Decimal("995.00"), Decimal("5.00")),
+            assert [
+                (s.interest, s.principal, s.period.annual_rate) for s in splits
+            ] == [
+                (Decimal("500.00"), Decimal("500.00"), Decimal("0.06000")),
+                (Decimal("497.50"), Decimal("502.50"), Decimal("0.06000")),
             ]
 
     def test_actual_amount_drives_the_split(

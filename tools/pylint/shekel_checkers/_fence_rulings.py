@@ -500,6 +500,18 @@ _FENCED_MODULE_RULINGS = {
             #     derived snapshot already public from ``rate_period_engine``,
             #     and no amount owed can be read off it.
             "contract_charges",
+            # One installment's charge, the value ``contract_charges`` lists
+            # (plan step recurrence:R16-f): its ruling, for one date.
+            "installment_charge",
+            # A loan's RATE PERIODS (plan step recurrence:R16-f, ruling
+            # plan#3984): its rates and the level payment each bills --
+            # contract terms, not a balance.  A recast the lender did not
+            # state amortizes a balance the replay reaches INSIDE the builder
+            # (``_owed_after``, module-private); what comes back is the
+            # payment.  ``resolve_periods`` was ruled under
+            # ``app.services.loan_resolver`` until that step moved it here.
+            "build_rate_periods",
+            "resolve_periods",
             # The real principal/interest/escrow split of a payment -- a
             # decomposition of CASH, not an account balance.  The whole-loan list
             # and its per-payment construction carry one ruling: cash in, four
@@ -893,16 +905,17 @@ _FENCED_MODULE_RULINGS = {
         # ROWS, no balance-at-T).  Its contractual forward went at plan step
         # recurrence:R16-f.
         "compute_payoff_scenarios",
-        # Rate-period machinery: the period set -- contract terms, not
-        # balances.  The level P&I and the annual rate of the period
+        # Rate-period machinery was ruled here: the period set
+        # (``resolve_periods``), until plan step recurrence:R16-f moved its
+        # builder to ``app.services.loan_ledger``, whose entry rules it now;
+        # the level P&I and the annual rate of the period
         # containing a date (``compute_monthly_payment_baseline``,
-        # ``current_rate_baseline``) were ruled here too until plan task
-        # plan#3498 deleted them (ruling plan#3496), and the amortization
+        # ``current_rate_baseline``), until plan task
+        # plan#3498 deleted them (ruling plan#3496); and the amortization
         # engine's projection terms off the period set (``engine_terms``)
         # until plan step recurrence:R16-f deleted them with the projection;
         # each entry went in the same edit, for the reason the
         # ``row_valuation`` entry gives.
-        "resolve_periods",
         # How the note accrues interest: the stored convention id read back as
         # its enum member (plan step recurrence:R16-d) -- a contract term, the
         # furthest thing from a balance.

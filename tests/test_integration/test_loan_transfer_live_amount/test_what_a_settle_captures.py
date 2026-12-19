@@ -420,10 +420,13 @@ def test_each_payments_cash_is_its_own_installments_pi(
         period 1 P&I = 1,500.00 (the lender's recorded recast)
         escrow       = 3600 / 12 = 300.00
 
-        installment before 2026-04-01 -> 1,199.10 + 300.00 = 1,499.10
-        installment on/after it       -> 1,500.00 + 300.00 = 1,800.00
+        installment on/before 2026-04-01 -> 1,199.10 + 300.00 = 1,499.10
+        installment after it             -> 1,500.00 + 300.00 = 1,800.00
 
-    Both figures must appear, and the split must fall on the recast date.  A
+    The installment due ON the recast date bills the old payment (ruling
+    plan#4832: it covers the month before the change); it billed the new one
+    until then.  Both figures must appear, and the split must fall on the
+    recast date.  A
     fixture whose payments all landed on one side of the boundary would assert
     the same thing about a producer that read one clock, which is why the
     boundary itself is asserted rather than the figures alone.
@@ -469,9 +472,10 @@ def test_each_payments_cash_is_its_own_installments_pi(
         assert set(priced.values()) == {Decimal("1499.10"), Decimal("1800.00")}, (
             f"the fixture did not straddle the recast: {sorted(priced.items())}"
         )
+        assert date(2026, 4, 1) in priced, "no payment is due on the recast day"
         for due, cash in priced.items():
             expected = (
-                Decimal("1800.00") if due >= date(2026, 4, 1)
+                Decimal("1800.00") if due > date(2026, 4, 1)
                 else Decimal("1499.10")
             )
             assert cash == expected, (

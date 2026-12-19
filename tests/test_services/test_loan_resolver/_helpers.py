@@ -18,6 +18,7 @@ from app.services.loan_ledger import (
     LoanResetEvent,
     PaymentOutcome,
     contract_line,
+    resolve_periods,
     with_contract_charges,
 )
 
@@ -153,7 +154,7 @@ def _contract_installments(
     nothing) and the term's last closes the loan
     (``loan_ledger.contract_line``).  The calendar is the
     loan's terms over its full rate-period set
-    (:func:`~app.services.loan_resolver.resolve_periods` over
+    (:func:`~app.services.loan_ledger.resolve_periods` over
     *rate_changes*), the set :func:`~app.services.loan_resolver.resolve_loan`
     reads the card's payment off, so the two read one statement of each
     period's P&I.  *These tests read that contract off
@@ -164,7 +165,7 @@ def _contract_installments(
         payment_day=params.payment_day,
         term_months=params.term_months,
         original_principal=params.original_principal,
-        periods=loan_resolver.resolve_periods(params, rate_changes),
+        periods=resolve_periods(params, rate_changes),
         escrow_lines=(),
     )
     facts = with_contract_charges(

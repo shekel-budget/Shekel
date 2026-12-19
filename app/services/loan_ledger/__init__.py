@@ -64,6 +64,10 @@ walk needs no fence (plan step D-fold).
   period governing it and the escrow in force on its date.  Pure.  Since plan
   step recurrence:R16-c-2 (ruling **R-R100**) every walk's charges come from it
   through :func:`with_contract_charges`.
+* :mod:`._periods` -- the loan's rate periods, each with the level payment it
+  bills: a recast the lender did not state amortizes what the ONE replay says
+  the contract leaves owing when the rate changes (plan step recurrence:R16-f,
+  ruling plan#3984).  Pure.
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -137,6 +141,7 @@ from ._walk import (
 from ._charges import AccrualCharge, LoanCalendar
 from ._calendars import LoanCalendars
 from ._contract import closing_cash, contract_line, contract_projections
+from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
     ClosingCash,
     LoanCashEvent,
@@ -169,6 +174,7 @@ __all__ = [
     "PaymentOutcome",
     "ResetOutcome",
     "anchor_visible_on",
+    "build_rate_periods",
     "compute_loan_payment_splits",
     "closing_cash",
     "contract_line",
@@ -181,6 +187,7 @@ __all__ = [
     "projection_boundary",
     "replay_loan_events",
     "replay_loan_stream",
+    "resolve_periods",
     "walk_loan_ledger",
     "walk_loan_ledgers",
     "with_contract_charges",

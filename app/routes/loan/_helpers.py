@@ -672,8 +672,7 @@ def build_baseline_scenarios(account, balance_ctx):
     refinance calculator's current side read the contract line, the one
     replay over the loan's facts with the contract's cash
     (:func:`~app.services.balance_at.loan_contract_installments`), and the
-    composer, which no longer reads the loan's terms, takes no
-    :class:`loan_resolver.LoanInputs`.
+    composer no longer reads the loan's terms.
     **It composes no planned trajectory since plan step R7d-g-3** (ruling
     **R-R88**): what the loan is projected to PAY is the balance seam's forward
     plan, read through :func:`~app.services.balance_at.loan_installments` and

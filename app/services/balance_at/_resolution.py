@@ -57,6 +57,7 @@ from datetime import date
 from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import loan_resolver
+from app.services.loan_ledger import resolve_periods
 from app.services.loan_loaders import (
     load_loan_anchor_facts,
     load_loan_params,
@@ -391,7 +392,7 @@ def resolve_loan_bundle(
         account.id, account.user_id,
     )
     state = loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(params, context.rate_changes), ctx.as_of,
+        resolve_periods(params, context.rate_changes), ctx.as_of,
     )
     return ResolvedLoan(
         params=params,

@@ -75,13 +75,16 @@ from app.services import (
     card_statement,
     installment_calendar,
     loan_loaders,
-    loan_resolver,
     rate_period_engine,
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._plan import loan_plan
 from app.services.cash_ledger import _loan_installment
-from app.services.loan_ledger import walk_loan_ledger
+from app.services.loan_ledger import (
+    build_rate_periods,
+    resolve_periods,
+    walk_loan_ledger,
+)
 from app.services.pay_calendar import _grid
 from app.services.pay_rhythm import Monthly, SemiMonthly
 from app.services import recurrence
@@ -354,8 +357,13 @@ def pure_loan_engines():
                 periods_digest.add([
                     (p.index, p.start_date, p.annual_rate, p.period_pi,
                      p.start_month_index, p.term_months_at_start)
-                    for p in rate_period_engine.build_rate_periods(
-                        terms=terms, rate_changes=None, recorded_period_pi=None,
+                    # Due the 1st, so every boundary here is on or after its
+                    # month's due day and the digest is R25's own: the
+                    # builder took no due day until plan step
+                    # recurrence:R16-f, and counted months.
+                    for p in build_rate_periods(
+                        terms=terms, payment_day=1, rate_changes=None,
+                        recorded_period_pi=None,
                     )
                 ])
     print(periods_digest.line())
@@ -459,7 +467,7 @@ def production_copy():
     loans = db.session.query(LoanParams).order_by(LoanParams.account_id).all()
     for params in loans:
         account = db.session.get(Account, params.account_id)
-        periods = loan_resolver.resolve_periods(
+        periods = resolve_periods(
             params, loan_loaders.load_rate_changes(params.account_id),
         )
         print(f"LOAN {account.name} periods={[

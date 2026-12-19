@@ -21,9 +21,12 @@ sub-modules; the public surface is re-exported here so
 ``from app.services.loan_resolver import resolve_loan`` and
 ``loan_resolver.compute_payoff_scenarios`` keep working unchanged:
 
-* :mod:`._periods` -- the shared foundation: rate-period construction,
-  the :class:`ConfirmedLedgerView` the loan page's rows are read off, and the
-  :class:`LoanInputs` bundle :func:`resolve_loan` takes.  It selected the
+* :mod:`._periods` -- the shared foundation: how the note accrues interest
+  (:func:`accrual_convention`) and the :class:`ConfirmedLedgerView` the loan
+  page's rows are read off.  It built the loan's rate periods until plan step
+  recurrence:R16-f moved the builder beside the one replay
+  (:func:`app.services.loan_ledger.resolve_periods`, ruling plan#3984), and
+  :func:`resolve_loan` takes the periods since.  It selected the
   loan's governing anchor too (``select_latest_anchor``) until plan task
   plan#4165: its one reader was the contract's old forward, gone at plan step
   recurrence:R16-f.  The same step deleted its map of the periods onto the
@@ -62,12 +65,11 @@ triple.  Two failure modes appeared on the displayed cards:
 
 The resolver collapses both onto a single derivation:
 
-1. Build the loan's fixed-rate periods from its immutable terms and its
-   rate-change feed (:func:`resolve_periods`, over
-   ``rate_period_engine.build_rate_periods``).  Each period's level P&I is
-   the lender's recorded recast where one is recorded, else the contract's
-   amortization at the period's start (for the origination period, the
-   original principal over the full term).
+1. Take the loan's fixed-rate periods, built from its immutable terms and
+   its rate-change feed (:func:`app.services.loan_ledger.resolve_periods`).
+   Each period's level P&I is the lender's recorded recast where one is
+   recorded, else the contract's amortization at the period's start (for the
+   origination period, the original principal over the full term).
 2. Read the period governing ``as_of``: its level P&I is the monthly payment
    and its rate the current rate.  An ARM's payment is therefore one
    constant for every ``as_of`` inside a fixed-rate window (the E-02
@@ -93,10 +95,10 @@ the true-up corrects the balance only
 
 * Not a query layer.  Callers load the ``LoanParams`` row and its
   ``RateChangeRecord`` feed themselves (typically via
-  ``loan_payment_service.load_loan_context`` for the rate-change feed), and
-  the balance seam folds the confirmed view the composer reads.  *Callers
-  loaded the anchor facts too (``loan_loaders.load_loan_anchor_facts``)
-  until plan task plan#4165.*
+  ``loan_payment_service.load_loan_context`` for the rate-change feed) and
+  build the periods from them, and the balance seam folds the confirmed view
+  the composer reads.  *Callers loaded the anchor facts too
+  (``loan_loaders.load_loan_anchor_facts``) until plan task plan#4165.*
 * Not a payment reader.  It took the loan's prepared payment feed
   (``loan_payment_service.prepare_payments_for_engine``) until plan step
   recurrence:R16-e; the confirmed view states what was paid.
@@ -110,9 +112,7 @@ from ._payoff import (
 )
 from ._periods import (
     ConfirmedLedgerView,
-    LoanInputs,
     accrual_convention,
-    resolve_periods,
 )
 from ._state import (
     LoanState,
@@ -121,11 +121,9 @@ from ._state import (
 
 __all__ = [
     "ConfirmedLedgerView",
-    "LoanInputs",
     "LoanState",
     "PayoffScenarios",
     "accrual_convention",
     "compute_payoff_scenarios",
     "resolve_loan",
-    "resolve_periods",
 ]

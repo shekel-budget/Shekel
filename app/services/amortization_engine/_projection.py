@@ -37,9 +37,9 @@ class RateChangeRecord:
     """A historical or scheduled rate change applied to an ARM loan.
 
     The transport record for a loan's rate history (one per
-    ``RateHistory`` row): the rate-period engine consumes the list to
+    ``RateHistory`` row): the rate-period builder consumes the list to
     place period boundaries and resolve each period's rate and recorded
-    P&I (:func:`~app.services.rate_period_engine.build_rate_periods`),
+    P&I (:func:`~app.services.loan_ledger.build_rate_periods`),
     and the loan's walk charges each installment under the period it
     falls in (:attr:`app.services.loan_ledger.AccrualCharge.period`).
     *The resulting periods fed the contract's forward projection too, as
@@ -51,7 +51,7 @@ class RateChangeRecord:
             (e.g., Decimal("0.065") for 6.5%).  Must be >= 0.
         monthly_pi: Optional recorded recast P&I (principal + interest,
             no escrow) the lender set when this rate took effect.  The
-            rate-period engine holds it constant for the period this
+            rate-period builder holds it constant for the period this
             change begins; ``None`` means that period's P&I is derived
             by amortization instead.  Must be > 0 when present.
     """

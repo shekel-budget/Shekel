@@ -34,6 +34,7 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import (
     loan_payment_service,
+    loan_ledger,
     loan_resolver,
     savings_dashboard_service,
 )
@@ -328,7 +329,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
 
         ctx = loan_payment_service.load_loan_context(account.id)
         resolver_state = loan_resolver.resolve_loan(
-            loan_resolver.LoanInputs(loan_params, ctx.rate_changes),
+            loan_ledger.resolve_periods(loan_params, ctx.rate_changes),
             date.today(),
         )
         # Resolver-side stability lock: the same value Commit 13's

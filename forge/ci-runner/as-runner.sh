@@ -1,9 +1,9 @@
 #!/bin/bash
 # Run a command as the job machine's runner account, in the environment every
 # job gets.  Installed in the root disk as /usr/local/sbin/shekel-as-runner
-# (forge/ci-runner/README.md).  init.sh starts Gitea's runner through it, and
-# a machine's console runs a job's commands through it (suite-job.sh), so a job
-# run by hand or by a test sees what a job run by the runner sees.
+# (forge/ci-runner/README.md).  init.sh starts Gitea's runner through it, and a
+# command run through it on a machine's console, by hand or by a test, sees what
+# a job run by the runner sees.
 #
 # The environment is the one a job on GitHub's runner reads, as far as Shekel's
 # jobs read it: the account's names and home, a PATH, and XDG_RUNTIME_DIR, the

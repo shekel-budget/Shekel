@@ -10,9 +10,7 @@
 # The root disk trusts the authority of the server of CI's inputs, which
 # forge/ci-inputs/install.sh apply makes on this host, so that comes first.
 # It refuses any other daemon: the system daemon runs production.  Installing
-# what it writes takes root, and is the runbook's (README.md).  suite-inputs.sh
-# sources this file for rootless_docker, check_rootless_daemon and
-# name_by_sha256.
+# what it writes takes root, and is the runbook's (README.md).
 
 set -euo pipefail
 
@@ -97,6 +95,4 @@ build_main() {
     done
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-    build_main "$@"
-fi
+build_main "$@"

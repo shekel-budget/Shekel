@@ -83,6 +83,7 @@ action="$(pin git "^${ACTION}\$")"
 base="$(sed -n 's/^FROM \(python:[^ ]*\).*/\1/p' "${checkout}/Dockerfile" | sort -u)"
 asked="${run_id} ${wheel% *} ${image#* } ${action#* } ${base} ${PACKAGE}"
 
+# The app refuses to start without LC_ALL, which CI's jobs take from scripts/test.sh.
 render_workflow() {
     workflow_head
     cat <<EOF
@@ -96,6 +97,8 @@ render_workflow() {
         with:
           install: all
       - name: The tests' database image
+        env:
+          LC_ALL: C.UTF-8
         run: python scripts/build_test_db_image.py
       - name: The app's image
         uses: \$/.github/actions/build-image

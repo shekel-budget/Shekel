@@ -8,9 +8,8 @@ import re
 import shutil
 import subprocess
 
-import yaml
-
 from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import committed_services
 
 
 # ── Files under assertion ──────────────────────────────────────────
@@ -38,6 +37,9 @@ DEPLOY_README = REPO_ROOT / "deploy" / "README.md"
 DOCKER_PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "docker-publish.yml"
 
 
+RELEASE_SKILL = REPO_ROOT / ".claude" / "skills" / "release" / "SKILL.md"
+
+
 # The Python base image's FROM lines.  We do not pin to a specific
 # digest here because the digest is expected to rotate over time; the
 # assertion is that the digest pin EXISTS, not that it points at one
@@ -59,13 +61,11 @@ UV_STAGE_PATTERN = re.compile(
 )
 
 
-# Pattern matching the ``SHEKEL_IMAGE_DIGEST`` interpolation in the
-# prod override.  Required-form (``:?``) is what makes the missing-
-# digest case a hard parse failure instead of a silent fallback to
-# ``:latest``.
-REQUIRED_DIGEST_INTERPOLATION_PATTERN = re.compile(
-    r"image:\s+ghcr\.io/saltyreformed-labs/shekel@\$\{SHEKEL_IMAGE_DIGEST:\?[^}]+\}",
-)
+#: The prod override's whole app image: the ``SHEKEL_IMAGE`` interpolation alone, the
+#: image's full reference read from ``.env`` (ruling D11), so the line names no address of
+#: its own.  Required-form (``:?``) is what makes the missing-pin case a hard parse failure
+#: instead of a silent fallback to ``:latest``.
+REQUIRED_PIN_PATTERN = re.compile(r"\$\{SHEKEL_IMAGE:\?[^}]+\}")
 
 
 DOCKER_SUBPROCESS_TIMEOUT_S = 60
@@ -266,29 +266,32 @@ def _taken_from_elsewhere(stage: list[str]) -> list[str]:
 TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 
 
-#: The images whose own line carries no digest, each as ``(compose file, service)``: the
-#: app's.  The base file names it ``:latest`` for an end user's ``docker compose up``, and
-#: the prod override pins it through ``SHEKEL_IMAGE_DIGEST``
-#: (:class:`TestProdComposeOverridePinsByDigest`).
+#: The images whose own line carries no digest, each as ``(compose file, service)``.
+#:
+#: - The app's: the base file names it ``:latest`` for an end user's ``docker compose up``,
+#:   and the prod override pins it through ``SHEKEL_IMAGE``, the image's full reference
+#:   (:class:`TestProdComposeOverridePinsByDigest`).
+#: - The image scan's probe, production's own image, whichever it is running (ruling
+#:   plan#4234): ``tools/update/scan.py`` reads the id of the image production's container
+#:   runs, refuses one that is not ``sha256:`` and its 64 hex digits, runs no probe unless
+#:   the load names that image, and hands the probe, as ``SCAN_PROBE``, the name it gives that
+#:   image for the run alone (ruling plan#4274; ``tools/update/test_scan.py``'s
+#:   ``test_a_container_that_names_no_image_digest_saves_nothing`` and
+#:   ``test_a_load_that_names_another_image_runs_no_probe``); its line is that variable
+#:   alone, required (``tests/test_deploy/test_scan_compose.py``'s
+#:   ``test_it_runs_the_loaded_image_s_own_python``).
 PINNED_ELSEWHERE = frozenset({
     ("docker-compose.yml", "app"),
     ("deploy/docker-compose.prod.yml", "app"),
+    # The migrate service runs the app's image (the anchor on the app's line).
+    ("docker-compose.yml", "migrate"),
+    ("deploy/docker-compose.prod.yml", "migrate"),
+    ("docker-compose.scan.yml", "probe"),
 })
 
 
 def _compose_images() -> tuple[list[str], dict[tuple[str, str], str]]:
-    """Every committed compose file (``git ls-files``, so a new one anywhere in the tree is
-    read too) and every ``image:`` its services name, by ``(compose file, service)``."""
-    listed = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "--", "*compose*.yml", "*compose*.yaml"],
-        capture_output=True, text=True, check=True, timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-    )
-    files = listed.stdout.split()
-    images: dict[tuple[str, str], str] = {}
-    for name in files:
-        with (REPO_ROOT / name).open(encoding="utf-8") as fh:
-            services = yaml.safe_load(fh).get("services") or {}
-        for service, spec in services.items():
-            if "image" in spec:
-                images[(name, service)] = spec["image"]
-    return files, images
+    """Every committed compose file and every ``image:`` its services name, by ``(compose
+    file, service)``, read from the one walk of them (:func:`committed_services`)."""
+    files, services = committed_services()
+    return files, {where: spec["image"] for where, spec in services.items() if "image" in spec}

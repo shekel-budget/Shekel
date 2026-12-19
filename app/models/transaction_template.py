@@ -8,6 +8,7 @@ recurrence engine uses templates to auto-generate Transaction rows into
 future pay periods.
 """
 
+from app import ref_cache
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
 from app.models.mixins import (
@@ -188,6 +189,22 @@ class TransactionTemplate(
         readers load and ask.
         """
         return self.recurrence_rule is not None
+
+    @property
+    def is_income(self):
+        """True when this definition's rows are income.
+
+        Generation copies the definition's ``transaction_type_id`` onto every
+        row it writes (``recurrence_engine._amounts._derive_row_fields``), so
+        this is :attr:`Transaction.is_income` asked of the definition, and both
+        ask the one test (:func:`app.ref_cache.transaction_type_is_income`).
+        Its readers ask it of a definition whose row does not exist yet: the
+        balance seam's estimate, for the side of the account an occurrence
+        moves money on, and the salary pricer's income gate
+        (``cash_ledger.transaction_definition_cash_by_row``), task plan#4154.
+        Each spelled the comparison by hand until then.
+        """
+        return ref_cache.transaction_type_is_income(self.transaction_type_id)
 
     def __repr__(self):
         return f"<TransactionTemplate {self.id} '{self.name}'>"

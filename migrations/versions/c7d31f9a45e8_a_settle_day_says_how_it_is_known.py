@@ -93,11 +93,11 @@ out.  No trigger is attached and ``EXPECTED_TRIGGER_COUNT`` is unchanged.
 so their existing triggers record the new column with no change here.
 
 **Inline seed rationale.**  The three rows are seeded here rather than deferred
-to the entrypoint's ``seed_reference_data`` pass, so ``ref_cache.init()`` resolves
+to the deploy's ``seed_reference_data`` pass, so ``ref_cache.init()`` resolves
 ``SettledDayBasisEnum`` immediately after a bare ``flask db upgrade`` -- an enum
 member with no matching row is a fatal ``RuntimeError`` at app start.
 ``ON CONFLICT (name) DO NOTHING`` keeps it idempotent against a re-run and against
-the entrypoint's later reseed, which carries the identical rows via
+the deploy's later reseed, which carries the identical rows via
 ``app/ref_seeds.py``.
 
 **The downgrade is lossless for every value the older schema can hold.**  It drops

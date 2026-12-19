@@ -5,11 +5,12 @@
 # /home/josh/.claude/plans/review-my-dev-docker-jiggly-quokka.md.
 #
 # Idempotent within reason -- skips steps whose output already exists.
-# Run from the repo root.  After this completes the operator runs
-# ``cd /opt/docker/shekel && docker compose down && docker compose up -d``
-# to roll the stack.  This script intentionally STOPS short of that
-# recreate so the operator has a chance to review the merged config
-# (printed at the end of step 7) before pulling the trigger.
+# Run from the repo root.  This script intentionally STOPS short of
+# recreating the stack, so the operator has a chance to review the merged
+# config (step 7 says where it is) before pulling the trigger.  What it
+# prints last is what to run next, and it asks the pinned image which that
+# is: the recreate, or, when that image cannot run under the files step 7
+# copied, runbook 2.6 and no recreate.
 #
 # Sudo is required ONLY for the cert chown (uid 70).  Everything else
 # runs as the invoking user, relying on josh:josh ownership of
@@ -19,15 +20,16 @@
 # Step-list:
 #   1. Generate Postgres TLS cert (sudo for chown)
 #   2. Create /opt/docker/shekel/{secrets,deploy/postgres} dirs
-#   3. Migrate four high-sensitivity secrets from .env to files, and write
-#      Valkey's password file from .env
+#   3. Migrate the secrets from .env to files, and make the database
+#      owner's password file; set each file's mode for its readers
 #   4. Rewrite /opt/docker/shekel/.env (placeholders + new vars)
 #   5. Create shekel-frontend network if missing
 #   6. Update shared Nginx vhost (deploy/nginx-shared/conf.d/shekel.conf)
-#   7. Copy repo compose files and deploy/valkey/ to /opt/docker/shekel/
+#   7. Copy repo compose files, deploy/valkey/ and
+#      deploy/postgres/provision_roles.sh to /opt/docker/shekel/
 #
 # Exit codes:
-#   0 -- all steps succeeded; operator may proceed with recreate.
+#   0 -- all steps succeeded; operator may proceed with what it printed last.
 #   1 -- a precondition failed; nothing was changed past the failure.
 #   2 -- a destructive step refused because the input was unsafe.
 
@@ -36,6 +38,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROD_ROOT=/opt/docker/shekel
 SHARED_NGINX_CONF_D=/opt/docker/nginx/conf.d
+# What step 4 leaves in .env for each secret it moves to a file, which the
+# base docker-compose.yml's ${VAR:?...} interpolation needs; step 3 reads it
+# as no value, so it is never written to a file as the secret.
+SECRET_PLACEHOLDER=replaced_by_docker_secret
+
+# image_holds_program, which the closing text asks the pinned image with.
+# shellcheck source=_container_lib.sh
+source "$REPO_ROOT/scripts/_container_lib.sh"
 
 log() { printf '\n\033[1;36m== %s ==\033[0m\n' "$*"; }
 warn() { printf '\033[1;33mWARN: %s\033[0m\n' "$*" >&2; }
@@ -70,7 +80,7 @@ fi
 [[ -d "$PROD_ROOT/secrets" ]] || die "could not create $PROD_ROOT/secrets"
 chmod 0700 "$PROD_ROOT/secrets"
 
-# ── 3. Migrate four secrets from .env to files ────────────────────
+# ── 3. Migrate secrets from .env to files ─────────────────────────
 log "Step 3: migrate secrets to files"
 extract_env_value() {
     # Echo the key's value, or EMPTY when the line is absent -- never a
@@ -87,96 +97,109 @@ extract_env_value() {
     grep -E "^${key}=" "$PROD_ROOT/.env" | sed -n '1p' | cut -d= -f2- || true
 }
 
-for pair in \
-    "SECRET_KEY:secret_key" \
-    "POSTGRES_PASSWORD:postgres_password" \
-    "APP_ROLE_PASSWORD:app_role_password" \
-    "TOTP_ENCRYPTION_KEY:totp_encryption_key"; do
-    env_key=${pair%%:*}
-    file_name=${pair##*:}
-    target="$PROD_ROOT/secrets/$file_name"
-    if [[ -s "$target" ]]; then
-        warn "$target already non-empty -- skipping"
-        continue
+secret_from_env() {
+    # Echo the key's value in .env when it is a real one, else EMPTY: the
+    # placeholder a previous run's step 4 left is no secret, and writing it
+    # to a file would make a published string the password.
+    local value
+    # shellcheck disable=SC2311 # extract_env_value never fails (its comment), so the set -e bash drops inside $() masks nothing
+    value=$(extract_env_value "$1")
+    if [[ "$value" == "$SECRET_PLACEHOLDER" ]]; then
+        value=""
     fi
-    value=$(extract_env_value "$env_key")
-    if [[ -z "$value" ]]; then
-        die "$env_key missing or empty in $PROD_ROOT/.env -- cannot migrate to file"
-    fi
-    # ``printf '%s'`` writes the exact bytes with no trailing newline.
-    # The entrypoint's _load_secret helper strips a trailing newline
-    # for forgiveness, but printf-style is the documented form.
-    # umask-first so the file is NEVER world-readable, even for the
-    # instant before chmod (OPS/SH-22).
-    (
-        umask 077
-        printf '%s' "$value" >"$target"
-    )
-    chmod 0600 "$target"
-    # shellcheck disable=SC2312 # wc -c is a display-only byte count for the wrote message; the file was just written (the preceding chmod would have aborted on a missing file)
-    echo "wrote $target ($(wc -c <"$target") bytes)"
-done
+    printf '%s' "$value"
+}
 
-# Valkey's password file, which the override's valkey service and app
-# both read (ruling plan#2633), so step 4 leaves a placeholder in .env
-# for it as for the four above.  0640, not 0600: the valkey container
-# reads it as uid 999 gid 1000, gid 1000 is the operating user's group,
-# and compose v2 ignores the secret reference's mode; the app reads it
-# as uid 1000, its owner.
-valkey_target="$PROD_ROOT/secrets/valkey_password"
-if [[ -s "$valkey_target" ]]; then
-    warn "$valkey_target already non-empty -- skipping"
-else
-    value=$(extract_env_value SHEKEL_VALKEY_PASSWORD)
-    [[ -n "$value" ]] || die "SHEKEL_VALKEY_PASSWORD missing or empty in $PROD_ROOT/.env -- cannot write $valkey_target"
-    (
-        umask 027
-        printf '%s' "$value" >"$valkey_target"
-    )
-    chmod 0640 "$valkey_target"
-    # shellcheck disable=SC2312 # wc -c is a display-only byte count for the wrote message, as in the loop above
-    echo "wrote $valkey_target ($(wc -c <"$valkey_target") bytes)"
-fi
+make_secret() {
+    # make_secret FILE MODE ENV_KEY [generate]: make secrets/FILE when it is
+    # missing or empty, then set its MODE, a file already there included.
+    #
+    # Its value is .env's ENV_KEY.  With no real value there, a migrated
+    # secret is refused, since it must be the one already in use (a session
+    # key, the key the TOTP secrets are encrypted with, a password the
+    # database holds), and one marked ``generate`` is made new: the
+    # database owner's, which the provisioning script sets from this file.
+    # A new one is the documented generator's (docs/runbook_secrets.md),
+    # URL-safe because _database_url puts it in the migrate service's URL
+    # unencoded (scripts/_entrypoint_lib.sh).
+    #
+    # ``printf '%s'`` writes the exact bytes with no trailing newline: the
+    # loaders strip one for forgiveness, but printf-style is the documented
+    # form.  umask-first so the file is never more open than owner-only,
+    # even for the instant before chmod (OPS/SH-22).  Only the byte count
+    # and the value's origin are printed, never the value.
+    local file=$1 mode=$2 env_key=$3 if_absent=${4:-refuse}
+    local target="$PROD_ROOT/secrets/$file" value origin
+    if [[ -s "$target" ]]; then
+        warn "$target already non-empty -- keeping its value"
+    else
+        # shellcheck disable=SC2311 # secret_from_env never fails: extract_env_value cannot, and its test and printf do not; an empty value is refused below
+        value=$(secret_from_env "$env_key")
+        origin="from .env's $env_key"
+        if [[ -z "$value" && "$if_absent" == generate ]]; then
+            value=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")') \
+                || die "python3 could not generate a password for $target"
+            origin="a new password"
+        fi
+        [[ -n "$value" ]] || die "$target is missing, and $PROD_ROOT/.env holds no value for $env_key: it is absent, empty, or the placeholder a previous run left (that run's .env.bak.* holds the value it replaced)"
+        (
+            umask 077
+            printf '%s' "$value" >"$target"
+        )
+        # shellcheck disable=SC2312 # wc -c is a display-only byte count for the wrote message; the file was just written (the redirection above would have aborted on a failed write)
+        echo "wrote $target ($(wc -c <"$target") bytes, $origin)"
+    fi
+    chmod "$mode" "$target"
+}
+
+# Each file, its mode and where its value comes from.  Compose v2 ignores
+# a secret reference's uid, gid and mode, so the container sees the HOST
+# file, and the mode follows the container user that reads it:
+#   0600  read by the app alone, as uid 1000, the operating user, the
+#         file's owner.
+#   0644  read by the db container too, as uid 70 (postgres), which gets
+#         only the "other" bits: the superuser's password, and the two
+#         logins' passwords that deploy/postgres/provision_roles.sh sets
+#         (ruling plan#3413).  The 0700 secrets/ directory contains them.
+#   0640  Valkey's, which the valkey service and the app both read (ruling
+#         plan#2633): the valkey image runs as uid 999 gid 1000, and gid
+#         1000 is the operating user's group on this host.
+make_secret secret_key 0600 SECRET_KEY
+make_secret totp_encryption_key 0600 TOTP_ENCRYPTION_KEY
+make_secret postgres_password 0644 POSTGRES_PASSWORD
+make_secret app_role_password 0644 APP_ROLE_PASSWORD
+make_secret owner_role_password 0644 OWNER_ROLE_PASSWORD generate
+make_secret valkey_password 0640 SHEKEL_VALKEY_PASSWORD
 
 # ── 4. Rewrite /opt/docker/shekel/.env ────────────────────────────
 log "Step 4: rewrite $PROD_ROOT/.env"
 
-# Carry the current image digest forward unchanged -- we are NOT
-# image-bumping as part of this reconciliation. Post-C-36 the digest
-# lives in .env as SHEKEL_IMAGE_DIGEST (the canonical layout this script
-# itself installs); the grep fallback covers only the legacy layout
-# where the digest sat inline on the shekel image line. The original
-# primary pipeline here was dead logic -- grep -oE emits bare digests,
-# so the downstream `grep -A1 saltyreformed` could never match -- and
-# its fallback died under set -e BEFORE the crafted die() could run
-# when nothing matched (OPS/SH-11). NOTE the fallback greps the SHEKEL
-# image line specifically: a bare 'first sha256 in the file' would now
-# match the postgres digest pin.
-compose_image_digest() {
-    # Echo the first digest on a SHEKEL image line of the legacy compose
-    # layout, or EMPTY -- never a non-zero status; the caller's die names
-    # both places it looked.  Ends in `sed -n '1p'`, not `head -1` (plan
-    # step balance:X-dm), for the reason extract_env_value gives.
-    grep -E 'image:.*saltyreformed/shekel' "$PROD_ROOT/docker-compose.yml" \
-        | grep -oE 'sha256:[0-9a-f]{64}' | sed -n '1p' || true
-}
-current_digest=$(extract_env_value SHEKEL_IMAGE_DIGEST)
-if [[ -z "$current_digest" ]]; then
-    current_digest=$(compose_image_digest)
-fi
-[[ -n "$current_digest" ]] || die "could not determine the image digest: no SHEKEL_IMAGE_DIGEST in $PROD_ROOT/.env and no inline digest on the shekel image line of $PROD_ROOT/docker-compose.yml"
+# Carry the image pin forward unchanged -- we are NOT image-bumping as
+# part of this reconciliation.  The pin is the image's full reference,
+# SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352), which
+# the override step 7 copies in reads and shekel-deploy moves.  A .env
+# without it is refused here, before the rewrite: SHEKEL_IMAGE_DIGEST,
+# the layout before, names no address, and nothing reads it now.
+# shellcheck disable=SC2311 # as in step 3: it never fails, and an empty value is refused below
+current_image=$(extract_env_value SHEKEL_IMAGE)
+[[ -n "$current_image" ]] || die "no SHEKEL_IMAGE in $PROD_ROOT/.env: set it to the full reference of the image production runs, <address>@sha256:<digest>, as docker inspect shekel-prod-app --format '{{.Config.Image}}' prints it"
 
 # Carry forward the values that should survive: SEED_USER_*,
 # GUNICORN_WORKERS, NGINX_PORT, AUDIT_RETENTION_DAYS, LOG_LEVEL,
-# SLOW_REQUEST_THRESHOLD_MS, TOTP_ENCRYPTION_KEY_OLD.
-SEED_USER_EMAIL=$(extract_env_value SEED_USER_EMAIL)
-SEED_USER_PASSWORD=$(extract_env_value SEED_USER_PASSWORD)
-SEED_USER_DISPLAY_NAME=$(extract_env_value SEED_USER_DISPLAY_NAME)
-GUNICORN_WORKERS=$(extract_env_value GUNICORN_WORKERS)
-NGINX_PORT=$(extract_env_value NGINX_PORT)
-AUDIT_RETENTION_DAYS=$(extract_env_value AUDIT_RETENTION_DAYS)
-LOG_LEVEL=$(extract_env_value LOG_LEVEL)
-SLOW_REQUEST_THRESHOLD_MS=$(extract_env_value SLOW_REQUEST_THRESHOLD_MS)
+# SLOW_REQUEST_THRESHOLD_MS.  One directive for the group: each call
+# never fails, and an absent key is an empty value, which the heredoc
+# below defaults or writes empty.
+# shellcheck disable=SC2311 # as in step 3: extract_env_value never fails, so the set -e bash drops inside each $() masks nothing
+{
+    SEED_USER_EMAIL=$(extract_env_value SEED_USER_EMAIL)
+    SEED_USER_PASSWORD=$(extract_env_value SEED_USER_PASSWORD)
+    SEED_USER_DISPLAY_NAME=$(extract_env_value SEED_USER_DISPLAY_NAME)
+    GUNICORN_WORKERS=$(extract_env_value GUNICORN_WORKERS)
+    NGINX_PORT=$(extract_env_value NGINX_PORT)
+    AUDIT_RETENTION_DAYS=$(extract_env_value AUDIT_RETENTION_DAYS)
+    LOG_LEVEL=$(extract_env_value LOG_LEVEL)
+    SLOW_REQUEST_THRESHOLD_MS=$(extract_env_value SLOW_REQUEST_THRESHOLD_MS)
+}
 
 # Back up the existing .env before rewriting.
 backup=$PROD_ROOT/.env.bak.$(date +%Y%m%d-%H%M%S)
@@ -188,16 +211,18 @@ echo "backed up to $backup"
 cat >"$PROD_ROOT/.env" <<ENVEOF
 # Shekel Budget App -- shared-mode production environment.
 # Rewritten by scripts/reconcile_prod_to_canonical.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ).
-# Real secret values for SECRET_KEY, POSTGRES_PASSWORD,
-# APP_ROLE_PASSWORD, and TOTP_ENCRYPTION_KEY are now in
-# /opt/docker/shekel/secrets/<name>; the placeholders below satisfy
-# the base docker-compose.yml's \${VAR:?...} interpolation.
+# The real values of the five secrets below are files under
+# /opt/docker/shekel/secrets/: secret_key, postgres_password,
+# app_role_password, owner_role_password and totp_encryption_key.
+# The placeholders satisfy the base docker-compose.yml's \${VAR:?...}
+# interpolation.
 # Audit findings F-022, F-109, F-148 / Commits C-34, C-38.
 
-SECRET_KEY=replaced_by_docker_secret
-POSTGRES_PASSWORD=replaced_by_docker_secret
-APP_ROLE_PASSWORD=replaced_by_docker_secret
-TOTP_ENCRYPTION_KEY=replaced_by_docker_secret
+SECRET_KEY=$SECRET_PLACEHOLDER
+POSTGRES_PASSWORD=$SECRET_PLACEHOLDER
+APP_ROLE_PASSWORD=$SECRET_PLACEHOLDER
+OWNER_ROLE_PASSWORD=$SECRET_PLACEHOLDER
+TOTP_ENCRYPTION_KEY=$SECRET_PLACEHOLDER
 
 # Retired TOTP keys for non-destructive rotation.  Empty in steady
 # state.  When set, also write the value to
@@ -206,18 +231,19 @@ TOTP_ENCRYPTION_KEY=replaced_by_docker_secret
 # window.  See docs/runbook_secrets.md "Rotating TOTP_ENCRYPTION_KEY".
 TOTP_ENCRYPTION_KEY_OLD=
 
-# Per-app Valkey ACL user password.  Lower sensitivity than the four
+# Per-app Valkey ACL user password.  Lower sensitivity than the five
 # secrets above (gates a Valkey user restricted to the limiter's own
 # commands on the LIMITS:* keys, reached only over a socket file the app
 # shares).  The valkey service and the app both read it from
 # /opt/docker/shekel/secrets/valkey_password; the placeholder satisfies
-# the base docker-compose.yml's interpolation, as the four above do.
-SHEKEL_VALKEY_PASSWORD=replaced_by_docker_secret
+# the base docker-compose.yml's interpolation, as the five above do.
+SHEKEL_VALKEY_PASSWORD=$SECRET_PLACEHOLDER
 
-# Image digest pin.  Carried forward from the previous .env unchanged
-# so this reconciliation does not double as an image bump.  Rotate
-# via deploy/README.md "Image digest pinning" workflow.
-SHEKEL_IMAGE_DIGEST=$current_digest
+# The image pin, its full reference <address>@sha256:<digest>.
+# Carried forward from the previous .env unchanged so this
+# reconciliation does not double as an image bump.  shekel-deploy moves
+# it (docs/runbook/2_deployment.md 2.1).
+SHEKEL_IMAGE=$current_image
 
 # Public-registration toggle.  Default false in production (audit
 # finding F-053): the single-user budget app should not ship with
@@ -225,8 +251,8 @@ SHEKEL_IMAGE_DIGEST=$current_digest
 # registration link is hidden on /login when this is false.
 REGISTRATION_ENABLED=false
 
-# Seed user (first-boot only; .env values are read once then scrubbed
-# from the entrypoint's shell env).
+# Seed user (first deploy only: read by the migrate service's seed,
+# scripts/deploy.sh step 4; the web server's container is given none).
 SEED_USER_EMAIL=$SEED_USER_EMAIL
 SEED_USER_PASSWORD=$SEED_USER_PASSWORD
 SEED_USER_DISPLAY_NAME=$SEED_USER_DISPLAY_NAME
@@ -315,6 +341,18 @@ if [[ -d "$PROD_ROOT/deploy/valkey" ]]; then
 fi
 install -d -m 0755 "$PROD_ROOT/deploy/valkey"
 cp -v "$REPO_ROOT/deploy/valkey/users.acl" "$REPO_ROOT/deploy/valkey/start.sh" "$PROD_ROOT/deploy/valkey/"
+# The database container's provisioning script, which the base file mounts
+# from ./deploy/postgres/provision_roles.sh as the image's first-boot hook
+# (create_host_path: false refuses a start without it), into step 1's
+# directory.  0755: the image runs an executable hook and SOURCES any other
+# into its own shell.  The script alone is snapshotted, never the directory:
+# that also holds the TLS key, which is uid 70's at 0600, unreadable here.
+provision_roles="$PROD_ROOT/deploy/postgres/provision_roles.sh"
+if [[ -f "$provision_roles" ]]; then
+    cp -a "$provision_roles" "$snap_dir/provision_roles.sh.pre-reconcile"
+fi
+cp -v "$REPO_ROOT/deploy/postgres/provision_roles.sh" "$provision_roles"
+chmod 0755 "$provision_roles"
 
 # Validate the merged config before exiting.  The rendered merge
 # INTERPOLATES .env values -- any credential that is not yet a docker
@@ -331,7 +369,21 @@ grep -qE '^    read_only: true$' "$snap_dir/merged-config.yml" || die "read_only
 grep -qE '^      shekel-frontend:' "$snap_dir/merged-config.yml" || die "shekel-frontend network not attached in merged config"
 grep -qE '^secrets:$' "$snap_dir/merged-config.yml" || die "secrets block missing in merged config"
 
-cat <<EONEXT
+# What to run next.  The recreate starts the migrate service from the image
+# .env pins, and an image from before card plan#2166 holds no entrypoint for
+# it: after `docker compose down` no app would come back up.  So the image is
+# asked for the program the files just copied start that service with, and a
+# run that gets no answer prints neither text.
+log "What to run next: asking the pinned image"
+migrate_program=$(cd "$PROD_ROOT" && docker compose config --format json \
+    | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["services"]["migrate"]["entrypoint"][0])') \
+    || die "could not read the migrate service's entrypoint from the merged config in $PROD_ROOT"
+holds_program=0
+# shellcheck disable=SC2310 # one docker run, whose status is the answer the case below reads
+image_holds_program "$current_image" "$migrate_program" || holds_program=$?
+case "$holds_program" in
+    0)
+        cat <<EONEXT
 
 ────────────────────────────────────────────────────────────────────
 RECONCILIATION COMPLETE -- pending recreate.
@@ -351,9 +403,15 @@ When ready to recreate the stack:
     docker exec nginx nginx -t
     docker exec nginx nginx -s reload
 
-    # (c) Recreate the Shekel stack.
+    # (c) Recreate the Shekel stack, the database first, so its
+    #     provisioning script can make the owner's and the web server's
+    #     logins and hand the owner every object before the migrate
+    #     service logs in as the owner.  A database made before the
+    #     script existed has no owner login; run again, it changes nothing.
     cd $PROD_ROOT
     docker compose down
+    docker compose up -d --wait db
+    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
     docker compose up -d
 
     # (d) Confirm health.
@@ -368,7 +426,39 @@ Rollback (if anything goes wrong):
     sudo cp $snap_dir/docker-compose.yml.pre-reconcile $PROD_ROOT/docker-compose.yml
     sudo cp $snap_dir/docker-compose.override.yml.pre-reconcile $PROD_ROOT/docker-compose.override.yml
     # and, if it existed before, deploy/valkey from $snap_dir/valkey.pre-reconcile
+    # and deploy/postgres/provision_roles.sh from $snap_dir/provision_roles.sh.pre-reconcile
+    # (with none there before, the previous compose files mount none)
     sudo cp $backup $PROD_ROOT/.env
     cd $PROD_ROOT && docker compose up -d
 ────────────────────────────────────────────────────────────────────
 EONEXT
+        ;;
+    1)
+        cat <<EOCUTOVER
+
+────────────────────────────────────────────────────────────────────
+RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK.
+
+The files are in place and no container has changed.  The image .env pins
+cannot run under them:
+    $current_image
+holds no $migrate_program,
+which the migrate service starts with, so a recreate now would stop the
+app and leave nothing serving.
+
+Spot-check the merged config:
+    less $snap_dir/merged-config.yml
+
+Then go on in docs/runbook/2_deployment.md, 2.6, "The deploy moves out of
+the web container (plan#2166)", at its step 2: the database and its
+provisioning script first, then shekel-deploy, with an image that holds
+that program.  Its way back, step 4, needs these two paths:
+    $snap_dir
+    $backup
+────────────────────────────────────────────────────────────────────
+EOCUTOVER
+        ;;
+    *)
+        die "could not ask the pinned image ($current_image) whether it holds $migrate_program (docker run exited $holds_program).  The files are in place and no container has changed.  Do not recreate the stack on a guess: on an image without that program it would leave nothing serving.  Put docker right and run this again"
+        ;;
+esac

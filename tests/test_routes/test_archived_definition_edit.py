@@ -8,7 +8,7 @@ unarchive and hard-delete, no edit), but it is reachable, and until this step
 nothing on the regeneration path read ``is_active``.  **The branch, traced
 here rather than assumed** (the coordinator's review corrected an earlier
 diagnosis): a soft-deleted row still CLAIMS its occurrence
-(``_recurrence_common.OccurrenceClaims.over`` reads immutable, overridden and
+(``_occurrence_claims.OccurrenceClaims.over`` reads immutable, overridden and
 soft-deleted rows alike), so an archived definition whose every occurrence has
 a soft-deleted row regenerates nothing even without this step -- measured
 below as the amount-edit case.  What revived rows is an occurrence NO row
@@ -19,7 +19,7 @@ population skips an archived template and so leaves its later occurrences
 unclaimed.  The maintain pass then CREATED a live row per unclaimed period the
 rule named, the Recurring surface still listing the template as archived.
 
-The fix is the engine's, not a door's: :func:`~app.services.recurrence_engine
+The fix is the engine's, not a door's: :func:`~app.services.recurrence
 .definition_recurs` is the ONE predicate for "does this definition recur",
 and an archived definition does not, so :func:`resolve_generation_plan`
 answers ``None`` for it exactly as it does for a definition with no rule.
@@ -52,8 +52,8 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence import definition_recurs
 from app.services.recurrence_engine import _plan as engine_plan
-from app.services.recurrence_engine import definition_recurs
 from app.utils.balance_predicates import is_projected_clause
 from tests._test_helpers import (
     all_periods,

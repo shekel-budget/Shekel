@@ -12,17 +12,13 @@ from app.services import (
     loan_anchor_service,
     loan_ledger,
     loan_loaders,
-    loan_posting_service,
     pay_period_write,
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.installment_calendar import monthly_due_date
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
-from tests._stored_ledger import (
-    stored_loan_balance_at,
-    stored_loan_balance_map,
-)
+from tests._ledger_reads import posted_loan_balance_map
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -47,7 +43,6 @@ from ._helpers import (
     _settle,
     _ledger_balance,
     _posted_balance,
-    _posted_period_map,
     _assert_loan_reconciles,
 )
 
@@ -167,7 +162,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             _settle(seed_user, loan, seed_periods[_P2], amount=_SCHEDULED_PI)
             db.session.commit()
 
-            balance_map = _posted_period_map(loan.id, scenario_id, seed_periods)
+            balance_map = posted_loan_balance_map(loan.id, scenario_id, seed_periods)
             expected = (
                 [_ANCHOR_BALANCE]
                 + [_ONE_SCHEDULED_MONTH] * (_P2 - _P1)
@@ -178,16 +173,18 @@ class TestDatedReaderAgainstHandWorkedFigures:
     def test_an_early_settled_payment_posts_its_split_at_settle(
         self, app, db, monkeypatch, seed_user, seed_periods,
     ):
-        """A payment settled a month before its installment never desyncs the ledger.
+        """A payment settled a month before its installment keeps the ledger exact.
 
         The R1 regression lock for the 2026-07-02 review's H2 ("early settle,
         then time passes"): with today re-frozen MID-window (2026-02-10), the
         2026-03-01 installment is paid on 2026-01-30 -- a month EARLY.  Its
-        Step-2 cash entry posts at settle -- and since R1 its split correction
-        posts in the SAME moment -- so from the settle on the linked ledger nets
-        to the REAL principal, not the raw cash.  On the pre-R1 ledger the map
-        read LOW by the payment's full interest from the settle forward until
-        the next loan write, which the per-period figures below catch.
+        Step-2 cash entry books from the settle, and its split correction with
+        it (the store posted both in the SAME moment since R1), so from the
+        settle on the linked ledger nets to the REAL principal, not the raw
+        cash.  On the pre-R1 stored ledger the map read LOW by the payment's
+        full interest from the settle forward until the next loan write
+        re-posted it; the per-period figures below catch a read that books the
+        raw cash the same way.
 
         **"Early" is measured against the INSTALLMENT here, which is what a
         borrower means by paying early.**  Until 2026-08-04 this fixture instead
@@ -207,7 +204,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
 
         The scalar at the frozen today reads 97,997.25 as well, and the full
         reconciliation sweep runs last -- completeness covers the early-settled
-        payment (its correction must exist at settle).
+        payment (its correction books with its cash, from the settle).
         """
         with app.app_context():
             frozen = date(2026, 2, 10)
@@ -236,8 +233,6 @@ class TestDatedReaderAgainstHandWorkedFigures:
             # re-deriving one from the other is the defect that class pins.
             # On the transfer -- see ``_settle_late``.
             early.due_date = date(2026, 3, 1)
-            db.session.flush()
-            loan_posting_service.sync_loan_postings_all_scenarios(loan.id)
             db.session.commit()
             # The premise: the money HAS moved (its day is at or before today),
             # the installment it paid is NOT yet due, and it is period 2.
@@ -245,7 +240,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             assert early.due_date > frozen
             assert early_period.id == seed_periods[2].id
 
-            balance_map = _posted_period_map(loan.id, scenario_id, seed_periods)
+            balance_map = posted_loan_balance_map(loan.id, scenario_id, seed_periods)
             expected = (
                 [_ANCHOR_BALANCE, _ONE_SCHEDULED_MONTH]
                 + [_TWO_SCHEDULED_MONTHS] * (len(seed_periods) - 2)
@@ -255,8 +250,8 @@ class TestDatedReaderAgainstHandWorkedFigures:
                 loan.id, scenario_id, frozen,
             ) == _TWO_SCHEDULED_MONTHS
 
-            # The sweep: identities, per-entry balance, trial balance, and the
-            # completeness guarantee that now covers the early settle.
+            # The sweep: identities, trial balance, and the completeness
+            # guarantee that now covers the early settle.
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_reader_includes_the_pre_trueup_payment(
@@ -306,9 +301,9 @@ class TestDatedReaderAgainstHandWorkedFigures:
 
         After a $1,000 payment the reader owes 99,500.00.  The user reconciles the
         statement and asserts the real balance is $95,000 on 2026-03-01 -- an
-        append-only true-up correction posted through the real chokepoint
-        (``loan_anchor_service.apply_loan_anchor_true_up``), not an edit.  The reader
-        jumps to 95,000.00 (the true-up's ``owed_before`` absorbs the earlier
+        append-only true-up recorded through the real chokepoint
+        (``loan_anchor_service.apply_loan_anchor_true_up``), not an edit, which
+        the ledger books as a correction.  The reader jumps to 95,000.00 (the true-up's ``owed_before`` absorbs the earlier
         payment) -- distinct from both the pre-true-up 99,500 and the 100,000
         anchor, so the reader demonstrably reflects the correction.  The whole
         ledger still reconciles (the correction is a balanced linked + equity
@@ -383,7 +378,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             ) == Decimal("99800.40")
             _assert_loan_reconciles(loan, scenario_id)
 
-    def test_reader_is_scenario_scoped_and_none_when_unopened(
+    def test_reader_is_scenario_scoped_and_an_unpaid_one_reads_its_anchor(
         self, app, db, seed_user, seed_periods,
     ):
         """The reader reads each scenario's own balance, and never another's.
@@ -391,13 +386,11 @@ class TestDatedReaderAgainstHandWorkedFigures:
         On-schedule payments net independently per scenario: the baseline gets one
         (99,001.12) and the what-if two (97,997.25; :data:`_SCHEDULED_PI` has the
         arithmetic), the what-if's second payment lowering only the what-if
-        (neither leaks into the other).  A THIRD scenario the writers never opened
-        holds no payment and no OPENING posting.  The store's reader returns
-        ``None`` there, the worked-out read the loan's own anchor, because it
-        answers whichever scenario it is asked (``ledger_lines._worked_out`` names
-        the difference; no route creates a second scenario).  Neither is a
-        misleading $0 or another scenario's balance (the M2 latent multi-scenario
-        guard, plan Section 4).
+        (neither leaks into the other).  A THIRD scenario holds no payment.  The
+        worked-out read answers the loan's own anchor there, because it answers
+        whichever scenario it is asked (``ledger_lines._worked_out``; no route
+        creates a second scenario): not a misleading $0 or another scenario's
+        balance (the M2 latent multi-scenario guard, plan Section 4).
         """
         with app.app_context():
             baseline = seed_user["scenario"]
@@ -429,16 +422,10 @@ class TestDatedReaderAgainstHandWorkedFigures:
             # Each scenario reads its OWN balance; neither leaks.
             assert _posted_balance(loan.id, baseline.id) == _ONE_SCHEDULED_MONTH
             assert _posted_balance(loan.id, whatif.id) == _TWO_SCHEDULED_MONTHS
-            # A scenario the writers never opened: the store reads None, the
-            # read the $100,000.00 anchor no payment has reduced.  Neither is
-            # the baseline's balance or a bare $0.
+            # A scenario holding no payment: the read answers the
+            # $100,000.00 anchor no payment has reduced -- not the baseline's
+            # balance or a bare $0.
             assert _posted_balance(loan.id, unopened.id) == Decimal("100000.00")
-            assert stored_loan_balance_at(
-                loan.id, unopened.id, _AS_OF,
-            ) is None
-            assert stored_loan_balance_map(
-                loan.id, unopened.id, seed_periods,
-            ) is None
             _assert_loan_reconciles(loan, baseline.id)
             _assert_loan_reconciles(loan, whatif.id)
 
@@ -498,7 +485,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             ] == [date(2026, 2, 1), date(2026, 2, 1)]
 
             # The per-period buckets: each paydown in its own pay period.
-            balance_map = _posted_period_map(loan.id, scenario_id, seed_periods)
+            balance_map = posted_loan_balance_map(loan.id, scenario_id, seed_periods)
             assert balance_map[seed_periods[1].id] == _ONE_SCHEDULED_MONTH
             assert balance_map[seed_periods[2].id] == Decimal("97502.24")
 
@@ -517,8 +504,9 @@ class TestReadSwitchProductionPath:
 
     This is the read switch itself, pinned end-to-end at the service the
     surfaces call.  It graded the production path against the un-seeded replay
-    as well until plan task plan#3384 (ruling plan#3383), which deleted that
-    replay with walk 3; the hand-worked literals carry the check now.
+    as well until plan task plan#3384 (ruling plan#3383), ahead of plan task
+    plan#3385 deleting that replay with walk 3; the hand-worked literals carry
+    the check now.
     """
 
     def test_production_path_reads_the_ledger_off_schedule(

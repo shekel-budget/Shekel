@@ -293,7 +293,7 @@ class Transaction(
     )
     # The row's OWN amount, and NULLABLE since plan step X-au-c1: a row whose
     # amount is DERIVED does not store one at all (ruling **R-FI**).  NULL here
-    # means "ask ``cash_ledger.resolve_transaction_amount``".  No production row
+    # means "ask the amount model" (``cash_ledger.amounts_by_key``).  No production row
     # was NULL at that step.  The cutovers emptied it: plan step X-au-g-2c-2
     # for every transfer shadow (migration ``c9a4e7b21d58``), whose rows plan
     # step ``balance:X-bi-6-4d-2`` later deleted; X-au-d for every paycheck its
@@ -446,7 +446,7 @@ class Transaction(
     # **A NULL row answers no occurrence, so it claims its whole PAY
     # PERIOD instead** -- the pre-R17 rule, which is the only claim that
     # can be made about a row no cadence names.  It does NOT claim
-    # nothing: ``_recurrence_common.OccurrenceClaims`` carries the
+    # nothing: ``_occurrence_claims.OccurrenceClaims`` carries the
     # measurement, and letting such a row block nothing writes 52 rows /
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
@@ -664,8 +664,13 @@ class Transaction(
 
     @property
     def is_income(self):
-        """True if this transaction is income."""
-        return self.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+        """True if this transaction is income.
+
+        The one test (:func:`app.ref_cache.transaction_type_is_income`) asked
+        of the row's own type, which :attr:`TransactionTemplate.is_income`
+        asks of a definition's (task plan#4154).
+        """
+        return ref_cache.transaction_type_is_income(self.transaction_type_id)
 
     @property
     def is_expense(self):

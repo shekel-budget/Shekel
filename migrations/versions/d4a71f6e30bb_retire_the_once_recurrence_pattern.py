@@ -62,15 +62,17 @@ Why the ``ref.recurrence_patterns`` row SURVIVES
   lists ``"Once"``, so the upsert WOULD restore the row -- but
   ``scripts/seed_ref_tables.py`` boots the full app with plain
   ``create_app()`` (unlike ``scripts/init_database.py``, which passes
-  ``init_ref_cache=False``), so the raise happens at entrypoint step 4 BEFORE
-  the seed runs.  Under the entrypoint's ``set -eEuo pipefail`` the container
-  dies.  This, not the migrations-before-seed ordering, is the mechanism: an
-  earlier draft of this docstring had the causation backwards.
+  ``init_ref_cache=False``), so the raise happens at that image's
+  ``entrypoint.sh`` step 4 BEFORE the seed runs.  Under that script's
+  ``set -eEuo pipefail`` the container dies.  This, not the
+  migrations-before-seed ordering, is the mechanism: an earlier draft of this
+  docstring had the causation backwards.
 
 **One measured caveat, so nobody trusts a safety net that is not there.**  The
-auto-rollback is ALREADY blocked one step earlier, at entrypoint step 3:
-``init_database.py`` runs ``command.upgrade(cfg, "head")`` unguarded, and the
-previous image's Alembic tree cannot resolve a DB stamped ``d4a71f6e30bb``
+auto-rollback is ALREADY blocked one step earlier, at that image's
+``entrypoint.sh`` step 3: ``init_database.py`` runs
+``command.upgrade(cfg, "head")`` unguarded, and the previous image's Alembic
+tree cannot resolve a DB stamped ``d4a71f6e30bb``
 (probed: ``CommandError: Can't locate revision identified by
 'd4a71f6e30bb'``).  That is true of every migration-bearing release, not of
 this one -- it is finding F-8 in the plan's ledger.  So keeping the row

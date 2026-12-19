@@ -4,7 +4,7 @@ Container stdout is shipped off-host by the Grafana Alloy / Loki
 pipeline, so any line emitted by ``scripts/seed_user.py`` is retained in
 long-term storage.  (``scripts/seed_tax_brackets.py`` was covered here too until
 plan step salary:X-at-1 deleted it: the tax law is no longer copied per user.)
-Logging the user's email on every container start would surface a
+Logging the user's email on every deploy would surface a
 real PII value with no operational benefit -- the operator already
 knows which account they seeded.
 

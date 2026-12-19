@@ -10,7 +10,13 @@ from app.exceptions import ValidationError
 from app.models.account import AccountAnchorHistory
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
-from tests._test_helpers import amount_basis_for, generate_row_of, settlement_if_settling, typed
+from tests._test_helpers import (
+    amount_basis_for,
+    generate_row_of,
+    priced_alone,
+    settlement_if_settling,
+    typed,
+)
 from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _make_entry, _make_template
@@ -144,7 +150,9 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             self._revert(txn)
             db.session.flush()
 
-            offered = transaction_service.settle_amount(txn, amount_basis_for(txn))
+            offered = priced_alone(
+                transaction_service.settle_amounts_by_key, txn, amount_basis_for(txn),
+            )
             assert offered == Decimal("245.32")
 
             self._settle(txn)
@@ -177,8 +185,8 @@ class TestARevertKeepsWhatMovedAndReleasesTheAssertion:
             db.session.flush()
             # Nothing is OFFERED from the retained record either -- the offer
             # and the booking are one expression, so both re-derive.
-            assert transaction_service.settle_amount(
-                txn, amount_basis_for(txn),
+            assert priced_alone(
+                transaction_service.settle_amounts_by_key, txn, amount_basis_for(txn),
             ) == Decimal("610.00")
 
             self._settle(txn)

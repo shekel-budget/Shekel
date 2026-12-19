@@ -322,12 +322,12 @@ class TestALoanPaymentIsPricedByRuleFour:
             db.session.commit()
 
             price = obligations_aggregator.todays_price(
-                template, _pass(seed_user, _TODAY),
-            )
+                [template], _pass(seed_user, _TODAY),
+            )[template]
             assert price.amount == _CONTRACT
             assert obligations_aggregator.template_monthly_or_none(
-                template, _pass(seed_user, _TODAY),
-            ) == _CONTRACT
+                [template], _pass(seed_user, _TODAY),
+            )[template] == _CONTRACT
 
             add_escrow_line(
                 db.session, loan.id, "Insurance", Decimal("1200.00"),

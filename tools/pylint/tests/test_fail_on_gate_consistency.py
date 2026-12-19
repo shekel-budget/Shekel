@@ -51,7 +51,6 @@ _CANONICAL_FAIL_ON = (
     "shekel-bare-money-quantize,"
     "shekel-disable-rationale,"
     "shekel-transaction-status-bypass,"
-    "shekel-ledger-model-bypass,"
     "shekel-unclassified-fenced-export,"
     "shekel-private-module-import"
 )

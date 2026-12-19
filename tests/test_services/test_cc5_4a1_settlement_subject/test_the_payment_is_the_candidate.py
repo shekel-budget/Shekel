@@ -424,7 +424,9 @@ class TestAProjectedRowIsOfferedOnceAndItsKeptPaymentWhereTheRowIsNot:
 
             assert on_card.cash_amount == Decimal("-160.00")
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
-            assert _valuation.settlement_price(movement, basis) == Decimal("-160.00")
+            assert _valuation.settlement_prices([movement], basis) == {
+                movement.id: Decimal("-160.00"),
+            }
             assert movement.amount == _HOTEL, "the column is the stale figure"
 
     def test_a_kept_payments_form_is_stale_once_its_row_is_renamed(

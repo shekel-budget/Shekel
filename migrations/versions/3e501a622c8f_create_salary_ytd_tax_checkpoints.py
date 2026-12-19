@@ -41,7 +41,7 @@ Two steps in order:
      exist yet.  This narrow manual attach is what guarantees the trigger
      lands on the production ``flask db upgrade`` path.
      ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)`` auto-bumps so the
-     entrypoint trigger-count health check picks up the new total.
+     deploy's trigger-count health check picks up the new total.
 
 **Downgrade.**  Drops the table; PostgreSQL drops the dependent
 ``audit_ytd_tax_checkpoints`` trigger with it.  Fully reversible -- the
@@ -130,7 +130,7 @@ def upgrade():
 
     # ── Step 2: attach the audit trigger ─────────────────────────────────
     # DROP IF EXISTS + CREATE makes the attach idempotent against a re-run.
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).
     op.execute(
         "DROP TRIGGER IF EXISTS audit_ytd_tax_checkpoints "

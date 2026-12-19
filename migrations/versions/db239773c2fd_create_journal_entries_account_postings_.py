@@ -50,16 +50,14 @@ Five steps in order:
      ``pg_class`` and quietly no-ops on a from-scratch replay where these
      tables do not exist yet.  This narrow manual attach is what guarantees
      the triggers land.  ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)``
-     auto-bumps so the entrypoint health check picks up the new total.
+     auto-bumps so the deploy's health check picks up the new total.
 
   4. **Apply the balanced-journal constraint trigger.**
-     ``apply_posting_infrastructure(op.execute)`` creates
-     ``budget.assert_journal_entry_balanced`` and the deferred
+     Creates ``budget.assert_journal_entry_balanced`` and the deferred
      ``ck_account_postings_balanced`` constraint trigger (per-entry
      ``SUM(amount) = 0`` and ``COUNT(*) >= 2``, validated at COMMIT).  The
      table created in step 2 must exist first -- it does, in the same
-     migration.  See the import note below for why this migration may
-     import that one ``app`` module.
+     migration.
 
   5. **Backfill historical settled transfers.**  For every
      ``budget.transfers`` row whose status ``is_settled = TRUE`` and
@@ -67,23 +65,13 @@ Five steps in order:
      balanced entry plus two legs (see :func:`_backfill_settled_transfers`).
      Idempotent via ``NOT EXISTS`` on a prior entry for that ``transfer_id``.
 
-**Import policy -- why this migration may import ``app``.**  The strict
-self-contained policy of the ``d3d25212504b`` loan-anchor migration exists to
-avoid a circular bootstrap deadlock with ``ref_cache`` and the application
-service layer.  Importing :func:`app.posting_infrastructure.apply_posting_infrastructure`
-/ :func:`~app.posting_infrastructure.remove_posting_infrastructure` is safe
-and deliberate, exactly as the audit rebuild migration ``a5be2a99ea14``
-imports ``apply_audit_infrastructure``: ``app.posting_infrastructure`` has no
-``app`` or third-party dependencies beyond ``typing`` (no models, no
-``ref_cache``, no services), so it cannot deadlock, and centralising the
-trigger SQL there is the DRY single-source it shares with
-``scripts/init_database`` and ``scripts/build_test_template``.  Inlining the
-SQL here would duplicate it across three callers -- the exact drift
-``app.audit_infrastructure`` was created to prevent.  The BACKFILL stays
-fully self-contained (raw SQL against the catalog, no model / ``ref_cache``
-imports), since it runs below the ref-cache layer; string-name lookups on
-``ref.posting_sources`` / ``ref.posting_kinds`` are the documented migration
-exception to the IDs-for-logic rule.
+**Import policy -- this migration imports nothing from ``app``.**  Its trigger
+SQL is frozen below, as it stood in ``app.posting_infrastructure``, which this
+revision imported until plan task plan#4782: the tables go, and the live module
+goes with them.  The BACKFILL is raw SQL against the catalog, since it runs
+below the ref-cache layer; string-name lookups on ``ref.posting_sources`` /
+``ref.posting_kinds`` are the documented migration exception to the
+IDs-for-logic rule.
 
 **Backfill amount = the shadow's effective amount, not the transfer amount.**
 The reconciliation oracle (plan Section 6) reconciles posting sums against
@@ -134,17 +122,84 @@ from decimal import Decimal
 from alembic import op
 import sqlalchemy as sa
 
-from app.posting_infrastructure import (
-    apply_posting_infrastructure,
-    remove_posting_infrastructure,
-)
-
 
 # Revision identifiers, used by Alembic.
 revision = 'db239773c2fd'
 down_revision = 'b82538084d24'
 branch_labels = None
 depends_on = None
+
+
+# ── The balanced-journal trigger's SQL, frozen ───────────────────────────────
+#
+# What this revision installs, in both directions, held here rather than read
+# from ``app``.  It was ``app.posting_infrastructure``'s until plan task
+# plan#4782, which froze it byte for byte so that module could be deleted with
+# the tables it guarded (plan step plan#2915).
+
+# Recomputes the owning entry's leg sum and count on every fire, so it is right
+# whether invoked for the first leg or the last.  It returns NULL because an
+# AFTER trigger's return value is ignored.
+_CREATE_BALANCE_FUNCTION_SQL = """
+CREATE OR REPLACE FUNCTION budget.assert_journal_entry_balanced()
+RETURNS TRIGGER AS $$
+DECLARE
+    -- Unbounded NUMERIC, not NUMERIC(12,2): this variable accumulates a SUM
+    -- of NUMERIC(12,2) legs, and an accumulator must be wider than its
+    -- operands.  A balanced entry sums to 0, but on the rejection path an
+    -- imbalance can approach the per-leg maximum, and assigning that back
+    -- into a NUMERIC(12,2) would raise an opaque overflow instead of the
+    -- clean "sum to %" message below.  (Overflow would still fail closed --
+    -- it never false-passes -- but the message would be unhelpful.)
+    v_sum   NUMERIC;
+    v_count INTEGER;
+BEGIN
+    -- Recompute the owning entry's leg total and count.  Deferred to
+    -- COMMIT, so by the time this runs every leg of NEW's entry is present.
+    SELECT COALESCE(SUM(amount), 0), COUNT(*)
+      INTO v_sum, v_count
+      FROM budget.account_postings
+     WHERE journal_entry_id = NEW.journal_entry_id;
+
+    IF v_count < 2 THEN
+        RAISE EXCEPTION
+            'journal entry % has % posting(s); >= 2 required',
+            NEW.journal_entry_id, v_count;
+    END IF;
+
+    IF v_sum <> 0 THEN
+        RAISE EXCEPTION
+            'journal entry % postings sum to %; must be 0',
+            NEW.journal_entry_id, v_sum;
+    END IF;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql
+"""
+
+# PostgreSQL has no CREATE CONSTRAINT TRIGGER IF NOT EXISTS, so the upgrade
+# pairs this guarded DROP with a fresh CREATE.
+_DROP_BALANCE_TRIGGER_SQL = (
+    "DROP TRIGGER IF EXISTS ck_account_postings_balanced "
+    "ON budget.account_postings"
+)
+
+# AFTER INSERT OR UPDATE, never DELETE: a tenancy delete cascades through
+# journal_entries into account_postings, and a DELETE arm would see a transient
+# COUNT < 2 mid-cascade and abort it.  INITIALLY DEFERRED validates an entry
+# whole at COMMIT, not after its first leg.  The ``ck_`` prefix keeps it out of
+# the audit trigger count, which counts names starting ``audit_``.
+_CREATE_BALANCE_TRIGGER_SQL = (
+    "CREATE CONSTRAINT TRIGGER ck_account_postings_balanced "
+    "AFTER INSERT OR UPDATE ON budget.account_postings "
+    "DEFERRABLE INITIALLY DEFERRED "
+    "FOR EACH ROW EXECUTE FUNCTION budget.assert_journal_entry_balanced()"
+)
+
+_DROP_BALANCE_FUNCTION_SQL = (
+    "DROP FUNCTION IF EXISTS budget.assert_journal_entry_balanced()"
+)
 
 
 # Enumerate every settled, non-deleted transfer that still needs a journal
@@ -411,7 +466,7 @@ def upgrade():
 
     # ── Step 3: attach the audit triggers ────────────────────────────────
     # DROP IF EXISTS + CREATE makes each attach idempotent against a re-run.
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).
     op.execute(
         "DROP TRIGGER IF EXISTS audit_journal_entries "
@@ -433,23 +488,27 @@ def upgrade():
     )
 
     # ── Step 4: balanced-journal constraint trigger ──────────────────────
-    apply_posting_infrastructure(op.execute)
+    op.execute(_CREATE_BALANCE_FUNCTION_SQL)
+    op.execute(_DROP_BALANCE_TRIGGER_SQL)
+    op.execute(_CREATE_BALANCE_TRIGGER_SQL)
 
     # ── Step 5: backfill historical settled transfers ────────────────────
     _backfill_settled_transfers(op.get_bind())
 
 
 def downgrade():
-    """Remove the posting infrastructure and drop both ledger tables.
+    """Remove the balanced-journal trigger and drop both ledger tables.
 
     Reversible: the backfilled entries are fully reproducible from the
-    settled transfers on the next upgrade.  ``remove_posting_infrastructure``
-    drops the balanced constraint trigger and its function first; then the
+    settled transfers on the next upgrade.  The balanced constraint trigger
+    and its function are dropped first, by name, since dropping a table takes
+    its trigger and leaves the trigger's function behind; then the
     tables drop (PostgreSQL drops each table's ``audit_<table>`` trigger as a
     dependent object with it).  ``account_postings`` is dropped before
     ``journal_entries`` to satisfy the FK dependency.
     """
-    remove_posting_infrastructure(op.execute)
+    op.execute(_DROP_BALANCE_TRIGGER_SQL)
+    op.execute(_DROP_BALANCE_FUNCTION_SQL)
 
     op.drop_index(
         'idx_account_postings_ledger', table_name='account_postings',

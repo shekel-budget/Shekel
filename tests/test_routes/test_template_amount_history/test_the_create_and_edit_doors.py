@@ -238,8 +238,8 @@ class TestEligibilityCanBeGAINED:
             assert tas.owns_its_amount(template) is False
             assert tas.amount_versions(template) == []
             paycheck = todays_price(
-                template, BalanceContext.build(seed_user["user"].id),
-            ).amount
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template].amount
 
             resp = auth_client.post(
                 f"/salary/{pid}/delete", follow_redirects=True,

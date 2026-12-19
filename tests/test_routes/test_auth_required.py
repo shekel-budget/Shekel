@@ -56,7 +56,6 @@ from flask import request
 from app import create_app
 from app.config import TestConfig
 from app.extensions import db as _db, login_manager
-from app.rate_limits import limiter
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
@@ -560,7 +559,7 @@ class TestWhereTheGateSitsInTheRequest:
                 "_refresh_last_activity",
             ], names
         finally:
-            _disable_limiter(limiter, ordered_app)
+            _disable_limiter(ordered_app)
 
 
 class TestTheTwoFactorHold:

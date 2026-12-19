@@ -35,9 +35,8 @@ from app.extensions import db as _db
 from app.models.loan_anchor_withdrawal import LoanAnchorWithdrawal
 from app.models.loan_features import RateHistory
 from app.services import loan_loaders
-from app.services.ledger_lines import loan_correction_targets, worked_out_lines
+from app.services.ledger_lines import linked_key, loan_correction_lines, worked_out_lines
 from app.services.loan_ledger import walk_loan_ledger, walk_loan_ledgers
-from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     add_escrow_line,
     capture_sql_statements,
@@ -210,7 +209,7 @@ class TestEachWalkIsItsLoansOwn:
                 )
                 assert records[loan_id].settled == (
                     loan_loaders.settled_income_legs(
-                        loan_id, scenario_id, options=(),
+                        loan_id, scenario_id,
                     )
                 )
             assert [
@@ -223,13 +222,12 @@ class TestEachWalkIsItsLoansOwn:
             assert len(records[second.id].settled) == 1
 
 
-def _target_lines(targets):
-    """Return a correction target's non-zero legs as a multiset of tuples."""
+def _booked(lines):
+    """Return *lines* as a multiset of tuples, without a ``$0.00`` one, as the read drops it."""
     return Counter(
-        (key, pay_period_id, entry_date, amount, source_kind_id, kind_id)
-        for (source_kind_id, pay_period_id, entry_date), legs in targets.items()
-        for key, (amount, kind_id) in legs.items()
-        if amount != 0
+        (line.key, line.budgeted_period_id, line.entry_date, line.amount)
+        for line in lines
+        if line.amount != 0
     )
 
 
@@ -239,12 +237,13 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
     def test_each_loans_lines_are_its_own_walks(
         self, app, db, seed_user, seed_periods,
     ):
-        """Each loan's correction lines are its own walk's targets, as values.
+        """Each loan's correction lines are its own walk's, as values.
 
-        Every chart key a loan's targets name carries that loan's id, so the
-        read's lines on those keys are that loan's alone, and they must be
-        exactly the targets :func:`loan_correction_targets` books from the
-        loan's door walk.  The two loans' targets differ (the first opens at
+        Every chart key a loan's corrections name carries that loan's id, so the
+        read's lines on those keys are that loan's alone, and but for the cash
+        of its payments, a debit on its own line in a paycheck, they must be
+        exactly the lines :func:`loan_correction_lines` books from the
+        loan's door walk.  The two loans' lines differ (the first opens at
         $250,000.00 and splits three payments, the second at $50,000.00 and
         splits one), so a read that booked one loan off another's walk -- its
         own keys, the other's amounts and days -- fails this, which the
@@ -256,27 +255,25 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
             )
             owner_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            calendar = calendar_for(owner_id)
 
-            lines = worked_out_lines(owner_id, scenario_id, lambda: calendar)
+            lines = worked_out_lines(owner_id, scenario_id)
 
             expected = {
-                loan.id: _target_lines(loan_correction_targets(
-                    walk_loan_ledger(loan.id, scenario_id), loan, calendar,
+                loan.id: _booked(loan_correction_lines(
+                    walk_loan_ledger(loan.id, scenario_id), loan,
                 ))
                 for loan in (first, second)
             }
             assert expected[first.id] != expected[second.id]
             for loan in (first, second):
                 keys = {key for key, *_rest in expected[loan.id]}
-                assert Counter(
-                    (
-                        line.key, line.pay_period_id, line.entry_date,
-                        line.amount, line.source_kind_id,
-                        line.posting_kind_id,
+                assert _booked(
+                    line for line in lines
+                    if line.key in keys and not (
+                        line.key == linked_key(loan)
+                        and line.budgeted_period_id is not None
+                        and line.amount > 0
                     )
-                    for line in lines
-                    if line.movement_id is None and line.key in keys
                 ) == expected[loan.id]
             # Each tuple's third field is its day: the opening's and the
             # true-up's are among each loan's own.

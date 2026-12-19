@@ -6,8 +6,10 @@ import can hold together:
 
 * **Python** -- ``_display._CATEGORY_ORDER``, from which
   ``_net_worth._COMPOSITION_BANDS`` is now derived (that half is a real
-  deletion, not a gate), plus ``_horizon``'s ``_ENGINE_BANDS`` and its derived
-  ``_PARAM_GROWTH_BANDS``;
+  deletion, not a gate).  ``_horizon`` held ``_ENGINE_BANDS`` and its derived
+  ``_PARAM_GROWTH_BANDS`` as well until plan task plan#4147, which routes its
+  accounts by category and sums them through the ``2 years`` reduction, so it
+  holds no band key now;
 * **JavaScript** -- ``net_worth_cockpit.js``: ``ASSET_BANDS`` +
   ``LIABILITY_BAND`` (which datasets get stacked), ``BAND_LABELS`` (the tooltip
   and dataset names), ``BAND_FILL_ALPHA`` (each band's fill opacity);
@@ -306,36 +308,19 @@ class TestBandVocabulary:
             "takes a live money-display rule with it."
         )
 
-    def test_the_horizon_projects_every_band_it_publishes(self):
-        """The Horizon's three band producers EXHAUST the composition.
-
-        The gate's fifth home, and the one in Python (plan step X-t5, out of
-        X-t's adversarial design review).  ``_horizon`` assembles the annual
-        composition from three producers -- the /retirement engine's bands, the
-        param-growth bands, and the liability band -- and a band belonging to
-        none of them is published as a permanent ZERO series while the
-        ``2 years`` range beside it (which keys off the category map, not a
-        literal) reports the real money.  Nothing raises; the Horizon simply
-        stops equalling the hero it documents itself as starting from.
-
-        ``_PARAM_GROWTH_BANDS`` is derived for that reason, so this pins the
-        partition rather than a list.
-        """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._horizon import (
-            _ENGINE_BANDS,
-            _PARAM_GROWTH_BANDS,
-        )
-        covered = set(_ENGINE_BANDS) | set(_PARAM_GROWTH_BANDS) | {
-            LIABILITY_KEY,
-        }
-        assert covered == set(_COMPOSITION_BANDS)
-        # And the three producers are disjoint: a band summed twice would
-        # double-count into ``net``.
-        assert not set(_ENGINE_BANDS) & set(_PARAM_GROWTH_BANDS)
-        assert LIABILITY_KEY not in set(_ENGINE_BANDS) | set(
-            _PARAM_GROWTH_BANDS,
-        )
+    # **``test_the_horizon_projects_every_band_it_publishes`` was deleted at plan
+    # task plan#4147**, with the two names it imported, on the developer's rule-5
+    # confirmation (2026-11-14).  It was the gate's fifth
+    # home: ``_horizon`` assembled the annual composition from three producers
+    # keyed by BAND (the /retirement engine's ``_ENGINE_BANDS``, the param-growth
+    # model's derived ``_PARAM_GROWTH_BANDS``, and the liability band), and this
+    # held their bands disjoint and exhaustive so no band was published as a
+    # permanent zero beside a ``2 years`` range showing the money.  The Horizon
+    # routes ACCOUNTS now, by the category enum and its complement, and sums them
+    # through the reduction the ``2 years`` range uses (ruling plan#4135), so it
+    # holds no band key to drift from this vocabulary.  What the arm protected is
+    # graded by behaviour instead, in ``test_horizon_seam.py``:
+    # ``TestTheHorizonReadsTheSeam.test_every_band_carries_its_own_accounts_today``.
 
     def test_the_stylesheet_defines_a_token_and_a_swatch_per_band(self):
         """Every band has a ``--nw-band-*`` token and a legend swatch class.

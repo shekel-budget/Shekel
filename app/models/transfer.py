@@ -73,8 +73,9 @@ class Transfer(
             name="ck_transfers_amount_ownership",
         ),
         # An AD-HOC transfer owns its amount, because no definition states a
-        # price for it -- ``cash_ledger.resolve_transfer_amount`` answers OWN for
-        # a transfer with no template, so a declaration on one names a relation
+        # price for it -- the amount model
+        # (``cash_ledger._amount_source._resolve_transfer_amount``) answers OWN
+        # for a transfer with no template, so a declaration on one names a relation
         # that cannot be reached.
         #
         # **It is a constraint rather than a comment because
@@ -152,7 +153,7 @@ class Transfer(
         # the "one row per template per paycheck" rule this table has always
         # had.  A row that answers NO occurrence therefore keeps the OLD key,
         # and that split is the same rule
-        # ``_recurrence_common.OccurrenceClaims`` applies in Python: identity is
+        # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
         # the occurrence where it is known, and the paycheck where it is not.
         # Letting an undated row claim nothing was measured at 41 phantom
         # transfers / $20,500 at the unarchive door.
@@ -315,8 +316,9 @@ class Transfer(
     name = db.Column(db.String(200))
     # The transfer's OWN amount, and NULLABLE since plan step X-au-c1: a transfer
     # whose amount is DERIVED does not store one (ruling **R-FI**).  NULL means
-    # "ask ``cash_ledger.resolve_transfer_amount``", which for a generated
-    # transfer is its definition's effective-dated price series as of the
+    # "ask the amount model" (``cash_ledger.amounts_by_key``, which prices a
+    # leg as its transfer), which for a generated transfer is its
+    # definition's effective-dated price series as of the
     # transfer's own due date, and for a loan payment (a definition carrying
     # loan-payment settings) amount rule 4: the contract's cash in derive mode
     # or the series in manual mode, each plus the standing extra principal.
@@ -418,11 +420,13 @@ class Transfer(
     # display metadata: it is the INSTALLMENT the payment satisfies (the loan
     # engine reads it via ``loan_loaders.loan_payment_due_date`` rather than
     # re-deriving it from the pay period, which is wrong for a payment settled
-    # late), and the genesis write walk orders payments by it and applies its
+    # late), and the loan walk orders payments by it and applies its
     # strict ``anchor_date < due_date`` post-anchor boundary against it.  Moving
-    # it therefore changes the POSTED balance, so ``due_date`` is in
-    # ``transfer_service._POSTING_RELEVANT_FIELDS`` and any other writer of this
-    # column MUST follow it with a posting reconcile.
+    # it therefore changes the loan's balance, which every reader works out
+    # from the column as it stands, so a writer of it owes nothing after.  (It
+    # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
+    # follow it with a posting reconcile, until plan task plan#3075 deleted
+    # the stored ledger's transfer doors.)
     due_date = db.Column(db.Date, nullable=True)
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
     # its template's cadence named when the transfer recurrence engine wrote

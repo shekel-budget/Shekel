@@ -25,7 +25,7 @@ Whole bookings in, never lone legs (C-1: a line's legs share its paycheck and
 its day); pay-period windows take the lines filed in that paycheck (C-2);
 calendar windows and as-of dates take the lines by their civil day, the
 owner's (C-3); no residue to drop, a worked-out ledger holding none;
-presentation by natural balance via ``ref_cache.ledger_class_is_debit_normal``,
+presentation by natural balance via ``LedgerAccountClassEnum.is_debit_normal``,
 no ``-abs`` normalization (C-4); retained earnings and accumulated change in
 value derived, never booked (C-5).  Sections by each chart key's class and
 labels from its live record (ruling plan#2518).  See :mod:`._attribution` for

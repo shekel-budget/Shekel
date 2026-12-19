@@ -15,10 +15,8 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import transfer_service
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import (
-    net_posted_by_day,
-    transfer_family_movement_ids,
+    net_booked_by_day,
 )
 from tests._test_helpers import (
     an_asserted_day,
@@ -37,14 +35,15 @@ from ._helpers import _create_savings_account, _create_transfer
 class TestTransferSettleDayEditDoor:
     """The transfer PATCH's settle-day correction (rulings R-ED / R-EG).
 
-    **This door is not a convenience twin of the transaction one.**  It is the
+    **This door is not a convenience twin of the transaction one.**  It was the
     ONLY correction path for the rows finding **N-181** names: all eight settled
     rows whose day the X-f1b backfill had to invent from a pay period's
-    ``start_date`` are transfer SHADOWS (four pairs, measured on the 2026-08-03
-    production clone), and a shadow's full-edit popover is the TRANSFER form --
-    ``routes/transactions/forms.get_full_edit`` redirects a shadow to it rather
-    than rendering the transaction popover.  Without this door X-f1c would close
-    N-181 in principle and zero rows in fact.
+    ``start_date`` were transfer SHADOWS (four pairs, measured on the 2026-08-03
+    production clone), and a shadow's full-edit popover was the TRANSFER form --
+    ``routes/transactions/forms.get_full_edit`` redirected a shadow to it until
+    plan step balance:X-bi-6-1, and the shadows went at plan step
+    balance:X-bi-6-4d-2.  Without this door X-f1c would have closed N-181 in
+    principle and zero rows in fact.  A grid leg's popover posts to it now.
     """
 
     @staticmethod
@@ -52,7 +51,7 @@ class TestTransferSettleDayEditDoor:
         """Return a settled transfer whose money moved on *day*, ledger in step.
 
         Settled and then back-dated THROUGH the service, so the fixture's own
-        journal entry carries *day*.  A bare attribute write would leave the
+        movements carry *day*.  A bare attribute write would leave the
         ledger at today and let a "the ledger followed" assertion pass on a
         stale comparison instead of on the edit under test.  Back-dated as ONE
         day TYPED for both sides -- what the one-box popover wrote before plan
@@ -110,16 +109,17 @@ class TestTransferSettleDayEditDoor:
 
     @staticmethod
     def _net_by_day(xfer_id):
-        """Return ``{entry_date: net posted magnitude}`` for one transfer.
+        """Return ``{entry_date: net booked magnitude}`` for the one settled transfer.
 
         Thin wrapper over the shared
-        :func:`tests._ledger_reads.net_posted_by_day`; see it for why the NET
+        :func:`tests._ledger_reads.net_booked_by_day`; see it for why the NET
         rather than the raw ``entry_date`` list is what grades a correction.
-        Over the transfer's FAMILY -- its two per-movement entries since plan
-        step ``balance:X-bi-6-3`` -- whose per-account magnitude on a day is
+        Over the transfer's two sides, whose per-account magnitude on a day is
         the figure either side moved.
         """
-        return net_posted_by_day(transfer_family_movement_ids(xfer_id))
+        return net_booked_by_day(
+            db.session, db.session.get(Transfer, xfer_id).scenario_id,
+        )
 
     @staticmethod
     def _side_days(xfer_id):
@@ -285,14 +285,16 @@ class TestTransferSettleDayEditDoor:
     def test_correcting_the_day_moves_both_sides_and_the_ledger(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """PATCHing both sides' day boxes re-dates the pair and its postings (R-ED).
+        """PATCHing both sides' day boxes re-dates the pair; the ledger follows (R-ED).
 
         The gate ruling R-ED names for this half in terms: a test that EDITS a
         settled row's day and asserts the LEDGER followed.  Both sides' payment
-        records take the corrected day (the posting writer files each side's
-        entry under that side's covering movement's day since plan step
-        ``balance:X-bi-6-3``), and the reconcile reverses the stale-dated
-        entries and re-posts at the corrected day (finding **N-13**).  The
+        records take the corrected day, and the worked-out ledger books each
+        side's line on that side's covering movement's day, so nothing is left
+        at the old one (finding **N-13**).  *Until plan task plan#3075 the
+        posting writer filed each side's entry so (since plan step
+        ``balance:X-bi-6-3``) and its reconcile reversed the stale-dated entries
+        and re-posted them at the corrected day.*  The
         record hangs off the transfer, not its twin (ruling R-BAL167 class 1,
         plan step balance:X-bi-6-4d-2).
         """
@@ -323,7 +325,6 @@ class TestTransferSettleDayEditDoor:
                 f"the whole $200.00 at {corrected} and nothing left at "
                 f"{original}"
             )
-            assert_ledger_parity(db.session, xfer.scenario_id)
 
     def test_reverting_to_projected_ignores_the_submitted_day(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -339,7 +340,7 @@ class TestTransferSettleDayEditDoor:
         payment records being undated (read off the records, not the twins,
         which keep no day since plan step ``balance:X-bi-6-4d-2``: ruling
         R-BAL167 class 1, plan step balance:X-bi-6-4d-2), AND on the ledger
-        being reversed.
+        holding none of its effect.
 
         **That last clause was a docstring overclaim until a neutral review
         measured it.**  The body asserted only the status and the shadows, so a
@@ -630,7 +631,6 @@ class TestTransferSettleDayEditDoor:
                 "the leg door moved the day without the ledger: "
                 f"{self._net_by_day(xfer.id)}"
             )
-            assert_ledger_parity(db.session, xfer.scenario_id)
 
     def test_the_LEG_door_drops_a_day_beside_a_revert(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -4,6 +4,8 @@ each side of a transfer holds.
 
 from datetime import datetime as _real_datetime
 
+from ._prices_and_rules import priced_alone
+
 
 _UNSET_SETTLED_ON = object()
 
@@ -135,8 +137,9 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     record.
 
     **What the settle BOOKS is the app's own published rule**
-    (``transaction_service.settle_amount`` over a basis built the way the verb
-    builds one), not the row's ``estimated_amount`` column.  It WAS that column
+    (``transaction_service.settle_amounts_by_key``, asked of the row alone
+    over a basis built the way the verb builds one), not the row's
+    ``estimated_amount`` column.  It WAS that column
     until plan step balance:X-au-e, on the stated ground that "such rows own
     their plan, so the two agree" -- true while a generated row stored a figure
     and false the moment one stopped.  A generated row is DERIVED now and its
@@ -161,7 +164,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     from app.services.status_seam import Settlement, recorded_settlement
     from app.services.cash_ledger import derived_amount_basis
     from app.services.transaction_service import (
-        settle_amount,
+        settle_amounts_by_key,
         settles_from_entries,
     )
     from app.utils.balance_predicates import enters_settled_band
@@ -171,11 +174,12 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     if settles_from_entries(txn):
         return Settlement(amount=None, source=None)
     # ONE basis for the whole act, exactly as ``settle_transaction`` builds it,
-    # and ``settle_amount``'s second arm IS the retained correction -- so this
+    # and the settle door's second arm IS the retained correction -- so this
     # asks the same rule once rather than re-branching on
     # ``honoured_correction`` beside it.
-    booked = settle_amount(
-        txn, derived_amount_basis(txn.account.user_id, txn.scenario_id),
+    booked = priced_alone(
+        settle_amounts_by_key, txn,
+        derived_amount_basis(txn.account.user_id, txn.scenario_id),
     )
     # A fixture's figure is a PERSON's, stated as such (plan step X-bi-3e-1,
     # ruling R-BAL69): the verbs take the figure and its writer as one value.
@@ -403,10 +407,9 @@ def transfer_side_record(db_session, transfer_id, account_id):
     ruling **R-BAL88**): it hangs off the TRANSFER by ``expense_transfer_id``
     / ``income_transfer_id``, on its endpoint, at most one per side.  It hung
     off the side's shadow row until then (``shadow.covering_movements``).
-    The row-shaped twin of :func:`transfer_side_journal_filter`, and
-    independent SQL over the side links for that helper's reason (ruling
-    **R-BAL167** class 4): a test reading a side's record through
-    ``transfer_legs``, the producer it grades, could not catch its fault.
+    Independent SQL over the side links (ruling **R-BAL167** class 4): a test
+    reading a side's record through ``transfer_legs``, the producer it
+    grades, could not catch its fault.
 
     Args:
         db_session: The test ``db.session``.

@@ -334,7 +334,7 @@ def upgrade():
 
     # ── Attach the audit triggers ────────────────────────────────────────
     #
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``).  The
     # shared ``system.audit_trigger_func`` already exists from the rebuild
     # migration; DROP IF EXISTS first so a re-run is idempotent.

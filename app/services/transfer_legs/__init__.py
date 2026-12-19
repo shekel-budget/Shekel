@@ -44,7 +44,8 @@ answer, and the plan half reads the status alone.
 figure, no period and no date of its own: :attr:`~TransferLeg.due_date`
 and :attr:`~TransferLeg.pay_period_id` read the parent's columns, and
 what the leg is WORTH is
-:func:`app.services.cash_ledger.resolve_transfer_amount` over the parent --
+the amount model's answer for the parent
+(:func:`app.services.cash_ledger._amount_source._resolve_transfer_amount`) --
 the ONE producer ruling **R-BAL10** put a transfer's amount on.  A leg that
 held a copy of any of those would be a shadow row in memory, the very shape
 this step exists to stop reading.
@@ -133,9 +134,11 @@ predicates, the reference cache and the date arithmetic, and no service.
 **R-BAL106**): :func:`transfer_movement_rows` / :func:`recorded_transfer_legs`
 hand the cash fold, the ledger oracle and the savings metric each paid
 transfer's covering movement with its transfer and side, and since that
-leaf's second half the posting WRITER books every transfer movement under its
-LEG (:func:`movement_parent`, :func:`transfer_family_movements`).  For
-THOSE readers and the writer this
+leaf's second half the ledger books every transfer movement under its LEG:
+the worked-out ledger under the leg :func:`recorded_transfer_legs` hands it,
+as the stored ledger's writer did through :func:`movement_parent` over a
+family loader here (``transfer_family_movements``) until plan task plan#3133
+deleted the writer and plan task plan#3155 the loader.  For THOSE readers this
 module is the one place a transfer's movement is reached (through a shadow
 row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
 it is since leaf ``X-bi-6-4c-2`` for the reconcile panel
@@ -169,10 +172,11 @@ itself for the seam pass, an endpoint move and the statement link -- for the
 transfer's hard delete, which hands
 the removal act every entry its transfer holds
 (:func:`held_transfer_entries`), and for the loan posting probe
-(``loan_posting_service._sync``, ledger row **BAL-579**), which loads the
-movements it resolves through :func:`movement_parent_loads` where it spelled
-that chain inline.  The loan walk's refusal of an un-dated settle
-(``loan_ledger._visible.payment_visible_on``) stopped reaching a movement
+(``loan_posting_service._sync``, ledger row **BAL-579**), which loaded the
+movements it resolved through :func:`movement_parent_loads` where it spelled
+that chain inline, until plan task plan#3093 deleted it.  The loan walk's
+refusal of an un-dated settle (``loan_ledger._visible.payment_visible_on``)
+stopped reaching a movement
 through a shadow at that leaf too: it named the shadow's ``transaction_id``
 and then the transfer, until plan step ``balance:X-bi-6-5``'s third leaf
 deleted it, the status-band rule refusing a settled side's un-dated record
@@ -202,7 +206,8 @@ and moved without a byte changed in any definition.  :mod:`._leg` is the value,
 built from its parent -- :class:`TransferLeg`, its label
 (:func:`leg_label`), its identity (:func:`cell_key`, :func:`key_order`,
 :func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
-row prices it, ruling **plan#1983**), its construction
+row prices it, ruling **plan#1983**, and :func:`item_of`, the item a parent
+is priced as, ruling plan#4123), its construction
 (:func:`transfer_side_leg`, :func:`leg_of`, :func:`side_legs`) and, since
 ruling **plan#1984**,
 which of the transfer's lists holds a side's record
@@ -240,6 +245,7 @@ from app.services.transfer_legs._leg import (
     expense_legs,
     held_records,
     is_leg_key,
+    item_of,
     key_order,
     leg_label,
     leg_of,
@@ -258,7 +264,6 @@ from app.services.transfer_legs._records import (
     planned_transfer_legs,
     preload_side_records,
     recorded_transfer_legs,
-    transfer_family_movements,
     transfer_holds_a_movement,
     transfer_movement_rows,
     transfer_sides,
@@ -277,6 +282,7 @@ __all__ = [
     "held_records",
     "held_transfer_entries",
     "is_leg_key",
+    "item_of",
     "key_order",
     "leg_label",
     "leg_of",
@@ -290,7 +296,6 @@ __all__ = [
     "recorded_transfer_legs",
     "side_legs",
     "side_movements",
-    "transfer_family_movements",
     "transfer_holds_a_movement",
     "transfer_movement_rows",
     "transfer_side_leg",

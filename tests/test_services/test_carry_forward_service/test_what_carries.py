@@ -15,13 +15,12 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import resolve_transaction_amount
 from app.services.one_off import OneOffToPlace, place_one_off
 from tests._test_helpers import (
-    amount_basis_for,
     derived_span,
     generate_row_of,
     one_off_row_of,
+    resolved_amount,
     settled_day_basis_id,
 )
 
@@ -113,9 +112,7 @@ class TestAPeriodMoveRePlacesAOneOff:
             assert row.is_override is False
             assert row.due_date == target_start
             assert row.occurs_on == target_start
-            assert resolve_transaction_amount(
-                row, amount_basis_for(row),
-            ) == Decimal("162.25")
+            assert resolved_amount(row) == Decimal("162.25")
             after = balance_at.cash_balance_map(
                 account,
                 BalanceContext.build(

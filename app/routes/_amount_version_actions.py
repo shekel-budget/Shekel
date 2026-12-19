@@ -206,7 +206,7 @@ def edit_form_amount(
     stated.  It was read on the read pass's day (``BalanceContext.build``'s
     default, the process clock's ``date.today()``) from plan step X-bp's
     task plan#2698 until plan#2732: where the process day ran ahead of the
-    owner's (CI at UTC, a process without the ``TZ`` pin), a price
+    owner's (CI at UTC+14, a process without the ``TZ`` pin), a price
     scheduled for the owner's tomorrow prefilled the box, and a plain
     rename restated it as of the owner's today, repricing today's rows.
     The worked-out line keeps the read pass, because its figure is the
@@ -232,7 +232,8 @@ def edit_form_amount(
             worked_out_by=None,
         )
     return EditFormAmount(
-        today=todays_price(template, ctx).amount,
+        # A set of one: the form prices the definition it edits (plan#4236).
+        today=todays_price([template], ctx)[template].amount,
         worked_out_by=_WORKED_OUT_WORDS[type(template)].source,
     )
 

@@ -17,9 +17,8 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main
 from tools.quill._git import marker
-from tools.quill._histories import card_node, claim, judging, landed, merge, never, reader, start
-from tools.quill._histories import tracker, undone, verdict
-from tools.quill._histories import Lookup
+from tools.quill._histories import Door, claim, judging, landed, merge, never, sent, start
+from tools.quill._histories import undone, verdict
 
 #: The base's ignore file: what the image leaves out, as the repository's own leaves it out.
 _IGNORED = ("plan/\ndocs/\ntools/\nDockerfile\n.dockerignore\ndeploy/\n.github/\n"
@@ -66,13 +65,13 @@ def _image(tmp_path):
 @pytest.fixture(name="check")
 def _check(capsys, image):
     """The check over pull request #600 of branch ``head`` at ``head_sha`` into ``base``,
-    whose tip is ``onto`` (:func:`_histories.judging`), reading the tracker through
-    ``github`` (no read allowed when None); its exit status, output and error."""
+    whose tip is ``onto`` (:func:`_histories.judging`), asking ``door`` for rule 7 (none may
+    be asked when None); its exit status, output and error."""
     judged = judging(capsys, image[0])
 
-    def _run(onto, head_sha, head, *, base="dev", github=None):
+    def _run(onto, head_sha, head, *, base="dev", door=None):
         """Judge pull request #600 of ``head`` into ``base`` (the fixture)."""
-        return judged(onto, head_sha, head, base, reader(github) if github else never)
+        return judged(onto, head_sha, head, base, door or never)
 
     return _run
 
@@ -101,8 +100,8 @@ def test_a_change_to_what_production_runs_writing_no_marker_is_refused(check, im
     workflow (read whole, a comment included, R-BAL401) although the image excludes them, or
     the ignore file taking a file into the image.  It is refused, naming at most five paths,
     and where it edits a file that pins versions, why the edit moves more than versions
-    (ruling plan#2351; the developer confirmed the longer sentence 2026-10-30); the tracker
-    is not read."""
+    (ruling plan#2351; the developer confirmed the longer sentence 2026-10-30); the door is
+    not asked."""
     root, base = image
     head = commit_files(root, base, "fix", change)
     status, out, _ = check(base, head, "fix/grid-total")
@@ -127,14 +126,13 @@ def test_a_change_production_never_runs_lands_without_a_marker(check, image, cha
 
 def test_the_cards_own_claim_changing_production_lands(check, image):
     """Card 212's claim writes its marker with its code, so rule 9 passes it; rules 1-8 judge
-    the marker, and rule 7 reads card 212."""
+    the marker, and the door is asked about card 212 for rule 7."""
     root, base = image
     _, tip = claim(root, base, 212)
     work = commit_files(root, tip, "the fix", {"app.py": "a money fix\n"})
-    github = Lookup(tracker(card_node(212)))
-    assert check(base, work, "card/212", github=github)[:2] == (
-        0, verdict("card/212", 1, 0) + "\n")
-    assert github.asked == [[212]]
+    door = Door()
+    assert check(base, work, "card/212", door=door)[:2] == (0, verdict("card/212", 1, 0) + "\n")
+    assert door.asked == [sent("card/212", {212})]
 
 
 def test_a_revert_deleting_the_marker_with_its_code_lands(check, image):
@@ -149,7 +147,7 @@ def test_a_revert_deleting_the_marker_with_its_code_lands(check, image):
 
 def test_a_release_carrying_its_cards_markers_lands(check, image):
     """dev's cut brings card 212's code and its marker to main, carried through the merge
-    that took the marker in (rule 4): rule 9 passes it, and the tracker is not read again."""
+    that took the marker in (rule 4): rule 9 passes it, and the door is not asked again."""
     root, base = image
     cut = landed(root, base, 212)
     point_dev(root, cut)

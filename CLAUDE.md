@@ -69,10 +69,10 @@ Several sessions work this repo at once, each in its own worktree (`~/projects/s
 coordinates the others. Begin implementation work with `/charter`, present a design decision with
 `/design-forks`, and stop at a boundary with `/handoff`.
 
-- **The tracker says what to do next.** All live work is cards in the private tracker
-  `saltyreformed-labs/shekel-plan`, read and written only through quill (Commands), and the next
-  step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's answer,
-  never the card's state: its done file `plan/ships/N` in the merge of `dev` and `main`.
+- **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
+  on this machine, read and written only through its client, the installed `quill` (Commands), and
+  the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's
+  answer, never the card's state: its done file `plan/ships/N` in the merge of `dev` and `main`.
 - **A card is built on its branch `card/N`**, which `quill claim` makes from `dev` with the done
   file as its first commit, so merging the branch ships the card and reverting the merge reopens it.
   The card's tasks, in order, are its plan, and each commit belongs to the task in progress.
@@ -96,9 +96,10 @@ coordinates the others. Begin implementation work with `/charter`, present a des
 - **Data**: production data at `/opt/docker/shekel` may be read and copied, but production is never
   written outside the deploy pipeline. Dev and throwaway databases take full CRUD.
 - **A security audit**, anything recording a security finding or production's security setup, is
-  written in the private repository `saltyreformed-labs/shekel-audits` (`~/projects/shekel-audits`),
-  never in this tree, so an open finding is never public; cite one as `shekel-audits/<path>`.
-  `.gitignore` refuses the moved audits' names under `docs/audits/` as a backstop.
+  written in the private repository `/opt/docker/git/shekel-audits.git` on this machine
+  (`~/projects/shekel-audits`), never in this tree, so an open finding is never public; cite one as
+  `shekel-audits/<path>`. `.gitignore` refuses the moved audits' names under `docs/audits/` as a
+  backstop.
 - **Planning documents lag the code**: the code as committed and recent git history say what
   shipped. Anything under an `archive/` or `historical/` directory governs nothing. Each arc's
   reasoning is its own document (`docs/audits/balance_architecture/README.md`,
@@ -119,20 +120,21 @@ flask run                                  # fallback: a host process, outside t
 ./scripts/test.sh tests/path/test_file.py::test_name -v
 
 # Lint: the gate CI runs
-pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
 
 # Migrations
 flask db migrate -m "description"
 flask db upgrade
 
-# The tracker, through quill (--help lists every command, and each command's --help its flags)
-python -m tools.quill.quill next                 # the next step to build
-python -m tools.quill.quill claim plan#N         # claim card N: branch card/N, checked out
-python -m tools.quill.quill show plan#N          # a card, its comments and its git history
-python -m tools.quill.quill file step|finding|ruling|question|task ...
-python -m tools.quill.quill start plan#T         # begin task T
-python -m tools.quill.quill task-file plan#T     # task T's file, committed with its last piece
-python -m tools.quill.quill pr plan#N --title T --body-file B   # N's pull request into dev
+# The tracker, through the installed quill, the plan server's client (--help lists every
+# command, and each command's --help its flags)
+quill next                 # the next step to build
+quill claim plan#N         # claim card N: branch card/N, checked out
+quill show plan#N          # a card, its comments and its git history
+quill file step|finding|ruling|question|task ...
+quill start plan#T         # begin task T
+quill task-file plan#T     # task T's file, committed with its last piece
+quill pr plan#N --title T --body-file B   # N's pull request into dev
 
 # A new lane, from a checkout's root in a new terminal: a worktree ~/projects/shekel-NAME at
 # origin/dev with its own venv, and a session in it whose first act claims plan#N

@@ -342,8 +342,10 @@ class TestAStopStatedForANewLoanPayment:
 
         Ruling **R-R81**: refused at or before the loan's origination with
         the door's own sentence.  The transfer service's R-C floor is the
-        same fact, but it refuses the first generated ROW after the template
-        and its rule are flushed; the door refuses the DATE.  Both the
+        same fact asked of a written ROW, which generation never reaches for
+        a configured loan (the walk drops each occurrence on or before the
+        loan's books, which open on its origination: rulings R-PC85,
+        plan#3954); the door refuses the DATE.  Both the
         boundary day and one before it, because the service's boundary is
         ``<=`` and this must match it; the day after is the control.
         """

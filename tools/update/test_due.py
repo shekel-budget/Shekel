@@ -209,6 +209,28 @@ def test_gh_is_asked_for_every_page_of_open_issues(tmp_path, monkeypatch):
          ".[] | {number, title, body, by: .user.login}"], None)]
 
 
+def test_gh_is_handed_a_new_issue_on_its_input_and_prints_the_link(tmp_path, monkeypatch):
+    """The real sender runs the ``gh`` first on PATH as one POST to the repository's issues,
+    the issue's JSON on its input, and answers what it printed (moved here from the alert's
+    tests with :func:`due.sent`, plan#4324)."""
+    _gh_program(tmp_path, monkeypatch)
+    body = {"title": due.TITLE, "body": _OPENED}
+    done = due.sent(_REPOSITORY, body)
+    assert (done.returncode, done.stdout, done.stderr) == (0, _LINK + "\n", "")
+    assert _calls(tmp_path) == [(["api", "repos/owner/shekel/issues", "--method", "POST",
+                                  "--input", "-", "--jq", ".html_url"], body)]
+
+
+def test_gh_is_handed_a_change_to_an_issue_by_its_number(tmp_path, monkeypatch):
+    """Given an issue's number, the real sender runs one PATCH of that issue, the JSON on its
+    input, and answers what it printed."""
+    _gh_program(tmp_path, monkeypatch)
+    done = due.sent(_REPOSITORY, {"body": "a list"}, 9)
+    assert (done.returncode, done.stdout, done.stderr) == (0, _LINK + "\n", "")
+    assert _calls(tmp_path) == [(["api", "repos/owner/shekel/issues/9", "--method", "PATCH",
+                                  "--input", "-", "--jq", ".html_url"], {"body": "a list"})]
+
+
 @pytest.fixture(name="code")
 def _code(tmp_path):
     """A throwaway repository, in a folder of its own beside what the fake ``gh`` records."""

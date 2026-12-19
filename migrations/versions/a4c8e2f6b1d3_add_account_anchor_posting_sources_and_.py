@@ -31,13 +31,13 @@ this contract):
     unique that Commit C3 re-keys ``uq_ledger_accounts_account`` into.
 
 **Inline seed rationale.**  Every value is seeded in this same migration (not
-deferred to the entrypoint's ``seed_reference_data`` pass) so that
+deferred to the deploy's ``seed_reference_data`` pass) so that
 ``ref_cache.init()`` resolves the new ``PostingSourceEnum`` /
 ``LedgerAccountKindEnum`` members immediately after a bare ``flask db
 upgrade`` -- an enum member with no matching row is a fatal ``RuntimeError``
 at app start, and a freshly-upgraded-but-not-yet-seeded database would
 otherwise trip it.  ``ON CONFLICT (name) DO NOTHING`` keeps the seed
-idempotent against a re-run and against the entrypoint's later idempotent
+idempotent against a re-run and against the deploy's later idempotent
 reseed (which carries the identical rows via ``app/ref_seeds.py``).  This
 duplication between the migration and ``ref_seeds`` is the established
 project pattern (``f5037400dc5e`` / ``97bc03c2aa4c`` / ``f8e025a8be41`` /
@@ -82,7 +82,7 @@ depends_on = None
 # ``ACCOUNT_TRUEUP``, ``LedgerAccountKindEnum.ANCHOR_EQUITY``) or
 # ``ref_cache.init()`` raises at app start; they MUST also match the lists in
 # ``app/ref_seeds.py``.  ``ON CONFLICT (name) DO NOTHING`` makes each
-# statement idempotent against a partial re-run and against the entrypoint's
+# statement idempotent against a partial re-run and against the deploy's
 # later idempotent reseed.
 _SEED_ACCOUNT_ANCHOR_POSTING_SOURCES_SQL = (
     "INSERT INTO ref.posting_sources (name) VALUES "

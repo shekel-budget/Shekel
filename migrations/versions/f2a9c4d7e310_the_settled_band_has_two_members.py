@@ -78,7 +78,7 @@ settled_status_ids()``.  For those, a surviving ``Settled`` row would flip from
 row would clear its settle day and null ``reconciled_by_id``.
 
 That requires new code against an un-migrated database, which the deployed path
-cannot produce -- the container entrypoint migrates at step 3 before it serves,
+cannot produce -- ``scripts/deploy.sh`` step 3 migrates before the server starts,
 and ``deploy/shekel-deploy.sh`` refuses a target that cannot resolve the current
 stamp.  It is reachable only by a host ``flask run`` against a dev database
 nobody upgraded, and only if that database holds an archived row, which none

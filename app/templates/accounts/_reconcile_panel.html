@@ -172,8 +172,8 @@
 
    **No figure here is composed.**  Every amount is the producer's, including
    what a tick will BOOK (``settle.amount`` comes from
-   ``transaction_service.settle_amount``, not from a column), so the panel
-   cannot show one number and book another.
+   ``transaction_service.settle_amounts_by_key``, not from a column), so the
+   panel cannot show one number and book another.
 
    This is the INNER partial, rendered in two places from one file: the
    post-true-up prompt (``accounts/_reconcile_modal.html``, an out-of-band swap

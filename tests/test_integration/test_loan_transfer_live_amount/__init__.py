@@ -20,7 +20,7 @@ balance:X-bi-6-4d-2** (ruling **R-BAL167**; each case's class is in the
 commit that made it).  A transfer is one row since that step and no shadow is
 born, so a case that priced the loan's shadow rows with
 ``cash_ledger.amounts_by_key`` prices the legs read off each transfer
-(:func:`_loan_payment_legs`), each worth ``resolve_transfer_amount`` on its
+(:func:`_loan_payment_legs`), each worth ``_resolve_transfer_amount`` on its
 parent (**R-BAL13**), and a case that found the loan-side shadow finds the
 TRANSFER due that day.  No figure moved.
 

@@ -4,7 +4,7 @@ Grades ``app.services.cash_ledger.walk_cash_ledger`` and its visible-day re-key
 ``dated_deltas``, and the fold-side assertion replay that left it at plan step
 X-f3c-1 (``balance_at._assertions.assertion_corrections``) -- the facts a cash
 account's balance folds over (step X-b)
-and the posting writer will project (step X-d).  The walk is ADDITIVE at X-a: no
+and the worked-out ledger books (``ledger_lines``).  The walk is ADDITIVE at X-a: no
 production surface reads it yet, so nothing here can move a shipped balance.
 
 Every expected figure in this package's tests is HAND-COMPUTED and written out in the test that

@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from tools.ci.gitcmd import git
-from tools.quill import _git, _status, _sync
+from tools.quill import _git, _names, _status, _sync
 from tools.quill._tracker import Tracker
 
 #: Where a pass keeps the tip of each branch it saw, as ``<WATCHED><branch>``.
@@ -85,7 +85,8 @@ def _moved(root: Path, was: Mapping[str, str], now: Mapping[str, str]) -> set[in
             continue
         paths = [entry.path for entry in _git.changes(root, old, new, _git.MARKERS, _git.TASKS)]
         seeds.update(number for path in paths
-                     for number in (_git.card_of(path), _git.task_of(path)) if number is not None)
+                     for number in (_git.card_of(path), _names.task_of(path))
+                     if number is not None)
         print(f"{name} moved: {_git.shown(old)} -> {_git.shown(new)}, changing "
               + (", ".join(paths) or "no marker or task file"))
     return seeds

@@ -24,6 +24,9 @@ seam, not the window.
 
 from typing import NamedTuple
 
+from sqlalchemy.orm import joinedload, selectinload
+
+from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
     Paychecks,
     PlanScope,
@@ -36,7 +39,6 @@ from app.services.cash_ledger import (
 )
 from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem
-from app.utils.amount_relationships import valuation_load_options
 
 
 def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
@@ -85,14 +87,21 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     MATERIALISED -- so ``period_id`` is never ``None`` and the ``IN`` clause
     cannot be silently scoped by a null.
 
-    Eager-loads what a CONTRIBUTION pass reads, stated by the valuation
-    rather than copied here (plan step X-au-g-2c-2): the rows' ``entries``
-    (for entry-sum rendering) and pricing chain, ``template`` among it (for
-    row-key generation); the transfers carry their pricing chain, and their
-    endpoints (a leg's label and account chip read them) are
-    ``lazy="joined"`` -- all read in the row-data helper and the cell
-    template, so the loads avoid per-item N+1 queries in the grid render
-    loop.
+    **It loads what this page reads off an item, and nothing for pricing**
+    (task plan#4569, rulings plan#4121 and plan#4123): a row's ``template``,
+    joined (the row keys read its name and whether it recurs,
+    ``grid_view_service.build_row_keys``, and its rule rides the template's
+    own joined load), and its ``entries`` (the settled and retained maps read
+    a row's record, the entry sums its purchases, the account chips every
+    entry's account, ``_grid_row_macros.html``).  A transfer's reads are its
+    own columns and its ``lazy="joined"`` endpoints, status and category, so
+    it takes none.  What pricing reads -- a definition's price series and
+    salary link, a transfer's definition and period -- the amount model's
+    set doors load themselves.  Until that task this applied the valuation's
+    whole option set beside the rows' period: a second home of the doors'
+    load, and a period no reader of this page reads (finding BAL-477's
+    census: the cells caption a due date off the paycheck window since
+    pay-calendar plan step C4-a-1, and nothing else reads the relationship).
 
     Returns:
         This render's plan items: the rows, then the transfer sides.
@@ -110,7 +119,11 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             band=StatusBand.EVERY,
             expenses_only=False,
         ),
-        valuation_load_options(),
+        (
+            joinedload(Transaction.template),
+            selectinload(Transaction.entries),
+        ),
+        (),
     )
 
 

@@ -23,6 +23,8 @@ accepted exact matches.
   merchant into is found whatever it is called;
 * the bound is the day window the pass already pairs across, and NOT the
   amount -- the inflow value's proof is deliberately not copied;
+* a row that RECORDS money moving is found on a day the statements do not
+  reach, and a plan out there is not (ruling **plan#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
 * an ARRIVING row is not spending, a row a proposal claims is not asked
@@ -35,7 +37,10 @@ the value alone, because what N-381 measured missing was the pass's answer.
 from datetime import timedelta
 from decimal import Decimal
 
-from app.services.statement_match import review_set
+import pytest
+
+from app.enums import StatusEnum
+from app.services.statement_match import MatchCandidates, review_set
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     ArrivalsAlreadyHeld,
     SpendingAlreadyHeld,
@@ -241,13 +246,11 @@ class TestTheBoundIsTheDayWindow:
     def test_a_row_BEYOND_the_window_is_not_found(self, app, db, seed_user):
         """A row the pass would never pair is not one it warns about.
 
-        **The row is asserted to be ON OFFER first**: ``unmatched_rows``
-        holds only rows whose window overlaps the recorded span, so with one
-        line in the later period the bootstrap-period purchase would be
-        absent from the set entirely and this case would measure that
-        absence rather than the window (the trap ``test_income``'s twin
-        case records).  A second line in the bootstrap period keeps the
-        span wide.
+        **The row is asserted to be ON OFFER first**, so that this measures
+        the window and not the row's absence from ``unmatched_rows`` (the
+        trap ``test_income``'s twin case records).  A purchase is in that set
+        on any day since ruling **plan#4889**; the second line, in the
+        bootstrap period, kept the recorded span wide before it.
         """
         later = a_later_period(seed_user)
         start = seed_user["bootstrap_period"].start_date
@@ -292,6 +295,103 @@ class TestTheBoundIsTheDayWindow:
         )
 
         assert _the_fact_for(seed_user, line) is not None
+
+
+class TestARecordCountsOnADayTheStatementsDoNotReach:
+    """Ruling **plan#4889**: written down is held, whatever its day; planned is not.
+
+    Each case has ONE recorded line, so the recorded span is that line's day
+    alone and the row under test lies outside it.  Bounded by that span, a
+    ``$50.00`` purchase dated two days after a ``$54.12`` swipe was not seen,
+    and the swipe was filed beside it: ``$104.12`` for one purchase.
+    """
+
+    @pytest.mark.parametrize("days_from_the_line", [2, -2])
+    def test_a_PURCHASE_dated_outside_the_span_is_held_and_offered(
+        self, app, db, seed_user, days_from_the_line,
+    ):
+        """After the newest line and before the first one.  The MATCH pane
+        offers the row too, since that is where the warning sends the owner."""
+        day = seed_user["bootstrap_period"].start_date + timedelta(days=5)
+        groceries = an_envelope(seed_user)
+        logged = a_purchase(
+            seed_user, groceries, amount="50.00", description=MERCHANT,
+            purchased_on=day + timedelta(days=days_from_the_line),
+        )
+        line = _a_swipe(seed_user, an_import(seed_user), posted_on=day)
+
+        held = _the_fact_for(seed_user, line)
+
+        assert held is not None
+        assert [row.row_id for row in held.rows] == [logged.id]
+        assert held.total == Decimal("-50.00")
+        scope = a_scope(seed_user)
+        review = review_set(scope)
+        [offered] = [
+            item.line for item in review.creatable
+            if item.line.line_id == line.id
+        ]
+        assert logged.id in {
+            row.row_id
+            for row in MatchCandidates.of(scope, review).for_line(offered)
+        }
+
+    def test_a_BILL_marked_paid_after_the_newest_line_is_held(
+        self, app, db, seed_user,
+    ):
+        """Marked paid is a record of money moving, whatever kind the row is."""
+        day = seed_user["bootstrap_period"].start_date + timedelta(days=5)
+        a_transaction(
+            seed_user, name="Food Lion order", amount="50.00",
+            status=StatusEnum.DONE, settled_on=day + timedelta(days=2),
+        )
+        line = _a_swipe(seed_user, an_import(seed_user), posted_on=day)
+
+        held = _the_fact_for(seed_user, line)
+
+        assert held is not None
+        assert held.total == Decimal("-50.00")
+
+    def test_a_BILL_planned_for_the_next_paycheck_is_not(
+        self, app, db, seed_user,
+    ):
+        """It is two days from the line and inside the window, and still only
+        expected: one planned every paycheck would hold back each of its
+        merchant's swipes for fourteen days before each."""
+        later = a_later_period(seed_user)
+        a_transaction(
+            seed_user, name="Food Lion Plus", amount="9.99", period=later,
+        )
+        line = _a_swipe(
+            seed_user, an_import(seed_user),
+            posted_on=later.start_date - timedelta(days=2),
+        )
+
+        assert _the_fact_for(seed_user, line) is None
+
+    def test_that_same_plan_IS_once_the_statements_reach_its_paycheck(
+        self, app, db, seed_user,
+    ):
+        """The control: a second line in the plan's own paycheck, and the bank
+        could have shown it.  So it is the span that kept it out above."""
+        later = a_later_period(seed_user)
+        a_transaction(
+            seed_user, name="Food Lion Plus", amount="9.99", period=later,
+        )
+        statement = an_import(seed_user)
+        _a_swipe(
+            seed_user, statement, amount="-3.33", merchant="Kobo",
+            posted_on=later.start_date,
+        )
+        line = _a_swipe(
+            seed_user, statement, sequence_in_group=1,
+            posted_on=later.start_date - timedelta(days=2),
+        )
+
+        held = _the_fact_for(seed_user, line)
+
+        assert held is not None
+        assert held.total == Decimal("-9.99")
 
 
 class TestWhatIsNotSpendingTheBooksHold:

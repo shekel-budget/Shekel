@@ -304,6 +304,22 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         return None
 
     @property
+    def records_money_moved(self) -> bool:
+        """Return whether this row says money HAS moved, not that it will.
+
+        A purchase the owner logged, whatever its cash clock says, and any row
+        marked paid.  What is left is a PLAN: a bill, an envelope or a
+        transfer still projected, which asserts only the paycheck it is
+        budgeted in.  :func:`~._reads._rows_the_bank_never_showed` is the
+        reader, and why the two are asked about differently is its subject
+        (ruling **plan#4889**).
+
+        Returns:
+            ``True`` for a purchase and for a settled row of any kind.
+        """
+        return self.kind is RowKind.PURCHASE or self.is_settled
+
+    @property
     def expected_on(self) -> "date | None":
         """Return the FIRST day the app believes this row's money could have moved.
 

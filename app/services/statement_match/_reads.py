@@ -130,8 +130,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         proposals: What the app believes goes with what, best first.
         unmatched: Bank lines inside the pay calendar that no proposal
             explains, ascending by day.
-        unmatched_rows: The app's OWN rows that no proposal explains, over the
-            span the recorded statements cover -- ruling **R-FP**'s other side,
+        unmatched_rows: The app's OWN rows that no proposal explains: every
+            one that RECORDS money moving, whatever its day (ruling
+            **plan#4889**), and each PLAN inside the span the recorded
+            statements cover -- ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
             claim happened and the bank did not make.  **That qualifier is
@@ -524,6 +526,19 @@ def _rows_the_bank_never_showed(
     the bank never showed, and would have shown as a line of its own, is a
     payment the records claim happened and the bank did not make.
 
+    **A row that RECORDS money moving is in on any day; a PLAN only where the
+    statement could have shown it** (ruling **plan#4889**, Josh 2026-12-19).
+    The MATCH pane offers this list and both double-count safeguards search
+    it, and an owner may have written a charge down on a later day than the
+    bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
+    after the newest line was in neither, so the merchant's rule filed the
+    bank's ``$54.12`` beside it and the envelope held ``$104.12`` for one
+    purchase.  A plan keeps the bound: a bill budgeted in the next paycheck is
+    expected rather than written down as paid, and one repeated every paycheck
+    would hold back each of its merchant's charges for the
+    :data:`~._pairing.DAY_WINDOW` days before that paycheck opens.  How near a
+    row must be to one LINE is each reader's own test.
+
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
     ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
@@ -564,7 +579,9 @@ def _rows_the_bank_never_showed(
     return tuple(
         row for row in offerable
         if (row.kind, row.row_id) not in spoken_for
-        and _could_have_been_shown(row, covered)
+        and (
+            row.records_money_moved or _could_have_been_shown(row, covered)
+        )
     )
 
 
@@ -616,13 +633,10 @@ def _already_held_by_line(
     near tier searches**, and the ruling names it anyway: the tier reads the
     offerable rows less the exact tiers' claims (:func:`~._propose.propose`'s
     residue); ``unmatched_rows`` also drops the rows the near tier itself
-    proposes and every row whose window lies outside the RECORDED span
-    (:func:`_could_have_been_shown`).  The second bound
-    has an edge the automatic door meets at every import: a hand-logged
-    purchase whose guessed day is LATER than the newest recorded line is not
-    in the set and so not withheld on, until a later line moves the span past it.  Named by
-    this leaf's adversarial review 2026-09-18 and left as the ruling states
-    it; widening the source is the developer's question, not this reader's.
+    proposes and every PLAN whose window lies outside the RECORDED span
+    (:func:`_rows_the_bank_never_showed`).  *It dropped a RECORD out there too
+    until ruling* **plan#4889**, *so a purchase logged on a day after the
+    newest recorded line was not withheld on.*
 
     Args:
         creatable: This pass's creatable lines.

@@ -18,6 +18,7 @@ from tests.test_services.test_statement_match._builders import (
     a_later_period,
     a_purchase,
     a_rule,
+    a_transaction,
     an_import,
 )
 from tests._test_helpers import last_covered_day, resolved_amount
@@ -272,6 +273,70 @@ class TestARuleFilesANewSwipeByItself:
             }
             assert [p.amount for p in _purchases_in(envelope)] == [
                 Decimal("130.11"),
+            ]
+
+
+    def test_a_purchase_dated_AFTER_the_newest_line_withholds(
+        self, app, db, seed_user,
+    ):
+        """Ruling **plan#4889**'s example: `$50.00` logged two days after the
+        bank's only line, `$54.12`.  Filed, Groceries would hold `$104.12` for
+        one purchase; withheld, it holds the `$50.00` the owner wrote."""
+        with app.app_context():
+            envelope = _groceries(seed_user)
+            day = seed_user["bootstrap_period"].start_date + timedelta(days=3)
+            a_purchase(
+                seed_user, envelope, amount="50.00", description=MERCHANT,
+                purchased_on=day + timedelta(days=2),
+            )
+            a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+            statement = an_import(seed_user)
+            _swipe(seed_user, statement, amount="-54.12", posted_on=day)
+            db.session.flush()
+
+            filing = _file(seed_user, statement)
+            db.session.flush()
+
+            assert _story(filing) == {
+                "filed": 0,
+                "withheld": [
+                    "your records already hold $50.00 leaving that no bank "
+                    "line explains, named for Food Lion or inside Groceries, "
+                    "so recording it automatically could count the same money "
+                    "twice",
+                ],
+                "refused": [],
+            }
+            assert [p.amount for p in _purchases_in(envelope)] == [
+                Decimal("50.00"),
+            ]
+
+    def test_a_bill_PLANNED_for_the_next_paycheck_withholds_nothing(
+        self, app, db, seed_user,
+    ):
+        """The other half of the ruling: a plan is not a record."""
+        with app.app_context():
+            envelope = _groceries(seed_user)
+            later = a_later_period(seed_user)
+            a_transaction(
+                seed_user, name="Food Lion Plus", amount="9.99", period=later,
+            )
+            a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+            statement = an_import(seed_user)
+            _swipe(
+                seed_user, statement, amount="-54.12",
+                posted_on=later.start_date - timedelta(days=2),
+            )
+            db.session.flush()
+
+            filing = _file(seed_user, statement)
+            db.session.flush()
+
+            assert _story(filing) == {
+                "filed": 1, "withheld": [], "refused": [],
+            }
+            assert [p.amount for p in _purchases_in(envelope)] == [
+                Decimal("54.12"),
             ]
 
 

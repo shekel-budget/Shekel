@@ -21,13 +21,18 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.services.balance_at import BalanceContext
+from app.services import investment_dashboard_service
+from app.services.balance_at import BalanceContext, ProjectionLevers
 from app.services.investment_dashboard_service._chart import (
     _assemble_chart_context,
 )
 from app.services.investment_dashboard_service._context import _ChartContext
 from app.services.projection_inputs import load_investment_params_for_accounts
-from tests._test_helpers import create_transfer, make_investment_account
+from tests._test_helpers import (
+    create_transfer,
+    make_investment_account,
+    recording_folds,
+)
 
 from ._helpers import (
     _create_deduction,
@@ -251,3 +256,52 @@ class TestWhatCheckingPaysArrives:
         chart = _chart(seed_user, account)
         assert chart["history_balances"][-1] == "21000.00"
         assert set(chart["chart_balances"]) == {"21000.00"}
+
+
+class TestARenderFoldsTheAccountOncePerLeverSet:
+    """The chart, its what-if and the cards sample the pass's folds (plan#4878)."""
+
+    def test_the_typed_line_holds_one_fold_beside_the_committed_one(
+        self, db, seed_user, seed_periods,
+    ):
+        """Two lines, two folds to the axis's end, and no day folded twice."""
+        account = _account(
+            seed_user, seed_periods, annual_return="0.07", deduction="500.00",
+        )
+        with recording_folds() as folds:
+            chart = _chart(seed_user, account, "650.00")
+
+        assert chart["comparison"]["is_positive"] is True
+        stored = [
+            reach for _id, levers, reach in folds
+            if levers == ProjectionLevers()
+        ]
+        typed = [
+            reach for _id, levers, reach in folds
+            if levers == ProjectionLevers(contribution=Decimal("650.00"))
+        ]
+        # The axis's last day, read by each line.
+        assert stored[-1] == date(2027, 3, 25)
+        assert typed == [date(2027, 3, 25)]
+        assert len(stored) + len(typed) == len(folds)
+        assert all(a < b for a, b in zip(stored, stored[1:]))
+
+    def test_a_page_folds_again_only_for_a_later_day(
+        self, db, seed_user, seed_periods_today,
+    ):
+        """Every card and both lines of one page: each fold runs past the last."""
+        account = _account(
+            seed_user, seed_periods_today, annual_return="0.07",
+            deduction="500.00",
+        )
+        with recording_folds() as folds:
+            investment_dashboard_service.compute_dashboard_data(
+                seed_user["user"].id, account,
+            )
+
+        reaches = [reach for *_, reach in folds]
+        assert len(reaches) >= 2
+        assert all(a < b for a, b in zip(reaches, reaches[1:]))
+        assert {levers for _id, levers, _reach in folds} == {
+            ProjectionLevers(),
+        }

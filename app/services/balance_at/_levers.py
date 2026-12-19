@@ -49,6 +49,11 @@ class ProjectionLevers:
     set to every account it lists, and a retirement account with no parameters
     has no assumed return to replace.
 
+    **Two sets are one when their fields are** (plan task plan#4878): the read
+    pass keeps an account's fold per lever set (:func:`._asset_fold
+    .modelled_fold`).  A payroll feed is compared by its resolvers, so a page
+    reading one raise set many times hands the one feed it priced.
+
     Attributes:
         annual_return: The annual return as a fraction, in place of the
             account's ``assumed_annual_return``.  Zero is a return.

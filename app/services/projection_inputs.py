@@ -296,13 +296,11 @@ def load_payroll_feeds(
 ) -> "dict[int, AccountPayrollFeed]":
     """Build each account's payroll feed over the PAYCHECK ENGINE's pricer.
 
-    **Two halves since plan step salary:S3-f-1**, composed by
-    :func:`load_payroll` for the callers that price the stored plan:
-    :func:`load_payroll_wiring` issues every query and
-    :func:`price_payroll_feeds` builds the resolvers over the pass's pricers,
-    one per funding profile under its rows.  This door returns the feeds
-    alone; a consumer that will price the same accounts under another raise
-    set later takes the wiring too through :func:`load_payroll` and calls
+    **Two halves since plan step salary:S3-f-1**, composed here for the callers
+    that price the stored plan: :func:`load_payroll_wiring` issues every query
+    and :func:`price_payroll_feeds` builds the resolvers over the pass's
+    pricers, one per funding profile under its rows.  A consumer that prices
+    the same accounts under another raise set loads the wiring alone and calls
     :func:`price_payroll_feeds` with the set it believes -- which is what the
     ``/retirement`` batch loader and picture do (salary:S3-f-2b).
 
@@ -411,42 +409,10 @@ def load_payroll_feeds(
         defaulting and a missing key is a defect instead of a silently
         unfunded account.
     """
-    return load_payroll(paychecks, account_ids, params_by_account)[1]
-
-
-def load_payroll(
-    paychecks: "PaycheckPricing",
-    account_ids: "list[int]",
-    params_by_account: "dict[int, InvestmentParams]",
-) -> "tuple[PayrollWiring, dict[int, AccountPayrollFeed]]":
-    """Load which payroll funds *account_ids* and price it under the rows.
-
-    The ONE body behind :func:`load_payroll_feeds` (plan step salary:S3-f-2b):
-    it returns the wiring beside the feeds so a caller that will re-price the
-    same accounts under another raise set -- the ``/retirement`` batch loader,
-    for the picture at each plan point -- keeps the wiring without composing
-    the two halves a second time beside this door.  A second composition
-    would have to name the OWNER for itself, and the argument for this door
-    is that the owner comes off the pricer's own calendar so the rows it
-    scopes and the paychecks that price them cannot name two owners.
-
-    Args:
-        paychecks: The read pass's
-            :class:`~app.services.income_service.PaycheckPricing`; its
-            calendar names the owner.
-        account_ids: The accounts to wire and price.  An empty list wires
-            nothing and issues no query.
-        params_by_account: ``{account_id: InvestmentParams}`` from
-            :func:`load_investment_params_for_accounts`.
-
-    Returns:
-        ``(wiring, feeds)`` -- the :class:`PayrollWiring` and the feeds
-        :func:`load_payroll_feeds` documents, TOTAL over *account_ids*.
-    """
-    wiring = load_payroll_wiring(
-        paychecks.user_id, account_ids, params_by_account,
+    return price_payroll_feeds(
+        load_payroll_wiring(paychecks.user_id, account_ids, params_by_account),
+        paychecks,
     )
-    return wiring, price_payroll_feeds(wiring, paychecks)
 
 
 def load_payroll_wiring(
@@ -504,12 +470,11 @@ def price_payroll_feeds(
     """Build *wiring*'s feeds over the PASS's pricers, one per funding profile.
 
     **The one spelling of "price this wiring through the pass"** (plan step
-    salary:S3-f-2b).  Three callers build the same pricer map -- the composed
-    door :func:`load_payroll_feeds`, the ``/retirement`` batch loader for the
-    stored plan, and the picture at each plan point under the set it
-    believes -- and three comprehensions over ``wiring.profiles`` would be
-    three chances to hand :func:`build_payroll_feeds` a map built off the
-    wrong set.
+    salary:S3-f-2b).  Two callers build the same pricer map -- the composed
+    door :func:`load_payroll_feeds`, and the ``/retirement`` picture under a
+    raise set a rail probe believes -- and two comprehensions over
+    ``wiring.profiles`` would be two chances to hand
+    :func:`build_payroll_feeds` a map built off the wrong set.
 
     The PRICERS are built here rather than inside a resolver:
     :meth:`~app.services.income_service.PaycheckPricing.for_profile` derives

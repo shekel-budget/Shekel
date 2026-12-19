@@ -28,6 +28,7 @@ All functions accept plain data / ORM instances and return plain data.
 No Flask imports.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -41,7 +42,7 @@ from app.services.paycheck_contributions import (
     PaycheckContribution,
     contributions_per_paycheck,
 )
-from app.services.projection_inputs import PayrollWiring, load_payroll
+from app.services.projection_inputs import PayrollWiring, load_payroll_wiring
 from app.services.recorded_contributions import transfer_linked_account_ids
 from app.services.balance_at import BalanceContext, ProjectionLevers
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
@@ -95,6 +96,11 @@ class RetirementProjectionContext:
             each projection's ``is_traditional`` flag).
         return_rate_override: Optional slider-supplied annual return that
             overrides each account's stored ``assumed_annual_return``.
+        payroll_override: ``{account_id: AccountPayrollFeed}`` -- each
+            account's payroll priced under the raise set a plan point believes,
+            in place of the stored raises'.  Empty for the stored plan, which
+            no account overrides: the balance seam prices the stored raises
+            itself.
 
     **The ``employer_salary_basis`` field is GONE** (plan step
     **salary:S3-e-2**, ruling **R-SAL15**).  It carried this page's own
@@ -113,6 +119,7 @@ class RetirementProjectionContext:
     planned_retirement_date: date | None
     traditional_type_ids: frozenset[int]
     return_rate_override: Decimal | None
+    payroll_override: Mapping[int, AccountPayrollFeed]
 
 
 @dataclass(frozen=True)
@@ -121,40 +128,28 @@ class ProjectionBatch:
 
     Built by :func:`load_projection_batch` so the shared payroll / linkage /
     params / balance queries run a single time rather than once per account.
-    Every field is date-independent -- the projection's period axis is a
-    separate argument to :func:`project_accounts_with_batch` -- so the P2b
-    retire-later probes load ONE batch and re-project it against many
-    candidate horizons.
+    Every field is plan-independent -- the projection's period axis is a
+    separate argument to :func:`project_accounts_with_batch`, and the return
+    and the raise set a plan point believes ride on its
+    :class:`RetirementProjectionContext` -- so the P2b retire-later probes load
+    ONE batch and re-project it against many candidate horizons.
 
     Attributes:
         payroll: The :class:`~app.services.projection_inputs.PayrollWiring`
             -- WHICH payroll funds WHICH account, every query of it issued
-            once (plan step salary:S3-f-2b).  Point-independent like every
-            field here, and the reason :attr:`feeds` below is not the whole
-            story: the ``/retirement`` picture prices this wiring PER PLAN
-            POINT under the raise set the point believes
-            (:func:`~app.services.projection_inputs.price_payroll_feeds`:
-            no query at the stored set, nor at a probed one since plan step
-            salary:X-at-1 -- one tax-series load per profile the first time a
-            probed set named it before that) and replaces the feeds on a
-            copy of this batch.
-        feeds: ``{account_id: AccountPayrollFeed}`` -- what each account's
-            payroll puts in per payday and what gross funds its employer
-            contribution, both priced by the PAYCHECK ENGINE (plan step
-            **salary:R14-b**, ruling **R-SAL2**) under the profiles' STORED
-            raises.  It replaced
-            ``deductions_by_account``, whose rows the consumer re-priced
-            RAISE-BLIND (finding **D45**), and one ``salary_gross_biweekly``
-            scalar sizing every match at today's paycheck.  Date-independent
-            like every field here: keyed by PAYDAY, so one feed answers every
-            candidate horizon a retire-later probe asks.  The retirement
-            picture reads its own per-point build over :attr:`payroll` and
-            never this one, which had its one page reader in the ``/savings``
-            Horizon until plan task plan#4845.
-        linked_account_ids: The accounts a transfer pays into, in any status
-            (:func:`~app.services.recorded_contributions
-            .transfer_linked_account_ids`): half of "is anything linked to
-            fund this account", which no amount can answer.
+            once (plan step salary:S3-f-2b).  The ``/retirement`` picture
+            prices it, with no query, under each raise set a plan point
+            believes that is not the stored one
+            (:func:`~app.services.projection_inputs.price_payroll_feeds`).
+            The feeds priced under the STORED raises were a field beside it
+            until plan task plan#4878: the balance seam prices those itself,
+            so no page read them.
+        linked_account_ids: The accounts something is linked to fund: an
+            active payroll deduction names them, or a transfer pays into them
+            in any status (:func:`~app.services.recorded_contributions
+            .transfer_linked_account_ids`).  PRESENCE, which no amount can
+            answer: a deduction pricing at $0.00 and a Cancelled transfer are
+            both linked.
         per_paycheck: ``{account_id: PaycheckContribution}`` -- what the owner
             and the employer put in per paycheck
             (:func:`~app.services.paycheck_contributions
@@ -189,7 +184,6 @@ class ProjectionBatch:
     """
 
     payroll: PayrollWiring
-    feeds: dict[int, AccountPayrollFeed]
     linked_account_ids: frozenset[int]
     per_paycheck: dict[int, PaycheckContribution]
     params_by_account: dict[int, InvestmentParams]
@@ -256,6 +250,7 @@ def build_projection_context(
         planned_retirement_date=planned_retirement_date,
         traditional_type_ids=traditional_type_ids,
         return_rate_override=return_rate_override,
+        payroll_override={},
     )
 
 
@@ -357,17 +352,21 @@ def _balances_along(
 
     ONE forward read of the balance seam for the set, at the assumptions this
     plan point makes: its return override as the annual return, and the
-    payroll feeds it believes as the payroll.  Both govern the days after the
-    pass's own (:class:`~app.services.balance_at.ProjectionLevers`), so every
-    plan starts from one balance today.  Handed the STORED feeds, the payroll
-    lever is the stored plan, which is why no case asks whether a probe is on.
+    payroll it believes where that is not the stored one.  Both govern the days
+    after the pass's own (:class:`~app.services.balance_at.ProjectionLevers`),
+    so every plan starts from one balance today.
+
+    **An assumption the plan leaves as stored is no lever here**, which is what
+    lets the seam answer every date asked at one set of assumptions off one
+    fold of each account (plan task plan#4878): the stored plan's reads are the
+    ones the displayed balances already made.
 
     An account with no :class:`InvestmentParams` is read too: it has no return
     to model, and a planned transfer still moves it.
 
     Args:
         ctx: The read-only projection context.
-        batch: The per-request inputs; its ``feeds`` are the plan point's.
+        batch: The per-request inputs, read for the displayed balances.
         projection_periods: The axis.  Its first period holds the pass's
             ``as_of``, or opens on the owner's first payday when that is still
             ahead, so no end date is in the past.
@@ -383,7 +382,7 @@ def _balances_along(
         {
             acct.id: ProjectionLevers(
                 annual_return=ctx.return_rate_override,
-                payroll=batch.feeds.get(acct.id),
+                payroll=ctx.payroll_override.get(acct.id),
             )
             for acct in ctx.accounts
         },
@@ -492,30 +491,20 @@ def load_projection_batch(
         ):
             params_by_account[params.account_id] = params
 
-    # **The paycheck ENGINE prices each account's payroll feed** (plan step
-    # salary:R14-b, ruling R-SAL2), replacing the deduction rows the consumer
-    # re-priced raise-blind (D45) and one
-    # ``income_service.get_current_gross_biweekly`` scalar.  That resolver
-    # defaulted to ``date.today()``, so C2-f2d-1 had to thread the pass's
-    # ``as_of`` to stop it reading a clock of its own twice per render; the
-    # feed reads no clock at all, because the PERIOD is the clock.
-    # The PASS's paycheck pricer -- shared with every balance-seam read this
-    # render makes, so a payday is priced once per profile rather than once
-    # per reader.  The P2b retire-later probes reuse this batch across
-    # candidate horizons, so it is read many times per render.
-    # The WIRING is kept beside the feeds it prices (plan step salary:S3-f-2b)
-    # so the retirement picture can price the same accounts under another
-    # raise set without re-issuing a query -- through the composed door's own
-    # body, so the owner is read off the pricer's calendar here as there.
-    payroll, feeds = load_payroll(
-        ctx.balance_ctx.paychecks(), account_ids, params_by_account,
+    # WHICH payroll funds which account, priced by nobody here: the seam prices
+    # the stored raises for every balance it answers, and the retirement picture
+    # prices this wiring under another raise set without re-issuing a query.
+    payroll = load_payroll_wiring(
+        ctx.balance_ctx.user_id, account_ids, params_by_account,
     )
 
     return ProjectionBatch(
         payroll=payroll,
-        feeds=feeds,
-        linked_account_ids=transfer_linked_account_ids(
-            ctx.balance_ctx.scenario_id, account_ids, period_ids,
+        linked_account_ids=(
+            frozenset(payroll.deductions_by_account)
+            | transfer_linked_account_ids(
+                ctx.balance_ctx.scenario_id, account_ids, period_ids,
+            )
         ),
         per_paycheck=contributions_per_paycheck(
             ctx.accounts, ctx.balance_ctx, params_by_account,
@@ -651,15 +640,6 @@ def _projection_of(
         annual_return = ctx.return_rate_override
     else:
         annual_return = params.assumed_annual_return
-    # PRESENCE, not contribution -- on BOTH halves.  An account whose every
-    # contribution is Cancelled still HAS one linked, and so does one whose
-    # payroll deduction currently prices at $0.00; telling either owner to
-    # link a feed would be wrong, and an amount cannot say which it is.
-    feed = batch.feeds.get(acct.id, AccountPayrollFeed.absent())
-    none_linked = (
-        not feed.is_payroll_linked
-        and acct.id not in batch.linked_account_ids
-    )
     return {
         "account": acct,
         "current_balance": balance,
@@ -669,7 +649,7 @@ def _projection_of(
         "path": path,
         "employee_per_period": per_paycheck.employee,
         "employer_per_period": per_paycheck.employer,
-        "none_linked": none_linked,
+        "none_linked": acct.id not in batch.linked_account_ids,
         "annual_contribution_limit": (
             params.annual_contribution_limit if params is not None else None
         ),

@@ -75,7 +75,7 @@ money.
 **THERE IS NO KIND GATE, and its deletion is what plan step X-g3b was**
 (ruling R-W, closing finding N-76).  Every account -- PLAIN, INTEREST,
 INVESTMENT, APPRECIATING, and a loan the resolver cannot configure -- reaches
-:func:`._asset_fold.resolve`, which is resolved over the very
+:func:`._asset_fold.modelled_fold`, which is resolved over the very
 :class:`~app.services.balance_at._cash_fold.AssembledCashFold` this view regroups
 into its cash columns (ONE walk, one plan load, one valuation).  The replay
 decides what it decides: an account whose parameters model no return has no
@@ -531,7 +531,7 @@ def grid_balance_view(
     BALANCE account supplies its balance and its own subtotals:
     :func:`._cash_periods.period_view_of` regroups it into the income and
     expense subtotals and ruling R-K's remainder, and
-    :func:`._asset_fold.resolve` resolves the modelled tiers over the SAME
+    :func:`._asset_fold.modelled_fold` resolves the modelled tiers over the SAME
     record for the balance, the accrual and the contribution.  Each OTHER
     member of the set (ruling ``credit_card:R-CC16``; plan step CC-4-1) is
     assembled ONCE too and contributes its rows to the subtotals through
@@ -644,15 +644,16 @@ def grid_balance_view(
     folded = _cash_fold.assembled_fold(account, ctx)
     view = _cash_periods.period_view_of(folded, window)
     modelled = _asset_fold.period_columns(
-        # No calendar is passed: the contribution tier reads the one ``folded``
+        # Resolved over the same record ``folded`` is: both come off the pass.
+        # No calendar is passed: the contribution tier reads the one that record
         # was CLAMPED by (pay-calendar plan step C4-a-1).  It was ``ctx.calendar()``
         # here, which was the pass's own and therefore right -- but only because
         # this call site named one ``ctx`` twice, which is the pairing plan step
         # X-i4 removed for the account and X-au-c2b for the scenario.  Plan step
         # C2-f2a's ruling that the tier takes a CALENDAR and never a WINDOW is
         # unchanged; ``window`` above is that same calendar's ``saved()`` view.
-        _asset_fold.resolve(
-            account, folded,
+        _asset_fold.modelled_fold(
+            account, ctx,
             max(period.end_date for period in window),
             _contribution_inputs_for_account(account, ctx),
         ),

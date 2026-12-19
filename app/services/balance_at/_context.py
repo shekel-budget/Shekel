@@ -84,13 +84,14 @@ from ._memoize import _memoize_once, require_scenario
 from ._recurrence_memos import RecurrenceMemosMixin
 
 if TYPE_CHECKING:
-    # Type-only: all six RECORD types below are defined by seam SIBLINGS that
+    # Type-only: all seven RECORD types below are defined by seam SIBLINGS that
     # import THIS module at runtime.  They type the caches the seam FILLS (this
     # module never builds a plan, never resolves a loan, never assembles a
-    # cash fold and never loads a feed or prices a definition), so they carry NO
+    # fold and never loads a feed or prices a definition), so they carry NO
     # runtime edge back -- the sibling cycle a runtime import would close (finding N-25)
     # stays open.
     from ._asset_contributions import ContributionInputs
+    from ._asset_fold import ModelledFold
     from ._cash_estimate import PricedWalk
     from ._cash_fold import AssembledCashFold
     from ._owner_definitions import OwnerDefinitions
@@ -101,9 +102,9 @@ if TYPE_CHECKING:
 class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (19/7) -- suppressed because the
-    nineteen ARE one read pass's state and there is no smaller cohesive object
-    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and sixteen
+    Pylint: ``too-many-instance-attributes`` (20/7) -- suppressed because the
+    twenty ARE one read pass's state and there is no smaller cohesive object
+    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and seventeen
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -118,8 +119,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     recurrence:**R25** (the loan calendars its walk and its pricer share),
     17 at pay_calendar:**C9** (each recurring definition's priced occurrences
     past the last saved paycheck), 18 at balance:**plan#4524** (the owner's
-    recurring definitions, loaded and walked once) and 19 at
-    balance:**plan#4143** (each account's stored contribution feed); plan step
+    recurring definitions, loaded and walked once), and 19 and 20 at
+    balance:**plan#4143** (each account's stored contribution feed, and each
+    modelled fold per lever set); plan step
     **X-i1** raises it further, because that step's remaining inputs (the
     standing extra, the contractual schedule) are memos of exactly this kind.
     The count is a property of what a read pass IS rather than a threshold
@@ -138,7 +140,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     loan yet.
 
     **SIX derivations this class owns, six it stores in PUBLIC caches, and
-    TWO in PRIVATE ones.**  The WALK (:meth:`loan_walk`), the CALENDAR
+    THREE in PRIVATE ones.**  The WALK (:meth:`loan_walk`), the CALENDAR
     (:meth:`calendar`), the AMOUNT BASIS (:meth:`amounts`), the PAYCHECK
     PRICING (:meth:`paychecks`), a rule's RESOLUTION
     (:meth:`resolved_recurrence_of`) and a resolved recurrence's OCCURRENCE
@@ -152,7 +154,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     omission the attribute-count note above records, one sentence over.  It
     read "three PUBLIC" and "ONE in a PRIVATE one" until plan step
     pay_calendar:C9, which added :attr:`estimates` and found the private count
-    already one short: R16-c-1's ``_timelines`` is the second.*  The
+    already one short: R16-c-1's ``_timelines`` is the second, and plan task
+    plan#4878's ``_modelled_folds`` the third.*  The
     RESOLUTION, PLAN and PAYOFF caches (:attr:`loans` /
     :attr:`plans` / :attr:`payoffs`) are derived in the
     ``balance_at`` seam modules ABOVE it (``_resolution`` / ``_plan`` /
@@ -299,6 +302,15 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             :class:`BalanceContext`, read a balance the W9910 fence exists to
             make unreachable -- and W9910 sees IMPORTS, ``protected-access``
             sees underscores, so a public dataclass FIELD passed every gate.
+        _modelled_folds: The pass's MODELLED-fold memo (plan task plan#4878),
+            keyed by ``account.id`` and the whole
+            :class:`~app.services.balance_at._asset_contributions
+            .ContributionInputs` folded under, so each lever set a page asks
+            about holds a fold of its own.  FILLED by the seam's
+            :func:`~app.services.balance_at._asset_fold.modelled_fold`, which
+            replaces a fold by a longer one when a reader asks past its end.
+            PRIVATE for the reason ``_cash_folds`` is: its steps are a
+            balance-at-T.
         _calendars: The pass's pay-calendar memo, keyed by ``user_id`` and
             filled by :meth:`calendar` -- private for the reason ``_walks`` is,
             because this module owns the derivation rather than storing a
@@ -404,6 +416,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         default_factory=dict, repr=False, compare=False,
     )
     _cash_folds: "dict[int, AssembledCashFold]" = field(
+        default_factory=dict, repr=False, compare=False,
+    )
+    _modelled_folds: "dict[tuple[int, ContributionInputs], ModelledFold]" = field(
         default_factory=dict, repr=False, compare=False,
     )
     _calendars: "dict[int, PayCalendar]" = field(

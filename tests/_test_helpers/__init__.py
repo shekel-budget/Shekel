@@ -229,6 +229,7 @@ from ._read_passes import (
     read_pass_over_paydays,
     read_pass,
     counting_calls,
+    recording_folds,
     counting_read_passes,
     PlantedPricing,
     planted_basis,

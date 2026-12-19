@@ -245,7 +245,7 @@ def _account_balances_at_dates(
 
     Raises:
         PayCalendarError: The owner's paydays cannot define a calendar.  The
-            REPLAY arm reaches it through :func:`._asset_fold._assemble`
+            REPLAY arm reaches it through :func:`._asset_fold.modelled_fold`
             since plan step C2-f2a; that function's ``Raises`` censuses
             which surfaces the widening reached.  The loan arm does not.
     """
@@ -378,7 +378,7 @@ def balance_at(
             subclass; ONE application-level handler answers it (plan step
             X-v2, ruling R-BW), so no caller pre-checks.
         PayCalendarError: The owner's paydays cannot define a calendar.  The
-            REPLAY arm reaches it through :func:`._asset_fold._assemble`
+            REPLAY arm reaches it through :func:`._asset_fold.modelled_fold`
             since plan step C2-f2a; that function's ``Raises`` censuses
             which surfaces the widening reached.  The loan arm does not.
     """
@@ -461,7 +461,7 @@ def investment_growth_since_anchor(
             subclass; ONE application-level handler answers it (plan step
             X-v2, ruling R-BW), so no caller pre-checks.
         PayCalendarError: The owner's paydays cannot define a calendar.  The
-            REPLAY arm reaches it through :func:`._asset_fold._assemble`
+            REPLAY arm reaches it through :func:`._asset_fold.modelled_fold`
             since plan step C2-f2a; that function's ``Raises`` censuses
             which surfaces the widening reached.  The loan arm does not.
     """

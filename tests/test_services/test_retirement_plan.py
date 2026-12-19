@@ -912,10 +912,9 @@ class TestThePointBelievesARaiseSet:
     ):
         """The stored point re-prices nothing; a probed set costs one pricer.
 
-        ``price_payroll_feeds`` rebuilds the feeds per point over the pass's
-        pricers.  At the STORED set that is a memo hit -- zero statements,
-        zero ``ProfilePaychecks`` -- because the point's ``terms_for`` equals
-        the rows' terms by value and ``for_profile`` keys on the canonical set.
+        The stored set is no override, so it prices nothing here: zero
+        statements, zero ``ProfilePaychecks``.  The balance seam prices the
+        owner's rows for itself (plan task plan#4878).
         A PROBED set is a pricer of its own: one construction, and no
         statement at all (measured here rather than quoted).  The construction
         issued three tax-series SELECTs until plan step salary:X-at-1 moved the
@@ -943,25 +942,25 @@ class TestThePointBelievesARaiseSet:
             def _count(*args):  # pylint: disable=unused-argument
                 statements.append(args[2])
 
+            # Pylint: ``protected-access`` -- the pricing step alone is what the
+            # claim is about, and a whole picture would price its own reads.
+            # pylint: disable-next=protected-access
+            price = retirement_plan._believed_payroll
             door = ("app.services.income_service", "ProfilePaychecks")
             event.listen(_db.engine, "before_cursor_execute", _count)
             try:
                 with counting_calls(door) as stored_counts:
-                    retirement_plan._believed_batch(  # pylint: disable=protected-access
-                        inputs, inputs.stored_plan,
-                    )
+                    price(inputs, inputs.stored_plan)
                 stored_statements = len(statements)
                 with counting_calls(door) as probed_counts:
-                    retirement_plan._believed_batch(  # pylint: disable=protected-access
-                        inputs, probed,
-                    )
+                    price(inputs, probed)
             finally:
                 event.remove(_db.engine, "before_cursor_execute", _count)
 
             assert stored_counts["ProfilePaychecks"] == 0
             assert stored_statements == 0, (
-                "pricing the stored set issued a query; the point's terms "
-                "should have hit the pricer the batch loader built"
+                "the stored set issued a query; it is the seam's own price "
+                "of the owner's rows and no override of them"
             )
             assert probed_counts["ProfilePaychecks"] == 1
             assert len(statements) - stored_statements == 0, (

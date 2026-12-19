@@ -26,6 +26,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services import balance_at, transfer_service
 from app.services.balance_at import ProjectionLevers
+from app.services.cash_flow_set import CashFlowSet
 from app.services.investment_projection import AccountPayrollFeed
 from tests._test_helpers import (
     an_entered_day,
@@ -35,6 +36,7 @@ from tests._test_helpers import (
     make_salary_profile,
     make_transfer_template,
     on_both_sides,
+    recording_folds,
 )
 
 from ._helpers import _401k, _ctx, _params_for, _salaried_deduction
@@ -427,3 +429,138 @@ class TestOneReadServesManyDates:
                 _read(seed_user, account, [day], levers)[0] for day in dates
             ]
             assert alone == together[:-1], levers
+
+
+class TestThePassFoldsOncePerLeverSet:
+    """A read pass keeps each account's fold and samples it again (plan#4878).
+
+    Every account here returns 7% and takes $500.00 of each paycheck, so its
+    balance moves every day and a fold that stopped short would read as flat.
+    """
+
+    _FAR = date(2036, 3, 1)
+
+    def _funded(self, db, seed_user, seed_periods):
+        """Build the account, with its deduction."""
+        account = _account(
+            db, seed_user, seed_periods, annual_return="0.07000",
+        )
+        _salaried_deduction(seed_user, account, "500.00")
+        db.session.commit()
+        return account
+
+    def test_a_nearer_date_is_read_off_the_fold_already_held(
+        self, db, seed_user, seed_periods,
+    ):
+        """Ten years asked first, then two dates inside them: one fold.
+
+        The two dates read what a pass asking for them alone reads.
+        """
+        account = self._funded(db, seed_user, seed_periods)
+        near = [date(2026, 3, 13), _PAST_IT]
+        alone = _read(seed_user, account, near)
+        ctx = _ctx(seed_user, _NOW)
+
+        with recording_folds() as folds:
+            balance_at.forward_balances({account: _OPENING}, ctx, [self._FAR])
+            held = balance_at.forward_balances({account: _OPENING}, ctx, near)
+
+        assert held[account.id] == alone
+        assert folds == [(account.id, ProjectionLevers(), self._FAR)]
+
+    def test_a_later_date_folds_again_and_does_not_read_flat(
+        self, db, seed_user, seed_periods,
+    ):
+        """The nearer date asked first: the far one is not read off its end.
+
+        The control for the case above.  A fold handed back past its last day
+        would answer 2036 with the balance of 2026-06-30.
+        """
+        account = self._funded(db, seed_user, seed_periods)
+        [alone] = _read(seed_user, account, [self._FAR])
+        ctx = _ctx(seed_user, _NOW)
+
+        with recording_folds() as folds:
+            [near] = balance_at.forward_balances(
+                {account: _OPENING}, ctx, [_PAST_IT],
+            )[account.id]
+            [far] = balance_at.forward_balances(
+                {account: _OPENING}, ctx, [self._FAR],
+            )[account.id]
+
+        assert far == alone
+        assert far > near
+        assert [reach for *_, reach in folds] == [_PAST_IT, self._FAR]
+
+    def test_each_lever_set_holds_a_fold_of_its_own(
+        self, db, seed_user, seed_periods,
+    ):
+        """Stored, typed 5%, stored again, 5% typed as 0.050: two folds.
+
+        The stored plan's reader after the what-if gets the stored plan's
+        figure, and one return written two ways is one lever set.
+        """
+        account = self._funded(db, seed_user, seed_periods)
+        ctx = _ctx(seed_user, _NOW)
+
+        def _at(levers):
+            [balance] = balance_at.forward_balances(
+                {account: _OPENING}, ctx, [self._FAR],
+                None if levers is None else {account.id: levers},
+            )[account.id]
+            return balance
+
+        what_if = ProjectionLevers(annual_return=Decimal("0.05"))
+        with recording_folds() as folds:
+            stored = _at(None)
+            typed = _at(what_if)
+            assert _at(None) == stored
+            assert _at(
+                ProjectionLevers(annual_return=Decimal("0.050")),
+            ) == typed
+        assert typed < stored
+        assert folds == [
+            (account.id, ProjectionLevers(), self._FAR),
+            (account.id, what_if, self._FAR),
+        ]
+
+    def test_the_current_paycheck_is_not_the_held_folds_last_one(
+        self, db, seed_user, seed_periods,
+    ):
+        """After a ten-year read, the paycheck 2026-03-01 falls in is 02-27's.
+
+        Its deduction is the fifth of the year, after 01-02, 01-16, 01-30 and
+        02-13, so 5 * 500.00 = 2,500.00 is paid in through it.
+        """
+        account = self._funded(db, seed_user, seed_periods)
+        ctx = _ctx(seed_user, _NOW)
+        with recording_folds() as folds:
+            balance_at.forward_balances({account: _OPENING}, ctx, [self._FAR])
+            current = balance_at.current_paycheck_contributions(
+                [account], ctx,
+            )[account.id]
+
+        assert current.payday == date(2026, 2, 27)
+        assert current.employee == Decimal("500.00")
+        assert current.year_to_date == Decimal("2500.00")
+        assert [reach for *_, reach in folds] == [self._FAR]
+
+    def test_the_grid_samples_the_fold_the_balances_read(
+        self, db, seed_user, seed_periods,
+    ):
+        """The grid's columns and a page's balances come off one fold.
+
+        The grid resolved a fold of its own over the cash fold it shares.
+        """
+        account = self._funded(db, seed_user, seed_periods)
+        ctx = _ctx(seed_user, _NOW)
+        with recording_folds() as folds:
+            [balance] = balance_at.forward_balances(
+                {account: _OPENING}, ctx, [_HORIZON],
+            )[account.id]
+            view = balance_at.grid_balance_view(
+                CashFlowSet.single(account), ctx,
+            )
+
+        assert view.columns[seed_periods[-1].id].balance == balance
+        assert [reach for *_, reach in folds] == [_HORIZON]

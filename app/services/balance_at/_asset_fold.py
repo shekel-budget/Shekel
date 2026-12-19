@@ -93,14 +93,23 @@ deduction never has one, so it is a modelled CONTRIBUTION event.  That tier is
 X-g2a on plan step D1c's cohesion line; this module asks it for dated events and
 states no contribution rule of its own.
 
-**Assembly and resolution are separate entries** (plan step X-g2a).
+**Assembly and resolution are separate steps** (plan step X-g2a).
 :func:`resolve` takes an ALREADY-assembled
 :class:`~app.services.balance_at._cash_fold.AssembledCashFold`, so a reader that
 needs the cash period columns AND the modelled tiers off one account -- the
 budget grid, from plan step X-g2b -- pays for ONE walk, ONE plan load and ONE
-valuation.  :func:`fold_asset_balances` and :func:`asset_period_view` are the
-convenience entries that assemble first, for the readers that want only the
+valuation: :func:`modelled_fold` resolves onto the very record the pass holds.
+:func:`fold_asset_balances` and :func:`asset_period_view` are the
+convenience entries over it, for the readers that want only the
 modelled answer.
+
+**A read pass resolves an account once per lever set, however many readers
+ask** (plan task plan#4878).  :func:`modelled_fold` is the pass's one door to a
+resolved fold: it keeps each one on the pass and samples it again, because a
+sample does not move when the read runs further (:func:`resolve`).  Each reader
+folded the account from its first payday for itself until then, and
+/retirement's retire-later search folded every account at each of the ten or so
+dates it tried.
 
 **TOTAL over every date and every account, like the folds it extends.**  An
 account that models no return (an INTEREST account whose params row is absent,
@@ -115,6 +124,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from bisect import bisect_right
 from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -209,12 +219,16 @@ class ModelledFold:
             ``contribution_by_day``, one sum a day, until plan task plan#4843;
             that map is the tier's own reading now
             (:attr:`~._asset_contributions.ContributionTier.credited_by_day`).
+        through: The last day these steps cover.  Sampling a later one would
+            read a balance that had stopped moving, which is what
+            :func:`modelled_fold` asks this before handing a held fold back.
     """
 
     seed: Decimal
     steps: "list[tuple[date, Decimal]]"
     accrual_by_day: "dict[date, Decimal]"
     tier: ContributionTier
+    through: date
 
 
 def _latest_assertion_boundary(
@@ -333,6 +347,7 @@ def _resolve(
         steps=steps,
         accrual_by_day=accrual_by_day,
         tier=tier,
+        through=horizon_end,
     )
 
 
@@ -415,8 +430,8 @@ def resolve(
     Taking the assembled fold rather than assembling one is what lets a reader
     that ALSO needs the cash period columns share the walk (plan step X-g2a):
     :func:`~app.services.balance_at._cash_periods.period_view_of` regroups the very
-    same record.  The two convenience entries below assemble first, for the
-    readers that want only the modelled answer.
+    same record.  A reader goes through :func:`modelled_fold`, which keeps what
+    this returns on the pass.
 
     It takes NO context, and that is deliberate: everything it would have read
     off one -- the scenario the contribution feed is scoped by, the ``as_of``
@@ -472,8 +487,8 @@ def resolve(
             after the read's now.
 
     **A sample does not move when the read runs further**, which is what lets
-    a search over many dates ask for them in ONE read per lever set: every
-    tier lands a day's money by facts at or before that day (the paycheck it
+    :func:`modelled_fold` answer every later reader off ONE fold per lever
+    set: every tier lands a day's money by facts at or before that day (the paycheck it
     falls in included), so *horizon_end* says how far the steps run and never
     what one of them is worth.
 
@@ -514,17 +529,32 @@ def resolve(
     )
 
 
-def _assemble(
+def modelled_fold(
     account: Account,
     ctx: BalanceContext,
     horizon_end: date,
     inputs: ContributionInputs,
 ) -> ModelledFold:
-    """Assemble the cash fold and resolve the modelled tiers onto it -- ONCE.
+    """Return *account*'s modelled fold through *horizon_end*, resolving it once.
 
-    The single assembly the three convenience entries below share, so a scalar,
-    a period map and a growth decomposition of the same account are readings of
-    ONE resolved step list rather than three producers a test keeps in step.
+    The pass's ONE door to a resolved fold, as
+    :func:`~._cash_fold.assembled_fold` is to the cash fold underneath: a
+    scalar, a period map, a growth decomposition and the grid's columns of one
+    account are readings of ONE resolved step list rather than producers a test
+    keeps in step.
+
+    **Kept on the pass per account and per INPUTS** (plan task plan#4878).  The
+    levers are part of the inputs, so a page's what-if holds a fold of its own
+    and can never answer the stored plan's reader.  The key compares a typed
+    return or contribution by its amount and a payroll feed by its resolvers,
+    so a page asking about one raise set at many dates hands the same feed each
+    time (:func:`app.services.retirement_plan.picture_at` does), and the stored
+    raises are no payroll lever at all.
+
+    **A fold that stops short of *horizon_end* is resolved again, to it, and
+    replaces the shorter one**: every sample the shorter one answered reads the
+    same off the longer (:func:`resolve`).  So a search over many dates folds
+    an account again only for a date past every one it has asked about.
 
     **It unpacks NOTHING off the context any more**: the scenario that scopes
     the fold and the ``as_of`` ruling R-G clamps to are read inside
@@ -546,9 +576,12 @@ def _assemble(
             :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
 
     Returns:
-        The resolved :class:`ModelledFold`.
+        The :class:`ModelledFold`, covering every day through *horizon_end*
+        and possibly more, so a reader samples it at the days it wants and
+        never takes its last entry for the day it asked about.
 
     Raises:
+        ForeignAccountError: When *account* belongs to another owner.
         PayCalendarError: The owner's paydays cannot define a calendar -- see
             :meth:`~app.services.balance_at.BalanceContext.calendar`.  **The
             contribution tier could not raise this before plan step C2-f2a**,
@@ -563,12 +596,19 @@ def _assemble(
             outside 1..365 -- **UNSTORABLE since plan step C4-b-2**, which
             pointed the column at that table and deleted the inference (**P8** / **P35**).
     """
-    return resolve(
-        account,
-        _cash_fold.assembled_fold(account, ctx),
-        horizon_end,
-        inputs,
-    )
+    # First: the cash fold's memo is where the pass binds the account, so a
+    # foreign one is refused before anything is looked up or kept for it.
+    cash = _cash_fold.assembled_fold(account, ctx)
+    # Pylint: ``protected-access`` -- the crossing ``_cash_fold.assembled_fold``
+    # makes for the cash fold, made here for the same reason: this module owns
+    # the derivation, the context owns per-pass storage, and the cache is
+    # private because what it holds is a balance-at-T.
+    folds = ctx._modelled_folds  # pylint: disable=protected-access
+    key = (account.id, inputs)
+    held = folds.get(key)
+    if held is None or held.through < horizon_end:
+        held = folds[key] = resolve(account, cash, horizon_end, inputs)
+    return held
 
 
 def fold_asset_balances(
@@ -604,12 +644,12 @@ def fold_asset_balances(
 
     Raises:
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            this reaches through :func:`_assemble` since plan step C2-f2a --
+            this reaches through :func:`modelled_fold` since plan step C2-f2a --
             see that function's own ``Raises`` for the census.
     """
     if not dates:
         return {}
-    folded = _assemble(account, ctx, max(dates), inputs)
+    folded = modelled_fold(account, ctx, max(dates), inputs)
     return sample_cumulative(folded.seed, folded.steps, dates)
 
 
@@ -636,7 +676,7 @@ def fold_with_accrual(
         latest balance entry, where the modelled return begins (rulings R-L /
         R-Y).
     """
-    folded = _assemble(account, ctx, max(dates), inputs)
+    folded = modelled_fold(account, ctx, max(dates), inputs)
     return (
         sample_cumulative(folded.seed, folded.steps, dates),
         sample_cumulative(
@@ -669,8 +709,9 @@ def payday_contribution_on(
         the account models no contribution and has no yearly limit, or *as_of*
         precedes the owner's first payday.
     """
-    paydays = _assemble(account, ctx, as_of, inputs).tier.paydays
-    return paydays[-1] if paydays else None
+    paydays = modelled_fold(account, ctx, as_of, inputs).tier.paydays
+    reached = bisect_right(paydays, as_of, key=lambda entry: entry.payday)
+    return paydays[reached - 1] if reached else None
 
 
 def asset_period_view(
@@ -709,7 +750,7 @@ def asset_period_view(
     if not window:
         return OrderedDict()
     return period_columns(
-        _assemble(
+        modelled_fold(
             account, ctx, max(period.end_date for period in window), inputs,
         ),
         window,
@@ -796,10 +837,10 @@ def asset_growth_at(
 
     Raises:
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            this reaches through :func:`_assemble` since plan step C2-f2a --
+            this reaches through :func:`modelled_fold` since plan step C2-f2a --
             see that function's own ``Raises`` for the census.
     """
-    folded = _assemble(account, ctx, as_of, inputs)
+    folded = modelled_fold(account, ctx, as_of, inputs)
     return (
         _cumulative(folded.accrual_by_day, as_of),
         _cumulative(folded.tier.credited_by_day, as_of),

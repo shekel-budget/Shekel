@@ -226,7 +226,7 @@ def forward_balances(
             only complete record -- it books the true-ups that have no schedule
             row).
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            the replay arm reaches through :func:`._asset_fold._assemble`; see
+            the replay arm reaches through :func:`._asset_fold.modelled_fold`; see
             :func:`._kind_correct.balance_at_dates`.
     """
     _require_scenario(ctx)

@@ -196,8 +196,11 @@ echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
 ```
 
 `OWNER/NAME` is the repository CI runs on, where Josh adds the account as a collaborator with
-**Read** (Settings, Collaborators). To follow another one, or after replacing the token as above,
-write the file again and run `install.sh apply`, which starts the filler on it.
+**Read** (Settings, Collaborators). Gitea adds one with Write, so add it first, then set Read on its
+own row: the row already there is `shekel-session`'s, which stays at **Write**. The two were swapped
+from 2026-12-17 to 2026-12-19, and Gitea refused the sessions' pushes. To follow another repository,
+or after replacing the token as above, write the file again and run `install.sh apply`, which starts
+the filler on it.
 
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above

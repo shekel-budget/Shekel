@@ -245,6 +245,7 @@ from ._amounts import (
 from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
 from ._own_amounts import (
+    carried_on,
     carries_by_key,
     own_amounts_by_key,
     own_amounts_by_key_or_none,
@@ -347,6 +348,7 @@ __all__ = [
     "amounts_by_key",
     "amounts_by_key_or_none",
     "account_opening_fact",
+    "carried_on",
     "carries_by_key",
     "cash_anchor_facts",
     "coverage_for",

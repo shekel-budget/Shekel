@@ -271,9 +271,10 @@ class TestNothingIsLoadedThatNoPriceReads:
     ):
         """A target whose one source is deleted prices at `$100.00` with no statement.
 
-        The source's `$100.00` budget left the plan with it, so its unloaded
-        purchases are nothing the price reads.  It spent nothing: the database
-        refuses to hide a row holding a purchase.
+        The source's `$100.00` budget left the plan with it, and so did its
+        link (plan task plan#3993): the target's loaded relation holds nothing
+        to read a purchase of.  Until that task a deleted source kept its link
+        and each reader asked whether it still carried.
         """
         template = _envelope(db.session, seed_user)
         source = _source(
@@ -282,12 +283,13 @@ class TestNothingIsLoadedThatNoPriceReads:
         )
         target = generate_row_of(template, seed_periods[1])
         source.rolled_into = target
-        source.is_deleted = True
         target_id = target.id
+        db.session.commit()
+        transaction_service.delete_transaction(source, seed_user["user"].id)
         db.session.commit()
         basis = _basis_for(seed_user)
         rows = _loaded_but_for_the_purchases(db.session, [target_id])
-        assert len(rows[0].carried_from) == 1
+        assert rows[0].carried_from == []
 
         priced, statements = capture_sql_statements(
             lambda: amounts_by_key(rows, basis),

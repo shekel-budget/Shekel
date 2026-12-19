@@ -130,9 +130,10 @@ def flash_retained_notice(retained) -> None:
     """Tell the owner which rows the pass left alone, and why.
 
     *retained* names the rows a pass declined to touch because the owner has
-    records against them -- purchases, a note, or a settled figure -- and
-    applying the definition change would have destroyed or re-attributed those
-    (plan steps R10-a and R10-b, finding **N-292**).
+    records against them -- purchases, a note, or a settled figure -- or an
+    envelope's unspent budget was carried into them (plan step
+    ``balance:X-ax``), and applying the definition change would have destroyed
+    or re-attributed those (plan steps R10-a and R10-b, finding **N-292**).
 
     **It takes the IDS, not the exception.**  It read ``conflict.retained`` off
     a :class:`~app.exceptions.RecurrenceConflict` until plan step R10-b, whose
@@ -159,10 +160,10 @@ def flash_retained_notice(retained) -> None:
     count = len(retained)
     noun = "instance" if count == 1 else "instances"
     flash(
-        f"{count} upcoming {noun} kept the value it already had, because you "
-        f"have purchases or notes recorded against it. Nothing was changed or "
-        f"removed there. Open the instance to move or clear those records if "
-        f"you want the new setting applied to it.",
+        f"{count} upcoming {noun} kept the value it already had, because it "
+        f"holds purchases, notes or money carried from another paycheck. "
+        f"Nothing was changed or removed there. Open the instance to move or "
+        f"clear what it holds if you want the new setting applied to it.",
         "warning",
     )
 

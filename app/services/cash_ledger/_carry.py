@@ -153,8 +153,9 @@ def _carries_into(
 ) -> Iterator[Carry]:
     """Yield what each envelope linked into *row* carries into it.
 
-    ``unspent_budget(budget_of(source), source.entries)`` for each source that
-    still carries (:func:`_still_carries`), one that carries nothing included.
+    ``unspent_budget(budget_of(source), source.entries)`` for each source, one
+    that carries nothing included.  A deleted envelope is none of them: its
+    link went with it (``ck_transactions_carry_not_from_a_deleted_row``).
     Two readers: the composition sums the amounts
     (:func:`._amount_source._resolve_transaction_amount`) and the edit forms
     name them (:func:`._own_amounts.carries_by_key`), so the money a form says
@@ -171,25 +172,4 @@ def _carries_into(
         One :class:`Carry` per source, in the relation's own order.
     """
     for source in row.carried_from:
-        if _still_carries(source):
-            yield Carry(source, unspent_budget(budget_of(source), source.entries))
-
-
-def _still_carries(source) -> bool:
-    """Return whether *source*, an envelope linked into another row, carries anything into it.
-
-    A soft-deleted envelope carries nothing: its budget left the plan with it.
-    Its link stays, so a restore brings the carry back.  One question with two
-    readers: the carries skip a source that answers ``False``
-    (:func:`_carries_into`), and the declared graph then reads none of that
-    source's inputs (:mod:`._input_graph`), so the load and the price cannot
-    come to count different sources.
-
-    Args:
-        source: A :class:`~app.models.transaction.Transaction` of some row's
-            ``carried_from``.
-
-    Returns:
-        ``True`` while the source is not deleted.
-    """
-    return not source.is_deleted
+        yield Carry(source, unspent_budget(budget_of(source), source.entries))

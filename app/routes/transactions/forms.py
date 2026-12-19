@@ -37,6 +37,7 @@ from app.services.account_resolver import (
 from app.services.cash_flow_set import CashFlowSet, purchase_accounts
 from app.services.cash_ledger import (
     AmountBasis,
+    carried_on,
     carries_by_key,
     own_amounts_by_key,
 )
@@ -348,6 +349,12 @@ def render_full_edit(txn, *, page_refusal):
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),
+        # **What the delete takes out of a LATER paycheck** (plan step
+        # ``balance:X-ax``, ruling **plan#3979**): the unspent budget Carry
+        # Forward Unpaid rolled on from this envelope goes with it, off a row
+        # the dialog would otherwise never mention.  ``None`` for a row whose
+        # delete moves no other paycheck.
+        carried_on=carried_on(txn, basis),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
         # accounts a payment under this row may have moved through, in
         # picker order -- the row's own first, then the OWNER's cash-flow set

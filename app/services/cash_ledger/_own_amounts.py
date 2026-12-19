@@ -15,7 +15,9 @@ box of the grid's edit forms and the recurrence chooser's "Keep $X" (ruling
 own budget, the carry staying on top), and a writer that turns a derived figure
 into a stated one, which would count the carried money twice if it stated the
 total.  The carries are for those same edit forms, which say beside the box what
-sits on top of it.
+sits on top of it.  :func:`carried_on` looks the other way along the links, for
+the edit card's delete dialog: what a settled envelope still adds to a later
+paycheck, which is what deleting it takes out.
 
 Each is a set door like its siblings (ruling **plan#4123**: a caller prices a
 set, one row being a set of one).  The own figure reads the rules' own inputs
@@ -30,17 +32,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from decimal import Decimal
+from typing import NamedTuple
 
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent
+from app.utils.balance_predicates import is_balance_contributing, is_projected
 
 from ._amount_basis import AmountBasis
 from ._amount_source import (
     _own_transaction_amount,
     _resolve_transaction_amount,
     _resolve_transfer_amount,
+    amounts_by_key,
 )
-from ._carry import Carry, _carries_into
+from ._carry import Carry, _carries_into, unspent_budget
 from ._input_graph import OWN_PRICING, PRICING
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
@@ -129,7 +135,7 @@ def _carries(parent: PlanParent, basis: AmountBasis) -> tuple[Carry, ...]:
         basis: The read pass's :class:`AmountBasis`, which prices each source.
 
     Returns:
-        One :class:`~._carry.Carry` per envelope that still carries into it.
+        One :class:`~._carry.Carry` per envelope linked into it.
 
     Raises:
         AmountUnresolvable: When the rule that owns a source cannot answer.
@@ -167,3 +173,65 @@ def carries_by_key(
         UnsupportedStateError: From the salary rule's pricer.
     """
     return _first_refusal_raised(_priced_each(items, basis, PRICING, _carries))
+
+
+class CarriedOn(NamedTuple):
+    """What a settled envelope still adds to a later paycheck's plan.
+
+    Attributes:
+        target: The still-planned row the money sits in.
+        amount: How much of that row's amount is there because of the
+            envelope, above zero.
+    """
+
+    target: Transaction
+    amount: Decimal
+
+
+def carried_on(source: Transaction, basis: AmountBasis) -> CarriedOn | None:
+    """Return what *source* still adds to a later row's plan, and which row.
+
+    What deleting *source* takes out of the projection besides itself (ruling
+    **plan#3979**).  The row is usually the one it rolled into.  Where that one
+    has settled too, its own record stands whatever its budget was, and what
+    changes is what IT carried on, so the links are followed to the first row
+    still planned.
+
+    **The amount can shrink on the way.**  A settled row carries on only what
+    it did not spend, floored at zero, so one that overspent its own budget
+    absorbs some of what was carried into it.  Worked: `$60.00` rolls into a
+    `$100.00` envelope that spent `$130.00`, and it carries on
+    ``160 - 130 = $30.00``; without the `$60.00` it would carry on
+    ``max(100 - 130, 0) = $0.00``, so `$30.00` leaves the next paycheck.
+
+    Args:
+        source: The row asked about.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        The :class:`CarriedOn`, or ``None`` when *source* carried nothing
+        forward, when what it carried was spent on the way, or when the links
+        end in a row that left the plan or has settled.
+
+    Raises:
+        AmountUnresolvable: For a row on the way whose rule cannot answer.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    path = [source]
+    while path[-1].rolled_into is not None:
+        path.append(path[-1].rolled_into)
+    if len(path) == 1:
+        return None
+    budgets = amounts_by_key(path, basis)
+    amount = unspent_budget(budgets[source.id], source.entries)
+    for row in path[1:]:
+        if amount == 0 or not is_balance_contributing(row):
+            return None
+        if is_projected(row):
+            return CarriedOn(row, amount)
+        budget = budgets[row.id]
+        amount = (
+            unspent_budget(budget, row.entries)
+            - unspent_budget(budget - amount, row.entries)
+        )
+    return None

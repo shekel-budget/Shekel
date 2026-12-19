@@ -29,6 +29,8 @@ What each refusal would cost if it were writable:
 * **with no settle day**: a carry is the settle's own act, and a link left on a
   reverted row would keep carrying money its row no longer settled;
 * **into itself**: a row would count its own unspent budget twice;
+* **on a deleted row**: the next paycheck would keep money whose envelope is
+  gone, unless every reader asked;
 * **deleting a row a carry names**: the money would vanish from under its
   source; ``RESTRICT``, never ``CASCADE`` or ``SET NULL``.
 """
@@ -66,6 +68,7 @@ _CONSTRAINTS = (
     "ck_transactions_carry_names_a_definition",
     "ck_transactions_carry_needs_settle_day",
     "ck_transactions_carry_not_into_itself",
+    "ck_transactions_carry_not_from_a_deleted_row",
 )
 _INDEX = "idx_transactions_rolled_into"
 
@@ -335,7 +338,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
 
 
 class TestTheChecks:
-    """The three CHECKs, each the one a case breaks."""
+    """The four CHECKs, each the one a case breaks."""
 
     def test_a_link_on_a_row_with_no_definition_is_refused(
         self, db, seed_user, seed_periods,
@@ -381,6 +384,28 @@ class TestTheChecks:
         source.rolled_into_id = source.id
         _refused_by(db.session, "ck_transactions_carry_not_into_itself")
 
+    def test_a_link_on_a_deleted_row_is_refused(
+        self, db, seed_user, seed_periods,
+    ):
+        """Hiding a carried envelope and keeping its link is refused.
+
+        The target is deletable with its link standing: the link is on the
+        source, and a hidden TARGET contributes nothing by itself.  The delete
+        door clears the source's (``test_a_carry_when_a_row_leaves``); this is
+        a writer that did not.  The source holds no movement, so the rule that
+        a hidden row holds no money is not the one that fires.
+        """
+        template = _envelope(db.session, seed_user)
+        source = generate_row_of(template, seed_periods[0])
+        target = generate_row_of(template, seed_periods[1])
+        record_settle_day(source, an_entered_day(seed_periods[0].start_date))
+        source.rolled_into = target
+        target.is_deleted = True
+        db.session.commit()
+
+        source.is_deleted = True
+        _refused_by(db.session, "ck_transactions_carry_not_from_a_deleted_row")
+
 
 class TestTheRevisionRoundTrips:
     """``downgrade`` then ``upgrade``, and the downgrade's one refusal."""
@@ -388,7 +413,7 @@ class TestTheRevisionRoundTrips:
     def test_downgrade_removes_exactly_what_upgrade_added(
         self, db, seed_user, seed_periods,
     ):
-        """The column, the five constraints and the index go, and come back.
+        """The column, the six constraints and the index go, and come back.
 
         Over a database holding a settled envelope and the next paycheck's
         row, unlinked: the rows survive both directions.

@@ -154,6 +154,11 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # name it beside the row's own figure.  Non-producer on the same ground:
     # the carries of one item, never added across items.
     "carries_by_key",
+    # The same links read the other way (plan task plan#3993, ruling
+    # plan#3979): what one settled envelope still adds to a later paycheck's
+    # row, for the delete dialog that names it.  Non-producer on the same
+    # ground: one row's part of one other row's amount, never a balance.
+    "carried_on",
     # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
     # its purchases floored at zero, one row's figure from its own two inputs.
     # It reads no anchor, date or account: what a row's plan holds, never what

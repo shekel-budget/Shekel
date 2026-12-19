@@ -154,7 +154,8 @@ class TestWhatEachEnvelopeCarries:
         target = generate_row_of(template, seed_periods[3])
         for source in (partly, wholly, deleted):
             source.rolled_into = target
-        deleted.is_deleted = True
+        db.session.commit()
+        transaction_service.delete_transaction(deleted, seed_user["user"].id)
         db.session.commit()
         basis = derived_amount_basis(target.user_id, target.scenario_id)
 
@@ -267,9 +268,9 @@ class TestTheCarriedAmount:
         """The source deleted: its budget left the plan with it, so `$500.00`.
 
         A source that spent nothing, carrying its whole `$500.00`
-        (`500 + 500 = $1,000.00` before the delete): the database refuses to
-        hide a row holding a purchase (``refuse_hiding_a_row_holding_money``),
-        so an unspent source is the only one a delete can reach.
+        (`500 + 500 = $1,000.00` before the delete).  Deleted through its own
+        door, which clears the link: the state this set by hand until plan task
+        plan#3993, a deleted row still linked, is one the database refuses.
         """
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(db.session, seed_user, template, seed_periods[0])
@@ -277,7 +278,9 @@ class TestTheCarriedAmount:
         source.rolled_into = target
         assert _priced(db.session, target.id)[0] == Decimal("1000.00")
 
-        db.session.get(Transaction, source.id).is_deleted = True
+        transaction_service.delete_transaction(
+            db.session.get(Transaction, source.id), seed_user["user"].id,
+        )
 
         assert _priced(db.session, target.id) == (
             Decimal("500.00"), Decimal("500.00"),

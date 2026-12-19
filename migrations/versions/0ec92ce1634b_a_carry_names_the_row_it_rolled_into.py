@@ -29,8 +29,8 @@ What this revision installs, each a backstop behind a door that refuses first
      owner is named because a row's ``template_id`` is a plain key: a shared
      definition does not imply a shared owner in the schema.
      ``ON DELETE RESTRICT``: a row holding carried money cannot vanish from
-     under its source; the door that deletes one is to release its incoming
-     links first (plan#3993), and this refuses a writer that does not.
+     under its source; a door that deletes one releases its incoming links
+     first (plan#3993), and this refuses a writer that does not.
   3. ``ck_transactions_carry_names_a_definition`` -- a linked row names a
      definition.  It is what makes (2) bind at all: PostgreSQL's default
      ``MATCH SIMPLE`` skips a composite key whenever ANY of its columns is
@@ -49,7 +49,12 @@ What this revision installs, each a backstop behind a door that refuses first
      The composite key admits a self-link, since a row agrees with itself on
      owner, definition and scenario, and a row carried into itself would count
      its own unspent budget twice.
-  6. ``idx_transactions_rolled_into`` -- partial, over the linked rows only.
+  6. ``ck_transactions_carry_not_from_a_deleted_row`` -- a soft-deleted row
+     holds no link.  A deleted envelope carries nothing, the delete clears its
+     link (plan#3993), and no door restores a settled row; so a link always
+     names money a live envelope carried, and no reader asks whether its source
+     is deleted.
+  7. ``idx_transactions_rolled_into`` -- partial, over the linked rows only.
      "Which sources rolled into this row" is the derivation's read, and the
      key's own delete check runs it too; a foreign key indexes only the
      REFERENCED side.
@@ -124,7 +129,7 @@ def refuse_recorded_carries(connection) -> None:
 
 
 def upgrade():
-    """Add the carry link, its superkey, its key, its three CHECKs and its index.
+    """Add the carry link, its superkey, its key, its four CHECKs and its index.
 
     The superkey exists before the foreign key that targets it.  The column is
     added NULL on every row, which every constraint below admits, so nothing is
@@ -166,6 +171,12 @@ def upgrade():
         "rolled_into_id <> id",
         schema="budget",
     )
+    op.create_check_constraint(
+        "ck_transactions_carry_not_from_a_deleted_row",
+        "transactions",
+        "rolled_into_id IS NULL OR NOT is_deleted",
+        schema="budget",
+    )
     op.create_index(
         "idx_transactions_rolled_into", "transactions", ["rolled_into_id"],
         unique=False, schema="budget",
@@ -185,6 +196,7 @@ def downgrade():
         schema="budget",
     )
     for name in (
+        "ck_transactions_carry_not_from_a_deleted_row",
         "ck_transactions_carry_not_into_itself",
         "ck_transactions_carry_needs_settle_day",
         "ck_transactions_carry_names_a_definition",

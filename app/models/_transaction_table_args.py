@@ -364,10 +364,10 @@ transaction_table_args = (
     # ``uq_transactions_id_user``'s construction.  The owner is named in the
     # key because ``template_id`` is a plain key: a shared definition does not
     # imply a shared owner in the schema.  ``ON DELETE RESTRICT``: a row holding
-    # carried money does not vanish from under its source; the door that
-    # deletes one is to release its incoming links first (plan#3993), and this
-    # refuses a writer that does not.  Migration ``0ec92ce1634b`` carries the
-    # whole argument.
+    # carried money does not vanish from under its source; a door that deletes
+    # one releases its incoming links first
+    # (``carry_link.release_carries_into``), and this refuses a writer that does
+    # not.  Migration ``0ec92ce1634b`` carries the whole argument.
     db.UniqueConstraint(
         "id", "user_id", "template_id", "scenario_id",
         name="uq_transactions_id_user_template_scenario",
@@ -403,6 +403,14 @@ transaction_table_args = (
     db.CheckConstraint(
         "rolled_into_id <> id",
         name="ck_transactions_carry_not_into_itself",
+    ),
+    # A deleted envelope carries nothing: its budget left the plan with it, so
+    # the delete clears its link (``transaction_service.delete_transaction``),
+    # and no door restores a settled row.  So a link always names money a live
+    # envelope carried, and every reader of one asks no second question.
+    db.CheckConstraint(
+        "rolled_into_id IS NULL OR NOT is_deleted",
+        name="ck_transactions_carry_not_from_a_deleted_row",
     ),
     # "Which sources rolled into this row" is the carried amount's read, and
     # the key's own delete check runs it too; a foreign key indexes only the

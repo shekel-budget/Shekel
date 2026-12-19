@@ -502,7 +502,8 @@ class Transaction(
     #
     # Nullable, and the NULL is a fact rather than a gap: nothing of this row's
     # was carried.  It has the settle assertion's lifetime, since a carry is the
-    # settle's own act (``ck_transactions_carry_needs_settle_day``).  Its target
+    # settle's own act (``ck_transactions_carry_needs_settle_day``), and it ends
+    # with the row (``ck_transactions_carry_not_from_a_deleted_row``).  Its target
     # is a row of the same owner, definition and scenario, by
     # ``fk_transactions_rolled_into``, a composite key in
     # :mod:`app.models._transaction_table_args`.
@@ -562,21 +563,20 @@ class Transaction(
     # The rows whose carries rolled into THIS one: the reverse of
     # :attr:`rolled_into`, and an input of this row's price like its
     # definition and its price history (ruling plan#4052): the amount model
-    # adds each live source's unspent budget to the row's own amount
+    # adds each source's unspent budget to the row's own amount
     # (``cash_ledger.amounts_by_key``), whose declared graph
     # (``cash_ledger._input_graph``) loads it with the row's other pricing
     # inputs.  Paired with :attr:`rolled_into`, so a link set in
     # memory is on its target's collection at once, with no flush and no
-    # re-read.  Soft-deleted sources stay in it; the amount model leaves them
-    # out.
+    # re-read.  No soft-deleted source is in it: the delete clears the link.
     #
     # ``passive_deletes="all"``: deleting a target through the ORM neither
     # loads this collection nor nulls its sources' links, so a hard delete of a
     # row a carry names reaches the database's RESTRICT
-    # (``fk_transactions_rolled_into``), behind the delete door that is to
-    # release them first (plan#3993).  Without it the ORM would set each
-    # source's link to NULL and the carried money would vanish without a word,
-    # which is why this reverse side was left unmapped until the ruling.
+    # (``fk_transactions_rolled_into``), behind the doors that release them
+    # first (``carry_link.release_carries_into``).  Without it the ORM would
+    # set each source's link to NULL and the carried money would vanish without
+    # a word, which is why this reverse side was left unmapped until the ruling.
     carried_from = db.relationship(
         "Transaction", foreign_keys=[rolled_into_id],
         back_populates="rolled_into", passive_deletes="all",

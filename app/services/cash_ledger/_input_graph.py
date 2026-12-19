@@ -61,7 +61,7 @@ package applies the graph's options.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -77,7 +77,6 @@ from app.services import amount_ownership, template_amount_service
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 from ._amount_rule import AmountRule, transfer_amount_rule
-from ._carry import _still_carries
 
 #: ``selectinload``'s depth for a relationship followed until a level holds
 #: no row (``recursion_depth=-1``).
@@ -116,19 +115,18 @@ class PricingInput:
             nothing.  It is what keeps the test exact (ruling plan#4122,
             "exactly as today"; ruling plan#4594): an object is missing
             nothing the rules do not read for it.
-        recurs_when: For a relationship that leads to rows of its own table
-            and is read again off each of them, the question that decides
-            whether it is (asked as :attr:`read_when` is), else ``None``.
-            The one such input is the money carried into a row: an envelope
-            carried forward may have been carried into itself, so a chain is
-            read to its end (:func:`_beneath`).
+        recurs: Whether the relationship leads to rows of its own table and
+            is read again off each of them.  The one such input is the money
+            carried into a row: an envelope carried forward may have been
+            carried into itself, so a chain is read to its end
+            (:func:`_beneath`).
     """
 
     table: type
     key: str
     beneath: tuple[PricingInput, ...] = ()
     read_when: Callable[[object], bool] | None = None
-    recurs_when: Callable[[object], bool] | None = None
+    recurs: bool = False
 
 
 def _relation_of(node: PricingInput) -> QueryableAttribute:
@@ -151,7 +149,7 @@ def _beneath(node: PricingInput) -> tuple[PricingInput, ...]:
     """Return the inputs read off each object *node*'s relationship holds.
 
     :attr:`PricingInput.beneath`, and for a relationship that recurs the node
-    itself again, under its :attr:`~PricingInput.recurs_when`.
+    itself again.
 
     Args:
         node: A node of the declared graph.
@@ -161,7 +159,7 @@ def _beneath(node: PricingInput) -> tuple[PricingInput, ...]:
         every time, which is what lets :func:`_reads_free` name a graph by its
         identity.
     """
-    if node.recurs_when is None:
+    if not node.recurs:
         return node.beneath
     return _beneath_again(node)
 
@@ -171,16 +169,16 @@ def _beneath_again(node: PricingInput) -> tuple[PricingInput, ...]:
     """Return :func:`_beneath` for a node that recurs, built once per node.
 
     Cached for the identity :func:`_beneath` promises rather than for speed.
-    The cache holds one entry per recurring node and condition, so it is
-    bounded by the graph and never by the rows walked.
+    The cache holds one entry per recurring node, so it is bounded by the
+    graph and never by the rows walked.
 
     Args:
-        node: A node whose ``recurs_when`` is set.
+        node: A node that ``recurs``.
 
     Returns:
-        Its ``beneath`` and then itself, asked under ``recurs_when``.
+        Its ``beneath`` and then itself.
     """
-    return (*node.beneath, replace(node, read_when=node.recurs_when))
+    return (*node.beneath, node)
 
 
 def _names_its_pricing_relation(row) -> bool:
@@ -203,24 +201,6 @@ def _names_its_pricing_relation(row) -> bool:
         ``True`` when a relation prices the row.
     """
     return not amount_ownership.owns_its_amount(row)
-
-
-def _carries_a_derived_amount(source) -> bool:
-    """Return whether *source*, an envelope linked into a row, carries a derived figure.
-
-    The two questions the composition asks of a source before it reads the
-    source's definition: whether it carries at all
-    (:func:`~._carry._still_carries`), and whether a relation prices it
-    (:func:`_names_its_pricing_relation`).
-
-    Args:
-        source: A :class:`~app.models.transaction.Transaction` of some row's
-            ``carried_from``.
-
-    Returns:
-        ``True`` when pricing the source reads its definition.
-    """
-    return _still_carries(source) and _names_its_pricing_relation(source)
 
 
 def _priced_by_rule_4(xfer) -> bool:
@@ -345,21 +325,22 @@ DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
 # every row, since no column of the row says whether one was: the link is on
 # the source, and a second record of it here would be a second home (rule 14).
 # A source's purchases and what prices its budget are read beneath it, and the
-# envelopes carried into IT, level by level to the end of the chain, each only
-# while the source still carries.  The definition is a source's own node even
-# though a source and its target name one definition
+# envelopes carried into IT, level by level to the end of the chain.  Every
+# linked source still carries: a deleted one holds no link
+# (``ck_transactions_carry_not_from_a_deleted_row``).  The definition is a
+# source's own node even though a source and its target name one definition
 # (``fk_transactions_rolled_into``): a target its owner re-priced reads no
 # definition, and its source still does.
 _CARRIED_FROM = PricingInput(
     Transaction, "carried_from",
     (
-        PricingInput(Transaction, "entries", read_when=_still_carries),
+        PricingInput(Transaction, "entries"),
         PricingInput(
             Transaction, "template", DEFINITION[TransactionTemplate],
-            read_when=_carries_a_derived_amount,
+            read_when=_names_its_pricing_relation,
         ),
     ),
-    recurs_when=_still_carries,
+    recurs=True,
 )
 
 #: What the amount RULES read: what a row's or a transfer's OWN amount is,
@@ -473,7 +454,7 @@ def _load_option(node: PricingInput):
     """
     load = selectinload(
         _relation_of(node),
-        recursion_depth=None if node.recurs_when is None else _EVERY_LEVEL,
+        recursion_depth=_EVERY_LEVEL if node.recurs else None,
     )
     beneath = _load_options(node.beneath)
     return load.options(*beneath) if beneath else load

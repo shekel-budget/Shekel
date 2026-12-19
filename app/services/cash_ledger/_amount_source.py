@@ -197,7 +197,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
 
         amount(row) = own amount(row)
                       + sum(unspent_budget(amount(source), source.entries)
-                            for each live source in row.carried_from)
+                            for each source in row.carried_from)
 
     :func:`_own_transaction_amount` is the rule dispatch, which this function
     was until that step; the second term is what every settled envelope a
@@ -209,7 +209,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     input of :data:`~._input_graph.PRICING` like its definition, so each set
     door loads the whole chain before this runs, nothing here is cached, and a
     link or purchase written in memory reaches the next price.  A deleted
-    source carries nothing (:func:`._carry._still_carries`).  The recursion ends
+    source is none of them (its link went with it).  The recursion ends
     because a link needs a settled source
     (``ck_transactions_carry_needs_settle_day``) and a carry only lands in a
     row that has not settled, so no chain returns to a row in it.  A row

@@ -193,7 +193,7 @@ def _materialize_one_time_transfer(template, start_period):
     return None
 
 
-def materialize_initial_transfers(template, rule, start_period):
+def materialize_initial_transfers(template, rule, start_period, *, comes_on):
     """Create the initial transfer instance(s) for a freshly built template.
 
     Two shapes, and ``rule`` is what tells them apart since plan step R2e-3:
@@ -217,6 +217,9 @@ def materialize_initial_transfers(template, rule, start_period):
             submitted).  Required by the rule-less path, which refuses without
             it; ignored for a recurring rule, which fans out across the whole
             schedule.
+        comes_on: The "Starts on" day the form stated, ``None`` when the
+            template does not repeat.  A transfer into a card is dated from it
+            (ruling **plan#4837**).
 
     Returns:
         A redirect ``Response`` when either path hits an invalid period or the
@@ -250,7 +253,7 @@ def materialize_initial_transfers(template, rule, start_period):
     # would 500 on a clean, user-reachable action (the transfer form offers
     # every active account as a source).
     try:
-        generate_transfers_for_all_periods(template)
+        generate_transfers_for_all_periods(template, comes_on=comes_on)
     except (NotFoundError, ShekelValidationError) as exc:
         return _rollback_and_refuse(f"Could not create transfer: {exc}")
     return None

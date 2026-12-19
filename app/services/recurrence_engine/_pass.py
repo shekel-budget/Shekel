@@ -56,6 +56,7 @@ from app.services._recurrence_common import (
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
+from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.utils.log_events import BUSINESS, log_event
 
@@ -112,10 +113,9 @@ class MaintainActs(NamedTuple):
         reporting: This engine's :class:`PassReporting` -- WHO is performing
             the pass.  First because it names the engine, so a reader meets the
             identity before the four acts it carries out.
-        derive_for: ``(template, rule, occurrence, period) -> <derived
-            fields>`` -- the ONE statement of what a generated row takes from
-            its definition, for the occurrence it answers in the paycheck that
-            seats it.
+        derive_for: ``(template, dates) -> <derived fields>`` -- the ONE
+            statement of what a generated row takes from its definition, given
+            the row's :class:`~app.services.card_row_dates.RowDates`.
         owner_records: ``(existing) -> set[int]`` -- the rows carrying the
             owner's own records, which is a question about this engine's tables.
         reattributed: ``(existing, template) -> set[int]`` -- the rows whose
@@ -125,7 +125,8 @@ class MaintainActs(NamedTuple):
             ``credit_card:CC-5-2`` (ruling **R-CC36**), whose purchases stay on
             their own accounts when the row moves.
         write: ``(work, derived, template, scenario_id, projected_id) ->
-            (created, updated)`` -- the only writer in the maintain path.
+            (created, updated)`` -- the only writer in the maintain path;
+            *derived* is the pass's :class:`DerivedRows`.
     """
 
     reporting: PassReporting
@@ -135,52 +136,74 @@ class MaintainActs(NamedTuple):
     write: object
 
 
-def derived_by_occurrence(plan, derive_for) -> dict:
-    """Return ``{occurs_on: <what the definition derives>}`` for *plan*.
+class DerivedRows(NamedTuple):
+    """What a definition derives for every row one maintain pass writes.
 
-    **The occurrence-keyed derivation both engines index their write step by**,
-    and one of the two halves of a maintain pass's read
-    (:func:`~app.services._recurrence_common.classify_maintain_work` is the
-    other).
+    **Kept rows by their id, added ones by the occurrence they answer** (task
+    plan#4810).  One ``{occurs_on: fields}`` map served both while a row's fields
+    were its occurrence's alone.  On a card they are not: a row already there keeps
+    the day it came onto it and one arriving takes today
+    (:class:`~app.services.card_row_dates.RowDating`), so a row kept and a row added
+    are two questions, and the pass states one answer per row for its writer and its
+    preview alike.
 
-    **KEYED BY THE OCCURRENCE, NOT BY THE PAY PERIOD**, and that is the reason
-    worth having once.  Keying it by period was a defect an adversarial review
-    found: ``classify_maintain_work`` routes a row to ``update`` when its
-    ``occurs_on`` is named, and the row may sit in a period the rule does NOT
-    name (the owner moved it, then cleared the override through the conflict
-    chooser).  This map holds only named OCCURRENCES, so
-    ``derived[row.pay_period_id]`` raised ``KeyError`` -- a 500 -- and where the
-    landing period happened to be named it silently re-derived the row's amount
-    and due date from the WRONG paycheck.
+    **Neither is keyed by the pay period**, and that is the reason worth having once.
+    ``classify_maintain_work`` keeps a row whose ``occurs_on`` the rule names, and the
+    row may sit in a period the rule does NOT name (the owner moved it, then cleared
+    the override through the conflict chooser): keyed by period that lookup raised
+    ``KeyError`` -- a 500 -- or, where the landing period happened to be named,
+    re-derived the row from the WRONG paycheck.  It also collapsed a repeated
+    paycheck, so at a pay cadence of 30 days or more two installments took one date.
 
-    It also collapsed a repeated paycheck: two placements sharing one period
-    kept only the last one's fields, so at a pay cadence of 30 days or more
-    both installments took the same date and figure.  One occurrence is one
-    entry, so neither is reachable.
+    Attributes:
+        kept: ``{row id: <the engine's derived fields>}`` for ``MaintainWork.update``.
+        added: ``{occurs_on: <the engine's derived fields>}`` for
+            ``MaintainWork.create_in``.
+    """
+
+    kept: dict
+    added: dict
+
+
+def _derived_rows(
+    acts: MaintainActs, template, schedule, plan, work,
+) -> DerivedRows:
+    """Return what *template* derives for each row *work* keeps or adds.
 
     Args:
-        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a
-            CLEARED recurrence -- which names no occurrence, so the map is
-            empty and every existing row is considered for retirement.
-        derive_for: Called as ``derive_for(rule, occurrence, period)``.  WHAT
-            a generated row derives is the one thing the two engines genuinely
-            do not share: a transaction takes a category and a type, a
-            transfer takes two accounts.  Both date the row from *occurrence*
-            since plan step R5-a (plan ledger row **D18**), which is why the
-            placement is handed over whole rather than its period alone.
+        acts: The engine's own acts; ``derive_for`` states the fields.
+        template: The updated definition.
+        schedule: The pass's
+            :class:`~app.services.generation_schedule.GenerationSchedule`, whose
+            ``comes_on`` dates what a save adds to a card.
+        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a CLEARED
+            recurrence, which names no occurrence: *work* then keeps and adds nothing.
+        work: The classified :class:`~app.services._recurrence_common.MaintainWork`.
 
     Returns:
-        ``{occurs_on: <the engine's derived-fields value>}``, empty for a
-        cleared recurrence.
+        The :class:`DerivedRows`.
     """
     if plan is None:
-        return {}
-    return {
-        placement.occurrence: derive_for(
-            plan.rule, placement.occurrence, placement.period,
-        )
-        for placement in plan.placements
+        return DerivedRows(kept={}, added={})
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+    funded_in = {
+        placement.occurrence: placement.period for placement in plan.placements
     }
+    return DerivedRows(
+        kept={
+            row.id: acts.derive_for(
+                template, dating.of_a_kept_row(row, funded_in[row.occurs_on]),
+            )
+            for row in work.update
+        },
+        added={
+            create.occurs_on: acts.derive_for(
+                template,
+                dating.of_an_added_row(create.occurs_on, funded_in[create.occurs_on]),
+            )
+            for create in work.create_in
+        },
+    )
 
 
 def create_for_unclaimed_occurrences(selector, plan, build) -> list:
@@ -229,9 +252,8 @@ class RegenerationPreview(NamedTuple):
 
     Attributes:
         rewrites: ``{row id: <the engine's derived fields>}`` for every row
-            the pass updates in place -- the fields its writer assigns onto
-            that row, looked up by the row's own occurrence exactly as the
-            writer looks them up.  A field the class does not carry (the
+            the pass updates in place -- the mapping its writer assigns them
+            from (:attr:`DerivedRows.kept`).  A field the class does not carry (the
             row's paycheck, its occurrence) the pass leaves as it is.
         retires: The ids of the rows it deletes: those whose occurrence the
             rule no longer names and which carry nothing of the owner's.
@@ -248,13 +270,13 @@ class _Decision(NamedTuple):
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a
             cleared recurrence.
         work: The :class:`~app.services._recurrence_common.MaintainWork`.
-        derived: ``{occurs_on: <what the definition derives>}``
-            (:func:`derived_by_occurrence`).
+        derived: What the definition derives for each row *work* writes
+            (:class:`DerivedRows`).
     """
 
     plan: object
     work: object
-    derived: dict
+    derived: DerivedRows
 
 
 def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from):
@@ -266,7 +288,7 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
     decision.  Three reads, in order: whose scenario it is, what the rule
     names, which rows sit in the window; then each existing row is
     classified against the rule, and what the definition derives for every
-    occurrence it names is stated.  Private because it is the pass's first
+    row the pass writes is stated.  Private because it is the pass's first
     act rather than a door -- a caller that wrote from it without the
     conflict raise in :func:`regenerate_definition` would report success
     over rows it had refused to touch.
@@ -307,15 +329,7 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
         with_records=acts.owner_records(existing),
         reattributed=acts.reattributed(existing, template),
     )
-    return _Decision(
-        plan, work,
-        derived_by_occurrence(
-            plan,
-            lambda rule, occurrence, period: acts.derive_for(
-                template, rule, occurrence, period,
-            ),
-        ),
-    )
+    return _Decision(plan, work, _derived_rows(acts, template, schedule, plan, work))
 
 
 def preview_regeneration(
@@ -347,10 +361,7 @@ def preview_regeneration(
     if decision is None:
         return RegenerationPreview(rewrites={}, retires=frozenset())
     return RegenerationPreview(
-        rewrites={
-            row.id: decision.derived[row.occurs_on]
-            for row in decision.work.update
-        },
+        rewrites=decision.derived.kept,
         retires=frozenset(row.id for row in decision.work.retire),
     )
 

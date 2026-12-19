@@ -311,9 +311,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     Args:
         work: The :class:`~app.services._recurrence_common.MaintainWork`
             from :func:`~app.services._recurrence_common.classify_maintain_work`.
-        derived: ``{pay_period_id: DerivedRowFields}`` for every period the
-            rule names -- the single statement of what a generated row's
-            definition says, consumed identically by the update and the create.
+        derived: The pass's :class:`~._pass.DerivedRows` of
+            :class:`~._amounts.DerivedRowFields` -- the single statement of
+            what a generated row's definition says, for each row in *work*.
         template: The definition every written row is linked to.  Taken whole
             rather than as an id since plan step balance:X-au-d, because
             :class:`~app.services._recurrence_common.MaintainActs` gives both
@@ -366,14 +366,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # loop sees them, so a figure a human authored is never overwritten here.
     updated = []
     for row in work.update:
-        for field, value in derived[row.occurs_on]._asdict().items():
+        for field, value in derived.kept[row.id]._asdict().items():
             setattr(row, field, value)
         updated.append(row)
 
     created = []
     for create in work.create_in:
         txn = Transaction(
-            **derived[create.occurs_on]._asdict(),
+            **derived.added[create.occurs_on]._asdict(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row

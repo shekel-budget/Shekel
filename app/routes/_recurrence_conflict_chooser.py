@@ -553,7 +553,7 @@ class PreEditTemplateState:
 
     One cohesive concept -- the before-image an update route captures so the
     regeneration decision can ask what this edit CHANGED -- rather than a bag
-    of flags.  Both fields are read only by
+    of flags.  Its fields are read by
     :func:`regenerate_or_conflict_chooser`, and each answers a "did X move"
     question that the template's post-edit state alone cannot: by the time
     that function runs, the amount's write door and
@@ -592,11 +592,17 @@ class PreEditTemplateState:
             :func:`account_question`).  ``None`` at the transfer doors: a
             transfer definition names two accounts, and task plan#3237 asks
             no account question of one.
+        comes_on: The day the rows the save adds come onto a card
+            (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`),
+            or ``None`` from a door that edits no definition, an unarchive or a
+            loan's sync.  Taken here because the save overwrites the stored start it
+            is read against.
     """
 
     series: tuple[tuple[date, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
+    comes_on: date | None
 
 
 def choices_asked(
@@ -802,7 +808,7 @@ def regenerate_or_conflict_chooser(
         return None
     if not template.recurs and not before.had_recurrence_rule:
         return None
-    schedule = GenerationSchedule.for_pass(ctx)
+    schedule = GenerationSchedule.for_pass(ctx, comes_on=before.comes_on)
     decisions = parse_conflict_decisions(request.form)
     try:
         kind.regenerate_fn(

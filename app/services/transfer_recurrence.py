@@ -69,7 +69,7 @@ from app.services._recurrence_common import (
     log_resource_access_denied,
 )
 from app.services._template_rows import row_selector_for
-from app.services.recurrence import compute_due_date
+from app.services.card_row_dates import RowDates, RowDating
 from app.services.recurrence_engine import (
     ConflictReporting,
     MaintainActs,
@@ -109,7 +109,7 @@ class DerivedTransferFields(NamedTuple):
     here is written on a NEW transfer and kept current on an EXISTING one from
     the same edit.
 
-    **All six fields are writable through ONE door, and two of them were not
+    **Every field is writable through ONE door, and two of them were not
     until plan step R10-b.**  ``update_transfer`` accepted amount, name,
     category and due date; the two ACCOUNTS it could not express, so a
     definition's account change reached its generated rows only by deleting and
@@ -172,7 +172,11 @@ class DerivedTransferFields(NamedTuple):
             (:func:`_derive_unruled_fields`), which is a date too, because
             ``ck_transfers_template_row_needs_due_date`` refuses a linked
             transfer without one.  It was ``date | None`` until plan step
-            **X-bv-2** bound that CHECK (ruling **R-BAL17**).
+            **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
+            it is no earlier than *on_card_from*** (ruling **plan#4836**).
+        on_card_from: The day the transfer came onto the card it pays, or
+            ``None`` into any other account
+            (:class:`~app.services.card_row_dates.RowDating`).
     """
 
     from_account_id: int
@@ -181,38 +185,31 @@ class DerivedTransferFields(NamedTuple):
     category_id: int | None
     amount_ownership: AmountOwnership
     due_date: date
+    on_card_from: date | None
 
 
-def _derive_row_fields(
-    template, rule, occurrence, period,
-) -> DerivedTransferFields:
-    """Resolve what *template* derives on the transfer answering *occurrence*.
+def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
+    """Resolve what *template* derives on the transfer dated *dates*.
 
-    The single producer of :class:`DerivedTransferFields`, so the create path
-    and the maintain path cannot disagree about what a generated transfer's
-    definition says.
+    The single producer of :class:`DerivedTransferFields`, for a definition with a
+    rule and without one, so the create path and the maintain path cannot disagree
+    about what a generated transfer's definition says.
 
-    **It takes no salary profile and no calendar**, which is the whole of what
-    it does not share with ``recurrence_engine._amounts._derive_row_fields``: a
-    transfer moves a stated figure between two of the owner's own accounts, so
-    nothing here is priced from a paycheck.
+    **It takes no salary profile and no calendar**: a transfer moves a stated figure
+    between two of the owner's own accounts, so nothing here is priced from a
+    paycheck.  **The dates are handed in** (task plan#4810), as they are to the
+    transaction twin and for its reason: on a card they turn on the day the row came
+    onto it, which the pass settles
+    (:class:`~app.services.card_row_dates.RowDating`).
 
     Args:
         template: The
             :class:`~app.models.transfer_template.TransferTemplate` being
             generated from.
-        rule: The template's recurrence rule, already confirmed present by
-            :func:`~app.services.recurrence_engine.resolve_generation_plan`
-            (``GenerationPlan.rule``).
-        occurrence: The date the rule names for this row, straight off its
-            ``PlannedOccurrence`` -- what the row is dated FROM since plan
-            step R5-a (plan ledger row **D18**).
-        period: The :class:`~app.services.pay_calendar.DerivedPeriod` this row
-            lives in, straight off the same ``PlannedOccurrence``.
+        dates: The row's :class:`~app.services.card_row_dates.RowDates`.
 
     Returns:
-        The :class:`DerivedTransferFields` for this (template, occurrence)
-        pair.
+        The :class:`DerivedTransferFields` this definition says about such a row.
     """
     return DerivedTransferFields(
         from_account_id=template.from_account_id,
@@ -220,35 +217,31 @@ def _derive_row_fields(
         name=template.name,
         category_id=template.category_id,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=compute_due_date(rule, occurrence, period),
+        due_date=dates.due_date,
+        on_card_from=dates.on_card_from,
     )
 
 
 def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     """What a RULE-LESS template's definition says about the transfer it made.
 
-    FIVE of the six columns.  A template with no recurrence places no
-    occurrence, so it states no DUE DATE and the row keeps its own -- which is
-    expressed by deriving that field FROM the row rather than by carrying a
-    shorter tuple, so there is still exactly one statement of what a generated
-    transfer's definition says.
+    A template with no recurrence places no occurrence, so it states no DUE DATE and
+    the row keeps its own.  **Except onto a card** (task plan#4810): a transfer the
+    edit sends to one comes on today, so a date already past moves to today
+    (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`), as a bill's
+    row does.
 
     Args:
         template: The rule-less
             :class:`~app.models.transfer_template.TransferTemplate`.
-        xfer: The transfer it materialised, which supplies the one field the
+        xfer: The transfer it materialised, which supplies the date the
             definition does not state.
 
     Returns:
         The :class:`DerivedTransferFields` this definition says about *xfer*.
     """
-    return DerivedTransferFields(
-        from_account_id=template.from_account_id,
-        to_account_id=template.to_account_id,
-        name=template.name,
-        category_id=template.category_id,
-        amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=xfer.due_date,
+    return _derive_row_fields(
+        template, RowDating.of(template).of_a_row_put_here(xfer),
     )
 
 
@@ -377,6 +370,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+
     def _new_row(period, occurrence):
         """Build one generated transfer for *occurrence*.
 
@@ -405,7 +400,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             The created :class:`~app.models.transfer.Transfer`.
         """
         return _create_from_definition(
-            _derive_row_fields(template, plan.rule, occurrence, period),
+            _derive_row_fields(
+                template, dating.of_an_added_row(occurrence, period),
+            ),
             template, PlacedRow(period.period_id, occurrence),
             scenario_id, plan.projected_id,
         )
@@ -741,9 +738,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     Args:
         work: The :class:`~app.services._recurrence_common.MaintainWork` from
             :func:`~app.services._recurrence_common.classify_maintain_work`.
-        derived: ``{pay_period_id: DerivedTransferFields}`` for every period the
-            rule names -- the single statement of what a generated transfer's
-            definition says, consumed identically by the update and the create.
+        derived: The pass's :class:`DerivedTransferFields`, kept rows' and
+            added ones' (``recurrence_engine._pass.DerivedRows``) -- the single
+            statement of what a generated transfer's definition says.
         template: The TransferTemplate being maintained; supplies the owner
             every service call is checked against, and the link every created
             row carries.
@@ -760,7 +757,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     for xfer in work.update:
         changed = {
             field: value
-            for field, value in derived[xfer.occurs_on]._asdict().items()
+            for field, value in derived.kept[xfer.id]._asdict().items()
             if getattr(xfer, field) != value
         }
         if not changed:
@@ -777,7 +774,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     created = [
         _create_from_definition(
-            derived[create.occurs_on], template, create,
+            derived.added[create.occurs_on], template, create,
             scenario_id, projected_id,
         )
         for create in work.create_in

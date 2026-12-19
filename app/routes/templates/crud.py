@@ -227,7 +227,11 @@ def create_template():
         ctx = BalanceContext.build(current_user.id)
         if ctx.scenario is not None:
             recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
+                template,
+                # The day typed, which a bill on a card is dated from (ruling
+                # plan#4837); the rule may hold the payday hosting it instead.
+                GenerationSchedule.for_pass(ctx, comes_on=spec.starts_on),
+                ctx.scenario_id,
             )
 
     db.session.commit()
@@ -423,6 +427,7 @@ def update_template(template_id):
         # whether its rows changed by hand move when the save moves it
         # (ruling plan#3230).
         account_id=template.account_id,
+        comes_on=submission.rows_come_on(template.recurrence_rule, display_today()),
     )
 
     # Re-point, rebuild, or clear the recurrence rule from the submission

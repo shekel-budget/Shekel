@@ -107,6 +107,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import template_amount_service
 from app.services.amount_ownership import declare_derived
+from app.services.card_today import day_on_a_card
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence_engine import unruled_row_fields
 
@@ -225,9 +226,7 @@ def due_date_for(
         if rule_day is not None and period.start_date <= rule_day <= period.end_date
         else period.start_date
     )
-    if card_today is None:
-        return first_day
-    return max(card_today, first_day)
+    return day_on_a_card(first_day, card_today)
 
 
 @dataclass(frozen=True)

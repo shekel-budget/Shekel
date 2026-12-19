@@ -432,6 +432,7 @@ def create_transfer_template():
     # service rejection, which is propagated verbatim.
     materialize_redirect = materialize_initial_transfers(
         template, rule, start_period,
+        comes_on=None if spec is None else spec.starts_on,
     )
     if materialize_redirect is not None:
         return materialize_redirect
@@ -593,6 +594,7 @@ def update_transfer_template(template_id):
         # A transfer names two accounts; the chooser asks no account question
         # of one (task plan#3237).
         account_id=None,
+        comes_on=submission.rows_come_on(template.recurrence_rule, display_today()),
     )
 
     # Route-boundary FK ownership (commit C-27 / F-043), asked BEFORE anything

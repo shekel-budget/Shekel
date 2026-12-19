@@ -360,9 +360,11 @@ def _lands_inside_the_books(
     row's days is :meth:`~._resolution.ResolvedRecurrence.books_day`'s one
     answer (:func:`~app.utils.books_boundary.row_books_day`): for a bill its
     cash day (R-PC86), :meth:`~._resolution.ResolvedRecurrence.row_date`, the
-    day ``compute_due_date`` stamps on the written row -- so a bill scheduled
+    day ``compute_due_date`` gives the occurrence -- so a bill scheduled
     before the books but due after them is kept, and one due ON the opening
-    day is not; for an ENVELOPE its paycheck's last day (ruling **R-PC89**),
+    day is not (a row on a card can be dated LATER, by the day it came onto it,
+    :mod:`app.services.card_row_dates`, which this bound does not read: finding
+    plan#4848); for an ENVELOPE its paycheck's last day (ruling **R-PC89**),
     because its money is spent across the paycheck, so the envelope of the
     paycheck the books open inside is kept.  Compared through the one strict
     :func:`~app.utils.books_boundary.books_hold`.  The doors that refuse to

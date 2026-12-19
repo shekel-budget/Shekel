@@ -40,6 +40,7 @@ rule that every write of a transfer goes through ``transfer_service``
 (the transfer paragraph of ``CLAUDE.md``'s Architecture).
 """
 import logging
+from datetime import date
 from typing import Any
 
 from flask import Response, abort, flash, request
@@ -263,7 +264,9 @@ TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
 )
 
 
-def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
+def generate_transfers_for_all_periods(
+    template: TransferTemplate, *, comes_on: date | None = None,
+) -> None:
     """Seed a template's Transfer instances across the user's pay periods.
 
     The shared ``resolve baseline scenario -> load the owner's schedule ->
@@ -290,6 +293,10 @@ def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
     Args:
         template: The flushed :class:`TransferTemplate` whose recurrence
             rule drives generation.
+        comes_on: The "Starts on" day the create form stated
+            (:attr:`~app.services.generation_schedule.GenerationSchedule.comes_on`).
+            ``None`` from the investment and loan pages, whose transfers go into no
+            card.
 
     Raises:
         BaselineMissingError: When the owner has no baseline scenario, so
@@ -304,7 +311,7 @@ def generate_transfers_for_all_periods(template: TransferTemplate) -> None:
     scenario_id = ctx.scenario_id
     transfer_recurrence.generate_for_template(
         template,
-        GenerationSchedule.for_pass(ctx),
+        GenerationSchedule.for_pass(ctx, comes_on=comes_on),
         scenario_id,
     )
 

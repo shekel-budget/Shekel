@@ -371,6 +371,12 @@ def _apply_remaining_fields(
         if date_moves:
             transfer.occurs_on = new_due
 
+    # ── on_card_from ───────────────────────────────────────────────
+    # The day a repeating transfer came onto its card, worked out with its date
+    # (ruling plan#4836).  ``None`` is a value here: it left the card.
+    if "on_card_from" in updates:
+        transfer.on_card_from = updates["on_card_from"]
+
 
 def _reject_unowned_references(
     user_id: int, updates: "dict[str, object]",
@@ -782,6 +788,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           day another transfer of the same definition already
                           answers is refused (the occurrence index's rule,
                           as a designed ``ValidationError``).
+        on_card_from   -- The day a repeating transfer came onto the card it
+                          pays, or None off one (ruling **plan#4836**).  The
+                          maintain pass's alone: no form states it.
         side_days      -- The day the money moved on an ACCOUNT, per side (a
                           tuple of :class:`~._side_days.SideDay`, at most one
                           per endpoint; ruling **R-BAL142**).  On a settled

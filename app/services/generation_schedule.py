@@ -38,7 +38,8 @@ costs is an ORDERING rule the write paths must keep, and the rule is stated at
 :meth:`GenerationSchedule.calendar`.
 """
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 
 from app.exceptions import RecurrenceWindowError
 from app.services.balance_at import BalanceContext
@@ -156,10 +157,20 @@ class GenerationSchedule:
             the seam asks of the window -- "is the period this occurrence was
             placed on one I may write into" -- and because the ANSWER a write
             needs, the period itself, already rode in on the placement.
+        comes_on: The day the rows this pass ADDS come onto the card they are on,
+            where the pass is the owner's save of the definition: the "Starts on"
+            day typed in it, or today where an edit typed none.  ``None`` for a pass
+            that is no such save (a paycheck recorded, an unarchive, a card's terms
+            changed), whose rows come on from their own days.  Read for a row on a
+            card alone (:class:`~app.services.card_row_dates.RowDating`, rulings
+            **plan#4836** and **plan#4837**).  The door states it because the rule
+            cannot: a paycheck's repeat stores the payday hosting the typed day
+            (``recurrence_rules.starts_on``).
     """
 
     ctx: BalanceContext
     write_period_ids: frozenset[int]
+    comes_on: date | None = None
 
     @property
     def calendar(self) -> PayCalendar:
@@ -274,7 +285,9 @@ class GenerationSchedule:
             )
 
     @classmethod
-    def for_pass(cls, ctx: BalanceContext) -> "GenerationSchedule":
+    def for_pass(
+        cls, ctx: BalanceContext, *, comes_on: date | None = None,
+    ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 
         What the create, unarchive, salary and template-edit paths mean: they
@@ -282,10 +295,10 @@ class GenerationSchedule:
         claim predicate (``_recurrence_common.OccurrenceClaims``) decide what
         is already there.
 
-        Delegates to :meth:`for_period_ids` rather than building the value
-        itself, so "the window is a set of THIS calendar's saved ids" is
-        stated once (adversarial review of plan step C2-f3c: the two bodies
-        were one construction spelled twice).
+        Builds on :meth:`for_period_ids` rather than the window itself, so "the
+        window is a set of THIS calendar's saved ids" is stated once (adversarial
+        review of plan step C2-f3c: the two bodies were one construction spelled
+        twice).
 
         Named for the PASS rather than the calendar since plan step R7d-c-1,
         which is what it now takes; the old spelling would have named an
@@ -293,6 +306,8 @@ class GenerationSchedule:
 
         Args:
             ctx: The read pass this generation runs inside.
+            comes_on: See :attr:`comes_on`.  Only a save's pass has one, so
+                :meth:`for_period_ids`' narrowed windows take none.
 
         Returns:
             The schedule, its window covering every materialised period.
@@ -304,8 +319,11 @@ class GenerationSchedule:
                 :func:`~app.services.pay_calendar.calendar_for`, whose periods
                 come from the table and are therefore all materialised.
         """
-        return cls.for_period_ids(
-            ctx, (period.period_id for period in ctx.calendar().saved()),
+        return replace(
+            cls.for_period_ids(
+                ctx, (period.period_id for period in ctx.calendar().saved()),
+            ),
+            comes_on=comes_on,
         )
 
     @classmethod

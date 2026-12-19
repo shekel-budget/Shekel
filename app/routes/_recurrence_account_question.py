@@ -42,6 +42,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
+from app.services.card_row_dates import RowDating
 from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
@@ -70,7 +71,7 @@ class AskedAccount(NamedTuple):
 
 
 class RowOnAccount(NamedTuple):
-    """A row as a "Move to" would leave it: on *account_id*, still due on *due_date*.
+    """A row as a "Move to" would leave it: on *account_id*, due on *due_date*.
 
     The rewrite :func:`~app.services.definition_unarchive.own_day_held`
     reads (its accounts and its due day), so the books question is asked of
@@ -79,7 +80,10 @@ class RowOnAccount(NamedTuple):
 
     Attributes:
         account_id: The bill's new account.
-        due_date: The row's own due date, which the move keeps.
+        due_date: The row's own due date, which the move keeps unless it has
+            passed and the new account is a card
+            (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, which
+            the engine's move writes too).
     """
 
     account_id: int
@@ -167,8 +171,12 @@ def account_question(
         if row is not None and not row.is_deleted
         and sits_off_its_definitions_account(row)
     ]
+    dating = RowDating.of(template)
     moved = {
-        row.id: RowOnAccount(template.account_id, row.due_date) for row in rows
+        row.id: RowOnAccount(
+            template.account_id, dating.of_a_row_put_here(row).due_date,
+        )
+        for row in rows
     }
     held = rows_held_where_they_sit(
         template, (model.id.in_(list(moved)),), ctx.calendar(), {},

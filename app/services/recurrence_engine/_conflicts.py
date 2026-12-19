@@ -87,6 +87,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
+from app.services.card_row_dates import RowDating
 from app.services._recurrence_common import (
     BLOCK_OVERRIDE,
     log_resource_access_denied,
@@ -341,10 +342,19 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     otherwise see the account the row left until the session expired it.  The
     account is read by the definition's COLUMN, which the edit set.
 
+    **Onto a card its dates move with it** (rulings plan#2965, **plan#4836**): no pass
+    re-dates a row its owner holds, so it is dated here, today where its own date has
+    passed (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`).  Left on
+    Jan 16 under a Jan 20 true-up, the card would take it for money already counted and
+    never pay it.
+
     Args:
         txn: The owner's row naming a definition.
     """
+    dates = RowDating.of(txn.template).of_a_row_put_here(txn)
     txn.account = db.session.get(Account, txn.template.account_id)
+    txn.due_date = dates.due_date
+    txn.on_card_from = dates.on_card_from
 
 
 def _move_to_their_definitions_account(
@@ -357,7 +367,8 @@ def _move_to_their_definitions_account(
     takes the account its definition names now and keeps everything else --
     its figure, its paycheck and its hold (``is_override`` stays), because the
     hand change is still his.  The account is read off the row's OWN
-    definition, never handed in, so no form value can name it.
+    definition, never handed in, so no form value can name it.  On a card its date
+    moves too where it has passed (:func:`_put_on_its_definitions_account`).
 
     **Only a row the question can be asked of moves**: one held by its owner's
     hand change (``_recurrence_common.owner_hold_on`` answers

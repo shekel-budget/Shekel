@@ -22,10 +22,9 @@ from datetime import date
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.card_today import card_today_of_repeating_row
+from app.services.card_today import card_today_of_repeating_row, rule_day_of_row
 from app.services.one_off import RowToMove, due_date_after_move
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import compute_due_date
 
 
 def repeating_date_after_move(
@@ -60,9 +59,7 @@ def repeating_date_after_move(
             is_extra_payment=isinstance(row, Transfer),
             rule_day=(
                 None if row.occurs_on is None
-                else compute_due_date(
-                    row.template.recurrence_rule, row.occurs_on, target,
-                )
+                else rule_day_of_row(row, target)
             ),
         ),
         target,

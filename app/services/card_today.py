@@ -22,6 +22,12 @@ row's date and never the occurrence it answers, and it raises the row's hold
 the row sits and what it is dated.  It opens the row's date box and decides what the
 conflict chooser's "use" hands back.  It lives below :mod:`app.services.one_off` because
 the engine's chooser asks it, and ``one_off`` imports the engine.
+
+**Rulings plan#4836 and plan#4837**: a repeating row saves the day it came onto its card
+(``on_card_from``) and is due the later of that day and the one its rule gives it.
+:func:`day_on_a_card` is that rule and :func:`rule_day_of_row` is it read off a stored
+row, for every reader that asks what day a row's repeat gives it; which day a row came
+onto its card is :mod:`app.services.card_row_dates`'s.
 """
 
 from datetime import date
@@ -30,7 +36,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.pay_calendar import PayCalendar, calendar_for
+from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
 from app.services.recurrence import compute_due_date, period_of_occurrence
 from app.utils.dates import display_today
 
@@ -53,6 +59,49 @@ def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | No
         ``None`` for any other.
     """
     return display_today() if is_revolving(account) and not is_envelope else None
+
+
+def day_on_a_card(day: date, since: date | None) -> date:
+    """Return the day a row due on *day* is dated, on a card since *since*.
+
+    **A card counts a row from its date** (ruling plan#2926) and a true-up holds what is
+    dated on or before it (ruling plan#2963), so a row dated before it came onto the card
+    is one a true-up made in between takes for money already in the card's balance, and it
+    is never paid.  A row is therefore dated no earlier than the day it came on (rulings
+    **plan#2965**, **plan#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
+    trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and Jan 30 pays $0.00;
+    dated Jan 22 Jan 30 pays $100.00.
+
+    Args:
+        day: The day it would be due off a card: its paycheck's first day, or the one
+            its rule gives it.
+        since: The day it came onto the card, or ``None`` for a row no card counts from
+            its date.
+
+    Returns:
+        The later of the two, or *day* where *since* is ``None``.
+    """
+    return day if since is None else max(day, since)
+
+
+def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
+    """Return the day repeating *row*'s rule dates it, sitting in *period*.
+
+    What the passes wrote, read back: the rule's day for the occurrence the row answers,
+    no earlier than the day the row came onto its card (:func:`day_on_a_card`).  A reader
+    asking the rule alone would call a row the card dated a moved one.
+
+    Args:
+        row: A row answering an occurrence, its ``template`` and rule loaded or loadable.
+        period: The paycheck to date it in: its own, or one it is moving to.
+
+    Returns:
+        The day.
+    """
+    return day_on_a_card(
+        compute_due_date(row.template.recurrence_rule, row.occurs_on, period),
+        row.on_card_from,
+    )
 
 
 def card_today_of_repeating_row(
@@ -99,8 +148,9 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
 
     * **It sits outside the paycheck its occurrence falls in.**  Its date may be the
       rule's, as a bought bill carried forward keeps it.
-    * **It sits in that paycheck on another date**: moved away and back with a date that
-      had passed, which stays.
+    * **It sits in that paycheck on another date than its repeat gives it**
+      (:func:`rule_day_of_row`): moved away and back with a date that had passed, which
+      stays.
 
     **What it cannot tell.**  A row typed over and never moved reads ``True`` once its
     rule's funding is edited, because the paycheck the rule names moved out from under
@@ -127,7 +177,7 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
     own = period_of_occurrence(rule, row.occurs_on, calendar)
     if own is None or row.pay_period_id != own.period_id:
         return True
-    return row.due_date != compute_due_date(rule, row.occurs_on, own)
+    return row.due_date != rule_day_of_row(row, own)
 
 
 def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:

@@ -43,8 +43,7 @@ from typing import NamedTuple
 from app.enums import AmountSourceEnum
 from app.models.amount_ownership import AmountOwnership
 from app.services.amount_ownership import derived_ownership
-from app.services.recurrence import compute_due_date
-
+from app.services.card_row_dates import RowDates
 
 
 class DerivedRowFields(NamedTuple):
@@ -125,7 +124,7 @@ class DerivedRowFields(NamedTuple):
             step, and the arm that fork selected is what stored the copy the
             cutover deleted.
         due_date: Derived from the rule and the placed occurrence by
-            :func:`compute_due_date`, which always answers one -- the
+            :func:`~app.services.recurrence.compute_due_date`, which always answers one -- the
             occurrence itself for a calendar cadence (weeks, months, years)
             funded by the paycheck containing it, the funding paycheck's
             payday for a paycheck cadence or one funded from a later paycheck
@@ -133,7 +132,13 @@ class DerivedRowFields(NamedTuple):
             It was annotated ``date | None`` until plan step **X-bv-2**, which
             binds ``ck_transactions_template_row_needs_due_date`` (a row of a
             definition is dated) and tightened the type to the fact the
-            producer had always stated (ruling **R-BAL17**).
+            producer had always stated (ruling **R-BAL17**).  **On a card it is no
+            earlier than *on_card_from*** (ruling **plan#4836**,
+            :class:`~app.services.card_row_dates.RowDating`).
+        on_card_from: The day the row came onto its card, or ``None`` off one.  It
+            is derived although it is also what a kept row already holds: the pass
+            hands a row back the day it has, writes the edit's on one arriving, and
+            clears one leaving, so an account move is one write and not two.
     """
 
     account_id: int
@@ -142,49 +147,31 @@ class DerivedRowFields(NamedTuple):
     transaction_type_id: int
     amount_ownership: AmountOwnership
     due_date: date
+    on_card_from: date | None
 
 
+def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
+    """Resolve what *template* derives on a row dated *dates*.
 
+    The ONE producer of :class:`DerivedRowFields`, for a definition with a rule and
+    without one, so the create path, the maintain path and a one-off's placing cannot
+    disagree about what a row's definition says -- see that class for why one statement
+    of it is what lets a regeneration UPDATE a row instead of destroying and rebuilding
+    it.
 
-def _derive_row_fields(template, rule, occurrence, period):
-    """Resolve what *template* derives on the row answering *occurrence*.
-
-    The producer of :class:`DerivedRowFields` for a definition WITH a rule,
-    so the create path and the maintain path cannot disagree about what a
-    generated row's definition says -- see that class for why one statement
-    of it is what lets a regeneration UPDATE a row instead of destroying and
-    rebuilding it.  A definition with NO rule states the same five columns
-    and no date through :func:`_derive_unruled_fields` (plan step
-    ``balance:X-bi-7a``), which is the other way a row of a definition is
-    brought into line.
-
-    **It took a ``GenerationSchedule`` and looked *period* up on that value's
-    calendar until pay-calendar plan step C2-f3c**, then the CALENDAR alone
-    until plan step **X-au-d**.  Both parameters existed for one reason: the
-    paycheck engine, which this module no longer runs.  A pricing pass needs
-    the owner's whole schedule -- four of the engine's judgements read it, and
-    narrowing it to a write window is what stored one salary row ``$502.45``
-    low (migration ``a3f8b1c40d92``) -- so the requirement did not go away; it
-    MOVED, to the amount model's one walk to a paycheck,
-    :meth:`app.services.salary_row_pricing.SalaryPricing.paycheck_on`, which
-    prices through its :class:`~app.services.income_service.PaycheckPricing`
-    over the owner's whole calendar.  Nothing left here reads a period beyond the one it is
-    dating a row in.
+    **The dates are handed in** (task plan#4810).  It took the rule, the occurrence and
+    the paycheck and dated the row itself, from the rule alone.  On a card the date also
+    turns on the day the row came onto it, which is a fact about the ROW and not the
+    occurrence, so the pass settles it
+    (:class:`~app.services.card_row_dates.RowDating`) and this states the rest.
 
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`
             being generated from.
-        rule: The template's recurrence rule, already confirmed present by
-            :func:`resolve_generation_plan` (``GenerationPlan.rule``).
-        occurrence: The date the rule names for this row, straight off its
-            ``PlannedOccurrence`` -- what the row is dated FROM since plan
-            step R5-a (plan ledger row **D18**: it was dated from *period*
-            alone, and two occurrences seated in one paycheck shared a date).
-        period: The :class:`~app.services.pay_calendar.DerivedPeriod` this row
-            lives in, straight off the same ``PlannedOccurrence``.
+        dates: The row's :class:`~app.services.card_row_dates.RowDates`.
 
     Returns:
-        The :class:`DerivedRowFields` for this (template, occurrence) pair.
+        The :class:`DerivedRowFields` this definition says about such a row.
     """
     return DerivedRowFields(
         account_id=template.account_id,
@@ -192,28 +179,19 @@ def _derive_row_fields(template, rule, occurrence, period):
         category_id=template.category_id,
         transaction_type_id=template.transaction_type_id,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=compute_due_date(rule, occurrence, period),
+        due_date=dates.due_date,
+        on_card_from=dates.on_card_from,
     )
 
 
-def unruled_row_fields(template, due_date):
-    """Resolve what a RULE-LESS *template*'s definition says about a row due on *due_date*.
+def unruled_row_fields(template, due_date: date) -> DerivedRowFields:
+    """Resolve what a RULE-LESS *template*'s definition says about a NEW row due on *due_date*.
 
-    FIVE of the six columns, exactly as ``transfer_recurrence._derive_unruled_fields``
-    states them for the twin table (plan step ``balance:X-bi-7a``).  A
-    definition with no recurrence places no occurrence, so it states no DUE
-    DATE: the row's is the owner's to state under ruling **R-BAL22** (its
-    placed paycheck's start unless they say otherwise), and it is taken as an
-    argument rather than dropped from the tuple so there is still exactly one
-    statement of what a definition says about a row.
-
-    **Two callers, one statement** (plan step ``balance:X-bi-7b``).  The
-    maintain twin :func:`_derive_unruled_fields` brings an EXISTING row back
-    into line with its definition and reads the date off the row; the one-off
-    producer ``one_off.place_row_of`` states a NEW row and knows the date
-    before the row exists.  Written as one function so the row a one-off is
-    born with and the row its definition's edit re-declares cannot come to
-    differ in any of the five.
+    What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``).  A definition
+    with no recurrence places no occurrence, so it states no DUE DATE: the row's is the
+    owner's to state under ruling **R-BAL22** (its placed paycheck's start unless they
+    say otherwise, and on a card today), and no later pass works it out again, so the row
+    records no day it came onto a card.
 
     Args:
         template: The rule-less
@@ -225,29 +203,27 @@ def unruled_row_fields(template, due_date):
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
-    return DerivedRowFields(
-        account_id=template.account_id,
-        name=template.name,
-        category_id=template.category_id,
-        transaction_type_id=template.transaction_type_id,
-        amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=due_date,
-    )
+    return _derive_row_fields(template, RowDates(due_date, None))
 
 
-def _derive_unruled_fields(template, row):
+def _derive_unruled_fields(template, row) -> DerivedRowFields:
     """Resolve what a RULE-LESS *template*'s definition says about *row*.
 
-    :func:`unruled_row_fields` read at the row's own due date -- the maintain
-    twin's spelling, for a row that already exists.
+    :func:`unruled_row_fields` for a row that already exists: the maintain twin's
+    spelling, which leaves the row's own dates where they are.
+
+    **A row it moves onto a card keeps its date, and no screen makes such a move** (task
+    plan#4810): a bill's form refuses a one-off's definition, and the popover renders no
+    account box.  Re-dating one here would also have to carry the occurrence it answers,
+    which is ``one_off.state_due_date``'s to write.
 
     Args:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
         row: The :class:`~app.models.transaction.Transaction` it holds,
-            which supplies the one field the definition does not state.
+            which supplies the fields the definition does not state.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
-    return unruled_row_fields(template, row.due_date)
+    return _derive_row_fields(template, RowDates(row.due_date, row.on_card_from))

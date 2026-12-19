@@ -47,7 +47,6 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ._near import names_the_merchant
 from ._pairing import within_window
-from ._subjects import RowKind
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
@@ -396,7 +395,7 @@ class SpendingAlreadyHeld:
 
 def spending_already_held(
     unmatched_rows, line: "BankLine", destination_id: "int | None",
-    destination_name: "str | None", definition_of_parent: "dict[int, int]",
+    destination_name: "str | None",
 ) -> "SpendingAlreadyHeld | None":
     """Return what the books may already hold *line* as, or ``None``.
 
@@ -413,9 +412,6 @@ def spending_already_held(
             merchant into (:attr:`~._placement.Placement.definition_id`), or
             ``None`` where no rule names one.
         destination_name: What the card calls it, or ``None``.
-        definition_of_parent: The definition each candidate PURCHASE's parent
-            row belongs to, by parent id -- read once per pass by the caller
-            that holds the session.
 
     Returns:
         The :class:`SpendingAlreadyHeld`, or ``None`` when neither shape finds
@@ -431,11 +427,12 @@ def spending_already_held(
         and within_window(row, line)
     ]
     named = tuple(row for row in leaving if names_the_merchant(line, row))
+    # Purchases alone, by what the field is: no other kind is in an envelope,
+    # so none carries an ``envelope_definition_id``.
     inside = tuple(
         row for row in leaving
         if destination_id is not None
-        and row.kind is RowKind.PURCHASE
-        and definition_of_parent.get(row.parent_id) == destination_id
+        and row.envelope_definition_id == destination_id
     )
     if not named and not inside:
         return None

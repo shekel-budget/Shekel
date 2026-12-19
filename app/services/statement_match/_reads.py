@@ -37,7 +37,6 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
-from app.models.transaction import Transaction
 
 from ._candidates import matched_subjects, unmatched_rows
 from ._destinations import current_destinations
@@ -45,7 +44,6 @@ from ._offers import (
     BankLine,
     CandidateRow,
     MatchProposal,
-    RowKind,
 )
 from ._already_held import (
     ArrivalsAlreadyHeld,
@@ -592,59 +590,6 @@ def _unexplained(
     return [line for line in bank_lines if line.line_id not in explained]
 
 
-def _definition_of_each_parent(
-    never_shown: "tuple[CandidateRow, ...]",
-) -> "dict[int, int]":
-    """Return the DEFINITION each unexplained purchase's parent row is one of.
-
-    Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI19**.  The
-    container shape of :func:`~._already_held.spending_already_held` asks
-    whether a purchase sits under the definition a rule files this merchant
-    into, and a candidate purchase carries its PARENT (:attr:`~._offers
-    .CandidateRow.parent_id`) rather than the parent's definition.
-
-    **A SECOND READ of a fact the pass already loaded, and a stopgap rather
-    than a design.**  :func:`~._candidates.purchase_candidate` builds each
-    purchase row from an entry whose parent is eager-loaded beside it
-    (``contains_eager(TransactionEntry.transaction)``), so the parent's
-    ``template_id`` was in memory when the row was made and the right home
-    for it is a field on the candidate, read once.  It is re-read here --
-    one query, by primary key, over exactly the parents in question, empty
-    where the pass holds no unexplained purchase -- because
-    :mod:`._candidates` belongs to plan step ``balance:X-bi-4a`` until that
-    step lands (coordinator, 2026-09-18), and this leaf may not edit it.
-    The move is owed a ledger row, and the next reader should take this
-    function as the placeholder for that field, not as where the fact lives.
-
-    **Ownership is carried by the input, not by a predicate here.**  Every
-    ``parent_id`` is a purchase candidate's, and that query is bound to the
-    scope's account and to ``Transaction.pay_period_id`` in the owner's own
-    calendar (:func:`~._candidates.purchase_candidate`); nothing
-    user-supplied reaches the id set.
-
-    Args:
-        never_shown: The candidate rows no bank line explains.
-
-    Returns:
-        ``{parent transaction id: template id}`` over the purchases among them.
-        A parent naming no definition is absent, which the container test
-        reads as *not under this one*.
-    """
-    parent_ids = {
-        row.parent_id for row in never_shown
-        if row.kind is RowKind.PURCHASE and row.parent_id is not None
-    }
-    if not parent_ids:
-        return {}
-    return {
-        row_id: template_id
-        for row_id, template_id in db.session.query(
-            Transaction.id, Transaction.template_id,
-        ).filter(Transaction.id.in_(parent_ids)).all()
-        if template_id is not None
-    }
-
-
 def _already_held_by_line(
     creatable, never_shown,
 ) -> "dict[int, ArrivalsAlreadyHeld | SpendingAlreadyHeld]":
@@ -689,7 +634,6 @@ def _already_held_by_line(
         the lines that have an answer -- absent means nothing to check, which
         is what :func:`~._verdict.ruled` reads a missing key as.
     """
-    definition_of_parent = _definition_of_each_parent(never_shown)
     held_by_line = {}
     for item in creatable:
         placement = item.placement
@@ -700,7 +644,6 @@ def _already_held_by_line(
                 never_shown, item.line,
                 None if placement is None else placement.definition_id,
                 None if placement is None else placement.home_name,
-                definition_of_parent,
             )
         if held is not None:
             held_by_line[item.line.line_id] = held

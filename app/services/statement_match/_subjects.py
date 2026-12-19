@@ -122,14 +122,16 @@ class RowKind(enum.Enum):
 class CandidateRow:  # pylint: disable=too-many-instance-attributes
     """One app row a bank line could be, priced and dated as the app holds it.
 
-    Pylint: too-many-instance-attributes -- **thirteen fields because the
-    subject genuinely has thirteen**, not because the value wants splitting.
-    It describes ONE row drawn from either of two tables, for six consumers
+    Pylint: too-many-instance-attributes -- **fourteen fields because the
+    subject genuinely has fourteen**, not because the value wants splitting.
+    It describes ONE row drawn from either of two tables, for seven consumers
     that each read a different subset: the proposer reads the amount, the days
     and whether the bank's own figure could be written here, the assignment
     reads the days, the screen reads the label and the kind, the accept door
     reads the kind, the id and the routing links, the unmatched-rows panel
-    reads the projection day, and :func:`~._submission.as_reviewed` reads
+    reads the projection day, the double-count safeguard
+    (:func:`~._already_held.spending_already_held`) reads the envelope's
+    definition, and :func:`~._submission.as_reviewed` reads
     the figure and the revision together.  ``TransferSpec`` carries the same
     disable for the same reason.  Two fields were MERGED rather than disabled around:
     ``earliest_day`` and ``expected_on`` were one fact for the only kind that
@@ -190,6 +192,16 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             renders an Accept button that can never succeed.  For a
             SETTLEMENT it is the row whose door a match dates it through
             (:attr:`transaction_id`).
+        envelope_definition_id: The DEFINITION the envelope a PURCHASE is in
+            is a row of (``transactions.template_id``), which names that
+            envelope across pay periods where :attr:`parent_id` names one
+            period's row of it.  ``None`` for every other kind: a payment is
+            in no envelope, whatever row it pays.  ``None`` too for a
+            purchase whose parent names no definition.  Carried so the
+            double-count safeguard can ask whether a purchase sits inside the
+            envelope a merchant's rule files into (ruling
+            **bank_import:R-BI19**) of the row as it was read, rather than
+            asking the database for the parent again.
         period: The paycheck this row is BUDGETED in, as the calendar derived
             it -- a transaction's own, and for a purchase its envelope's.
             **Carried for BOTH kinds since plan step ``bank_import:X-gz``**
@@ -264,6 +276,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     version_id: int
     transfer_id: "int | None" = None
     parent_id: "int | None" = None
+    envelope_definition_id: "int | None" = None
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
     settle_day_basis: "SettledDayBasisEnum | None" = None

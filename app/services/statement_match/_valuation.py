@@ -181,6 +181,7 @@ def purchase_candidate(
         # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
         states_own_figure=True,
         parent_id=entry.transaction_id,
+        envelope_definition_id=entry.transaction.template_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
         # this label already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),

@@ -514,18 +514,18 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     (``app.utils.entry_partition``), so the purchase becomes its envelope's
     last card purchase only by a CC tick -- an EDIT, which moves its revision,
     and the Undo refuses an edited subject before it writes anything
-    (``_subject_removal``).  An envelope the act minted is settled and
-    refuses the tick until it is set back to Projected, another edit on the
-    way.  So the default press is a fence that does not fire here, and these
-    cases are what hold that: with the revision test deleted, each Undo
-    instead reaches the teardown and is refused as out of date.
+    (``_subject_removal``).  An envelope the act minted is settled from that
+    purchase and takes the tick as an open one does (ruling **plan#4901**).
+    So the default press is a fence that does not fire here, and these cases
+    are what hold that: with the revision test deleted, each Undo instead
+    reaches the teardown and is refused as out of date.
     """
 
     @staticmethod
     def _its_payback_matched_and_reverted(seed_user, created):
         """Make the act's purchase the envelope's last card purchase, its payback matched.
 
-        Through the doors the owner has, on a Projected envelope: the
+        Through the doors the owner has, whatever the envelope's status: the
         purchase ticked CC (its payback created in the next period), the
         payback's payment matched to a CARD PAYMENT line by a SECOND act, and
         the payback set back to Projected, which keeps that payment un-dated
@@ -535,14 +535,12 @@ class TestTheUndoFreesNoLineAnotherActHolds:
 
         Args:
             seed_user: The seeded user bundle.
-            created: The create arm's result, its envelope Projected.
+            created: The create arm's result.
 
         Returns:
             ``(payback_id, payment_line_id)``.
         """
-        projected = ref_cache.status_id(StatusEnum.PROJECTED)
         envelope = db.session.get(Transaction, created.transaction_id)
-        assert envelope.status_id == projected
         a_later_period(seed_user)
         db.session.flush()
         entry_service.update_entry(
@@ -564,7 +562,9 @@ class TestTheUndoFreesNoLineAnotherActHolds:
             ),
             a_scope(seed_user),
         )
-        transaction_service.apply_requested_status(payback, projected)
+        transaction_service.apply_requested_status(
+            payback, ref_cache.status_id(StatusEnum.PROJECTED),
+        )
         db.session.commit()
         return payback.id, payment_line.id
 
@@ -614,25 +614,17 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     ):
         """Route 2: the line recorded into a new envelope the act created.
 
-        The act closes the envelope it mints on the bank's day, and a settled
-        envelope refuses the CC tick (``is_credit`` re-costs its purchase), so
-        the owner sets the envelope back to Projected first.
+        The act closes the envelope it mints on the bank's day, from the
+        purchase it records, so the owner ticks CC on it while it stands paid.
         """
         created = _record(
             seed_user, _a_swipe(seed_user),
             new_envelope=_a_new_envelope(seed_user),
         )
         db.session.commit()
-        with pytest.raises(ValidationError, match="has settled"):
-            entry_service.update_entry(
-                created.entry_id, seed_user["user"].id, is_credit=True,
-            )
-        db.session.rollback()
-        transaction_service.apply_requested_status(
-            db.session.get(Transaction, created.transaction_id),
-            ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
+        assert db.session.get(
+            Transaction, created.transaction_id,
+        ).status.is_settled
         payback_id, payment_line_id = self._its_payback_matched_and_reverted(
             seed_user, created,
         )

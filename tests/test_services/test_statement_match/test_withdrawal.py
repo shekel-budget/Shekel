@@ -845,7 +845,7 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
 
     ``deletion_refusal`` returns the sentence rather than raising, because the
     action card renders the delete control exactly when it is ``None`` -- the
-    same layering ``entry_service.removal_refusal`` has one table over.  It
+    same layering ``entry_service.closed_purchases_refusal`` has one table over.  It
     graded a second shape, a transfer's shadow row, until plan step
     ``balance:X-bi-6-4d-2`` (ruling **R-BAL300**), where no shadow can be
     stored.

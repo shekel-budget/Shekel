@@ -37,6 +37,7 @@ from dataclasses import dataclass
 
 from app.models.transaction import Transaction
 from app.services import credit_workflow, entry_credit_workflow, match_withdrawal
+from app.services.entry_service._refusals import closed_purchases_refusal
 from app.services.match_withdrawal import MatchWithdrawal
 
 
@@ -66,7 +67,7 @@ class PurchaseRemoval:
 
 @dataclass(frozen=True)
 class PurchaseControls:
-    """What one purchase list's removing controls may say, and to whom.
+    """What one purchase list's controls may do and say, and to whom.
 
     Attributes:
         removals: :func:`purchase_removals` over at least the list's
@@ -79,10 +80,17 @@ class PurchaseControls:
             route, never from a posted field: the phone card's ``can_edit``
             comes back from the browser, and a crafted one must not draw the
             owner's statement for a companion.
+        closed: Why the row takes no purchase change, or ``None`` where it
+            takes one
+            (:func:`~app.services.entry_service._refusals.closed_purchases_refusal`,
+            the doors' own answer): the list prints it where the add form
+            would stand, so the screen offers exactly what the doors admit
+            (ruling **plan#4901**).
     """
 
     removals: "dict[int, PurchaseRemoval]"
     owner_viewing: bool
+    closed: "str | None"
 
 
 def purchase_controls(
@@ -109,6 +117,7 @@ def purchase_controls(
     return {
         row.id: PurchaseControls(
             removals=removals, owner_viewing=row.user_id == viewer_id,
+            closed=closed_purchases_refusal(row),
         )
         for row in rows
     }

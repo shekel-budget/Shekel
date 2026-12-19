@@ -131,11 +131,10 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             assert "Spending Money: $160.00 -- Projected" in cells[target.id]
 
     def test_a_purchase_edited(self, app, auth_client, seed_user, seed_periods):
-        """The edit form answers as the other two do; `$65.00` spent leaves `$135.00`.
+        """`$65.00` corrected to `$75.00`: the target is ``100 + (100 - 75) = $125.00``.
 
-        A typed re-price under a settled envelope is refused (ruling R-GE), so
-        the day a purchase posted is what this form can change on one, and the
-        figure beside it holds.
+        The edit form posts the amount and its direction together (ruling
+        **plan#4901** lets it on a paid envelope).
         """
         with app.app_context():
             source, target, (purchase,) = _carried(
@@ -144,11 +143,12 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             cells = _oob_cells(auth_client.patch(
                 f"/transactions/{source.id}/entries/{purchase.id}",
-                data={"settled_on": "2026-01-07"},
+                data={"amount": "75.00", "direction": "charge"},
             ))
 
             assert set(cells) == {source.id, target.id}
-            assert "Spending Money: $135.00 -- Projected" in cells[target.id]
+            assert "$75.00" in cells[source.id]
+            assert "Spending Money: $125.00 -- Projected" in cells[target.id]
 
     def test_every_paycheck_of_a_chain(
         self, app, auth_client, seed_user, seed_periods,

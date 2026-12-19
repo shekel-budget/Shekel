@@ -507,9 +507,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         deliberate: it stores its own figure and belongs to no transfer, so
         both terms already answer for it and a short-circuit on
         :attr:`kind` would be a second spelling that could disagree with the
-        first.  Ruling **R-GE** -- a statement's evidence justifies correcting
-        a SETTLED purchase's amount -- bounds that permission by the DOOR
-        rather than by the row, so nothing here narrows it either.
+        first.  One under a paid envelope is corrected like any other (rulings
+        **R-GE**, **plan#4901**), so nothing here narrows it either.
 
         Returns:
             Whether :func:`~._variance._reject_uncorrectable_row` would let a

@@ -125,14 +125,42 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(target, "160.00", source)
             assert settled_figure(source) + _plan_of(target) == Decimal("200.00")
 
+    def test_a_purchase_corrected_by_hand(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The question's own figures: a `$57.96` purchase that was `$67.96`.
+
+        Two `$500.00` envelopes.  The next is worth ``500 + (500 - 57.96) =
+        $942.04``, and after the correction ``500 + (500 - 67.96) = $932.04``,
+        in one step (ruling **plan#4901**).
+        """
+        with app.app_context():
+            template = _create_envelope_template(
+                seed_user, amount="500.00",
+            )
+            source = generate_row_of(template, seed_periods[0])
+            target = generate_row_of(template, seed_periods[1])
+            purchase = _add_entry(source, seed_user, "57.96")
+            db.session.commit()
+            _carry(seed_user, seed_periods[0], seed_periods[1])
+            _assert_rolled_into(target, "942.04", source)
+
+            entry_service.update_entry(
+                purchase.id, seed_user["user"].id,
+                figure=typed(Decimal("67.96")),
+            )
+            db.session.commit()
+
+            assert settled_figure(source) == Decimal("67.96")
+            _assert_rolled_into(target, "932.04", source)
+
     def test_a_purchase_re_costed_from_a_statement(
         self, app, db, seed_user, seed_periods,
     ):
         """The bank took `$62.40`, not `$65.00`: `100 + (100 - 62.40) = $137.60`.
 
-        The statement matcher's own write (``update_entry`` with a figure the
-        bank's line stated), which a settled envelope admits where a typed
-        re-price is refused (ruling R-GE).
+        The statement matcher's own write: ``update_entry`` with a figure the
+        bank's line stated.
         """
         with app.app_context():
             source, target, (purchase,) = _carried(

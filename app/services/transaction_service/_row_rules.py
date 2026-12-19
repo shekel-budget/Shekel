@@ -201,7 +201,7 @@ def deletion_refusal(
     """Return why *txn* may not be deleted on its own, or ``None``.
 
     **A REFUSAL that returns its own sentence**, the shape
-    ``entry_service.removal_refusal`` already has one table over and for the
+    ``entry_service.closed_purchases_refusal`` has one table over and for the
     same reason: two readers ask it and one of them is a SCREEN.  The full-edit
     card renders the delete control exactly when this is ``None`` and prints
     this sentence when it is not, and the route re-asks it as the

@@ -452,7 +452,7 @@ def entry_list_view(
             silent withdrawal ruling **R-CC80** forbids.
 
     Returns:
-        The seven keys the template consumes:
+        The eight keys the template consumes:
 
           - ``entries``: the list as given.
           - ``accounts``: the tuple as given.  The template renders its
@@ -485,12 +485,16 @@ def entry_list_view(
             posts back with it (plan step ``credit_card:CC-5-4a-5``).
           - ``owner_viewing`` (bool): whether those controls may name the
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
+          - ``purchases_closed`` (str | None): the purchase doors' own
+            refusal, printed where the add form would stand, or ``None``
+            where they admit a change (ruling **plan#4901**).
     """
     return {
         "removals": {
             entry.id: controls.removals[entry.id] for entry in entries
         },
         "owner_viewing": controls.owner_viewing,
+        "purchases_closed": controls.closed,
         "entries": entries,
         "accounts": accounts,
         "remaining": compute_remaining(budget, entries),

@@ -522,6 +522,17 @@
           </option>
           {% endfor %}
         </select>
+        {#- **What setting a carried envelope back takes out of the next
+            paycheck** (ruling plan#4901), said before the Save: the link is
+            cleared (ruling plan#3977) and Mark Paid makes none.  Drawn where
+            the money still sits in the row it rolled into, the one case the
+            Save goes through: once that row is paid the seam refuses, and
+            `carried_on` names a later one. -#}
+        {%- if carried_on and carried_on.target.id == txn.rolled_into_id %}
+        <div class="form-text" id="carry-undone-{{ txn.id }}">
+          Setting Status to Projected takes the {{ money(carried_on.amount) }} this carried out of the {{ carried_on.target.pay_period.start_date.strftime('%b %-d') }} paycheck. Marking it paid again does not put it back; carrying it forward again does.
+        </div>
+        {%- endif %}
       </div>
 
       {# Pay period selector -- move this transaction to a different period.

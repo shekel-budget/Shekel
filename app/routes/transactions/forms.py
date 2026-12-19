@@ -353,7 +353,8 @@ def render_full_edit(txn, *, page_refusal):
         # ``balance:X-ax``, ruling **plan#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row
         # the dialog would otherwise never mention.  ``None`` for a row whose
-        # delete moves no other paycheck.
+        # delete moves no other paycheck.  The Status box says it too: setting
+        # the envelope back undoes the same carry (ruling **plan#4901**).
         carried_on=carried_on(txn, basis),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
         # accounts a payment under this row may have moved through, in

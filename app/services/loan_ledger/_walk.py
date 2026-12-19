@@ -49,6 +49,7 @@ split, because the replay never places one ahead of a fact
 Reads the loan's rows; no writes, no commit.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -60,7 +61,7 @@ from app.services.loan_loaders import LoanAnchorFact, LoanRecords
 from ._calendars import NO_TERMS_STREAM, LoanCalendars, build_loan_calendar
 from ._events import loan_event_stream
 from ._replay import PaymentOutcome, replay_loan_events
-from ._stream import LoanEventStream, with_contract_charges
+from ._stream import LoanCashEvent, LoanEventStream, with_contract_charges
 from ._visible import anchor_visible_on
 
 _ZERO_MONEY = Decimal("0.00")
@@ -234,28 +235,62 @@ def replay_loan_stream(
     )
 
 
-def load_loan_stream(
+@dataclass(frozen=True)
+class LoanRecordAsOf:
+    """A loan's record parted by the day a read pass reads on.
+
+    Every settled payment of the loan is in exactly one half, because one
+    test decides both (:func:`load_loan_record_as_of`; finding **REC-529**):
+    a fact the pass folds, or a payment still ahead of it, which its forward
+    plan takes (``balance_at._plan.loan_plan``) and folds unless the latest
+    balance the pass has seen already covers it (ruling **R-R72**).
+
+    Attributes:
+        seen: The facts visible by the day, as the stream the pass's walk
+            replays.
+        unseen_payments: The settled payments whose visible day is after it,
+            in the record's own order.  To a read on that day they have not
+            happened, so each is a PLANNED payment of the loan.  An assertion
+            dated after the day is in neither half: it is an observation
+            nobody had made, and a plan holds payments.
+    """
+
+    seen: LoanEventStream
+    unseen_payments: Sequence[LoanCashEvent]
+
+
+def load_loan_record_as_of(
     loan_account_id: int,
     scenario_id: int,
     terms: LoanCalendars,
     *,
     visible_by: date,
-) -> LoanEventStream:
-    """Load a loan's facts visible by a day into its :class:`~._stream.LoanEventStream`.
+) -> LoanRecordAsOf:
+    """Load a loan's record, parted into what a read on a day has seen and what it has not.
 
-    The seam's per-pass walk's load, public since plan step
-    recurrence:R16-c-1 so that walk can take the facts VISIBLE by its
-    ``as_of`` (ruling **R-R91**) and replay them.  It was
+    The seam's per-pass load, public since plan step
+    recurrence:R16-c-1 so the pass's walk can take the facts VISIBLE by its
+    ``as_of`` (ruling **R-R91**) and replay them.
+
+    **Both halves come off ONE test** (plan step recurrence:R16-f, finding
+    **REC-529**).  It returned the visible facts alone, as
+    ``load_loan_stream``, and the plan took the payments still Projected: so
+    a payment settled after the pass's day was in neither, the walk having
+    not seen it and its row being settled, and the pass read the loan as
+    never paid that installment.  The payments the test leaves out are
+    returned beside the facts now, for the plan to fold.
+
+    It was
     :func:`walk_loan_ledger`'s load half too, with no bound, until plan task
     plan#2649 moved the ledger's walk onto the one load of every loan's
     records (:func:`_ledger_walks`), which takes every fact.  Nothing here
     reads the clock.
 
-    **It is the part of the pass's one load of the loan's record that the
-    pass has seen** (plan step recurrence:R16-f): the record whole
+    **It parts the pass's one load of the loan's record** (plan step
+    recurrence:R16-f): the record whole
     (:meth:`._calendars.LoanCalendars.recorded_stream_of`) is what a
     derive-mode payment's last installment is priced on (ruling plan#3980),
-    so the pass loads it once and both readers take it, this one bounded.
+    so the pass loads it once and both readers take it, this one parted.
     The bound is applied to the stream's own events, which carry the very
     days the load filtered by before: a payment's ``visible_on`` is the
     :func:`._visible.payment_visible_on` the load read, and an assertion's
@@ -284,20 +319,21 @@ def load_loan_stream(
     recorded after it (plan step ``recurrence:R7d-h``: the pass decides which
     crossing answers).  The charge calendar is the contract's through the
     last fact that enters (:func:`._stream.with_contract_charges`, ruling
-    R-R100), so a dropped payment leaves its installment charged and unpaid
-    exactly as a never-recorded one would.  For a pass whose
-    ``as_of`` is on or after every recorded fact the bound drops nothing and
-    this is the ledger's own stream.  Every production pass is one (ruling
+    R-R100), so the FACTS leave a later payment's installment charged and
+    unpaid, or uncharged when it falls past them; the pass's timeline, which
+    plans that payment, charges and pays it.  For a pass whose
+    ``as_of`` is on or after every recorded fact the unseen half is empty and
+    ``seen`` is the ledger's own stream.  Every production pass is one (ruling
     R-EJ refuses a future settle day; the anchor doors bound their date) but
     for a ``$0.00`` close stated before the installment it skips: it stores
     no settle day and enters from that installment (ruling R-R107), so a
-    pass before it does not hold it, and neither does the balance.
+    pass before it holds it as a planned payment of nothing.
 
     **"Every production pass" is a CENSUS, not a construction** (2026-09-30,
     plan step recurrence:R16-c-2's ruling R-R117): this function's one caller
-    is the seam's per-pass walk (``BalanceContext.loan_walk``, bounded by the
-    pass's ``as_of``; :func:`walk_loan_ledger` was the other, with no bound,
-    until plan task plan#2649), and every production pass is built at
+    is the seam's per-pass record (``BalanceContext.loan_record``, parted at
+    the pass's ``as_of``; :func:`walk_loan_ledger` was the other, with no
+    bound, until plan task plan#2649), and every production pass is built at
     today.  The census rests on what no code
     enforces: ``BalanceContext.build`` accepts any ``as_of``; the tax report's
     display-timezone today equals the server's only while production pins its
@@ -323,41 +359,43 @@ def load_loan_stream(
         loan_account_id: The loan account whose facts to load.
         scenario_id: The budget scenario the payments live in.
         terms: The read pass's :class:`._calendars.LoanCalendars`.
-        visible_by: The day the pass reads on: the facts a pass reading on
-            that day has seen enter.
+        visible_by: The day the pass reads on.
 
     Returns:
-        The loan's recorded stream as of *visible_by* -- EMPTY (no charge, no
-        payment, no reset) when the loan has no
+        The loan's :class:`LoanRecordAsOf` on *visible_by*.  Both halves are
+        EMPTY (no charge, no payment, no reset) when the loan has no
         :class:`~app.models.loan_params.LoanParams`, the N1 guard; a
-        configured loan always has at least its origination assertion, which
-        is synthesized.
+        configured loan has always seen at least its origination assertion,
+        which is synthesized.
     """
     recorded = terms.recorded_stream_of(loan_account_id, scenario_id)
     if recorded.calendar is None:
         # Not a configured loan yet (e.g. a payment settled before its
         # LoanParams was created); nothing to walk until it is resolvable.
-        return recorded
+        return LoanRecordAsOf(seen=recorded, unseen_payments=())
+    # A ``$0.00`` close's ``visible_on`` is the installment it skips (ruling
+    # R-BAL139), its interval's on the record's calendar (ruling R-R107),
+    # worked out when the record was mapped.
+    seen: list[LoanCashEvent] = []
+    unseen: list[LoanCashEvent] = []
+    for payment in recorded.payments:
+        (seen if payment.visible_on <= visible_by else unseen).append(payment)
     # The charges are re-composed through the last event that enters (ruling
-    # R-R100), on the calendar the record was charged on, so a dropped payment
-    # leaves its installment charged and unpaid exactly as a never-recorded
-    # one would.  A ``$0.00`` close's ``visible_on`` is the installment it
-    # skips (ruling R-BAL139), its interval's on that calendar (ruling
-    # R-R107), worked out when the record was mapped.
-    return with_contract_charges(
-        replace(
-            recorded,
-            payments=[
-                payment for payment in recorded.payments
-                if payment.visible_on <= visible_by
-            ],
-            resets=[
-                reset for reset in recorded.resets
-                if reset.is_opening
-                or anchor_visible_on(reset.on_date) <= visible_by
-            ],
+    # R-R100), on the calendar the record was charged on.
+    return LoanRecordAsOf(
+        seen=with_contract_charges(
+            replace(
+                recorded,
+                payments=seen,
+                resets=[
+                    reset for reset in recorded.resets
+                    if reset.is_opening
+                    or anchor_visible_on(reset.on_date) <= visible_by
+                ],
+            ),
+            recorded.calendar,
         ),
-        recorded.calendar,
+        unseen_payments=unseen,
     )
 
 

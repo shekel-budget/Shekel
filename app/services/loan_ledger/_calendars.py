@@ -3,7 +3,7 @@
 The ONE builder of a loan's :class:`._charges.LoanCalendar` from its stored
 rows (:func:`build_loan_calendar`), and the per-pass memo that loads them and
 hands the SAME instance to the two readers a pass has (:class:`LoanCalendars`):
-the walk, whose charges are built from it (:func:`._walk.load_loan_stream`),
+the walk, whose charges are built from it (:func:`._walk.load_loan_record_as_of`),
 and the cash price of a derive-mode loan payment
 (:class:`app.services.cash_ledger.LoanPricing`).  The ledger's walks build
 theirs from the owner's one load of every loan's rows
@@ -16,7 +16,7 @@ and its settled payments, as one stream (:meth:`LoanCalendars
 .recorded_stream_of`).  A derive-mode payment's LAST installment bills what
 closes the loan on that record, so the pricer reads it, and the pass's walk
 is the part of the same load the pass has seen
-(:func:`._walk.load_loan_stream`), so a pass loads a loan's facts once for
+(:func:`._walk.load_loan_record_as_of`), so a pass loads a loan's facts once for
 both.  The pass's facts walk was the only home of that load until then
 (``BalanceContext.loan_walk``, the seam above the pricer), where the pricer
 could not reach it.
@@ -176,7 +176,7 @@ class LoanCalendars:
         transfer stores as having moved, never a price, so a reader pricing a
         payment from this stream reads no price at all.  It reads no clock
         and bounds nothing: which facts a pass has SEEN is the pass's
-        question (:func:`._walk.load_loan_stream`), asked of this load.
+        question (:func:`._walk.load_loan_record_as_of`), asked of this load.
 
         Args:
             loan_account_id: The loan account.

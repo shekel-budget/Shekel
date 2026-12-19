@@ -68,7 +68,8 @@ from app.services.income_service import PaycheckPricing, paycheck_pricing
 from app.services.loan_ledger import (
     LoanCalendars,
     LoanLedgerWalk,
-    load_loan_stream,
+    LoanRecordAsOf,
+    load_loan_record_as_of,
     replay_loan_stream,
 )
 from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
@@ -100,9 +101,9 @@ if TYPE_CHECKING:
 class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (18/7) -- suppressed because the
-    eighteen ARE one read pass's state and there is no smaller cohesive object
-    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and fifteen
+    Pylint: ``too-many-instance-attributes`` (19/7) -- suppressed because the
+    nineteen ARE one read pass's state and there is no smaller cohesive object
+    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and sixteen
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -265,6 +266,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             replaced by a longer one when a reader asks past it.  Loaded by
             queries scoped to this pass's owner, so no account is bound for
             it.
+        _records: The pass's per-loan RECORD memo, keyed by ``account.id`` and
+            filled by :meth:`loan_record`: the loan's facts visible by
+            :attr:`as_of`, and the payments settled after it (finding
+            **REC-529**).  Facts, no balance-at-T; private for the reason
+            ``_calendars`` is (below).
         _timelines: The pass's per-loan TIMELINE memo (plan step
             recurrence:R16-c-1), keyed by ``account.id`` and FILLED by the seam's
             :func:`~app.services.balance_at._loan_stream.loan_timeline`: the
@@ -373,6 +379,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     user_id: int
     scenario: Scenario | None
     as_of: date
+    _records: dict[int, LoanRecordAsOf] = field(
+        default_factory=dict, repr=False, compare=False,
+    )
     _walks: dict[int, LoanLedgerWalk] = field(
         default_factory=dict, repr=False, compare=False,
     )
@@ -594,6 +603,37 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         """
         return self.scenario.id if self.scenario is not None else None
 
+    def loan_record(self, account: Account) -> LoanRecordAsOf:
+        """Return *account*'s record parted by this pass's ``as_of``, loading it once.
+
+        The one place a pass decides which of a loan's settled payments have
+        HAPPENED for it (finding **REC-529**): the facts visible by
+        :attr:`as_of`, which :meth:`loan_walk` replays, and the payments
+        settled after it, which the loan's forward plan folds as PLANNED
+        (:func:`~app.services.balance_at._plan.loan_plan`).  Both readers take
+        their half from this memo, so neither states the test and a payment
+        cannot be in both halves or in neither
+        (:func:`~app.services.loan_ledger.load_loan_record_as_of`).
+
+        Args:
+            account: The loan account, bound as :meth:`loan_walk` states.
+
+        Returns:
+            The memoized :class:`~app.services.loan_ledger.LoanRecordAsOf`;
+            both halves empty for an account that is not a configured loan.
+
+        Raises:
+            ForeignAccountError: When *account* belongs to another owner.
+            BaselineMissingError: When this pass has no baseline scenario.
+        """
+        return _memoize_once(
+            self, self._records, account,
+            lambda: load_loan_record_as_of(
+                account.id, self.scenario_id, self._loan_calendars,
+                visible_by=self.as_of,
+            ),
+        )
+
     def loan_walk(self, account: Account) -> LoanLedgerWalk:
         """Return *account*'s walk of the facts VISIBLE to this pass, walking once.
 
@@ -605,7 +645,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         it in a single ``/savings`` render, and the loan page's payment table
         and drift scorecard read it beside them (:mod:`app.services
         .loan_walk_reads`, since plan task plan#3081).  The LOAD
-        (:func:`~app.services.loan_ledger.load_loan_stream`) is the expensive
+        (:meth:`loan_record`) is the expensive
         part -- the loan's params, anchors, rate periods, escrow lines and
         settled shadows -- so re-loading per producer is exactly the redundant
         derivation the seam's resolution memo already removes.  The first call
@@ -613,8 +653,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         :class:`~app.services.loan_ledger.LoanLedgerWalk`.
 
         **It replays the facts VISIBLE by this pass's ``as_of``** (plan step
-        recurrence:R16-c-1, ruling **R-R91**;
-        :func:`~app.services.loan_ledger.load_loan_stream`'s ``visible_by``):
+        recurrence:R16-c-1, ruling **R-R91**; the half :meth:`loan_record`
+        has seen):
         a payment from its settled day, an assertion from its own date, the
         opening always.  That is the spec's ``as_of`` -- the mark where
         recorded fact becomes projection -- stated ONCE, at the load, so a
@@ -664,10 +704,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         """
         return _memoize_once(
             self, self._walks, account,
-            lambda: replay_loan_stream(load_loan_stream(
-                account.id, self.scenario_id, self._loan_calendars,
-                visible_by=self.as_of,
-            )),
+            lambda: replay_loan_stream(self.loan_record(account).seen),
         )
 
     def calendar(self) -> PayCalendar:

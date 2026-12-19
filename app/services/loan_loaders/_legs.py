@@ -196,7 +196,7 @@ def settled_income_legs(
     (:func:`app.services.loan_ledger.walk_loan_ledger`), the read pass's record
     and the display bound applied to it
     (:meth:`app.services.loan_ledger.LoanCalendars.recorded_stream_of`,
-    :func:`app.services.loan_ledger.load_loan_stream`), the asset contribution
+    :func:`app.services.loan_ledger.load_loan_record_as_of`), the asset contribution
     pass, :func:`_settled_payment_due_dates` (the escrow forward-only guard's
     boundary :func:`latest_settled_payment_due_date`, since finding N-34), and
     the tracking-start refusal (``loan_anchor_service``, rulings **R-R114**,

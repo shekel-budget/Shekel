@@ -37,7 +37,7 @@ from ._helpers import (
 
 
 #: The walk's module: every walk of a loan's facts is assembled in it -- the
-#: read pass's (``load_loan_stream``, behind ``BalanceContext.loan_walk``) and
+#: read pass's (``load_loan_record_as_of``, behind ``BalanceContext.loan_walk``) and
 #: the ledger's (``_ledger_walks``, behind ``walk_loan_ledger`` and
 #: ``walk_loan_ledgers``).
 _WALK_MODULE = "app/services/loan_ledger/_walk.py"

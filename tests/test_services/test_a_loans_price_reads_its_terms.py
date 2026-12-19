@@ -342,7 +342,7 @@ class TestOnePassReadsOneLoanCalendar:
         """The walk loads the loan's record; the last installment's price reads that load.
 
         Plan step recurrence:R16-f: the pass's walk is the part of the
-        record it has seen (``loan_ledger.load_loan_stream`` over
+        record it has seen (``loan_ledger.load_loan_record_as_of`` over
         ``LoanCalendars.recorded_stream_of``), so pricing the term's last
         installment, which reads the record, issues no statement against
         the payment rows once the walk has run.

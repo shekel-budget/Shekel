@@ -42,7 +42,7 @@ rows are facts, which date governs each, and what figure each carries.
 *A reader's bound lived here too until plan step recurrence:R16-f*:
 ``confirmed_shadows_through``, the settled payments whose cash had moved by a
 day, the payment half of a pass's visibility bound.  That bound is applied to
-the loan's mapped record now (:func:`.._walk.load_loan_stream`, over
+the loan's mapped record now (:func:`.._walk.load_loan_record_as_of`, over
 :meth:`.._calendars.LoanCalendars.recorded_stream_of`), whose events carry
 the same day (:func:`._visible.payment_visible_on`), so a pass loads a loan's
 facts once for its walk and its pricer.

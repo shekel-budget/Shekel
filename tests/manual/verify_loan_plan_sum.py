@@ -408,7 +408,7 @@ def _confirmed_legs(account_id):
 
     Read off the posted ledger's walk -- each settled split whose
     ``visible_on`` has arrived -- which is the set the read pass's bound
-    keeps by the same ``payment_visible_on`` (``loan_ledger.load_loan_stream``;
+    keeps by the same ``payment_visible_on`` (``loan_ledger.load_loan_record_as_of``;
     ``confirmed_shadows_through`` until plan task plan#4002, whose signature
     changed at plan step R16-c-2's leaf: ruling R-R107 dates a ``$0.00``
     close on the loan's installment grid, so it took the origination too);

@@ -558,8 +558,8 @@ def _has_own_plan(
     :func:`_has_recorded_payment`), a recurring definition paying into the loan
     (:attr:`~app.services.balance_at._resolution.ResolvedLoan.definitions` --
     the forward plan prices its every occurrence, rows or not, ruling
-    **R-R64**), or a PLANNED payment in the pass's forward plan: a projected
-    payment row, the plan's tier that is not an estimate
+    **R-R64**), or a PLANNED payment in the pass's forward plan: a payment
+    row still to come, the plan's tier that is not an estimate
     (:attr:`~app.services.balance_at._plan_records.PlannedPayment.is_estimated`).
     The plan is read last because the first two cost nothing more.
 

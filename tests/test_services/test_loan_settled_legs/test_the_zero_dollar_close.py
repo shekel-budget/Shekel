@@ -11,7 +11,7 @@ from app.extensions import db
 from app.services import loan_loaders
 from app.services.loan_ledger import (
     LoanCalendars,
-    load_loan_stream,
+    load_loan_record_as_of,
     payment_visible_on,
     walk_loan_ledger,
 )
@@ -25,19 +25,32 @@ from tests._test_helpers import (
 from ._helpers import _ORIGINATION, _PAYMENT_DAY, _DUE, _PERIOD, _CLOSED_ON, _loan
 
 
+def _record_as_of(loan, scenario_id, day):
+    """The loan's record as a read pass on *day* parts it, freshly loaded."""
+    return load_loan_record_as_of(
+        loan.id, scenario_id, LoanCalendars(), visible_by=day,
+    )
+
+
 def _seen_by(loan, scenario_id, day):
     """The settled legs a read pass on *day* has seen: its walk's payments' sources.
 
-    The pass's visibility bound (``loan_ledger.load_loan_stream``), which is
-    the part of the loan's record whose ``visible_on`` has arrived since plan
+    The pass's visibility bound (``loan_ledger.load_loan_record_as_of``), which
+    is the part of the loan's record whose ``visible_on`` has arrived since plan
     task plan#4002 deleted ``confirmed_shadows_through``, the loader that
     applied the same bound to the legs as it read them.
     """
     return [
         event.source
-        for event in load_loan_stream(
-            loan.id, scenario_id, LoanCalendars(), visible_by=day,
-        ).payments
+        for event in _record_as_of(loan, scenario_id, day).seen.payments
+    ]
+
+
+def _ahead_of(loan, scenario_id, day):
+    """The settled legs a read pass on *day* has NOT seen, which its plan holds."""
+    return [
+        event.source
+        for event in _record_as_of(loan, scenario_id, day).unseen_payments
     ]
 
 
@@ -83,6 +96,10 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
 
             assert _seen_by(loan, scenario_id, date(2026, 3, 2)) == legs
             assert _seen_by(loan, scenario_id, date(2026, 2, 28)) == []
+            # What a pass has not seen is the same load's other half (finding
+            # REC-529), so the close is in exactly one of the two on each day.
+            assert _ahead_of(loan, scenario_id, date(2026, 3, 2)) == []
+            assert _ahead_of(loan, scenario_id, date(2026, 2, 28)) == legs
 
     def test_the_ledger_books_the_unpaid_charge_on_the_installment(
         self, app, db, seed_user, seed_periods,
@@ -194,14 +211,11 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             assert _seen_by(loan, scenario_id, date(2026, 2, 21)) == []
             # The read pass's bound, which takes its origination and due day
             # off the loan's calendar: seen from 02-22, not before.
-            [seen] = load_loan_stream(
-                loan.id, scenario_id, LoanCalendars(), visible_by=installment,
-            ).payments
+            [seen] = _record_as_of(loan, scenario_id, installment).seen.payments
             assert (seen.source, seen.visible_on) == (leg, installment)
-            assert load_loan_stream(
-                loan.id, scenario_id, LoanCalendars(),
-                visible_by=date(2026, 2, 21),
-            ).payments == []
+            assert _record_as_of(
+                loan, scenario_id, date(2026, 2, 21),
+            ).seen.payments == []
 
             period_id = seed_periods[_PERIOD].id
             lines = loan_correction_lines_at(
@@ -253,7 +267,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
 class TestTheReadPassBoundReadsTheLoansCalendar:
     """The walk's visibility bound places a close on the loan's OWN calendar.
 
-    :func:`~app.services.loan_ledger.load_loan_stream` hands the bound its
+    :func:`~app.services.loan_ledger.load_loan_record_as_of` hands the bound its
     calendar's origination and due day (plan step recurrence:R16-c-2, rulings
     R-R100 and R-R107).  The off-day close above grades both through the
     interval's installment; a close storing NO due date grades the due day a
@@ -285,12 +299,9 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
             )
             assert leg.due_date is None, "the close must store no due date"
 
-            seen = load_loan_stream(
-                loan.id, scenario_id, LoanCalendars(), visible_by=_DUE,
-            )
+            seen = _record_as_of(loan, scenario_id, _DUE).seen
             assert [event.source for event in seen.payments] == [leg]
             assert [event.visible_on for event in seen.payments] == [_DUE]
-            assert load_loan_stream(
-                loan.id, scenario_id, LoanCalendars(),
-                visible_by=date(2026, 2, 28),
-            ).payments == []
+            assert _record_as_of(
+                loan, scenario_id, date(2026, 2, 28),
+            ).seen.payments == []

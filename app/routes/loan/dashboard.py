@@ -133,8 +133,12 @@ def _next_period_payments(installments):
 
     The period the allocation bar reads: the first group of
     :func:`~app.routes.loan._helpers.planned_periods` (the schedule page's own
-    grouping, so "this month" is spelled once) whose payments cleared any
-    interest or escrow -- the first period whose charge the plan pays.  A
+    grouping, so "this month" is spelled once) whose payments move cash and
+    clear any interest or escrow -- the first period whose charge the plan
+    pays.  A period whose payments move nothing pays no charge and has nothing
+    to allocate: an installment closed at ``$0.00`` ahead of its day, which
+    the plan holds as a payment of nothing since plan step recurrence:R16-f
+    (finding **REC-529**), or a planned ``$0.00``.  A
     payment that clears no charge precedes it: a catch-up the plan pays the
     day after the read for an occurrence due before it (ruling **R-R64**, the
     D1 clamp) against a charge the ledger's own payment already met, or an
@@ -153,6 +157,8 @@ def _next_period_payments(installments):
     periods = planned_periods(installments)
     for period in periods:
         if any(
+            installment.cash > Decimal("0.00") for installment in period
+        ) and any(
             installment.interest > Decimal("0.00")
             or installment.escrow > Decimal("0.00")
             for installment in period

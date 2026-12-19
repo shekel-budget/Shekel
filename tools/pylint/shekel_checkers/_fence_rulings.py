@@ -472,7 +472,7 @@ _FENCED_MODULE_RULINGS = {
             # ruling plan#3980) is the pass's one load of a loan's RECORD --
             # its opening, later assertions and settled payments mapped onto
             # the stream before any replay -- which the pass's walk bounds
-            # (``load_loan_stream``) and a derive-mode payment's last
+            # (``load_loan_record_as_of``) and a derive-mode payment's last
             # installment is priced on.  ``loan_event_stream``'s ruling below
             # with the loads attached: facts, never a balance at T.
             "recorded_stream_of",
@@ -576,15 +576,17 @@ _FENCED_MODULE_RULINGS = {
             #     exposure rather than resisting one.
             "loan_event_stream",
             "replay_loan_events",
-            #   * ``load_loan_stream`` (plan step recurrence:R16-c-1) is the
+            #   * ``load_loan_record_as_of`` (plan step recurrence:R16-c-1,
+            #     ``load_loan_stream`` until plan task plan#4005) is the
             #     seam's per-pass load: a loan's rows mapped onto its stream,
             #     before any replay -- ``loan_event_stream``'s ruling with the
-            #     loads attached; its ``visible_by`` bound selects which of
-            #     the record's facts enter (``recorded_stream_of``'s, above,
-            #     since plan task plan#4002).
+            #     loads attached; its ``visible_by`` bound parts the record
+            #     (``recorded_stream_of``'s, above, since plan task plan#4002)
+            #     into the facts that enter and the settled payments still
+            #     ahead of the day, each a dated cash EVENT.
             #     It was ``walk_loan_ledger``'s load half too, unbounded, until
             #     plan task plan#2649.
-            "load_loan_stream",
+            "load_loan_record_as_of",
             #   * ``replay_loan_stream`` (plan step recurrence:R16-c-1) is that
             #     same replay handed a stream and returning the walk --
             #     ``walk_loan_ledger`` without the loads -- so it carries BOTH
@@ -689,7 +691,7 @@ _FENCED_MODULE_RULINGS = {
             # ``confirmed_shadows_through``, a date-bounded loader of settled
             # payments' legs, was ruled here until plan task plan#4002 deleted
             # it: the pass's bound is applied to the loan's mapped record
-            # (``load_loan_stream`` over ``recorded_stream_of``).  Its entry
+            # (``load_loan_record_as_of`` over ``recorded_stream_of``).  Its entry
             # goes in the same edit, for the reason the ``row_valuation``
             # entry gives.
             # ``payment_installments``, the payment feed's DATE half (plan step
@@ -750,6 +752,10 @@ _FENCED_MODULE_RULINGS = {
         # D-ctx-b / E1d-a), which is where a public balance producer would have
         # to be born to be reachable, and W9910 owns that.
         "loan_walk",
+        # The record that walk replays, parted by the pass's day (plan step
+        # recurrence:R16-f): the leaf's public ``load_loan_record_as_of``,
+        # memoized, on ``loan_walk``'s ground.  Events before any replay.
+        "loan_record",
         # The read pass's PAY CALENDAR memo, and the reporting window read off
         # it (plan step C2-c).  Both NON-producers, on the same ground
         # ``loan_walk`` stands on: a calendar is the owner's paydays with the

@@ -26,7 +26,12 @@ The PAYMENTS come in two tiers:
   checking side shows leaving).  A record is the evidence a payment will
   happen; where the record's due date has already passed but it has not
   settled, it is clamped forward to ``as_of + 1d`` -- "a plan cannot have
-  already happened" (ruling D1).
+  already happened" (ruling D1).  **A payment settled after the read's day is
+  PLANNED too** (plan step recurrence:R16-f, finding **REC-529**): to a read
+  on that day it has not happened, so it is planned on the same two dates at
+  the cash it moved (:func:`_planned_from_record`).  So every payment of the
+  loan is a fact of the read or in this tier, whatever its row says today,
+  save one the latest stated balance already covers (ruling **R-R72**).
 * **ESTIMATED** -- **what a generate pass over the owner's whole schedule
   would write, priced as those rows would be priced** (plan step **R16-b-2**).
   EVERY active recurring transfer into the loan is walked on its OWN cadence
@@ -171,6 +176,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -178,6 +184,7 @@ from app.models.account import Account
 from app.services import loan_loaders
 from app.services.loan_ledger import (
     LoanCalendar,
+    LoanCashEvent,
     LoanEventStream,
     contract_projections,
 )
@@ -406,6 +413,47 @@ def _planned_from_legs(
     return planned
 
 
+def _planned_from_record(
+    unseen: Sequence[LoanCashEvent], as_of: date,
+) -> list[PlannedPayment]:
+    """Build the PLANNED tier's other half: the payments settled after the read's day.
+
+    Finding **REC-529**.  A read pinned to an earlier day than a payment's
+    visible day has not seen it settle, so to that read it is a payment still
+    to come, as its row was on that day: dated at its installment, counted
+    from its due date or the day after the read, whichever is later (ruling
+    D1).  Its cash is the figure it moved, which its event carries; what the
+    plan priced it at before it settled is not stored, and the figure it moved
+    is the one the loan's balance reaches.  Until plan step recurrence:R16-f
+    the plan held the rows still Projected alone, so such a payment was in
+    neither half of the loan's timeline.
+
+    A read made today holds at most one kind of them: a ``$0.00`` close of an
+    installment still ahead, which counts from that installment (ruling
+    **R-BAL139**).  It is planned as a payment of nothing, so the installment
+    is charged, unpaid, and its interest joins the debt on its day, as the
+    walk books it once the day arrives; and for a loan planned as its
+    contract line, the contract bills no payment beside it.
+
+    Args:
+        unseen: The loan's settled payments the read has not seen
+            (:attr:`~app.services.loan_ledger.LoanRecordAsOf.unseen_payments`).
+        as_of: The read pass's as-of.
+
+    Returns:
+        One :class:`PlannedPayment` per payment (``is_estimated=False``).
+    """
+    return [
+        PlannedPayment(
+            due_date=event.on_date,
+            effective_date=landing_day(event.on_date, as_of),
+            cash=event.cash,
+            is_estimated=False,
+        )
+        for event in unseen
+    ]
+
+
 def _estimated_from_contract(
     facts: LoanEventStream,
     planned: list[PlannedPayment],
@@ -442,11 +490,13 @@ def _estimated_from_contract(
     ruling **R-R89**, "B: contract interval"; finding **D55**), the interval a
     payment's charge is read from and, since ruling **R-R104**, its cash is
     priced on.  The record's own cash pays that installment, and billing the
-    contract's beside it would pay it twice.  A SETTLED payment needs no such
-    test: the contract bills nothing at or before the record's last event, and
-    every settled payment the pass sees is at or before it (ruling
+    contract's beside it would pay it twice.  A payment the pass has SEEN
+    settle needs no such test: the contract bills nothing at or before the
+    record's last event, and every such payment is at or before it (ruling
     plan#3382's start), so a month skipped behind a later settled payment is a
-    recorded month that payment clears.  A planned record on the term's last
+    recorded month that payment clears.  One settled after the pass's day is
+    a planned record, and covers its installment as one.  A planned record on
+    the term's last
     installment replaces its closing payment, and what it leaves owing the
     plan pays no further: nothing says how the owner will pay it.
 
@@ -455,7 +505,8 @@ def _estimated_from_contract(
             (:attr:`~app.services.loan_ledger.LoanLedgerWalk.stream` of its
             memoized walk), charged on ``fwd.calendar``; its latest recorded
             fact is where the contract's remaining installments begin.
-        planned: The PLANNED tier's records (:func:`_planned_from_legs`).
+        planned: The PLANNED tier's records (:func:`_planned_from_legs` and
+            :func:`_planned_from_record`).
         fwd: The resolved :class:`_ForwardInputs` -- its calendar states the
             installments, their charges and the term, and its ``as_of`` is the
             day before which no installment counts.
@@ -521,11 +572,12 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     """Return *account*'s forward model -- what it will PAY, and the terms it is charged on.
 
     The unified forward record stream a loan's projected balance folds (see the
-    module docstring): every projected transfer into the loan at its resolved cash,
+    module docstring): every projected transfer into the loan at its resolved cash
+    and every payment settled after the read's day at the cash it moved,
     plus what every definition paying into the loan would generate that no row
     answers yet, out to payoff and its window past the contract -- or, for a
     loan with no definition, every installment its contract still bills that
-    no projected transfer covers, the term's last closing it (ruling
+    no planned payment covers, the term's last closing it (ruling
     **plan#3982**) -- LESS
     every payment due at or before the loan's latest balance assertion (the
     assertion subsumes it, ruling R-R72); and, beside them, the loan's contract
@@ -561,16 +613,19 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     if resolved is None:
         return LoanForwardPlan(payments=[], calendar=None)
     # What the pass's recorded stream already accounts for, read off the
-    # pass's OWN walk (the stream this plan is appended to, bounded once at
-    # its load, ruling R-R91) rather than derived again from the rows: its
-    # settled payments, its latest balance assertion, and the contract terms
-    # it was charged on.  The terms are the WALK's, not built here a second
+    # pass's OWN record (the stream its walk replays and this plan is appended
+    # to, parted once at its load, ruling R-R91) rather than derived again
+    # from the rows: its settled payments, its latest balance assertion, and
+    # the contract terms it was charged on.  The payments settled after the
+    # pass's day are the same record's other half, and this plan's (finding
+    # REC-529).  The terms are the RECORD's, not built here a second
     # time (plan step recurrence:R16-c-2, rule 14): the plan carries the one
     # calendar the facts were charged on (ruling R-R100), so the timeline the
     # seam composes charges both on one object.  The opening is always in
     # that stream, so a loan not yet originated answers its origination date
     # with no default spelled here.
-    facts = ctx.loan_walk(account).stream
+    record = ctx.loan_record(account)
+    facts = record.seen
     calendar = facts.calendar
     fwd = _ForwardInputs(calendar=calendar, as_of=ctx.as_of)
 
@@ -583,7 +638,7 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
         loan_loaders.projected_income_legs(account.id, ctx.scenario_id),
         ctx.amounts(),
         fwd,
-    )
+    ) + _planned_from_record(record.unseen_payments, ctx.as_of)
 
     last_anchor = max(reset.on_date for reset in facts.resets)
     if resolved.definitions:
@@ -603,7 +658,7 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
         )
     else:
         # No definition at all: the plan is the contract line (ruling
-        # plan#3982), less what a projected transfer pays.
+        # plan#3982), less what a planned payment pays.
         estimated = _estimated_from_contract(facts, planned, fwd)
 
     # An installment due at or before the loan's latest assertion is INSIDE

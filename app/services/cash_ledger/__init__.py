@@ -22,7 +22,7 @@ what does an installment cost?  :mod:`._loan_installment` ``loan_resolver``
 what was it worth?              :mod:`._amounts`          ``loan_ledger._replay``
 did the bank show it?           :mod:`._clearing`         (no loan analog)
 in what order?                  :mod:`._walk`             ``loan_ledger._walk``
-what do they sum to?            :mod:`._flows`            (a peer reduction)
+what does the plan move?        :mod:`._flows`            (a peer reduction)
 ==============================  ========================  ======================
 
 **The clearing row has no loan analog because a loan has no bank statement to
@@ -48,6 +48,10 @@ payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.
+A transaction template's occurrence is priced there too (plan step
+``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
+paycheck its row would live in, rule 3 on its due date, by the arms a written
+transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -86,11 +90,12 @@ came to be false at the top of its file for months.
 **THE PLAN HALF READS ``budget.transfers`` BY DESIGN SINCE PLAN STEP X-bi-6a**
 (ruling **R-BAL13**, developer ruling **R-BAL38**).  A still-projected
 transfer's two legs are not rows in ``budget.transactions``; they are the
-parent's projection onto its two accounts, and :func:`planned_cash_rows`
+parent's projection onto its two accounts, :func:`planned_cash_rows`
 derives them from the parent through
-:mod:`app.services.transfer_legs` and prices each by
-:func:`resolve_transfer_amount` -- the same figure amount rule 5 answered for
-the shadow row a leg replaces, with the shadow taken out of the walk.
+:mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
+that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
+figure amount rule 5 answered for the shadow row a leg replaces, with the
+shadow taken out of the walk.
 The split: the PLAN half of a transfer derives from ``budget.transfers``, and
 since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
 (ruling **R-BAL80**) -- which hung off the side's shadow row in
@@ -153,12 +158,11 @@ since plan step X-f3c-1: that is a policy an account's KIND decides (ruling
 **R-FO**), this package is kind-blind (ruling **R-J**), and the replay lives in
 ``balance_at._assertions`` beside the total it is a policy about.  The seam's
 read fold TAKES these facts, and since plan step X-c2b2 every cash figure on
-every screen is that fold sampled at a date.  The posting WRITER is the second
-consumer since plan task plan#2525:
-:func:`app.services.ledger_lines.walk_account_ledger` books the
-fold's own assertion replay over this walk, where it had replayed the
-assertions over its own STORED postings -- so a stale posting is a detectable
-difference from the records rather than a second opinion about them.
+every screen is that fold sampled at a date.  The worked-out ledger is the
+second consumer, as the stored ledger's writer was from plan task plan#2525:
+:func:`app.services.ledger_lines._account_walk.account_corrections` frames
+the fold's own assertion replay over this walk, where that writer had first
+replayed the assertions over its own STORED postings.
 Still-Projected rows are NOT in the walk: their effective date depends
 on the reader's as-of (ruling R-G), so they are the seam fold's tier.
 
@@ -195,19 +199,6 @@ in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 # money DID names the same module it asks what the row's amount IS -- the same
 # reason ``_amounts`` re-exports ``settled_contribution``.
 from app.services.row_valuation import settled_amounts_by_key
-# Re-exported so a caller ABOVE the amount model asks the MODEL for the
-# model's own eager load and never has to know the relationship graph (plan
-# step X-au-g-2c-2).  It is DEFINED a tier down, in ``app.utils``, because
-# ``loan_loaders`` -- which this package imports for its loan term primitives --
-# is the loader that most needs it and cannot import this package back.
-from app.utils.amount_relationships import (
-    pricing_load_options,
-    settlement_load_options,
-    template_pricing_load_options,
-    transfer_pricing_load_options,
-    transfer_template_pricing_load_options,
-    valuation_load_options,
-)
 # The loan-pricing leaf FIRST, because it is the bottom of this package's
 # pricing line: ``_loan_installment`` -> ``_loan_pricing`` -> ``_amount_basis``
 # -> ``_amount_source``, and the block below reads in tier order.
@@ -227,22 +218,33 @@ from ._amount_rule import (
     is_loan_payment_definition,
     transfer_amount_rule,
 )
-from ._definition_cash import DefinitionRow, definition_cash, stated_price
+from ._definition_cash import (
+    DefinitionDay,
+    DefinitionRow,
+    TransactionDefinitionRow,
+    definition_cash_by_row,
+    stated_prices,
+    transaction_definition_cash_by_row,
+)
+# Pricing ONE row is private to the amount model (plan step plan#4093,
+# ruling plan#4123): a caller prices a set, one row being a set of one,
+# through the doors below, each loading what it prices first.  The one-row
+# forms (``_amount_source._resolve_amount`` and its two table arms,
+# ``_amounts._contribution_of``) were re-exported here until that step.
 from ._amount_source import (
     amounts_by_key,
-    own_amount,
-    resolve_amount,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
+    amounts_by_key_or_none,
 )
 from ._amounts import (
     ReconciledThrough,
     contributed_amount,
-    contribution_of,
     contributions_by_key,
+    contributions_by_key_or_none,
     settled_contribution,
 )
 from ._carry import unspent_budget
+from ._inputs import load_definition_inputs, load_settlement_inputs
+from ._own_amounts import own_amounts_by_key, own_amounts_by_key_or_none
 from ._cash_leg import (
     cash_leg_of,
     credit_entry_sum,
@@ -266,6 +268,7 @@ from ._books import (
     reject_books_open_on_or_after_matched_lines,
     reject_books_open_on_or_after_movements,
     reject_line_before_books_open,
+    reject_loan_start_on_or_after_records,
     reject_movement_before_books_open,
 )
 from ._events import (
@@ -285,11 +288,16 @@ from ._facts import (
     reconciled_through,
     resolve_anchor,
 )
-from ._flows import sum_projected
+from ._flows import planned_deltas
 from ._openings import (
+    BooksStart,
+    BooksStartKind,
     CashOpeningFact,
     account_opening_fact,
+    books_start,
+    books_starts,
     governing_account_opening,
+    required_books_start,
 )
 from ._walk import (
     CashLedgerWalk,
@@ -302,8 +310,12 @@ from ._walk import (
 __all__ = [
     "AmountBasis",
     "AmountRule",
+    "DefinitionDay",
     "DefinitionRow",
+    "TransactionDefinitionRow",
     "AnchorPoint",
+    "BooksStart",
+    "BooksStartKind",
     "LoanPricing",
     "governing_account_opening",
     "in_flight_movements",
@@ -322,54 +334,54 @@ __all__ = [
     "baseline_amount_basis",
     "derived_amount_basis",
     "books_hold",
+    "books_start",
+    "books_starts",
     "amount_rule",
-    "definition_cash",
+    "definition_cash_by_row",
     "is_loan_payment_definition",
     "transfer_amount_rule",
     "amounts_by_key",
+    "amounts_by_key_or_none",
     "account_opening_fact",
     "cash_anchor_facts",
     "coverage_for",
     "contributed_amount",
-    "contribution_of",
     "contributions_by_key",
+    "contributions_by_key_or_none",
     "credit_entry_sum",
     "dated_deltas",
     "earliest_assertion_day",
     "earliest_matched_line_day",
     "earliest_recorded_movement_day",
     "elsewhere_purchase_sum",
+    "load_definition_inputs",
+    "load_settlement_inputs",
     "loan_pricing",
     "cash_leg_of",
     "movement_cash_leg",
     "movement_figure_for",
     "off_statement_sum",
-    "own_amount",
+    "own_amounts_by_key",
+    "own_amounts_by_key_or_none",
     "owner_cash_records",
     "settled_contribution",
     "planned_cash_rows",
+    "planned_deltas",
     "posted_purchase_sum",
     "reconciled_through",
-    "resolve_amount",
     "resolve_anchor",
-    "resolve_transaction_amount",
-    "resolve_transfer_amount",
     "reject_books_open_after_an_assertion",
     "reject_books_open_on_or_after_matched_lines",
     "reject_books_open_on_or_after_movements",
-    "pricing_load_options",
-    "settlement_load_options",
-    "template_pricing_load_options",
-    "transfer_pricing_load_options",
-    "transfer_template_pricing_load_options",
-    "unspent_budget",
-    "valuation_load_options",
     "reject_line_before_books_open",
+    "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
+    "required_books_start",
     "settled_amounts_by_key",
     "settled_cash_facts",
-    "stated_price",
+    "stated_prices",
     "statement_coverage",
-    "sum_projected",
+    "transaction_definition_cash_by_row",
+    "unspent_budget",
     "walk_cash_ledger",
 ]

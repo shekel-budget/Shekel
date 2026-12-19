@@ -12,8 +12,7 @@ target canonical row from a single source of truth.
 
 import enum
 from dataclasses import dataclass
-from decimal import Decimal
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy.orm import selectinload
 
@@ -21,18 +20,17 @@ from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.cash_ledger import (
-    AmountBasis,
-    amount_basis,
-    resolve_transaction_amount,
-    stated_price,
-)
+from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
 from app.services.one_off import another_row_answers, due_date_for
 from app.services.pay_calendar import DerivedPeriod
-from app.utils.amount_relationships import transfer_pricing_load_options
 from app.utils.balance_predicates import is_projected_clause
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    # For the annotation alone: the classifier reaches the engine through a
+    # deferred import (``_classify_leftover_target`` says why).
+    from app.services.recurrence_engine import DerivedRowFields
 
 
 @dataclass(frozen=True)
@@ -250,13 +248,17 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # implies and a transfer states directly.  ORDERED, which the shadow query
     # this replaced was not: the modal listed the transfers in whatever order
     # it returned their shadows and labelled each by whichever shadow came
-    # first (finding **BAL-546**).  The loads are what both paths read: the
-    # pricing chain the preview's figure resolves through and the endpoints its
-    # label is composed from.
+    # first (finding **BAL-546**).  The loads are what the two paths read off a
+    # transfer besides its price, which the amount model loads for itself
+    # (plan step plan#4093, ruling plan#4121): the endpoints the preview's
+    # label is composed from, and the definition and paycheck the execution's
+    # move reads (``Transfer.recurs`` decides its flag, and a placed transfer's
+    # re-placed date is measured from its paycheck's start).
     transfers = (
         db.session.query(Transfer)
         .options(
-            *transfer_pricing_load_options(),
+            selectinload(Transfer.template),
+            selectinload(Transfer.pay_period),
             selectinload(Transfer.from_account),
             selectinload(Transfer.to_account),
         )
@@ -410,7 +412,12 @@ class _TargetKind(enum.Enum):
 class _TargetResolution:
     """The destination decision for one envelope leftover rollover.
 
-    Read-only output of :func:`_classify_leftover_target`.
+    Read-only output of :func:`_classify_leftover_target`.  **A decision and
+    no figure** (plan step plan#4093, ruling plan#4123): it carried ``base``,
+    the destination's pre-bump amount, priced here one destination at a time,
+    which only the preview read -- the execution prices the row it bumps,
+    once that row exists.  The preview prices every destination it describes
+    as one set (``_preview._target_bases``).
 
     Attributes:
         kind: One of the :class:`_TargetKind` outcomes.
@@ -419,23 +426,19 @@ class _TargetResolution:
             fired, and ``None`` where a row elsewhere answers the target's
             start (the callers word the refusal by which); ``None``
             otherwise.
-        base: The destination row's pre-bump amount -- what the existing row's
-            amount RESOLVES to for ``TOP_UP`` (plan step X-au-c2b; it was that
-            row's ``estimated_amount`` COLUMN, which a derived row does not
-            carry), what the row the engine would generate there resolves to
-            for ``GENERATE`` (plan step X-bp; it was the template's
-            ``default_amount``, the NEWEST stated price), and
-            ``Decimal("0")`` for ``CREATE`` (a fresh row starts empty and the
-            caller's bump folds the leftover on top).  ``None`` for
-            ``AMBIGUOUS``.
+        generated: For ``GENERATE``, what the FIRST row the engine would
+            create in the target carries
+            (``recurrence_engine.rows_to_generate_in_period``, in creation
+            order): the row the execution bumps, so the preview prices it.
+            ``None`` otherwise.
     """
 
     kind: _TargetKind
     row: Optional[Transaction] = None
-    base: Optional[Decimal] = None
+    generated: Optional["DerivedRowFields"] = None
 
 
-def _classify_leftover_target(source_txn, target_period, basis, schedule):
+def _classify_leftover_target(source_txn, target_period, scenario_id, schedule):
     """Decide where an envelope leftover lands in the destination period.
 
     Pure read-only classification shared by ``carry_forward_unpaid``
@@ -477,16 +480,20 @@ def _classify_leftover_target(source_txn, target_period, basis, schedule):
 
     Uses ``recurrence_engine.rows_to_generate_in_period`` (a read-only
     predictor) rather than ``generate_for_template`` (which would create
-    rows), so calling this never has a side effect.
+    rows), so calling this never has a side effect.  **It prices nothing**
+    (plan step plan#4093, ruling plan#4123): the preview prices the
+    destinations it describes as one set, and the execution prices the row it
+    bumps once it holds it.
 
     Args:
         source_txn: The envelope source row being carried forward; its
             ``template`` / ``template_id`` drive the lookup.
         target_period: The destination
             :class:`~app.services.pay_calendar.DerivedPeriod`.
-        basis: The request's :class:`~app.services.cash_ledger.AmountBasis`;
-            its ``scenario_id`` filters the lookup and the recurrence-engine
-            prediction, and it prices the TOP_UP row's pre-bump base.
+        scenario_id: The scenario the rollover stays within; it filters the
+            lookup and the recurrence-engine prediction.  It took the
+            request's amount basis for that until plan step plan#4093, when
+            this stopped pricing the ``TOP_UP`` row with it.
         schedule: The request's
             :class:`~app.services.generation_schedule.GenerationSchedule`
             (``ctx.schedule``), threaded so the prediction resolves against the
@@ -502,7 +509,7 @@ def _classify_leftover_target(source_txn, target_period, basis, schedule):
     from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
 
     all_rows = _target_canonical_rows(
-        source_txn, target_period.period_id, basis.scenario_id,
+        source_txn, target_period.period_id, scenario_id,
         include_deleted=True,
     )
     non_deleted = [r for r in all_rows if not r.is_deleted]
@@ -512,10 +519,7 @@ def _classify_leftover_target(source_txn, target_period, basis, schedule):
     if recipient is None and mutable:
         return _TargetResolution(_TargetKind.AMBIGUOUS)
     if recipient is not None:
-        return _TargetResolution(
-            _TargetKind.TOP_UP, row=recipient,
-            base=resolve_transaction_amount(recipient, basis),
-        )
+        return _TargetResolution(_TargetKind.TOP_UP, row=recipient)
     # ``source_txn.template`` is never ``None`` here: the context routes a row
     # into ``envelope_txns`` only when it names a DEFINITION (recurring or
     # rule-less since ruling R-BAL44; recurring alone from plan step
@@ -523,65 +527,16 @@ def _classify_leftover_target(source_txn, target_period, basis, schedule):
     # rule-less definition (its plan resolves to nothing), so such a
     # definition never takes GENERATE.
     generated = () if non_deleted else recurrence_engine.rows_to_generate_in_period(
-        source_txn.template, target_period.period_id, basis.scenario_id,
+        source_txn.template, target_period.period_id, scenario_id,
         schedule=schedule,
     )
     if generated:
-        return _TargetResolution(
-            _TargetKind.GENERATE,
-            base=_generated_row_price(source_txn.template, generated[0]),
-        )
+        return _TargetResolution(_TargetKind.GENERATE, generated=generated[0])
     if not source_txn.recurs and non_deleted:
         return _TargetResolution(_TargetKind.CLOSED, row=non_deleted[0])
     if not source_txn.recurs and another_row_answers(
-        source_txn.template_id, basis.scenario_id,
+        source_txn.template_id, scenario_id,
         due_date_for(None, target_period),
     ):
         return _TargetResolution(_TargetKind.CLOSED)
-    return _TargetResolution(_TargetKind.CREATE, base=Decimal("0"))
-
-
-def _generated_row_price(template, fields) -> Decimal:
-    """Return what the row the engine generates for a rollover resolves to.
-
-    The ``GENERATE`` arm's base (plan step X-bp, plan#2700, an edge case
-    decided under ruling R-BAL207).  The mutating path bumps the FIRST row
-    ``generate_for_template`` creates in the target
-    (``_execute._resolve_or_create_target_row``) to its resolved amount plus
-    the leftover, and *fields* is what that row carries
-    (``recurrence_engine.rows_to_generate_in_period``, the engine's own
-    derivation, in creation order) -- so the preview's "before" and the
-    executed bump name the same figure.  It read the template's
-    ``default_amount`` until then, the NEWEST stated price: a price scheduled
-    after the target paycheck made the preview promise a figure the bump
-    never wrote.
-
-    **Rule 3, the rule that prices that row.**  A generated row declares its
-    definition (``DerivedRowFields.amount_ownership``), and the amount model
-    prices such a row by its definition's series on the row's own due date
-    unless a salary profile names the definition (``cash_ledger.amount_rule``).
-    A salary-linked definition is the one state where the two rules could
-    part, and both refuse there: ``stated_price`` refuses a definition that
-    does not own its amount (``AmountUnresolvable``), and rule 2 refuses an
-    EXPENSE row (``income_service.salary_net_for``), which an envelope's row
-    is because every door refuses an envelope to an income definition.
-
-    Args:
-        template: The envelope's recurring definition.
-        fields: The :class:`~app.services.recurrence_engine.DerivedRowFields`
-            of the row the engine would create first in the target.
-
-    Returns:
-        The definition's stated price on that row's due date.
-
-    Raises:
-        AmountUnresolvable: The definition does not own its amount, or its
-            series is empty (``cash_ledger.stated_price``).
-    """
-    return stated_price(
-        template, fields.due_date,
-        subject=(
-            f"The row TransactionTemplate {template.id} would generate, due "
-            f"{fields.due_date.isoformat()}"
-        ),
-    )
+    return _TargetResolution(_TargetKind.CREATE)

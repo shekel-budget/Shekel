@@ -55,7 +55,7 @@ first run and now pins both halves.*
 **Why it is a service and not two lines in the route.**  It resolves money and
 it writes money rows, which is what ruling **R-HJ** puts behind a service door;
 and it names ``cash_ledger``, which the salary READ tier may not -- amount rule
-2's producer is ``income_service``, and that package is reached from the cash
+2's producer is ``salary_row_pricing``, and that module is reached from the cash
 ledger at call time precisely to keep the paycheck stack off its load path
 (finding **N-267**).  This module sits ABOVE both, so the arrow runs one way.
 
@@ -67,9 +67,11 @@ deactivation in it.
 
 import logging
 
-from app.exceptions import AmountUnresolvable
 from app.services.amount_ownership import state_own_amount
-from app.services.cash_ledger import derived_amount_basis, own_amount
+from app.services.cash_ledger import (
+    derived_amount_basis,
+    own_amounts_by_key_or_none,
+)
 from app.utils.log_events import BUSINESS, EVT_SALARY_ROWS_FROZEN, log_event
 
 logger = logging.getLogger(__name__)
@@ -128,25 +130,29 @@ def archive_profile(profile) -> int:
     # findings **N-228** / **N-268** exactly.  A row states its own scenario in
     # a column and the resolver REFUSES a foreign basis, so the grouping is the
     # key rather than a convenience.
-    bases: dict[int, object] = {}
-    frozen = 0
+    #
+    # Each scenario's rows are asked as ONE set through the own-amount door's
+    # per-item form (ruling plan#4557), because a row's refusal is that row's
+    # answer here -- ``None``, and the row is left declared, below -- never
+    # its neighbours'.  The door loads what pricing the set reads once.
+    by_scenario: dict[int, list] = {}
     for row in template.transactions:
-        if row.amount_source_id is None:
-            continue
-        if row.scenario_id not in bases:
-            bases[row.scenario_id] = derived_amount_basis(
-                profile.user_id, row.scenario_id,
-            )
-        # The row's OWN amount, never its total (plan step balance:X-ax): the
-        # freeze states a derived figure as owned, and money a carry rolled
-        # into the row is derived from its source and stays on top, so
-        # freezing the total would count it twice.
-        try:
-            resolved = own_amount(row, bases[row.scenario_id])
-        except AmountUnresolvable:
-            continue
-        state_own_amount(row, resolved)
-        frozen += 1
+        if row.amount_source_id is not None:
+            by_scenario.setdefault(row.scenario_id, []).append(row)
+    frozen = 0
+    for scenario_id, rows in by_scenario.items():
+        # The rows' OWN amounts, never their totals (plan step balance:X-ax):
+        # the freeze states a derived figure as owned, and money a carry rolled
+        # into a row is derived from its source and stays on top, so freezing
+        # the total would count it twice.
+        resolved = own_amounts_by_key_or_none(
+            rows, derived_amount_basis(profile.user_id, scenario_id),
+        )
+        for row in rows:
+            if resolved[row.id] is None:
+                continue
+            state_own_amount(row, resolved[row.id])
+            frozen += 1
 
     log_event(
         logger, logging.INFO, EVT_SALARY_ROWS_FROZEN, BUSINESS,

@@ -32,12 +32,13 @@ from app.models.transaction import Transaction
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.log_events import EVT_RECURRENCE_CONFLICTS_RESOLVED
 from tests._test_helpers import repriced_by_the_owner
 from tests.test_routes.test_a_revert_below_the_books import _paid_then_held
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _flashed,
-    _forecast,
+    _fresh,
     _restate_directly,
     _transfers,
 )
@@ -75,8 +76,12 @@ class TestADeletedTransferItsBooksHoldStaysDeleted:
             # Nine live $50.00 transfers into Savings; Checking opened at
             # $1,000.00 pays them.
             assert len(others) == 9
-            assert _forecast(seed_user, savings) == Decimal("450.00")
-            assert _forecast(seed_user, seed_user["account"]) == Decimal("550.00")
+            assert _on_the_last_saved_payday(
+                seed_user, seed_periods, savings,
+            ) == Decimal("450.00")
+            assert _on_the_last_saved_payday(
+                seed_user, seed_periods, seed_user["account"],
+            ) == Decimal("550.00")
             edit = _transfer_update_payload(
                 _db.session.get(TransferTemplate, template_id),
                 amount="60.00",
@@ -84,20 +89,23 @@ class TestADeletedTransferItsBooksHoldStaysDeleted:
                 # The save has no category: its select posts the empty option.
                 category_id="",
             )
-            as_found = _transfer_as_stored(seed_user, first_id)
+            as_found = _transfer_as_stored(first_id)
 
             resp = _apply_use(auth_client, f"/transfers/{template_id}", edit, first_id)
 
             # Left exactly as found: the transfer's every column (deleted,
-            # status, owner flag, amount and its source among them) and the
-            # owner's journal.
-            assert _transfer_as_stored(seed_user, first_id) == as_found
-            assert as_found[0]["is_deleted"]
+            # status, owner flag, amount and its source among them).
+            assert _transfer_as_stored(first_id) == as_found
+            assert as_found["is_deleted"]
             assert {row.id for row in _transfers(template_id, deleted=False)} == others
             # The nine live transfers at the new $60.00 from the first
             # paycheck on, and nothing for the deleted one: 9 x $60.00.
-            assert _forecast(seed_user, savings) == Decimal("540.00")
-            assert _forecast(seed_user, seed_user["account"]) == Decimal("460.00")
+            assert _on_the_last_saved_payday(
+                seed_user, seed_periods, savings,
+            ) == Decimal("540.00")
+            assert _on_the_last_saved_payday(
+                seed_user, seed_periods, seed_user["account"],
+            ) == Decimal("460.00")
             assert _flashed(
                 f"1 item due {first_due.isoformat()} stays deleted: it falls "
                 f"inside Revert savings's books, which open "
@@ -135,7 +143,9 @@ class TestADeletedBillItsBooksHoldStaysDeleted:
             assert _db.session.get(Transaction, first_id).is_deleted
             # Every live rent row at the new $12.00, and nothing for the
             # deleted one; the account opened at $0.00.
-            assert _forecast(seed_user, account) == -Decimal("12.00") * len(others)
+            assert _on_the_last_saved_payday(
+                seed_user, seed_periods, account,
+            ) == -Decimal("12.00") * len(others)
             assert _flashed(
                 f"1 item due {first_due.isoformat()} stays deleted: it falls "
                 f"inside Planned-rows account's books, which open "
@@ -232,6 +242,35 @@ class TestOnlyTheRowsTheBooksHoldStay:
             ) in resp.data
 
 
+def _on_the_last_saved_payday(seed_user, seed_periods, account):
+    """*account*'s balance on the schedule's last saved payday, on a pass dated its first.
+
+    Ruling plan#4246.  ``seed_periods`` is ten FIXED paychecks from
+    2026-01-02, so a read dated by the real clock -- the shared ``_forecast``
+    reads thirty days past today -- lies past the last saved paycheck, where
+    the cash tier works out each recurring item on every projected payday
+    (ruling plan#3930): a count that grows by one every 14 days.  Neither date
+    here moves with the clock.  On a pass dated the first payday a row due
+    that day lands on the next (ruling R-G) and every later one on its own
+    day, so the read, ending on the last saved payday, holds every saved row;
+    it holds no estimate, which starts after the last saved paycheck.
+
+    Args:
+        seed_user: The owner's seed dict.
+        seed_periods: The owner's ten saved paychecks, payday ascending.
+        account: The account to read.
+
+    Returns:
+        The account's cash balance, as a ``Decimal``.
+    """
+    _db.session.expire_all()
+    return cash_balance_at(
+        _fresh(account),
+        BalanceContext.build(seed_user["user"].id, as_of=seed_periods[0].start_date),
+        seed_periods[-1].start_date,
+    )
+
+
 def _priced_before_its_first_paycheck(column, template_id, seed_periods):
     """Date the definition's one price version the day before its first paycheck.
 
@@ -255,23 +294,18 @@ def _priced_before_its_first_paycheck(column, template_id, seed_periods):
     _db.session.commit()
 
 
-def _transfer_as_stored(seed_user, transfer_id):
-    """The transfer's row and the owner's journal-entry count, by SQL.
+def _transfer_as_stored(transfer_id):
+    """The transfer's row, by SQL.
 
     Every stored column, read after the session is expired, so a write the
-    resolver made to any of them -- or to the ledger -- shows.  It read the
-    transfer's two twins too, until plan step ``balance:X-bi-6-4d-2`` deleted
-    them and ``balance:X-bi-6-5`` the column they named it by.
+    resolver made to any of them shows.  It read the transfer's two twins too,
+    until plan step ``balance:X-bi-6-4d-2`` deleted them and ``balance:X-bi-6-5``
+    the column they named it by, and the owner's stored journal until plan#2914.
     """
     _db.session.expire_all()
-    transfer = dict(_db.session.execute(
+    return dict(_db.session.execute(
         text("SELECT * FROM budget.transfers WHERE id = :id"), {"id": transfer_id},
     ).mappings().one())
-    journal = _db.session.execute(
-        text("SELECT count(*) FROM budget.journal_entries WHERE user_id = :user"),
-        {"user": seed_user["user"].id},
-    ).scalar_one()
-    return transfer, journal
 
 
 class _Forms(HTMLParser):

@@ -53,8 +53,7 @@ class LoanRecords:
         escrow_lines: Its escrow lines with every version
             (:func:`._terms.load_escrow_lines`' list).
         settled: Its settled payments' legs, each record held
-            (:func:`._legs.settled_income_legs`' list, under no caller
-            option).
+            (:func:`._legs.settled_income_legs`' list).
     """
 
     anchor_facts: list[LoanAnchorFact]
@@ -93,7 +92,7 @@ def load_loan_records(
     standing = _standing_assertions_by_account(account_ids)
     rates = _rate_history_by_account(account_ids)
     escrow = _escrow_lines_by_account(account_ids)
-    settled = _settled_legs_by_account(account_ids, scenario_id, options=())
+    settled = _settled_legs_by_account(account_ids, scenario_id)
     return {
         params.account_id: LoanRecords(
             anchor_facts=_merged_anchor_facts(

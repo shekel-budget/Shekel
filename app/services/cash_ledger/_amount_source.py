@@ -5,9 +5,9 @@ The TOTAL dispatch behind ruling **R-FI** (plan step **X-au-b**): a row's amount
 is either its OWN -- a human authored the figure, or the money already moved --
 or it is DERIVED, and a derived amount is not stored at all.  Four rules, one
 per source, each delegating to the producer that already answers it.  Given a
-row, :func:`own_amount` answers what its amount column holds or would hold, and
-REFUSES rather than falling back for a row it cannot place;
-:func:`resolve_transaction_amount` adds the money a carry-forward rolled into
+row, :func:`_own_transaction_amount` answers what its amount column holds or
+would hold, and REFUSES rather than falling back for a row it cannot place;
+:func:`_resolve_transaction_amount` adds the money a carry-forward rolled into
 the row, derived from its source and stored nowhere (plan step balance:X-ax,
 :mod:`._carry`).
 
@@ -42,7 +42,7 @@ tracing -- because two of them are SUBSETS of two others:
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
   2. **SALARY** -- a paycheck, priced by the salary profile driving its
-     template (``income_service.salary_net_for`` over the pass's
+     template (``salary_row_pricing.salary_net_for`` over the pass's
      ``SalaryPricing``).  A SUBSET of rule 3: ``SalaryProfile.template_id``
      names an ordinary transaction template.
   3. **TEMPLATE** -- an ordinary recurring row, priced by its definition's
@@ -60,7 +60,7 @@ parent (a row declaring ``parent_transfer``).  Plan step
 ``balance:X-bi-6-4d-2`` deleted the shadows (ruling **R-BAL166**), and plan
 step ``balance:X-bi-6-5`` deleted the rule, its refusal of a row with no
 parent to read, and the relation (finding **BAL-642**).  A leg is priced as
-its parent (:func:`resolve_amount`).
+its parent (:func:`_resolve_amount`).
 
 **WHICH rule owns a row is next door** (:mod:`._amount_rule`, split out at plan
 step X-au-f-2 when this module passed ``max-module-lines``).  That leaf holds
@@ -69,16 +69,16 @@ one holds what each rule ANSWERS.  The seam is *ownership is DECLARED and the
 refinement is READ* -- plan step X-au-c2's design, finding **N-262** -- and the
 argument for it is written once, there.  **FOUR RULES, TWO ROW TABLES, and
 neither table takes all four**: a TRANSACTION takes rules 1, 2 and 3
-(:func:`resolve_transaction_amount`), a TRANSFER takes rules 1, 3 and 4
-(:func:`resolve_transfer_amount`).  Each has its own total dispatch below, and
+(:func:`_own_transaction_amount`), a TRANSFER takes rules 1, 3 and 4
+(:func:`_resolve_transfer_amount`).  Each has its own total dispatch below, and
 the suite grades their UNION against the enum.
 
-**WHICH TABLE prices a plan item is asked ONCE, in :func:`resolve_amount`**
+**WHICH TABLE prices a plan item is asked ONCE, in :func:`_resolve_amount`**
 (ruling **plan#1983**, "price the parent, draw the side").  A plan item is a
 row or one side of a transfer, and its PARENT -- the row itself, or the
 transfer -- stores its money facts once
 (:func:`~app.services.transfer_legs.parent_of`).  Every reader of a plan
-asks :func:`resolve_amount` of a parent, and a page's map is
+asks :func:`_resolve_amount` of a parent, and a page's map is
 :func:`amounts_by_key`, keyed by the side and valued by its parent, so both
 sides of one transfer read one figure.  The leg twins this replaced
 (``leg_amounts_by_key`` here and ``planned_leg_contribution`` in
@@ -161,16 +161,18 @@ from typing import TYPE_CHECKING
 
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
-from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
+from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import AmountRule, amount_rule, transfer_amount_rule
-from ._carry import unspent_budget
+from ._carry import _still_carries, unspent_budget
 from ._definition_cash import (
     DefinitionRow,
     _loan_payment_cash_from,
     _stated_amount,
 )
+from ._input_graph import PRICING
+from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     # Named for the annotation alone.  A runtime import would put the paycheck
@@ -179,10 +181,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # named here for the same reason until plan step X-au-g-2a; rule 4's
     # producer is a module of THIS package now, so nothing about it needs
     # deferring and there is no import to keep.
-    from app.services.income_service import SalaryPricing
+    from app.services.salary_row_pricing import SalaryPricing
 
 
-def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
+def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     """Return what *txn*'s amount is: its own amount, plus any money carried into it.
 
     The resolver plan step X-au-b exists to build.  It is TOTAL over rows -- one
@@ -193,67 +195,96 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     **A row's amount is a COMPOSITION since plan step balance:X-ax** (ruling
     **plan#3973**)::
 
-        amount(row) = own_amount(row)
+        amount(row) = own amount(row)
                       + sum(unspent_budget(amount(source), source.purchases)
                             for each live source in row.carried_from)
 
-    :func:`own_amount` is the rule dispatch, which this function was until that
-    step; the second term is the unspent budget (:func:`._carry.unspent_budget`)
-    of every settled envelope a carry-forward linked into the row, each of
-    those budgets this same function's answer for its source, so a chain
-    composes: a row carried into, settled and carried on passes forward what it
-    received and did not spend.  The sources are the row's own relation
-    (``Transaction.carried_from``, ruling **plan#4052**), loaded with its other
-    pricing inputs, so nothing here is cached and a link or purchase written in
-    memory reaches the next price.  A deleted source carries nothing: its
-    budget left the plan with it.  The recursion ends because a link needs a
-    settled source (``ck_transactions_carry_needs_settle_day``) and a carry
-    only lands in a row that has not settled, so no chain returns to a row in
-    it.  A row nothing rolled into answers its own amount exactly, as it did
-    before the step.  Every reader of
-    a row's BUDGET, its WORTH to a balance or its plan in a report asks this;
-    a reader that offers or writes the row's OWN figure (an amount box, the
-    recurrence chooser's "your amount", a freeze that states a derived figure
-    as owned) asks :func:`own_amount`, since writing the total back as an own
-    figure would count the carried money twice.  The census of both kinds is
-    the commit that made the split.
+    :func:`_own_transaction_amount` is the rule dispatch, which this function
+    was until that step; the second term is the unspent budget
+    (:func:`._carry.unspent_budget`) of every settled envelope a carry-forward
+    linked into the row, each of those budgets this same function's answer for
+    its source, so a chain composes: a row carried into, settled and carried on
+    passes forward what it received and did not spend.  The sources are the
+    row's own relation (``Transaction.carried_from``, ruling **plan#4052**), an
+    input of :data:`~._input_graph.PRICING` like its definition, so each set
+    door loads the whole chain before this runs, nothing here is cached, and a
+    link or purchase written in memory reaches the next price.  A deleted
+    source carries nothing (:func:`._carry._still_carries`).  The recursion ends
+    because a link needs a settled source
+    (``ck_transactions_carry_needs_settle_day``) and a carry only lands in a
+    row that has not settled, so no chain returns to a row in it.  A row
+    nothing rolled into answers its own amount exactly, as it did before the
+    step.  Every reader of a row's BUDGET, its WORTH to a balance or its plan in
+    a report asks this; a reader that offers or writes the row's OWN figure asks
+    the own doors (:mod:`._own_amounts`), since writing the total back as an own
+    figure would count the carried money twice.
 
-    Proven equal to the answer the app gives today for **every one of the 997
-    rows** on the 2026-08-12 production clone
-    (``tests/manual/verify_amount_resolver.py``).  "The answer the app gives
-    today" is not single-valued -- ``routes/grid/page.py``'s ``index`` reads the override map
-    while ``dashboard_service.py:279`` reads the raw column, which IS finding
-    **N-224** -- so the oracle grades the OVERRIDE-MAP answer, the one every
-    balance surface folds.
+    **Two controls grade it, and each can FAIL.**
+    ``tests/manual/verify_amount_resolver.py`` resolves every transaction row
+    of a database the operator names: its first pass fails on any row that
+    refuses, and its perturbation pass moves one source at a time -- the
+    row's own column, a definition's price series, a salary profile -- and
+    fails unless each row its expectation says must follow does, and every
+    other row holds.  That expectation is read off the declarations and
+    stored columns and makes no call to this function, though it shares the
+    classifier :func:`amount_rule` with it; the harness's docstring holds its
+    negative control and what else it cannot see.  The
+    ``tests/test_services/test_amount_source/`` package grades what no
+    database shows: the figure each rule answers, hand-computed, and each of
+    a rule's refusals reached and shown to raise
+    (``test_what_each_rule_answers.py``); the dispatch's totality, the
+    declaration that picks the rule, the scenario pin's refusal, and the
+    status and clock no rule reads (``test_which_rule_prices_a_row.py``); the
+    column the rules do not read,
+    and the basis this reads (``test_what_pricing_reads.py``); and a
+    definition's price and the maps that answer through the basis
+    (``test_definitions_and_the_batch.py``).
+
+    *This paragraph said "proven equal to the answer the app gives today for
+    every one of the 997 rows" of the 2026-08-12 production clone, on that
+    harness's word, until task plan#3886.  The harness struck the figure: its
+    agreement pass compared this function with itself, and plan step X-bl-1
+    deleted it.  The sentence after it said the app gave two answers, the
+    grid's override map and the dashboard's raw column (finding **N-224**),
+    and that the oracle graded the first.  Plan step X-au-c2b put the
+    dashboard on :func:`amounts_by_key` and X-au-d deleted the last of the
+    override map (:mod:`._amounts`' docstring), so the app's answer is this
+    function's and there is no second one to grade it against.*
 
     **It was UNWIRED at plan step X-au-b**: nothing in ``app/`` called it
     until plan step X-au-c2 routed the readers through it, and X-au-c3 made a
     settled row RECORD what moved.
 
-    **A caller resolving many rows should apply
-    :func:`~app.utils.amount_relationships.pricing_load_options`**, re-exported
-    from this package so a caller asks the amount model for its own load; it
-    loads the carried-from chain too, a statement per level of the deepest
-    chain, never per row.  It
-    was a paragraph naming seven relationships that every routed loader had to
-    remember; plan step X-au-g-2c-2 made it a function, because
-    that step is what made the ``Transaction.transfer`` chain load-bearing --
-    a transfer shadow was DERIVED from then, so a surface that loaded
-    projected shadows walked to a parent per row without it.  None loads one
-    now: the grid prices a transfer's legs since leaf ``X-bi-6-1``
-    (:func:`amounts_by_key` over their parents), the cash fold and the loan
-    payment feed read
-    projected transfers as legs of the PARENT and take
-    :func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-    instead, and plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
-    **R-BAL166**).  It lives one tier
-    DOWN because ``loan_loaders`` needs it and this package imports
-    ``loan_loaders``; that module states the argument.
+    **What pricing reads, the amount model loads** (plan step plan#4093,
+    ruling plan#4121): each set door re-selects what the rows it is handed
+    miss, where it is missing, over the graph :mod:`._input_graph`
+    declares, so a caller loads only what its own screen reads.  That graph
+    was a paragraph naming seven relationships every routed loader had to
+    remember, then from plan step X-au-g-2c-2 an option set,
+    ``pricing_load_options``, re-exported from this package for loaders to
+    apply, because that step is what made the ``Transaction.transfer`` chain
+    load-bearing -- a transfer shadow was DERIVED from then, so a surface
+    that loaded projected shadows walked to a parent per row without it.
+    Plan step ``balance:X-bi-6-4d-2`` deleted the shadows (ruling
+    **R-BAL166**); the grid prices a transfer's legs since leaf ``X-bi-6-1``
+    (:func:`amounts_by_key` over their parents), and the cash fold and the
+    loan payment feed read projected transfers as legs of the PARENT.  The
+    option sets went at task plan#4569 with the last loader that applied
+    one.
 
-    **The scenario pin is checked in** :func:`own_amount`, **first**, so a
-    foreign basis refuses before the carry links are loaded.  A carry joins
-    rows of one owner and scenario (``fk_transactions_rolled_into``), so every
-    source this function then prices is in the basis's scenario too.
+    **Private since plan#4093** (ruling plan#4123): it reads what it is
+    handed and loads nothing, so a caller prices a SET of rows through
+    :func:`amounts_by_key` or :func:`~._amounts.contributions_by_key`, which
+    load what this reads first, one row being a set of one.  It is reached
+    through :func:`_resolve_amount`, and from the envelope reservation
+    (``_amounts._entry_aware_amount``) under the plan door's own load.  A
+    public one-row form was what let a caller price row by row in a loop,
+    each row costing a statement per input it had not loaded.
+
+    **The scenario pin is checked in** :func:`_own_transaction_amount`, for
+    this row and then for each source.  A carry joins rows of one owner and
+    scenario (``fk_transactions_rolled_into``), so a source never refuses where
+    its target did not.
 
     Args:
         txn: The :class:`~app.models.transaction.Transaction` to price.  It must
@@ -290,48 +321,54 @@ def resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             profile is in a state the tax law does not list.  It is a refusal
             like the one above and is answered app-wide by its own page
             (:mod:`app.error_handlers`); ``salary_profile_service
-            .archive_profile``, which catches :class:`AmountUnresolvable`
-            alone, lets it through, so such a profile cannot be archived
+            .archive_profile``, which answers :class:`AmountUnresolvable`
+            alone per row (:func:`amounts_by_key_or_none`), lets it
+            through, so such a profile cannot be archived
             while a row it prices still derives its figure from the profile
             (the usual case: a template whose rows fall in the saved
             calendar) until its state is one the law lists.
     """
-    return own_amount(txn, basis) + sum(
+    return _own_transaction_amount(txn, basis) + sum(
         (
             unspent_budget(
-                resolve_transaction_amount(source, basis), source.purchases,
+                _resolve_transaction_amount(source, basis), source.purchases,
             )
             for source in txn.carried_from
-            if not source.is_deleted
+            if _still_carries(source)
         ),
         Decimal("0"),
     )
 
 
-def own_amount(txn, basis: AmountBasis) -> Decimal:
+def _own_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     """Return *txn*'s OWN amount: what the rule that owns it answers, before any carry.
 
     The rule dispatch (ruling **R-FI**'s rules 1 to 3), which
-    :func:`resolve_transaction_amount` composes with the money carried into the
+    :func:`_resolve_transaction_amount` composes with the money carried into the
     row (plan step balance:X-ax, ruling **plan#3973**).  A row a carry landed in
     keeps its own price: a recurring row its definition's, a hand-priced row
-    the figure its owner typed.  This is the figure an amount box offers and a
-    writer states (ruling **plan#3978**: a typed amount on a row holding
-    carried money is its own budget, the carry staying on top), so a reader
-    that turns a resolved figure into an OWN one reads this, never the total.
+    the figure its owner typed.  A caller asks it of a SET, through
+    :mod:`._own_amounts`.
 
-    **It asks the scenario pin first** (plan step X-au-c2b).  A basis holds
-    DERIVATIONS pinned to an owner and a scenario, not answers pinned to a row
-    set, so every row of that owner and scenario is resolvable against it; what
-    the caller can still get wrong is "this basis belongs to another scenario",
-    which is the mistake that changes a figure -- ``LoanPricing`` resolves a
-    loan against ITS scenario's payment history, so a foreign basis answers a
-    different ``monthly_payment`` with no error at all.  A row states its own
-    ``scenario_id`` in a column, so the check is free and TOTAL.  It replaced a
-    ``priced_ids`` membership set, and an adversarial review of that step is
-    what put it here: the control that replaced the membership test proved the
-    SAFE direction (a basis answers for a row it was not built over) and left
-    the unsafe one -- a silently different number -- with nothing asserting it.
+    **It no longer asks whether *txn* was in the basis's row set** (plan step
+    X-au-c2b).  A basis holds DERIVATIONS pinned to an owner and a scenario, not
+    answers pinned to a row set, so every row of that owner and scenario is
+    resolvable against it and the membership refusal this used to raise has no
+    state left to describe.
+
+    **What it asks INSTEAD is the pin the caller can still get wrong**, and the
+    substitution is the point rather than a smaller guard.  ``priced_ids``
+    caught "this row was not in the set I built over"; it could not catch "this
+    basis belongs to another scenario", which is the mistake that actually
+    changes a figure -- ``LoanPricing`` resolves a loan against ITS scenario's
+    payment history, so a foreign basis answers a different ``monthly_payment``
+    with no error at all.  A row states its own ``scenario_id`` in a column, so
+    the check is free and TOTAL where the membership set was neither.
+
+    An adversarial review of this step's own build is what put it here: the
+    control that replaced the deleted membership test proved the SAFE direction
+    (a basis answers for a row it was not built over) and left the unsafe one --
+    a silently different number -- with nothing asserting it.
 
     Args:
         txn: The :class:`~app.models.transaction.Transaction` to price.  It must
@@ -345,7 +382,7 @@ def own_amount(txn, basis: AmountBasis) -> Decimal:
         AmountUnresolvable: When *txn* belongs to another scenario than *basis*,
             or when the rule that owns this row cannot answer for it.
         UnsupportedStateError: From the salary rule's pricer, as
-            :func:`resolve_transaction_amount` states.
+            :func:`_resolve_transaction_amount` states.
     """
     if txn.scenario_id != basis.scenario_id:
         raise AmountUnresolvable(
@@ -358,20 +395,26 @@ def own_amount(txn, basis: AmountBasis) -> Decimal:
     return _RULE_ANSWERS[amount_rule(txn)](txn, basis)
 
 
-def resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+def _resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Return what *parent*'s amount is, by its table's rule set.
 
     **The ONE place the plan amount branches on a parent's table** (ruling
-    **plan#1983**): a plan row is priced by :func:`resolve_transaction_amount`,
-    a transfer by :func:`resolve_transfer_amount` -- the two R-FI rule tables,
-    which differ in which rules a table takes (module docstring) and nothing
-    else.  Every reader of a plan item's plan asks this of the item's
+    **plan#1983**): a plan row is priced by :func:`_resolve_transaction_amount`,
+    a transfer by :func:`_resolve_transfer_amount` -- the two R-FI rule tables,
+    which differ in which rules a table takes (module docstring), and in that
+    only a row receives a carry (plan step balance:X-ax).  Every door that
+    prices a plan item asks this of the item's
     :func:`~app.services.transfer_legs.parent_of`, so a transfer's two sides
     read the one stored figure and a rule changed once changes both shapes.
 
     It replaces ``planned_leg_contribution`` (``._amounts``) and this module's
     ``leg_amounts_by_key``, each the transfer arm of this branch spelled again
     for a side (leaves ``X-bi-6a`` and ``X-bi-6-1``).
+
+    **Private since plan#4093** (ruling plan#4123), with the two table arms
+    it branches to: a caller prices a SET through :func:`amounts_by_key`,
+    whose load runs first, so nothing outside the amount model can price one
+    parent at a time in a loop.
 
     Args:
         parent: The plan row or transfer to price.
@@ -384,13 +427,13 @@ def resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
         AmountUnresolvable: From the table's resolver, when the rule that owns
             *parent* cannot answer (or, for a row, when *basis* prices another
             scenario).
-        UnsupportedStateError: From :func:`resolve_transaction_amount`'s
+        UnsupportedStateError: From :func:`_resolve_transaction_amount`'s
             salary rule, for a row whose profile is in a state the tax law
             does not list (plan step salary:X-at-3).
     """
     if isinstance(parent, Transfer):
-        return resolve_transfer_amount(parent, basis)
-    return resolve_transaction_amount(parent, basis)
+        return _resolve_transfer_amount(parent, basis)
+    return _resolve_transaction_amount(parent, basis)
 
 
 def amounts_by_key(
@@ -402,7 +445,7 @@ def amounts_by_key(
     X-au-c2b), keyed by the side and valued by its parent (ruling
     **plan#1983**): a row by its id and its own plan, a transfer leg by its
     ``(transfer id, account id)`` and its transfer's plan
-    (:func:`resolve_amount`), so the one ``budgets`` map a page publishes
+    (:func:`_resolve_amount`), so the one ``budgets`` map a page publishes
     holds both shapes and both legs of one transfer read one figure -- the
     figure the transfer popover the same click opens shows
     (``routes._render_helpers.transfer_budgets``).  ``amounts_by_id`` and its
@@ -444,32 +487,72 @@ def amounts_by_key(
     read.  There is deliberately no ``.get(key, default)`` shape: a default
     here is a fabricated figure in a money path.
 
+    **It loads what it prices before it prices** (plan step plan#4093,
+    ruling plan#4121): whatever the parents miss of what the rules read is
+    re-selected first, over
+    :data:`~._input_graph.PRICING`, so the resolve below
+    runs no query whatever its caller loaded, and a set already loaded
+    costs none at all.  The load and the walk are the set door's one body
+    (:func:`._inputs._priced_each`), which :func:`amounts_by_key_or_none`
+    reads too.
+
     Args:
-        items: The loaded rows and transfer legs to price, the legs' parents
-            loaded with
-            :func:`~app.utils.amount_relationships.transfer_pricing_load_options`.
-            They may span accounts -- the basis is keyed on the owner, not on
-            one account -- but every one must belong to *basis*'s owner and
-            scenario.
+        items: The rows and transfer legs to price, loaded in whatever shape
+            the caller's own reads needed.  They may span accounts -- the
+            basis is keyed on the owner, not on one account -- but every one
+            must belong to *basis*'s owner and scenario.
         basis: The read pass's :class:`AmountBasis`.
 
     Returns:
         ``{cell_key: Decimal}`` covering every item; a row's key is its id.
 
     Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.  A refusal is never a fallback (see the module docstring).
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole and the
+            items after it are not priced.  A refusal is never a fallback
+            (see the module docstring).
         UnsupportedStateError: From the resolver, for a salary-linked row
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
-    return {
-        cell_key(item): resolve_amount(parent_of(item), basis)
-        for item in items
-    }
+    return _first_refusal_raised(
+        _priced_each(items, basis, PRICING, _resolve_amount),
+    )
 
 
-def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
+def amounts_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`amounts_by_key`'s map, ``None`` for an item it cannot price.
+
+    **Its per-item form** (ruling plan#4557): the same body
+    (:func:`._inputs._priced_each`), one load for the whole set, and a
+    refused item answers ``None`` alone where :func:`amounts_by_key`
+    refuses the set.  For a caller whose rule is that an item the amount
+    model cannot price is left as it is while its neighbours are priced --
+    the salary archive, which leaves such a row declared -- so that caller
+    asks its whole list once rather than a set of one per item around a
+    ``try``.  ``None`` is never a figure: the caller says what an unpriced
+    item means, and no default stands in for one.
+
+    Args:
+        items: The rows and transfer legs to price, as
+            :func:`amounts_by_key` takes them.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        UnsupportedStateError: From the resolver, as
+            :func:`amounts_by_key` raises it: no caller answers it per item.
+    """
+    return _refusals_as_none(
+        _priced_each(items, basis, PRICING, _resolve_amount),
+    )
+
+
+def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     """Return what a parent TRANSFER's amount is, by the rule that owns it.
 
     ``budget.transfers.amount`` is the second column ruling R-FI's CHECK covers,
@@ -494,7 +577,7 @@ def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     event, held as three rows until plan step ``balance:X-bi-6-4d-2`` deleted
     its two shadows (ruling **R-BAL166**) and as one since; the two legs are
     its PROJECTION, so the value's home is the parent and each leg is priced
-    as it, through :func:`resolve_amount` (ruling **plan#1983**).
+    as it, through :func:`_resolve_amount` (ruling **plan#1983**).
 
     **The OWN arm is asked FIRST, and on a loan payment that is the whole of
     R-JM.**  A transfer carrying a figure owns it whatever its template says, so
@@ -518,6 +601,10 @@ def resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     guard that cannot fire is a fence rather than a control.  The day a
     scenario-scoped producer prices a transfer, the check arrives with it.
 
+    **Private since plan#4093** (ruling plan#4123): it is reached only
+    through :func:`_resolve_amount`, so a caller prices a transfer as a leg
+    of it in a SET (:func:`amounts_by_key`), whose load runs first.
+
     Args:
         xfer: The :class:`~app.models.transfer.Transfer` to price.
         basis: The read pass's :class:`AmountBasis` (:func:`amount_basis`).
@@ -540,7 +627,7 @@ def _own_figure(amount, kind: str, row_id: int) -> Decimal:
     """Return a row's OWN stored figure, refusing a row that carries none.
 
     The OWN arm shared by rule 1 (:func:`_own_answer`) and by
-    :func:`resolve_transfer_amount`, exactly as :func:`_stated_amount` below is
+    :func:`_resolve_transfer_amount`, exactly as :func:`_stated_amount` below is
     the shared SERIES arm -- one per column the two tables carry, so neither
     pair can come to disagree about what "the row's own figure" means.
 
@@ -607,7 +694,7 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
     X-bu and X-bx are jointly what made that true; :func:`_own_figure` carries
     the account of how, because it is the leaf both steps were about.  What
     belongs here is the consequence: this arm is the ONE place a transaction's
-    plan column is read, :func:`resolve_transfer_amount` above is the one place
+    plan column is read, :func:`_resolve_transfer_amount` above is the one place
     the transfer column is, and the two spell it identically so the tables read
     alike.  X-bu's entry here recorded the arm as one of TWO copies with nothing
     holding them in step; X-bx deleted the other rather than re-pointing it, so
@@ -630,8 +717,9 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
 def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     """Rule 2: a paycheck is worth what its salary profile pays for that period.
 
-    Delegates to :func:`app.services.income_service.salary_net_for` over the
-    pass's :class:`~app.services.income_service.SalaryPricing`, which since
+    Delegates to :func:`app.services.salary_row_pricing.salary_net_for` over
+    the pass's :class:`~app.services.salary_row_pricing.SalaryPricing`, which
+    since
     plan step **X-au-d** is the only producer of a ROW's amount: generation
     used to write a second copy of this derivation into ``estimated_amount``
     and it now declares the row instead.
@@ -697,7 +785,7 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
     # this module's load path, the same reason ``amount_basis`` imports it at
     # call time (finding N-267).
     # pylint: disable=import-outside-toplevel
-    from app.services.income_service import salary_net_for
+    from app.services.salary_row_pricing import salary_net_for
     net = salary_net_for(txn, basis.salary)
     if net is None:
         raise AmountUnresolvable(
@@ -836,10 +924,13 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     sum already resolved on the payment's own due date.  Ruling **R-IJ** put
     both on the installment (as ruling D5 had put the escrow), so the
     derivation takes no date and the whole package makes no clock call --
-    an AST census over all thirteen modules, asserted by
-    ``test_amount_source.TestTheAmountModelReadsNoClock``.
-    Dormant on production (``budget.loan_payment_settings`` is empty), so this
-    rule prices ``$0.00`` there and is graded only on a seeded loan.
+    an AST census over every module in it, asserted by
+    ``test_amount_source.test_which_rule_prices_a_row``'s
+    ``TestTheAmountModelReadsNoClock``.
+
+    **Only a seeded loan grades it, whatever a database holds**: the
+    production harness, ``tests/manual/verify_amount_resolver.py``, resolves
+    transaction rows alone, and this rule prices a TRANSFER.
 
     Args:
         xfer: The loan-payment transfer being priced.  Its ``due_date`` and its
@@ -872,7 +963,8 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
 # rather than a chain of ``if``s so that adding a member to :class:`AmountRule`
 # without an answer for it raises at the lookup instead of falling through to
 # whichever branch happens to be last -- which is how a three-rule dispatch
-# silently becomes a two-rule one.  ``tests/test_services/test_amount_source.py``
+# silently becomes a two-rule one.
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the table against the enum, so the completeness is a predicate rather
 # than a comment.
 _RULE_ANSWERS = {
@@ -884,7 +976,8 @@ _RULE_ANSWERS = {
 # The same table for the OTHER row table, and the two are what make the four
 # rules total across both.  A transfer takes rule 1, rule 3 or rule 4; a
 # transaction takes any but rule 4, which stopped being a shadow rule at plan
-# step X-au-f-2 (ruling **R-BAL10**).  ``tests/test_services/test_amount_source.py``
+# step X-au-f-2 (ruling **R-BAL10**).
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the UNION of the two against the enum -- so a rule with an answer in
 # neither table is caught -- and each table's own key set besides, so a member
 # added to :class:`AmountRule` has to arrive with a decision about BOTH rather

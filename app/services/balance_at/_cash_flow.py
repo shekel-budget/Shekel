@@ -39,7 +39,8 @@ from app.utils.money import round_money
 
 from ._context import BalanceContext
 
-from . import _cash_fold
+from . import _cash_day_facts, _cash_fold
+from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
 from ._inputs import _require_scenario
 
 _ONE_DAY = timedelta(days=1)
@@ -282,12 +283,61 @@ def cash_daily_balance_series(
     return OrderedDict((day, folded[day]) for day in days)
 
 
+def cash_estimated_flows(
+    account: Account,
+    ctx: BalanceContext,
+    first_day: date,
+    last_day: date,
+) -> "list[EstimatedFlow]":
+    """Return the account's estimated occurrences attributed to a day in the range.
+
+    The ESTIMATED tier's occurrences one at a time, past the last saved
+    paycheck (plan step ``pay_calendar:C9``, task plan#3945): the analytics
+    month card lists them where it lists a row, so its day entries and the
+    balance line under them read the one list this pass's cash fold folds
+    (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`).  Each is placed
+    on the day a written row would be, its attribution day; its cash lands
+    there too unless ruling R-G's ``as_of + 1`` floor lifts it, which past the
+    last saved paycheck happens only on a pass dated past a projected payday.
+
+    Args:
+        account: The account whose estimated tier to read.  Its kind is NOT
+            consulted; must be session-attached.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        first_day: Inclusive first day of the range.
+        last_day: Inclusive last day of the range.
+
+    Returns:
+        The :class:`~._cash_estimate.EstimatedFlow` records attributed within
+        the range, in the tier's order; empty for a range inside the saved
+        schedule, which assembles no fold and walks nothing.
+
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario.
+        TypeError: When ``first_day`` / ``last_day`` are not civil
+            :class:`datetime.date` values -- a ``datetime`` INCLUDED.
+        AmountUnresolvable: When a definition states no price for an
+            occurrence -- exactly where its written row would refuse.
+    """
+    _require_scenario(ctx)
+    _require_civil_date(
+        "cash_estimated_flows", first_day=first_day, last_day=last_day,
+    )
+    if not past_the_last_saved_paycheck(ctx, last_day):
+        return []
+    estimate = _cash_fold.assembled_fold(account, ctx).estimate
+    return [
+        flow for flow in estimate.flows_through(last_day)
+        if flow.attributed_on >= first_day
+    ]
+
+
 def cash_daily_facts_series(
     account: Account,
     ctx: BalanceContext,
     first_day: date,
     last_day: date,
-) -> "_cash_fold.CashDaySeries":
+) -> "_cash_day_facts.CashDaySeries":
     """Return each day's cash-flow balance beside the three tiers that moved it.
 
     :func:`cash_daily_balance_series` with the day's MOVEMENT split out, for a
@@ -335,12 +385,12 @@ def cash_daily_facts_series(
     )
     days = days_in_range(first_day, last_day)
 
-    series = _cash_fold.day_facts(_cash_fold.assembled_fold(account, ctx), days)
+    series = _cash_day_facts.day_facts(_cash_fold.assembled_fold(account, ctx), days)
     # Re-keyed into range order, which a dict comprehension over an unordered
     # sample list does not promise.  An inverted range yields no days and still
     # reports the day the books opened -- the account HAS an opening whether or
     # not the caller asked about a day it falls in.
-    return _cash_fold.CashDaySeries(
+    return _cash_day_facts.CashDaySeries(
         facts=OrderedDict((day, series.facts[day]) for day in days),
         opened_on=series.opened_on,
     )
@@ -418,7 +468,7 @@ def records_balance_at(
     :attr:`~._assertions.CashAnchorCorrection.balance_before` is
     documented as the running balance *just before this assertion resets it*,
     which is exactly this question, already public and already the figure the
-    LOAN side's drift card renders (``loan_posting_service._display``:
+    LOAN side's drift card renders (``loan_walk_reads``:
     ``computed``).  Subtracting correction deltas out of
     :func:`cash_balance_at` instead would be a second statement of the fold's
     step rule, and this field is the rule's own output.  *It was also WRONG
@@ -479,7 +529,7 @@ class CashAnchorRow:
     """One recorded balance, beside what the ledger held just before it.
 
     The display row of :func:`cash_anchor_history`, and the cash twin of
-    :class:`app.services.loan_posting_service.LoanAnchorDrift`.
+    :class:`app.services.loan_walk_reads.LoanAnchorDrift`.
 
     **:attr:`ledger` and :attr:`correction` are OPTIONAL, and their absence is
     a statement rather than a gap.**  Both are ``None`` exactly where the pair
@@ -747,7 +797,7 @@ def cash_anchor_history(
 
     **It takes no valuation date, and that is exact rather than an omission.**
     The loan twin
-    (:func:`app.services.loan_posting_service.loan_balance_anchor_history`)
+    (:func:`app.services.loan_walk_reads.loan_balance_anchor_history`)
     filters its anchors to ``anchor_date <= as_of`` because a loan anchor can
     be dated ahead of a display date.  A cash assertion cannot:
     :func:`app.services.anchor_service.resolve_observation_day` refuses a day

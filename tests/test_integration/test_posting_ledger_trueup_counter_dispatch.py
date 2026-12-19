@@ -17,32 +17,30 @@ What these cases pin, and each is a thing that could ship wrong on its own:
   onto the books is not something earned;
 * BALANCE NEUTRALITY -- the linked leg, and therefore every balance the app
   reports for the account, is byte-identical either side of the ruling;
-* the SELF-MIGRATION -- an account whose true-up is already posted against
-  equity re-points on the next sync, with no backfill, as one balanced delta;
+* the RE-TYPE -- an account re-typed after its true-up books that true-up on
+  the new counter, its linked leg unmoved;
 * the STATEMENTS -- the income statement reports the gain BELOW net income and
   the balance sheet still ties out, which are the two ways this change could
   have gone silently wrong (counted as earnings, or left out of equity).
 
-The oracle is deliberately independent of the writer: every assertion reads
-``budget.account_postings`` back through test-authored queries, and the
-statement cases read the public report functions rather than the chart.
+The oracle is deliberately the suite's own: every assertion reads
+the worked-out ledger (``tests/_ledger_reads.py``) back through test-authored
+queries, and the statement cases read the public report functions rather than
+the chart.
 """
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    PostingSourceEnum,
 )
 from app.extensions import db as _db
 from app.models.account import Account
-from app.models.journal_entry import JournalEntry, Posting
-from app.models.ledger_account import LedgerAccount
-from app.services import account_posting_service, ledger_report_service
+from app.services import ledger_report_service
+from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_report_service import StatementWindow
 from app.utils.dates import display_today
 from app.services.pay_calendar import calendar_for
@@ -51,9 +49,7 @@ from app.services.ledger_lines import (
     chart_record_type,
     linked_key,
 )
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import ledger_net, owner_worked_out_lines
-from tests._stored_ledger import ledger_account_of_kind
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -76,20 +72,22 @@ _TRUE_UP_COUNTER_BY_TYPE = [
 ]
 
 
-def _correction_legs(account_id, source_kind):
-    """Return ``{(kind name, class name): net}`` of one correction kind on an account.
+def _correction_legs(account_id, booked_on):
+    """Return ``{(kind name, class name): net}`` of an account's corrections of one day.
 
-    Off the worked-out read, over every key whose record is the account: its own
-    line and its correction counters, because a re-typed true-up moves only the
-    counter side.  A cell netting ``$0.00`` is left out.  Named by the enums' string
-    values so a case states the row it means.
+    Off the worked-out read's lines budgeted in no paycheck, over every key whose
+    record is the account: its own line and its correction counters, because a
+    re-typed true-up moves only the counter side.  The fixtures' books open before
+    any balance check (:func:`_opening_day`), and every true-up is checked on
+    :func:`_true_up_day`, so a day is one correction.  A cell netting ``$0.00`` is
+    left out.  Named by the enums' string values so a case states the row it means.
     """
-    source_kind_id = ref_cache.posting_source_id(source_kind)
     owner_id = _db.session.get(Account, account_id).user_id
     nets = {}
     for _scenario_id, line in owner_worked_out_lines(_db.session, owner_id):
         if (
-            line.source_kind_id == source_kind_id
+            line.budgeted_period_id is None
+            and line.entry_date == booked_on
             and chart_record_type(line.key) is Account
             and line.key.record_id == account_id
         ):
@@ -101,20 +99,27 @@ def _correction_legs(account_id, source_kind):
 _TRUE_UP_DAYS_AFTER_OPENING = 1
 
 
+def _opening_day(account) -> date:
+    """Return the civil day *account*'s books opened on, where its opening is booked."""
+    return account_opening_fact(account.id).opened_on
+
+
 def _true_up_day() -> date:
     """Return the civil day every fixture true-up in this module is observed on."""
     return display_today() - timedelta(days=3 - _TRUE_UP_DAYS_AFTER_OPENING)
 
 
 def _true_up(account, balance, days_after_opening=None):
-    """Assert a later balance on *account* and drive the reconcile.
+    """Assert a later balance on *account*.
 
     Appends the ``AccountAnchorHistory`` row the true-up door would stage,
     observed *days_after_opening* days after the opening's own day (defaulting
-    to :data:`_TRUE_UP_DAYS_AFTER_OPENING`), then runs the SAME all-scenarios
-    sync the chokepoint calls.  A case asserting TWICE passes an explicit
-    offset for the second, so the two land on different civil days and
-    therefore in different correction keys.
+    to :data:`_TRUE_UP_DAYS_AFTER_OPENING`); the worked-out ledger books its
+    correction from that row when read.  (It also ran the stored ledger's
+    all-scenarios sync, as the chokepoint did, until plan task plan#3132; the
+    chokepoint's went at plan task plan#3076.)  A case asserting TWICE passes
+    an explicit offset for the second, so the two land on different civil
+    days and therefore in different correction keys.
 
     **The day comes off the opening's ``observed_on``, not its ``created_at``.**
     An account's opening is RECORDED now and observed three days back, so
@@ -154,9 +159,6 @@ def _true_up(account, balance, days_after_opening=None):
         ),
     ))
     _db.session.flush()
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
 
 
 def account_asset_class_name(account):
@@ -189,14 +191,16 @@ def _fund_before_the_opening(seed_user, account, amount):
 
 
 def _retype(account, type_name):
-    """Re-type *account* in place and drive the sync the route drives.
+    """Re-type *account* in place, as the route does.
 
     The state every production modelled account is in the moment this code
-    deploys, reproduced without a migration: the true-up is already posted
-    against equity, and the dispatch now names a different counter row for it.
-    ``routes.accounts.crud.update_account`` does exactly this pair -- assign the
-    type, then ``sync_account_anchor_postings_all_scenarios`` -- inside one
-    request.
+    deploys, reproduced without a migration: the true-up is already booked,
+    and the dispatch now names a different counter row for it.
+    ``routes.accounts.crud.update_account`` assigns the type inside one
+    request, and the worked-out ledger re-reads every true-up under the new
+    type (ruling plan#2880).  (Both the route and this helper then ran
+    ``sync_account_anchor_postings_all_scenarios`` on the stored ledger, until
+    plan tasks plan#3076 and plan#3132.)
     """
     # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
     # pylint: disable=import-outside-toplevel
@@ -207,9 +211,6 @@ def _retype(account, type_name):
     )
     _db.session.flush()
     _db.session.expire(account)
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
 
 
 
@@ -246,7 +247,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "1150.00")
 
             true_up_legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             )
             assert true_up_legs == {
                 ("linked", account_asset_class_name(account)):
@@ -276,20 +277,23 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "1150.00")
 
             opening_legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_OPENING,
+                account.id, _opening_day(account),
             )
             assert opening_legs == {
                 ("linked", account_asset_class_name(account)):
                     Decimal("1000.00"),
                 ("anchor_equity", "Equity"): Decimal("-1000.00"),
             }
-            # And the true-up's counter row really is a DIFFERENT row whenever
-            # the dispatch names one -- otherwise this case would pass on an
-            # account that never dispatched at all.
+            # And the true-up's counter really is a DIFFERENT key whenever the
+            # dispatch names one -- otherwise this case would pass on an
+            # account that never dispatched at all.  1150.00 asserted -
+            # 1000.00 opened = a 150.00 true-up, booked -150.00 on its counter.
             if expected_kind is not LedgerAccountKindEnum.ANCHOR_EQUITY:
-                assert ledger_account_of_kind(
-                    _db.session, account.id, expected_kind,
-                ) is not None
+                assert ledger_net(
+                    _db.session,
+                    account_counter_key(expected_kind, account.id),
+                    seed_user["scenario"].id,
+                ) == Decimal("-150.00")
 
     def test_an_opening_the_records_explain_still_leaves_a_gain_a_gain(
         self, app, db, seed_user,
@@ -326,15 +330,12 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                 seed_user, "Roth IRA", "Explained Opening", "1000.00",
             )
             _fund_before_the_opening(seed_user, account, "1000.00")
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                account.id,
-            )
             # The opening books the account's STORED equity, whatever the
             # records happen to explain -- which is the premise that replaced
             # "the opening books nothing" and the reason no delta-keyed rule
             # can re-elect it.
             assert _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_OPENING,
+                account.id, _opening_day(account),
             ) == {
                 ("linked", "Asset"): Decimal("1000.00"),
                 ("anchor_equity", "Equity"): Decimal("-1000.00"),
@@ -383,7 +384,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "22909.02")
 
             assert _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             ) == {
                 ("linked", account_asset_class_name(account)):
                     Decimal("22909.02"),
@@ -421,26 +422,27 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             )
 
 
-class TestThePostedLedgerSelfMigrates:
-    """An already-posted equity true-up re-points on the next sync, no backfill."""
+class TestARetypeRePointsTheTrueUp:
+    """An equity true-up re-points to the new counter once the account is re-typed."""
 
     def test_an_equity_trueup_re_points_to_unrealized_change(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
-        """The reconcile emits ONE balanced delta and the linked leg does not move.
+        """The true-up moves to the gain line and the linked leg does not move.
 
-        The upgrade path this step ships with: the migration seeds ref rows and
-        moves no leg, because the reconcile reads back EVERY leg of a
-        correction key and drives it to the new target.  Reproduced by posting
-        the true-up while the account still classifies as Checking, re-typing
-        it to a Roth IRA, and re-syncing -- which is exactly the state every
-        production modelled account is in the moment this code deploys.
+        The upgrade path this step shipped with: the migration seeds ref rows
+        and moves no leg, because the stored ledger's reconcile read back EVERY
+        leg of a correction key and drove it to the new target (until plan task
+        plan#3076).  Reproduced by booking the true-up while the account still
+        classifies as Checking, then re-typing it to a Roth IRA -- which is
+        exactly the state every production modelled account was in the moment
+        this code deployed.
 
         Two things are asserted because either alone would pass a broken
         implementation: the true-up's $150.00 leaves equity for the gain line, and
-        the linked ledger is UNCHANGED (the migration is balance-neutral).  The
-        read holds no reversal, so the parity line grades that the store reversed
-        the old leg rather than leaving it behind to double-count equity.
+        the linked ledger is UNCHANGED (the migration is balance-neutral).
+        Since plan#2914 both are graded on the worked-out read, which books the
+        true-up by the account's current type.
         """
         with app.app_context():
             account = _opened_account(
@@ -475,81 +477,6 @@ class TestThePostedLedgerSelfMigrates:
             assert ledger_net(_db.session, linked, scenario_id) == (
                 linked_before
             )
-            assert_ledger_parity(db.session, scenario_id)
-
-    def test_a_second_sync_after_the_re_point_writes_nothing(
-        self, app, db, seed_user,
-    ):
-        """The re-point happens ONCE, however many times the sync runs.
-
-        **This case exists because the implementation failed it**, and it
-        failed on real data: a second deploy backfill against a production
-        clone re-emitted all 14 re-point deltas, and every pass after it would
-        have too -- the value-change row growing without bound, equity
-        shrinking to match, and the linked ledger and the trial balance both
-        perfectly correct the whole way, so nothing else would have said a word.
-
-        The cause was the posted-side reader's SCOPE.  It selected the entries
-        carrying a leg on the account's LINKED ledger, which was sound while
-        every correction had one; a re-point moves only the counter side, so
-        its delta entry has no linked leg and the reader could not see the very
-        entry it had just written.
-        ``_posting_reconcile.posted_correction_legs`` now scopes to the
-        account's own chart rows.
-
-        **The RE-POINT is the whole precondition, and a first version of this
-        case did not reach it** (adversarial review, 2026-08-14): it opened the
-        account as a Roth, so every correction booked straight to the gain row,
-        carried a linked leg, and stayed visible to the narrow reader -- the
-        entire suite passed with the fix reverted.  The account must therefore
-        be re-typed FIRST, and the assertion is an ENTRY COUNT, so a second
-        delta that happened to net to zero still fails.
-        """
-        with app.app_context():
-            account = _opened_account(
-                seed_user, "Checking", "Idempotent Re-point", "1000.00",
-            )
-            _true_up(account, "1150.00")
-            _retype(account, "Roth IRA")
-            entries_after_the_re_point = _correction_entry_count(account.id)
-
-            for _ in range(2):
-                account_posting_service.\
-                    sync_account_anchor_postings_all_scenarios(account.id)
-
-            assert _correction_entry_count(account.id) == (
-                entries_after_the_re_point
-            )
-
-    def test_the_re_point_leaves_every_entry_balanced(
-        self, app, db, seed_user,
-    ):
-        """No entry sums to anything but zero after the move.
-
-        The delta the re-point emits carries a reversal leg and a fresh leg and
-        no linked leg at all (its delta is zero and is dropped), which is the
-        one entry shape this step introduces.  A whole-ledger sweep is the
-        cheapest way to say that shape is legal.
-        """
-        with app.app_context():
-            account = _opened_account(
-                seed_user, "Checking", "Balanced Re-point", "1000.00",
-            )
-            _true_up(account, "1015.01")
-            # The re-type is what PRODUCES the counter-only entry this case
-            # sweeps for; without it no such entry exists and the sweep is
-            # vacuous (adversarial review, 2026-08-14).
-            _retype(account, "Money Market")
-
-            unbalanced = _db.session.execute(_db.text("""
-                SELECT je.id, SUM(p.amount)
-                FROM budget.journal_entries je
-                JOIN budget.account_postings p ON p.journal_entry_id = je.id
-                GROUP BY je.id
-                HAVING SUM(p.amount) <> 0
-            """)).all()
-            assert unbalanced == []
-
 
 class TestTheStatementsReportTheDifference:
     """The two ways this change could have gone silently wrong."""
@@ -720,7 +647,7 @@ class TestTheDispatchIsNotVacuous:
         # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
         # pylint: disable=import-outside-toplevel
         # The dispatch table lives in the worked-out chart since plan task
-        # plan#2526 (it was ``ledger_account_service._counters``'), so the
+        # plan#2526 (it was ``ledger_account_service._counters``), so the
         # planted regression is planted there.
         from app.services.ledger_lines import _chart
 
@@ -738,54 +665,10 @@ class TestTheDispatchIsNotVacuous:
             _true_up(account, "1150.00")
 
             legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             )
             assert ("unrealized_change", "Unrealized") not in legs, (
                 "the planted regression did not take effect, so the dispatch "
                 "cases above are not testing the dispatch"
             )
             assert legs[("anchor_equity", "Equity")] == Decimal("-150.00")
-
-    def test_the_unrealized_class_is_credit_normal(self, app, db):
-        """A gain presents POSITIVE, which only holds if the seed is right.
-
-        ``is_debit_normal`` has no server default and is set by the seed alone;
-        seeding it TRUE would invert every unrealized figure on both statements
-        while leaving the trial balance closed, so it is pinned where the
-        reader actually consults it.
-        """
-        with app.app_context():
-            class_id = ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.UNREALIZED,
-            )
-            assert ref_cache.ledger_class_is_debit_normal(class_id) is False
-
-
-def _correction_entry_count(account_id):
-    """Return how many anchor-correction journal entries an account carries.
-
-    Counted over the account's OWN chart rows rather than its linked row, for
-    the reason ``_posting_reconcile.posted_correction_legs`` is scoped that way:
-    a re-point delta touches only counter rows, so a linked-scoped count would
-    be blind to exactly the entries the idempotency case is about.
-    """
-    entry_ids = (
-        _db.session.query(Posting.journal_entry_id)
-        .join(LedgerAccount, Posting.ledger_account_id == LedgerAccount.id)
-        .filter(LedgerAccount.account_id == account_id)
-    )
-    correction_sources = [
-        ref_cache.posting_source_id(source)
-        for source in (
-            PostingSourceEnum.ACCOUNT_OPENING,
-            PostingSourceEnum.ACCOUNT_TRUEUP,
-        )
-    ]
-    return (
-        _db.session.query(JournalEntry)
-        .filter(
-            JournalEntry.source_kind_id.in_(correction_sources),
-            JournalEntry.id.in_(entry_ids),
-        )
-        .count()
-    )

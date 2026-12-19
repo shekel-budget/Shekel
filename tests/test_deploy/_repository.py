@@ -1,0 +1,52 @@
+"""The repository Shekel's deploy names, read from the one line of ``deploy/shekel-deploy.sh``
+that names it (ruling D12, plan#4384 point 2), and what the script builds from it: the address a
+new target is pulled from and the identity cosign must find on the image's signature.
+
+A test that needs the repository reads it here rather than spelling it, so a move of the code
+is the script's one line.  ``test_image_signing``'s ``TestTheDeployNamesTheRepositoryOnce``
+holds that line to the repository this checkout's ``origin`` names, which fails CI until the
+deploy moves with the code; the deploy's behaviour tests drive the script and expect the
+address and the identity built here.  Those two are built a second time here, by the rule the
+script's comments state, on purpose: read back from the script, they would grade nothing.
+"""
+from __future__ import annotations
+
+import re
+
+from tests._repo_root import REPO_ROOT
+
+#: The deploy script, which names the repository once.
+DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
+
+#: The functions the script runs, which it sources from beside itself (ruling plan#3544).
+DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
+
+#: The script's line naming the repository: ``REPOSITORY="owner/name"``, alone on its line.
+NAMING_LINE = re.compile(r'^REPOSITORY="(?P<repository>[\w.-]+/[\w.-]+)"$', re.MULTILINE)
+
+
+def named() -> str:
+    """``owner/name``, the repository the deploy script names on its one line.
+
+    Raises:
+        AssertionError: when the script holds no such line, or more than one.
+    """
+    lines = NAMING_LINE.findall(DEPLOY_SCRIPT.read_text(encoding="utf-8"))
+    assert len(lines) == 1, (
+        f"{DEPLOY_SCRIPT} names the repository on {len(lines)} lines shaped "
+        f'REPOSITORY="owner/name", where it names it on exactly one: {lines}'
+    )
+    return lines[0]
+
+
+def image_address() -> str:
+    """Where the script pulls a new target from by default: GHCR's package of the repository,
+    in the lowercase GHCR names a package in."""
+    return f"ghcr.io/{named().lower()}"
+
+
+def signing_identity() -> str:
+    """The one signer the script accepts: the image-build workflow of the repository, as it
+    runs on ``main``, which is the whole of the SAN keyless signing writes into the
+    certificate."""
+    return f"https://github.com/{named()}/.github/workflows/docker-publish.yml@refs/heads/main"

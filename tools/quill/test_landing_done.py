@@ -14,7 +14,7 @@ the marker of a hotfix ``main`` holds.  R-BAL391 re-heard the second: a delete p
 commit the change brings shows it in a change of its own, no merge (the widening's review,
 ``plan-tracker-2026-10-23/l1_widening_review_probes/p_revert_in_branch.py``: a revert made in a
 branch that merged the other in).  Every history is built and judged by the builders
-``test_landing.py`` shares (:mod:`tools.quill._histories`); no test here reads the tracker.
+``test_landing.py`` shares (:mod:`tools.quill._histories`); no test here asks the door.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _code(tmp_path):
 @pytest.fixture(name="check")
 def _check(capsys, code):
     """Judge pull request #600 of branch ``head`` at ``head_sha`` into ``base``, whose tip is
-    ``onto`` (:func:`_histories.judging`), the tracker never read: its exit status, output
+    ``onto`` (:func:`_histories.judging`), the door never asked: its exit status, output
     and error."""
     judged = judging(capsys, code[0])
     return lambda onto, head_sha, head, base="dev": judged(onto, head_sha, head, base, never)
@@ -517,7 +517,7 @@ def test_a_branch_bringing_mains_delete_lands_where_main_shipped_the_card_again(
 @pytest.mark.parametrize("into", ["dev", "main"])
 def test_an_app_change_lands_while_dev_and_main_conflict_on_a_marker(check, code, into):
     """In a week dev and main conflict on card 7's marker, a change of app code alone, into
-    either, leaves the conflict as it was: it lands, the tracker never read."""
+    either, leaves the conflict as it was: it lands, the door never asked."""
     root, base = code
     dev, main_tip = _reshipped(root, base, 7)
     run(root, "update-ref", "refs/remotes/origin/dev", dev)
@@ -604,8 +604,8 @@ def test_a_gitlink_at_a_cards_marker_is_no_marker_even_from_its_claim(check, cod
 def test_a_gitlink_through_the_records_door_is_no_marker(check, code, beside):
     """A change into main adding a gitlink at ``plan/ships/2``, alone or beside card 3's
     marker file, adds something that is no card's marker, so it is no records-only change:
-    rule 1 refuses the gitlink, card 3 may then be recorded only by card/3, and the tracker
-    is never read."""
+    rule 1 refuses the gitlink, card 3 may then be recorded only by card/3, and the door is
+    never asked."""
     root, base = code
     on = commit_files(root, base, "records", {marker(3): "landed before\n"}) if beside else base
     status, out, _ = check(base, _gitlink(root, on, 2), "records", base="main")

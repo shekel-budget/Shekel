@@ -106,11 +106,11 @@ No trigger is attached and ``EXPECTED_TRIGGER_COUNT`` is unchanged.
 renamed and the new column with no change here.
 
 **Inline seed rationale.**  The three rows are seeded here rather than deferred
-to the entrypoint's ``seed_reference_data`` pass, so ``ref_cache.init()``
+to the deploy's ``seed_reference_data`` pass, so ``ref_cache.init()``
 resolves ``SettlementBasisEnum`` immediately after a bare ``flask db upgrade`` --
 an enum member with no matching row is a fatal ``RuntimeError`` at app start.
 ``ON CONFLICT (name) DO NOTHING`` keeps it idempotent against a re-run and
-against the entrypoint's later reseed, which carries the identical rows via
+against the deploy's later reseed, which carries the identical rows via
 ``app/ref_seeds.py``.
 
 **Downgrade restores every row's effective figure exactly**, and it is keyed on

@@ -21,13 +21,13 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from scripts import private_cluster
+from tests.test_scripts._stub_docker import MADE, WORKS, Behaviour, Stub
 
 # Fixed and plainly not secrets: a token is any 32 lowercase hex digits.
 _TOKEN = "01" * 16
@@ -40,162 +40,8 @@ _LABEL = f"shekel.private_cluster.token={_TOKEN}"
 _LISTED = f"ps --all --quiet --filter label={_LABEL}"
 # What a start asks the daemon before it makes anything (``private_cluster.daemon``).
 _ASKED = "info --format {{.SecurityOptions}}"
-# The id the stub gives the container a start makes.
-_MADE = "c0ffee"
-_CONTAINER_LEFT = (f"container {_MADE} of cluster {_TOKEN} survived teardown -- remove it by "
-                   f"hand ('docker rm -fv {_MADE}').")
-
-
-@dataclass(frozen=True)
-class _Behaviour:
-    """How the stub ``docker`` behaves; each default is a daemon that works.
-
-    ``run`` refuses a name a container already holds, as docker does ("Conflict"), and
-    otherwise makes the container ``c0ffee``, keeping its name and its ``--label``, and,
-    unless ``socket`` is ``"missing"``, the socket in the directory mounted at ``/sockets``
-    as postgres would; ``socket="pinned"`` then takes the write bit off that directory, so
-    the socket cannot be unlinked and the directory survives a stop.  Given a ``run_error``,
-    ``run`` instead writes those bytes on stderr and exits 125, making nothing.  ``ps``
-    lists the ids of the containers whose label is exactly the one its filter names (any
-    value, given only the key, as docker's filter does), or exits 1 as an ``unreachable``
-    daemon does; ``rm`` removes the containers it is given by id or by name unless
-    ``survives``; ``exec`` (the readiness probe, or ``client``'s tool) answers ``ready``, and
-    given ``-i`` first echoes its stdin and writes on stderr the daemon it was handed
-    (``DOCKER_HOST``); ``info`` says the daemon is rootless unless ``rootless`` is False.  The
-    command
-    named ``slow`` takes 2 seconds; a ``run`` CLI signalled in that wait exits at once and
-    its create lands 0.5 s later, as the daemon finishes a create its CLI abandoned (the
-    delta review of bb2f1492a's MEDIUM-A).
-    """
-
-    run_error: bytes = b""
-    ready: bool = True
-    socket: str = "made"
-    survives: bool = False
-    unreachable: bool = False
-    slow: str = ""
-    rootless: bool = True
-
-
-_WORKS = _Behaviour()
-
-
-@dataclass(frozen=True)
-class _Stub:
-    """A case's stub ``docker``: it lives in ``bin``, records each command it is given in
-    ``docker-calls``, and holds each container as a file in ``containers`` named by its id,
-    holding its name and its label."""
-
-    home: Path
-
-    @property
-    def binaries(self) -> Path:
-        """The directory the stub is put first on ``PATH`` from."""
-        return self.home / "bin"
-
-    @property
-    def containers(self) -> Path:
-        """The directory holding one file per container the stub's daemon holds."""
-        return self.home / "containers"
-
-    @property
-    def made(self) -> Path:
-        """The file that stands for the container a start makes, while it exists."""
-        return self.containers / _MADE
-
-    def hold(self, container: str, name: str, label: str = "") -> Path:
-        """Give the daemon a container no start of this case made; its file."""
-        held = self.containers / container
-        held.write_text(f"{name}\n{label}", encoding="utf-8")
-        return held
-
-    def calls(self) -> list[str]:
-        """Every command the stub was given, in order; none if it was never run."""
-        recorded = self.home / "docker-calls"
-        if not recorded.exists():
-            return []
-        return recorded.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-
-    def write(self, behaviour: _Behaviour) -> None:
-        """Write the stub ``docker``, behaving as ``behaviour`` says."""
-        self.binaries.mkdir()
-        self.containers.mkdir()
-        bind = ("        listener.bind(os.path.join(host, '.s.PGSQL.5432'))"
-                if behaviour.socket != "missing" else "        pass")
-        recorded = self.home / "docker-calls"
-        (self.binaries / "docker").write_text(
-            "#!/usr/bin/env python3\n"
-            "import os, signal, socket, sys, time\n"
-            "args = sys.argv[1:]\n"
-            # surrogateescape: a socket path may hold a byte that is not UTF-8.
-            f"open({str(recorded)!r}, 'a', encoding='utf-8', errors='surrogateescape')"
-            ".write(' '.join(args) + chr(10))\n"
-            "cmd = args[0] if args else ''\n"
-            f"box = {str(self.containers)!r}\n"
-            "def option(flag):\n"
-            "    return args[args.index(flag) + 1]\n"
-            "def held():\n"
-            "    return {c: open(os.path.join(box, c)).read().split(chr(10))\n"
-            "            for c in os.listdir(box)}\n"
-            "def create():\n"
-            f"    open(os.path.join(box, {_MADE!r}), 'w').write(\n"
-            "        option('--name') + chr(10) + option('--label'))\n"
-            "    for mount in [args[i + 1] for i, a in enumerate(args) if a == '-v']:\n"
-            "        host = mount.rsplit(':', 1)[0]\n"
-            "        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-            # Bound and deliberately NOT unlinked: the file must outlive the stub.
-            f"{bind}\n"
-            f"        if {behaviour.socket == 'pinned'!r}:\n"
-            "            os.chmod(host, 0o555)\n"
-            "def abandoned(signum, _frame):\n"
-            "    if os.fork() == 0:\n"
-            # The daemon's side holds none of the CLI's pipes, so the caller is not kept
-            # waiting for it.
-            "        os.close(1)\n"
-            "        os.close(2)\n"
-            "        time.sleep(0.5)\n"
-            "        create()\n"
-            "        os._exit(0)\n"
-            "    sys.exit(128 + signum)\n"
-            f"if cmd == {behaviour.slow!r}:\n"
-            "    if cmd == 'run':\n"
-            "        signal.signal(signal.SIGINT, abandoned)\n"
-            "        signal.signal(signal.SIGTERM, abandoned)\n"
-            "    time.sleep(2)\n"
-            "if cmd == 'run':\n"
-            f"    if {behaviour.run_error!r}:\n"
-            f"        sys.stderr.buffer.write({behaviour.run_error!r})\n"
-            "        sys.exit(125)\n"
-            "    if any(n == option('--name') for n, _ in held().values()):\n"
-            "        print('Conflict. The container name is already in use', file=sys.stderr)\n"
-            "        sys.exit(125)\n"
-            "    create()\n"
-            f"    print({_MADE!r})\n"
-            # ``rm`` takes an id or a name, as docker does.
-            "elif cmd == 'rm':\n"
-            "    for c, (name, _) in held().items():\n"
-            f"        if (c in args[2:] or name in args[2:]) and not {behaviour.survives!r}:\n"
-            "            os.remove(os.path.join(box, c))\n"
-            "elif cmd == 'ps':\n"
-            f"    if {behaviour.unreachable!r}:\n"
-            "        print('Cannot connect to the Docker daemon', file=sys.stderr)\n"
-            "        sys.exit(1)\n"
-            # A filter naming only the label's key lists every value, as docker's does.
-            "    wanted = option('--filter').split('=', 1)[1]\n"
-            "    for c, (_, label) in held().items():\n"
-            "        if wanted in (label, label.split('=', 1)[0]):\n"
-            "            print(c)\n"
-            "elif cmd == 'exec':\n"
-            "    if '-i' in args:\n"
-            "        sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
-            "        sys.stderr.write(os.environ.get('DOCKER_HOST', ''))\n"
-            f"    sys.exit(0 if {behaviour.ready!r} else 1)\n"
-            "elif cmd == 'info':\n"
-            f"    print({'[name=rootless]' if behaviour.rootless else '[name=seccomp]'!r})\n"
-            "sys.exit(0)\n",
-            encoding="utf-8",
-        )
-        (self.binaries / "docker").chmod(0o755)
+_CONTAINER_LEFT = (f"container {MADE} of cluster {_TOKEN} survived teardown -- remove it by "
+                   f"hand ('docker rm -fv {MADE}').")
 
 
 @pytest.fixture(name="runtime", autouse=True)
@@ -212,12 +58,12 @@ def _runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 @pytest.fixture(name="docker")
-def _docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., _Stub]:
+def _docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Stub]:
     """Put a stub ``docker`` first on ``PATH``, behaving as the case asks; the stub."""
 
-    def install(behaviour: _Behaviour = _WORKS) -> _Stub:
+    def install(behaviour: Behaviour = WORKS) -> Stub:
         """Write the stub ``docker`` and put it first on ``PATH``; the stub."""
-        stub = _Stub(tmp_path)
+        stub = Stub(tmp_path)
         stub.write(behaviour)
         monkeypatch.setenv("PATH", f"{stub.binaries}:/usr/bin:/bin")
         return stub
@@ -244,7 +90,7 @@ def test_a_started_cluster_is_reached_by_its_socket_and_stopping_it_leaves_nothi
     them: the start writes them there as bytes, never through ``sys.stdout`` (K1a commit B3)."""
     stub = docker()
     assert private_cluster.main(["start", _NAME, _TOKEN, _IMAGE]) == 0
-    assert capfd.readouterr().out.splitlines() == [str(runtime / _DIRECTORY), _MADE]
+    assert capfd.readouterr().out.splitlines() == [str(runtime / _DIRECTORY), MADE]
     assert (runtime / _DIRECTORY / ".s.PGSQL.5432").is_socket()
     assert (runtime / _DIRECTORY).stat().st_mode & 0o777 == 0o777
     assert private_cluster.main(["stop", _TOKEN]) == 0
@@ -253,8 +99,8 @@ def test_a_started_cluster_is_reached_by_its_socket_and_stopping_it_leaves_nothi
     assert not stub.made.exists()
     calls = stub.calls()
     assert calls[0] == _ASKED and calls[1].startswith("run ") and calls[2:] == [
-        f"exec -e PGHOST=/sockets -e PGUSER=shekel_user {_MADE} pg_isready -q", _LISTED,
-        f"rm -fv {_MADE}", _LISTED]
+        f"exec -e PGHOST=/sockets -e PGUSER=shekel_user {MADE} pg_isready -q", _LISTED,
+        f"rm -fv {MADE}", _LISTED]
 
 
 def test_a_token_is_new_each_time_and_is_one_a_start_takes(capsys):
@@ -286,12 +132,12 @@ def test_client_becomes_the_tool_in_the_container_its_bytes_and_status_the_tool_
     bytes it reads reach the tool, its stdout and exit status are the tool's, and docker is
     handed the daemon a start goes to: here the rootless socket in ``XDG_RUNTIME_DIR``, with
     ``DOCKER_HOST`` unset.  Run as a command, since it replaces the process it runs in."""
-    stub = docker(_Behaviour(ready=ready))
+    stub = docker(Behaviour(ready=ready))
     rootless = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     rootless.bind(str(runtime / "docker.sock"))
     try:
         ran = subprocess.run(
-            [sys.executable, str(_MODULE), "client", "--", _MADE, "pg_restore", "--list"],
+            [sys.executable, str(_MODULE), "client", "--", MADE, "pg_restore", "--list"],
             input=b"\x00a dump\xff", capture_output=True, check=False, timeout=30,
             env={name: value for name, value in os.environ.items() if name != "DOCKER_HOST"})
     finally:
@@ -299,7 +145,7 @@ def test_client_becomes_the_tool_in_the_container_its_bytes_and_status_the_tool_
     assert (ran.returncode, ran.stdout, ran.stderr) == (
         0 if ready else 1, b"\x00a dump\xff", os.fsencode(f"unix://{runtime}/docker.sock"))
     assert stub.calls() == [
-        f"exec -i -e PGHOST=/sockets -e PGUSER=shekel_user {_MADE} pg_restore --list"]
+        f"exec -i -e PGHOST=/sockets -e PGUSER=shekel_user {MADE} pg_restore --list"]
 
 
 def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
@@ -308,7 +154,7 @@ def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
     (tmp_path / "docker").write_text("#!/bin/sh\n", encoding="utf-8")
     (tmp_path / "docker").chmod(0o644)
     monkeypatch.setenv("PATH", str(tmp_path))
-    ran = subprocess.run([sys.executable, str(_MODULE), "client", _MADE, "psql"],
+    ran = subprocess.run([sys.executable, str(_MODULE), "client", MADE, "psql"],
                          capture_output=True, text=True, check=False, timeout=30)
     assert (ran.returncode, ran.stdout, ran.stderr) == (2, "", (
         f"[private_cluster] docker cannot be run: Permission denied: {tmp_path}/docker\n"))
@@ -317,16 +163,22 @@ def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
 def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtime):
     """The whole ``docker run``, as one literal: detached, removed when postgres exits, the
     name, the token's label given to the create itself, no network and no published port,
-    the baked image's user, password, database and PGDATA, the token's socket directory
-    mounted at ``/sockets`` (never the entrypoint's own ``/var/run/postgresql``), and every
-    ``-c`` setting the suite relies on, the non-durable three among them."""
+    the baked image's user, password and database, the token's socket directory mounted at
+    ``/sockets`` (never the entrypoint's own ``/var/run/postgresql``), PGDATA on a 2 GiB tmpfs
+    of the container's own that ``sh`` fills from the baked cluster before it becomes the
+    image's entrypoint (ruling plan#4659), and every ``-c`` setting the suite relies on, the
+    non-durable three among them.  Split on whitespace, so the ``sh -c`` script is checked by
+    its words."""
     stub = docker()
     private_cluster.start(_NAME, _TOKEN, _IMAGE)
     assert stub.calls()[1].split() == [
         "run", "-d", "--rm", "--name", _NAME, "--label", _LABEL, "--network=none",
         "-e", "POSTGRES_USER=shekel_user", "-e", "POSTGRES_PASSWORD=shekel_pass",
-        "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata-baked",
-        "-v", f"{runtime / _DIRECTORY}:/sockets", _IMAGE,
+        "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata",
+        "--mount", "type=tmpfs,destination=/pgdata,tmpfs-size=2147483648",
+        "--entrypoint", "sh", "-v", f"{runtime / _DIRECTORY}:/sockets", _IMAGE,
+        "-c", "cp", "-a", "/pgdata-baked/.", "/pgdata/", "&&", "exec", "docker-entrypoint.sh",
+        "postgres", '"$@"', "sh",
         "-c", "lock_timeout=10000", "-c", "statement_timeout=30000",
         "-c", "fsync=off", "-c", "synchronous_commit=off",
         "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=256",
@@ -334,14 +186,16 @@ def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtim
 
 
 @pytest.mark.parametrize(("behaviour", "said"), [
-    (_Behaviour(run_error=b"no such image"),
+    (Behaviour(run_error=b"no such image"),
      f"docker could not start {_NAME} from {_IMAGE}: no such image"),
-    (_Behaviour(run_error=b"no such image \xff"),
+    (Behaviour(run_error=b"no such image \xff"),
      f"docker could not start {_NAME} from {_IMAGE}: no such image �"),
-    (_Behaviour(ready=False), f"{_NAME} did not accept connections within 0s"),
-    (_Behaviour(socket="missing"), f"{_NAME} reported ready but left no socket at "),
+    (Behaviour(ready=False), f"{_NAME} did not accept connections within 0s"),
+    (Behaviour(ready=False, ends=True),
+     f"{_NAME} ended before it accepted connections, and its log went with it"),
+    (Behaviour(socket="missing"), f"{_NAME} reported ready but left no socket at "),
 ], ids=["docker refuses", "docker says a byte that is not UTF-8", "never ready",
-        "ready without a socket"])
+        "postgres ended", "ready without a socket"])
 def test_a_start_that_fails_stops_what_it_started(docker, runtime, capsys, behaviour, said):
     """Each way a start can fail once it has begun making the cluster exits 2 naming it, and
     leaves no container and no socket directory: the start stops what carries its token
@@ -366,7 +220,7 @@ def test_a_failed_start_names_what_its_own_stop_left_behind(docker, runtime, cap
     """The review's MEDIUM-2: a start that fails and then cannot remove what it made names
     the failure AND every survivor, never the failure alone, so a caller that trusts its
     exit 2 is told the cluster is still there; with two survivors, both are named."""
-    docker(_Behaviour(ready=False, survives=True, socket=socket_kind))
+    docker(Behaviour(ready=False, survives=True, socket=socket_kind))
     left = (f"{_CONTAINER_LEFT} {runtime / _DIRECTORY} survived teardown."
             if socket_kind == "pinned" else _CONTAINER_LEFT)
     try:
@@ -441,7 +295,7 @@ def test_a_daemon_that_is_not_rootless_is_refused_before_anything_is_made(
     set, fails the start (exit 2) naming why and the way past it, having asked docker only
     that: no socket directory, no run.  ``CI`` and ``SHEKEL_ALLOW_HOST_DOCKER`` are cleared,
     since CI sets the first and either would sanction the daemon."""
-    stub = docker(_Behaviour(rootless=False, unreachable=answer == "cannot be asked"))
+    stub = docker(Behaviour(rootless=False, unreachable=answer == "cannot be asked"))
     if answer == "cannot be asked":
         (stub.binaries / "docker").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     monkeypatch.delenv("CI", raising=False)
@@ -508,7 +362,7 @@ def test_a_socket_directory_that_cannot_be_made_is_named_never_a_traceback(
     assert stub.calls() == [_ASKED, _LISTED]
 
 
-def _wait_for(stub: _Stub, command: str) -> None:
+def _wait_for(stub: Stub, command: str) -> None:
     """Wait until the stub has been given ``command``, or fail the case."""
     deadline = time.monotonic() + 20
     while not any(call.split()[0] == command for call in stub.calls()):
@@ -549,9 +403,9 @@ _WARNED_CONTAINER = f"[private_cluster] WARNING: {_CONTAINER_LEFT}\n"
 
 
 @pytest.mark.parametrize(("behaviour", "warned"), [
-    (_Behaviour(ready=False), ""),
-    (_Behaviour(ready=False, survives=True), _WARNED_CONTAINER),
-    (_Behaviour(ready=False, survives=True, socket="pinned"),
+    (Behaviour(ready=False), ""),
+    (Behaviour(ready=False, survives=True), _WARNED_CONTAINER),
+    (Behaviour(ready=False, survives=True, socket="pinned"),
      _WARNED_CONTAINER + "[private_cluster] WARNING: {directory} survived teardown.\n"),
 ], ids=["during the readiness wait", "its stop leaves the container",
         "its stop leaves the container and the directory"])
@@ -572,7 +426,7 @@ def test_ctrl_c_ends_a_start_by_sigint_once_it_has_stopped_what_it_made(
         -signal.SIGINT, "", warned.format(directory=runtime / _DIRECTORY))
     assert stub.made.exists() is behaviour.survives
     assert (runtime / _DIRECTORY).exists() is (behaviour.socket == "pinned")
-    assert f"rm -fv {_MADE}" in stub.calls()
+    assert f"rm -fv {MADE}" in stub.calls()
 
 
 def test_ctrl_c_while_docker_run_is_in_flight_leaves_nothing(docker, runtime):
@@ -582,7 +436,7 @@ def test_ctrl_c_while_docker_run_is_in_flight_leaves_nothing(docker, runtime):
     slow ``run`` does exactly that), leaving a container nothing names.  The CLI runs in a
     session of its own, so the Ctrl-C reaches only the start, which holds it until the run
     returns, then stops what it made and ends by SIGINT; a second later nothing is left."""
-    stub = docker(_Behaviour(slow="run"))
+    stub = docker(Behaviour(slow="run"))
     with _start_in_a_shell() as shell:
         _wait_for(stub, "run")
         os.killpg(shell.pid, signal.SIGINT)
@@ -599,7 +453,7 @@ def test_term_or_hup_to_the_start_is_held_until_docker_run_returns(docker, runti
     it, while ``docker run`` is in flight: the start holds it until the run returns, stops
     what it made and ends BY that signal.  At the default disposition the start died at once
     and its run's CLI went on to make a container nothing would stop."""
-    stub = docker(_Behaviour(slow="run"))
+    stub = docker(Behaviour(slow="run"))
     with subprocess.Popen([sys.executable, str(_MODULE), "start", _NAME, _TOKEN, _IMAGE],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                           start_new_session=True) as start:
@@ -610,14 +464,14 @@ def test_term_or_hup_to_the_start_is_held_until_docker_run_returns(docker, runti
     time.sleep(2.5)
     assert start.returncode == -signum
     assert not list(stub.containers.iterdir()), stub.calls()
-    assert f"rm -fv {_MADE}" in stub.calls()
+    assert f"rm -fv {MADE}" in stub.calls()
 
 
 def test_a_signal_that_meets_a_failure_ends_the_start_by_the_signal(docker, runtime):
     """A Ctrl-C held while ``docker run`` is in flight, and the run then fails: the start
     stops what carries its token and ends BY SIGINT, not with the failure's exit 2, since
     its caller asked it to end; the failure is not reported over the signal."""
-    stub = docker(_Behaviour(slow="run", run_error=b"no such image"))
+    stub = docker(Behaviour(slow="run", run_error=b"no such image"))
     with _start_in_a_shell() as shell:
         _wait_for(stub, "run")
         os.killpg(shell.pid, signal.SIGINT)
@@ -631,7 +485,7 @@ def test_a_second_ctrl_c_inside_the_start_s_own_stop_lets_the_stop_finish(docker
     while its slow ``rm`` runs.  The stop is HELD too, so it finishes: after the removal it
     lists again (the call that names a survivor), and the start ends by SIGINT with nothing
     left and no traceback.  Before, a second Ctrl-C ended a stop half-done, unnamed."""
-    stub = docker(_Behaviour(ready=False, slow="rm"))
+    stub = docker(Behaviour(ready=False, slow="rm"))
     with _start_in_a_shell() as shell:
         _wait_for(stub, "exec")
         os.killpg(shell.pid, signal.SIGINT)
@@ -640,7 +494,7 @@ def test_a_second_ctrl_c_inside_the_start_s_own_stop_lets_the_stop_finish(docker
         out, err = _ended(shell, runtime)
     assert (shell.returncode, out, err) == (-signal.SIGINT, "", "")
     calls = stub.calls()
-    assert calls[calls.index(f"rm -fv {_MADE}") + 1:] == [_LISTED], calls
+    assert calls[calls.index(f"rm -fv {MADE}") + 1:] == [_LISTED], calls
     assert not stub.made.exists()
     assert not (runtime / _DIRECTORY).exists()
 
@@ -652,7 +506,7 @@ def test_ctrl_c_reaches_an_in_process_caller_as_a_keyboard_interrupt(docker, mon
     2026-10-18 with a two-case file: pytest stops its session on a KeyboardInterrupt, and
     records an ``Exception`` as one failed case and goes on to the next.  The Ctrl-C is
     raised where the readiness wait sleeps, as an in-process caller's own handler raises it."""
-    stub = docker(_Behaviour(ready=False, survives=True))
+    stub = docker(Behaviour(ready=False, survives=True))
     monkeypatch.setenv("READINESS_TIMEOUT_SECONDS", "30")
 
     def ctrl_c(_seconds: float) -> None:
@@ -667,7 +521,7 @@ def test_ctrl_c_reaches_an_in_process_caller_as_a_keyboard_interrupt(docker, mon
     assert not isinstance(interrupted.value, Exception)
     assert interrupted.value.args == (_CONTAINER_LEFT,)
     assert interrupted.value.signum == signal.SIGINT
-    assert f"rm -fv {_MADE}" in stub.calls()
+    assert f"rm -fv {MADE}" in stub.calls()
 
 
 def test_a_signal_after_the_start_s_last_look_reaches_its_caller(docker, monkeypatch):
@@ -690,7 +544,7 @@ def test_a_signal_after_the_start_s_last_look_reaches_its_caller(docker, monkeyp
     finally:
         signal.signal(signal.SIGINT, before)
     assert caught == [signal.SIGINT]
-    assert cluster.container == _MADE
+    assert cluster.container == MADE
 
 
 def _unwritable(kind: str) -> int:
@@ -733,9 +587,9 @@ def test_a_start_that_cannot_hand_its_cluster_over_stops_it_and_exits_2(
     finally:
         os.close(out)
     assert (started.returncode, started.stderr) == (
-        2, f"[private_cluster] container {_MADE} accepts connections but could not be handed "
+        2, f"[private_cluster] container {MADE} accepts connections but could not be handed "
            f"over: {said}\n")
-    assert stub.calls()[-2:] == [f"rm -fv {_MADE}", _LISTED]
+    assert stub.calls()[-2:] == [f"rm -fv {MADE}", _LISTED]
     assert not stub.made.exists()
     assert not (runtime / _DIRECTORY).exists()
 
@@ -757,7 +611,7 @@ def test_the_handover_is_the_socket_directory_s_own_bytes_whatever_the_output_en
                              env={**os.environ, "XDG_RUNTIME_DIR": str(accented),
                                   "PYTHONIOENCODING": "ascii"})
     assert (started.returncode, started.stderr) == (0, b"")
-    assert started.stdout == os.fsencode(accented / _DIRECTORY) + b"\n" + _MADE.encode() + b"\n"
+    assert started.stdout == os.fsencode(accented / _DIRECTORY) + b"\n" + MADE.encode() + b"\n"
     assert stub.made.exists()
 
 
@@ -777,7 +631,7 @@ def test_a_start_whose_stdout_and_stderr_are_both_gone_still_stops_its_cluster(
         os.close(out)
         os.close(err)
     assert started.returncode == 120
-    assert stub.calls()[-2:] == [f"rm -fv {_MADE}", _LISTED]
+    assert stub.calls()[-2:] == [f"rm -fv {MADE}", _LISTED]
     assert not stub.made.exists()
     assert not (runtime / _DIRECTORY).exists()
 
@@ -790,7 +644,7 @@ def test_a_term_inside_a_failed_handover_s_stop_lets_the_stop_finish(docker, run
     failure takes the start's one stop (the ruling on K1a commit B, item 6: the caller's
     signals are held until the handover or a finished stop).  A stop run once the hold had
     ended died at the TERM with its ``rm`` in flight, and left the socket directory."""
-    stub = docker(_Behaviour(slow="rm"))
+    stub = docker(Behaviour(slow="rm"))
     out = _unwritable("a full disk")
     try:
         with subprocess.Popen(_START, stdout=out, stderr=subprocess.PIPE, text=True,
@@ -802,7 +656,7 @@ def test_a_term_inside_a_failed_handover_s_stop_lets_the_stop_finish(docker, run
         os.close(out)
     assert (start.returncode, err) == (-signal.SIGTERM, "")
     calls = stub.calls()
-    assert calls[calls.index(f"rm -fv {_MADE}") + 1:] == [_LISTED], calls
+    assert calls[calls.index(f"rm -fv {MADE}") + 1:] == [_LISTED], calls
     assert not stub.made.exists()
     assert not (runtime / _DIRECTORY).exists()
 
@@ -810,22 +664,22 @@ def test_a_term_inside_a_failed_handover_s_stop_lets_the_stop_finish(docker, run
 def test_stop_names_a_container_that_survived_and_exits_1(docker, runtime, capsys):
     """The planted leftover: docker still lists the token's container after its removal, so
     ``stop`` names it and how to remove it, and exits 1; it never reports clean."""
-    docker(_Behaviour(survives=True)).hold(_MADE, _NAME, _LABEL)
+    docker(Behaviour(survives=True)).hold(MADE, _NAME, _LABEL)
     assert private_cluster.main(["stop", _TOKEN]) == 1
     assert capsys.readouterr().err == f"[private_cluster] WARNING: {_CONTAINER_LEFT}\n"
     assert not (runtime / _DIRECTORY).exists()
 
 
 @pytest.mark.parametrize(("behaviour", "said"), [
-    (_Behaviour(unreachable=True), f"docker could not be asked which containers carry "
+    (Behaviour(unreachable=True), f"docker could not be asked which containers carry "
                                    f"{_TOKEN}: Cannot connect to the Docker daemon"),
-    (_Behaviour(slow="rm"), "docker rm did not answer within 1s; the daemon may be wedged"),
+    (Behaviour(slow="rm"), "docker rm did not answer within 1s; the daemon may be wedged"),
 ], ids=["unreachable", "wedged"])
 def test_stop_names_a_daemon_it_cannot_ask_never_reporting_clean(docker, monkeypatch,
                                                                 behaviour, said):
     """A daemon that cannot say which containers carry the token, or that does not answer
     within the per-command cap (here 1 s), is named, never read as a clean teardown."""
-    docker(behaviour).hold(_MADE, _NAME, _LABEL)
+    docker(behaviour).hold(MADE, _NAME, _LABEL)
     monkeypatch.setattr(private_cluster, "_DOCKER_TIMEOUT_SECONDS", 1)
     assert private_cluster.stop(_TOKEN) == [
         f"the container of cluster {_TOKEN} may have survived teardown: {said}"]
@@ -984,7 +838,7 @@ def test_an_unset_readiness_cap_is_15_seconds(docker, monkeypatch, capsys):
     this file's own fixture sets the cap.  A case cannot wait 15 seconds out, so the
     module's clock moves 5 seconds each time it is read and its sleep returns at once; the
     start gives up only once that clock reaches 15, naming the cap."""
-    docker(_Behaviour(ready=False))
+    docker(Behaviour(ready=False))
     monkeypatch.delenv("READINESS_TIMEOUT_SECONDS")
     readings = itertools.count(0, 5)
     monkeypatch.setattr(private_cluster, "time", SimpleNamespace(

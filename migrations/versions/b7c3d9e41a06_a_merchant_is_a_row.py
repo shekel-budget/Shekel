@@ -145,7 +145,7 @@ def upgrade():
         ),
         schema='budget',
     )
-    # Trigger name ``audit_<table>`` matches the convention the entrypoint
+    # Trigger name ``audit_<table>`` matches the convention the deploy's
     # trigger-count health check enumerates (``tgname LIKE 'audit_%'``), and
     # the row in ``app.audit_infrastructure.AUDITED_TABLES`` is what the
     # rebuild migration reads.  The shared ``system.audit_trigger_func``

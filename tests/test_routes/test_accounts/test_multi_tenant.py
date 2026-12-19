@@ -698,9 +698,8 @@ class TestAccountTypeMultiTenantOwnership:
         Registry-level check: pre-C-28 the table was excluded on the
         "ref schema is read-only" rationale; post-C-28 the rule's
         premise no longer holds for this specific table and the
-        registry must reflect that so the entrypoint trigger-count
-        health check refuses to start a deployment whose triggers
-        do not match.
+        registry must reflect that so the deploy's trigger-count
+        check refuses a database that lacks this table's trigger.
         """
         from app.audit_infrastructure import AUDITED_TABLES  # pylint: disable=import-outside-toplevel
         assert ("ref", "account_types") in AUDITED_TABLES

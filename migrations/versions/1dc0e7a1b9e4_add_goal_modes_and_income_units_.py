@@ -19,9 +19,9 @@ def upgrade():
 
     Seed data is inserted here because the next migration
     (4f2d894216ad) depends on ref.goal_modes ID 1 = 'Fixed' for
-    its server_default.  The entrypoint runs all migrations before
-    seed_ref_tables.py, so the data must exist within the migration
-    chain itself.  seed_ref_tables.py is idempotent and will skip
+    its server_default.  The deploy runs all migrations before
+    it seeds the ref tables, so the data must exist within the migration
+    chain itself.  That seed is idempotent and will skip
     these rows on subsequent runs.
     """
     op.create_table('goal_modes',

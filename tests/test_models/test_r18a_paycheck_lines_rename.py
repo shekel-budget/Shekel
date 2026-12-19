@@ -172,7 +172,6 @@ def _seed_line(seed_user, name="Dental", amount="40.00"):
     return line.id
 
 
-@pytest.mark.xdist_group("recurrence_rules_ddl")
 class TestHeadCarriesTheNewNamesOnly:
     """The template is at head: every artifact under its new name, none under the old."""
 
@@ -256,7 +255,7 @@ class TestHeadCarriesTheNewNamesOnly:
 
         The ``hysa_params`` lesson (``44893a9dbcc3``): a trigger left behind
         under the old name beside the new one logs every write twice.  The
-        trigger census is the entrypoint's own count.
+        trigger census is the deploy's own count.
         """
         with app.app_context():
             line_id = _seed_line(seed_user)
@@ -271,7 +270,6 @@ class TestHeadCarriesTheNewNamesOnly:
             )).scalar() == EXPECTED_TRIGGER_COUNT
 
 
-@pytest.mark.xdist_group("recurrence_rules_ddl")
 class TestTheRoundTrip:
     """Down restores every old name; up restores the whole catalogue; the row rides through."""
 

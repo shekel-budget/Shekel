@@ -18,7 +18,7 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
-from tests.test_services.test_cash_fold import _instant
+from tests.test_services.test_cash_fold._helpers import _instant
 
 from ._helpers import _ONE_DAY, _BOOKS_OPEN_ON, _EARLY_AS_OF, _view
 
@@ -61,11 +61,11 @@ class TestTheSubtotalsCountEveryAttributedRow:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[2], Decimal("500.00"),
+            seed_user, seed_periods[2], Decimal("500.00"),
             is_income=True, settled_on=date(2026, 2, 3), name="paycheck",
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[2], Decimal("200.00"),
+            seed_user, seed_periods[2], Decimal("200.00"),
             settled_on=date(2026, 2, 5), name="rent",
         )
         add_txn(db.session, seed_user, seed_periods[2], "bill", "75.00")
@@ -83,15 +83,18 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # reference: the settled row is what makes this column differ from what
         # an unpaid-only reduction could ever report, so assert it is PRESENT in
         # the figures rather than merely that the figures are self-consistent.
-        # The retired subtotal WAS ``sum_projected`` over the account's rows,
-        # so composing the two reproduces its answer exactly -- $75.00 -- and
-        # the column exceeds it by the settled $200.00.  Plan step X-g4b
+        # The retired subtotal WAS the Projected-only reduction over the
+        # account's rows, so composing it reproduces its answer exactly --
+        # $75.00 -- and the column exceeds it by the settled $200.00.  Since
+        # plan step plan#4541 the reduction's per-item rule is the plan door
+        # (``planned_deltas``), so the composition is the door's expense
+        # figures summed and negated: -(-75.00) = 75.00.  Plan step X-g4b
         # re-pointed this off ``load_balance_transactions`` (deleted with its
         # last caller) onto ``planned_cash_rows``, which is the loader the
         # producer under test ACTUALLY uses: the reference is now the same row
         # set the column is built from rather than a second loader that agreed.
-        # ``sum_projected`` re-applies ``is_projected`` over whatever it is
-        # handed, so the figure is unchanged.
+        # The door re-applies ``is_projected`` over whatever it is handed, so
+        # the figure is unchanged.
         # The basis is REQUIRED (plan step S1-c), so the reference states the
         # one the producer itself would build for this account.  The $75.00
         # bill carries no entries, so nothing in it can move the figure --
@@ -106,7 +109,13 @@ class TestTheSubtotalsCountEveryAttributedRow:
             if row.pay_period_id == seed_periods[2].id
         ]
         basis = basis_for(account, scenario)
-        _, unpaid_only_expense = cash_ledger.sum_projected(period_rows, basis)
+        unpaid_only_expense = -sum(
+            delta
+            for item, delta in cash_ledger.planned_deltas(
+                period_rows, basis,
+            ).items()
+            if not item.is_income
+        )
         assert unpaid_only_expense == Decimal("75.00")
         assert figures.expense - unpaid_only_expense == Decimal("200.00")
 
@@ -300,7 +309,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[3], Decimal("300.00"),
+            seed_user, seed_periods[3], Decimal("300.00"),
             settled_on=date(2026, 3, 20), name="late rent",
         )
         db.session.commit()
@@ -404,7 +413,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         # needs on the day it names, which is what an owner does.
         reassert_balance_on(db.session, account, _instant(2026, 1, 5))
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[0], Decimal("400.00"),
+            seed_user, seed_periods[0], Decimal("400.00"),
             settled_on=date(2026, 1, 3), name="pre-assertion spend",
         )
         db.session.commit()

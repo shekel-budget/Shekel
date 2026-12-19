@@ -21,8 +21,8 @@ The PAYMENTS come in two tiers:
   row INTO the loan (:func:`app.services.loan_loaders.projected_income_legs`;
   plan step **balance:X-bi-6a**, ruling **R-BAL13** -- a projected payment is
   derived from its parent transfer, not read off a shadow row), each at what
-  the amount model resolves the PARENT to
-  (:func:`app.services.cash_ledger.resolve_amount`, the SAME cash the
+  the amount model prices the PARENT at
+  (:func:`app.services.cash_ledger.amounts_by_key`, the SAME cash the
   checking side shows leaving).  A record is the evidence a payment will
   happen; where the record's due date has already passed but it has not
   settled, it is clamped forward to ``as_of + 1d`` -- "a plan cannot have
@@ -33,7 +33,7 @@ The PAYMENTS come in two tiers:
   under its AUTHORED closing (:func:`._plan_definitions.estimated_from_definitions`); each
   occurrence the schedule can place that NO ROW IN ANY STATE answers is dated
   as generation would date its row and priced through the amount model's own
-  arm (:func:`app.services.cash_ledger.definition_cash`).  A loan with no
+  arm (:func:`app.services.cash_ledger.definition_cash_by_row`).  A loan with no
   definition at all is priced by its CONTRACT, one installment per future
   installment no record covers (:func:`_estimated_from_contract`), dated and rated by
   the contractual schedule
@@ -175,22 +175,19 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services import escrow_calculator, loan_loaders
 from app.services.loan_ledger import LoanCalendar
-from app.services.cash_ledger import (
-    AmountBasis,
-    resolve_amount,
-    transfer_pricing_load_options,
-)
+from app.services.cash_ledger import AmountBasis, amounts_by_key
 from app.services.installment_calendar import installment_dates, installment_of
 from app.services.loan_loaders import loan_payment_due_date
 from app.services.rate_period_engine import due_after_anchor, period_for_date
-from app.services.transfer_legs import TransferLeg, parent_of
+from app.services.transfer_legs import TransferLeg, cell_key
 from app.utils.dates import add_months
 from app.utils.money import round_money
 
 from ._context import BalanceContext
+from ._landing import landing_day
 from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
-from ._plan_records import _ONE_DAY, LoanForwardPlan, PlannedPayment
+from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import (
     contractual_schedule_from_origination,
     resolved_loan,
@@ -239,8 +236,9 @@ class _ForwardInputs:
             (:func:`app.services.loan_resolver.resolve_periods`), its escrow
             lines with their full version history, and its contractual due day
             (the due-date fallback) -- as the plan carries them.
-        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d`` and the
-            past/future boundary is ``as_of`` itself.
+        as_of: The read pass's as-of; the clamp floor is ``as_of + 1d``
+            (:func:`~._landing.landing_day`) and the past/future boundary is
+            ``as_of`` itself.
     """
 
     calendar: LoanCalendar
@@ -258,11 +256,20 @@ def _planned_from_legs(
     :class:`~app.services.transfer_legs.TransferLeg` of its parent row
     (plan step **balance:X-bi-6a**, ruling **R-BAL13**) -- becomes a
     :class:`PlannedPayment` at what a SCREEN would show for it, which is what
-    the amount model RESOLVES the parent to
-    (:func:`~app.services.cash_ledger.resolve_amount` of the leg's parent).  It was
+    the amount model prices the parent at
+    (:func:`~app.services.cash_ledger.amounts_by_key`, keyed by the leg and
+    valued by its parent).  It was
     ``_planned_from_shadows`` until that step, taking the projected shadow rows
     and a map priced over their ids; a shadow's answer was its parent's (rule
     5), so the figure is the same and the walk is one row shorter.
+
+    **The legs are priced as ONE set** (plan step plan#4093, ruling
+    plan#4123: pricing one parent is private to the amount model), and the
+    door loads what pricing them reads before it prices, so the loan's
+    loader states no pricing load: what this reads of a leg beside its price
+    -- its due date and its parent's period -- is a column and the period
+    :func:`~app.services.loan_loaders.projected_income_legs` loads to sort
+    on.  It asked the one-row form of each leg's parent until then.
 
     **It read ``settled_contribution`` with the live map laid over it by hand
     until plan step X-au-g-2c-1**, and that was the SECOND unrouted reader of a
@@ -307,12 +314,13 @@ def _planned_from_legs(
     declarable; had only the named one moved, the cutover would have 500'd
     every surface that folds a loan's forward plan.
 
-    **The other six callers of that accessor really are settled-only**, which
-    is what makes "two" a census rather than a second guess (a seventh,
-    ``cash_ledger.settled_cash_leg``, is deleted at plan step
+    **The other six callers of that accessor really were settled-only** at
+    that step, which is what made "two" a census rather than a second guess (a
+    seventh, ``cash_ledger.settled_cash_leg``, is deleted at plan step
     ``balance:X-bi-4a``): ``loan_ledger._events.loan_event_stream``
     (``._split.split_one_payment`` until plan step X-au-g-2c-3b-2),
-    ``loan_posting_service._sync`` and ``._display``,
+    ``loan_posting_service._sync`` (deleted at plan task plan#3133) and
+    ``._display`` (``loan_walk_reads`` since that task),
     ``savings_dashboard_service._metrics``, and the spending report's
     ``_window`` and ``_breakdown`` -- each loading rows filtered to the settled
     statuses in SQL.
@@ -375,20 +383,20 @@ def _planned_from_legs(
     Returns:
         One :class:`PlannedPayment` per projected leg (``is_estimated=False``).
     """
+    # ONE producer, no fallback.  The ``is None`` dance this replaced existed
+    # because a live cash of ``Decimal("0")`` is a real answer (a waived
+    # payment) and truthiness would have priced the shadow off the column the
+    # loan superseded.  There is no column left to fall back to and no
+    # override left to choose between: the parent's priced amount is the
+    # leg's only answer.
+    cash = amounts_by_key(legs, basis)
     planned: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     for leg in legs:
         due = loan_payment_due_date(leg, fwd.calendar.payment_day)
-        # ONE producer, no fallback.  The ``is None`` dance this replaced
-        # existed because a live cash of ``Decimal("0")`` is a real answer (a
-        # waived payment) and truthiness would have priced the shadow off the
-        # column the loan superseded.  There is no column left to fall back to
-        # and no override left to choose between: the parent's resolved amount
-        # is the leg's only answer.
         planned.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
-            cash=resolve_amount(parent_of(leg), basis),
+            effective_date=landing_day(due, fwd.as_of),
+            cash=cash[cell_key(leg)],
             is_estimated=False,
         ))
     return planned
@@ -471,7 +479,6 @@ def _estimated_from_contract(
         (``is_estimated=True``), plus the post-contractual extension installments.
     """
     estimated: list[PlannedPayment] = []
-    clamp_floor = fwd.as_of + _ONE_DAY
     calendar = fwd.calendar
     extension = _extension_dates(contractual, calendar)
 
@@ -497,7 +504,7 @@ def _estimated_from_contract(
         )
         estimated.append(PlannedPayment(
             due_date=due,
-            effective_date=max(due, clamp_floor),
+            effective_date=landing_day(due, fwd.as_of),
             cash=round_money(contractual_pi + escrow),
             is_estimated=True,
         ))
@@ -622,10 +629,7 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     # (finding **N-268**'s shape).  Plan step X-au-c2b made the derivation a
     # read-pass value, so both readers ask the same one.
     planned = _planned_from_legs(
-        loan_loaders.projected_income_legs(
-            account.id, ctx.scenario_id,
-            options=transfer_pricing_load_options(),
-        ),
+        loan_loaders.projected_income_legs(account.id, ctx.scenario_id),
         ctx.amounts(),
         fwd,
     )

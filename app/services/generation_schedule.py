@@ -75,7 +75,7 @@ class GenerationSchedule:
       cumulative all read 1-3 periods instead of 61.  One salary row was STORED
       $502.45 below its true net pay (plan ledger row **D25**); the read-time
       recompute kept that off every surface, which is measured rather than
-      assumed in ``income_service.SalaryPricing._breakdown_by_period``;
+      assumed in migration ``a3f8b1c40d92``'s docstring;
     * a rule's chosen start period could not be found in the window, so the
       opening bound it states was dropped entirely (plan ledger row **D2**).
 
@@ -169,7 +169,7 @@ class GenerationSchedule:
         periods a rule fires in (the occurrence walk reads it) and what each of
         those periods IS (its payday, its last covered day, its id).  It is the
         OWNER's, never the window's; see
-        ``income_service.SalaryPricing._breakdown_by_period`` for the $502.45 that
+        :class:`~app.services.payroll_basis.PayrollBasis` for the $502.45 that
         distinction was worth.
 
         **A property over :attr:`ctx` rather than a field, since plan step
@@ -279,7 +279,7 @@ class GenerationSchedule:
 
         What the create, unarchive, salary and template-edit paths mean: they
         re-drive a template across the whole schedule and let the per-period
-        claim predicate (``_recurrence_common.OccurrenceClaims``) decide what
+        claim predicate (``_occurrence_claims.OccurrenceClaims``) decide what
         is already there.
 
         Delegates to :meth:`for_period_ids` rather than building the value

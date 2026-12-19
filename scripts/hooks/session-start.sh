@@ -31,9 +31,22 @@
 # notice board the coordinator wrote, went with the planning registries at the
 # tracker switch: ruling `balance:R-BAL347`.)
 #
-# The next step is the tracker's answer, `python -m tools.quill.quill next`, and
-# this hook only points at it: reading the tracker needs the network and the
-# App's credentials, and a status hook must never wait on either.
+# **IT SAYS WHETHER A RELEASE IS DUE** (ruling plan#4305): `RELEASE DUE` while
+# dev and main pin different versions, the line `quill next` printed until the
+# plan moved to the plan tracker, whose `next` prints none (the tracker's
+# ruling Q21 A).  Its words and its fetch are tools/quill/release_due.py's: one
+# fetch of dev and main capped at a few seconds, and on a fetch that fails or
+# is stopped the line is read from the copies last fetched and says so.  It
+# runs from the root of this hook's own checkout, so the module is the one this
+# script shipped with, under the venv _hooklib.sh puts first on PATH, and it
+# reads the session's checkout's repository.  Should it fail outright, the
+# hook says in its own words that whether a release is due is unknown, with the
+# module's last line of error, and still exits 0.
+#
+# The next step is the tracker's answer, `quill next`, and this hook only
+# points at it: reading the plan needs the plan server, whose `next` reads git
+# from the code host, and the hook's one wait on the network is the capped
+# fetch.
 
 set -u
 
@@ -65,6 +78,15 @@ if [ -n "${main_path}" ]; then
     esac
 fi
 
-echo "- next step: the tracker's, by python -m tools.quill.quill next (not read here)"
+# DERIVED: is a release due?  tools/quill/release_due.py prints its own lines,
+# "- " first, or none; its failure is said, never raised (the comment above).
+hook_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if due="$(cd "${hook_root}" && python -m tools.quill.release_due "${toplevel}" 2>&1)"; then
+    [ -z "${due}" ] || printf '%s\n' "${due}"
+else
+    echo "- whether a release is due is unknown: python -m tools.quill.release_due failed: ${due##*$'\n'}"
+fi
+
+echo "- next step: the tracker's, by quill next (not read here)"
 
 exit 0

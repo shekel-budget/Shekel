@@ -58,11 +58,11 @@ verification standard's rule 3 -- ask of every harness whether it can SEE the
 code under test -- failing in the direction that reads as a free pass.
 
 **The surface that moves is the posted ledger, and it moves at DEPLOY rather
-than here.**  ``entrypoint.sh`` runs ``backfill_all_account_anchor_postings``
-after the migration chain, which re-dates each restated account's
-``account_opening`` journal entry onto its new day and into the pay period
-containing it; ``ledger_report_service`` buckets those corrections by
-``entry_date``.  Reproducing that whole sequence on both clones,
+than here.**  ``scripts/deploy.sh`` step 3 runs
+``backfill_all_account_anchor_postings`` after the migration chain, which
+re-dates each restated account's ``account_opening`` journal entry onto its new
+day and into the pay period containing it; ``ledger_report_service`` buckets
+those corrections by ``entry_date``.  Reproducing that whole sequence on both clones,
 ``tests/manual/verify_statement_baseline.py`` (2 users, 139 statements, 3,915
 leaves) moves **38 leaves and gains 4**, and all of it is one change:
 

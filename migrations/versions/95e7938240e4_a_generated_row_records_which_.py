@@ -55,13 +55,14 @@ day-less cadence from its PERIOD's start -- a ``Monthly First`` rule such as
 in this repository imports application code, and
 ``scripts/build_test_template.py`` rebuilds the test database by replaying this
 whole chain from zero, so an import here would break the SUITE rather than
-merely itself the day plan step R5 changes that walk.  The stamping is
-``scripts/stamp_occurrences.py``, run by ``entrypoint.sh`` after migrations and
+merely itself the day plan step R5 changes that walk.  The stamping was
+``scripts/stamp_occurrences.py``, run by the deploy after migrations and
 after the reference-data seed whose members the walk reads, gated on a
 completion sentinel exactly as the user seed is -- automatic on deploy, and
-once.  Its own pre-flight count CANNOT reach zero: rows it deliberately leaves
-NULL stay NULL and carry-forward keeps minting more, so the sentinel rather than
-the count is what makes this a one-time pass.
+once -- until it was retired on 2026-09-06 (``8e5c3ea5d``), its window closed.
+Its own pre-flight count could NOT reach zero: rows it deliberately left
+NULL stayed NULL and carry-forward kept minting more, so the sentinel rather
+than the count is what made it a one-time pass.
 
 **Round-trips exactly.**  The downgrade drops two columns that no constraint,
 index or foreign key references and that carry no value this migration wrote.

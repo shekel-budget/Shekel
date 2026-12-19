@@ -27,7 +27,7 @@ from app.enums import (
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
-from app.services.cash_ledger import DefinitionRow, definition_cash
+from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
 from app.services.recurring_definition import read_definition
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -53,7 +53,7 @@ from app.services import (
     loan_loaders,
     loan_recurrence_sync,
 )
-from app.services.loan_posting_service import (
+from app.services.loan_walk_reads import (
     confirmed_loan_payment_history,
     loan_balance_anchor_history,
 )
@@ -410,10 +410,13 @@ def _payment_strips(definitions, total_payment, balance_ctx):
     The definition's next placement on or after the pass's as-of
     (:func:`~app.services.recurring_view.next_placement`, off the one reading
     the cadence words come from) is priced through
-    :func:`~app.services.cash_ledger.definition_cash` -- rule 4 for a loan
-    payment in either mode, rule 3 for a definition with no settings row --
-    which is exactly what the row for that occurrence carries or would carry
-    (ruling **R-R67**).  Today's contractual total and the stored
+    :func:`~app.services.cash_ledger.definition_cash_by_row` -- rule 4 for a
+    loan payment in either mode, rule 3 for a definition with no settings
+    row -- which is exactly what the row for that occurrence carries or would
+    carry (ruling **R-R67**).  Every strip's next payment is priced in ONE
+    ask of that set door (ruling plan#4162), which loads what it reads first,
+    so the strips cost the same statements however many definitions pay the
+    loan.  Today's contractual total and the stored
     ``default_amount`` were the first cut's two spellings of this figure, and
     an adversarial review named both wrong: rule 4 prices an installment on
     its OWN due date (an escrow version or a recast between today and then
@@ -453,27 +456,18 @@ def _payment_strips(definitions, total_payment, balance_ctx):
             would refuse, and where the page's own payoff chip already does.
     """
     tracking = tracking_definition(definitions)
+    readings = {
+        template: read_definition(template, balance_ctx)
+        for template in definitions
+    }
+    next_payments = _next_payments(readings, balance_ctx)
     strips = []
-    for template in definitions:
+    for template, reading in readings.items():
         tracks_loan, extra = loan_payment_config(template)
-        reading = read_definition(template, balance_ctx)
-        placed = next_placement(
-            template.recurrence_rule, reading, balance_ctx.as_of,
-        )
-        if placed is None:
+        if template not in next_payments:
             next_due = per_payment = base = drift = None
         else:
-            period, next_due = placed
-            per_payment = definition_cash(
-                DefinitionRow(
-                    template=template,
-                    due_date=next_due,
-                    period_start=period.start_date,
-                    to_account_id=template.to_account_id,
-                ),
-                balance_ctx.amounts(),
-                subject=f"Recurring payment {template.id}'s next occurrence",
-            )
+            next_due, per_payment = next_payments[template]
             base = per_payment - extra
             # A definition that tracks the loan resolves to the contract on
             # every read (rule 4's derive arm), so it can never drift.
@@ -491,6 +485,59 @@ def _payment_strips(definitions, total_payment, balance_ctx):
             "drift": drift,
         })
     return strips
+
+
+def _next_payments(readings, balance_ctx):
+    """Return each definition's next payment: its due date and what it debits.
+
+    The strips' one ask of the amount model (:func:`_payment_strips`): each
+    definition's next placement on or after the pass's as-of
+    (:func:`~app.services.recurring_view.next_placement`, off the reading the
+    strip's cadence words come from), dated as its row would be, and every
+    one of them priced in ONE ask of
+    :func:`~app.services.cash_ledger.definition_cash_by_row` (ruling
+    plan#4162), which loads what it reads first.  A definition placing
+    nothing on or after the as-of -- a stop already passed -- has no next
+    payment and no entry.
+
+    Args:
+        readings: Each definition mapped to its composed reading
+            (:func:`~app.services.recurring_definition.read_definition`).
+        balance_ctx: The read pass: its ``as_of`` bounds the placement, its
+            amount basis prices a loan payment.
+
+    Returns:
+        ``{template: (next_due, per_payment)}`` for each definition with an
+        upcoming payment.
+
+    Raises:
+        AmountUnresolvable: A definition states no price for its next
+            occurrence, or a derive-mode payment's loan will not resolve.
+    """
+    next_rows = {}
+    for template, reading in readings.items():
+        placed = next_placement(
+            template.recurrence_rule, reading, balance_ctx.as_of,
+        )
+        if placed is not None:
+            period, next_due = placed
+            next_rows[template] = DefinitionRow(
+                template=template,
+                due_date=next_due,
+                period_start=period.start_date,
+                to_account_id=template.to_account_id,
+            )
+    cash = definition_cash_by_row(
+        {
+            row: f"Recurring payment {row.template.id}'s next occurrence"
+            for row in next_rows.values()
+        },
+        balance_ctx.amounts,
+    )
+    return {
+        template: (row.due_date, cash[row])
+        for template, row in next_rows.items()
+    }
 
 
 def _payment_drift(stored, total_payment):
@@ -576,32 +623,33 @@ def _build_measured_context(account, balance_ctx: BalanceContext, current_year):
     interest and principal actually PAID this calendar year (the two band chips),
     the confirmed payment-history rows (each real cash / principal / interest /
     escrow split), and the balance-anchor drift scorecard (each opening /
-    true-up recorded balance vs the ledger's computed balance just before it).
+    true-up recorded balance vs the walk's computed balance just before it).
 
-    **The two YTD chips fold the loan's SOURCE events (step C6c).**  They read the
-    balance seam's paid-in-year producers
+    **All four read the read pass's memoized walk**
+    (:meth:`BalanceContext.loan_walk`), the one the balance hero already
+    folded, so the loan is walked ONCE for the whole page.  The two YTD chips
+    fold the loan's SOURCE events (step C6c) through the balance seam's
+    paid-in-year producers
     (:func:`app.services.balance_at.loan_interest_paid_in_year` /
-    :func:`~app.services.balance_at.loan_principal_paid_in_year`), which sample the
-    read pass's memoized walk (:meth:`BalanceContext.loan_walk`) the balance hero
-    already folded -- so the loan is walked ONCE for the whole page.  Both are
-    TOTAL (a configured loan always folds a real ``Decimal``, ``0.00`` when it has
-    paid nothing this year), where the posting readers they replaced returned
-    ``None`` for a cold posting cache and hid the chip; the loan-detail page
-    renders only for a configured loan, so the chips always show the real figure.
-
-    The payment history and the anchor scorecard read the loan's ledger walk and
-    return ``None`` for an account with no terms; the template gates those two on
-    truthiness, so ``[]`` (an originated loan with no confirmed payment yet) hides
-    them exactly as ``None`` does.
+    :func:`~app.services.balance_at.loan_principal_paid_in_year`); the payment
+    history and the anchor scorecard
+    (:mod:`app.services.loan_walk_reads`) read the same walk's splits and
+    corrections, where until plan task plan#3081 each walked the loan's ledger
+    again (finding plan#2874).  Both chips are TOTAL (a configured loan always
+    folds a real ``Decimal``, ``0.00`` when it has paid nothing this year),
+    where the posting readers they replaced returned ``None`` for a cold
+    posting cache and hid the chip; the loan-detail page renders only for a
+    configured loan, so the chips always show the real figure.  The template
+    gates the two tables on truthiness, so ``[]`` (an originated loan with no
+    confirmed payment yet) hides the payment history.
 
     Args:
-        account: The loan account (its ``id`` scopes the history / anchor readers;
-            the object itself keys the seam's memoized walk for the chips).
+        account: The loan account; it keys the pass's memoized walk.
         balance_ctx: The read pass's
             :class:`~app.services.balance_at.BalanceContext` -- its
             ``scenario_id`` scopes every producer and its ``as_of``
             (``date.today()``) is the history / anchor display boundary.  Shared
-            with the balance hero so the chips fold the memoized walk.
+            with the balance hero so all four fold the memoized walk.
         current_year: The DISPLAY-timezone civil year (``display_today().year``)
             the two YTD chips sum interest / principal within.  The producers
             attribute each payment by its display-tz civil paid date (the L9
@@ -622,11 +670,9 @@ def _build_measured_context(account, balance_ctx: BalanceContext, current_year):
             account, balance_ctx, current_year,
         ),
         "payment_history": confirmed_loan_payment_history(
-            account.id, balance_ctx.scenario_id, balance_ctx.as_of,
+            account, balance_ctx,
         ),
-        "balance_anchors": loan_balance_anchor_history(
-            account.id, balance_ctx.scenario_id, balance_ctx.as_of,
-        ),
+        "balance_anchors": loan_balance_anchor_history(account, balance_ctx),
     }
 
 
@@ -810,8 +856,8 @@ def dashboard(account_id):
     context.update(_build_band_context(ctx, scenarios, installments, params))
     # YTD chips sum by the user's display-tz civil year (matching the Taxes tab
     # + the L9 attribution rule), not the backend-UTC ``today.year``.  The chips
-    # fold the read pass's memoized walk (ctx.balance_ctx), so the page walks the
-    # loan once for the balance hero and both chips.
+    # and both tables read the read pass's memoized walk (ctx.balance_ctx), so
+    # the page walks the loan once for the balance hero, the chips and the tables.
     context.update(_build_measured_context(
         account, ctx.balance_ctx, display_today().year,
     ))

@@ -4,6 +4,7 @@ counters, a planted pricing basis, and what a test reads off the pay calendar.
 
 from contextlib import contextmanager
 
+from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
 
 
@@ -305,7 +306,7 @@ class PlantedPricing:
     or a loan, and this is what they plant it with.
 
     It satisfies the seam: :meth:`net_for` is what
-    ``income_service.salary_net_for`` asks.
+    ``salary_row_pricing.salary_net_for`` asks.
 
     **It answered a LOAN half too until plan step X-au-g-2c-2**, and planting
     was keyed by TRANSACTION id because that half (``LoanPricing.live_cash``)
@@ -397,7 +398,7 @@ def planted_basis(*rows, overrides=None):
         rows: The rows this basis will price.  A basis was built OVER a row set
             until plan step X-au-c2b, and every call site named its rows; they
             are kept because the first row still decides one thing -- the
-            SCENARIO the basis declares.  ``resolve_transaction_amount`` refuses
+            SCENARIO the basis declares.  ``_resolve_transaction_amount`` refuses
             a row from another scenario, so a double that named the wrong one
             would grade that refusal instead of the rule under test.
         overrides: ``{(template_id, pay_period_id): Decimal}`` live figures to
@@ -436,7 +437,10 @@ def transfer_amount(xfer):
     a case having to know which it holds.
 
     A FRESH basis per call: a case that edits a transfer and re-reads must see
-    the new figure, and a basis memoizes for the length of a read pass.
+    the new figure, and a basis memoizes for the length of a read pass.  It is
+    asked of ``cash_ledger.amounts_by_key`` with the transfer alone
+    (``priced_alone``), since pricing one row is the amount model's own
+    (ruling plan#4123).
 
     Args:
         xfer: The transfer to price.
@@ -451,10 +455,11 @@ def transfer_amount(xfer):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
+    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 
-    return resolve_transfer_amount(
-        xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
+    return priced_alone(
+        amounts_by_key, xfer,
+        derived_amount_basis(xfer.user_id, xfer.scenario_id),
     )
 
 

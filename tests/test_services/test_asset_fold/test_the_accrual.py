@@ -33,9 +33,9 @@ class TestTheAccrualWindow:
     Everything at or before that assertion is a bank FACT the user typed in, so
     modelling across those days adds money the assertion already contains.  The
     INTEREST half has shipped since plan step X-c2a; ruling R-Y is the
-    generalisation, and it is a figure move: today an INVESTMENT's growth starts
-    the period AFTER its anchor period (``period_index > anchor_idx``) and a
-    Property's does too, so the anchor period earns nothing at all.
+    generalisation, and it was a figure move: before it an INVESTMENT's growth
+    started the period AFTER its anchor period (``period_index > anchor_idx``;
+    ``anchor_idx`` is gone) and a Property's did too, so that period earned nothing.
     """
 
     def test_an_hysa_accrues_from_its_assertions_own_day(
@@ -332,7 +332,7 @@ class TestAnAssertionAlwaysWins:
             books_open_on=date(2026, 1, 19),
         )
         create_settled_cash_transaction(
-            seed_user, db.session, seed_periods[1], Decimal("5000.00"),
+            seed_user, seed_periods[1], Decimal("5000.00"),
             account=account, is_income=True,
             settled_on=date(2026, 1, 20), name="contribution",
         )
@@ -512,9 +512,9 @@ class TestTheCentCarry:
         the frequency was graded only against ``accrued_interest`` directly
         (``test_interest_projection.py``) and through a form round-trip
         (``test_hysa.py``).  A regression hardcoding DAILY in the replay's rate
-        resolver (:func:`._asset_fold._modelled_return`) would have passed the
+        resolver (:func:`._asset_return.modelled_return`) would have passed the
         whole suite -- and the developer's real Money Market compounds MONTHLY,
-        which ``_InterestAccrual`` records in its own docstring.
+        which ``InterestAccrual`` records in its own docstring.
 
         Hand-computed, and the divisor is the point.  MONTHLY is SIMPLE
         interest inside the month, so one day is

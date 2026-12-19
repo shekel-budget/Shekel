@@ -1,17 +1,18 @@
 """
 Shekel Budget App -- The per-user write lock, graded where it is taken (plan steps X-f1c3c, balance:X-bn)
 
-Grades the lock that serialises every posting-ledger reconcile, every anchor
-and opening compare-then-append, and every structural pay-period mutation for
-one owner (:mod:`app.services.user_write_lock`).
+Grades the lock that serialises every anchor and opening compare-then-append
+and every structural pay-period mutation for one owner
+(:mod:`app.services.user_write_lock`), as it serialised every posting-ledger
+reconcile until plan step plan#2914 stopped the doors and the deploy calling them.
 
-**What broke without it, measured.**  A reconcile is a read-modify-write:
-read what the ledger has posted, subtract it from what the account's facts
-say it should hold, write the difference.  With the interleave forced at the
-read, two concurrent true-ups on an account reconciled at ``$4,000.00`` both
-answered 200 and left the account's linked ledger at ``$1,000.00`` while its
-resolved assertion read ``$2,000.00``.  Both sides wrong; the trial balance
-still ``$0.00``, because the anchor-equity leg mirrors the error exactly, so
+**What broke without it, measured.**  A reconcile was a read-modify-write: it
+read what the ledger had posted, subtracted it from what the account's facts
+said it should hold, and wrote the difference.  With the interleave forced at
+the read, two concurrent true-ups on an account reconciled at ``$4,000.00``
+both answered 200 and left the account's linked ledger at ``$1,000.00`` while
+its resolved assertion read ``$2,000.00``.  Both sides wrong; the trial balance
+still ``$0.00``, because the anchor-equity leg mirrored the error exactly, so
 nothing failed loudly.  That forced-interleave probe cannot be kept as a test:
 once the lock exists the second request blocks at it, so the probe's own
 mechanism is what the fix removes.  These tests grade the lock instead.
@@ -29,9 +30,10 @@ door production uses, and the same five properties survive the move:
 1. **The lock is taken, and taken BEFORE the owner's data is read.**  A lock
    acquired after the read serialises nothing -- the loser has already read the
    same pre-state.  Graded as strongly as the design allows: every statement
-   the request issues before the lock names no table but ``auth.users`` and
-   ``ref.user_roles`` -- the signed-in user's row and the role row joined to
-   it, read to sign the request in (the check is by TABLE, not by row) -- and
+   the request issues before the lock names no table but ``auth.users``,
+   ``ref.user_roles`` and ``auth.sign_ins`` -- the signed-in user's row, the
+   role row joined to it and whether the session's sign-in record is live,
+   read to sign the request in (the check is by TABLE, not by row) -- and
    the door's own reads (the ledger, the governing assertion, the opening, the
    movements) are asserted to happen at all, so the ordering cannot pass over
    a run that read nothing.
@@ -46,12 +48,11 @@ door production uses, and the same five properties survive the move:
    a save, and the same save completes when the key is free.  The only
    property that grades PostgreSQL's behaviour rather than our SQL.
 5. **It is keyed on the OWNER**: one distinct key per request however much it
-   writes, a companion's request takes its linked owner's key, and the
-   deploy's every-owner form acquires ascending.  **That is NOT "deadlock is
-   structurally impossible on every path"**: the deploy transaction takes the
-   owners' keys after its migrations' table locks, which is safe only because
-   the entrypoint runs it before gunicorn serves (the module docstring of
-   :mod:`app.services.user_write_lock`).
+   writes, and a companion's request takes its linked owner's key.  The
+   deploy's every-owner form, graded here for acquiring ascending, went at
+   plan task plan#3077 with the deploy's ledger reconciles, its only callers,
+   and with it the one transaction that took the lock twice, which a case
+   here graded as re-entrant.
 """
 
 from __future__ import annotations
@@ -60,17 +61,12 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.ref import AccountType
 from app.services import account_service, cash_ledger
-from app.services.user_write_lock import (
-    lock_every_user_writes,
-    take_owner_write_lock,
-)
 from app.utils.dates import display_today
 from tests._test_helpers import (
     HeldOwnerKey,
@@ -85,10 +81,13 @@ from tests._test_helpers import (
     took_advisory_lock,
 )
 
-#: What a statement issued BEFORE the owner's lock may touch: the signed-in
-#: user's row (and the role row joined to it), read to sign the request in.
-#: Anything else before the lock is a read the lock does not cover.
-_READABLE_BEFORE_THE_LOCK = ("auth.users", "ref.user_roles")
+#: What a statement issued BEFORE the owner's lock may touch, all of it read to
+#: sign the request in: the signed-in user's row (and the role row joined to
+#: it), and whether the session's sign-in record is live, asked as one EXISTS
+#: so no record is loaded (``app.services.sign_in_service.is_live``, ruling
+#: plan#4068).  The lock is keyed on the signed-in user's owner, so neither can
+#: follow it.  Anything else before the lock is a read the lock does not cover.
+_READABLE_BEFORE_THE_LOCK = ("auth.users", "ref.user_roles", "auth.sign_ins")
 
 #: The application's schemas: a ``schema.table`` word in a statement names a
 #: table only when its first part is one of these.
@@ -153,9 +152,12 @@ def _read_after_the_lock(statements, table):
 def _checking_account(seed_user, name="Lock Probe Checking", balance="1500.00"):
     """Create and COMMIT a Checking account carrying one balance assertion.
 
-    A fresh account with a non-zero anchor is the smallest thing whose
-    reconcile writes: its opening correction is non-zero, so the save under
-    test does real read-modify-write work rather than short-circuiting.
+    A fresh account whose $1,500.00 assertion differs from the $1,750.00
+    :func:`_true_up` submits is the smallest thing whose save writes: the door
+    reads the governing assertion and appends (ruling R-EQ), so the save under
+    test does real read-modify-write work rather than short-circuiting.  (Its
+    non-zero opening correction gave the stored ledger's reconcile real work
+    too, until plan task plan#3076.)
     Built through the service, outside any request, so it takes no lock --
     which is the design: only a request's command transaction takes it.
 
@@ -196,13 +198,14 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
     def test_a_cash_true_up_reads_nothing_of_the_owners_before_the_lock(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The cash true-up: the governing assertion and the ledger, both after the lock.
+        """The cash true-up: the governing assertion is read after the lock.
 
-        The door's compare-then-append (ruling R-EQ) and the reconcile it
-        reaches (the account anchor sync) are both read-modify-writes, so both
-        of their reads are named, and every statement before the lock is
-        checked to name no table but the two a sign-in reads (the user's row
-        and the role row joined to it).
+        The door's compare-then-append (ruling R-EQ) is a read-modify-write, so
+        its read is named, and every statement before the lock is checked to
+        name no table but the three a sign-in reads (the user's row, the role
+        row joined to it and the sign-in's record).  *The reconcile it reached,
+        the stored ledger's account anchor sync, was the second
+        read-modify-write named here until plan task plan#3076 deleted it.*
         """
         assert seed_periods_today
         with app.app_context():
@@ -220,9 +223,6 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
             assert _read_after_the_lock(statements, "account_anchor_history"), (
                 "the door read the governing assertion before the lock, or "
                 "not at all"
-            )
-            assert _read_after_the_lock(statements, "journal_entries"), (
-                "the reconcile read the ledger before the lock, or not at all"
             )
 
     def test_the_signed_in_user_is_read_again_under_the_lock(
@@ -269,12 +269,13 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
     def test_a_loan_true_up_reads_the_governing_event_after_the_lock(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The loan true-up's compare-then-append, and its reconcile.
+        """The loan true-up's compare-then-append reads after the lock.
 
-        The loan reconcile never had even the accidental serialisation the
-        cash side lost at ruling R-EN: a loan true-up appends an event and
-        UPDATEs no row, so nothing serialised it between Commit 16 and plan
-        step X-f1c3c.
+        A loan true-up appends an event and UPDATEs no row, so nothing
+        serialised its reads between Commit 16 and plan step X-f1c3c, not even
+        the accidental serialisation the cash side lost at ruling R-EN.  *Its
+        reconcile, the stored ledger's loan sync, was graded here too until
+        plan task plan#3076 deleted it.*
         """
         assert seed_periods_today
         with app.app_context():
@@ -301,7 +302,6 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
                 owner_lock_key(seed_user["user"].id),
             }
             assert _read_after_the_lock(statements, "loan_anchor_events")
-            assert _read_after_the_lock(statements, "journal_entries")
 
     def test_an_opening_restatement_reads_the_opening_and_the_movements_after_the_lock(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -579,57 +579,3 @@ class TestTheKeyIsTheOwner:
 
         assert response.status_code == 200, response.status_code
         assert set(advisory_lock_keys(statements)) == {owner_lock_key(owner_id)}
-
-    def test_lock_every_user_acquires_ascending(
-        self, app, seed_user, seed_second_user,
-    ):
-        """The deploy reconciles' every-owner form acquires ascending by user id.
-
-        They are the only transactions that reconcile more than one owner, so
-        the only ones that hold more than one key; taking them in one global
-        order is what keeps two concurrent sweeps from taking the same two keys
-        in opposite orders.  TWO users, or the order cannot be graded: with
-        one, a reversed loop passed (neutral review of cp4, 2026-09-29).
-        """
-        with app.app_context():
-            locked, statements = capture_sql_statements(lock_every_user_writes)
-            # The ACQUISITION order, read off the emitted binds -- not the
-            # returned list, which is sorted by its own ``ORDER BY`` and would
-            # stay sorted even if the loop acquired in reverse.
-            acquired = [key for _ns, key in advisory_lock_keys(statements)]
-            assert acquired, "no lock was taken at all"
-            assert acquired == sorted(acquired), (
-                f"locks were ACQUIRED out of order: {acquired}"
-            )
-            assert acquired == locked, (
-                f"the returned ids {locked} disagree with what was locked "
-                f"{acquired}"
-            )
-            assert {
-                seed_user["user"].id, seed_second_user["user"].id,
-            } <= set(acquired) and len(acquired) >= 2, acquired
-            db.session.rollback()
-
-    def test_the_lock_is_re_entrant_within_one_transaction(self, app, seed_user):
-        """Taking the same key twice in one transaction is harmless.
-
-        ``scripts/init_database.py`` relies on it: it runs the three deploy
-        reconciles in ONE transaction, and each takes every owner's key again.
-        A non-re-entrant lock would self-deadlock on the second acquisition,
-        which the short bound turns into a failure here.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            db.session.execute(text("SELECT 1"))
-            bound_lock_waits()
-            connection = db.session.connection()
-            _result, statements = capture_sql_statements(
-                lambda: [
-                    take_owner_write_lock(connection, user_id),
-                    take_owner_write_lock(connection, user_id),
-                ],
-            )
-            assert advisory_lock_keys(statements) == [
-                owner_lock_key(user_id), owner_lock_key(user_id),
-            ]
-            db.session.rollback()

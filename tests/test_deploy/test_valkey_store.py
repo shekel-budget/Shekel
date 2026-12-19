@@ -68,7 +68,7 @@ from app.config import DevContainerConfig, ProdConfig
 from app.extensions import db
 from app.rate_limits import limiter
 from tests._seed_owner_fixtures import SEED_USER_EMAIL
-from tests.test_deploy._compose import REPO_ROOT, service, volume
+from tests.test_deploy._compose import REPO_ROOT, hardening_args, service, volume
 
 pytestmark = pytest.mark.docker
 
@@ -146,20 +146,7 @@ def _service_args(name: str, rules: Path, sockets: str, user: str = _VALKEY["use
             "--mount", f"type=bind,source={rules},target={_BIND['target']}{readonly}",
             "--mount", f"{sockets},target={_SOCKETS['target']}"
                        f"{',readonly' if _SOCKETS.get('read_only') else ''}"]
-    for path in _VALKEY["tmpfs"]:
-        args += ["--tmpfs", path]
-    return [*args, *_hardening(_VALKEY), _VALKEY["image"], *_VALKEY["command"]]
-
-
-def _hardening(declared: dict) -> list[str]:
-    """``docker run``'s arguments for what the service ``declared`` locks down: its read-only
-    root, its dropped capabilities and its security options."""
-    args = ["--read-only"] if declared["read_only"] else []
-    for capability in declared["cap_drop"]:
-        args += ["--cap-drop", capability]
-    for option in declared["security_opt"]:
-        args += ["--security-opt", option]
-    return args
+    return [*args, *hardening_args(_VALKEY), _VALKEY["image"], *_VALKEY["command"]]
 
 
 @dataclass(frozen=True)
@@ -739,7 +726,7 @@ def _as_the_app(user: str, sockets: str, *command: str) -> list[str]:
     return ["--user", user, "--network", "none", "--entrypoint", "",
             "--mount", f"type=volume,source={sockets},target={_APP_SOCKETS['target']}"
                        f"{readonly}{_volume_options(_APP_SOCKETS)}",
-            *_hardening(_APP), _VALKEY["image"], *command]
+            *hardening_args(_APP), _VALKEY["image"], *command]
 
 
 def _granted_as(user: str, sockets: str, password: str) -> tuple[int, str]:

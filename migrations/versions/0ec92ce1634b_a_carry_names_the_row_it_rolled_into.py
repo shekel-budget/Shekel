@@ -73,7 +73,7 @@ sits above this one and downgrades first: what it does with the links it
 wrote decides whether a downgrade through both can run.
 
 Revision ID: 0ec92ce1634b
-Revises: c3a7e5d91f42
+Revises: 93610f087ad4
 Create Date: 2026-11-13
 """
 import sqlalchemy as sa
@@ -81,11 +81,12 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "0ec92ce1634b"
-# The head of ``dev`` at ``2dde73df2``, measured on ``card/1103`` at its claim.
+# The head of ``dev`` at ``c97a01742``, taken in on ``card/1103`` 2026-12-19 (it was
+# ``c3a7e5d91f42`` at the claim).
 # Another lane landing a revision first makes two heads, which git merges
 # cleanly and ``flask db upgrade`` refuses: re-point this at the measured head
 # as the last edit before the pull request.
-down_revision = "c3a7e5d91f42"
+down_revision = "93610f087ad4"
 branch_labels = None
 depends_on = None
 

@@ -1,6 +1,4 @@
-"""Accounts: savings and HYSA accounts, an account of any built-in type through the service, and a
-balanced journal entry.
-"""
+"""Accounts: savings and HYSA accounts, and an account of any built-in type through the service."""
 
 from datetime import date as _real_date
 from decimal import Decimal
@@ -119,9 +117,9 @@ def create_hysa_account(  # pylint: disable=too-many-arguments,too-many-position
     Args:
         seed_user: The ``seed_user`` fixture dict.
         db_session: The test ``db.session``.
-        anchor_period: The :class:`~app.models.pay_period.PayPeriod` to
-            anchor the account against; its ``id`` becomes the account's
-            ``current_anchor_period_id``.
+        anchor_period: The :class:`~app.models.pay_period.PayPeriod` whose
+            start day the opening is observed on; the account stores no period
+            (rulings R-EH, R-EO).
         balance: The opening anchor balance (Decimal -- construct from a
             string per the coding standard).
         apy: The annual percentage yield as a Decimal fraction (default
@@ -184,10 +182,10 @@ def create_hysa_account(  # pylint: disable=too-many-arguments,too-many-position
     return account
 
 
-# Default opening anchor balance for ledger-account-suite accounts.  The
-# Build-Order Step 2 suites never assert on a balance (Commit 2 touches no
-# balance math), so a single fixed value keeps the shared factory at four
-# parameters and the call sites free of an irrelevant amount.
+# Default opening anchor balance for an account whose suite names none, so a
+# call site carries no amount its test does not read.  Chosen for the
+# Build-Order Step 2 suites, which asserted on no balance (Commit 2 touched no
+# balance math); a suite needing another opening passes ``anchor_balance``.
 _LEDGER_SUITE_ANCHOR_BALANCE = Decimal("100.00")
 
 
@@ -261,17 +259,14 @@ def create_account_of_type(
 ):
     """Create an account of any built-in type via the canonical factory.
 
-    The shared "build an account of type X" helper for the ledger-account
-    (Build-Order Step 2) suites, so the stereotyped ``AccountType`` lookup +
-    ``AccountSpec`` + ``create_account`` block is not copied per file (a
-    duplicate-code finding).  ``create_account`` fires the Step-2
-    ledger-account sync hook, so the returned account already carries its
-    paired ``budget.ledger_accounts`` row.  The opening anchor balance
-    defaults to a fixed sentinel (the ledger-pairing suites assert on
-    pairing, never on balance); the Step-5 account-anchor suites pass an
-    explicit ``anchor_balance`` because the opening correction posts exactly
-    that value.  The anchor period is resolved by the factory from the day the
-    opening is observed on.
+    The shared "build an account of type X" helper, first written for the
+    ledger-account (Build-Order Step 2) suites, so the stereotyped
+    ``AccountType`` lookup + ``AccountSpec`` + ``create_account`` block is not
+    copied per file (a duplicate-code finding).  The opening anchor balance
+    defaults to a fixed sentinel; a suite whose arithmetic needs another
+    passes an explicit ``anchor_balance``, which the opening books exactly.
+    The factory derives no anchor period from the day (rulings R-EH, R-EO;
+    ``account_service.create_account``).
 
     **What it returns is an account that has ALREADY EXISTED**, and both halves
     of that are deliberate.
@@ -323,84 +318,3 @@ def create_account_of_type(
     # not record against.
     open_books_before_the_first_assertion(db_session, account)
     return account
-
-
-def make_balanced_entry(  # pylint: disable=too-many-arguments
-    session, seed_user, *, from_ledger_id, to_ledger_id,
-    amount=Decimal("100.00"), transaction_entry_id=None, source_kind=None,
-    posting_kind=None,
-    period_id=None,
-):
-    """Create and commit one balanced journal entry (two legs summing to zero).
-
-    The from leg is ``-amount`` (credit), the to leg is ``+amount`` (debit),
-    so the deferred balanced trigger passes at commit.  Returns the committed
-    :class:`~app.models.journal_entry.JournalEntry`.  Shared by the
-    journal-entry model suite and the ledger append-only role-privilege suite
-    (previously module-local to the former -- a duplicate-code finding once
-    the R4 tests needed the same shape).
-
-    ``source_kind`` / ``posting_kind`` default to a transfer movement's
-    shape with no movement linked (``transfer_movement`` / ``transfer``):
-    the one-entry ``transfer`` source this default named until plan step
-    ``balance:X-bi-6-5``'s second leaf (card plan#1845) is gone, with the
-    ``transfer_id`` / ``transaction_id`` links it and the row's own leg
-    carried.  A movement-sourced entry passes ``transaction_entry_id=<id>``.
-    ``source_kind`` / ``posting_kind`` default to ``None`` (resolved lazily)
-    so the enums are not imported at module load, matching this module's
-    collection-time-safety convention.
-
-    Args:
-        session: The test ``db.session``.
-        seed_user: The ``seed_user`` fixture dict (supplies the user,
-            scenario, and bootstrap period).
-        from_ledger_id: Ledger account id for the ``-amount`` leg.
-        to_ledger_id: Ledger account id for the ``+amount`` leg.
-        amount: The leg magnitude (Decimal).
-        transaction_entry_id: Optional ``budget.transaction_entries``
-            back-link (a movement's).
-        source_kind: :class:`~app.enums.PostingSourceEnum` member, or
-            ``None`` for TRANSFER_MOVEMENT.
-        posting_kind: :class:`~app.enums.PostingKindEnum` member, or
-            ``None`` for TRANSFER.
-        period_id: Pay period id, or ``None`` for the bootstrap period.
-
-    Returns:
-        The committed :class:`~app.models.journal_entry.JournalEntry`.
-    """
-    # Pylint: ``import-outside-toplevel`` -- same collection-time-safety
-    # convention as the helpers above (no app symbols imported at module
-    # load); load the enums, cache, and models lazily here.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import PostingKindEnum, PostingSourceEnum
-    from app.models.journal_entry import JournalEntry, Posting
-
-    if source_kind is None:
-        source_kind = PostingSourceEnum.TRANSFER_MOVEMENT
-    if posting_kind is None:
-        posting_kind = PostingKindEnum.TRANSFER
-    if period_id is None:
-        period_id = seed_user["bootstrap_period"].id
-    entry = JournalEntry(
-        user_id=seed_user["user"].id,
-        scenario_id=seed_user["scenario"].id,
-        pay_period_id=period_id,
-        entry_date=_real_date(2026, 1, 15),
-        source_kind_id=ref_cache.posting_source_id(source_kind),
-        transaction_entry_id=transaction_entry_id,
-        description="Test entry",
-    )
-    session.add(entry)
-    session.flush()
-    kind_id = ref_cache.posting_kind_id(posting_kind)
-    session.add(Posting(
-        journal_entry_id=entry.id, ledger_account_id=from_ledger_id,
-        amount=-amount, posting_kind_id=kind_id,
-    ))
-    session.add(Posting(
-        journal_entry_id=entry.id, ledger_account_id=to_ledger_id,
-        amount=amount, posting_kind_id=kind_id,
-    ))
-    session.commit()
-    return entry

@@ -12,7 +12,7 @@ moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 **What lives here is the one statement of an envelope's unspent budget**
 (:func:`unspent_budget`).  It is what a still-projected envelope holds back from
 its account (:func:`._amounts._entry_aware_amount`) and what a settled one
-carries forward (:func:`._amount_source.resolve_transaction_amount`), one
+carries forward (:func:`._amount_source._resolve_transaction_amount`), one
 quantity read at two moments.  It was ``_amounts._entry_checking_impact`` and
 two copies in ``carry_forward_service`` (the execute path and the preview)
 until this task; three spellings that agreed are still three spellings.  It is
@@ -21,8 +21,8 @@ its line cap, and a carry is not a fifth rule but a composition over them.
 
 **Where a carry's inputs come from is the row, not the pass** (ruling
 **plan#4052**).  The sources carried into a row are a relation of that row
-(``Transaction.carried_from``), loaded by
-:func:`~app.utils.amount_relationships.pricing_load_options` with its
+(``Transaction.carried_from``), an input of the amount model's declared graph
+(:data:`._input_graph.PRICING`) loaded by each set door with the row's
 definition and price history, so the carried amount needs no per-request cache
 and no cache can disagree with a link or purchase written in the same request.
 A first build held the owner's links in a per-request snapshot on the
@@ -51,7 +51,7 @@ def unspent_budget(budget: Decimal, purchases: Iterable) -> Decimal:
     envelope still holds back from its account
     (:func:`._amounts._entry_aware_amount`); once it has settled and a carry
     linked it forward, it is what rolls into the next paycheck's row
-    (:func:`._amount_source.resolve_transaction_amount`).  Every purchase
+    (:func:`._amount_source._resolve_transaction_amount`).  Every purchase
     counts, debit or card, posted or not: a purchase already recorded is not
     budget still to spend, whichever account its money leaves through (ruling
     **R-BAL77**, plan step ``balance:X-bi-4a``).
@@ -113,7 +113,7 @@ def unspent_budget(budget: Decimal, purchases: Iterable) -> Decimal:
 
     Args:
         budget: The envelope's budget: its resolved amount, carried money
-            included (:func:`._amount_source.resolve_transaction_amount`).
+            included (:func:`._amount_source._resolve_transaction_amount`).
         purchases: The envelope's purchases (``Transaction.purchases``), each
             exposing ``amount``; empty for none.
 
@@ -121,3 +121,23 @@ def unspent_budget(budget: Decimal, purchases: Iterable) -> Decimal:
         The unspent budget, never negative.
     """
     return max(budget - purchases_total(purchases), Decimal("0"))
+
+
+def _still_carries(source) -> bool:
+    """Return whether *source*, an envelope linked into another row, carries anything into it.
+
+    A soft-deleted envelope carries nothing: its budget left the plan with it.
+    Its link stays, so a restore brings the carry back.  One question with two
+    readers: the composition skips a source that answers ``False``
+    (:func:`._amount_source._resolve_transaction_amount`), and the declared
+    graph then reads none of that source's inputs (:mod:`._input_graph`), so
+    the load and the price cannot come to count different sources.
+
+    Args:
+        source: A :class:`~app.models.transaction.Transaction` of some row's
+            ``carried_from``.
+
+    Returns:
+        ``True`` while the source is not deleted.
+    """
+    return not source.is_deleted

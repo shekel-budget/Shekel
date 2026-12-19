@@ -18,7 +18,7 @@ from tests._test_helpers import (
     rhythm_of,
 )
 from app.services.balance_at import BalanceContext
-from app.services.calendar_service import _query_transactions_for_range
+from app.services.calendar_items import query_transactions_for_range
 
 from ._helpers import _add_transaction
 
@@ -32,7 +32,6 @@ class TestEdgeCases:
     def test_feb_leap_year(self, app, seed_user, db):
         """Txn due_date Feb 29, 2028 (leap year) appears in day_entries[29]."""
         with app.app_context():
-            from app.services import pay_period_service
             # Create a period that overlaps Feb 2028.
             periods = record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
@@ -82,7 +81,7 @@ class TestEdgeCases:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("500.00"), due_date=date(2026, 1, 5),
             )
             db.session.commit()
@@ -105,7 +104,7 @@ class TestEdgeCases:
 class TestATransferIsALegOfItsParent:
     """The calendar draws a transfer as a LEG read off its parent (leaf X-bi-6-1b).
 
-    ``_query_transactions_for_range`` answers the set's OWN rows -- no
+    ``query_transactions_for_range`` answers the set's OWN rows -- no
     shadow -- then one leg per transfer the set touches, on the side the
     set shows, as one list (plan step plan#2130), and the day fold prices a
     leg through ``contributions_by_key`` keyed by ``cell_key``.  The money
@@ -144,14 +143,14 @@ class TestATransferIsALegOfItsParent:
                 due_date=date(2026, 1, 5),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)
             periods = ctx.calendar().overlapping(date(2026, 1, 1), date(2026, 1, 31))
 
-            on_checking = _query_transactions_for_range(
+            on_checking = query_transactions_for_range(
                 CashFlowSet.single(checking), ctx.scenario_id, periods,
             )
             assert [cell_key(item) for item in on_checking] == [
@@ -160,7 +159,7 @@ class TestATransferIsALegOfItsParent:
             assert on_checking[0].name == "Rent"
             assert on_checking[1].is_income is False
 
-            on_savings = _query_transactions_for_range(
+            on_savings = query_transactions_for_range(
                 CashFlowSet.single(savings), ctx.scenario_id, periods,
             )
             assert [cell_key(item) for item in on_savings] == [
@@ -225,7 +224,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("900.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, savings, card, seed_periods[0],
+                seed_user, savings, card, seed_periods[0],
                 amount=Decimal("300.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()
@@ -265,7 +264,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()

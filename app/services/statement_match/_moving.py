@@ -92,7 +92,7 @@ def _apply_day(
       every row with a kept payment elsewhere: one holding no purchase is
       withheld (``_candidates._transaction_candidates``, the reconcile
       panel's own clause), and one holding purchases is worth ``0.00`` to
-      the offer (``_settle_price.settle_price``: its purchases are the
+      the offer (``_settle_price.settle_prices``: its purchases are the
       candidates) and is never offered as a row.  So the seam's default
       (``status_seam.tender_account_id_of``: the kept payment's account, else
       the row's) IS this account for every member an accept can reach, and
@@ -133,7 +133,6 @@ def _apply_day(
     Raises:
         ValidationError: From a settle door -- a future day, a posting day
             before its purchase, an illegal transition.  Surfaced to the owner.
-        PostingError: From a ledger reconcile.  Fails loud.
     """
     # **"unchanged" requires the row to be SETTLED as well as correctly
     # dated.**  Deciding on the day alone would let a Projected row carrying
@@ -301,7 +300,6 @@ def move_members(
     Raises:
         ValidationError: From a settle door -- a future day, a posting day
             before its purchase, an illegal transition.
-        PostingError: From a ledger reconcile.  Fails loud.
     """
     ordered = sorted(
         rows, key=lambda row: (row.kind is not RowKind.PURCHASE, row.row_id),

@@ -21,7 +21,7 @@ read-time repair by making the state it repairs unrepresentable, and that is
 what a shadow declaring ``PARENT_TRANSFER`` with no stored figure did (plan
 step ``balance:X-bi-6-4d-2`` deleted the shadows): there was no stale copy
 left to supersede, so the override had nothing to find and
-:func:`._amount_source.resolve_transfer_amount` prices the row directly -- at
+:func:`._amount_source._resolve_transfer_amount` prices the row directly -- at
 the PARENT since plan step X-au-f-2 (ruling **R-BAL10**), which is why nothing
 below this line names a :class:`~app.models.transaction.Transaction` any more.
 
@@ -47,7 +47,7 @@ the terms are the pass's :class:`~app.services.loan_ledger.LoanCalendars`
 since plan step recurrence:R25 deleted that resolver.
 The pin a caller can still get wrong -- pricing a row against another
 scenario's basis -- is refused by
-:func:`._amount_source.resolve_transaction_amount`, which asks the row's own
+:func:`._amount_source._resolve_transaction_amount`, which asks the row's own
 ``scenario_id`` column and is TOTAL where the map's membership never was.
 """
 

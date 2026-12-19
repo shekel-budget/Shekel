@@ -8,11 +8,11 @@ the predicate that tells a human's correction from the panel's own prefill, and
 the envelope primitive underneath it all.
 
 **Two settle entry points, and the difference is deliberate.**
-:func:`settle_transaction` is what settling a row MEANS -- amount and status and
-ledger together.  :func:`settle_from_entries` is the envelope PRIMITIVE
-underneath it, and it stays public for ``carry_forward_service``, which settles
-a BATCH and must reconcile the ledger after its ``no_autoflush`` block, so it
-owns that act itself.
+:func:`settle_transaction` is what settling a row MEANS -- amount and status
+together.  :func:`settle_from_entries` is the envelope PRIMITIVE underneath it,
+and it stays public for ``carry_forward_service``, which settles a BATCH whose
+unspent budget it has already rolled forward, so an empty envelope settles at
+``$0.00`` there and at its estimate through the verb (ruling **R-FJ**).
 
 **The rule this module holds is that a door states an INTENT and the service
 decides what it costs.**  Every public function here is one of those decisions,
@@ -28,21 +28,22 @@ Architecture:
   - Does NOT flush or commit -- the caller owns the transaction
     boundary so the helper can safely participate in larger atomic
     operations (e.g. the carry-forward batch in Phase 4).  The ledger
-    reconcile :func:`settle_transaction` runs FLUSHES; it still does not
-    commit.
+    reconcile :func:`settle_transaction` ran flushed until plan task
+    plan#3097 deleted it.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services import posting_service
 from app.services.cash_ledger import (
     AmountBasis,
+    contributions_by_key,
+    contributions_by_key_or_none,
     derived_amount_basis,
-    contribution_of,
+    load_settlement_inputs,
 )
 from app.services.match_press import Press
 from app.services.movement_account import admitted_movement_account_id
@@ -74,12 +75,12 @@ logger = logging.getLogger(__name__)
 def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
     """Return what a settle books from the parent's OWN RECORDS, or ``None``.
 
-    **The pure prefix of :func:`settle_amount`**, and the sibling in shape of
-    :func:`app.services.row_valuation.fixed_contribution`: the arms that answer
+    **The pure prefix of :func:`settle_amounts_by_key`**, and the sibling in
+    shape of :func:`app.services.row_valuation.fixed_contribution`: the arms that answer
     before any producer is consulted, so a caller that only wants those arms
     does not run the paycheck engine to find out there was nothing to run it
     for.  ``None`` means neither arm applies and the parent's amount must be
-    RESOLVED, which is what :func:`settle_amount` goes on to do.
+    RESOLVED, which is what :func:`settle_amounts_by_key` goes on to do.
 
     Two arms, in this order:
 
@@ -210,16 +211,30 @@ def retained_amount(parent: PlanParent) -> "Decimal | None":
     return honoured_correction(parent)
 
 
-def settle_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
-    """Return what settling *parent* would BOOK, absent a caller-supplied actual.
+def settle_amounts_by_key(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal]":
+    """Return ``{cell_key(item): what settling its parent would BOOK}``.
 
     **The ONE valuation act 1 of :func:`settle_transaction` uses**, published
     because the reconcile panel must show the figure a tick will book.  A panel
     that renders the row's own figure beside a verb that books something else is
     two answers to one money question, one screen apart -- and after plan step
     X-aq the verb genuinely books something else for a salary row.  The verb
-    CALLS this rather than re-branching, so there is no shape in which the
+    asks this rather than re-branching, so there is no shape in which the
     displayed figure and the booked one can drift.
+
+    **A set door, one parent being a set of one** (plan step plan#4093,
+    ruling plan#4123: callers price a set).  ``settle_amount`` was its
+    one-parent form until that step moved its last caller onto this; the
+    verbs ask a set of one and the reconcile panel its whole offer list, and
+    the statement matcher asks :func:`settle_amounts_by_key_or_none`, the
+    same composition answering ``None`` for an item the amount model cannot
+    price (ruling plan#4557).  It is keyed by the side and valued by its
+    parent like the amount model's own set doors
+    (``cash_ledger.amounts_by_key``), so both legs of one transfer read one
+    figure, and it loads what it prices before it prices, as they do
+    (ruling plan#4121; :func:`_settle_figures` says how).
 
     **A transfer is priced here too, by the same three rules** (ruling
     **plan#1983**, "price the parent, draw the side"): refuse a deleted one,
@@ -232,16 +247,16 @@ def settle_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     settle; nothing a tick offers and nothing it books can part across the
     two tables now.
 
-    It is a PURE read: nothing here mutates, so the panel calls it per offered
-    row and the verb calls it again at the settle.
+    It is a PURE read: nothing here mutates, so the panel asks it of its
+    offered rows and the verb asks it again at the settle.
 
     **The basis is the CALLER'S and this builds none** (plan step X-au-j,
-    findings **N-295** / **N-309**).  It built its own per call until then, and
-    both live callers are PASSES, so the paycheck engine ran over the owner's
-    whole pay-period set once per offered row: N-309 measured **609
-    salary-pricing and 609 loan-pricing constructions** over 825 candidates and
-    `4.7 s` to render, which ``amount_basis``'s own docstring had already named
-    as finding **N-228**.
+    findings **N-295** / **N-309**).  The one-parent form built its own per
+    call until then, and both live callers are PASSES, so the paycheck engine
+    ran over the owner's whole pay-period set once per offered row: N-309
+    measured **609 salary-pricing and 609 loan-pricing constructions** over
+    825 candidates and `4.7 s` to render, which ``amount_basis``'s own
+    docstring had already named as finding **N-228**.
 
     **It is REQUIRED rather than defaulted, and that is the structural half.**
     An optional basis leaves the expensive shape as what a caller gets by
@@ -253,28 +268,6 @@ def settle_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     parameter exists to remove"*.  A caller holding no pass builds one and says
     so in a line.
 
-    Args:
-        parent: The row or transfer about to be offered or settled, still
-            Projected (``transfer_legs.parent_of`` of an offered leg).
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`.  It must be built
-            for THIS parent's owner and scenario; the amount model REFUSES a
-            foreign one rather than answering from another scenario's salary
-            profiles and another scenario's loans.
-
-    Returns:
-        ``sum(purchases)`` when :func:`settles_from_entries`, else a retained
-        correction where one stands, else what the parent is WORTH against
-        the amount model (``cash_ledger.contribution_of``).
-
-    Raises:
-        ValidationError: On a parent no door may settle
-            (:func:`reject_unsettleable`).  A deleted parent's value is
-            nothing, and answering for one here would publish a figure the
-            settle verbs refuse to book.
-        AmountUnresolvable: From the amount model, for a parent whose rule
-            cannot price it.  A refusal is never a fallback.
-
     **The MANUAL branch was two figures until plan step X-au-d**, resolved
     together by a ``_manual_branch_figures`` helper: what the settle books, and
     the "freshest" live recompute that superseded the row's cached column.  The
@@ -282,13 +275,104 @@ def settle_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     of a derivation (finding **N-224**) and the settle was the one moment the
     arc reconciled it.  Such a row stores no figure now, so there is nothing to
     supersede and nothing to reconcile; the branch is the valuation alone, and
-    ``contribution_of`` resolves that derivation directly.
+    ``contributions_by_key`` resolves that derivation directly.
+
+    Args:
+        items: The rows and transfer legs about to be offered or settled,
+            each still Projected and loaded in whatever shape the caller's own
+            reads needed; a parent holding no item is asked as its item
+            (``transfer_legs.item_of``).
+        basis: The read pass's
+            :class:`~app.services.cash_ledger.AmountBasis`, built for THESE
+            items' owner and scenario.  The amount model REFUSES a foreign
+            one rather than answering from another scenario's salary profiles
+            and another scenario's loans.
+
+    Returns:
+        ``{cell_key: Decimal}`` covering every item; a row's key is its id.
+        Each figure is ``sum(purchases)`` when its parent
+        :func:`settles_from_entries`, else a retained correction where one
+        stands, else what the parent is WORTH against the amount model.
+
+    Raises:
+        ValidationError: When any parent is one no door may settle
+            (:func:`reject_unsettleable`), before anything is loaded.  A
+            deleted parent's value is nothing, and answering for one here
+            would publish a figure the settle verbs refuse to book.
+        AmountUnresolvable: From the amount model, for a parent whose rule
+            cannot price it.  A refusal is never a fallback, and the set is
+            refused whole at its first one.
     """
-    reject_unsettleable(parent)
-    fixed = fixed_settle_amount(parent)
-    if fixed is not None:
-        return fixed
-    return contribution_of(parent, basis)
+    return _settle_figures(items, basis, contributions_by_key)
+
+
+def settle_amounts_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`settle_amounts_by_key`'s map, ``None`` for an item it cannot price.
+
+    **Its per-item form** (ruling plan#4557): the same composition over
+    ``cash_ledger.contributions_by_key_or_none``, so a parent the amount
+    model cannot price answers ``None`` alone, for the statement matcher,
+    which counts such an item unpriceable.  A parent no door may settle
+    still refuses the set: a defect to surface, never an item's answer.
+
+    Args:
+        items: As :func:`settle_amounts_by_key` takes them.
+        basis: As :func:`settle_amounts_by_key` takes it.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        ValidationError: As :func:`settle_amounts_by_key` raises it.
+    """
+    return _settle_figures(items, basis, contributions_by_key_or_none)
+
+
+def _settle_figures(
+    items: Iterable[PlanItem],
+    basis: AmountBasis,
+    worth_of: "Callable[[list[PlanItem], AmountBasis], Mapping]",
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return what settling each item's parent would book, its worth asked of *worth_of*.
+
+    The settle composition's ONE body (ruling plan#4557): its two forms
+    differ only in the amount model door asked for what a parent is WORTH.
+    ``cash_ledger.load_settlement_inputs`` refuses every parent no door may
+    settle (:func:`reject_unsettleable`) before anything could flush, so a
+    refused set writes none of a caller's staged state, then re-selects
+    what the parents miss of what the settle reads, so nothing below runs a
+    query.  Each parent is answered by its own records where they answer
+    (:func:`fixed_settle_amount`), and the rest are valued as one set by
+    *worth_of*: this composition lives above the amount model (it reads the
+    status seam, which imports it), so it asks the door rather than being
+    one, and the door finds everything it reads already loaded.
+
+    Args:
+        items: The rows and transfer legs about to be offered or settled.
+        basis: The read pass's ``AmountBasis``.
+        worth_of: ``cash_ledger.contributions_by_key`` or its per-item form.
+
+    Returns:
+        ``{cell_key: figure}`` covering every item.
+
+    Raises:
+        ValidationError: When any parent is one no door may settle.
+        AmountUnresolvable: From *worth_of*, when it refuses the set.
+    """
+    items = list(items)
+    load_settlement_inputs(items, refuse=reject_unsettleable)
+    fixed = {
+        cell_key(item): fixed_settle_amount(parent_of(item)) for item in items
+    }
+    worth = worth_of(
+        [item for item in items if fixed[cell_key(item)] is None], basis,
+    )
+    return {
+        key: worth[key] if figure is None else figure
+        for key, figure in fixed.items()
+    }
 
 
 def is_correction(
@@ -329,8 +413,8 @@ def is_correction(
     figures it compares: the seam writes the settlement record and flips the
     status, and a parent's own valuation answers from that record once it has
     settled (``row_valuation.fixed_contribution``).  The comparison is exact
-    rather than approximate -- ``booked`` is :func:`settle_amount`'s own
-    answer, which is the same expression the panel prefilled from.
+    rather than approximate -- ``booked`` is :func:`settle_amounts_by_key`'s
+    own answer, which is the same expression the panel prefilled from.
 
     **The three-shape argument this paragraph used to make is GONE with its
     subject** (plan step X-au-d).  It reasoned about a cache refresh running
@@ -345,7 +429,8 @@ def is_correction(
         submitted: The figure a caller stated and who wrote it, or ``None``
             when nobody stated one.
         booked: What this settle would book absent a correction, resolved once
-            by :func:`settle_amount` and threaded here rather than re-derived.
+            by :func:`settle_amounts_by_key` and threaded here rather than
+            re-derived.
 
     Returns:
         True when the verb will RECORD *submitted* as a ``corrected``
@@ -377,14 +462,15 @@ def settle_transaction(
     atomicity and no channel for a statement date.  So the rule left the route
     and both doors call it.
 
-    Three acts, in this order and the order matters:
+    Two acts, in this order and the order matters:
 
     1. **The amount, which is what the row is worth right now** (ruling
        **R-FE**, plan step X-aq).  An envelope-tracked row WITH entries settles
        at ``sum(entries)`` (:func:`settle_from_entries`), because its entries
        ARE the record of what it cost -- and its record stores NO figure at
        all, for that reason.  Everything else resolves ONCE
-       (:func:`settle_amount`) and RECORDS what it booked.  A caller-supplied
+       (:func:`settle_amounts_by_key`, the row a set of one) and RECORDS
+       what it booked.  A caller-supplied
        *submitted* figure -- a figure a HUMAN read off a statement -- is what
        the record states instead, and only if it differs from what the row
        would book anyway.
@@ -418,23 +504,20 @@ def settle_transaction(
        ``transaction_entries`` row carrying the figure, who wrote it, the day
        and the link, so a bill's money is recorded the way an envelope's
        purchases already are (``status_seam._covering``).  Balance-neutral by
-       ruling **R-FM**'s identity, which is why act 3 needs no new arm: the
-       ledger reconcile walks ``txn.entries`` and posts the family at once.
-    3. **The ledger**, reconciled LAST, so it reads the final amount rather
-       than the estimate -- the discipline ``transfer_service.update_transfer``
-       documents and the reason the reconcile is not at the status flip.
+       ruling **R-FM**'s identity.
 
-    **Why act 3 is inside this verb and not left to the caller.**  Every
-    settle door must reconcile, and a door that forgets posts nothing while
-    reporting success -- an argument a caller can get wrong is a defect, not a
-    contract (Section 8).  ``carry_forward_service`` genuinely cannot use this
-    verb: it settles a BATCH and must reconcile after its ``no_autoflush``
-    block so ``_emit_balanced_entry``'s flush lands on the batch's index-safe
-    final state, so it keeps calling :func:`settle_from_entries` directly and
-    owns its own reconcile.  That is the layering: the primitive for a batch,
-    this verb for a settle, and since plan step X-ap the batch is the ONLY
-    non-caller -- the full-edit Status dropdown was the other one, and it was a
-    defect rather than a layering choice.
+    **A third act reconciled the stored ledger until plan task plan#3097**,
+    LAST, so it read the final amount: the task deleted it with the stored
+    ledger's transaction doors (ruling plan#2516, option A), which also closes
+    finding **N-221** -- a reconcile tick looped this verb, so it reconciled
+    the ledger once per ticked row.  ``carry_forward_service`` still calls
+    :func:`settle_from_entries` directly rather than this verb, because it
+    settles a BATCH whose unspent budget it has already rolled forward (ruling
+    **R-FJ**); its own reconcile after the batch went with this one.  That is
+    the layering: the primitive for a batch, this verb for a settle, and since
+    plan step X-ap the batch is the ONLY non-caller -- the full-edit Status
+    dropdown was the other one, and it was a defect rather than a layering
+    choice.
 
     **It takes a settle DAY since plan step X-f2-c2's money commit**, which is
     the caller ruling **R-EC** was waiting for: the reconcile tick knows the day
@@ -545,9 +628,6 @@ def settle_transaction(
         NotFoundError: When *tender_account_id* names no account of the ROW's
             owner (the security response rule: one answer for "not found"
             and "not yours").  A 404 at the route.
-        PostingError: From act 3, on a broken ledger invariant.  Deliberately
-            NOT a sibling of ``ValidationError`` -- it must fail loud rather
-            than render as a designed refusal.
     """
     # Checked FIRST and before any mutation, so a refused call leaves the row
     # untouched -- the ordering ``status_seam.apply_status_change`` uses for
@@ -681,8 +761,9 @@ def settle_transaction(
         # consult :func:`fixed_settle_amount`.  It does now, and that
         # function's second arm IS the retained correction (plan step
         # X-au-c3), so the conditional could only ever choose between a value
-        # and itself.  One rule, asked once.
-        booked = settle_amount(txn, basis)
+        # and itself.  One rule, asked once, of the row as a set of one (plan
+        # step plan#4093, ruling plan#4123: callers price a set).
+        booked = settle_amounts_by_key([txn], basis)[txn.id]
         correction = submitted if is_correction(txn, submitted, booked) else None
         # Acts 1 and 2 in ONE call: what moved, who wrote it, and the day.
         # The record is written by the seam rather than here so the covering
@@ -704,7 +785,6 @@ def settle_transaction(
             press=press,
         )
 
-    posting_service.sync_transaction_postings(txn)
     return correction is not None
 
 
@@ -721,8 +801,9 @@ def settle_from_entries(
     verb, which chooses this branch when the row holds purchases (ruling
     **R-BAL78**: whatever its definition's flag says), while
     ``carry_forward_service._execute`` calls this directly
-    because it settles a batch and owes its ledger reconcile a different
-    moment (see ``docs/carry-forward-aftermath-design.md`` Option F).
+    because it settles a batch whose leftover it has already rolled forward
+    (see ``docs/carry-forward-aftermath-design.md`` Option F, and ruling
+    **R-FJ** below).
 
     **An EMPTY entry list settles at ``Decimal("0")`` here and at the row's own
     estimate through :func:`settle_transaction`, and that difference is RULED

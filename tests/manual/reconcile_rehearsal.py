@@ -95,10 +95,30 @@ the owner's session is forged (:class:`door_rehearsal.Operator`)::
 Then the check of the copy the owner performed the acts on, restored from a dump taken after
 them, against the snapshot the rehearsal of the same morning's dump wrote::
 
-    ... python tests/manual/reconcile_rehearsal.py --check \\
+    ... VALKEY_PASSWORD=<any> python tests/manual/reconcile_rehearsal.py --check \\
         --clone <the performed copy> --account <its id> \\
         --acts <the same act sheet> --secu <the same export> \\
         --snapshot <the rehearsal's snapshot>
+
+**The check needs ``VALKEY_PASSWORD`` set, to any value**, and ``SECRET_KEY`` of at least 32
+characters: it builds production's configuration (:func:`door_rehearsal.connect_read_only`),
+which refuses to start without either, and it serves no request, so it never logs in to the
+rate-limit store the password is for (measured 2026-11-14: refused at boot without it, and the
+check complete with a placeholder).
+
+**``--held-back`` performs the one act ruling plan#2433 held back, and nothing else** (step
+plan#2436, which lets a set-up loan's books open on its origination, ruling plan#3954): SECU's
+line matched to its settled transfer through the same MATCH pane and OK as every other match
+(:func:`_match`), on a copy every other act is already performed on.  So it imports nothing and
+cancels nothing, and refuses a copy on which that one act's pre-state has moved
+(:func:`reconcile_post_state.match_markers`) rather than one on which any act's has; its
+snapshot holds the card items alone; and it grades that act's own post-state
+(:func:`reconcile_post_state.held_back_problems`): the match, both sides of the transfer on the
+bank's day, the card items, and step plan#2436's done test, the act's two days agreeing on the
+disagreement list.  It runs the ``app/`` that carries step plan#2436, since production's before
+it refuses the act; ``--check --held-back`` grades production after the owner performs it, as
+``--check`` grades the other acts.  The act sheet and the export are the ones the other acts
+were performed from.
 """
 
 import argparse
@@ -140,6 +160,7 @@ from door_rehearsal import (
 from reconcile_pages import GridRows, OkPresses, PaneRows, PaneSpan
 from reconcile_post_state import (
     HELD_BACK,
+    HELD_BACK_ONLY,
     MatchAct,
     Snapshot,
     act_movements,
@@ -147,11 +168,14 @@ from reconcile_post_state import (
     deleted_lines,
     delete_problems,
     envelope_state,
+    held_back_act,
+    held_back_problems,
     import_problems,
     imports_of,
     jsonable,
     left_residues,
     line_id_of,
+    match_markers,
     match_of,
     match_problems,
     cancel_problems,
@@ -600,9 +624,10 @@ def _left(run: Run) -> None:
 
 
 def _named_untouched(sheet: Sheet, acts_sheet: dict, held: "list[dict]") -> None:
-    """Print what no act touches: the held-back match and the card items."""
-    sheet.say("")
-    sheet.say("## Not performed: held back by ruling plan#2433")
+    """Print what no act touches: the held-back match, if *held* names it, and the card items."""
+    if held:
+        sheet.say("")
+        sheet.say("## Not performed: held back by ruling plan#2433")
     for pair in held:
         sheet.say(f"- {named(pair['line'])} to transfer {pair['transfer_id']} "
                   f"({named(pair['row']) if pair['row'] else 'Projected'}): waits on "
@@ -633,45 +658,124 @@ def _perform(run: Run, acts: tuple, secu: Path) -> None:
     run.read(_left, run)
 
 
-def _begin(app, account_id: int, digest: str, acts_sheet: dict, acts: tuple):
+@dataclass(frozen=True)
+class Performed:
+    """What a run performs: every act, or the held-back act alone (``--held-back``).
+
+    **The one place the two modes part**: the rehearsal (:func:`_begin`,
+    :func:`_rehearse`) and its check (:func:`_check`) ask it rather than each
+    testing the flag, so a mode's pre-state, snapshot and post-state cannot be
+    chosen apart.
+
+    Attributes:
+        acts_sheet: The act sheet.
+        acts: Its acts (:func:`acts_of`).
+        digest: SECU's export's SHA-256, which its import stores.
+        held_back: The held-back act when the run performs it alone
+            (:func:`held_back_act`); ``None`` for every other act.
+    """
+
+    acts_sheet: dict
+    acts: tuple
+    digest: str
+    held_back: "MatchAct | None"
+
+    def pre_state_problems(self, account_id: int) -> "list[str]":
+        """Return every act the run performs whose pre-state has moved on this copy.
+
+        Any act's (:func:`moved_markers`), or the held-back act's alone
+        (:func:`match_markers`): every other act is already performed on the
+        copy that one is performed on.
+        """
+        if self.held_back is None:
+            return moved_markers(account_id, self.digest, self.acts)
+        return match_markers(account_id, [self.held_back])
+
+    @property
+    def scope(self) -> tuple:
+        """Return the acts the snapshot is captured for, in :func:`acts_of`'s shape.
+
+        Every act's, or none beside the held-back act (:data:`HELD_BACK_ONLY`),
+        whose snapshot holds the card items alone.
+        """
+        return self.acts if self.held_back is None else HELD_BACK_ONLY
+
+    def perform(self, run: Run, secu: Path) -> None:
+        """Perform the run's acts through the app's doors."""
+        if self.held_back is None:
+            _perform(run, self.acts, secu)
+        else:
+            _match(run, 1, self.held_back)
+
+    def post_state_problems(self, account_id: int, snapshot: Snapshot) -> "list[str]":
+        """Return every failed arm of the post-state the run's acts must leave.
+
+        :func:`post_state_problems`, or :func:`held_back_problems` for the
+        held-back act alone; both modes of the run call this one.
+        """
+        if self.held_back is None:
+            return post_state_problems(account_id, self.acts_sheet, self.acts, snapshot,
+                                       self.digest)
+        return held_back_problems(account_id, self.acts_sheet, self.held_back, snapshot)
+
+    def say_post_state(self, sheet: Sheet) -> None:
+        """Record a post-state that holds, in counts: no figure, no id the acts made."""
+        sheet.say("")
+        sheet.say("## The post-state")
+        if self.held_back is not None:
+            act = self.held_back
+            sheet.say(f"- the act's arm holds: SECU's line is matched to movement "
+                      f"{act.row['entry_id']}, and every side of transfer {act.transfer_id} "
+                      "is on the bank's day")
+            sheet.say("- every card item stands as it did before the act")
+            sheet.say(f"- the done test holds: {act.line['posted_on']} and {act.row['day']} "
+                      "agree on the disagreement list")
+            return
+        acts = self.acts
+        sheet.say(f"- every act's arm holds again: the import, {len(acts[0])} match(es), "
+                  f"{len(acts[1])} cancel(s), {len(acts[2])} envelope line delete(s)")
+        sheet.say("- every card item and the held-back match stand as they did before act 1")
+        sheet.say(f"- the done test holds: {len(left_residues(self.acts_sheet, acts[3]))} books "
+                  "day(s) still apart, each by exactly the card items and the held-back act on "
+                  "it; every other books day agrees")
+
+    def say_untouched(self, sheet: Sheet) -> None:
+        """Print what no act of the run touches (:func:`_named_untouched`).
+
+        The held-back match too while it is held back; the card items alone
+        once it is the act performed.
+        """
+        _named_untouched(sheet, self.acts_sheet, self.scope[3])
+
+
+def _begin(app, account_id: int, performed: Performed):
     """Refuse a touched copy, then read what the run starts from.
 
     Returns:
-        ``(owner's id, snapshot)``.
+        ``(owner's id, snapshot)``, the snapshot captured for
+        :attr:`Performed.scope`.
 
     Raises:
-        SystemExit: When any act's pre-state has moved (:func:`moved_markers`).
+        SystemExit: When an act the run performs has a pre-state that has
+            moved (:meth:`Performed.pre_state_problems`).
     """
     with app.app_context():
         user_id = db.session.get(Account, account_id).user_id
-        problems = moved_markers(account_id, digest, acts)
+        problems = performed.pre_state_problems(account_id)
         if problems:
             raise SystemExit("this copy is not in the pre-act state:\n  "
                              + "\n  ".join(problems))
-        return user_id, Snapshot.capture(acts_sheet, acts)
+        return user_id, Snapshot.capture(performed.acts_sheet, performed.scope)
 
 
-def _say_post_state(sheet: Sheet, acts_sheet: dict, acts: tuple) -> None:
-    """Record a post-state that holds, in counts: no figure, no id the acts made."""
-    sheet.say("")
-    sheet.say("## The post-state")
-    sheet.say(f"- every act's arm holds again: the import, {len(acts[0])} match(es), "
-              f"{len(acts[1])} cancel(s), {len(acts[2])} envelope line delete(s)")
-    sheet.say("- every card item and the held-back match stand as they did before act 1")
-    sheet.say(f"- the done test holds: {len(left_residues(acts_sheet, acts[3]))} books day(s) "
-              "still apart, each by exactly the card items and the held-back act on it; "
-              "every other books day agrees")
-
-
-def _rehearse(run: Run, acts_sheet: dict, acts: tuple, secu: Path) -> None:
-    """Perform every act, then grade the post-state; save the sheet."""
+def _rehearse(run: Run, performed: Performed, secu: Path) -> None:
+    """Perform the run's acts, then grade the post-state; save the sheet."""
     try:
-        _perform(run, acts, secu)
-        problems = run.read(post_state_problems, run.account_id, acts_sheet, acts,
-                            run.snapshot, run.digest)
+        performed.perform(run, secu)
+        problems = run.read(performed.post_state_problems, run.account_id, run.snapshot)
         assert not problems, "the post-state fails:\n  " + "\n  ".join(problems)
-        _say_post_state(run.sheet, acts_sheet, acts)
-        _named_untouched(run.sheet, acts_sheet, acts[3])
+        performed.say_post_state(run.sheet)
+        performed.say_untouched(run.sheet)
     except (AssertionError, RefusedError) as stop:
         run.sheet.say("")
         run.sheet.say(f"STOPPED: {stop}")
@@ -680,17 +784,17 @@ def _rehearse(run: Run, acts_sheet: dict, acts: tuple, secu: Path) -> None:
         run.sheet.save()
 
 
-def _check(args: argparse.Namespace, acts_sheet: dict, acts: tuple, digest: str) -> None:
+def _check(args: argparse.Namespace, performed: Performed) -> None:
     """Grade a copy the owner PERFORMED the acts on, writing nothing: ``--check``.
 
     The post-state arms the rehearsal grades after its own last act
-    (:func:`post_state_problems`), on a copy every connection of which is
-    read-only at the server, against the snapshot the rehearsal wrote of the
-    same dump.  **A copy no act has touched is refused rather than graded**:
-    every arm would fail and none would name the cause, and the likeliest
-    wrong target is a dump taken before the acts.  A PARTLY performed copy
-    passes that refusal and fails the arms its missing acts own, which is the
-    check's job.
+    (:meth:`Performed.post_state_problems`), on a copy every connection of
+    which is read-only at the server, against the snapshot the rehearsal wrote
+    of the same dump.  **A copy no act has touched is refused rather than
+    graded**: every arm would fail and none would name the cause, and the
+    likeliest wrong target is a dump taken before the acts.  A PARTLY
+    performed copy passes that refusal and fails the arms its missing acts
+    own, which is the check's job.
 
     Raises:
         SystemExit: On a refusal, or when an arm fails -- every failed arm is
@@ -701,23 +805,26 @@ def _check(args: argparse.Namespace, acts_sheet: dict, acts: tuple, digest: str)
     sheet = Sheet(None)
     sheet.say(f"# Reconcile check of a performed copy (read-only): account {args.account}")
     with app.app_context():
-        moved = moved_markers(args.account, digest, acts)
+        moved = performed.pre_state_problems(args.account)
         if not moved:
             raise SystemExit("this copy is UNTOUCHED: no act's marker has moved. --check "
                              "grades a copy taken AFTER the acts; was its dump taken before "
                              "them?")
         sheet.say(f"precondition: {len(moved)} act marker(s) have moved on this copy")
-        problems = post_state_problems(args.account, acts_sheet, acts, snapshot, digest)
+        problems = performed.post_state_problems(args.account, snapshot)
     if problems:
         for problem in problems:
             sheet.say(f"FAILED: {problem}")
         raise SystemExit(f"CHECK FAILED: {len(problems)} arm(s)")
-    _say_post_state(sheet, acts_sheet, acts)
+    performed.say_post_state(sheet)
     sheet.say("check complete; every connection was read-only")
 
 
 def main() -> None:
-    """Parse the arguments; rehearse every act on a copy, or ``--check`` a performed one."""
+    """Parse the arguments; rehearse the acts on a copy, or ``--check`` a performed one.
+
+    Every act, or with ``--held-back`` the one ruling plan#2433 held back, alone.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--clone", required=True,
                         help="the copy: the one the rehearsal performs on, or the performed "
@@ -733,6 +840,9 @@ def main() -> None:
     parser.add_argument("--check", action="store_true",
                         help="grade a copy the owner PERFORMED the acts on, read-only, "
                         "instead of rehearsing them")
+    parser.add_argument("--held-back", action="store_true",
+                        help="the act ruling plan#2433 held back, alone, on a copy every other "
+                        "act is performed on (step plan#2436)")
     args = parser.parse_args()
     if args.check and args.sheet is not None:
         parser.error("--check writes nothing: no --sheet")
@@ -743,14 +853,15 @@ def main() -> None:
     if acts_sheet["account"]["id"] != args.account or acts_sheet["secu_export"] != secu.name:
         raise SystemExit("the act sheet was derived for another account or another export")
     acts = acts_of(acts_sheet)
-    digest = hashlib.sha256(secu.read_bytes()).hexdigest()
+    performed = Performed(acts_sheet, acts, hashlib.sha256(secu.read_bytes()).hexdigest(),
+                          held_back_act(acts) if args.held_back else None)
     if args.check:
-        _check(args, acts_sheet, acts, digest)
+        _check(args, performed)
         return
     out = new_file(args.sheet, "--sheet")
     snapshot_path = new_file(args.snapshot, "--snapshot")
     app = connect(args.clone)
-    user_id, snapshot = _begin(app, args.account, digest, acts_sheet, acts)
+    user_id, snapshot = _begin(app, args.account, performed)
     snapshot.write(snapshot_path)
     sheet = Sheet(out)
     sheet.say(f"# Reconcile performance sheet: {acts_sheet['account']['name']} "
@@ -759,8 +870,8 @@ def main() -> None:
               f"app {Path(app_package.__file__).parent}; act sheet {Path(args.acts).name}; "
               f"written {datetime.now(timezone.utc).isoformat()}")
     run = Run(app, Operator(app, sheet, user_id), args.account,
-              date.fromisoformat(acts_sheet["books"]["last_day"]), digest, snapshot)
-    _rehearse(run, acts_sheet, acts, secu)
+              date.fromisoformat(acts_sheet["books"]["last_day"]), performed.digest, snapshot)
+    _rehearse(run, performed, secu)
     print(f"wrote {out} and {snapshot_path}")
 
 

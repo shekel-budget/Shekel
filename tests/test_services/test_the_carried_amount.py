@@ -5,7 +5,7 @@ amount is its OWN amount plus the unspent budget of every settled envelope a
 carry-forward linked into it (``Transaction.rolled_into_id``, plan#3985), each
 source's budget being its own resolved amount, so a chain composes::
 
-    amount(row)  = own_amount(row) + sum(unspent(source) for source into row)
+    amount(row)  = own amount(row) + sum(unspent(source) for source into row)
     unspent(src) = max(amount(src) - sum(src.purchases), 0)
 
 Nothing in ``app/`` writes a link yet (plan#3989 does), so every case here
@@ -22,12 +22,13 @@ from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
+from app.exceptions import RecurrenceConflict
 from app.models.transaction import Transaction
 from app.services import balance_at, template_amount_service, transaction_service
 from app.services.cash_ledger import (
+    amounts_by_key,
     derived_amount_basis,
-    own_amount,
-    resolve_transaction_amount,
+    own_amounts_by_key,
     unspent_budget,
 )
 from tests._test_helpers import (
@@ -36,6 +37,7 @@ from tests._test_helpers import (
     freeze_today,
     generate_row_of,
     make_expense_template,
+    priced_alone,
 )
 
 #: A day inside ``seed_periods``' fourth paycheck (2026-02-13 .. 2026-02-26),
@@ -88,7 +90,10 @@ def _priced(db_session, row_id: int) -> "tuple[Decimal, Decimal]":
     db_session.expire_all()
     row = db_session.get(Transaction, row_id)
     basis = derived_amount_basis(row.user_id, row.scenario_id)
-    return resolve_transaction_amount(row, basis), own_amount(row, basis)
+    return (
+        priced_alone(amounts_by_key, row, basis),
+        priced_alone(own_amounts_by_key, row, basis),
+    )
 
 
 class TestTheUnspentBudget:
@@ -308,6 +313,7 @@ class TestTheChooserOffersTheOwnAmount:
         # Pylint: ``import-outside-toplevel`` -- a route module's import pulls
         # the blueprint stack, which only this case needs.
         # pylint: disable=import-outside-toplevel
+        from app.routes._recurrence_conflict_chooser import _build_conflict_choices
         from app.routes.templates.crud import _TXN_TEMPLATE_KIND
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(
@@ -318,7 +324,14 @@ class TestTheChooserOffersTheOwnAmount:
         source.rolled_into = target
         db.session.commit()
 
-        assert _TXN_TEMPLATE_KIND.resolve_amount(target) == Decimal("500.00")
+        [choice] = _build_conflict_choices(
+            RecurrenceConflict(overridden=[target.id]), _TXN_TEMPLATE_KIND,
+            balance_at.BalanceContext.build(
+                seed_user["user"].id, as_of=_RENDER_DAY,
+            ),
+        )
+
+        assert choice.your_amount == Decimal("500.00")
 
 
 def _three_into_the_fourth(db_session, seed_user, periods, *, links):
@@ -402,11 +415,24 @@ class TestTheCarriesLoadPerLevel:
     ):
         """One carry, then three: the grid shows `$180.00`, then `$300.00`, same statements.
 
+        A settled envelope of another definition, never carried, is on the
+        page both times, as every real page holds rows nothing was carried
+        from.  The grid re-selects its uncarried rows in ONE batch, after the
+        balance fold has read the target's chain; without that bystander the
+        three-carry page has no uncarried row left, skips the batch, and runs
+        two statements FEWER, so the count would vary for a reason that is not
+        the carries (measured 2026-12-19: 52 against 50).
+
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5)
         -- pytest fixtures are the parameters, each one this case reads.
         """
         freeze_today(monkeypatch, _RENDER_DAY)
         rows = _three_into_the_fourth(db.session, seed_user, seed_periods, links=1)
+        _settled(
+            db.session, seed_user,
+            _envelope(db.session, seed_user, "45.00", "Never Carried"),
+            seed_periods[2], ("45.00", date(2026, 2, 2)),
+        )
         db.session.commit()
 
         with app.app_context():

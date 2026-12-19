@@ -8,16 +8,18 @@ and the two visibility rules it reproduces stay in the ``loan_ledger`` leaf (*a
 walk is a fact*), and this file also pins those leaf primitives directly.  The
 leaf's CALENDAR names left at pay-calendar plan step C2-d -- see
 ``TestTheFoldTakesNoCalendarAndThePackageHoldsNone`` for what replaced their
-tests, and ``test_pay_calendar_value.py`` for the rule that replaced them.
+tests, and ``test_pay_calendar_value/test_which_period_holds_a_day.py`` for the
+rule that replaced them.
 
-**Hand-computed, deliberately.**  The fold and the posted ledger share the walk
-(that is the design: the postings are a PROJECTION of the fold), so grading the
-fold by comparing it to the ledger would be two readers of one walk agreeing --
-"two wrong implementations agreeing is not a proof" (plan Section 8).  Every
-expected balance below is arithmetic done here, in the docstring, from the loan's
-terms.  The exhaustive every-day parallel run against the shipping seam is step
-B2's job and a different question (is the posted cache faithful?); this is the
-reference's own.
+**Hand-computed, deliberately.**  The fold and the worked-out ledger share the
+walk (that is the design: the ledger's lines are a PROJECTION of the walk the fold
+samples), so grading the fold by comparing it to the ledger would be two readers
+of one walk agreeing -- "two wrong implementations agreeing is not a proof" (plan
+Section 8).  Every expected balance below is arithmetic done here, in the
+docstring, from the loan's terms.  The exhaustive every-day parallel run against
+the ledger's lines is step B2's job and a different question (does the read date
+and sign its lines as the fold does?  While the store was written it asked
+whether the posted cache was faithful); this is the reference's own.
 """
 
 from dataclasses import replace
@@ -30,7 +32,6 @@ from app.models.loan_features import RateHistory
 from app.services import loan_ledger, loan_loaders, loan_resolver
 from app.services.balance_at._fold import fold_loan_balances
 from app.services.rate_period_engine import period_for_date
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import (
     assert_fold_matches_postings_every_day,
     posted_loan_balance_at,
@@ -208,13 +209,13 @@ class TestFoldIsTotal:
         and never tripped it.  Pay-calendar plan step C2-d deleted the loader,
         and poisoning its successor properly is what exposed that.
 
-        **Three bindings, and the ORDER is now load-bearing.**
-        ``calendar_for`` is imported by name in ``_posting_reconcile``, so
-        patching the defining module alone would leave the binding both anchor
-        writers actually call.  Those writers legitimately DO consult the
-        calendar -- filing an anchor correction is what C2-d pointed at it --
-        so the loan is built FIRST and the poison installed afterwards, around
-        the fold alone.  A poison installed before setup grades the fixture.
+        **Two bindings, and the ORDER is load-bearing.**  The loan is built
+        FIRST and the poison installed afterwards, around the fold alone: a
+        poison installed before setup grades the fixture.  *A third binding,
+        ``_posting_reconcile``'s by-name import that the stored ledger's anchor
+        writers called to file a correction, went at plan task plan#3132 with
+        the suite's last writer call, and the module itself at plan task
+        plan#3133.*
 
         This is not every route to a calendar: ``recurrence._authoring``'s own
         ``calendar_for`` and ``pay_period_service.get_all_periods`` are two
@@ -231,7 +232,6 @@ class TestFoldIsTotal:
             for binding in (
                 "app.services.pay_calendar.calendar_for",
                 "app.services.pay_calendar._loader.calendar_for",
-                "app.services._posting_reconcile.calendar_for",
             ):
                 monkeypatch.setattr(binding, _must_not_call)
             # Trued up to $100,000 as of 2026-01-05; a later date holds it flat.
@@ -255,12 +255,15 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
     **The three calendar names are GONE as of pay-calendar plan step C2-d.**
     ``owner_pay_periods``, ``find_period_containing_date`` and
     ``resolve_anchor_pay_period`` had one consumer left between them -- the two
-    anchor-posting writers -- and those now file through
-    ``pay_calendar.PayCalendar.filing_period``.  The tests that pinned the
+    anchor-posting writers -- and those filed through
+    ``pay_calendar.PayCalendar.filing_period`` after it, as the worked-out
+    ledger's account and loan anchors do (the writers went at plan task
+    plan#3133).  The tests that pinned the
     locator's three branches went with it, because the branches themselves did:
-    that chain is one clamp now, proven equal to it over 1,800 (shape, day) pairs
-    in ``test_pay_calendar_value.py`` and re-measured against production at the
-    cutover.  What replaces them here is the property their deletion CREATED --
+    that chain is one clamp now, proven equal to it on every day of each shape
+    ``test_pay_calendar_value/test_which_period_holds_a_day.py`` walks and
+    re-measured against production at the cutover.  What replaces them here is
+    the property their deletion CREATED --
     the leaf is pure.
     """
 
@@ -457,10 +460,11 @@ class TestFoldCountsAnEventOnTheDayItHappened:
     """The one clock (step C2, ruling R-A): an event counts from the day it HAPPENED.
 
     A payment counts from its SETTLED date, an anchor from its OWN date -- the
-    same day each posting carries in ``entry_date``, so the fold and the shipping
-    readers agree by construction (B2).  These flipped the two tests that pinned
-    the pre-C2 boundary rules (a payment from its period start, an anchor from
-    ``LEAST(anchor_date, period.start)``, N-10).  See ``loan_ledger/_visible.py``.
+    same day each of the worked-out ledger's lines carries in ``entry_date``, so
+    the fold and the ledger agree by construction (B2).  These flipped the two
+    tests that pinned the pre-C2 boundary rules (a payment from its period
+    start, an anchor from ``LEAST(anchor_date, period.start)``, N-10).  See
+    ``loan_ledger/_visible.py``.
     """
 
     def test_a_payment_counts_from_its_SETTLED_date(
@@ -490,7 +494,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             # The installment this payment satisfies is 2026-02-01 (the split key).
             params = loan_loaders.load_loan_params(loan.id)
             shadows = loan_loaders.settled_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )
             due = loan_loaders.loan_payment_due_date(
                 shadows[0], params.payment_day,
@@ -549,8 +553,9 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         """An anchor before period 0 counts from its own date -- one clock, no calendar.
 
         The origination is 2025-01-01, a year before the user's first pay period.
-        ``journal_entries.pay_period_id`` is NOT NULL, so the writer files the
-        opening under the EARLIEST period (2026-01-02) -- which, read by a
+        The ledger files the opening under the EARLIEST period (2026-01-02,
+        ``PayCalendar.filing_period``'s clamp; the stored writer did too, its
+        ``journal_entries.pay_period_id`` being NOT NULL) -- which, read by a
         period-bounded reader, would push a 2025 fact into 2026 and report the loan
         owing NOTHING for all of 2025.  The one clock counts the anchor from its
         OWN civil date instead, so the fold reports $250,000.00 from 2025-01-01
@@ -575,7 +580,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
 
 
 class TestFoldAgreesWithThePostedSum:
-    """A first parallel run: the fold reads SOURCE, the reader reads POSTINGS.
+    """A first parallel run: the fold reads SOURCE, the window reads the LINES.
 
     Narrow on purpose.  It proves the two answer alike on one shape's every day;
     making it exhaustive -- every generated shape, every day, plus real data --
@@ -671,7 +676,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
     **FOUR places in the suite give different money under the two rules, and
     this docstring claimed to be the only one until an adversarial review
     measured it false.**  The other three are pre-existing and all three FAILED
-    on the cutover -- ``test_confirmed_view`` 's
+    on the cutover -- ``test_confirmed_view.test_the_shape_matrix`` 's
     ``test_two_payments_in_one_due_month_show_as_two_rows_in_that_month`` and
     ``test_a_late_settled_payment_is_dated_at_its_installment_but_visible_late``,
     and ``test_posting_ledger_loan_reconciliation.test_the_reader_against_hand_worked_figures`` 's
@@ -745,8 +750,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
             assert _fold(loan, seed_user, [on])[on] == Decimal("98600.00")
             # THE POSTED MONEY.  The corrections are a projection of this walk,
             # so the general ledger moves with it -- and the second payment's
-            # correction is EMPTY (an all-principal payment owes none), which is
-            # a path the writer already supported.
+            # correction is EMPTY (an all-principal payment owes none).
             assert posted_loan_balance_at(
                 loan.id, seed_user["scenario"].id, on,
             ) == Decimal("98600.00")
@@ -827,24 +831,22 @@ class TestTheSettledWalkChargesOncePerInstallment:
                 Decimal("0.06"), Decimal("0.06"),
             ]
 
-    def test_an_earlier_installment_arriving_later_REVERSES_the_posted_charge(
+    def test_an_earlier_installment_arriving_later_takes_the_charge_off_the_follower(
         self, app, db, seed_user, seed_periods,
     ):
-        """A payment that becomes a period FOLLOWER has its posted charge reversed.
+        """A payment that becomes a period FOLLOWER no longer carries its charge.
 
         The transition the cutover will actually exercise, and the one an
         incremental sync hides: whichever payment OPENS an accrual period carries
         its charge, and which payment that is can CHANGE when an earlier-due one
-        arrives afterwards.  The store's correction for the first payment must then
-        reverse the interest and escrow it already posted, at the
-        ``(period, entry_date)`` it posted them under, and its loan-linked leg must
-        move with them.
+        arrives afterwards.  The first payment's split must then drop the interest
+        and escrow it carried, and the loan's balance in the ledger must follow.
 
         Settled in this order, both satisfying February:
 
           1. due 2026-02-20 (period 3), $1,000.00.  It is the only payment, so it
              OPENS the period: charge 02-20 -> interest $500.00, escrow $100.00,
-             principal $400.00.  Those legs are POSTED.
+             principal $400.00.
           2. due 2026-02-01 (period 2), $1,000.00.  The charge is dated at the
              EARLIEST installment now, so it moves to 02-01 and the 02-01 payment
              clears it; the 02-20 payment becomes a follower and clears nothing.
@@ -852,12 +854,11 @@ class TestTheSettledWalkChargesOncePerInstallment:
         Final: (02-01) interest $500.00, escrow $100.00, principal $400.00;
         (02-20) interest $0.00, escrow $0.00, principal $1,000.00; owed
         $98,600.00.  The read's balance agreeing shows the follower carries no
-        charge; the read walks the records and holds no reversal.  That the store
-        reversed step 1's interest and escrow legs is the parity line's to grade.
+        charge; the read walks the records and holds no reversal.
 
         The sibling test above cannot reach this: settling in pay-period order
-        makes the opener arrive first, so its follower posts an EMPTY correction
-        the first time and never has to reverse one.
+        makes the opener arrive first, so its follower never carries a charge it
+        must then give up.
         """
         with app.app_context():
             loan = _make_loan(
@@ -868,7 +869,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
                 due_date=date(2026, 2, 20),
             )
             db.session.commit()
-            # It opened the period on its own, and the charge WAS posted.
+            # It opened the period on its own, and carried the charge.
             (opener,) = loan_ledger.compute_loan_payment_splits(
                 loan.id, seed_user["scenario"].id,
             )
@@ -902,7 +903,6 @@ class TestTheSettledWalkChargesOncePerInstallment:
             assert posted_loan_balance_at(
                 loan.id, seed_user["scenario"].id, on,
             ) == Decimal("98600.00")
-            assert_ledger_parity(db.session, seed_user["scenario"].id)
 
 
 

@@ -63,7 +63,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             restatement_id = account_opening_fact(account.id).opening_id
 
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=original - timedelta(days=5),
                 name="inside-the-older-books",
             )
@@ -160,7 +160,7 @@ class TestTheGoverningRowIsWhatIsGraded:
                 db.session, account, _books_open_on(account) - timedelta(days=5),
             )
             movement = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=_books_open_on(account) + _ONE_DAY,
                 account=account, name="on-the-books",
             )
@@ -245,7 +245,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             db.session.commit()
             moved_id = account_opening_fact(donor.id).opening_id
             create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("25.00"),
+                seed_user, seed_periods[0], Decimal("25.00"),
                 settled_on=original - timedelta(days=5),
                 name="held-by-the-restatement",
             )
@@ -297,7 +297,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             account = seed_user["account"]
             opened_on = _books_open_on(account)
             parent = create_settled_cash_transaction(
-                seed_user, db.session, seed_periods[0], Decimal("40.00"),
+                seed_user, seed_periods[0], Decimal("40.00"),
                 settled_on=opened_on + timedelta(days=5), name="envelope",
             )
             entry = TransactionEntry(

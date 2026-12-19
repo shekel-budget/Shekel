@@ -1,9 +1,9 @@
 """Cross-migration inline-seed parity for the migration-seeded ref enums.
 
-Introduced for the posting-ledger enums (``LedgerAccountClassEnum``,
-``PostingKindEnum``, ``PostingSourceEnum``, ``LedgerAccountKindEnum``) and
-since extended -- the scan is enum-driven, so every ref enum that follows the
-dual-seed pattern is registered in the tuples below and needs no new harness.
+Introduced for the stored posting ledger's four enums, whose ``ref`` tables went
+at plan task plan#4783, and extended before that -- the scan is enum-driven, so
+every ref enum that follows the dual-seed pattern is registered in the tuples
+below and needs no new harness.
 The recurrence redesign's two-axis vocabulary (``RecurrenceUnitEnum``,
 ``PeriodPlacementEnum``, ``BusinessDayShiftEnum``; plan step R2a of
 ``docs/plans/implementation_plan_recurrence_redesign.md``) joined that
@@ -16,13 +16,10 @@ upgrade`` lets ``ref_cache.init()`` resolve it BEFORE the app-layer
 ``RuntimeError`` at app start) AND listed in ``app/ref_seeds.py`` (the
 ongoing idempotent reseed).
 
-Step 2 introduced the posting enums with a single value each (``transfer``);
-Step 3 adds the ``income`` / ``expense`` kinds and a ``transaction``
-source via its own migration, and later steps will add more.  This single
-enum-driven scan replaces the former per-migration inline-seed check so
-future additions need NO test edits: it asserts that for every member of
-each enum, SOME migration inline-seeds the member's value into that enum's
-OWN ``ref`` table.
+An enum gains members one migration at a time.  This single enum-driven scan
+replaces the former per-migration inline-seed check so future additions need NO
+test edits: it asserts that for every member of each enum, SOME migration
+inline-seeds the member's value into that enum's OWN ``ref`` table.
 
 Two design points make the scan precise:
 
@@ -42,16 +39,14 @@ Two design points make the scan precise:
     kept rather than either alone.  DOCSTRINGS are excluded: the scan asks
     what a migration EXECUTES, and prose describing a seed is not it.
     Without this scoping a
-    multi-table migration (``f5037400dc5e`` seeds all three posting-ledger
-    tables in one file) would let any literal in the file satisfy any of its
-    tables, and a value named only in a downgrade ``DELETE`` would
+    multi-table migration (``e7a4d95c2b18`` seeds the three recurrence
+    vocabularies in one file) would let any literal in the file satisfy any of
+    its tables, and a value named only in a downgrade ``DELETE`` would
     masquerade as seeded.  Statement anchoring ties the value to the exact
-    INSERT that seeds it -- e.g. ``LedgerAccountClassEnum.INCOME``
-    (``'Income'``) is credited only to ``ref.ledger_account_classes``,
-    never to ``ref.posting_kinds`` whose own ``INCOME`` is ``'income'``.
-  * **Quoted SQL-literal form.**  ``'income'`` (single-quoted) is a second
+    INSERT that seeds it.
+  * **Quoted SQL-literal form.**  ``'month'`` (single-quoted) is a second
     discriminator: it appears in inline-seed SQL, never in the unquoted
-    prose docstrings (which write ``income`` in backticks), so a value
+    prose docstrings (which write ``month`` in backticks), so a value
     named only in documentation does not satisfy the check.
 
 The dual seed has three legs, each guarded by a distinct layer:
@@ -85,7 +80,7 @@ that this scan has never covered and does not claim to.)
 
 These are SOURCE-level guards.  The complementary RUNTIME guarantee -- that
 the seeded database actually contains a row for every member -- is enforced
-by the enum<->DB-row parity tests in ``tests/test_ref_cache.py`` and, at app
+by the enum<->DB-row parity tests in ``tests/test_ref_cache/`` and, at app
 start, by ``ref_cache.init()`` itself (which raises if any member is
 unresolved).  A migration that deletes a previously-seeded value would slip
 past the source scans but be caught by those runtime tests; the layers
@@ -105,11 +100,7 @@ from app.enums import (
     StatementBalanceEvidenceEnum,
     BusinessDayShiftEnum,
     InterestAccrualConventionEnum,
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
     PeriodPlacementEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     RecurrenceUnitEnum,
     StatementSourceEnum,
     WithholdingKindEnum,
@@ -128,10 +119,6 @@ _MIGRATIONS_DIR = (
 # on statement anchoring).  Registering a new dual-seeded enum here (and in
 # ``_SEED_LIST_REF_ENUMS`` below) is the whole cost of covering it.
 _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
-    (LedgerAccountClassEnum, "ref.ledger_account_classes"),
-    (LedgerAccountKindEnum, "ref.ledger_account_kinds"),
-    (PostingKindEnum, "ref.posting_kinds"),
-    (PostingSourceEnum, "ref.posting_sources"),
     (RecurrenceUnitEnum, "ref.recurrence_units"),
     (PeriodPlacementEnum, "ref.period_placements"),
     (BusinessDayShiftEnum, "ref.business_day_shifts"),
@@ -151,10 +138,6 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
 # by ``TestRefSeedsEnumParity`` to assert the ongoing reseed list (leg 3 of
 # the dual seed) equals the enum exactly.
 _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
-    (LedgerAccountClassEnum, "LedgerAccountClass"),
-    (LedgerAccountKindEnum, "LedgerAccountKind"),
-    (PostingKindEnum, "PostingKind"),
-    (PostingSourceEnum, "PostingSource"),
     (RecurrenceUnitEnum, "RecurrenceUnit"),
     (PeriodPlacementEnum, "PeriodPlacement"),
     (BusinessDayShiftEnum, "BusinessDayShift"),
@@ -171,7 +154,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
 
 # ``_REF_TABLE_SEEDS`` keyed by model-attr name.  Entries are either bare
 # strings (``name`` only) or dicts carrying non-name columns (e.g. the
-# ``LedgerAccountClass`` ``is_debit_normal`` rows); :func:`_seed_value_set`
+# ``RecurrenceUnit`` ``months_per_unit`` rows); :func:`_seed_value_set`
 # normalises both to the set of ``name`` values.
 _REF_SEEDS_BY_MODEL: dict[str, list] = dict(_REF_TABLE_SEEDS)
 
@@ -278,7 +261,7 @@ def _insert_statement_bodies(source: str, table: str) -> list[str]:
 
     Args:
         source: Full text of a migration module.
-        table: Schema-qualified table name (e.g. ``ref.posting_kinds``).
+        table: Schema-qualified table name (e.g. ``ref.recurrence_units``).
 
     Returns:
         One string per ``INSERT INTO <table>`` statement found (empty if the

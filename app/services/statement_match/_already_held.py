@@ -250,10 +250,11 @@ class SpendingAlreadyHeld:
 
     Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``, finding
     **N-381**.  The twin of :class:`ArrivalsAlreadyHeld` for money going OUT,
-    and the daily feed's first need: ruling **R-GH**'s automatic door files a
-    NEW swipe under a standing rule with no press, and the only guards on
-    that door were *the pass did not finish looking* (:func:`~._gaps.search_gap`)
-    and *the destination is proposed whole*.  A row whose figure sits more
+    and what the automatic door lacked: ruling **R-GH**'s door files a NEW
+    swipe under a standing rule as its file is imported, with no press, and
+    the only guards on it were *the pass did not finish looking*
+    (:func:`~._gaps.search_gap`) and *the destination is proposed whole*.  A
+    row whose figure sits more
     than :data:`~._near.NEAR_MISS_BOUND` from the line is never admitted by
     the near tier and never reported -- so a purchase the owner logged by
     hand at another amount, or a bill priced at another figure, was invisible

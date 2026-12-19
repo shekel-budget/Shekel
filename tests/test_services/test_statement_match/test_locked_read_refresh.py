@@ -13,7 +13,10 @@ only the attributes an existing instance has NOT loaded
 fetched the row the lock now holds and the door decided on the one from
 before it.
 
-The one concurrent writer of a recorded line is a re-import, and since plan
+The one other writer of a recorded line is a re-import.  In the app it waits
+for a press to commit, since plan step ``balance:X-bn`` takes the owner's write
+lock ahead of both (``_resolve.locked_for_write``), so the second connection
+in every case below stands in for a writer holding no such lock.  Since plan
 step ``bank_import:X-f6b-1b`` (ruling **R-BI16**) it writes ONE thing: a new
 SIGHTING carrying what the re-export stated -- the merchant its word names
 and its transaction day among them; the line itself is not written.  Both

@@ -246,7 +246,8 @@ statement_line_sighting_table_args = (
     # Every per-ACCOUNT derivation reads this way (the first and sole
     # import of each line, the counts, the record door's id lookup), and
     # the two composite keys index nothing of their own.  Trivial at one
-    # CSV's 306 rows; the daily feed writes a row per line per sync.
+    # CSV's 306 rows; every import writes a row per line it shows, so the
+    # lines two exports share are rows twice over.
     db.Index(
         "idx_statement_line_sightings_account_line",
         "account_id", "line_id",

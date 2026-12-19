@@ -78,17 +78,31 @@ from ._valuation import repriced
 def locked_for_write(query):
     """Return *query* reading its bank lines under the lock a WRITER holds.
 
+    **What it keeps apart is two writers that do not both hold the owner's
+    write lock, and the app has no such pair** (finding **plan#1513**).  A
+    signed-in command takes its owner's write lock before it reads any of the
+    owner's data (:mod:`app.db_transaction`, plan step ``balance:X-bn``), an
+    account has one owner, and every writer of a bank line or of an answer to
+    one is such a command: an import and its delete, the Reconcile page's
+    Apply, a match's release, a skip's undo, the account's own delete.  No
+    script writes one (censused 2026-12-19).  So two tabs, or a press and a
+    re-import, queue on THAT lock and never meet at a line; this one would
+    order only a writer that ran without it.  *Until ``balance:X-bn`` this
+    lock stood alone, and each race named below was reachable from two
+    tabs.*
+
     **``FOR NO KEY UPDATE``, and the mode is stated here ONCE** (ruling
     **bank_import:R-BI5**, plan step ``bank_import:X-gi-5``).  Both halves of
     ruling **R-HP**'s *exactly one verb* are app-tier reads across two tables
     -- :func:`load_lines` asks whether a SKIP answers the line, and
     :func:`~._skipping.skip_line` asks whether a MATCH does -- and write
     transactions run at ``READ COMMITTED`` (:mod:`app.db_transaction`), so
-    two tabs otherwise interleave into a line carrying BOTH answers with
-    nothing raising.  No key can catch it, because the pair spans two tables.
-    What both writers share is the bank line row itself, which both of their
-    foreign keys reference, so each locks it BEFORE reading the other table
-    and the two serialise on the one row they have in common.
+    two writers that nothing serialises interleave into a line carrying BOTH
+    answers with nothing raising.  No key can catch it, because the pair
+    spans two tables.  What both writers share is the bank line row itself,
+    which both of their foreign keys reference, so each locks it BEFORE
+    reading the other table and the two serialise on the one row they have
+    in common.
 
     **Why this mode and not its neighbours.**  Not ``FOR KEY SHARE``: that is
     what an ordinary foreign-key insert already takes implicitly, and two of
@@ -114,8 +128,8 @@ def locked_for_write(query):
     :func:`~._skipping._line_on` all take the lock through here, and nothing
     in this package spells ``with_for_update`` on a bank line itself.
 
-    **It REFRESHES the instance it hands back, and that is the other half of
-    what the lock is for** (finding **BI-493**, plan step ``bank_import:X-gv``).
+    **It REFRESHES the instance it hands back, so a door decides on the row
+    the lock holds** (finding **BI-493**, plan step ``bank_import:X-gv``).
     A press carrying creations runs :func:`~._reads.review_set` before
     :func:`~._batch.apply_reviewed`, in the one ``READ COMMITTED``
     transaction the request is, and that derivation reads every undisposed
@@ -123,8 +137,10 @@ def locked_for_write(query):
     door then runs fetches the row the lock holds -- and without
     ``populate_existing()`` the ORM handed back the instance it already held,
     unrefreshed, because it populates only the attributes an existing
-    instance has NOT loaded.  The one concurrent writer of a recorded line
-    is a re-import, which since plan step ``bank_import:X-f6b-1b`` writes
+    instance has NOT loaded.  The one other writer of a recorded line is a
+    re-import, which waits for the press to commit under the owner's write
+    lock, so nothing moves between the two reads today.  Since plan step
+    ``bank_import:X-f6b-1b`` it writes
     ONE thing: a new SIGHTING row carrying what the later export stated --
     the merchant its word names and its transaction day among them (ruling
     **R-BI16**; through X-f6b-1 the merchant KEY was also filled on the line
@@ -199,7 +215,8 @@ def _lines_on(account_id: int, line_ids: "frozenset[int]"):
     only ``FOR KEY SHARE`` on its line, and that lock conflicts with nothing
     a pass takes (``FOR NO KEY UPDATE``) -- so the cycle with a re-import is
     structurally gone, not ordered around.  The reason ``id`` STAYS: two
-    passes over overlapping sets still need one order, ``id`` rests on
+    passes the owner's write lock did not queue (:func:`locked_for_write`:
+    the app has none) would need one order, ``id`` rests on
     nothing that can move (a day order held only while no writer ever
     changed ``posted_on``), and a writer that UPDATEs lines again would
     compose with it.  Nothing reads the returned list's order: every
@@ -252,6 +269,12 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     LATE line then skipping an EARLY one, press B the reverse, each paused
     after its first lock -- A died ``DeadlockDetected`` and B landed both.
 
+    **Two presses cannot reach that cycle since plan step ``balance:X-bn``,
+    with this read or without it**: one account is one owner's, and the
+    second press waits on the owner's write lock before it reads a line
+    (:func:`locked_for_write`).  What follows is what this read does for two
+    passes that lock did not queue.
+
     **This reads every line the batch names ONCE, in :func:`_lines_on`'s
     order, before any arm runs.**  A row lock is held by the TRANSACTION --
     outside every item's savepoint, so a refused item's rollback releases
@@ -281,11 +304,11 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     two presses of one owner sharing NO line, or a press against a
     concurrent settle, could cross on those (finding **N-193**'s class).
     Since that step the advisory lock is held from before the pass's first
-    row lock (below), so those two serialise on it instead.  An import
-    DELETE cascades through these rows in the referential trigger's own
-    scan order, which no ``ORDER BY`` of ours composes with.  This read
-    closes the cycle on the BANK LINES, which is the one this door created
-    by locking per item.
+    row lock (below), so those two serialise on it instead.  So does an
+    import DELETE, which cascades through these rows in the referential
+    trigger's own scan order, one no ``ORDER BY`` of ours composes with.
+    This read orders the BANK LINES alone, which is the cycle this door
+    created by locking per item.
 
     **It takes the lock under the account FILTER**, so ids the pass has no
     business with lock nothing, and it returns nothing: what a door needs to
@@ -430,8 +453,9 @@ def load_lines(
     # BELOW.**  Which lock, and why it has to precede that test, is
     # :func:`locked_for_write`'s docstring: this door asks whether a skip
     # answers the line and :func:`~._skipping.skip_line` asks whether a match
-    # does, and the row lock is what keeps two tabs from interleaving into a
-    # line carrying both answers.
+    # does.  Two tabs cannot interleave between those reads because each holds
+    # the owner's write lock; the row lock says the same of a writer holding
+    # none, and the app has none.
     #
     # **The ORDER is :func:`_lines_on`'s, shared with the read the PASS takes
     # before its arms.**  Until plan step ``bank_import:X-gi-5`` the order
@@ -473,15 +497,14 @@ def resolve_lines(
     reconciles each against the row the door will write from.  The two doors
     that record ONE line (:mod:`._create`, :mod:`._income`) keep calling
     :func:`load_lines` directly: the ruling is about a MATCH, and neither
-    carries a reviewed line.  **The create door has the same drift and it is
-    reported, not built**: it dates the purchase it mints by
+    carries a reviewed line.  **The create door has the same drift, and card
+    plan#4856 closes it**: it dates the purchase it mints by
     :func:`~._offers.day_made` under its lock AND picks the PAY PERIOD that
     day falls in -- so a sighting restated between render and OK can move
     the minted purchase's day and the paycheck's envelope it files into,
     while the ADD pane printed the day the render saw.  Undoable (a release
     deletes the row, ruling **R-GG**) where a match's re-dating is not,
-    which is why it is a candidate row in X-f6b-2's handoff rather than a
-    clause of R-BI14.
+    which is why R-BI14 does not cover it.
 
     **Refused BEFORE the lines are read**: a body naming one line twice.
     :attr:`~._submission.MatchSubmission.line_ids` collapses the pair, so
@@ -537,19 +560,21 @@ def _reject_day_restated(
     purchase's ``purchased_on`` (:func:`~._offers.corrected_purchase_day`),
     and a re-import's sighting can move it between render and Apply:
     reproduced before the ruling as a screen promising `2026-06-10` and the
-    door writing `2026-06-08`.  Under the daily feed the re-import is nightly.
+    door writing `2026-06-08`.  No re-import of SECU's CSV is known to do it
+    today; :mod:`._submission` says why, and what the check is kept for.
 
     **It fails CLOSED, in either direction**, for the reason the row side
     does: a bank restating a day is evidence the owner has not reviewed,
     whether the purchase would move to it or not.  The options the ruling
     rejected are named on :class:`~._submission.ReviewedLine`.
 
-    **What the lock closes is the render-to-lock window.**  ``FOR NO KEY
-    UPDATE`` does not stop a re-import inserting a sighting (an FK insert
-    takes ``KEY SHARE``, which is compatible), so a sighting committed after
-    this locked read and before this act commits is one the door never sees
-    -- and that is the ruling's own bound, not a hole in it: what is written
-    is what was reviewed, and the reviewed day is the one the door read.
+    **What this closes is the render-to-press window, and the owner's write
+    lock closes the rest.**  A press and a re-import each take that lock
+    before reading a line (:func:`locked_for_write`), so no sighting lands
+    between this read and the act's commit.  The row lock alone would not
+    stop one: an FK insert takes ``KEY SHARE``, which ``FOR NO KEY UPDATE``
+    admits.  Either way what is written is what was reviewed, because the
+    reviewed day is the one the door read.
 
     Args:
         lines: The submitted lines as they stand now, under the door's lock.

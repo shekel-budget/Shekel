@@ -91,8 +91,7 @@ Lion`` as a card issuer spells it are two rows -- which is what lets a rule on
 one account be a different answer from a rule on the other, the property
 ruling **R-GA** names when it says the key carries the account.  Whether two
 sources ever name ONE merchant is a real question with a real subject now, and
-it is ``bank_import:X-f6b``'s: it opens when a SECOND source exists to
-disagree with the first.
+it opens when a SECOND source exists to disagree with the first.
 """
 
 from app.extensions import db

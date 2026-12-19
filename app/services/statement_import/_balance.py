@@ -447,9 +447,9 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
 
     **Coverage is the window each import DECLARES, for as long as the import
     exists** (ruling **R-BAL71**, amending **R-BAL53**; plan step
-    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, a feed
-    sync the window it requested, so a quiet day inside a sync is covered and
-    a sync that returned no line still covers what it asked for.  **No
+    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, and a
+    source that states its own range declares that, so a quiet day inside it
+    is covered and a file showing no line still covers its range.  **No
     import is excluded for owning no line**, and the gate that excluded one
     was scaffolding around a defect the sighting relation removed.  An
     adversarial review reproduced that defect end to end on 2026-08-24: a

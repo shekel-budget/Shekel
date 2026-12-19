@@ -194,7 +194,7 @@ class StatementLineIdMoved(StatementImportError):
     """A source's own id for a line now names a different day or amount.
 
     Plan step ``bank_import:X-f6b-1``, ruling **R-BI10**.  A source that
-    carries its own line ids (an OFX ``FITID``, the feed's ``id``) has ONE
+    carries its own line ids (an OFX ``FITID``) has ONE
     line per id, and the reconciliation pairs an incoming line to the line
     this source holds that id on before it compares any wording.  That
     pairing is within a ``(day, amount)`` group, so a file stating a held id

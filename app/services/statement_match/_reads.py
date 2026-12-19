@@ -618,9 +618,9 @@ def _already_held_by_line(
     residue); ``unmatched_rows`` also drops the rows the near tier itself
     proposes and every row whose window lies outside the RECORDED span
     (:func:`_could_have_been_shown`).  The second bound
-    has an edge the nightly door runs on: a hand-logged purchase whose
-    guessed day is LATER than the newest recorded line is not in the set and
-    so not withheld on, until a later line moves the span past it.  Named by
+    has an edge the automatic door meets at every import: a hand-logged
+    purchase whose guessed day is LATER than the newest recorded line is not
+    in the set and so not withheld on, until a later line moves the span past it.  Named by
     this leaf's adversarial review 2026-09-18 and left as the ruling states
     it; widening the source is the developer's question, not this reader's.
 

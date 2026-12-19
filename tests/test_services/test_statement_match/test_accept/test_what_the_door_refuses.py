@@ -229,8 +229,9 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
     a line's ``transaction_on`` is the earliest day any SIGHTING states, so a
     second import stating one where the first stated none moves it.
     Reproduced before the ruling: the screen promised `2026-06-10` (the
-    posting day, fallen back to) and the door wrote `2026-06-08`.  Under the
-    daily feed that re-import is nightly.
+    posting day, fallen back to) and the door wrote `2026-06-08`.  No
+    re-import of SECU's CSV is known to do it today, so the second sighting
+    here is staged (``_submission`` says what the check is kept for).
 
     ``test_submission`` grades the token and the comparison as values.  These
     grade that the door REACHES it, writes nothing, and that the SAME match

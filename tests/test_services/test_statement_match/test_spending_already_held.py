@@ -9,8 +9,8 @@ that had NO per-line signal at all.
 amount or day and 10 were bills whose app amount differs.  A row more than
 half a percent from the line is never admitted by the near tier and never
 reported (``TOO_FAR`` is not published), so ``search_gap`` could not see it,
-and a standing rule filed the swipe a SECOND time -- once a night, under the
-daily feed, with nobody reading the screen.  Measured on the production
+and a standing rule filed the swipe a SECOND time -- as the file was imported,
+with no press and nobody reading the screen.  Measured on the production
 restore (X-f6b-2's handoff s.3d-1): the fact fires on 14 of 51 creatable
 outflows, 11 of them lines the gap does not reach, and needlessly on 1 of 20
 accepted exact matches.
@@ -309,7 +309,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         hand-build form) whose label names the merchant -- and it is priced
         at that very purchase.  Named beside it, the fact said `$100.00` for
         one `$50.00` row, and the envelope stayed *named for* every later
-        swipe into it from the night the automatic door filed the first:
+        swipe into it from the import that filed the first:
         the ruling's rejected every-swipe-warns shape, reached by the
         default name.  Only the purchase is money the books hold.  Found by
         this leaf's adversarial review 2026-09-18; a CC payback is the same

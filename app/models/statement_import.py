@@ -130,7 +130,6 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         source_id    -- the adapter that parsed the file.
         file_name    -- the uploaded file's own name, for the user to recognise
                         the import by.  Provenance only; nothing keys on it.
-                        A feed sync's name is a label naming its window.
         file_digest  -- SHA-256 of the uploaded BYTES.  Also provenance: it
                         answers "is this the same file I imported before"
                         exactly, where the name cannot.  Deliberately NOT
@@ -140,9 +139,9 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         declared_start / declared_end -- the window the SOURCE declares this
                         import answers for (ruling **R-BAL71**): a CSV export
                         declares its first..last line day, because the file
-                        states no range; a feed sync declares the window it
-                        requested, so a quiet day inside it is covered and a
-                        zero-line sync still covers what it asked for.  This
+                        states no range; a source that states its own range
+                        declares that, so a quiet day inside it is covered and
+                        a file showing no line still covers its range.  This
                         is what coverage reads
                         (``statement_import._balance.covered_runs``) and what
                         bounds a placed level (``budget.level_lies_within_file``).
@@ -617,8 +616,8 @@ class StatementLineSighting(db.Model):
         description  -- what this source called the line, verbatim.
         merchant_id  -- the :class:`~app.models.merchant.Merchant` this
                         source's merchant word names, or ``None`` where it
-                        names none: the CSV's parenthesised token, the feed's
-                        ``payee``, resolved to the account's row for that
+                        names none: the CSV's parenthesised token,
+                        resolved to the account's row for that
                         word by ``statement_import._merchants
                         .resolve_merchants`` in the same pass that writes
                         this row (plan step ``bank_import:X-f6b-1b``, ruling

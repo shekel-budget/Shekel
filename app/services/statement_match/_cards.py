@@ -236,8 +236,9 @@ class LineCard:
             The two values carry their own words for the alert, so the
             template prints one macro and chooses nothing.  *The field was
             arriving-only until X-f6b-2*, which is finding **N-381**: the
-            outflow side had no positive signal at all, and under the daily
-            feed its automatic door needed one first.  **ARRIVING and not
+            outflow side had no positive signal at all, and the door that
+            files a new swipe at import with no press (ruling **R-GH**) had
+            none to withhold on.  **ARRIVING and not
             income** on that side -- a stored refund is one of them since
             ruling **bank_import:R-II** -- and the field said ``income`` until
             plan step ``bank_import:X-gj-2b-3``.

@@ -19,8 +19,8 @@ day} + {the day the window ends, or the day the header names if earlier}``,
 bounded above by the day the header itself names.  **The line days and the
 stated day, NOT every day of the window** (ruling **R-BAL74**, amending
 **R-BAL71**'s candidate clause; developer 2026-09-18 on X-f6b-1's adversarial
-review): a feed sync that returned no line
-since the last one still places the bank's figure on the day the bank stated
+review): a source that declares its own window, and shows no line since
+its last file, still places the bank's figure on the day the bank stated
 it, because that day is a candidate in its own right; a CSV, whose window is
 its own line extremes, keeps exactly the candidates it had.  The build's
 first cut took EVERY day of the window and named the LATEST satisfying one,
@@ -812,8 +812,9 @@ def resolve_anchor(
             fields are ``None`` together, which the adapter holds and this
             refuses to depend on: a function whose whole job is to be total
             over its inputs may not rest a guard on another module's
-            invariant.  The lines may be EMPTY (a feed sync over a quiet
-            window states a balance and no line); only the file-chain arm
+            invariant.  The lines may be EMPTY (a source that declares its
+            own window can state a balance over a quiet one); only the
+            file-chain arm
             reads a line, and an empty file carries no chain.
         recorded: What the account's already-recorded statements say this
             window opens on (:func:`window_opening`): the balance held the day

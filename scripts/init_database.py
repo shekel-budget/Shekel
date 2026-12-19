@@ -18,14 +18,15 @@ Detects fresh vs. existing databases and initializes accordingly:
   that pre-dates Commit C-13 picks up the rebuild migration on the
   next ``flask db upgrade`` and the GRANT block inside the migration
   applies once the ``shekel_app`` role has been provisioned by
-  ``scripts/init_db.sql``.
+  ``deploy/postgres/provision_roles.sh``, in the database container.
 
 Both paths then run the same sequence (ruling R-BAL122): the reference
 rows are seeded, ``ref_cache`` is loaded from them, the hooks run (an
 existing database only), and the audit triggers are counted -- the work
-entrypoint steps 4 and 7 used to do after this script had committed
-(:func:`_bring_to_release`).  The same sequence seeded every user's missing
-tax rows (its step 5; entrypoint step 6 before plan step balance:X-cv) until
+``entrypoint.sh``'s steps 4 and 7 did after this script had committed, until
+plan step balance:X-cv (:func:`_bring_to_release`).  The same sequence seeded
+every user's missing tax rows (its step 5; ``entrypoint.sh``'s step 6 before
+plan step balance:X-cv) until
 plan step salary:X-at-1 gave the tax law one home in the code
 (:mod:`app.tax_law`), which no deploy copies.
 
@@ -46,40 +47,21 @@ and naming a dump to restore.
 Database role policy:
 
     This script is part of the deployment pipeline -- not the
-    application's request-time path -- so it always runs as the
-    owner role (``DATABASE_URL``), never as the least-privilege app
-    role (``DATABASE_URL_APP``).  ``DATABASE_URL_APP`` is overridden
-    to the empty string (= unset, per the config resolver's contract)
-    at the top of the file before ``create_app()`` reads it; this
-    scopes the override to this process only and does not affect the
-    Gunicorn process that ``entrypoint.sh`` exec's afterwards.
+    application's request-time path -- so it runs as the owner role,
+    under the deploy's configuration (``FLASK_ENV=deploy``, which the
+    deploy's start sets; ruling plan#3451).  That configuration
+    (:class:`app.config.DeployConfig`) connects by ``DATABASE_URL``
+    alone and never reads ``DATABASE_URL_APP``, the web login's URL,
+    so nothing in the environment or a ``.env`` line can move this
+    script onto the least-privilege app role, which cannot run DDL.
 
 Usage:
-    python scripts/init_database.py
+    FLASK_ENV=deploy python scripts/init_database.py
 """
 
 import contextlib
 import os
 import sys
-
-# Force the owner role for this script.  ``app/config.py`` prefers
-# ``DATABASE_URL_APP`` over ``DATABASE_URL`` when both are set, which
-# is correct for the runtime app (least privilege) but wrong for
-# this script (needs DDL: CREATE TABLE, CREATE TRIGGER, ...).
-#
-# Empty string rather than ``os.environ.pop``: config.py runs
-# ``load_dotenv()`` at import time (override=False), which re-inserts
-# a ``DATABASE_URL_APP`` line from a repo-local or bind-mounted
-# ``.env`` into an absent key -- silently defeating a pop-based
-# override (and, inside the dev container, pointing this script at a
-# localhost DB that does not exist there).  An existing-but-empty key
-# survives load_dotenv, and the config resolver documents
-# empty-as-unset: it falls through to DATABASE_URL (covered by
-# ``test_empty_database_url_app_falls_through``).  The assignment is
-# process-local -- the parent shell's env is untouched, so ``exec
-# gunicorn`` after this script still sees the real DATABASE_URL_APP
-# and runs as the app role.
-os.environ["DATABASE_URL_APP"] = ""
 
 # The repository root, on sys.path for the imports below (sys.path[0] is
 # scripts/ when this runs as a script; a test process loads it by path).
@@ -87,10 +69,9 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 )
 
-# Pylint: wrong-import-position -- the DATABASE_URL_APP override and the
-# sys.path bootstrap above must run before these imports: the app config
-# reads the environment at import time, and ``app`` only resolves once
-# the repo root is on sys.path (sys.path[0] is scripts/ when invoked as
+# Pylint: wrong-import-position -- the sys.path bootstrap above must run
+# before these imports: ``app`` only resolves once the repo root is on
+# sys.path (sys.path[0] is scripts/ when invoked as
 # ``python scripts/init_database.py``).
 # pylint: disable=wrong-import-position
 from sqlalchemy.orm import Session
@@ -522,7 +503,7 @@ def _bring_to_release(connection):
     **Why the seed precedes the cache.**  ``ref_cache.init`` refuses a ref
     table that EXISTS without a row for one of its enum members.  A first
     boot's ref tables are empty until the seed fills them, so the cache read
-    that entrypoint step 4 made before seeding (``scripts/seed_ref_tables.py``
+    that ``entrypoint.sh``'s step 4 made before seeding (``scripts/seed_ref_tables.py``
     built the app with the eager init) stopped every new production install
     there, and every restart after it in step 3 (finding **BAL-536**).  On an
     existing database, reading the cache straight after the migrations also
@@ -535,7 +516,7 @@ def _bring_to_release(connection):
     (SELECT ...)`` that finds nothing) would quietly do nothing there and in a
     deploy alike; no gate sees that case.
 
-    Steps 2 and 5 were entrypoint steps 4 and 7 (the tax seed, entrypoint
+    Steps 2 and 5 were ``entrypoint.sh``'s steps 4 and 7 (the tax seed, its
     step 6 and then this sequence's step 5, was deleted at plan step
     salary:X-at-1), each run after step 3 had
     committed, so a failure in one left the release's stamp behind a dead
@@ -635,7 +616,10 @@ def _session_joined_to(connection):
 
 
 def initialise_database():
-    """Run entrypoint step 3 as ONE transaction and commit it once (plan step balance:X-cv).
+    """Run the deploy's step 3 as ONE transaction and commit it once (plan step balance:X-cv).
+
+    The deploy is ``scripts/deploy.sh``, the migrate service's command, and this is its
+    step 3.
 
     Ruling **R-BAL105**'s future step.  Before it the migrations committed in
     ``migrations/env.py``'s own transaction BEFORE the three deploy hooks ran,

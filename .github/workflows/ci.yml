@@ -94,9 +94,10 @@ permissions:
 env:
   # ── The process clock is skewed off the app's ON PURPOSE ──────
   # ``date.today()`` reads the PROCESS timezone; the app's civil day is
-  # ``app.utils.dates.display_today()`` (America/New_York).  Production and
-  # docker-compose.dev.yml both pin ``TZ: America/New_York``, so a test that
-  # mixes the two passes everywhere a human runs it and fails only here --
+  # ``app.utils.dates.display_today()`` (America/New_York).  The image pins
+  # ``TZ=America/New_York`` (its Dockerfile), so production and the dev stack
+  # run it, and a test that mixes the two passes everywhere a human runs it
+  # and fails only here --
   # and, before this line, only for the four hours a night UTC and Eastern
   # disagreed.  That is how three "flaky" tests reached main: each was a
   # deterministic failure with a four-hour window (2026-08-01).

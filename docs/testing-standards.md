@@ -319,11 +319,11 @@ cluster-wide settings) is shared by every database on the cluster, so by every w
 object, and every test creates one and drops it when it ends, but only under its own worker's names:
 `shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
-image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as the entrypoint
-creates it before it migrates. It exists for the whole run, and a test grants to it only inside its
-own clone, which goes with that clone. A test that needs other cluster state gets it from the image
-the same way: changed mid-run, it races every other worker, and there is no way to keep it on one
-worker.
+image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as production's
+database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
+exists for the whole run, and a test grants to it only inside its own clone, which goes with that
+clone. A test that needs other cluster state gets it from the image the same way: changed mid-run,
+it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
 (ruling plan#3870). No one can connect to a seed: the template and each world snapshot are created
@@ -425,9 +425,10 @@ expensive to find.
 ### 1. Use the APPLICATION's clock, never the process's
 
 `date.today()` reads the PROCESS timezone. The application's civil day is
-`app.utils.dates.display_today()` (`America/New_York`). Production and `docker-compose.dev.yml` both
-pin `TZ: America/New_York`, so the two agree there -- **CI does not pin it and runs UTC**, so for
-the four hours a day the calendars disagree, a test that mixes them fails.
+`app.utils.dates.display_today()` (`America/New_York`). The image pins `TZ=America/New_York` (its
+`Dockerfile`), so production and the dev stack run it and the two agree there --
+**CI does not pin it and runs UTC**, so for the four hours a day the calendars disagree, a test that
+mixes them fails.
 
 > **Whenever a test builds a date that the application will compare against its own "today", the
 > test must use `display_today()`.**

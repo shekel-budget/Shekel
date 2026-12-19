@@ -81,7 +81,9 @@ run apt-get update; apt-get install -y libpq5
     # image: postgres:17
     image: postgres:18-alpine@{_sha256('c')}
   app:
-    image: ghcr.io/acme/app:latest
+    image: &app-image ${{APP:-ghcr.io/acme/app:latest}}
+  deploy:
+    image: *app-image
   store:
     image: valkey/valkey:9@{_sha256('d')}
 """,
@@ -215,6 +217,8 @@ class TestWhatIsRefused:
         ("docker-compose.yml", f"alpine@{_sha256('c')}", "alpine",
          "image postgres:18-alpine is not pinned"),
         ("docker-compose.yml", "image: valkey", "image:\n      valkey", "image  is not pinned"),
+        ("docker-compose.yml", "*app-image", "*other", "image *other is not pinned"),
+        ("docker-compose.yml", "&app-image ", "", "image *app-image is not pinned"),
         ("scripts/build_test_db_image.py", "e" * 64, "e" * 63, "is not pinned by digest"),
         ("scripts/build_test_db_image.py", "_BASE_IMAGE", "_OTHER_IMAGE", "assigns no constant"),
         ("scripts/build_test_db_image.py", "raise ", "raise raise ", "not Python"),
@@ -296,9 +300,8 @@ class TestThisTree:
         self, pins: list[Pin],
     ) -> None:
         """No service's image is spelled in a way the reader passes over."""
-        services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-        images = {service["image"] for name, service in services["services"].items()
-                  if name != "app"}
+        services = yaml.safe_load((ROOT / "docker-compose.yml").read_text("utf-8"))["services"]
+        images = {service["image"] for service in services.values()} - {services["app"]["image"]}
         images |= set(re.findall(r"^FROM (\S+)", (ROOT / "Dockerfile").read_text("utf-8"), re.M))
         digests = {image.rpartition("@")[2] for image in images}
         found = {pin.fingerprint for pin in pins if pin.kind == "image"}

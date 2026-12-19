@@ -483,9 +483,9 @@ def _build_debt_goal_datum(
       on the goal's creation day (ruling R-CC71): a loan's tile reads the day,
       which the books reproduce, so a back-dated correction moves it.  That
       day is ``created_at`` in the display timezone, and it is the pass's own
-      "today" only because the process runs in that timezone (``TZ`` is pinned
-      to America/New_York in both compose files; CI runs UTC, where a goal set
-      within hours of midnight can read its start one day off);
+      "today" only because the process runs in that timezone (the image pins
+      ``TZ`` to America/New_York; CI runs UTC, where a goal set within hours
+      of midnight can read its start one day off);
     * **the projected date** -- the first day the tile shows the debt owing at
       most the target (ruling R-CC73; asked only while it owes more).
 

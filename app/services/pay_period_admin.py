@@ -63,12 +63,12 @@ benign only because a period cannot become historical between two statements of
 one transaction.  And the day it read was ``date.today()``, the PROCESS clock,
 where these decisions are made against the OWNER's calendar: finding
 **balance:N-191** named this module's two sites, and the developer ruled the
-owner's day on 2026-08-19.  **TWO of the repository's THREE compose files pin
-``TZ: America/New_York``** -- ``deploy/docker-compose.prod.yml`` (what is
-deployed) and ``docker-compose.dev.yml`` -- so the two clocks are equal there;
-the repo-root ``docker-compose.yml``, whose own first line calls it the
-production compose, pins nothing, and neither does CI, a script or a bare
-``flask run``.  Where they differ the owner's day is the EARLIER one, so exactly
+owner's day on 2026-08-19.  **The image pins ``TZ=America/New_York``** (its
+``Dockerfile``), so every container of the app runs it -- production's
+(``deploy/docker-compose.prod.yml``), the dev stack's and the repo-root
+``docker-compose.yml``'s -- and the two clocks are equal there; CI, a script
+and a bare ``flask run`` run whatever zone their process is given.  Where they
+differ the owner's day is the EARLIER one, so exactly
 two decisions flip and both admit MORE: a paycheck ending yesterday-in-UTC is
 still current, and a paycheck opening tomorrow-in-UTC is still unstarted.
 Settled money and a held payment or purchase lock either way.

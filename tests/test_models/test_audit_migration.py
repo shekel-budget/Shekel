@@ -14,8 +14,8 @@ Covers:
 
 The role is the CLUSTER's, never a test's (plan#3636).
 ``scripts/build_test_db_image.py`` creates it in the baked image before the
-template is built, as the entrypoint creates it before it migrates, so no test
-creates or drops it.  A test's grants to it live in that test's clone, which
+template is built, as production's database container creates it before the
+deploy migrates, so no test creates or drops it.  A test's grants to it live in that test's clone, which
 the next test's setup drops with them.  The tests reach the role by ``SET
 ROLE``, which the suite's connecting role may do as the image's superuser.
 """
@@ -370,9 +370,11 @@ def shekel_app_role(db):
 class TestTheRoleIsTheClustersFromItsStart:
     """The baked cluster held ``shekel_app`` before its template was built (plan#3636).
 
-    Production creates the role at entrypoint step 2b, before step 3 migrates,
-    so every migration and re-applied grant there takes its role-present
-    branch.  The bake does the same, which is what this grades.
+    Production's database container creates the role
+    (``deploy/postgres/provision_roles.sh``) before the deploy migrates
+    (``scripts/deploy.sh`` step 3), so every migration and re-applied grant
+    there takes its role-present branch.  The bake does the same, which is
+    what this grades.
     """
 
     def test_a_fresh_clone_already_grants_the_audit_log_to_the_role(self, db):

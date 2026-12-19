@@ -23,8 +23,8 @@ class TestProdConfigRejectsDockerSecretPlaceholder:
     """ProdConfig rejects ``replaced_by_docker_secret`` as a SECRET_KEY value.
 
     Defense-in-depth complement to the entrypoint.sh case statement:
-    the entrypoint catches the placeholder before any deploy script
-    runs; this Python-side check catches it again at Flask config
+    the entrypoint catches the placeholder before the server starts;
+    this Python-side check catches it again at Flask config
     load time.  Both fire at different layers of the boot sequence so
     a regression in either one is caught by the other.
     """

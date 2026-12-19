@@ -39,9 +39,10 @@ under ``deploy/`` but a ``README.md``: the deploy script production runs from th
 checkout, the compose override and the nginx settings it keeps copies of, the release's
 post-deploy check, and the bundled nginx file the production override disables (measured
 2026-10-24 by X-cx L8, read only on the host); ``scripts/_container_lib.sh``, the running
-check the deploy script sources from that same checkout (``R-BAL254``: "the production
-deploy script becomes two files from the same checkout instead of one"), the only file the
-image excludes that production's deploy loads (S3b's review, its finding 1); and
+check and the dump's readback (plan#3675) the deploy script sources from that same checkout
+(``R-BAL254``: "the production deploy script becomes two files from the same checkout
+instead of one"), the only file the image excludes that production's deploy loads (S3b's
+review, its finding 1); and
 (``R-BAL401``) the workflow that builds the image on ``main`` and signs it, read whole, its
 comments included, as the others are, with each action of this repository's it loads by a
 step's ``uses:`` and each that one loads in turn (plan#2482), and each file of the tree that

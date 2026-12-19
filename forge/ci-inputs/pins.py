@@ -42,7 +42,8 @@ _TEST_DATABASE_BASE = "_BASE_IMAGE"
 _WORKFLOWS = ".github"
 _TOOLS = "forge/ci-inputs/tools.txt"
 
-# The compose service that runs the app's own image, which CI builds and never pulls.
+# The compose service that names the app's own image, which CI builds.  Another service runs it too
+# by an alias of the anchor it is given there.
 _APP_SERVICE = "app"
 # Astral's own image of uv.  The filler runs the uv in it to learn which Python that uv installs,
 # so the Dockerfile may take its uv from no other.
@@ -55,6 +56,7 @@ _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 _IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-9a-f]{64})")
 _ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>[0-9a-f]{40})")
 _SERVICE = re.compile(r"  (?P<name>[\w-]+):")
+_ANCHOR = re.compile(r"&(?P<name>[\w-]+) ")
 # Where one command of a RUN ends and the next begins.
 _NEXT_COMMAND = re.compile(r"[;&|]+")
 # A RUN's own flags, BuildKit's and never apt's, which come before its commands: a secret mounted
@@ -265,13 +267,18 @@ def _python(version: str, built: list[Pin]) -> Pin:
 
 
 def _compose_images(text: str) -> Iterator[Pin]:
-    """The images docker-compose.yml's services run, less the app's own."""
-    service = ""
+    """The images docker-compose.yml's services run, less the app's own, whichever runs it."""
+    service, apps_alias = "", None
     for line in text.splitlines():
         if named := _SERVICE.fullmatch(line):
             service = named["name"]
-        elif line.strip().startswith("image:") and service != _APP_SERVICE:
-            yield _image(_COMPOSE, line.partition(":")[2].strip())
+        elif line.strip().startswith("image:"):
+            image = line.partition(":")[2].strip()
+            if service == _APP_SERVICE:
+                if anchor := _ANCHOR.match(image):
+                    apps_alias = f"*{anchor['name']}"
+            elif image != apps_alias:
+                yield _image(_COMPOSE, image)
 
 
 def _test_database_image(text: str) -> Pin:

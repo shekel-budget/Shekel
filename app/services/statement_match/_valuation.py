@@ -300,6 +300,7 @@ def transaction_candidate(
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
         states_own_figure=_states_own_figure(txn),
+        is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
         # its two ends, derived.
         period=period,
@@ -512,6 +513,7 @@ def settlement_candidate(
         # The ROW's answer: the row's door refuses a figure on a row whose
         # figure is not its own to state, and this is that row's record.
         states_own_figure=_states_own_figure(txn),
+        is_envelope=txn.tracks_purchases,
         parent_id=txn.id,
         period=period,
         version_id=entry.version_id + txn.version_id,

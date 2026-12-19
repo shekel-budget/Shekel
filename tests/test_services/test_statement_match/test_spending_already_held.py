@@ -27,6 +27,9 @@ accepted exact matches.
   reach, and a plan out there is not (ruling **plan#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
+* an envelope still planned is not money the books hold, and neither is a
+  card payback, whatever each is named; one marked paid with no purchase in
+  it is;
 * an ARRIVING row is not spending, a row a proposal claims is not asked
   about, and the screen and the door read ONE value.
 
@@ -39,8 +42,10 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
 from app.enums import StatusEnum
-from app.services.statement_match import MatchCandidates, review_set
+from app.services import transaction_service
+from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     ArrivalsAlreadyHeld,
     SpendingAlreadyHeld,
@@ -48,6 +53,8 @@ from app.services.statement_match._already_held import (  # pylint: disable=prot
 from app.services.statement_match._pairing import (  # pylint: disable=protected-access
     DAY_WINDOW,
 )
+
+from tests._test_helpers import create_account_of_type, payback_row_of
 
 from ._builders import (
     a_bank_line,
@@ -82,12 +89,14 @@ def _a_swipe(seed_user, statement, *, amount="-54.12", merchant=MERCHANT, **kw):
     )
 
 
-def _the_fact_for(seed_user, line):
+def _the_fact_for(seed_user, line, account=None):
     """Return what the pass says the books may already hold *line* as.
 
     Args:
         seed_user: The seeded user bundle.
         line: The recorded outflow.
+        account: The account whose statement shows it; the seeded checking
+            one by default.
 
     Returns:
         The creatable line's ``already_held``, or ``None``.
@@ -98,7 +107,7 @@ def _the_fact_for(seed_user, line):
             case about that state says so itself rather than reading
             ``None`` as *nothing held*.
     """
-    review = review_set(a_scope(seed_user))
+    review = review_set(a_scope(seed_user, account))
     for item in review.creatable:
         if item.line.line_id == line.id:
             return item.already_held
@@ -106,6 +115,27 @@ def _the_fact_for(seed_user, line):
         f"line {line.id} is not creatable in this pass: "
         f"proposals={[p.lines[0].line_id for p in review.proposals]}"
     )
+
+
+def _offered(seed_user, kind, account=None):
+    """Return the rows of *kind* this pass searched, and what each is worth.
+
+    A case that a row is NOT counted asserts this first: the fact is ``None``
+    for a row the pass never offered too, and that case would measure nothing.
+
+    Args:
+        seed_user: The seeded user bundle.
+        kind: The :class:`RowKind` to list.
+        account: The account reviewed; the seeded checking one by default.
+
+    Returns:
+        ``{row id: signed cash}`` over ``unmatched_rows``.
+    """
+    return {
+        row.row_id: row.cash_amount
+        for row in review_set(a_scope(seed_user, account)).unmatched_rows
+        if row.kind is kind
+    }
 
 
 class TestAHandLoggedRowNamedForTheMerchantIsFound:
@@ -400,20 +430,15 @@ class TestWhatIsNotSpendingTheBooksHold:
     def test_an_ENVELOPE_named_for_the_merchant_is_not_money_the_books_hold(
         self, app, db, seed_user,
     ):
-        """A row priced from OTHER rows holds nothing they do not.
+        """An envelope holding a purchase is not named beside it.
 
         Both new-envelope forms offer the MERCHANT as the envelope's name,
         so an envelope called ``Food Lion`` holding a ``Food Lion``
-        purchase is the ordinary case.  The envelope is a
-        negative-cash row in ``unmatched_rows`` (kept there for the
-        hand-build form) whose label names the merchant -- and it is priced
-        at that very purchase.  Named beside it, the fact said `$100.00` for
-        one `$50.00` row, and the envelope stayed *named for* every later
-        swipe into it from the import that filed the first:
-        the ruling's rejected every-swipe-warns shape, reached by the
-        default name.  Only the purchase is money the books hold.  Found by
-        this leaf's adversarial review 2026-09-18; a CC payback is the same
-        fact (``states_own_figure``), graded at ``test_candidates``.
+        purchase is the ordinary case.  The envelope is worth ``$0.00`` to
+        the offer (ruling **R-BAL81**: its purchases are the candidates), so
+        it is not a candidate at all, and the purchase is the only money the
+        books hold here.  Counted beside it, the fact would say `$100.00`
+        for one `$50.00` purchase.
         """
         food_lion = an_envelope(seed_user, name=MERCHANT)
         logged = a_purchase(
@@ -424,9 +449,100 @@ class TestWhatIsNotSpendingTheBooksHold:
         held = _the_fact_for(seed_user, line)
 
         assert [row.row_id for row in held.rows] == [logged.id], (
-            "the envelope, priced at this purchase, was named beside it"
+            "the envelope holding this purchase was named beside it"
         )
         assert held.total == Decimal("-50.00")
+
+    def test_an_EMPTY_envelope_named_for_the_merchant_is_a_plan(
+        self, app, db, seed_user,
+    ):
+        """`$500.00` set aside for Food Lion, and nothing bought yet.
+
+        With no purchase to be worth, the envelope IS a candidate and states
+        its own figure, so neither of those keeps it out: that it is an
+        envelope still planned does.  Counted, it would hold back every Food
+        Lion swipe of the paycheck until the first one was recorded by hand.
+        """
+        planned = an_envelope(seed_user, name=MERCHANT)
+        line = _a_swipe(seed_user, an_import(seed_user))
+
+        assert _offered(seed_user, RowKind.TRANSACTION) == {
+            planned.id: Decimal("-500.00"),
+        }
+        assert _the_fact_for(seed_user, line) is None
+
+    def test_that_same_envelope_marked_PAID_with_no_purchase_is_held(
+        self, app, db, seed_user,
+    ):
+        """The control: marked paid, it records `$60.00` that left the account."""
+        paid = a_transaction(
+            seed_user, name=MERCHANT, amount="60.00", is_envelope=True,
+            status=StatusEnum.DONE,
+            settled_on=seed_user["bootstrap_period"].start_date,
+        )
+        line = _a_swipe(seed_user, an_import(seed_user))
+
+        held = _the_fact_for(seed_user, line)
+
+        assert held is not None
+        assert [row.transaction_id for row in held.rows] == [paid.id]
+        assert held.total == Decimal("-60.00")
+
+    def test_an_empty_envelope_paid_from_the_CARD_and_REOPENED_is_a_plan(
+        self, app, db, seed_user,
+    ):
+        """The card's screen offers the payment a reopened envelope keeps.
+
+        Marked paid from the card and set back to Projected, the envelope is
+        offered on the card's statement as that kept, undated payment rather
+        than as the row.  It is still only planned, whichever of the two
+        shapes it is offered in.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Rewards Card",
+            anchor_balance=Decimal("-500.00"),
+        )
+        envelope = an_envelope(seed_user, name=MERCHANT)
+        transaction_service.settle_transaction(
+            envelope, tender_account_id=card.id,
+        )
+        db.session.flush()
+        transaction_service.apply_requested_status(
+            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
+        )
+        db.session.flush()
+        (payment,) = envelope.covering_movements
+        line = _a_swipe(seed_user, an_import(seed_user, card))
+
+        assert _offered(seed_user, RowKind.SETTLEMENT, card) == {
+            payment.id: Decimal("-500.00"),
+        }
+        assert _the_fact_for(seed_user, line, card) is None
+
+    def test_a_card_PAYBACK_named_for_the_merchant_is_not(
+        self, app, db, seed_user,
+    ):
+        """What a payback is worth is the card spending it repays.
+
+        ``CC Payback: Food Lion`` names the merchant and is money leaving in
+        the paycheck the line falls in, and the swipe it repays went on the
+        card.  A checking swipe is never that money in another shape.
+        """
+        envelope = an_envelope(seed_user, name=MERCHANT)
+        later = a_later_period(seed_user)
+        payback = payback_row_of(
+            db.session, seed_user, envelope, Decimal("60.00"),
+            seed_user["bootstrap_period"].start_date,
+        )
+        line = _a_swipe(
+            seed_user, an_import(seed_user), posted_on=later.start_date,
+        )
+
+        assert MERCHANT in payback.name
+        assert _offered(seed_user, RowKind.TRANSACTION) == {
+            payback.id: Decimal("-60.00"),
+        }
+        assert _the_fact_for(seed_user, line) is None
 
     def test_an_ARRIVING_row_is_not_spending(self, app, db, seed_user):
         """A ``Food Lion`` refund is money arriving: the other fact's."""
@@ -448,15 +564,9 @@ class TestWhatIsNotSpendingTheBooksHold:
         spoken for; a second Food Lion swipe finds nothing, because the only
         row named for its merchant is already explained.
 
-        **The envelope holds a SECOND purchase so that its own priced figure
-        (`$84.12`) is not the line's.**  With one purchase the envelope row
-        and the purchase are both exact candidates at `$54.12`, and the
-        tier's assignment takes the ENVELOPE -- leaving the purchase in
-        ``unmatched_rows`` and this case measuring which candidate the
-        assignment prefers rather than what a claimed row costs.  That
-        pricing is ``balance:X-bi-4a``'s (its review's H1) and not this
-        step's; the second purchase keeps the case about its own claim under
-        either pricing.
+        The envelope's second purchase, ``Kobo``, is the control: it names
+        another merchant and stays unexplained, so the fact's silence is about
+        what each row is named and not about an empty list.
         """
         groceries = an_envelope(seed_user)
         a_purchase(

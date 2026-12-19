@@ -542,10 +542,12 @@ def _rows_the_bank_never_showed(
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
     ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
-    payback's money leaves inside one payment to the card and an envelope's
-    inside its own purchases, so neither is ever a line of its own -- and both
-    stay in this list, because it is the hand-build form's row-picker and those
-    paybacks are what a parked Capital One line is grouped against.  The screen
+    payback's money leaves inside one payment to the card, so it is never a
+    line of its own -- and it stays in this list, because the list is the
+    hand-build form's row-picker and those paybacks are what a parked Capital
+    One line is grouped against.  (An envelope's money leaves inside its
+    purchases, and one holding any is not a candidate at all, ruling
+    **R-BAL81**.)  The screen
     withdraws the inference per row through
     :attr:`~._subjects.CandidateRow.not_shown_alone`; withdrawing MEMBERSHIP
     would have closed ruling **R-GJ**'s only remaining arm.

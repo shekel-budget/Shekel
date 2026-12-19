@@ -281,30 +281,30 @@ class SpendingAlreadyHeld:
       reaches the line, because there is then no destination to look in.
 
     **Rejected shapes, each measured or argued in the ruling**: mirroring the
-    inflow's period-span test (an envelope IS a leaving row covering every
-    day of its period, so every swipe would warn); either shape alone (the
-    first misses ``weekly shop``, the second misses bills and rule-less
-    lines); widening the near tier's published refusals to ``TOO_FAR`` (it
-    cannot reach the container, and it would make *did not finish looking*
-    say something false).
+    inflow's period-span test (an envelope still planned IS a leaving row
+    covering every day of its period, so every swipe would warn); either
+    shape alone (the first misses ``weekly shop``, the second misses bills
+    and rule-less lines); widening the near tier's published refusals to
+    ``TOO_FAR`` (it cannot reach the container, and it would make *did not
+    finish looking* say something false).
 
-    **A row whose figure is NOT ITS OWN is never one of these, in either
-    shape.**  An envelope is priced at its purchases and a CC payback at the
-    card spend it repays (:attr:`~._offers.CandidateRow.states_own_figure`,
-    ``False`` for exactly those two), so neither holds money the books do not
-    already hold as the rows it is priced from -- and both stay in
-    ``unmatched_rows`` for the hand-build form's sake, with negative cash.
-    Counting the container beside its own purchase says `$100.00` for one
-    `$50.00` row; and because a new envelope is NAMED FOR THE MERCHANT by
-    default (both new-envelope forms offer the merchant as the name), a
-    merchant-named envelope would be *named for* every later swipe into it
-    from the moment the automatic door filed the first -- the door
-    manufacturing the population it withholds on.  That is the ruling's own
-    rejected shape (*an envelope IS a leaving row covering every day of its
-    period, so every swipe would warn*) reached by another road, and the near
-    tier refuses the same rows first of all
-    (:attr:`~._near.NearRefusal.FIGURE_NOT_ITS_OWN`) for the same reason.
-    Found by this leaf's adversarial review 2026-09-18.
+    **Two leaving rows are never one of these, whatever they are named**, and
+    each is in ``unmatched_rows`` for the MATCH pane's sake:
+
+    * **an envelope still planned**
+      (:attr:`~._subjects.CandidateRow.is_planned_envelope`).  What it holds
+      is what the owner meant to spend, not money that left.  Both
+      new-envelope forms offer the MERCHANT as the envelope's name, so an
+      empty ``Food Lion`` envelope of `$500.00` would be *named for* every
+      Food Lion swipe and hold each back: the ruling's own rejected shape
+      above, reached by the default name.  An envelope HOLDING a purchase
+      needs no test here, because it is never a candidate (ruling
+      **R-BAL81**): its purchases are, and each counts.  One marked paid with
+      no purchase in it records money that moved, and counts;
+    * **a credit-card payback**
+      (:attr:`~._subjects.CandidateRow.states_own_figure`).  It is worth the
+      card spending it repays, which the card's own lines show, so a swipe on
+      this account is not that money in another shape.
 
     **Its cost is stated**: while an envelope holds hand-logged unexplained
     purchases within the window, every swipe into it is withheld from the
@@ -419,11 +419,12 @@ def spending_already_held(
         a row -- which is the state that makes filing safe, and the screen
         says nothing rather than saying it is fine.
     """
-    # A row priced from OTHER rows (an envelope, a payback) holds nothing
-    # the books do not already hold as those rows; see the class docstring.
+    # Neither an envelope still planned nor a card payback is this line's
+    # money in another shape; see the class docstring.
     leaving = [
         row for row in unmatched_rows
         if row.cash_amount < 0
+        and not row.is_planned_envelope
         and row.states_own_figure
         and within_window(row, line)
     ]

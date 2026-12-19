@@ -197,12 +197,9 @@ class TestARuleFilesANewSwipeByItself:
         withholds a filing into an envelope holding a purchase no bank line
         explains, so this case now says what it always meant -- a CLOSED
         envelope takes the filing -- with the other safeguard out of the way.
-        The withheld shape is the next case's.  *The pairing rests on the
-        window*: the closed envelope is itself an exact `$130.11` candidate,
-        and it is the PURCHASE the tier pairs only because
-        ``settle_from_entries`` dates the envelope TODAY, more than
-        ``DAY_WINDOW`` from the line, so ``within_window`` refuses it; the
-        undated purchase's window is the period's start, where the line is.
+        The withheld shape is the next case's.  The closed envelope is not
+        itself a candidate for that second line: holding a purchase, it is
+        worth ``$0.00`` to the offer (ruling **R-BAL81**).
         """
         with app.app_context():
             envelope = _groceries(seed_user)
@@ -337,6 +334,37 @@ class TestARuleFilesANewSwipeByItself:
             }
             assert [p.amount for p in _purchases_in(envelope)] == [
                 Decimal("54.12"),
+            ]
+
+    def test_an_EMPTY_envelope_named_for_the_merchant_takes_BOTH_swipes(
+        self, app, db, seed_user,
+    ):
+        """An envelope with nothing bought from it yet is a plan, not money.
+
+        `$500.00` set aside for Food Lion and two Food Lion swipes: both are
+        filed, `$10.89` + `$54.12` = `$65.01`.  Counting the empty envelope as
+        money the books already hold withheld the pair, each with *your
+        records already hold $500.00 leaving*.
+        """
+        with app.app_context():
+            envelope = _groceries(seed_user, name=MERCHANT)
+            a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+            statement = an_import(seed_user)
+            _swipe(seed_user, statement, amount="-10.89")
+            _swipe(
+                seed_user, statement, amount="-54.12", sequence_in_group=1,
+            )
+            db.session.flush()
+
+            filing = _file(seed_user, statement)
+            db.session.flush()
+
+            assert _story(filing) == {
+                "filed": 2, "withheld": [], "refused": [],
+            }
+            assert filing.filed_total == Decimal("-65.01")
+            assert sorted(p.amount for p in _purchases_in(envelope)) == [
+                Decimal("10.89"), Decimal("54.12"),
             ]
 
 

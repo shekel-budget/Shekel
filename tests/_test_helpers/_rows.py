@@ -219,7 +219,7 @@ def generate_row_of(template, period):
     * **It answers an OCCURRENCE** (``occurs_on``), so
       ``idx_transactions_template_scenario_occurrence`` holds over it, and a
       second ask for the same paycheck writes nothing: the engine's claim
-      predicate (``_recurrence_common.OccurrenceClaims``) sees the first row
+      predicate (``_occurrence_claims.OccurrenceClaims``) sees the first row
       before the index ever could, which is the 0-rows refusal below.
 
     A fixture wanting the OWNER's row -- a figure the human authored -- takes

@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from app.extensions import db as _db
 from app.services import match_withdrawal, movement_removal
 from app.services.ledger_lines import linked_key
-from tests._ledger_reads import source_lines
+from tests._ledger_reads import lines_net, unbudgeted_lines
 from tests._test_helpers import create_account_of_type, create_settled_cash_transaction
 
 
@@ -63,8 +63,8 @@ def _opening_count(account):
     return len(_openings(account))
 
 
-def _linked_ledger_total(scenario_id, account, source, entry_date=None):
-    """Return the net of the account's OWN line for one posting source.
+def _linked_ledger_total(scenario_id, account, entry_date):
+    """Return the net the account's corrections book on its OWN line on one day.
 
     **Only the linked key, never the counter**, and that distinction is what a
     first version of these cases got wrong: an anchor correction books a
@@ -75,19 +75,16 @@ def _linked_ledger_total(scenario_id, account, source, entry_date=None):
     Args:
         scenario_id: The scenario.
         account: The account whose own line to total.
-        source: The :class:`~app.enums.PostingSourceEnum` member to restrict to.
-        entry_date: One civil day, or ``None`` for every day.
+        entry_date: The civil day.
 
     Returns:
-        The signed ``Decimal`` net of those lines.
+        The signed ``Decimal`` net of its lines budgeted in no paycheck that day:
+        the opening's on the day the books open, a balance check's on its own.
     """
-    return sum(
-        (
-            line.amount
-            for line in source_lines(_db.session, linked_key(account), scenario_id, source)
-            if entry_date is None or line.entry_date == entry_date
-        ),
-        Decimal("0.00"),
+    return lines_net(
+        line
+        for line in unbudgeted_lines(_db.session, linked_key(account), scenario_id)
+        if line.entry_date == entry_date
     )
 
 

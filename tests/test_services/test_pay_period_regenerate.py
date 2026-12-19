@@ -36,8 +36,7 @@ from app.exceptions import (
     PayPeriodLocked,
     ValidationError,
 )
-from app import ref_cache
-from app.enums import PostingSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.routes._period_population import populate_new_periods
@@ -48,11 +47,7 @@ from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
 )
-from tests._ledger_reads import (
-    filed_period_id,
-    owner_worked_out_lines,
-    worked_out_totals,
-)
+from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -552,22 +547,7 @@ class TestACorrectionLocksNothing:
             )
             db.session.commit()
             scenario = seed_user["scenario"].id
-            openings = {
-                ref_cache.posting_source_id(PostingSourceEnum.ACCOUNT_OPENING),
-                ref_cache.posting_source_id(PostingSourceEnum.LOAN_OPENING),
-            }
-
-            def _filed():
-                """Return the paychecks the worked-out openings dated *day* file in."""
-                lines = [
-                    line
-                    for _scenario_id, line in owner_worked_out_lines(db.session, user_id)
-                    if line.source_kind_id in openings and line.entry_date == day
-                ]
-                assert {line.source_kind_id for line in lines} == openings
-                return {filed_period_id(line, user_id) for line in lines}
-
-            assert _filed() == {old_paycheck.id}
+            assert openings_filed_in(db.session, user_id, day) == {old_paycheck.id}
             old_id = old_paycheck.id
             totals = worked_out_totals(db.session, user_id)
             assert totals[(scenario, linked_key(savings))] == Decimal("500.00")
@@ -581,7 +561,7 @@ class TestACorrectionLocksNothing:
 
             covering = next(p for p in rebuilt if p.start_date == date(2026, 7, 10))
             assert covering.id != old_id
-            assert _filed() == {covering.id}
+            assert openings_filed_in(db.session, user_id, day) == {covering.id}
             assert worked_out_totals(db.session, user_id) == totals
             assert_pay_period_invariants(db.session, user_id)
 

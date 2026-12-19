@@ -7,12 +7,12 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import LedgerAccountClassEnum, PostingKindEnum, StatusEnum
+from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
 from app.services import status_seam
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
-from tests._ledger_reads import account_net, ledger_net, scenario_lines
+from tests._ledger_reads import account_net, budgeted_nets_by_period, ledger_net
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -21,11 +21,7 @@ from tests._test_helpers import (
 )
 from app.services.settle_day import record_settle_day
 
-from ._helpers import (
-    _scenario_id,
-    _period_nets_for_transaction,
-    _add_txn_entry,
-)
+from ._helpers import _add_txn_entry, _scenario_id
 
 
 def _groceries(seed_user):
@@ -46,18 +42,18 @@ class TestTransactionSettleBooksTwoLines:
         sign; the cash line is +2000.00 (a debit: money entering Checking) and
         the category line is -2000.00 (a credit: income earned in Income:
         Salary).  The sign follows the transaction TYPE, never the account
-        class, and both lines carry the income posting kind.
+        class.
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
-            txn = add_txn(
+            add_txn(
                 _db.session, seed_user, period, "Salary", "2000.00",
                 status_enum=StatusEnum.RECEIVED, is_income=True,
                 category_key="Salary",
             )
             _db.session.commit()
 
-            assert _period_nets_for_transaction(txn.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("2000.00"),
                     category_key(
@@ -65,15 +61,6 @@ class TestTransactionSettleBooksTwoLines:
                         LedgerAccountClassEnum.INCOME,
                     ): Decimal("-2000.00"),
                 },
-            }
-            [movement] = txn.covering_movements
-            kinds = {
-                line.posting_kind_id
-                for line in scenario_lines(_db.session, _scenario_id(seed_user))
-                if line.movement_id == movement.id
-            }
-            assert kinds == {
-                ref_cache.posting_kind_id(PostingKindEnum.INCOME),
             }
 
     def test_expense_uses_effective_actual_not_estimated(
@@ -88,14 +75,14 @@ class TestTransactionSettleBooksTwoLines:
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
-            txn = add_txn(
+            add_txn(
                 _db.session, seed_user, period, "Groceries", "50.00",
                 status_enum=StatusEnum.DONE, category_key="Groceries",
                 settled_amount="45.00",
             )
             _db.session.commit()
 
-            assert _period_nets_for_transaction(txn.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-45.00"),
                     _groceries(seed_user): Decimal("45.00"),
@@ -130,14 +117,12 @@ class TestTransactionSettleBooksTwoLines:
             _db.session.commit()
 
             # The close: nothing books, the purchases are in flight.
-            assert _period_nets_for_transaction(
-                txn.id, _scenario_id(seed_user),
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
 
             record_settle_day(sixty, an_entered_day(display_today()))
             record_settle_day(fifty, an_entered_day(display_today()))
             _db.session.commit()
-            assert _period_nets_for_transaction(txn.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-110.00"),
                     _groceries(seed_user): Decimal("110.00"),
@@ -193,15 +178,13 @@ class TestEnvelopeCreditDominatesKeepsExpenseSign:
             )
             _db.session.commit()
 
-            assert _period_nets_for_transaction(
-                txn.id, _scenario_id(seed_user),
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
             record_settle_day(one, an_entered_day(display_today()))
             _db.session.commit()
 
             # The $1 debit books as a proper outflow -- NOT a positive (inflow)
             # line, which a credits-exceed-effective sign flip would produce.
-            assert _period_nets_for_transaction(txn.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("-1.00"),
                     _groceries(seed_user): Decimal("1.00"),
@@ -260,14 +243,12 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
             # The figure is DERIVED, never recorded -- see the class docstring.
             assert txn.covering_movements == []
 
-            assert _period_nets_for_transaction(
-                txn.id, _scenario_id(seed_user),
-            ) == {}
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
             record_settle_day(one, an_entered_day(display_today()))
             record_settle_day(refund, an_entered_day(display_today()))
             _db.session.commit()
 
-            assert _period_nets_for_transaction(txn.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(seed_user["account"]): Decimal("49.00"),
                     _groceries(seed_user): Decimal("-49.00"),

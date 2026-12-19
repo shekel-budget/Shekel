@@ -31,11 +31,11 @@ bucket.
      ``COALESCE(actual_amount, estimated_amount)`` until plan step X-au-c3 made
      a settled row's figure its own record rather than a fallback to its plan.
   2. **Per counter account (category / Uncategorized / transit).**  For each
-     counter key CA, the lines on CA net, per parent (a row, or a transfer side's
-     record), to the negation of its signed effect, and a row's CA is the key its
-     CURRENT category and type give -- each line identified by its **movement**,
-     resolved to its parent by ``transaction_entries.transaction_id``, NOT by ``category_id`` matching
-     (``_assert_counter_accounts_reconcile``).  The store needed that linkage for
+     counter key CA, the lines on CA are exactly the ones its movements owe: one
+     per dated movement, the negation of its signed cash, in its parent's paycheck
+     and on its own day, and a row's CA is the key its CURRENT category and type
+     give (``_assert_counter_accounts_reconcile``).  The store named each line's
+     movement, and needed that linkage for
      an **orphan** (a deleted category's former ledger account) and for a
      **recategorize** (A -> B), whose reversal netted the row to zero on A and
      posted its effect to B.  Worked out, a recategorized row books on B alone

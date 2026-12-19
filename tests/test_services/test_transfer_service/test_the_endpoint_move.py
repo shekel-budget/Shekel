@@ -3,13 +3,14 @@ moves it refuses, and where a settled payment's lines land when it moves, off th
 it leaves and onto the one it reaches.
 """
 
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import (
@@ -19,7 +20,7 @@ from app.services import (
 from app.services.ledger_lines import linked_key
 from app.services.loan_ledger import walk_loan_ledgers
 from app.exceptions import NotFoundError, ValidationError
-from tests._ledger_reads import account_net
+from tests._ledger_reads import account_net, budgeted_lines
 from tests._test_helpers import create_loan_account
 from app.models.amount_ownership import AmountOwnership
 
@@ -468,9 +469,17 @@ class TestMovingATransferBetweenAccounts:
                 xfer.id, td["user"].id,
             )
             db.session.flush()
-            posted = _ledger_nets_for_transfer(xfer.id)
-            assert len(posted) == 2, (
-                "setup: a settled payment posts a cash leg on each side"
+
+            def _on_the_loans_line():
+                """Return the settled money's lines on the loan's own line."""
+                return [
+                    line.amount
+                    for line in budgeted_lines(db.session, td["scenario"].id)
+                    if line.key == linked_key(loan)
+                ]
+
+            assert Decimal("250.00") in _on_the_loans_line(), (
+                "setup: a settled payment posts its cash on the loan"
             )
 
             transfer_service.update_transfer(
@@ -482,9 +491,7 @@ class TestMovingATransferBetweenAccounts:
             after = _ledger_nets_for_transfer(xfer.id)
             assert sum(after.values()) == Decimal("0")
             # The loan's own ledger is left holding nothing of this transfer.
-            assert set(after).isdisjoint(
-                {ledger for ledger, net in posted.items() if net > 0}
-            )
+            assert _on_the_loans_line() == []
 
     def test_moving_a_settled_payment_ONTO_a_loan_moves_its_relationship(
         self, app, db, transfer_data
@@ -577,11 +584,17 @@ class TestMovingATransferBetweenAccounts:
 
             assert xfer.to_account_id == loan.id
             # The cash lines post, and against the LOAN's line: 250.00 out of
-            # Checking, 250.00 into the loan, none on the Savings it left.
-            assert _ledger_nets_for_transfer(xfer.id) == {
-                linked_key(td["account"]): Decimal("-250.00"),
-                linked_key(loan): Decimal("250.00"),
-            }
+            # Checking, 250.00 into the loan, none on the Savings it left.  The
+            # loan's line holds its split too, the credit this leaves out.
+            assert Counter(
+                (line.key, line.amount)
+                for line in budgeted_lines(db.session, td["scenario"].id)
+                if line.key.kind is LedgerAccountKindEnum.LINKED
+                and not (line.key == linked_key(loan) and line.amount < 0)
+            ) == Counter([
+                (linked_key(td["account"]), Decimal("-250.00")),
+                (linked_key(loan), Decimal("250.00")),
+            ])
             # The loan's walk holds the payment, split into parts that sum
             # back to its cash (interest + escrow + principal + excess).
             (split,) = [

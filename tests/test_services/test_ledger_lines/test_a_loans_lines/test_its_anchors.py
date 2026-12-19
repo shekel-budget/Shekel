@@ -7,16 +7,20 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.services import loan_ledger, loan_walk_reads, pay_period_admin
-from app.services.ledger_lines import loan_key
+from app.services.ledger_lines import linked_key, loan_key
 from tests._ledger_reads import (
     account_net,
-    correction_net_in_period,
     linked_key_of,
+    lines_net,
+    net_filed_in,
+    opening_lines,
     posted_loan_balance_at,
     scenario_lines,
+    trueup_lines,
+    unbudgeted_lines,
 )
 from tests._test_helpers import (
     create_loan_account,
@@ -34,8 +38,6 @@ from ._helpers import (
     _ORIGINATION_PRINCIPAL,
     _P1,
     _RATE,
-    _anchor_lines,
-    _anchor_net,
     _equity_net,
     _loan_params,
     _make_loan,
@@ -185,13 +187,10 @@ class TestTheAnchorsBookTheOwedBalance:
             ) == Decimal("-250000.00")
             assert _equity_net(loan, scenario_id) == Decimal("250000.00")
             assert [
-                line.amount for line in _anchor_lines(
-                    loan, scenario_id, PostingSourceEnum.LOAN_OPENING,
+                (line.entry_date, line.amount) for line in unbudgeted_lines(
+                    _db.session, linked_key(loan), scenario_id,
                 )
-            ] == [Decimal("-250000.00")]
-            assert _anchor_lines(
-                loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
-            ) == []
+            ] == [(_ORIGINATION_DATE, Decimal("-250000.00"))]
 
     def test_opening_and_trueup_drive_linked_to_negative_verified(
         self, app, db, seed_user,
@@ -214,12 +213,12 @@ class TestTheAnchorsBookTheOwedBalance:
                 _db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
-            assert _anchor_net(
-                loan, scenario_id, PostingSourceEnum.LOAN_OPENING,
-            ) == Decimal("-250000.00")
-            assert _anchor_net(
-                loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
-            ) == Decimal("150000.00")
+            assert lines_net(opening_lines(
+                _db.session, linked_key(loan), scenario_id,
+            )) == Decimal("-250000.00")
+            assert lines_net(trueup_lines(
+                _db.session, linked_key(loan), scenario_id,
+            )) == Decimal("150000.00")
 
     def test_trueup_matching_the_walk_books_nothing(
         self, app, db, seed_user,
@@ -238,9 +237,7 @@ class TestTheAnchorsBookTheOwedBalance:
             assert account_net(
                 _db.session, loan.id, scenario_id,
             ) == Decimal("-250000.00")
-            assert _anchor_lines(
-                loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
-            ) == []
+            assert trueup_lines(_db.session, linked_key(loan), scenario_id) == []
 
     def test_a_pre_trueup_payment_re_bases_the_trueup(
         self, app, db, seed_user, seed_periods,
@@ -274,9 +271,9 @@ class TestTheAnchorsBookTheOwedBalance:
             ) == Decimal("-100000.00")
             # Opening (+250000) + true-up (-150000) on the equity line.
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
-            assert _anchor_net(
-                loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
-            ) == Decimal("150000.00")
+            assert lines_net(trueup_lines(
+                _db.session, linked_key(loan), scenario_id,
+            )) == Decimal("150000.00")
 
             _settle_payment(
                 seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
@@ -287,9 +284,9 @@ class TestTheAnchorsBookTheOwedBalance:
                 _db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("99750.00")
-            assert _anchor_net(
-                loan, scenario_id, PostingSourceEnum.LOAN_TRUEUP,
-            ) == Decimal("150250.00")
+            assert lines_net(trueup_lines(
+                _db.session, linked_key(loan), scenario_id,
+            )) == Decimal("150250.00")
 
     def test_payment_due_on_anchor_date_is_subsumed_by_the_reset(
         self, app, db, seed_user, seed_periods,
@@ -417,9 +414,8 @@ class TestLoanAnchorPeriodAttribution:
             # The precondition: no seeded period contains the anchor date, so
             # the true-up landed on the last one by fallback.
             assert last_covered_day(stale_period) < self._LATE_ANCHOR_DATE
-            assert correction_net_in_period(
-                _db.session, own, scenario_id,
-                PostingSourceEnum.LOAN_TRUEUP, stale_period.id,
+            assert net_filed_in(
+                trueup_lines(_db.session, own, scenario_id), user_id, stale_period.id,
             ) == Decimal("150000.00")
 
             new_periods = pay_period_admin.extend_pay_periods(user_id, 3)
@@ -431,13 +427,11 @@ class TestLoanAnchorPeriodAttribution:
                 <= last_covered_day(period)
             )
 
-            assert correction_net_in_period(
-                _db.session, own, scenario_id,
-                PostingSourceEnum.LOAN_TRUEUP, stale_period.id,
+            assert net_filed_in(
+                trueup_lines(_db.session, own, scenario_id), user_id, stale_period.id,
             ) == Decimal("0.00")
-            assert correction_net_in_period(
-                _db.session, own, scenario_id,
-                PostingSourceEnum.LOAN_TRUEUP, containing.id,
+            assert net_filed_in(
+                trueup_lines(_db.session, own, scenario_id), user_id, containing.id,
             ) == Decimal("150000.00")
             # -250000 opening + 150000 true-up: the attribution moved, the
             # balance did not.

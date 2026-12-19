@@ -15,16 +15,16 @@ clone, and diff the two outputs from line 2.
 
 **Every door prints the posted ledger's inputs as well as the plan**: each
 settled payment's split and each anchor's correction off
-:func:`~app.services.loan_ledger.walk_loan_ledger`, and the posting TARGETS
-the walk implies -- the loan's own lines in the ledger the statements read
+:func:`~app.services.loan_ledger.walk_loan_ledger`, and the LINES
+the walk books -- the loan's own lines in the ledger the statements read
 (:func:`~app.services.ledger_lines.worked_out_lines` books them by
-:func:`~app.services.ledger_lines.loan_correction_targets`, which builds them
-from the same two target rules) -- then the plan's payments, the trajectory's
+:func:`~app.services.ledger_lines.loan_correction_lines`, which builds them
+from the same two rules) -- then the plan's payments, the trajectory's
 projected splits, the payoff, a balance grid, the what-if lever and the
 projected interest.  It reads only producers present on both sides of
-R16-c-2, so the one file runs on both trees.  *Since plan task plan#2524 the
-two target builders take the loan and key each leg by its chart key rather
-than a stored ledger row, so the file runs only on trees holding that task.*
+R16-c-2, so the one file runs on both trees.  *Since plan task plan#4780 the
+two rules answer ledger lines, so the file runs only on trees holding that
+task.*
 
 **The BASELINE and the TODAY read are expected byte-identical after
 recurrence:R23** (a loan with no unpaid installment after its latest
@@ -33,7 +33,7 @@ R16-b-2's; they MUST NOT move under R16-c-2 (each changes the plan's
 payments, not the calendar's reach).  **Doors 6 and 7 MUST move under
 R16-c-2**, and only as ruled: the reverted installments' months are charged
 in the SETTLED walk now, so the latest settled payment clears them first
-(its interest grows, its principal shrinks, and its posting target moves by
+(its interest grows, its principal shrinks, and its booked lines move by
 the same cents), the overdue catch-ups pay pure principal, and every later
 balance carries the interest accrued on the un-reduced balance.  Both of the
 developer's live loan payments are stated-price, monthly on the contractual
@@ -106,9 +106,8 @@ number, date, escrow and total).
 Nothing it prints carries an id a door's own write assigned, for the reason
 ``verify_generation_pass.py`` states: PostgreSQL does not roll a sequence
 back, so an id-bearing dump reads as a difference between two runs of
-identical code.  The posting targets name rows the clone already holds (a
-pay period, the loan a chart key names, a reference kind), which no run
-re-assigns.
+identical code.  The ledger lines name rows the clone already holds (a
+pay period, the loan a chart key names), which no run re-assigns.
 
 **Each door runs alone, and a refused door ends nothing** (finding
 plan#1859).  Each opens a savepoint and ``Session.rollback()`` afterwards
@@ -164,8 +163,8 @@ from app.services.balance_at._loan_stream import loan_timeline  # pylint: disabl
 # plan's payments, an intermediate the balance seam does not publish.
 from app.services.balance_at._plan import loan_plan  # pylint: disable=shekel-private-module-import
 from app.services.ledger_lines import (
-    anchor_correction_targets,
-    payment_split_targets,
+    anchor_correction_lines,
+    payment_split_lines,
 )
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.loan_loaders import load_escrow_lines, load_loan_params
@@ -205,37 +204,27 @@ def _outcome_line(label, kind, account, outcome):
     )
 
 
-def _target_lines(label, kind, account, targets):
-    """Print a posting target map with its keys and legs in a stable order.
+def _booked_lines(label, kind, account, lines):
+    """Print one rule's ledger lines in the rule's order, without a ``$0.00`` one.
 
-    Each leg is keyed by its chart key (plan task plan#2524), printed as its
-    kind and the record it names.
+    The order is the walk's, each booking's lines together; the read drops a
+    ``$0.00`` line, so none is the ledger's.
     """
-    for key in sorted(targets, key=lambda k: (k[2], k[0], k[1])):
-        legs = targets[key]
-        rendered = ",".join(
-            f"{chart.kind.value}:{chart.record_id}:{amount}/{kind_id}"
-            for chart, (amount, kind_id) in sorted(
-                legs.items(),
-                key=lambda leg: (leg[0].kind.value, leg[0].record_id),
+    for line in lines:
+        if line.amount != 0:
+            print(
+                f"{label}\t{kind}\taccount={account.id}"
+                f"\tperiod={line.budgeted_period_id}\ton={line.entry_date}"
+                f"\t{line.key.kind.value}:{line.key.record_id}:{line.amount}"
             )
-        )
-        print(
-            f"{label}\t{kind}\taccount={account.id}\tsource={key[0]}"
-            f"\tperiod={key[1]}\ton={key[2]}\tlegs={rendered}"
-        )
 
 
 def _ledger_lines(label, account):
-    """Print what the POSTED ledger books for a loan: its splits and its targets.
+    """Print what the POSTED ledger books for a loan: its splits and its lines.
 
-    The ledger books a loan's settled walk by its two target rules
-    (:func:`~app.services.ledger_lines.loan_correction_targets`, which the
-    worked-out read sums), so the targets printed here ARE the loan's lines.
-    Until plan task plan#3077 every deploy also reconciled the STORED ledger to
-    them (``backfill_all_loan_postings``), which is why they were printed rather
-    than read off a clone's stored postings, which the code under test had not
-    synced.
+    The ledger books a loan's settled walk by its two rules
+    (:func:`~app.services.ledger_lines.loan_correction_lines`, which the
+    worked-out read sums), so the lines printed here ARE the loan's.
     """
     walk = walk_loan_ledger(account.id, get_baseline_scenario(USER_ID).id)
     for outcome in walk.settled_splits:
@@ -248,13 +237,13 @@ def _ledger_lines(label, account):
             f"\tbefore={correction.owed_before}"
             f"\tstated={correction.anchor.anchor_balance}"
         )
-    _target_lines(
+    _booked_lines(
         label, "POST-PAY", account,
-        payment_split_targets(walk.settled_splits, account),
+        payment_split_lines(walk.settled_splits, account),
     )
-    _target_lines(
+    _booked_lines(
         label, "POST-ANCHOR", account,
-        anchor_correction_targets(walk.anchor_corrections, account),
+        anchor_correction_lines(walk.anchor_corrections, account),
     )
 
 

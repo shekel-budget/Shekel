@@ -9,9 +9,8 @@ results rather than merely slowing them.
 ``build_test_template._populate_template`` re-applies IN-CODE trigger and
 constraint definitions *after* ``alembic upgrade``, deliberately, so the
 latest definition wins over the migration-frozen one.  So editing
-``app/audit_infrastructure.py``, ``app/posting_infrastructure.py``,
-``app/opening_infrastructure/`` or any other module it re-applies changes
-the template while ``migrations/`` stays byte-identical.  A migrations-only
+``app/audit_infrastructure.py``, ``app/opening_infrastructure/`` or any other
+module it re-applies changes the template while ``migrations/`` stays byte-identical.  A migrations-only
 key would hand back a stale image and every suite thereafter would run
 against the wrong triggers, green.
 

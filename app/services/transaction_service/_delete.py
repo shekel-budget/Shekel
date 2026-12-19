@@ -92,7 +92,7 @@ door's own precondition, asked before the sequence starts.
 row of a recurring definition is one instance of a rule that keeps generating:
 deleting it hard would let the next regeneration put it straight back, so the
 row stays as a tombstone the engine reads (``recurrence_engine`` skips the
-OCCURRENCE a ``is_deleted`` row answers -- ``_recurrence_common.OccurrenceClaims``
+OCCURRENCE a ``is_deleted`` row answers -- ``_occurrence_claims.OccurrenceClaims``
 counts every state -- and both generation indexes exclude it so a replacement
 can be created only where the owner has not said no).  A row nothing
 regenerates -- a link-less one, or one whose definition has no rule -- answers

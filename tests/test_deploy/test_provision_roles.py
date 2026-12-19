@@ -21,11 +21,10 @@ grade: the one transaction that drops the app's schemas before the dump goes in,
 when the dump is cut short.  ``tests/test_scripts/test_ops_shell_readers/`` grades the rest of
 the script against a stub ``docker``.
 
-The last two classes run what the deploy then runs as the owner, ``scripts/init_db.sql`` and
+The last class runs what the deploy then runs as the owner, ``scripts/init_db.sql`` and
 ``scripts/init_db_role.sql`` (``scripts/deploy.sh``'s first two steps), each as the deploy runs
 it, logged in as the owner at the bridge address, so a grant that needs a superuser's right
-fails here.  The last pauses the grants file between its blanket grant and its revoke and reads,
-from another session, what the web login holds then.
+fails here.
 
 ``docker``-marked: ``scripts/test.sh`` deselects them unless asked
 (``PYTEST_MARKER_EXPR=docker``), CI runs them, and this package's conftest refuses the system
@@ -103,20 +102,6 @@ GRANT USAGE ON SCHEMA budget, system TO {_APP};
 GRANT SELECT, INSERT ON budget.accounts, budget.entries TO {_APP};
 GRANT SELECT, INSERT ON system.audit_log TO {_APP};
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA budget, system TO {_APP};
-"""
-#: The posting ledger's two tables, as much of them as the grants file's revoke needs.
-_LEDGER = """
-CREATE TABLE budget.journal_entries (id serial PRIMARY KEY);
-CREATE TABLE budget.account_postings (
-    id serial PRIMARY KEY,
-    journal_entry_id integer NOT NULL REFERENCES budget.journal_entries (id) ON DELETE CASCADE);
-"""
-#: ``t`` when the web login holds UPDATE or DELETE on either ledger table, as the committed
-#: catalog says, else ``f``.
-_LEDGER_OPEN_TO_APP = f"""
-SELECT bool_or(has_table_privilege('{_APP}', ledger, privilege))
-FROM unnest(ARRAY['budget.journal_entries', 'budget.account_postings']) AS ledger,
-     unnest(ARRAY['UPDATE', 'DELETE']) AS privilege
 """
 #: The application name a session that holds a lock for a test connects under (``_holding``).
 _BLOCKER = "shekel-test-blocker"
@@ -894,59 +879,3 @@ class TestTheDeploysSqlRunsAsTheOwner:
 
             assert ran.returncode != 0
             assert f'role "{_APP}" does not exist' in ran.stderr
-
-
-@pytest.mark.timeout(120)
-class TestTheGrantsAreOneTransaction:
-    """The grants file, run as the deploy runs it, re-opens the posting ledger to the web login
-    inside its own transaction alone (ruling plan#3534)."""
-
-    def test_no_other_session_sees_the_ledger_re_opened_while_the_grants_run(
-        self, tmp_path: Path,
-    ) -> None:
-        """Paused between its blanket grant and its revoke, the grants file has given the web
-        login UPDATE and DELETE on the ledger in its own transaction alone: another session
-        reads the ledger closed to it then, as before the run and after it.
-
-        The pause is a lock.  A session holding an uncommitted grant on a ledger table's
-        sequence makes the file's sequence grant, which follows its blanket table grant and
-        comes before its revoke, wait for it.  The test reads the web login's privileges while
-        the file waits there, then rolls the blocking grant back and lets the file finish."""
-        owner, app = _password(), _password()
-        with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
-            for sql_file in (_SCHEMAS_SQL, _GRANTS_SQL):
-                ran = cluster.run_file(_OWNER, owner, sql_file)
-                assert ran.returncode == 0, f"{sql_file.name} as the owner: {ran.stderr}"
-            made = cluster.login(_OWNER, owner, _LEDGER)
-            assert made.returncode == 0, made.stderr
-            # The default privileges open a table the owner makes to the web login, so the
-            # probe reads a new ledger open ...
-            assert cluster.superuser(_LEDGER_OPEN_TO_APP) == "t"
-            # ... until the grants file's revoke closes it, the state every later deploy meets.
-            ran = cluster.run_file(_OWNER, owner, _GRANTS_SQL)
-            assert ran.returncode == 0, ran.stderr
-            assert cluster.superuser(_LEDGER_OPEN_TO_APP) == "f"
-
-            with _holding(cluster, "GRANT SELECT ON SEQUENCE budget.journal_entries_id_seq "
-                                   f"TO {_APP}") as (blocker, blocking):
-                with (_GRANTS_SQL.open(encoding="utf-8") as source,
-                      _background(cluster.file_command(_OWNER, owner, _GRANTS_SQL),
-                                  stdin=source) as grants):
-                    _await_row(cluster, (
-                        "SELECT pid FROM pg_stat_activity "
-                        f"WHERE usename = '{_OWNER}' AND query LIKE 'GRANT USAGE%SEQUENCES%' "
-                        f"AND pg_blocking_pids(pid) @> ARRAY[{blocking}]"
-                    ), "the grants file waiting at its sequence grant")
-
-                    assert cluster.superuser(_LEDGER_OPEN_TO_APP) == "f", (
-                        "another session read UPDATE or DELETE on the ledger granted to "
-                        f"{_APP} while the grants file ran: the file is not one transaction, "
-                        "and a serving app could edit the ledger between its blanket GRANT "
-                        "and its REVOKE"
-                    )
-
-                    blocker.communicate("ROLLBACK;\n", timeout=_DOCKER_TIMEOUT_S)
-                    _, error = grants.communicate(timeout=_DOCKER_TIMEOUT_S)
-                    assert grants.returncode == 0, error
-            assert blocker.returncode == 0
-            assert cluster.superuser(_LEDGER_OPEN_TO_APP) == "f"

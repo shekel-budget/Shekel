@@ -79,7 +79,7 @@ class LoanAnchorCorrection:
     drives the running balance to the anchor's verified value at the anchor's
     date, and the walk amortizes forward from there.  The ledger turns each of
     these into a balanced correction
-    (:func:`app.services.ledger_lines.anchor_correction_targets`): the opening
+    (:func:`app.services.ledger_lines.anchor_correction_lines`): the opening
     anchor's is the loan's OPENING (its ``owed_before`` is zero, so it books
     ``-original_principal`` onto the loan and ``+original_principal`` onto the
     loan's opening-equity account); a ``user_trueup`` anchor's is the TRUE-UP,

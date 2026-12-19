@@ -22,7 +22,7 @@ bill stating the same cadence over the same accounts.
 ``starts_on`` is its first occurrence (ruling **R-R16**) -- the rhythm's
 anchor and, for a rule that begins in the future, its start -- and it is
 authored.  "Not before my account's books" is where the account's books
-START (``cash_ledger.books_start``; card plan#2436, ruling **plan#3954**): a
+START (``cash_ledger.books_starts``; card plan#2436, ruling **plan#3954**): a
 configured loan's origination, from its terms, and every other account's
 governing ``budget.account_openings`` row, which is RESTATED.  A copy of
 either on the rule would be a second home needing a reconciler
@@ -46,10 +46,11 @@ plain values out; no Flask symbol, no writes, no clock.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 
-from app.services.cash_ledger import books_start
+from app.services.cash_ledger import books_starts
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     RecurrenceSpec,
@@ -249,12 +250,12 @@ def definition_books_opened_on(
     The floor a definition's occurrences start above: a transfer moves money
     in both of its accounts, so neither's books may be written below, and the
     later start is the binding one.  Each account's day is where its books
-    start (:func:`~app.services.cash_ledger.books_start`, ruling
+    start (:func:`~app.services.cash_ledger.books_starts`, ruling
     **plan#3954**): a configured loan's origination, every other account's
     governing opening record -- the day every movement into it is judged by,
     in Python and in the database alike.  It is read once per pass through
     *memo* -- the caller's -- so a render resolving many definitions over one
-    account pays one read.
+    account pays one read (:func:`read_books_opened_on`).
 
     **An account whose books start nowhere contributes no floor** -- one that
     is no configured loan and carries no opening record -- the disposition
@@ -275,11 +276,46 @@ def definition_books_opened_on(
         The latest books start, or ``None`` when no named account's books
         start anywhere (or none is named).
     """
-    days = []
-    for account_id in account_ids:
-        if account_id not in memo:
-            start = books_start(account_id)
-            memo[account_id] = None if start is None else start.opened_on
-        if memo[account_id] is not None:
-            days.append(memo[account_id])
-    return max(days, default=None)
+    read_books_opened_on(account_ids, memo)
+    return max(
+        (
+            memo[account_id] for account_id in account_ids
+            if memo[account_id] is not None
+        ),
+        default=None,
+    )
+
+
+def read_books_opened_on(
+    account_ids: Iterable[int], memo: "dict[int, date | None]",
+) -> None:
+    """Fill *memo* with the day each of *account_ids*' books start, in one batch.
+
+    The one READ behind the memo, so one body states what a day read into it
+    means: the day :func:`~app.services.cash_ledger.books_starts` answers, in
+    at most three statements however many accounts are unread, or
+    ``None`` for an account whose books start nowhere.  An account the memo
+    already holds is not read again and keeps its day, which is how the
+    candidate day a restatement seeds stands in for the account's own opening.
+
+    Asked for one definition's accounts (:func:`definition_books_opened_on`),
+    and for every account a batch of definitions moves money in before any of
+    them is resolved
+    (:meth:`~app.services.balance_at.BalanceContext.read_books_of`, card
+    plan#4524, ruling **plan#4626**), so a pass that resolves many pays for
+    their books once rather than once per account.
+
+    Args:
+        account_ids: The accounts, assumed the pass owner's as
+            :func:`definition_books_opened_on` assumes them.
+        memo: The ``account_id -> opened_on`` memo to fill.
+    """
+    unread = tuple(dict.fromkeys(
+        account_id for account_id in account_ids if account_id not in memo
+    ))
+    if not unread:
+        return
+    starts = books_starts(unread)
+    for account_id in unread:
+        start = starts.get(account_id)
+        memo[account_id] = None if start is None else start.opened_on

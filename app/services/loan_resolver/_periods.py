@@ -98,9 +98,9 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
     handed on it would fail only at a walk's first charge, or never on a path
     that charges nothing.  A row the database holds cannot reach the refusal
     (the column is NOT NULL under a foreign key onto the list).  A
-    ``KeyError``, the :func:`app.ref_cache.ledger_class_is_debit_normal`
-    precedent for a lookup that drives logic, and not a ``ValueError``, which
-    the debt-strategy page's handlers turn into a form message.
+    ``KeyError``, as the ref cache's own id lookups raise for a member they
+    do not hold, and not a ``ValueError``, which the debt-strategy page's
+    handlers turn into a form message.
 
     Args:
         loan_params: A LoanParams-shaped object exposing

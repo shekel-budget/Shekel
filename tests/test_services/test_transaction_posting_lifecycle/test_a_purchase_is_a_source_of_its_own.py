@@ -10,10 +10,10 @@ from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.services import entry_service
 from app.services.ledger_lines import category_key, linked_key
-from tests._ledger_reads import account_net, period_nets_of_movements
+from tests._ledger_reads import account_net, budgeted_lines, budgeted_nets_by_period
 from tests._test_helpers import an_entered_day, create_envelope_txn
 
-from ._helpers import _category_chart_key, _ledger_total, _purchase_lines, _add_purchase
+from ._helpers import _category_chart_key, _ledger_total, _add_purchase
 
 
             # ``_assert_reconciles`` is deliberately NOT called here, and its
@@ -70,7 +70,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
             )
             db.session.commit()
 
-            lines = _purchase_lines(entry_id, seed_user["scenario"].id)
+            lines = budgeted_lines(db.session, seed_user["scenario"].id)
             assert {line.entry_date for line in lines} == {seed_periods[0].start_date}
             assert {line.key: line.amount for line in lines}[
                 linked_key(checking)
@@ -150,7 +150,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
             )
             db.session.commit()
             scenario_id = seed_user["scenario"].id
-            assert list(period_nets_of_movements([entry_id], scenario_id)) == [
+            assert list(budgeted_nets_by_period(db.session, scenario_id)) == [
                 seed_periods[0].id,
             ]
 
@@ -160,7 +160,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
             )
             assert resp.status_code == 200
 
-            by_period = period_nets_of_movements([entry_id], scenario_id)
+            by_period = budgeted_nets_by_period(db.session, scenario_id)
             assert seed_periods[0].id not in by_period, (
                 "the period the row left must hold nothing for this purchase"
             )

@@ -32,7 +32,7 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
-from tests._ledger_reads import family_movement_ids, period_nets_of_movements
+from tests._ledger_reads import budgeted_nets_by_period
 from tests._test_helpers import add_entry, derived_span
 from tests.test_routes._statement_forms import form_fields
 
@@ -110,8 +110,7 @@ class TestARevertAndAMoveInOneRequest:
             first, second = seed_periods_today[0], seed_periods_today[1]
             scenario_id = seed_user["scenario"].id
             row = _paid_envelope_holding_a_purchase(auth_client, seed_user, first)
-            movements = family_movement_ids(row)
-            assert set(period_nets_of_movements(movements, scenario_id)) == {
+            assert set(budgeted_nets_by_period(db.session, scenario_id)) == {
                 first.id,
             }, "CONTROL: the purchase's lines are filed in the first paycheck"
 
@@ -126,7 +125,7 @@ class TestARevertAndAMoveInOneRequest:
             row = db.session.get(Transaction, row.id)
             assert row.pay_period_id == second.id
             assert row.status.is_settled is False
-            after = period_nets_of_movements(movements, scenario_id)
+            after = budgeted_nets_by_period(db.session, scenario_id)
             assert set(after) == {second.id}, (
                 f"the purchase's lines stayed in the OLD paycheck: {after}"
             )

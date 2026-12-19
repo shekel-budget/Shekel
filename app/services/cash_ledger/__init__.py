@@ -299,6 +299,7 @@ from ._openings import (
     CashOpeningFact,
     account_opening_fact,
     books_start,
+    books_starts,
     governing_account_opening,
     required_books_start,
 )
@@ -337,6 +338,7 @@ __all__ = [
     "derived_amount_basis",
     "books_hold",
     "books_start",
+    "books_starts",
     "amount_rule",
     "definition_cash",
     "is_loan_payment_definition",

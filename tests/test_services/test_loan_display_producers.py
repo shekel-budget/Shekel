@@ -61,8 +61,6 @@ _P1_ROW = LoanPaymentHistoryRow(
     interest=Decimal("500.00"),
     escrow=Decimal("0.00"),
 )
-# The stored ledger's tables, by name: what the display's two surfaces never read.
-_STORED_LEDGER_TABLES = ("journal_entries", "account_postings", "ledger_accounts")
 
 
 def _make_split_loan(seed_user, db_session, *, escrow_annual=None, name="Split Loan"):
@@ -342,15 +340,14 @@ class TestConfirmedLoanPaymentHistory:
             assert history(seed_user["scenario"]) == []
             assert history(unopened) == []
 
-    def test_neither_surface_reads_the_stored_ledger(
+    def test_both_surfaces_read_the_walk(
         self, app, db, seed_user, seed_periods,
     ):
-        """The table lists the walk's payment, and no statement names a stored table.
+        """The table lists the walk's payment, read off the loan's terms.
 
         Plan task plan#2779: whether the table shows is the walk's answer.  The
-        statements are captured, so a read of a stored table that happened to
-        agree could not pass.  A load FROM the terms' table is what says the
-        capture measured the walk, which reads the terms by the loan's id: merely
+        statements are captured, and a load FROM the terms' table is what says
+        the surface read the walk, which reads the terms by the loan's id: merely
         naming that table says nothing, since ``Account.loan_params`` joins it
         into any load of the account.  Each surface is asked on a pass of its
         own, because a surface reads its pass's memoized walk (plan task
@@ -383,10 +380,6 @@ class TestConfirmedLoanPaymentHistory:
                 assert any(
                     "FROM budget.loan_params" in text for text, _params in reads
                 )
-                assert not [
-                    text for text, _params in reads
-                    if any(table in text for table in _STORED_LEDGER_TABLES)
-                ]
 
     def test_future_as_of_raises(self, app, db, seed_user):
         """A pass dated after today is a forward projection, out of the reader's domain."""

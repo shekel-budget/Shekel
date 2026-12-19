@@ -1,6 +1,4 @@
-"""Accounts: savings and HYSA accounts, an account of any built-in type through the service, and a
-balanced journal entry.
-"""
+"""Accounts: savings and HYSA accounts, and an account of any built-in type through the service."""
 
 from datetime import date as _real_date
 from decimal import Decimal
@@ -264,10 +262,7 @@ def create_account_of_type(
     The shared "build an account of type X" helper, first written for the
     ledger-account (Build-Order Step 2) suites, so the stereotyped
     ``AccountType`` lookup + ``AccountSpec`` + ``create_account`` block is not
-    copied per file (a duplicate-code finding).  It pairs no
-    ``budget.ledger_accounts`` row: ``create_account``'s sync hook did until
-    plan task plan#3133, and a store model test plants one
-    (``tests._stored_ledger.chart_row_or_plant``).  The opening anchor balance
+    copied per file (a duplicate-code finding).  The opening anchor balance
     defaults to a fixed sentinel; a suite whose arithmetic needs another
     passes an explicit ``anchor_balance``, which the opening books exactly.
     The factory derives no anchor period from the day (rulings R-EH, R-EO;
@@ -323,84 +318,3 @@ def create_account_of_type(
     # not record against.
     open_books_before_the_first_assertion(db_session, account)
     return account
-
-
-def make_balanced_entry(  # pylint: disable=too-many-arguments
-    session, seed_user, *, from_ledger_id, to_ledger_id,
-    amount=Decimal("100.00"), transaction_entry_id=None, source_kind=None,
-    posting_kind=None,
-    period_id=None,
-):
-    """Create and commit one balanced journal entry (two legs summing to zero).
-
-    The from leg is ``-amount`` (credit), the to leg is ``+amount`` (debit),
-    so the deferred balanced trigger passes at commit.  Returns the committed
-    :class:`~app.models.journal_entry.JournalEntry`.  Shared by the
-    journal-entry model suite and the ledger append-only role-privilege suite
-    (previously module-local to the former -- a duplicate-code finding once
-    the R4 tests needed the same shape).
-
-    ``source_kind`` / ``posting_kind`` default to a transfer movement's
-    shape with no movement linked (``transfer_movement`` / ``transfer``):
-    the one-entry ``transfer`` source this default named until plan step
-    ``balance:X-bi-6-5``'s second leaf (card plan#1845) is gone, with the
-    ``transfer_id`` / ``transaction_id`` links it and the row's own leg
-    carried.  A movement-sourced entry passes ``transaction_entry_id=<id>``.
-    ``source_kind`` / ``posting_kind`` default to ``None`` (resolved lazily)
-    so the enums are not imported at module load, matching this module's
-    collection-time-safety convention.
-
-    Args:
-        session: The test ``db.session``.
-        seed_user: The ``seed_user`` fixture dict (supplies the user,
-            scenario, and bootstrap period).
-        from_ledger_id: Ledger account id for the ``-amount`` leg.
-        to_ledger_id: Ledger account id for the ``+amount`` leg.
-        amount: The leg magnitude (Decimal).
-        transaction_entry_id: Optional ``budget.transaction_entries``
-            back-link (a movement's).
-        source_kind: :class:`~app.enums.PostingSourceEnum` member, or
-            ``None`` for TRANSFER_MOVEMENT.
-        posting_kind: :class:`~app.enums.PostingKindEnum` member, or
-            ``None`` for TRANSFER.
-        period_id: Pay period id, or ``None`` for the bootstrap period.
-
-    Returns:
-        The committed :class:`~app.models.journal_entry.JournalEntry`.
-    """
-    # Pylint: ``import-outside-toplevel`` -- same collection-time-safety
-    # convention as the helpers above (no app symbols imported at module
-    # load); load the enums, cache, and models lazily here.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import PostingKindEnum, PostingSourceEnum
-    from app.models.journal_entry import JournalEntry, Posting
-
-    if source_kind is None:
-        source_kind = PostingSourceEnum.TRANSFER_MOVEMENT
-    if posting_kind is None:
-        posting_kind = PostingKindEnum.TRANSFER
-    if period_id is None:
-        period_id = seed_user["bootstrap_period"].id
-    entry = JournalEntry(
-        user_id=seed_user["user"].id,
-        scenario_id=seed_user["scenario"].id,
-        pay_period_id=period_id,
-        entry_date=_real_date(2026, 1, 15),
-        source_kind_id=ref_cache.posting_source_id(source_kind),
-        transaction_entry_id=transaction_entry_id,
-        description="Test entry",
-    )
-    session.add(entry)
-    session.flush()
-    kind_id = ref_cache.posting_kind_id(posting_kind)
-    session.add(Posting(
-        journal_entry_id=entry.id, ledger_account_id=from_ledger_id,
-        amount=-amount, posting_kind_id=kind_id,
-    ))
-    session.add(Posting(
-        journal_entry_id=entry.id, ledger_account_id=to_ledger_id,
-        amount=amount, posting_kind_id=kind_id,
-    ))
-    session.commit()
-    return entry

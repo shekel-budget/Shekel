@@ -153,13 +153,13 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 mutates in place and never commits; the withdraw arm's match step FLUSHES
 when a match named the movement, and the caller owns the session boundary.
 A revert un-dates the mirror here, and the worked-out ledger reads an
-un-dated movement as posting nothing (``ledger_lines.purchase_posts`` needs a
-day).  A transaction's verb reconciled the stored ledger after the seam
-returned, reversing the movement's legs, until plan task plan#3097 deleted
-that with the stored ledger's transaction doors, and a transfer's update
-reconciled it through the pair's own door
-(``posting_service.sync_transfer_postings``) until plan task plan#3075
-deleted the transfer doors'.  Money is
+un-dated movement as posting nothing (it loads the dated ones alone,
+``cash_ledger._movement_scope._dated_arms``).  A transaction's verb
+reconciled the stored ledger after the seam returned, reversing the
+movement's legs, until plan task plan#3097 deleted that with the stored
+ledger's transaction doors, and a transfer's update reconciled it through the
+pair's own door (``posting_service.sync_transfer_postings``) until plan task
+plan#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 """
@@ -328,8 +328,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     H1).  One producer is the remedy, not three patches; and the MOVEMENT
     is the matcher's subject since ruling **R-CC43** (plan step
     ``credit_card:CC-5-4a-1``).  An UN-DATED movement -- a reverted row's, kept since plan step
-    ``X-bi-3e-2`` -- is worth nothing here, as it posts nothing
-    (``purchase_posts``) and folds to nothing (``_events.settled_cash_facts``):
+    ``X-bi-3e-2`` -- is worth nothing here, as the ledger and the fold load
+    the dated movements alone (``cash_ledger._movement_scope._dated_arms``):
     the same three-way agreement, stated by the day rather than by the row's
     status, so a member reverted since its match was accepted reads ``0.00``
     and the match stops holding by arithmetic.
@@ -348,7 +348,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     **TOTAL over the parent's contributing gate, as every reader of a
     purchase is** (ruling **R-FM**): a soft-deleted or Credit / Cancelled
     parent's purchases post nothing and fold to nothing
-    (``_events.settled_cash_facts``, ``purchase_posts``), so its covering
+    (``cash_ledger._movement_scope._movements_of``), so its covering
     movement is worth nothing here too -- the producer's own gate, and this
     module's ``is_balance_contributing`` guard went with the spelling.  The
     first cut summed the movement regardless and the accepted register read a
@@ -818,11 +818,12 @@ def _follow_assertion(row: Transaction) -> None:
       kept movement (re-submitted, cancelled, reactivated): nothing moves.
 
     No ledger is written here.  An un-dated movement posts nothing
-    (``ledger_lines.purchase_posts`` needs a day), so the worked-out ledger
-    drops it on the revert by itself; the family reconcile every revert door
-    ran after the seam reversed its stored legs until plan task plan#3097.  The revert
+    (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so
+    the worked-out ledger drops it on the revert by itself; the family
+    reconcile every revert door ran after the seam reversed its stored legs
+    until plan task plan#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
-    because ``journal_entries.transaction_entry_id`` is SET NULL on delete
+    because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
     has no such hazard.
     """

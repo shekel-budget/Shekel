@@ -1,4 +1,4 @@
-"""A loan's corrections as ledger legs: its opening, true-ups and payment splits.
+"""A loan's corrections as ledger lines: its opening, true-ups and payment splits.
 
 A loan's ledger is three kinds of balanced correction, all projected from ONE
 running-balance walk (:func:`app.services.loan_ledger.walk_loan_ledger`) --
@@ -18,22 +18,19 @@ Pure over the walk it is handed: no query, no write.
 from app.models.account import Account
 from app.services.loan_ledger import LoanLedgerWalk
 
-from ._loan_anchors import anchor_correction_targets
-from ._loan_payments import payment_split_targets
-from ._targets import ChartLegMap, CorrectionKey
+from ._line import LedgerLine
+from ._loan_anchors import anchor_correction_lines
+from ._loan_payments import payment_split_lines
 
 
-def loan_correction_targets(
+def loan_correction_lines(
     walk: LoanLedgerWalk, loan: Account,
-) -> dict[CorrectionKey, ChartLegMap]:
-    """Return a loan's opening, true-up and payment-split legs, keyed per correction.
+) -> list[LedgerLine]:
+    """Return a loan's opening, true-up and payment-split lines.
 
-    The anchors' targets (each keyed by its day alone, a reader windowing by
-    paycheck filing it by that day, ruling plan#2519) and the splits' (each
-    in its payment's own pay period), in one map.  The two share no key: the
-    split's carries the ``loan_payment`` source kind and the anchors' the
-    opening / true-up kinds, so a plain update merges them (ruling
-    **R-BAL102**).
+    The anchors' lines first (naming no paycheck, so a reader windowing by
+    paycheck files each by its day, ruling plan#2519), then the splits' (each
+    in its payment's own paycheck).
 
     Args:
         walk: The loan's :class:`~app.services.loan_ledger.LoanLedgerWalk`
@@ -41,9 +38,9 @@ def loan_correction_targets(
         loan: The loan the walk is of, with ``account_type`` loaded.
 
     Returns:
-        ``{(source_kind_id, budgeted_period_id, entry_date): {chart key:
-        (amount, posting_kind_id)}}``: ``None`` for an anchor's paycheck.
+        The loan's correction lines, the anchors' before the splits'.
     """
-    target = anchor_correction_targets(walk.anchor_corrections, loan)
-    target.update(payment_split_targets(walk.settled_splits, loan))
-    return target
+    return [
+        *anchor_correction_lines(walk.anchor_corrections, loan),
+        *payment_split_lines(walk.settled_splits, loan),
+    ]

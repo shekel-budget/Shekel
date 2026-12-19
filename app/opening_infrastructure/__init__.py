@@ -143,9 +143,8 @@ no ORM instance for the service rule to fire on.
 
 SIX files call these builders (a grep of the three builders' names under
 ``migrations/`` and ``scripts/``, plan task plan#3960), exactly as
-:mod:`app.audit_infrastructure` and :mod:`app.posting_infrastructure` are used
--- but they do **not** all produce identical infrastructure, and that
-difference is deliberate:
+:mod:`app.audit_infrastructure` is used -- but they do **not** all produce
+identical infrastructure, and that difference is deliberate:
 
 1. Each Alembic revision that installs an ARM, naming the arms it declared and
    censused: ``d3b6f1c8a274`` passes ``arms=(MOVEMENT_ARM,)`` AFTER its
@@ -209,9 +208,9 @@ revision that changes the schema, so an revision that alters
 rows in the same transaction is the ordinary shape -- and it fails with
 ``ObjectInUse`` naming the table, not with the message
 :func:`app.services.cash_ledger.reject_movement_before_books_open` gives.
-Order the DDL first, or drain with ``SET CONSTRAINTS ALL IMMEDIATE``.  The same property has
-been true of ``ck_account_postings_balanced`` since it shipped; this module
-states it because a second deferred trigger makes it twice as likely to be met.
+Order the DDL first, or drain with ``SET CONSTRAINTS ALL IMMEDIATE``.  The
+stored ledger's deferred ``ck_account_postings_balanced`` had the same property
+until plan step plan#2915 dropped it.
 
 **Caller contract: all EIGHT tables must already exist**, and that includes
 ``budget.bank_statement_lines`` -- ``apply_opening_functions`` creates a body
@@ -256,9 +255,9 @@ plpgsql does not resolve a ``PERFORM`` target at ``CREATE`` time either, both
 orders in fact produce a working database today; the order is kept because a
 reader should not have to know that, and because it is the order that would
 survive either function being rewritten in ``LANGUAGE sql``.
-:mod:`app.posting_infrastructure` and :mod:`app.append_only_infrastructure`
-carry the same belief in their own docstrings and are out of this step's scope
-(``CLAUDE.md`` rule 6) -- reported, not fixed.
+:mod:`app.append_only_infrastructure` carries the same belief in its own
+docstring and was out of this step's scope (``CLAUDE.md`` rule 6) -- reported,
+not fixed.
 """
 
 

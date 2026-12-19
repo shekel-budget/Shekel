@@ -10,17 +10,17 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
 from app.services import status_seam
 from app.services.ledger_lines import account_counter_key
 from tests._ledger_reads import (
     account_net,
     ledger_net,
+    lines_net,
     linked_key_of,
     linked_net_by_date,
-    source_lines,
-    source_net,
+    trueup_lines,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
@@ -189,9 +189,8 @@ class TestAbsoluteInvariantPerAccount:
             ) == Decimal("0.00")
             # The true-up delta was zero (the tie was absorbed): no true-up line
             # -- a strict-< walk would have booked one.
-            assert source_lines(
+            assert trueup_lines(
                 db.session, linked_key_of(db.session, savings.id), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
             ) == []
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -408,8 +407,7 @@ class TestRevertAfterTrueupSelfHeals:
             # 350 - 500 = -150.00.  A stale correction left at +50 would read
             # the account at 450.00; this pins the re-derivation itself, not
             # merely the total it happens to reach.
-            assert source_net(
+            assert lines_net(trueup_lines(
                 db.session, linked_key_of(db.session, savings.id), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("-150.00")
+            )) == Decimal("-150.00")
             _assert_account_anchors_reconcile(scenario_id)

@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
@@ -17,7 +17,7 @@ from app.services import transfer_service
 from tests import _ledger_reads
 from tests._ledger_reads import (
     account_net,
-    correction_net_in_period,
+    budgeted_nets_by_period,
     linked_key_of,
     trial_balance,
 )
@@ -210,7 +210,7 @@ class TestOracleIsNotVacuous:
         """A read that loses an account's opening fails the anchor comparison.
 
         A reconciled $500.00 Savings reads ledger 500.00 = latest anchor 500.00 +
-        effect 0.00.  A read dropping every line that names no movement (an
+        effect 0.00.  A read dropping every line that names no paycheck (an
         opening or a true-up) answers ledger 0.00 with the anchor still 500.00, so
         the sweep FAILS.  ``match`` pins the anchor comparison message
         specifically, so a future edit that weakened THAT comparison but left
@@ -227,7 +227,7 @@ class TestOracleIsNotVacuous:
 
             real_read = _ledger_reads.worked_out_lines
             monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args) if line.movement_id is not None
+                line for line in real_read(*args) if line.budgeted_period_id is not None
             ])
 
             assert account_net(
@@ -269,16 +269,15 @@ class TestOracleIsNotVacuous:
 
 
 def _transfer_net_in_period(account_id, scenario_id, period_id) -> Decimal:
-    """Return the transfer cash on an account's own line in one pay period.
+    """Return the settled cash on an account's own line in one pay period.
 
-    Scoped to a single paycheck, so a settled period move can be checked to have
-    moved the effect (R2): the old period nets to zero and the new period carries
-    it.
+    The transfer's, which is all a case here settles on the account.  Scoped to a
+    single paycheck, so a settled period move can be checked to have moved the
+    effect (R2): the old period nets to zero and the new period carries it.
     """
-    return correction_net_in_period(
-        _db.session, linked_key_of(_db.session, account_id), scenario_id,
-        PostingSourceEnum.TRANSFER_MOVEMENT, period_id,
-    )
+    return budgeted_nets_by_period(_db.session, scenario_id).get(
+        period_id, {},
+    ).get(linked_key_of(_db.session, account_id), Decimal("0.00"))
 
 
 class TestSettledTransferAttributionMutation:

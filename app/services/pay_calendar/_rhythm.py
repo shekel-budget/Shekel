@@ -8,7 +8,9 @@ COUNT of paydays rather than a period, a window or a stream, and the two
 questions below are the only two shapes of it anything asks.  Beside them,
 since plan step salary:X-av-2, is the count per YEAR the rhythm in force on a
 day pays (:func:`cadence_on`) -- the era's count, where
-:attr:`~._calendar.PayCalendar.cadence` answers the latest era's.
+:attr:`~._calendar.PayCalendar.cadence` answers the latest era's -- and,
+since task plan#3171, the paycheck a later era's rhythm is first paid on
+(:func:`first_paycheck_at`), the first that count is read at.
 
 **Why it is a count and not a window, which is the whole point of the module.**
 Its consumers do not want a pay period.  A 24-per-year deduction skips the
@@ -130,7 +132,7 @@ from itertools import takewhile
 
 from ._cadence import PayCadence
 from ._calendar import PayCalendar
-from ._eras import grid_below_record, matched_planned, projected_payday
+from ._eras import first_payday_of, grid_below_record, matched_planned, projected_payday
 from ._grid import cadence_steps_to
 from ._searches import paydays_between
 from ._views import projected_paychecks
@@ -148,8 +150,10 @@ def paydays_in_month_through(
     deduction skips and ``== 1`` for the first a 12-per-year one is taken on --
     two predicates that were two independent scans of a caller-supplied period
     list until plan step **balance:X-bh-1**.  Asked at a month's LAST day the
-    length is how many paydays that month holds, which is what the analytics
-    year overview flags as a three-paycheck month.
+    length is how many paydays that month holds, which the analytics year
+    overview flags as a three-paycheck month through
+    :func:`projection_paydays_in_month_through`, this search without its
+    backward half.
 
     One rule rather than two is load-bearing rather than tidy: the engine and
     the year overview disagreed about the same month before this step, because
@@ -183,32 +187,32 @@ def paydays_in_month_through(
     return _paydays_between(calendar, _month_opens(day), day)
 
 
-def saved_paydays_in_month_through(
+def projection_paydays_in_month_through(
     calendar: PayCalendar, day: date,
 ) -> "tuple[date, ...]":
-    """Return the RECORDED paydays of *day*'s month falling on or before it.
+    """Return the paydays of *day*'s month on or before it that a FORWARD projection holds.
 
-    :func:`paydays_in_month_through`'s bounded twin, over the same month span
-    and the same search -- what differs is the SET, and each name says which
-    one it means.  This one counts only paydays the app HOLDS; that one
-    continues the owner's rhythm past the schedule's horizon.
+    :func:`paydays_in_month_through` without its backward half, over the same
+    month span and the same search: the saved paydays, and the owner's rhythm
+    continued past the schedule's horizon, but never the rhythm stepped back
+    below the first payday (:meth:`~._calendar.PayCalendar.opening_bound`),
+    where no paycheck is projected.
 
     **Two sets rather than two rules, and the distinction is the developer's
     ruling balance:R-IB.**  The paycheck engine needs the total answer: a
     paycheck it cannot place would take ordinal 0, and 0 silently drops a
     12-per-year deduction and takes a 24-per-year one on a third paycheck.
-    The analytics month card needs the bounded one, because everything else on
-    that card -- its income, its expenses, its net, its month-end balance -- is
-    folded from SAVED periods, so a projected payday would appear beside a
-    ``$0.00`` net and an unmoved balance.  Measured 2026-08-30 on the
-    developer's own data before the bound went in: 29 month cards, 2028-08
+    The analytics month card needs the paydays it holds money for, so that a
+    payday never appears beside a ``$0.00`` net and an unmoved balance.
+    Measured 2026-08-30 on the developer's own data, when the card's money
+    stopped at the horizon and its count did not: 29 month cards, 2028-08
     through 2030-12, read "3 paychecks, income ``$0.00``, balance
-    ``$9,539.92``".
-
-    **The bound comes OFF when the cash tier projects** -- ledger row
-    **N-394**, which is what pairs the two halves of that card rather than
-    silencing one of them.  Until then this is where the card says how far its
-    own evidence reaches.
+    ``$9,539.92``".  This counted the SAVED paydays alone until plan step
+    ``pay_calendar:C9`` (task plan#3945, closing ledger row **N-394**): the
+    cash tier now estimates every projected paycheck, so the card's money
+    runs forward as far as this count does.  Nothing estimates a paycheck
+    before the first saved one (ruling plan#3932), so the backward half
+    still has no money beside it.
 
     Args:
         calendar: The owner's schedule.
@@ -216,10 +220,14 @@ def saved_paydays_in_month_through(
             upper bound within that month.
 
     Returns:
-        The recorded paydays, ascending.  Empty for a month the saved schedule
-        opens no period in, which is a real answer.
+        The paydays, ascending.  Empty for a month before the first payday,
+        and for a month a long cadence opens no paycheck in, which are real
+        answers.
     """
-    return paydays_between(calendar.periods, _month_opens(day), day)
+    opening = calendar.opening_bound()
+    if opening is None:
+        return ()
+    return _paydays_between(calendar, max(_month_opens(day), opening), day)
 
 
 def _month_opens(day: date) -> date:
@@ -578,9 +586,52 @@ def cadence_on(calendar: PayCalendar, payday: date) -> PayCadence:
     return PayCadence(calendar.eras[index].rhythm.cadence)
 
 
+def first_paycheck_at(calendar: PayCalendar, index: int) -> date:
+    """Return the payday of era *index*'s first paycheck: the first :func:`cadence_on` reads at it.
+
+    **The paycheck that stands for the era's first PLANNED payday**
+    (:func:`~._eras.matched_planned`, the match :func:`cadence_on` reads a
+    paycheck's rhythm by): the one covering :func:`~._eras.first_payday_of`
+    the era, or, when a record paid the era's first paycheck LATE, so that
+    the paycheck covering that day is still the earlier era's, the paycheck
+    after it.  A paycheck paid EARLY covers the day and stands for the era
+    already.  ``first_payday_of`` already moves the planned day under the
+    era's own convention, so the two part only at a RECORD paid on another
+    day.  Made-up: biweekly records 2026-01-02 and 01-16, weekly from 02-02;
+    a record of 02-01, paid a day early, or of 02-03, a day late, is the
+    weekly rhythm's first paycheck, and this answers it where
+    ``first_payday_of`` answers 02-02.
+
+    The one statement of where a change of rhythm begins (task plan#3171):
+    the paycheck engine's seams take effect from the first day this
+    paycheck pays for, and the salary page's rhythm notice names this day.
+    It was ``first_day_paid_at`` until then, which found this paycheck and
+    returned only its first paid day, so the notice dated a change by the
+    planned payday instead (finding plan#1587).
+
+    Args:
+        calendar: The owner's calendar.
+        index: An era after the first: the earliest era has no first
+            paycheck, because its rhythm also runs backward below the record.
+            Every later era's first payday is at or above the record's
+            opening (ruling **R-PC75**, which :func:`~._derive.validate_eras`
+            enforces, and ruling **R-PC110** at the door that retires the
+            first paydays), so a paycheck covers it.
+
+    Returns:
+        The paycheck's payday, saved or projected.
+    """
+    eras = calendar.eras
+    paycheck = calendar.span_containing(first_payday_of(eras[index]))
+    if matched_planned(eras, paycheck.start_date)[0] < index:
+        paycheck = calendar.span_containing(paycheck.end_date + timedelta(days=1))
+    return paycheck.start_date
+
+
 __all__ = [
     "cadence_on",
+    "first_paycheck_at",
     "paydays_in_month_through",
     "paydays_in_year_before",
-    "saved_paydays_in_month_through",
+    "projection_paydays_in_month_through",
 ]

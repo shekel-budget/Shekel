@@ -41,10 +41,11 @@ from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import stated_price
+from app.services.cash_ledger import DefinitionDay, amounts_by_key, stated_prices
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence_engine import definition_recurs
-from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.pay_calendar import FiledRow
+from app.services.recurrence import definition_recurs
+from app.services.transfer_legs import cell_key, item_of
 from app.utils.digit_strings import parse_row_id
 
 
@@ -53,8 +54,8 @@ from app.utils.digit_strings import parse_row_id
 # instances, the update route shows a full-page chooser: keep each override
 # or move it to the template's new value.  These helpers are shared by the
 # transaction-template and transfer-template update routes; each passes its
-# own model, amount attribute, and ``resolve_conflicts`` callable, so the
-# flow stays DRY across the two kinds.
+# own model, engine functions and update endpoint, so the flow stays DRY
+# across the two kinds.
 
 _CONFLICT_APPLY_MARKER = "conflict_apply"
 _CONFLICT_DECISION_PREFIX = "conflict_decision_"
@@ -167,7 +168,7 @@ def flash_retained_notice(retained) -> None:
 
 
 def _build_conflict_choices(
-    conflict, kind: "RecurrenceConflictKind", calendar: PayCalendar,
+    conflict, kind: "RecurrenceConflictKind", ctx: BalanceContext,
 ) -> list[ConflictChoice]:
     """Load the conflicted rows and shape them for the chooser.
 
@@ -182,12 +183,24 @@ def _build_conflict_choices(
     ``getattr(row, amount_attr)`` -- the very column a derived row does not
     carry -- and rendered it through ``money()`` on a live screen, so the
     chooser would have offered "Keep $" with nothing after it at the first
-    per-kind cutover.  The two kinds resolve through their own rule
-    (:func:`~app.services.cash_ledger.resolve_transaction_amount` for a
-    transaction, :func:`~app.services.cash_ledger.resolve_transfer_amount` for a
-    transfer), which is why ``amount_attr`` is gone: the column NAME was only
-    ever a way to spell "ask this kind what it is worth", and the amount model
-    answers that question per kind already.
+    per-kind cutover.
+
+    **The rows are priced as ONE set, against the edit's read pass** (plan
+    step plan#4093, ruling plan#4123): pricing one row is private to the
+    amount model, so the conflicted rows go to
+    :func:`~app.services.cash_ledger.amounts_by_key` together, each as its
+    own plan item (:func:`~app.services.transfer_legs.item_of`: a
+    transaction itself, a transfer its from-side leg, valued as the
+    transfer), and the door loads what pricing them reads before it prices.
+    The basis is the pass's (``ctx.amounts()``), the one the regeneration
+    that raised ran under: every conflicted row is the pass's owner's and in
+    the scenario the regeneration selected it from
+    (``_recurrence_common._rows_in_periods`` filters on it), so the pass's
+    basis prices each as a basis pinned off the row's own columns would.
+    Each kind supplied a one-row resolver (``RecurrenceConflictKind
+    .resolve_amount``) until then, building a basis per row, so N conflicted
+    loan payments resolved their loan N times; the door asks one basis
+    whatever the kind, so the kind supplies only the model the ids name.
 
     **The period LABEL comes off the CALENDAR** (pay-calendar plan step
     C4-a-5).  It was ``row.pay_period.label`` -- the ORM accessor, which formats
@@ -212,40 +225,47 @@ def _build_conflict_choices(
     STORED row -- and it is what a future caller assembling the id set some
     other way would run into.
 
-    **It also takes the KIND rather than two of its fields**, which is one
-    fewer pairing for a caller to get wrong: the model a row is loaded from and
-    the rule that prices it are per-kind facts that
-    :class:`RecurrenceConflictKind` already bundles.
+    **It takes the read PASS rather than its calendar**, because the pass
+    holds both things the rows are drawn from: the calendar they are dated
+    off and the basis they are priced against, so neither is a second
+    derivation of what ``kind.regenerate_fn`` just resolved under.
 
     Args:
         conflict: The raised :class:`~app.exceptions.RecurrenceConflict`.
         kind: The per-kind config (:class:`RecurrenceConflictKind`); its
-            ``model`` and ``resolve_amount`` are read here.
-        calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar` --
-            the one ``kind.regenerate_fn`` resolved against, never a second
-            derivation.
+            ``model`` is read here.
+        ctx: The edit's read pass, the one ``kind.regenerate_fn`` resolved
+            against: its calendar dates the rows and its basis prices them.
 
     Returns:
         One :class:`ConflictChoice` per surviving conflicted row, oldest due
         date first with undated rows last.
+
+    Raises:
+        AmountUnresolvable: From the amount model, for a conflicted row whose
+            rule cannot price it.  A refusal is never a fallback.
     """
-    choices = []
+    rows = []
     for ids, is_deleted_conflict in (
         (conflict.overridden, False),
         (conflict.deleted, True),
     ):
         for row_id in ids:
             row = db.session.get(kind.model, row_id)
-            if row is None:
-                continue
-            period = calendar.require_period(FiledRow.for_row(row))
-            choices.append(ConflictChoice(
-                row_id=row_id,
-                due_date=row.due_date,
-                period_label=period.label,
-                your_amount=kind.resolve_amount(row),
-                is_deleted_conflict=is_deleted_conflict,
-            ))
+            if row is not None:
+                rows.append((row, is_deleted_conflict))
+    budgets = amounts_by_key((item_of(row) for row, _ in rows), ctx.amounts())
+    calendar = ctx.calendar()
+    choices = [
+        ConflictChoice(
+            row_id=row.id,
+            due_date=row.due_date,
+            period_label=calendar.require_period(FiledRow.for_row(row)).label,
+            your_amount=budgets[cell_key(item_of(row))],
+            is_deleted_conflict=is_deleted_conflict,
+        )
+        for row, is_deleted_conflict in rows
+    ]
     choices.sort(key=lambda choice: (choice.due_date is None, choice.due_date or date.min))
     return choices
 
@@ -255,18 +275,21 @@ class RecurrenceConflictKind:
     """Per-kind config for the recurring-definition edit + conflict flow.
 
     The transaction-template and transfer-template update routes differ
-    only in the row model, its amount column, and the engine functions /
-    endpoint that regenerate, resolve, and re-edit it; bundling those five
-    lets :func:`regenerate_or_conflict_chooser` and the chooser helpers stay
-    one shared, kind-agnostic implementation.
+    only in the row model and the engine functions and endpoint that
+    regenerate, preview, resolve and re-edit it; bundling those five lets
+    :func:`regenerate_or_conflict_chooser` and the chooser helpers stay one
+    shared, kind-agnostic implementation.
+
+    **What a row is worth is no longer a per-kind field** (plan step
+    plan#4093).  A ``resolve_amount`` callable rode here, the kind's one-row
+    amount rule, until pricing one row became private to the amount model
+    (ruling plan#4123); the chooser prices its rows as one set through the
+    amount model's door, which tells a transaction from a transfer itself
+    (:func:`_build_conflict_choices`).
 
     Attributes:
         model: The instance row model (Transaction / Transfer) whose ids the
             conflict carries.
-        resolve_amount: The kind's amount rule -- a one-argument callable
-            answering what one row's amount RESOLVES to.  It was the row's
-            amount COLUMN NAME until plan step X-au-c2b; a derived row does not
-            carry that column, and the chooser renders the figure as money.
         regenerate_fn: The kind's ``regenerate_for_template(template,
             schedule, scenario_id, effective_from=...)`` callable, where
             ``schedule`` is a
@@ -292,7 +315,6 @@ class RecurrenceConflictKind:
     """
 
     model: Any
-    resolve_amount: object
     regenerate_fn: Any
     preview_fn: Any
     resolve_fn: Any
@@ -494,6 +516,37 @@ class PreEditTemplateState:
     had_recurrence_rule: bool
 
 
+def _stated_from(template, effective_from: date) -> Decimal:
+    """Return the price an edit STATED, as of the day it stated it from.
+
+    The chooser's new price (plan step X-bp): not the newest, which a later
+    scheduled price holds.  The series changed, which only the write door
+    does and only for a definition owning its amount, so rule 3 answers
+    rather than refusing.  Asked of the amount model's set door for a stated
+    price (``cash_ledger.stated_prices``, ruling plan#4162), a set of the one
+    definition the edit changed: it is the series the edit wrote, not the
+    cash a row of a manual loan payment would cost with its standing extra.
+
+    Args:
+        template: The edited definition, its new series staged.
+        effective_from: The day the edit's price takes effect.
+
+    Returns:
+        The definition's stated price on *effective_from*.
+
+    Raises:
+        AmountUnresolvable: The definition does not own its price, or its
+            series is empty -- neither reachable once the series changed.
+    """
+    ask = DefinitionDay(template, effective_from)
+    return stated_prices({
+        ask: (
+            f"{type(template).__name__} {template.id}'s price "
+            f"from {effective_from.isoformat()}"
+        ),
+    })[ask]
+
+
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
@@ -577,9 +630,9 @@ def regenerate_or_conflict_chooser(
     covers it.
 
     **The chooser additionally requires that the template STILL recurs**
-    (:func:`~app.services.recurrence_engine.definition_recurs`, the engine's
-    own predicate, so an ARCHIVED template reads as not recurring here exactly
-    as its plan resolves to nothing -- plan step R7d-g-3).  It asks one
+    (:func:`~app.services.recurrence.definition_recurs`, the predicate the
+    engine resolves a plan by, so an ARCHIVED template reads as not recurring
+    here exactly as its plan resolves to nothing -- plan step R7d-g-3).  It asks one
     question -- "should your hand-edited instances move to the new amount?"
     -- and that question presumes future instances will be regenerated AT
     that amount.  On a cleared recurrence none will be, so the prompt would
@@ -658,23 +711,11 @@ def regenerate_or_conflict_chooser(
                     # ``ctx.calendar()`` -- the SAME calendar
                     # ``kind.regenerate_fn`` just resolved against, never a
                     # second derivation of it (the shape of ledger row
-                    # **P68**, closed by C2-f3c; **P69** is its open sibling).
-                    choices=_build_conflict_choices(
-                        conflict, kind, ctx.calendar(),
-                    ),
+                    # **P68**, closed by C2-f3c; **P69** is its open sibling)
+                    # -- and priced against ``ctx.amounts()``.
+                    choices=_build_conflict_choices(conflict, kind, ctx),
                     template_name=template.name,
-                    # The price the edit STATED, as of the date it stated it
-                    # from (plan step X-bp) -- not the newest, which a later
-                    # scheduled price holds.  The series changed, which only
-                    # the write door does and only for a definition owning
-                    # its amount, so the rule answers rather than refusing.
-                    new_amount=stated_price(
-                        template, effective_from,
-                        subject=(
-                            f"{type(template).__name__} {template.id}'s price "
-                            f"from {effective_from.isoformat()}"
-                        ),
-                    ),
+                    new_amount=_stated_from(template, effective_from),
                     effective_from=effective_from,
                     action_url=url_for(
                         kind.update_endpoint, template_id=template.id,

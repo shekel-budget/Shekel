@@ -7,9 +7,9 @@ paths:
 
 # Deployment and compose rules
 
-Docker container (Gunicorn + Nginx + Cloudflare Tunnel) on bare-metal Arch Linux.
-No Ubuntu packages, no exposed ports, no systemd. `.env` config: `DATABASE_URL`,
-`SECRET_KEY`, `TOTP_ENCRYPTION_KEY`.
+Where production runs, and what it never uses, is CLAUDE.md's (Architecture).
+`.env` config: `.env.example` lists every key, and compose refuses to start
+without each one it requires (`${VAR:?...}`).
 
 ## Compose conventions (use these on every new service)
 
@@ -21,7 +21,8 @@ No Ubuntu packages, no exposed ports, no systemd. `.env` config: `DATABASE_URL`,
   interpolation so a missing digest fails the compose parse loud.
 - **Hardening defaults:** `security_opt: [no-new-privileges:true]`,
   `cap_drop: [ALL]`, `read_only: true`, non-root `user:`, `tmpfs:` for any path
-  the process writes. Add caps back one at a time with a comment explaining the
+  the process writes, with `:mode=1777` where the image's own directory is root's:
+  a tmpfs takes the mode of the directory it covers (plan#4685). Add caps back one at a time with a comment explaining the
   specific entrypoint step that needs them.
 - **Docker secrets (compose v2, non-Swarm):** `uid:`/`gid:`/`mode:` in the secret
   reference are silently ignored; the container sees the HOST file's ownership and

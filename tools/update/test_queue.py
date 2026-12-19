@@ -1,16 +1,18 @@
 """The daily update queue (:mod:`tools.update.queue`, ruling plan#2449): each bot's pull request
 put in the merge queue only when its trial merge moves pinned versions alone, at the head judged;
-and the developer mentioned once on each that cannot be (rulings plan#2450, plan#2467,
-plan#2468).
+and each that cannot be told to the plan tracker, a ``told`` alert for each thing it waits on
+(rulings plan#2450, plan#2467, plan#2468, plan#4320; plan#4324).
 
 GitHub's API is faked (:class:`_GitHub`) over recorded pull requests, answering as GitHub did
-when read on 2026-10-31 (#626, #628) and 2026-11-01: a bot named by its slug, a comment's
-author too (``shekel-quill``, on the tracker), a trial merge ``UNKNOWN`` until made, and the
-last of a pull request's queue removals as its timeline holds it, naming the merge queue's
-trial merge, whose second parent is the head tested (#589, #592, read 2026-11-01).  Git is
-real: each pull request's head and trial merge are made in a second clone and pushed to a
-bare ``origin`` as ``refs/pull/N/merge``, as GitHub serves them, so the queue fetches each
-by its sha into a checkout that held neither.
+when read on 2026-10-31 (#626, #628) and 2026-11-01: a bot named by its slug, a trial merge
+``UNKNOWN`` until made, and the last of a pull request's queue removals as its timeline holds
+it, naming the merge queue's trial merge, whose second parent is the head tested (#589, #592,
+read 2026-11-01).  The plan tracker's door is faked (:class:`_Plan`) as the door's client
+would return its answers; what the client sends is graded in ``tools/ci/test_plan_door.py``
+and what is told's sending in ``test_teller.py``.  Git is real: each pull request's head and
+trial merge are made in a second clone and pushed to a bare ``origin`` as
+``refs/pull/N/merge``, as GitHub serves them, so the queue fetches each by its sha into a
+checkout that held neither.
 """
 from __future__ import annotations
 
@@ -21,13 +23,16 @@ import re
 import pytest
 
 from tools.ci import gitcmd
+from tools.ci.environment import NotSet
+from tools.ci.plan_door import ALERT, Answer, DoorError, posted
 from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, repository, run
 from tools.ci.scratch import with_origin
 from tools.quill.door import LOCK, GitHub
 from tools.update import queue
 from tools.update.queue import DEPENDABOT, REREAD_SECONDS, REREADS
 
-#: The update App's slug, as its token's mint gives it.
+#: A slug the tests' update App goes by, as GraphQL names its bot and as the queue is handed it
+#: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394).
 _APP = "shekel-updates"
 #: The repository the queue reads.
 _REPOSITORY = "owner/shekel"
@@ -73,20 +78,13 @@ class _Response:
         return self._body
 
 
-class _GitHub:  # pylint: disable=too-many-instance-attributes
+class _GitHub:
     """GitHub's API as the queue uses it, over recorded pull requests (each a node as
     GraphQL answers :data:`queue._FIELDS`): the open ones ``page`` at a time, each one read
     again from ``rereads`` (by number, its later states in turn, :data:`_REFUSED` refused as
-    GitHub refuses a read), each one's ``comments``
-    (by number, each a node as GraphQL answers :data:`queue._COMMENTS`; none until a test
-    gives some, a comment written here added as the App's) ``page`` at a time too, each
-    read of them recorded in ``reads``, and each write in ``writes``, an enqueue or a
-    comment on a number in ``refuse`` refused as GitHub refuses one.
-
-    Pylint: too-many-instance-attributes (8/7) -- **eight because the fake answers four
-    reads and two writes**, each held as GitHub would hold it, plus the page size and the
-    records of reads and writes.
-    """
+    GitHub refuses a read), and each write in ``writes``, a retarget or an enqueue, one on a
+    number in ``refuse`` refused as GitHub refuses one.  It answers no other request, so a
+    queue writing a comment, or reading any, fails the test."""
 
     def __init__(self, pulls, *, page=100, rereads=None, refuse=(), listing=200):
         """Hold the pull requests, their later states, and what GitHub refuses."""
@@ -95,29 +93,7 @@ class _GitHub:  # pylint: disable=too-many-instance-attributes
         self.rereads = {number: list(states) for number, states in (rereads or {}).items()}
         self.refuse = set(refuse)
         self.listing = listing
-        self.comments = {}
         self.writes = []
-        self.reads = []
-
-    def _comment(self, url, body):
-        """Write a comment as the App on the pull request ``url`` names, or refuse it."""
-        number = int(url.rsplit("/", 2)[1])
-        self.writes.append(("comment", number, body["body"]))
-        if number in self.refuse:
-            return _Response(403, {"message": "Resource not accessible by integration"})
-        self.comments.setdefault(number, []).append({"author": {"login": _APP},
-                                                     "body": body["body"]})
-        return _Response(201, {"id": len(self.writes)})
-
-    def _comments_page(self, variables):
-        """A page of one pull request's comments, as :data:`queue._COMMENTS` reads it."""
-        self.reads.append(("comments", variables["number"], variables["after"]))
-        nodes = self.comments.get(variables["number"], [])
-        start = int(variables["after"] or 0)
-        end = start + self.page
-        return _Response(200, {"data": {"repository": {"pullRequest": {"comments": {
-            "nodes": nodes[start:end],
-            "pageInfo": {"hasNextPage": end < len(nodes), "endCursor": str(end)}}}}}})
 
     def request(self, method, url, **kwargs):
         """Answer one request as GitHub would."""
@@ -125,16 +101,12 @@ class _GitHub:  # pylint: disable=too-many-instance-attributes
         if method == "PATCH":
             self.writes.append(("PATCH", url, body))
             return _Response(200, {"number": int(url.rsplit("/", 1)[1])})
-        if url.endswith("/comments"):
-            assert method == "POST"
-            return self._comment(url, body)
         assert (method, url) == ("POST", _GRAPHQL)
         return self._graphql(body["query"], body["variables"])
 
     def _graphql(self, query, variables):
         """Answer one GraphQL ``query`` as GitHub would."""
-        if "comments(" in query:
-            return self._comments_page(variables)
+        assert "comments(" not in query
         if "enqueuePullRequest" in query:
             fields = _input(query, variables)
             self.writes.append(("enqueue", fields["pullRequestId"], fields.get("expectedHeadOid")))
@@ -158,6 +130,38 @@ class _GitHub:  # pylint: disable=too-many-instance-attributes
         if state is _REFUSED:
             return _Response(200, {"errors": [{"message": state["refused"]}]})
         return _Response(200, {"data": {"repository": {"pullRequest": state}}})
+
+
+#: What the plan's answer says, as the faked door gives it: the queue prints it whole.
+_TAKEN = "filed plan#4400 for 1 thing told at owner/shekel PR 7 (ruling plan#3619)"
+
+
+class _Plan:
+    """The plan tracker's door as the door's client returns its answers
+    (:func:`tools.ci.plan_door.posted`'s place): each request kept in ``sent``, its route and
+    its body, and answered with ``status`` and the JSON ``payload``, a 200 saying
+    :data:`_TAKEN` unless a test gives another; or ``raises`` raised, as the client raises
+    what it cannot send or read."""
+
+    def __init__(self, status=200, payload=None, raises=None):
+        """Hold the answer to give each request."""
+        self.status, self.raises = status, raises
+        self.payload = {"answer": {"text": _TAKEN}} if payload is None else payload
+        self.sent = []
+
+    def __call__(self, route, body):
+        """Keep the request; answer it."""
+        self.sent.append((route, body))
+        if self.raises is not None:
+            raise self.raises
+        return Answer(route, self.status, json.dumps(self.payload).encode(), 1)
+
+    def told(self):
+        """The inputs of each alert sent, in order, each checked as sent to the alert route
+        as the teller ``update``."""
+        assert all(route == ALERT and set(body) == {"teller", "inputs"}
+                   and body["teller"] == "update" for route, body in self.sent)
+        return [body["inputs"] for _, body in self.sent]
 
 
 def _by(login, kind="Bot"):
@@ -191,7 +195,9 @@ def _node(number, head, merge, **fields):
     passed and no removal from the merge queue in its timeline, but for each of ``fields``, by
     GraphQL's name."""
     return {
-        "number": number, "id": f"PR_{number}", "headRefName": f"update/{number}",
+        "number": number, "id": f"PR_{number}",
+        "url": f"https://github.com/owner/shekel/pull/{number}",
+        "title": f"Bump pillow ({number})", "headRefName": f"update/{number}",
         "isDraft": False, "isCrossRepository": False, "isInMergeQueue": False,
         "baseRefName": "dev", "headRefOid": head,
         "mergeable": "MERGEABLE" if merge else "UNKNOWN", "author": _by(DEPENDABOT),
@@ -201,16 +207,29 @@ def _node(number, head, merge, **fields):
     } | fields
 
 
-def _mentions(fake, number):
-    """The bodies of the comments written on pull request ``number``, in order."""
-    return [body for kind, at, body in fake.writes if (kind, at) == ("comment", number)]
-
-
 def _marked(told):
-    """The marker naming ``told`` in a comment of the App's, spelled here as well as in the
-    queue: a marker the App wrote stays on GitHub across releases, so a change to its form
-    must fail a test, never silently forget what each comment told."""
-    return f"<!-- update: mention {hashlib.sha256(told.encode()).hexdigest()} -->"
+    """The mark naming ``told`` in an alert of the queue's, its SHA-256 digest in hex, spelled
+    here as well as in :func:`tools.update.app.mark`: the plan holds a mark for good, so a
+    change to its form must fail a test, never silently tell each thing again."""
+    return hashlib.sha256(told.encode()).hexdigest()
+
+
+def _said(number, words, title=None):
+    """The text of an alert telling ``words`` of pull request ``number`` (titled as
+    :func:`_node` titles it, or ``title``), spelled out here so a change to what the developer
+    reads fails this file."""
+    return (f"The daily update queue tells this of pull request {number} of owner/shekel, "
+            f"<https://github.com/owner/shekel/pull/{number}>, titled:\n\n"
+            f"```text\n{title or f'Bump pillow ({number})'}\n```\n\n{words}")
+
+
+def _alert(number, marks, words):
+    """The inputs of the one alert telling ``words`` of pull request ``number`` with each of
+    ``marks``, the things it tells."""
+    return {"kind": "told", "place": f"owner/shekel PR {number}",
+            "marks": [_marked(thing) for thing in marks],
+            "title": f"Shekel PR {number}: Bump pillow ({number})",
+            "body": _said(number, words)}
 
 
 @pytest.fixture(name="world")
@@ -246,11 +265,12 @@ class _World:
         return head, merge
 
 
-def _run(world, fake, sleep=None):
-    """The queue over ``fake`` in ``world``'s checkout; its exit status and the sleeps."""
+def _run(world, fake, sleep=None, plan=None):
+    """The queue over ``fake`` in ``world``'s checkout, telling ``plan`` (a :class:`_Plan` of
+    its own where none is given); its exit status and the sleeps."""
     slept = []
-    status = queue.run(GitHub("token", session=fake), _REPOSITORY, _APP, world.work,
-                       sleep or slept.append)
+    status = queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP,
+                                   world.work, sleep or slept.append, plan or _Plan()))
     return status, slept
 
 
@@ -272,16 +292,16 @@ def test_a_version_only_pull_request_whose_checks_passed_is_queued_at_the_head_j
 def test_a_change_that_does_more_than_move_versions_is_left_saying_why(world, capsys, files,
                                                                       why):
     """A trial merge the landing check's walk finds a reason in is never enqueued, green or
-    not: the developer is mentioned that it waits for a card, and its line names the walk's
-    reason."""
+    not: the plan is told it waits for a card, nothing is written on GitHub, and its line
+    names the walk's reason and the plan's answer."""
     head, merge = world.pull(7, files)
-    fake = _GitHub([_node(7, head, merge)])
-    assert _run(world, fake) == (0, [])
-    assert [kind for kind, *_ in fake.writes] == ["comment"]
-    assert _mentions(fake, 7)[0].startswith(
-        f"@SaltyReformed This pull request waits for a card: {why}. ")
-    assert (f"#7 (update/7): left: it does more than move pinned versions: {why}; the "
-            "developer mentioned\n") in capsys.readouterr().out
+    fake, plan = _GitHub([_node(7, head, merge)]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert not fake.writes
+    (told,) = plan.told()
+    assert told["body"].startswith(_said(7, f"This pull request waits for a card: {why}. "))
+    assert (f"#7 (update/7): left: it does more than move pinned versions: {why}; told the "
+            f"plan: {_TAKEN}\n") in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("checks", "checked", "said"), [
@@ -293,8 +313,8 @@ def test_a_change_that_does_more_than_move_versions_is_left_saying_why(world, ca
 def test_a_version_only_change_whose_checks_have_not_all_passed_at_its_head_is_left(
         world, capsys, checks, checked, said):
     """Version-only but not green at the head judged, and not red there either: left for the
-    next day's run, its checks' state said, no one mentioned; a read at any commit but its
-    head is no read at it."""
+    next day's run, its checks' state said, nothing told; a read at any commit but its head
+    is no read at it."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
     fake = _GitHub([_node(7, head, merge, commits=_checks(checks, checked or head))])
     assert _run(world, fake) == (0, [])
@@ -333,8 +353,8 @@ def test_a_shallow_checkout_takes_the_trial_merge_and_its_two_parents_alone(worl
     for setting in ISOLATED[1::2]:
         run(checkout, "config", *setting.split("=", 1))
     fake = _GitHub([_node(7, head, merge)])
-    assert queue.run(GitHub("token", session=fake), _REPOSITORY, _APP, checkout,
-                     lambda seconds: None) == 0
+    assert queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP, checkout,
+                                 lambda seconds: None, _Plan())) == 0
     assert fake.writes == [("enqueue", "PR_7", head)]
     assert run(checkout, "rev-parse", "--is-shallow-repository") == "true"
     assert run(checkout, "rev-list", "--count", merge) == "3"
@@ -503,76 +523,106 @@ def test_a_listing_github_refuses_fails_the_run_reading_nothing(world, capsys):
     assert "while reading the open pull requests of owner/shekel, page 1" in err
 
 
-def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, world):
-    """An unset or empty variable stops the run before any read, naming each one."""
-    monkeypatch.setenv(queue.TOKEN_VARIABLE, "token")
-    monkeypatch.setenv(queue.APP_VARIABLE, "")
-    monkeypatch.delenv(queue.REPOSITORY_VARIABLE, raising=False)
+@pytest.mark.parametrize(("variables", "named"), [
+    ({queue.TOKEN_VARIABLE: "", queue.SLUG_VARIABLE: None, queue.REPOSITORY_VARIABLE: None},
+     "UPDATE_TOKEN, UPDATE_APP_SLUG, GITHUB_REPOSITORY"),
+    ({queue.SLUG_VARIABLE: ""}, "UPDATE_APP_SLUG"),
+], ids=["each", "the App's slug alone"])
+def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, world, variables,
+                                                          named):
+    """An unset or empty variable (None here unsets it) stops the run before any read, naming
+    each one: the App's slug among them, which the workflow hands the queue from the mint of its
+    token, so a step handed none, or a mint that named none, fails the run before it reads
+    anything, which the workflow's alert reports, rather than judging none of the App's pull
+    requests in silence (ruling plan#4394)."""
+    for name, value in {queue.TOKEN_VARIABLE: "token", queue.SLUG_VARIABLE: _APP,
+                        queue.REPOSITORY_VARIABLE: _REPOSITORY, **variables}.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    seen = []
+    monkeypatch.setattr(queue, "run", lambda ran: seen.append(ran) or 0)
     assert queue.main([], root=world.work) == 1
-    assert capsys.readouterr().err == (
-        "update queue: UPDATE_APP_SLUG, GITHUB_REPOSITORY unset, so nothing was read\n")
+    assert not seen
+    assert capsys.readouterr().err == f"update queue: {named} unset, so nothing was read\n"
 
 
-# -- what reaches the developer (rulings plan#2450, plan#2467, plan#2468) ------------------
+def test_the_queue_runs_as_the_app(monkeypatch, world):
+    """With its variables set, the queue runs over the repository they name as the App whose
+    slug the mint of its token named, whatever the App is called (ruling plan#4394), judging
+    its pull requests beside Dependabot's and telling the plan through the door's client."""
+    monkeypatch.setenv(queue.TOKEN_VARIABLE, "token")
+    monkeypatch.setenv(queue.SLUG_VARIABLE, "budget-updates")
+    monkeypatch.setenv(queue.REPOSITORY_VARIABLE, _REPOSITORY)
+    seen = []
+    monkeypatch.setattr(queue, "run", lambda ran: seen.append(ran) or 0)
+    assert queue.main([], root=world.work) == 0
+    assert len(seen) == 1
+    ran = seen[0]
+    assert (ran.repository, ran.app, ran.root, ran.send) == (_REPOSITORY, "budget-updates",
+                                                              world.work, posted)
+
+
+# -- what is told on each pull request (rulings plan#2450, plan#2467, plan#2468, plan#3622) --
 
 @pytest.mark.parametrize("checks", ["FAILURE", "ERROR"])
-def test_a_red_version_only_change_is_left_and_mentioned_once_for_its_head(world, capsys,
-                                                                           checks):
-    """Version-only, a check failed or errored at its head: left, the developer mentioned in
-    a comment marked for that head; the next day's run at that head mentions no one again,
-    and a new head, red too, is mentioned afresh."""
+def test_a_red_version_only_change_is_left_and_told_for_its_head_on_each_run(world, capsys,
+                                                                             checks):
+    """Version-only, a check failed or errored at its head: left, and told to the plan as one
+    ``told`` alert for that head, its place the pull request named with its repository
+    (ruling plan#4320), its mark the digest of what it tells, its title the pull request's;
+    the next day's run at that head tells the same again, which the plan takes once (the
+    contract), and a new head, red too, is told afresh, its own mark."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
-    fake = _GitHub([_node(7, head, merge, commits=_checks(checks, head))])
-    assert _run(world, fake) == (0, [])
-    (body,) = _mentions(fake, 7)
-    assert body == (
-        f"@SaltyReformed This pull request moves pinned versions alone, but its checks at "
-        f"{head[:12]} are {checks}. The daily update queue puts it in the merge queue once "
-        f"every check at that commit passes, and judges it afresh at a new one (ruling "
-        f"plan#2351).\n\n{_marked(f'red {head}')}\n")
-    assert _run(world, fake) == (0, [])
-    assert len(_mentions(fake, 7)) == 1
+    fake, plan = _GitHub([_node(7, head, merge, commits=_checks(checks, head))]), _Plan()
+    words = (f"This pull request moves pinned versions alone, but its checks at {{}} are "
+             f"{checks}. The daily update queue puts it in the merge queue once every check at "
+             f"that commit passes, and judges it afresh at a new one (ruling plan#2351).")
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert plan.told() == [_alert(7, [f"red {head}"], words.format(head[:12]))]
+    assert _run(world, fake, plan=plan) == (0, [])
     later, later_merge = world.pull(17, {LOCK: _lock("12.4.2")})
     fake.pulls = [_node(7, later, later_merge, commits=_checks(checks, later))]
-    assert _run(world, fake) == (0, [])
-    assert [kind for kind, *_ in fake.writes] == ["comment", "comment"]
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert plan.told() == [_alert(7, [f"red {head}"], words.format(head[:12]))] * 2 + [
+        _alert(7, [f"red {later}"], words.format(later[:12]))]
+    assert not fake.writes
     out = capsys.readouterr().out
     left = f"left: it moves pinned versions alone, but its checks at {{}} are {checks}; "
-    assert out.count(left.format(head[:12]) + "the developer mentioned\n") == 1
-    assert out.count(left.format(head[:12]) + "the developer was mentioned already\n") == 1
-    assert out.count(left.format(later[:12]) + "the developer mentioned\n") == 1
+    assert out.count(left.format(head[:12]) + f"told the plan: {_TAKEN}\n") == 2
+    assert out.count(left.format(later[:12]) + f"told the plan: {_TAKEN}\n") == 1
 
 
-def test_a_red_change_that_turns_green_at_its_head_is_queued_with_no_more_mention(world):
-    """A re-run passes at the head mentioned: the next day's run queues it there, and reads
-    no comment, as nothing is to be told."""
+def test_a_red_change_that_turns_green_at_its_head_is_queued_with_nothing_more_told(world):
+    """A re-run passes at the head told of: the next day's run queues it there, and tells the
+    plan nothing."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
-    fake = _GitHub([_node(7, head, merge, commits=_checks("FAILURE", head))])
-    _run(world, fake)
-    fake.pulls, fake.reads = [_node(7, head, merge)], []
-    assert _run(world, fake) == (0, [])
-    assert [kind for kind, *_ in fake.writes] == ["comment", "enqueue"]
-    assert not fake.reads
+    fake, plan = _GitHub([_node(7, head, merge, commits=_checks("FAILURE", head))]), _Plan()
+    _run(world, fake, plan=plan)
+    fake.pulls = [_node(7, head, merge)]
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert fake.writes == [("enqueue", "PR_7", head)]
+    assert len(plan.sent) == 1
 
 
 def test_a_pull_request_removed_from_the_merge_queue_at_its_head_waits_for_a_new_one(
         world, capsys):
     """GitHub removed it from the queue after testing the head it has now: left with no trial
     merge read (each names a commit no repository holds) though its own checks passed, and
-    mentioned once for that head, GitHub's reason said; the next day's run writes nothing."""
-    fake = _GitHub([_node(7, _NOWHERE, _NOWHERE,
-                          timelineItems=_removal("failed_checks", _NOWHERE))])
-    assert _run(world, fake) == (0, [])
-    assert _run(world, fake) == (0, [])
-    (body,) = _mentions(fake, 7)
-    assert body == (
-        "@SaltyReformed GitHub removed this pull request from the merge queue at ffffffffffff "
+    told for that head on each run, GitHub's reason said, nothing written on GitHub."""
+    fake, plan = _GitHub([_node(7, _NOWHERE, _NOWHERE,
+                                timelineItems=_removal("failed_checks", _NOWHERE))]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert plan.told() == [_alert(7, [f"removed {_NOWHERE}"], (
+        "GitHub removed this pull request from the merge queue at ffffffffffff "
         "(failed_checks). The daily update queue leaves it until its commit changes (a "
         "Dependabot rebase, or the next Monday's update); `gh pr merge 7 --merge` puts it back "
-        f"by hand (ruling plan#2468).\n\n{_marked(f'removed {_NOWHERE}')}\n")
-    assert [kind for kind, *_ in fake.writes] == ["comment"]
+        "by hand (ruling plan#2468)."))] * 2
+    assert not fake.writes
     left = ("#7 (update/7): left: GitHub removed it from the merge queue at ffffffffffff "
-            "(failed_checks), so it waits for a new commit; the developer ")
+            f"(failed_checks), so it waits for a new commit; told the plan: {_TAKEN}\n")
     assert capsys.readouterr().out.count(left) == 2
 
 
@@ -583,32 +633,30 @@ def test_a_pull_request_whose_removal_tested_another_head_is_judged_again(world,
     """A removal that tested an older head, as one a push causes does (the publish moving a
     queued ``update/lock``, whichever of the two GitHub records first), or names no merge, is
     no removal at the head it has now: judged, and queued when it moves pinned versions alone
-    and its checks passed, no one mentioned."""
+    and its checks passed, nothing told."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
     fake = _GitHub([_node(7, head, merge, timelineItems=removal)])
     assert _run(world, fake) == (0, [])
     assert fake.writes == [("enqueue", "PR_7", head)]
 
 
-def test_a_change_waiting_for_a_card_is_mentioned_once_for_each_major_it_enters(world,
-                                                                                capsys):
-    """A new major is told once: not again when the branch is made again at a new head moving
-    the same major further, and afresh when a later major arrives on the same pull request,
-    each comment naming every reason, marked for each thing it waits on."""
-    fake = _GitHub([])
+def test_a_change_waiting_for_a_card_is_marked_for_each_major_it_enters(world):
+    """A new major is marked by the major alone, so the plan takes it once: told again with
+    the same mark when the branch is made again at a new head moving the same major further,
+    and with a new mark when a later major arrives on the same pull request, each alert naming
+    every reason."""
+    fake, plan = _GitHub([]), _Plan()
     for number, version in ((7, "13.0.0"), (17, "13.1.0"), (27, "14.0.0")):
         head, merge = world.pull(number, {LOCK: _lock(version)})
         fake.pulls = [_node(7, head, merge)]
-        assert _run(world, fake) == (0, [])
-    first, later = _mentions(fake, 7)
-    assert first.endswith(f"\n\n{_marked('card pillow 13')}\n")
-    assert later == (
-        "@SaltyReformed This pull request waits for a card: uv.lock moves pillow from 12.3.0 "
-        "to 14.0.0, a new major version. A session reads the changelog, claims a card and "
-        "takes its change; until then the daily update queue leaves it (rulings plan#2351, "
-        f"plan#2450).\n\n{_marked('card pillow 14')}\n")
-    assert ("pillow from 12.3.0 to 13.1.0, a new major version; the developer was mentioned "
-            "already\n") in capsys.readouterr().out
+        assert _run(world, fake, plan=plan) == (0, [])
+    assert [told["marks"] for told in plan.told()] == [
+        [_marked("card pillow 13")], [_marked("card pillow 13")], [_marked("card pillow 14")]]
+    assert plan.told()[2] == _alert(7, ["card pillow 14"], (
+        "This pull request waits for a card: uv.lock moves pillow from 12.3.0 to 14.0.0, a new "
+        "major version. A session reads the changelog, claims a card and takes its change; "
+        "until then the daily update queue leaves it (rulings plan#2351, plan#2450)."))
+    assert not fake.writes
 
 
 #: A package the lock did not hold, which a lock change adds.
@@ -618,54 +666,69 @@ _OLEFILE = ('\n[[package]]\nname = "olefile"\nversion = "0.47"\n'
             f'hash = "sha256:{"0" * 64}" }}\n')
 
 
-def test_a_major_beside_a_package_added_is_mentioned_once_for_each_major(world):
+def test_a_major_beside_a_package_added_is_told_once_for_each_major(world):
     """The lock adds olefile and moves pillow to 13; made again, it moves pillow to 14 and
     still adds olefile: the second major is told, though the refusal beside it is the same,
     since each major is a thing it waits on beside the refusal (rulings plan#2450,
     plan#2467)."""
-    fake = _GitHub([])
+    fake, plan = _GitHub([]), _Plan()
     for number, version in ((7, "13.0.0"), (17, "14.0.0")):
         head, merge = world.pull(number, {LOCK: _lock(version) + _OLEFILE})
         fake.pulls = [_node(7, head, merge)]
-        assert _run(world, fake) == (0, [])
+        assert _run(world, fake, plan=plan) == (0, [])
     added = "uv.lock adds olefile, a package of no version before"
-    first, later = _mentions(fake, 7)
-    assert (first.partition("\n\n")[2], later) == (
-        f"{_marked('card pillow 13')}\n{_marked(f'card {added}')}\n",
-        f"@SaltyReformed This pull request waits for a card: {added}; uv.lock moves pillow "
-        "from 12.3.0 to 14.0.0, a new major version. A session reads the changelog, claims a "
-        "card and takes its change; until then the daily update queue leaves it (rulings "
-        f"plan#2351, plan#2450).\n\n{_marked('card pillow 14')}\n{_marked(f'card {added}')}\n")
+    first, later = plan.told()
+    assert first["marks"] == [_marked("card pillow 13"), _marked(f"card {added}")]
+    assert later == _alert(7, ["card pillow 14", f"card {added}"], (
+        f"This pull request waits for a card: {added}; uv.lock moves pillow from 12.3.0 to "
+        "14.0.0, a new major version. A session reads the changelog, claims a card and takes "
+        "its change; until then the daily update queue leaves it (rulings plan#2351, "
+        "plan#2450)."))
 
 
-def test_only_the_app_s_own_comments_record_a_mention(world):
-    """The marker for the head, in a comment by a person and by Dependabot, counts for
-    nothing: the App mentions the developer; its own comment, on the second page of the
-    comments, is found."""
+def test_a_long_title_is_cut_to_the_plan_s_cap_and_quoted_whole_in_a_fence_past_it(world):
+    """The card's title is the pull request's cut to the plan's cap at a word, marked: 13
+    characters of ``Shekel PR 7: ``, then 82 of the title, its first five words and four
+    ``with many words``, the partial ``wi`` of the next dropped, then the three dots, 98 in
+    all; its text quotes the title whole, in a code block fenced past the run of three
+    backticks in it, so nothing in it closes the block."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
-    marked = _marked(f"red {head}")
-    fake = _GitHub([_node(7, head, merge, commits=_checks("FAILURE", head))], page=2)
-    fake.comments[7] = [{"author": {"login": "SaltyReformed"}, "body": marked},
-                        {"author": None, "body": marked},
-                        {"author": {"login": DEPENDABOT}, "body": marked}]
-    assert _run(world, fake) == (0, [])
-    assert len(_mentions(fake, 7)) == 1
-    assert _run(world, fake) == (0, [])
-    assert len(_mentions(fake, 7)) == 1
-    assert [read for read in fake.reads if read[0] == "comments"][-2:] == [
-        ("comments", 7, None), ("comments", 7, "2")]
+    title = "Bump the ``` group" + " with many words" * 8
+    fake, plan = _GitHub([_node(7, head, merge, title=title,
+                                commits=_checks("FAILURE", head))]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    (told,) = plan.told()
+    assert told["title"] == ("Shekel PR 7: Bump the ``` group with many words with many words "
+                             "with many words with many words...")
+    assert len(told["title"]) == 98
+    assert f"titled:\n\n````text\n{title}\n````\n\nThis pull request moves " in told["body"]
 
 
-def test_a_refused_mention_fails_the_run_once_every_other_pull_request_is_tried(world,
-                                                                                capsys):
-    """GitHub refuses #7's comment: its line says so, #8 is still queued, and the run fails,
-    which the workflow's alert reports."""
+@pytest.mark.parametrize(("plan", "why"), [
+    (_Plan(409, {"refused": "its title is a short name of at most 100 characters; it is 101",
+                 "detail": {}}),
+     "the plan refused it: its title is a short name of at most 100 characters; it is 101"),
+    (_Plan(503, {"error": "the ci door files nothing now: the plan cannot be opened"}),
+     "POST https://plan.saltyreformed.com/ci/alert -> 503: {\"error\": \"the ci door files "
+     "nothing now: the plan cannot be opened\"}"),
+    (_Plan(raises=NotSet("PLAN_ALERT_KEY is not set, so the plan tracker's ci door cannot be "
+                         "asked")),
+     "PLAN_ALERT_KEY is not set, so the plan tracker's ci door cannot be asked"),
+    (_Plan(raises=DoorError("POST https://plan.saltyreformed.com/ci/alert -> no answer after "
+                            "asking 5 times, waiting 60 s in all: timed out")),
+     "POST https://plan.saltyreformed.com/ci/alert -> no answer after asking 5 times, waiting "
+     "60 s in all: timed out"),
+], ids=["refused", "down", "a secret unset", "no answer"])
+def test_a_pull_request_the_plan_took_nothing_of_fails_alone(world, capsys, plan, why):
+    """The plan takes nothing told of #7, refusing it, down, or never asked: #7's line says
+    why, #8 is still queued, and the run fails, which the workflow's alert reports."""
     first, first_merge = world.pull(7, {LOCK: _lock("13.0.0")})
     second, second_merge = world.pull(8, {LOCK: _lock("12.3.1")})
-    fake = _GitHub([_node(7, first, first_merge), _node(8, second, second_merge)], refuse={7})
-    assert _run(world, fake) == (1, [])
-    assert [kind for kind, *_ in fake.writes] == ["comment", "enqueue"]
+    fake = _GitHub([_node(7, first, first_merge), _node(8, second, second_merge)])
+    assert _run(world, fake, plan=plan) == (1, [])
+    assert fake.writes == [("enqueue", "PR_8", second)]
+    assert len(plan.sent) == 1
     out, err = capsys.readouterr()
-    assert "#7 (update/7): failed: " in err
-    assert "Resource not accessible by integration" in err
+    assert f"#7 (update/7): failed: {why}\n" in err
     assert f"#8 (update/8): queued at {second[:12]}" in out
+    assert out.endswith("1 failed\n")

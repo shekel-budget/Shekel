@@ -3,8 +3,8 @@
 **The argument for the two-axis recurrence model and the cash-date / installment-date split.** R1-R4
 and the R7c cutover are ARCHIVED; the closed pattern set is GONE, which is what this arc was for
 (R-R16 / R-R18 / R-R27). Each step, finding and ruling is a card in the tracker,
-`saltyreformed-labs/shekel-plan` (`CLAUDE.md`, Development Status): an open step's specification is
-its card's body and the order is the board's.
+`saltyreformed-labs/shekel-plan` (`CLAUDE.md`, Multi-session operation): an open step's
+specification is its card's body and the order is the board's.
 
 **Ten decisions were archived on 2026-08-08** to `historical/recurrence_as_built_2026-08-08.md`: the
 `Once` retirement, R2 and R4 sequencing, the wrong stored paycheck, bound semantics, the
@@ -154,13 +154,13 @@ tables go into `AUDITED_TABLES`"; measured against that list's own inclusion cri
 (`app/audit_infrastructure.py:46-64`) that is wrong for the `ref` tables -- the `ref` schema is
 excluded with exactly one exception, the multi-tenant `ref.account_types`, and adding read-only seed
 catalogues would both drown the trail in seed noise and move `EXPECTED_TRIGGER_COUNT`, which the
-container entrypoint asserts at start. So: `ref.recurrence_units` / `ref.period_placements` /
-`ref.business_day_shifts` are NOT audited (pinned by `TestNotAudited` in
+deploy asserts. So: `ref.recurrence_units` / `ref.period_placements` / `ref.business_day_shifts` are
+NOT audited (pinned by `TestNotAudited` in
 `tests/test_models/test_recurrence_ref_tables_migration.py`), while
 `budget.recurrence_weekday_anchors` and `budget.recurrence_month_anchors` went into `AUDITED_TABLES`
 in R2b. **R7c drops the second of those with its table (R-R13), so it leaves the list in the same
-migration** -- and `EXPECTED_TRIGGER_COUNT` moves DOWN by one, which the container entrypoint
-asserts at start and which R7c must therefore update in the same commit.
+migration** -- and `EXPECTED_TRIGGER_COUNT` moves DOWN by one, which the deploy asserts and which
+R7c must therefore update in the same commit.
 
 ### Where the old columns went
 

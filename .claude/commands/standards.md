@@ -13,7 +13,7 @@ report first.
    - `pylint app/` (the custom checkers in tools/pylint/ load via .pylintrc).
      Report the score and every message. The standing goal is 10.00/10, zero
      messages;
-     `--fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import`
+     `--fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import`
      are hard failures regardless of score.
    - If any changed file is under `tests/`, also run
      `pylint tests/ --disable=all --enable=shekel-decimal-from-float` to catch
@@ -26,7 +26,7 @@ report first.
 
 4. Invoke the `code-reviewer` subagent (via the Task tool) on the diff for the
    judgment-level review the linters cannot do (float-on-money boundaries,
-   user-scoping/IDOR, transfer invariants, DRY/SOLID, test quality).
+   user-scoping/IDOR, CLAUDE.md's transfer rules, DRY/SOLID, test quality).
 
 5. Summarize: what passed, what failed (with output), and the single most
    important thing to address. If everything is green and the review is clean,

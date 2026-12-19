@@ -43,16 +43,13 @@ from app.enums import (
     CalcMethodEnum,
     CompoundingFrequencyEnum,
     FilingStatusEnum,
+    InterestAccrualConventionEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
     IncomeUnitEnum,
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
     LoanAnchorSourceEnum,
     PeriodPlacementEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     RaiseTypeEnum,
     RecurrenceUnitEnum,
     RoleEnum,
@@ -83,10 +80,8 @@ class _RefState:
 
     ``enum_ids`` maps each reference enum class to its ``{member: database
     PK}`` lookup; ``acct_type_meta`` maps an account-type PK to its
-    presentation metadata; ``ledger_class_debit_normal`` maps a
-    ledger-account-class PK to its natural-balance side (TRUE =
-    debit-normal); ``recurrence_unit_months`` maps each recurrence unit
-    measured in months to its span, and ``recurrence_day_of_month_units``
+    presentation metadata; ``recurrence_unit_months`` maps each recurrence
+    unit measured in months to its span, and ``recurrence_day_of_month_units``
     holds the units whose row says ``has_day_of_month`` (plan step plan#2302,
     ruling plan#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
     reader holding a stored ``*_id`` resolves its member in one lookup rather
@@ -108,7 +103,6 @@ class _RefState:
         default_factory=dict
     )
     acct_type_meta: dict[int, _AcctTypeMeta] = field(default_factory=dict)
-    ledger_class_debit_normal: dict[int, bool] = field(default_factory=dict)
     recurrence_unit_months: dict[Enum, int] = field(default_factory=dict)
     recurrence_day_of_month_units: set[Enum] = field(default_factory=set)
     initialized: bool = False
@@ -168,8 +162,8 @@ def _load_rows(db_session, label, query_callable):
 
     A table or column the schema does not have yet means a migration
     that creates the ref table, or adds a column to it, is pending --
-    the bootstrap window during ``flask db upgrade`` and the development
-    entrypoint, which build the app before they migrate.  Catch it, roll
+    the bootstrap window during ``flask db upgrade``, which builds the app
+    before it migrates.  Catch it, roll
     the session back (a failed query poisons the transaction so
     subsequent queries would otherwise fail with "current transaction is
     aborted"), log loud, and return ``None`` so the caller can record the
@@ -242,10 +236,9 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
             EmployerContributionTypeEnum, ref_models.EmployerContributionType
         ),
         _RefSpec(CompoundingFrequencyEnum, ref_models.CompoundingFrequency),
-        _RefSpec(LedgerAccountClassEnum, ref_models.LedgerAccountClass),
-        _RefSpec(PostingKindEnum, ref_models.PostingKind),
-        _RefSpec(PostingSourceEnum, ref_models.PostingSource),
-        _RefSpec(LedgerAccountKindEnum, ref_models.LedgerAccountKind),
+        _RefSpec(
+            InterestAccrualConventionEnum, ref_models.InterestAccrualConvention,
+        ),
         _RefSpec(RecurrenceUnitEnum, ref_models.RecurrenceUnit),
         _RefSpec(PeriodPlacementEnum, ref_models.PeriodPlacement),
         _RefSpec(BusinessDayShiftEnum, ref_models.BusinessDayShift),
@@ -293,16 +286,6 @@ def _load_row_meta(
                 "icon_class": row.icon_class,
                 "max_term_months": row.max_term_months,
             }
-
-    # Build the ledger-account-class natural-balance map.  Mirrors the
-    # account-type metadata block above: a dedicated query keyed by class
-    # PK (the spec loop only captures name->id), so a reader holding a
-    # ``budget.ledger_accounts.class_id`` can branch on the debit-normal
-    # side without a name compare.  Skipped when the table is unavailable
-    # (the pre-migration bootstrap window already warned during loading).
-    if "ledger_account_classes" not in unavailable:
-        for row in db_session.query(ref_models.LedgerAccountClass).all():
-            _cache.ledger_class_debit_normal[row.id] = row.is_debit_normal
 
     # Build the recurrence-unit month-span map and day-of-month set.  The row
     # is the ONE home of which units are measured in months (ruling
@@ -370,7 +353,6 @@ def init(db_session):
     _cache.enum_ids.clear()
     _cache.enum_members.clear()
     _cache.acct_type_meta.clear()
-    _cache.ledger_class_debit_normal.clear()
     _cache.recurrence_unit_months.clear()
     _cache.recurrence_day_of_month_units.clear()
     for spec in specs:

@@ -12,8 +12,9 @@ Two exports:
   upsert routine that populates every ref-schema table to a
   byte-identical state on every call.  Used by the application
   factory's dev/test convenience seed (``app/__init__.py``), the
-  deploy (``scripts/init_database.py``, inside entrypoint step 3's one
-  transaction), the manual repair script (``scripts/seed_ref_tables.py``),
+  deploy (``scripts/init_database.py``, inside the one transaction of
+  ``scripts/deploy.sh``'s step 3), the manual repair script
+  (``scripts/seed_ref_tables.py``),
   the pytest fixture stack (``tests/conftest.py``), and the test
   template builder (``scripts/build_test_template.py``).
 
@@ -169,84 +170,13 @@ _REF_TABLE_SEEDS = (
     # the promotion migration backfills name->id 1:1.
     ("EmployerContributionType", ["none", "flat_percentage", "match"]),
     ("CompoundingFrequency", ["daily", "monthly", "quarterly"]),
-    # Posting-ledger ref tables (Build-Order Step 2, Commit 1; extended in
-    # Step 3, Commit 1 and Step 4, Commit 1).  ``LedgerAccountClass`` carries
-    # the logic-bearing ``is_debit_normal`` boolean (TRUE for Asset/Expense,
-    # FALSE for the credit-normal classes), so its entries are dicts like
-    # ``Status`` above; the migration ``f5037400dc5e`` inline-seeds the
-    # identical rows so a freshly upgraded DB resolves those enums before
-    # this idempotent reseed runs.  ``PostingKind`` / ``PostingSource``
-    # seeded only ``transfer`` in Step 2; Step 3 added the ``income`` /
-    # ``expense`` kinds and the ``transaction`` source; Step 4 added the
-    # ``principal`` / ``interest`` / ``escrow`` / ``refund`` loan-correction
-    # kinds and the ``loan_payment`` source; the loan read switch (Step 4,
-    # second half) adds the ``opening`` / ``trueup`` kinds and the
-    # ``loan_opening`` / ``loan_trueup`` sources (each inline-seeded by its
-    # own migration, the same dual-seed pattern); Step 5 adds the
-    # ``account_opening`` / ``account_trueup`` sources (the non-loan anchor
-    # corrections -- the ``opening`` / ``trueup`` KINDS are reused, the source
-    # disambiguates); plan step X-f3b adds the ``purchase`` source (the
-    # ``expense`` KIND is reused), and later steps INSERT more.  Plan step
-    # ``balance:X-bi-6-5``'s second leaf (card plan#1845, migration
-    # ``1712c506ee99``) deleted the ``transfer`` and ``transaction`` SOURCES;
-    # the ``transfer`` KIND stays, carried by a transfer movement's legs.
-    # ``LedgerAccountKind`` (Step 4) is the explicit row-kind discriminator
-    # for ``budget.ledger_accounts``: the four kinds the chart already uses,
-    # the three per-loan accounts the loan-payment correction books into, the
-    # ``equity_opening`` per-loan Equity account the read switch adds, the
-    # ``anchor_equity`` per-NON-loan-account Equity account Step 5 adds, and
-    # the ``interest_income`` / ``unrealized_change`` per-account accounts a
-    # modelled account's true-up books into (ruling R-FO, plan step X-f3d;
-    # migration ``e6b4a2d8c713`` inline-seeds all three of that step's rows).
-    # Names match the enum ``.value`` strings in ``app/enums.py`` exactly.
-    ("LedgerAccountClass", [
-        {"name": "Asset",      "is_debit_normal": True},
-        {"name": "Liability",  "is_debit_normal": False},
-        {"name": "Income",     "is_debit_normal": False},
-        {"name": "Expense",    "is_debit_normal": True},
-        {"name": "Equity",     "is_debit_normal": False},
-        # Other comprehensive income (ruling R-FO, plan step X-f3d).  A gain is
-        # a CREDIT, so credit-normal like Income -- and a class of its OWN so
-        # ``net_income = income - expense`` can never count it.
-        {"name": "Unrealized", "is_debit_normal": False},
-    ]),
-    ("PostingKind", [
-        "transfer", "income", "expense",
-        "principal", "interest", "escrow", "refund",
-        "opening", "trueup",
-    ]),
-    ("PostingSource", [
-        "loan_payment",
-        "loan_opening", "loan_trueup",
-        "account_opening", "account_trueup",
-        # A single PURCHASE whose bank posting day the owner recorded (ruling
-        # **R-FM**, plan step X-f3b): it links
-        # ``journal_entries.transaction_entry_id`` and books its own cash leg
-        # on its own day, so its envelope's close books only the remainder.
-        # Migration ``b7c3d9e1f204`` inline-seeds it.
-        "purchase",
-        # ONE side of a settled transfer -- a shadow's covering movement on
-        # its own bank day against the owner's Transfers-in-transit account
-        # (ruling **R-BAL45**'s shape C, built at plan step
-        # ``balance:X-bi-6-3`` under **R-BAL101**); it links
-        # ``transaction_entry_id`` exactly as ``purchase`` does.  Migration
-        # ``c7d1e9a4b2f8`` inline-seeds it.
-        "transfer_movement",
-    ]),
-    ("LedgerAccountKind", [
-        "linked", "category", "fallback", "orphan",
-        "loan_interest", "loan_escrow", "loan_refund",
-        "equity_opening", "anchor_equity",
-        # The two kinds ruling R-FO adds (plan step X-f3d): what a modelled
-        # account's TRUE-UP difference WAS.  Both share the ``anchor_equity``
-        # column shape and its ``(account_id, kind_id)`` unique.
-        "interest_income", "unrealized_change",
-        # The owner's Transfers-in-transit clearing account (Asset), the
-        # second OWNER-BUCKET kind beside ``fallback`` (ruling **R-BAL99**,
-        # plan step ``balance:X-bi-6-3``; migration ``c7d1e9a4b2f8``
-        # inline-seeds it).
-        "transit",
-    ]),
+    # ``InterestAccrualConvention`` -- how interest accrues over a window, the
+    # list behind ``budget.loan_params.interest_accrual_convention_id`` (plan
+    # step recurrence:R16-d).  ONE row until a member's first consumer adds
+    # the next (ruling plan#3354).  Its migration inline-seeds the same row
+    # (the dual-seed pattern), so a freshly upgraded database resolves the
+    # enum before this idempotent reseed runs.
+    ("InterestAccrualConvention", ["monthly_1_12"]),
     # Two-axis recurrence vocabulary (recurrence redesign, step R2; plan
     # ``docs/plans/implementation_plan_recurrence_redesign.md``).  A rule
     # recurs every ``interval_n`` ``RecurrenceUnit``s; ``PeriodPlacement``
@@ -256,7 +186,7 @@ _REF_TABLE_SEEDS = (
     # ``e7a4d95c2b18`` inline-seeds the identical rows so a freshly upgraded
     # DB resolves those enums before this idempotent reseed runs -- the same
     # dual-seed pattern the posting refs use.  Names match the enum
-    # ``.value`` strings in ``app/enums.py`` exactly.  ``months_per_unit``
+    # ``.value`` strings in ``app/enums/`` exactly.  ``months_per_unit``
     # (plan step plan#2302, ruling plan#2748) is the units' one statement of
     # which are measured in months and how many; migration ``c4e8a1f7d2b6``
     # writes it onto the rows that exist, and ``has_day_of_month`` is
@@ -280,7 +210,7 @@ _REF_TABLE_SEEDS = (
     # same dual-seed pattern the posting and recurrence refs use -- with
     # ``parent_transfer``, the transfer a shadow belonged to, which migration
     # ``c956c1d83108`` deletes (plan step ``balance:X-bi-6-5``).  Names match
-    # the enum ``.value`` strings in ``app/enums.py`` exactly.
+    # the enum ``.value`` strings in ``app/enums/`` exactly.
     ("AmountSource", ["template"]),
     # WHERE a recorded statement line came from (bank-import arc, plan step
     # X-f6a-1; ruling **R-FP**).  One row per source ADAPTER -- a FORMAT at an
@@ -324,7 +254,7 @@ _REF_TABLE_SEEDS = (
     # inline-seeds the identical rows so a freshly upgraded DB resolves the enum
     # before this idempotent reseed runs -- the same dual-seed pattern the
     # settlement-record, amount-model, posting and recurrence refs use.  Names
-    # match the enum ``.value`` strings in ``app/enums.py`` exactly.
+    # match the enum ``.value`` strings in ``app/enums/`` exactly.
     ("SettledDayBasis", ["observed", "asserted", "entered", "borrowed"]),
     # WHO WROTE a movement's FIGURE (balance arc, plan step X-bi-3a, ruling
     # R-BAL39): ``resolved`` is the settle pricing it from the plan, ``typed``
@@ -333,7 +263,7 @@ _REF_TABLE_SEEDS = (
     # movements.  Every movement carries one (NOT NULL, no default), so there is
     # no absent state to leave unseeded.  The migration ``b5c7e9a1d2f4``
     # inline-seeds the identical rows for the same reason its siblings do.
-    # Names match the enum ``.value`` strings in ``app/enums.py`` exactly.
+    # Names match the enum ``.value`` strings in ``app/enums/`` exactly.
     ("MovementFigureSource", ["resolved", "typed", "observed"]),
     # How strongly an imported statement's balance is EVIDENCED (bank_import
     # arc, plan step X-f6e-1, ruling R-GF): ``file_chain`` is a file stating a
@@ -352,7 +282,7 @@ _REF_TABLE_SEEDS = (
     # migration ``4c1f8b7e2a90`` inline-seeds the identical rows so a freshly
     # upgraded DB resolves the enum before this idempotent reseed runs -- the
     # same dual-seed pattern every ref above uses.  Names match the enum
-    # ``.value`` strings in ``app/enums.py`` exactly.
+    # ``.value`` strings in ``app/enums/`` exactly.
     (
         "StatementBalanceEvidence",
         ["file_chain", "corroborated", "uncorroborated"],
@@ -365,7 +295,7 @@ _REF_TABLE_SEEDS = (
     # ``ref.withholding_kinds`` inline-seeds the identical rows so a freshly
     # upgraded DB resolves the enum before this idempotent reseed runs -- the
     # same dual-seed pattern every ref above uses.  Names match the enum
-    # ``.value`` strings in ``app/enums.py`` exactly.
+    # ``.value`` strings in ``app/enums/`` exactly.
     (
         "WithholdingKind",
         ["federal_income", "state_income", "social_security", "medicare"],
@@ -497,8 +427,8 @@ def _seed_account_types(
     name alone with no ORDER BY -- so a reseed could find the OWNER's row first
     and overwrite its flags with the seed's.  With ``has_revolving_credit``
     gating every card feature that would have made a user's "Credit Card" type
-    revolving at the next container start; the seed now writes only the row it
-    owns (the CC-1 adversarial review's finding 2).
+    revolving at the next deploy; the seed now writes only the row it owns (the
+    CC-1 adversarial review's finding 2).
 
     Args:
         session: SQLAlchemy session bound to the target database.

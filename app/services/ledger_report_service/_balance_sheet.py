@@ -21,15 +21,14 @@ Flask-isolated, read-only.
 
 from datetime import date
 from decimal import Decimal
-from functools import partial
 
 from app.enums import LedgerAccountClassEnum
 from app.services.ledger_lines import ChartKey
-from app.services.pay_calendar import calendar_for
 
 from ._attribution import (
     build_section,
     nets_by_key,
+    present_natural,
     read_statement_ledger,
     section_lines,
 )
@@ -54,10 +53,11 @@ def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
     earnings, and the accumulated change in value where there is one (ruling
     **R-FO**) -- and reports the two-part tie-out.
 
-    **It holds no pay calendar, so the read derives the owner's** when a
-    correction is to be filed (:func:`~app.services.pay_calendar.calendar_for`
-    bound to the owner, plan task plan#2771): its route renders no paycheck,
-    and an owner with no correction to file is asked no calendar.
+    **It asks no pay calendar** (finding plan#2875): it folds each line by its
+    key, day and amount, never its paycheck, so an owner holding a correction
+    and no pay schedule gets a sheet.  Until that finding the read filed
+    every correction in a paycheck and derived the owner's calendar to do it,
+    so that owner got the pay-calendar recovery page here.
 
     Args:
         user_id: The owner whose balance sheet to compute.
@@ -76,10 +76,8 @@ def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
             X-v2's adversarial review; the same fabrication ruling R-CA deleted
             from the net-worth hero, one screen over).  A statement that cannot
             be produced is not a statement of zeros.
-        PayCalendarError: A correction is to be filed and the owner holds no
-            pay schedule, or no paycheck to file it in (from the read).
     """
-    ledger = read_statement_ledger(user_id, partial(calendar_for, user_id))
+    ledger = read_statement_ledger(user_id)
     cumulative = nets_by_key(
         line for line in ledger.lines if line.entry_date <= as_of
     )
@@ -200,15 +198,16 @@ def _closed_class_total(
     """Return the natural equity value of a class set closed into equity (C-5).
 
     The accumulated position of *closed_classes* through the as-of date, as
-    an equity line: the NEGATED cumulative debit net of every account in those
-    classes.  Income credits and Expense debits net to income, an unrealized
-    gain is a credit, and equity presents credit-normal -- so in both cases the
-    natural line is the negated debit net.  Computed, never booked; there are
-    no closing entries in this ledger.
+    an EQUITY line: the cumulative debit net of every account in those
+    classes, presented as Equity is (:func:`._attribution.present_natural`),
+    whatever the closed classes' own sides.  Income credits and Expense debits
+    net to income and an unrealized gain is a credit, so in both cases a
+    cumulative credit reads positive.  Computed, never booked; there are no
+    closing entries in this ledger.
 
     ONE function for both closing lines rather than one each: they differ only
-    in which classes they gather, and two copies of "negate the cumulative
-    debit net of these classes" is exactly the kind of duplicate the next
+    in which classes they gather, and two copies of "the cumulative debit net
+    of these classes, as equity" is exactly the kind of duplicate the next
     reporting class would triple.
 
     Args:
@@ -228,4 +227,4 @@ def _closed_class_total(
         ),
         _ZERO_MONEY,
     )
-    return _ZERO_MONEY - closed_debit
+    return present_natural(LedgerAccountClassEnum.EQUITY, closed_debit)

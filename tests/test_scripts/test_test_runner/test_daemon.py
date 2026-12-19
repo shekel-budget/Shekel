@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from ._helpers import _stub_tree, _run_wrapper
+from ._helpers import _rootless_runtime, _run_wrapper, _stub_tree
 
 
 class TestPerRunModeRefusesTheProductionDaemon:
@@ -138,13 +137,7 @@ class TestPerRunModeRefusesTheProductionDaemon:
         self, tmp_path: Path
     ) -> None:
         """The operator should not have to remember to export it."""
-        # Short, because the per-run socket lives under this directory and
-        # the kernel caps a unix socket path at 107 bytes.
-        runtime_dir = Path(tempfile.mkdtemp(prefix="skrt", dir="/tmp"))
-        sock_path = runtime_dir / "docker.sock"
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            listener.bind(str(sock_path))
+        with _rootless_runtime() as runtime_dir:
             binaries = _stub_tree(tmp_path)
             result = _run_wrapper(
                 binaries,
@@ -154,10 +147,7 @@ class TestPerRunModeRefusesTheProductionDaemon:
             handed = json.loads(
                 (tmp_path / "pytest-env.json").read_text(encoding="utf-8")
             )
-            assert handed.get("DOCKER_HOST") == f"unix://{sock_path}"
-        finally:
-            listener.close()
-            shutil.rmtree(runtime_dir, ignore_errors=True)
+            assert handed.get("DOCKER_HOST") == f"unix://{runtime_dir / 'docker.sock'}"
 
 
 class TestThePrivateClusterHasNoPort:

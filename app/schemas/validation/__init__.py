@@ -68,12 +68,12 @@ from app.schemas.validation._helpers import (
     form_payload,
 )
 from app.schemas.validation._recurrence import (
-    RECURRENCE_END_BOUND_KEY,
-    RECURRENCE_MAX_PER_MONTH_KEY,
     RECURRENCE_NEEDS_A_START,
-    RECURRENCE_REPEATS_ON_KEY,
-    RECURRENCE_STARTS_ON_KEY,
     end_bound_before_start_message,
+)
+from app.schemas.validation._recurrence_submission import (
+    RECURRENCE_STARTS_ON_KEY,
+    RECURRENCE_SUBMISSION_KEY,
 )
 from app.schemas.validation.accounts import (
     AccountCreateSchema,
@@ -92,7 +92,6 @@ from app.schemas.validation.auth import (
     CompanionEditSchema,
     LoginSchema,
     MfaConfirmSchema,
-    MfaDisableSchema,
     MfaVerifySchema,
     ReauthSchema,
     RegisterSchema,
@@ -146,6 +145,7 @@ from app.schemas.validation.pay_stubs import (
     PayStubOneOffSchema,
     PayStubPaydaySchema,
     PayStubSchema,
+    PayStubUseAsPaySchema,
 )
 from app.schemas.validation.retirement import (
     PensionProfileCreateSchema,
@@ -159,6 +159,8 @@ from app.schemas.validation.salary import (
     RaiseCreateSchema,
     RaiseUpdateSchema,
     SalaryPayEntryFixSchema,
+    SalaryPayEntryRecordSchema,
+    SalaryPayEntryRemoveSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
     YtdTaxCheckpointSchema,
@@ -191,11 +193,9 @@ from app.schemas.validation.transfers import (
 __all__ = [
     "EFFECTIVE_DATE_MAX",
     "EFFECTIVE_DATE_MIN",
-    "RECURRENCE_END_BOUND_KEY",
-    "RECURRENCE_MAX_PER_MONTH_KEY",
     "RECURRENCE_NEEDS_A_START",
-    "RECURRENCE_REPEATS_ON_KEY",
     "RECURRENCE_STARTS_ON_KEY",
+    "RECURRENCE_SUBMISSION_KEY",
     "end_bound_before_start_message",
     "form_payload",
     "AccountCreateSchema",
@@ -220,6 +220,7 @@ __all__ = [
     "PayStubOneOffSchema",
     "PayStubPaydaySchema",
     "PayStubSchema",
+    "PayStubUseAsPaySchema",
     "EntryCreateSchema",
     "EntryUpdateSchema",
     "EscrowComponentSchema",
@@ -240,7 +241,6 @@ __all__ = [
     "LoginSchema",
     "MarkDoneSchema",
     "MfaConfirmSchema",
-    "MfaDisableSchema",
     "MfaVerifySchema",
     "PayHistorySchema",
     "PayPeriodExtendSchema",
@@ -262,6 +262,8 @@ __all__ = [
     "RetirementReadinessQuerySchema",
     "RetirementSettingsSchema",
     "SalaryPayEntryFixSchema",
+    "SalaryPayEntryRecordSchema",
+    "SalaryPayEntryRemoveSchema",
     "SalaryProfileCreateSchema",
     "SalaryProfileUpdateSchema",
     "SavingsGoalCreateSchema",

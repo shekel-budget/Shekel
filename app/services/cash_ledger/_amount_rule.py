@@ -37,7 +37,7 @@ from enum import Enum
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
-from app.services import template_amount_service
+from app.services import amount_ownership, template_amount_service
 
 
 class AmountRule(Enum):
@@ -82,7 +82,10 @@ def amount_rule(txn) -> AmountRule:
     """Return which of R-FI's four rules owns *txn*'s amount.
 
     **One question to the COLUMN, then one to the DEFINITION.**  A row that
-    carries no ``amount_source_id`` owns its figure and is priced by rule 1; a
+    carries no ``amount_source_id`` owns its figure and is priced by rule 1
+    (:func:`app.services.amount_ownership.owns_its_amount`, the NULL test the
+    ownership CHECK is written over, which the amount model's price-input
+    check asks too: ``_input_graph._names_its_pricing_relation``); a
     row that carries one names the RELATION that prices it, and the refinement
     inside a definition -- SALARY or TEMPLATE -- is read live off the
     definition itself.  The refinement order is the rule: SALARY is tested
@@ -133,7 +136,7 @@ def amount_rule(txn) -> AmountRule:
             ADDED without a rule beside it fails loudly instead of falling
             through to whichever branch happened to be last.
     """
-    if txn.amount_source_id is None:
+    if amount_ownership.owns_its_amount(txn):
         return AmountRule.OWN
     return _RELATION_RULES[_declared_relation(txn.amount_source_id)](txn)
 
@@ -192,10 +195,34 @@ def _rule_within_definition(txn) -> AmountRule:
         :attr:`AmountRule.SALARY` or :attr:`AmountRule.TEMPLATE`.
     """
     return (
-        AmountRule.SALARY
-        if txn.template is not None
-        and template_amount_service.is_salary_linked_template(txn.template)
+        AmountRule.SALARY if is_paycheck_definition(txn.template)
         else AmountRule.TEMPLATE
+    )
+
+
+def is_paycheck_definition(template) -> bool:
+    """Return whether *template* is a paycheck definition, priced by rule 2.
+
+    The template half of :func:`_rule_within_definition`, and the ONE
+    reading of the salary refinement (plan step ``pay_calendar:C9``, task
+    plan#3940), the twin of :func:`is_loan_payment_definition`: the row
+    classifier asks it of its template, and the balance seam's estimate asks
+    it of a definition whose row does not exist yet
+    (:func:`._definition_cash.transaction_definition_cash_by_row`), so the
+    two decide rule 2 the same way by construction.
+
+    Args:
+        template: A transaction template, or ``None`` for a row whose
+            definition was deleted in this session (see
+            :func:`_rule_within_definition`).
+
+    Returns:
+        ``True`` when an active salary profile drives the definition's
+        amounts.
+    """
+    return (
+        template is not None
+        and template_amount_service.is_salary_linked_template(template)
     )
 
 
@@ -261,7 +288,7 @@ def transfer_amount_rule(xfer) -> AmountRule:
         KeyError: When the row names a relation this dispatch has no rule for,
             exactly as :func:`amount_rule` does and for the same reason.
     """
-    if xfer.amount_source_id is None:
+    if amount_ownership.owns_its_amount(xfer):
         return AmountRule.OWN
     return _TRANSFER_RELATION_RULES[
         _declared_relation(xfer.amount_source_id)
@@ -308,7 +335,7 @@ def is_loan_payment_definition(template) -> bool:
     :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row hangs
     off the definition.  The row classifier asks it of its template, and the
     balance seam's estimate asks it of a definition whose row does not exist
-    yet (:func:`._amount_source.definition_cash`), so the two decide rule 4
+    yet (:func:`._definition_cash.definition_cash_by_row`), so the two decide rule 4
     the same way by construction.
 
     ``getattr`` on the relationship rather than attribute access, for the
@@ -334,8 +361,9 @@ def is_loan_payment_definition(template) -> bool:
 # to :class:`~app.enums.AmountSourceEnum` -- ``credit_card:CC4c``'s finance
 # charge is the one already known to need one (finding **N-264**) -- raises at
 # this lookup instead of silently taking whichever branch an ``if`` chain happened
-# to end on.  ``tests/test_services/test_amount_source.py`` grades the table
-# against the enum, so the completeness is a predicate rather than a comment.
+# to end on.  ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
+# grades the table against the enum, so the completeness is a predicate rather
+# than a comment.
 _RELATION_RULES = {
     AmountSourceEnum.TEMPLATE: _rule_within_definition,
 }

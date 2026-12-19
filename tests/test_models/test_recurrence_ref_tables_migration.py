@@ -42,9 +42,10 @@ safe in-worker analogue (the same split the ledger-account-kind schema
 migration test uses).
 
 Enum <-> row parity and the ``ref_cache`` accessors are covered in
-``tests/test_ref_cache.py``; the "every enum value is inline-seeded by SOME
-migration AND listed in ``app/ref_seeds.py``" three-legged scan lives in
-``test_posting_ref_seed_parity.py``, which these enums are registered in.
+``tests/test_ref_cache/test_the_planning_vocabularies.py``; the "every enum
+value is inline-seeded by SOME migration AND listed in ``app/ref_seeds.py``"
+three-legged scan lives in ``test_posting_ref_seed_parity.py``, which these
+enums are registered in.
 
 "the identity sequence is ahead of its max id, so the next id-less INSERT
 cannot collide" USED to be asserted here for these three tables.  Plan step

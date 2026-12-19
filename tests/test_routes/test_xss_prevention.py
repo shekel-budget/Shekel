@@ -106,11 +106,11 @@ def _create_mortgage_account_with_params(seed_user):
 
     Routes through the ONE shared loan builder
     (:func:`tests._test_helpers.create_loan_account`), which inserts the
-    ``LoanParams``, the origination anchor event and rate the resolver
-    requires, AND opens the loan's genesis posting ledger in the same
+    ``LoanParams`` and the origination rate the resolver requires in one
     transaction -- exactly as ``loan.create_params`` does in production.
-    The hand-rolled block this replaced never opened that ledger, so the
-    escrow route ran against a loan in a state production cannot produce.
+    *The hand-rolled block this replaced never opened the stored ledger's
+    genesis postings, which the factory did until plan task plan#3132, so the
+    escrow route ran against a loan in a state production could not produce.*
 
     Returns:
         ``(account, params)`` -- the $200,000 mortgage originated
@@ -560,7 +560,9 @@ class TestXSSPrevention:
         """XSS in registration display_name is escaped in the navbar.
 
         Uses the unauthenticated ``client`` fixture to register a new
-        user, then logs in and checks the main page navbar.
+        user, then logs in.  A new account has no two-factor, so the login
+        gate holds it at setup (plan#3452), and the navbar checked is that
+        page's: ``base.html`` draws it on every signed-in page.
         """
         with app.app_context():
             # Register a new user with the XSS payload as display_name.

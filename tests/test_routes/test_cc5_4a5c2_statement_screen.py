@@ -11,8 +11,9 @@ SAYS is ruling **R-CC140** (the same day, "Short", replacing R-CC137's
 sentence), at the figure ruling **R-CC139** names (*"Don't display $120 if
 the bill is $135."*).  The service-level half (the offer set, the refused
 accept on Checking, the accept on the card) is
-``test_cc5_3_settle_tender::TestTheRowsClearingLinkStaysOnTheRowsAccount
-::test_the_matcher_never_moves_a_card_payment``.
+``test_cc5_3_settle_tender/test_the_tenders_books_and_links.py::
+TestTheRowsClearingLinkStaysOnTheRowsAccount::
+test_the_matcher_never_moves_a_card_payment``.
 
 Every figure here is a made-up example.
 """
@@ -428,23 +429,25 @@ class TestAHeldRowNothingCanPriceOrWorthNothing:
     ):
         """No amount model, no figure: among the unpriceable, as any row here is.
 
-        Unreachable from today's data (every production row still owns its
-        figure; ``AmountUnresolvable`` is live from the first per-kind
-        cutover), so the pricer is replaced for the one payment -- the way
-        ``test_batch`` reaches its own unreachable arms -- rather than
-        leaving the arm ungraded.
+        A held row's plan refuses only on a definition whose series states
+        no price on its day, a state no door writes, so the pricer answers
+        ``None`` for the one payment -- the way ``test_batch`` reaches its
+        own unreachable arms -- rather than leaving the arm ungraded.  The
+        arm prices its held payments as one set (ruling plan#4557), so the
+        set's answer is the one replaced.
         """
         with app.app_context():
             hotel, _card_account = _reverted_card_paid_hotel(
                 seed_user, seed_periods_today[0],
             )
             (payment,) = hotel.covering_movements
-            priced = _candidates.settlement_price
+            priced = _candidates.settlement_prices
             monkeypatch.setattr(
-                _candidates, "settlement_price",
-                lambda entry, basis: (
-                    None if entry.id == payment.id else priced(entry, basis)
-                ),
+                _candidates, "settlement_prices",
+                lambda entries, basis: {
+                    entry_id: None if entry_id == payment.id else price
+                    for entry_id, price in priced(entries, basis).items()
+                },
             )
 
             candidates = a_scope(seed_user).candidates

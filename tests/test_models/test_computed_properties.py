@@ -3,10 +3,10 @@ Shekel Budget App -- Model Computed Property Tests
 
 Tests for computed properties on models:
   - Transaction: what it contributes (the retired ``effective_amount``
-    rules, now ``cash_ledger.contribution_of`` for a row that has not settled
+    rules, now ``cash_ledger.contributions_by_key`` for a row that has not settled
     and ``row_valuation.settled_contribution`` for one that has), is_income,
     is_expense
-  - Transfer: what its amount resolves to (``resolve_transfer_amount``)
+  - Transfer: what its amount resolves to (``_resolve_transfer_amount``)
   - Category: display_name
   - PaycheckBreakdown: total_pre_tax, total_post_tax, total_taxes
 """
@@ -32,13 +32,14 @@ from app.services.paycheck_calculator import (
     TaxLines,
 )
 from app.services.pay_calendar import PayCadence
+from tests._tax_configs import own_year_rules
 from app.services.pay_rhythm import FixedDays
 from app.services import account_service
 from app.utils.dates import add_months
 from app.services.cash_ledger import (
+    amounts_by_key,
+    contributions_by_key,
     derived_amount_basis,
-    contribution_of,
-    resolve_transfer_amount,
 )
 from app.services.row_valuation import settled_contribution
 from tests._test_helpers import (
@@ -48,6 +49,7 @@ from tests._test_helpers import (
     default_settle_day,
     one_off_row_of,
     payback_row_of,
+    priced_alone,
     settle_day_columns,
 )
 from app.models.amount_ownership import AmountOwnership
@@ -130,12 +132,16 @@ class TestTransactionEffectiveAmount:
         readers are all settled-only, which reached a Projected row's plan only
         through the fall-through that step deleted (finding **BAL-465**).  The
         producer for what a row that has NOT settled contributes is
-        :func:`~app.services.cash_ledger.contribution_of`, and it always was;
-        the figure asserted is unchanged, and so is the rule under test.
+        :func:`~app.services.cash_ledger._amounts._contribution_of`, and it always was;
+        the figure asserted is unchanged, and so is the rule under test.  It is
+        asked of the set door, ``contributions_by_key``, with the row a set of
+        one since plan step plan#4093 (ruling plan#4123: callers price a set).
         """
         with app.app_context():
             txn = self._make_txn(seed_user, seed_periods, "Projected", Decimal("150.00"))
-            assert contribution_of(txn, amount_basis_for(txn)) == Decimal("150.00")
+            assert priced_alone(
+                contributions_by_key, txn, amount_basis_for(txn),
+            ) == Decimal("150.00")
 
     # ── The case that arrived at plan step X-c2c2c ───────────────────
     #
@@ -364,12 +370,15 @@ class TestTransferAmountResolves:
     """What ``budget.transfers.amount`` resolves to, after the property went.
 
     ``Transfer.effective_amount`` was deleted at plan step X-au-c2 and these
-    cases were retargeted onto :func:`cash_ledger.resolve_transfer_amount`, the
-    rule that answers the same question under the amount model.  They are NOT
+    cases were retargeted onto ``cash_ledger.resolve_transfer_amount`` (private
+    since plan step plan#4093), the rule that answers the same question under
+    the amount model.  They are NOT
     equivalent and the difference is the point: the property zeroed a Cancelled
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already
-    has between ``resolve_transaction_amount`` and ``contributed_amount``.
+    has between ``_resolve_transaction_amount`` and ``contributed_amount``.
+    Each case asks it through the set door, ``amounts_by_key``, with the
+    transfer a set of one since plan step plan#4093 (ruling plan#4123).
 
     **The zeroing arm went with the property because it had no consumer.**  An
     AST census at X-au-c2 found ZERO reads of ``Transfer.effective_amount``
@@ -420,8 +429,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Projected", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -435,8 +444,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Paid", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -459,8 +468,8 @@ class TestTransferAmountResolves:
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Cancelled", Decimal("500.00"),
             )
-            assert resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                amounts_by_key, xfer,
                 derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -511,6 +520,7 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
             deductions=DeductionBreakdown(
                 pre_tax=[
                     PricedLine(
@@ -537,6 +547,7 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
             deductions=DeductionBreakdown(
                 post_tax=[
                     PricedLine(
@@ -568,6 +579,7 @@ class TestPaycheckBreakdownTotals:
                 state=Decimal("130.00"),
                 social_security=Decimal("178.85"),
                 medicare=Decimal("41.83"),
+                rules=own_year_rules(2026),
             ),
         )
         assert breakdown.taxes.total == Decimal("650.68")
@@ -583,6 +595,7 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_pre_tax == Decimal("0")
         assert breakdown.deductions.total_post_tax == Decimal("0")
@@ -610,6 +623,7 @@ class TestPaycheckBreakdownTotals:
                 state=Decimal("100.00"),
                 social_security=Decimal("75.00"),
                 medicare=Decimal("25.00"),
+                rules=own_year_rules(2026),
             ),
             deductions=DeductionBreakdown(
                 pre_tax=[
@@ -655,6 +669,7 @@ class TestPaycheckBreakdownTotals:
                 gross_biweekly=Decimal("2000.00"),
                 net_pay=Decimal("2000.00"),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.earnings.net_pay == Decimal("2000.00")
         assert breakdown.deductions.total_pre_tax == Decimal("0")
@@ -684,6 +699,7 @@ class TestPaycheckBreakdownTotals:
                 state=Decimal("200.00"),
                 social_security=Decimal("0"),
                 medicare=Decimal("0"),
+                rules=own_year_rules(2026),
             ),
             deductions=DeductionBreakdown(
                 pre_tax=[

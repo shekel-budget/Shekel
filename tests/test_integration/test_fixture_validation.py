@@ -32,8 +32,13 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
+    priced_alone,
 )
-from tests.conftest import SEED_USER_BOOTSTRAP_START
+from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
+from tests._trusted_devices import device_cookie_name
+from tests._two_factor_sign_in import (
+    SEED_COMPANION_EMAIL, SEED_COMPANION_PASSWORD, sign_in_from_a_trusted_browser,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._definition_price import newest_price
 
@@ -176,6 +181,26 @@ class TestSecondAuthClient:
         assert resp.status_code == 200
 
 
+class TestTheSharedSignIn:
+    """The one shared sign-in refuses an account it could not sign in past setup."""
+
+    def test_an_account_without_two_factor_is_refused_by_name(
+        self, app, client, seed_companion,
+    ):
+        """The seed companion, made without two-factor, is refused before any trust is written.
+
+        Through ``User.has_two_factor``, the property the login gate reads:
+        signed in by password she would be held at setup, so a trusted browser
+        could not stand in for her code.
+        """
+        with app.app_context():
+            with pytest.raises(AssertionError, match="has no two-factor"):
+                sign_in_from_a_trusted_browser(
+                    client, SEED_COMPANION_EMAIL, SEED_COMPANION_PASSWORD, "/companion/",
+                )
+            assert client.get_cookie(device_cookie_name(seed_companion["user"].id)) is None
+
+
 class TestSeedFullUserData:
     """Validate the seed_full_user_data fixture."""
 
@@ -239,8 +264,8 @@ class TestSeedFullUserData:
         data = seed_full_user_data
         assert isinstance(newest_price(data["template"]), Decimal)
         assert isinstance(
-            cash_ledger.resolve_transaction_amount(
-                data["transaction"],
+            priced_alone(
+                cash_ledger.amounts_by_key, data["transaction"],
                 cash_ledger.derived_amount_basis(data["user"].id, data["scenario"].id),
             ),
             Decimal,
@@ -318,11 +343,11 @@ class TestSeedFullSecondUserData:
         b = seed_full_second_user_data
 
         assert newest_price(a["template"]) != newest_price(b["template"])
-        assert cash_ledger.resolve_transaction_amount(
-            a["transaction"],
+        assert priced_alone(
+            cash_ledger.amounts_by_key, a["transaction"],
             cash_ledger.derived_amount_basis(a["user"].id, a["scenario"].id),
-        ) != cash_ledger.resolve_transaction_amount(
-            b["transaction"],
+        ) != priced_alone(
+            cash_ledger.amounts_by_key, b["transaction"],
             cash_ledger.derived_amount_basis(b["user"].id, b["scenario"].id),
         )
         assert a["savings_goal"].target_amount != b["savings_goal"].target_amount
@@ -430,8 +455,8 @@ class TestGenerateRowOf:
                 db.session, seed_user, amount="1234.56",
             )
             row = generate_row_of(template, seed_periods[0])
-            assert cash_ledger.resolve_transaction_amount(
-                row,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, row,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -593,8 +618,8 @@ class TestOneOffRowOf:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
             )
             assert row.category_id is None
-            assert cash_ledger.resolve_transaction_amount(
-                row,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, row,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),
@@ -725,8 +750,8 @@ class TestGenerateTransferOf:
                 db.session, seed_user, savings, amount="321.09",
             )
             xfer = generate_transfer_of(template, seed_periods[0])
-            assert cash_ledger.resolve_transfer_amount(
-                xfer,
+            assert priced_alone(
+                cash_ledger.amounts_by_key, xfer,
                 cash_ledger.derived_amount_basis(
                     seed_user["user"].id, seed_user["scenario"].id,
                 ),

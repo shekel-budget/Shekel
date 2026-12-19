@@ -10,7 +10,8 @@ reason (ruling plan#2449), and mentions the developer once for each thing one wa
 card on (:class:`Reason`; rulings plan#2450, plan#2467).  The third is the Monday lock
 refresh, over the lock alone (:func:`lock_unversioned`): it judges the week's lock by it
 before any pull request carries it, and each package it moves alone with
-``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card.
+``pyproject.toml`` as it is, to keep that change only where the walk finds it needs a card or
+uv refuses to install it (plan#4406).
 
 **A version-only change moves only version data in each file it changes** (:func:`moves`),
 and only in the files that pin versions (:func:`pins_versions`):
@@ -44,10 +45,13 @@ and only in the files that pin versions (:func:`pins_versions`):
   (``docker-compose*.yml``), each pinning an image by tag and digest
   (``name:<version><variant>@sha256:<digest>``): only the tag's version and the digest
   move, the image's name, the tag's variant (``-alpine``) and the rest of the line as they
-  were.  **An image's version is read from its tag alone** (ruling plan#2474): Docker pulls
-  a digest only from the image's own repository, so no other repository's image can stand
-  in, and which digests a tag named before cannot be read, so whether a digest is its tag's
-  is not asked.
+  were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, say,
+  as the daily scan's does, ruling plan#3704), which is part of the line and no part of the
+  version, as a ``uses:`` line's release is read: the major is read from the digits, and a
+  move that adds or drops the ``v`` moves more than the version.  **An image's version is
+  read from its tag alone** (ruling plan#2474): Docker pulls a digest only from the image's
+  own repository, so no other repository's image can stand in, and which digests a tag named
+  before cannot be read, so whether a digest is its tag's is not asked.
 - a ``uses:`` line of a workflow or of one of this repository's own actions (the files
   Dependabot's ``github-actions`` entry moves), pinning an action by commit with its
   release beside it (``owner/repo@<sha> # v<version>``): only the commit and the release
@@ -85,7 +89,9 @@ update moved: each
 package the lock holds at its version, a lock forked by environment pinning each version a
 name holds, and each line of any other such file that pins one, by what it pins and its
 version as the line spells it, the tag's version through the digest
-(``3.14-slim@sha256:<digest>``) or the commit through the release (``<commit> # v7.0.1``).
+(``3.14-slim@sha256:<digest>``, and ``0.121.2-nonroot@sha256:<digest>`` from a tag
+``v0.121.2-nonroot``, the ``v`` no part of it) or the commit through the release
+(``<commit> # v7.0.1``).
 A line pinning by any other form (a tag alone, a tag naming no version, an action of this
 repository's own) pins none this module reads.
 
@@ -93,13 +99,14 @@ repository's own) pins none this module reads.
 pins, compared over the files that differ.  The release tool's listing of a release's versions
 reads production's and, apart, the rest of each tree (``tools/release/_changes.py``), and
 :func:`versions_waiting`, the question the daily job's mention of a release
-(``tools/update/due.py``) and ``quill next`` both ask of ``dev`` against ``main`` (rulings
-plan#2829, plan#2876), reads the whole tree: ``main`` runs its own copy of every workflow, so a
-version only they pin still waits for a release.  A pinning
-file one side holds no copy of pins every version against none there, so while ``main`` holds
-no lock (until the first release of plan#1183) every locked package reads as waiting: true, as
-a release would bring them all, and never a list anyone is shown, since the job reaches
-``main`` in that same release and :func:`due_line` prints only how many.
+(``tools/update/due.py``) and the session-start hook's line (:func:`due_line`) both ask of
+``dev`` against ``main`` (rulings plan#2829, plan#2876, plan#4305), reads the whole tree:
+``main`` runs its own copy of every workflow, so a version only they pin still waits for a
+release.  A pinning file one side holds no copy of pins every version against none there,
+so while ``main`` holds no lock (until the first release of plan#1183) every locked package
+reads as waiting: true, as a release would bring them all, and never a list anyone is shown,
+since the job reaches ``main`` in that same release and :func:`due_line` prints only how
+many.
 
 **What a lock change does to versions alone** (:func:`lock_moves`) is :func:`lock_change`'s
 reading with no judgment: the Monday refresh's reading of each lock it makes from an edited
@@ -118,7 +125,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from tools.ci.gitcmd import DEV, MAIN, git, tracking
+from tools.ci.gitcmd import DEV, MAIN, GitError, git, tracking
 from tools.quill._exits import described
 from tools.quill._production import DOCKERFILE, differences, tree
 
@@ -130,8 +137,10 @@ _FILE_MODES = ("100644", "100755")
 #: part after.
 _RELEASE = re.compile(r"(?:(?P<epoch>[0-9]+)!)?(?P<release>[0-9]+(?:\.[0-9]+)*)")
 #: An image pinned by tag and digest, the tag a version and a variant: what it pins, the
-#: version, the variant and the digest.
-_IMAGE = (r"(?P<what>[^\s@]+):(?P<version>[0-9]+(?:\.[0-9]+)*)(?P<variant>[A-Za-z0-9_.-]*)"
+#: version, the variant and the digest.  A ``v`` before the version (ruling plan#3704) stands
+#: outside every group, so it is part of the line's frame (:func:`_frame`) and no part of
+#: the version :func:`_major` reads.
+_IMAGE = (r"(?P<what>[^\s@]+):v?(?P<version>[0-9]+(?:\.[0-9]+)*)(?P<variant>[A-Za-z0-9_.-]*)"
           r"@sha256:(?P<exact>[0-9a-f]{64})")
 #: What a package from a registry may change where its version does not move: its files, a
 #: source distribution and wheels, each with its hash.
@@ -192,8 +201,8 @@ class Reason:
 class Pin:
     """One version a file pins (:func:`pinned`): ``what`` (a package, an image, an action)
     at ``version``, a package's as the lock holds it, an image's as its
-    line spells its tag's version through its digest, an action's its commit through its
-    release."""
+    line spells its tag's version through its digest (a ``v`` before the version no part of
+    it), an action's its commit through its release."""
 
     what: str
     version: str
@@ -808,8 +817,8 @@ def unversioned_between(root: Path, old: str, new: str) -> tuple[Reason, ...]:
     """Why the change from commit ``old`` to commit ``new`` is no change that moves pinned
     versions alone, none across a major, over every file of the tree it changes, each a
     :class:`Reason` (:func:`_reasons`); none when it is one: the daily update queue's
-    reading, which leaves a pull request with a reason and mentions the developer once for
-    each thing it waits on.
+    reading, which leaves a pull request with a reason and tells so once for each thing it
+    waits on.
 
     Raises:
         tools.ci.gitcmd.GitError: when git cannot read either commit, or a file it changes.
@@ -922,21 +931,38 @@ def versions_waiting(root: Path) -> tuple[Moved, ...]:
                                             tree(root, tracking(DEV))))
 
 
-def due_line(root: Path) -> str | None:
-    """The line ``quill next`` prints while a release is due for a version (ruling plan#2829,
-    option D), by :func:`versions_waiting` over the references its read of git just fetched;
-    None while none is.  It says how many and lists none of them, and what it says is for a
-    session to pass on to the developer, never a step to take: a release starts only on his
-    word.  A pin that cannot be read is said so too, and stops none of ``next``'s other lines.
+#: The words that open :func:`due_line`'s line when whether a release is due cannot be said.
+_DUE_UNKNOWN = "RELEASE DUE UNKNOWN"
 
-    Raises:
-        tools.ci.gitcmd.GitError: when git cannot read either branch.
+
+def due_line(root: Path, unfetched: str | None = None) -> str | None:
+    """The line a session is told while a release is due for a version (ruling plan#2829,
+    option D), by :func:`versions_waiting` over the references as last fetched; None while
+    none is.  The session-start hook prints it, after its fetch
+    (:mod:`tools.quill.release_due`, ruling plan#4305), and the old ``quill next`` after its
+    read of git.  It says how many and lists none of them, and what it says is for a session
+    to pass on to the developer, never a step to take: a release starts only on his word.  A
+    branch, or a pin, that cannot be read is said so too, never raised, so it stops none of
+    the lines printed beside it.
+
+    ``unfetched`` says why ``dev`` and ``main`` could not be fetched just before (the hook's
+    fetch), None when they were.  A line read from copies that could not be fetched says so,
+    since a release can have gone out or come due since: where those copies pin the same
+    versions it is unknown, never the silence that means none is due.  A line that could not
+    read them never says it read them.
     """
+    why = f"they could not be fetched now: {unfetched}"
+    stale = "" if unfetched is None else f"; read from dev and main as last fetched, since {why}"
     try:
         versions = versions_waiting(root)
+    except GitError as error:
+        return (f"{_DUE_UNKNOWN}: dev or main cannot be read: {described(error)}"
+                + ("" if unfetched is None else f"; and {why}"))
     except NotVersions as error:
-        return f"RELEASE DUE UNKNOWN: a pin on dev or main cannot be read: {described(error)}"
-    if not versions:
+        return f"{_DUE_UNKNOWN}: a pin on dev or main cannot be read: {described(error)}{stale}"
+    if versions:
+        return (f"RELEASE DUE: dev and main pin different versions ({len(versions)}) -- tell the "
+                f"developer; only his word starts a release (/release){stale}")
+    if unfetched is None:
         return None
-    return (f"RELEASE DUE: dev and main pin different versions ({len(versions)}) -- tell the "
-            "developer; only his word starts a release (/release)")
+    return f"{_DUE_UNKNOWN}: dev and main, as last fetched, pin the same versions, but {why}"

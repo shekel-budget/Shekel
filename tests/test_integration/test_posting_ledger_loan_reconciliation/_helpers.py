@@ -10,15 +10,15 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.account import Account
-from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import loan_ledger, loan_loaders, loan_resolver, posting_service
-from app.services import amortization_engine
-from app.services.ledger_lines import LOAN_KINDS
-from app.services.loan_resolver._periods import _replay_from_anchor
-from app.utils.money import round_money
+from app.services import loan_ledger
+# The two families' kind tables are the chart's own, package-private since plan
+# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# two under different columns); a family filter reads them by name so the fact
+# keeps one spelling.
+from app.services.ledger_lines._chart import _LOAN_KINDS
 from app.utils.balance_predicates import settled_status_ids
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
@@ -26,12 +26,10 @@ from tests._ledger_reads import (
     account_net,
     loan_correction_lines,
     posted_loan_balance_at,
-    posted_loan_balance_map,
     scenario_lines,
     trial_balance,
 )
-from tests._stored_ledger import entries_violating_balance
-from tests._ledger_parity import assert_ledger_parity
+from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
@@ -42,10 +40,11 @@ from tests._test_helpers import (
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
 # distinct so a correct interest figure proves the walk's anchor reset); see
-# SPLIT_LOAN in tests/_test_helpers.py.  _P1/_P2/_P3 are the seed_periods indices
+# SPLIT_LOAN in tests/_test_helpers/_loans.py.  _P1/_P2/_P3 are the seed_periods indices
 # (payment_day=1) due 02-01 / 03-01 / 04-01 -- distinct months after the anchor,
-# so the resolver's biweekly-collision redistribution never shifts a date and the
-# parallel run is exact.
+# so each payment pays its own installment and each month's interest is charged
+# once (a due-month collision is its own case,
+# ``test_biweekly_due_month_collision_charges_the_month_once``).
 _ORIGINATION_PRINCIPAL = SPLIT_LOAN.origination_principal
 
 
@@ -70,6 +69,27 @@ _P2 = SPLIT_LOAN.p2
 _P3 = SPLIT_LOAN.p3
 
 
+# The contract's level monthly P&I for SPLIT_LOAN, worked by hand: $250,000 at
+# 6% over 360 months from origination (the true-up re-bases the balance, not
+# the payment), i = 0.06 / 12 = 0.005:
+#   250000 * 0.005 / (1 - 1.005 ** -360) = 1498.876... -> 1498.88.
+# A case paying exactly this is ON SCHEDULE: no extra and no short principal.
+# Against the $100,000 true-up each month then books, by hand:
+#   month 1: interest round(100000.00 * 0.005) = 500.00, principal 998.88,
+#            balance 99,001.12;
+#   month 2: interest round( 99001.12 * 0.005) = 495.01, principal 1,003.87,
+#            balance 97,997.25.
+_SCHEDULED_PI = Decimal("1498.88")
+
+
+# The balance after one and after two on-schedule months (the arithmetic is at
+# :data:`_SCHEDULED_PI`).
+_ONE_SCHEDULED_MONTH = Decimal("99001.12")
+
+
+_TWO_SCHEDULED_MONTHS = Decimal("97997.25")
+
+
 # The origination a case takes when a payment is walked BEFORE its true-up: the
 # month before P1's 02-01 installment (plan step recurrence:R16-c-2, ruling
 # R-R101).  Every contractual installment from origination is charged now, so
@@ -79,7 +99,7 @@ _ORIGINATION_BEFORE_P1 = date(2026, 1, 1)
 
 
 # The frozen as-of: after every payment period used, so each settled payment is
-# historical (eligible) and the resolver / wiring see the same today.
+# historical (eligible) and every read sees the same today.
 _AS_OF = date(2026, 5, 15)
 
 
@@ -169,16 +189,17 @@ def _settle(
 ):
     """Settle a Checking -> loan payment transfer through the service.
 
-    Routes through ``create_settled_transfer`` (the sole transfer writer), which
-    posts the Step-2 cash entry AND fires the Commit-5 wiring that posts the
-    Step-4 correction -- so the returned payment is fully posted, exactly as
-    marking it Paid produces it.
+    Routes through ``create_settled_transfer``, which settles it through
+    ``transfer_service`` (the sole transfer writer) exactly as marking it Paid
+    does.  It also posted the payment's stored ledger entries until plan step
+    plan#2914 stopped saves writing the stored ledger; the worked-out read books
+    the same lines from the records.
 
     Settles ON the period's start by default (``settled_on=None``), so the
-    payment is visible from its period start under C2's settled-date clock -- the
-    on-time basis the resolver's confirmed-payment eligibility uses, keeping the
-    reader-vs-resolver parallel run exact.  A test exercising an early / late
-    settle passes an explicit ``settled_on`` civil date.
+    payment is visible from its period start under C2's settled-date clock, so a
+    per-period read moves exactly at a period start and each period's hand-worked
+    balance is one figure.  A test exercising an early / late settle passes an
+    explicit ``settled_on`` civil date.
     """
     return create_settled_transfer(
         user, _db.session, user["account"], loan, period,
@@ -199,7 +220,7 @@ def _settle(
 def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
     """Sum a loan's four component lines (interest, escrow, refund, opening equity).
 
-    Keyed on the loan's own :data:`~app.services.ledger_lines.LOAN_KINDS` keys,
+    Keyed on the loan's own :data:`~app.services.ledger_lines._chart._LOAN_KINDS` keys,
     the lines the correction backs the non-principal onto and the opening and
     true-ups' counter.  Their net is ``sum(interest + escrow + excess)`` across
     the loan's payments plus the opening-equity legs, so it is the amount moved
@@ -208,7 +229,7 @@ def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
     return sum(
         (
             line.amount for line in scenario_lines(_db.session, scenario_id)
-            if line.key.kind in LOAN_KINDS and line.key.record_id == loan_account_id
+            if line.key.kind in _LOAN_KINDS and line.key.record_id == loan_account_id
         ),
         Decimal("0.00"),
     )
@@ -266,71 +287,6 @@ def _independent_settled_income_cash(
 # ---------------------------------------------------------------------------
 
 
-def _resolver_balance(
-    loan_account_id: int, scenario_id: int, as_of: date
-) -> Decimal:
-    """Return the un-seeded anchor-replay balance -- the parallel reference.
-
-    The oracle's genuinely independent producer: it replays the SCHEDULED payment
-    (``principal = period_pi - interest``) forward from the latest anchor and
-    discards the cash, so it NEVER reads the posted ledger -- the load-bearing
-    property the whole parallel run rests on (module docstring invariants 1 / 7).
-
-    Since the read switch (plan Section 8) the PRODUCTION balance reads the
-    ledger's facts (the seam's fold; the seeded resolver threaded the confirmed
-    balance in until plan step D2a deleted its balance field entirely) -- so a
-    production window here would make the "resolver" read the very ledger it is
-    meant to cross-check, collapsing the parallel run to a tautology.  This
-    helper therefore runs the production replay derivation directly, on the
-    production feed, preserving the schedule-replay reference.  The
-    production path is verified separately -- that it equals the
-    ledger off-schedule is the read switch, pinned by
-    ``TestReadSwitchProductionPath``.
-
-    **It takes its OWN inputs, and that is plan step balance:X-bl-2b** (finding
-    **N-432**).  The replay reads three dates per payment and NO amount, but
-    this assembled its feed through ``loan_payment_service.load_loan_context``,
-    which prices every row through the amount model -- so the reference's
-    import closure was **101 modules** where its own arithmetic needs **45**,
-    and an ``AmountUnresolvable`` could break a control that reads no figure.
-    Every module in that closure is a module this reference has to be right
-    about; the amount-free feed
-    (:func:`app.services.loan_ledger.payment_installments`) removes 56 of them.
-    """
-    params = loan_loaders.load_loan_params(loan_account_id)
-    assert params is not None, "loan is not resolvable (no LoanParams)"
-    # The DATES alone -- no pricing tier behind them.  ``options=()`` and
-    # ``leg_options=()`` because nothing here traverses a relationship on the
-    # settled rows or on the projected legs' parents.
-    installments = loan_ledger.payment_installments(
-        loan_account_id, scenario_id, params,
-        options=(), leg_options=(),
-    )
-    periods = loan_resolver.resolve_periods(
-        params, loan_loaders.load_rate_changes(loan_account_id),
-    )
-    # The replay derivation directly (``LoanState.current_balance`` carried it
-    # until plan step D2a deleted the field): unchanged as the oracle's
-    # independent schedule-replay reference.  ``slotted_dates`` is the ONE
-    # biweekly-collision assignment, shared with the priced feed's
-    # ``prepare_payments_for_engine``, so the two cannot resolve a collision
-    # differently.  It is called MODULE-QUALIFIED on purpose: the roots control
-    # below reads this body's qualifiers, and a bare name would hide the
-    # dependency from it.
-    return round_money(
-        _replay_from_anchor(
-            anchor_events=loan_loaders.load_loan_anchor_facts(params),
-            periods=periods,
-            payments=amortization_engine.slotted_dates(
-                [installment.dates for installment in installments],
-                params.payment_day,
-            ),
-            payment_day=params.payment_day,
-            as_of=as_of,
-        ).balance_as_of
-    )
-
-
 def _ledger_balance(loan_account_id: int, scenario_id: int) -> Decimal:
     """Return the ledger's genesis view of the current balance.
 
@@ -366,30 +322,6 @@ def _posted_balance(
     assert result is not None, (
         f"posting window returned None for configured loan {loan_account_id} in "
         f"scenario {scenario_id} -- no OPENING posting where one was expected"
-    )
-    return result
-
-
-def _posted_period_map(
-    loan_account_id: int, scenario_id: int, periods: list[PayPeriod],
-) -> "dict[int, Decimal]":
-    """Return the dated posting window at every period END (the per-period form).
-
-    :func:`tests._ledger_reads.posted_loan_balance_map` -- the scalar window
-    applied at each period's END, which is what lets the early-settle parallel
-    run below check period boundaries past the frozen today (no posted entry in
-    these fixtures is dated later, so such a period carries the confirmed sum
-    flat).  Because it IS the scalar per period, never assert the two agree --
-    that identity cannot fail; the assertions here are against the independent
-    resolver.  Asserts non-``None`` for the same reason as
-    :func:`_posted_balance`.
-    """
-    result = posted_loan_balance_map(
-        loan_account_id, scenario_id, periods,
-    )
-    assert result is not None, (
-        f"posting window map returned None for configured loan {loan_account_id} "
-        f"in scenario {scenario_id} -- no OPENING posting where one was expected"
     )
     return result
 
@@ -438,40 +370,30 @@ def _assert_completeness(loan_account_id: int, scenario_id: int) -> None:
 
 
 def _assert_loan_reconciles(loan, scenario_id: int) -> None:
-    """Assert a loan's whole ledger reconciles: three-way + completeness + trial.
+    """Assert a loan's whole ledger reconciles: invariant + completeness + trial.
 
     The production-wide sweep run after each fixture's mutations (plan 8.3 / 8.4 /
     8.7).  It ties together, for one loan in one scenario:
 
-    * (a) the store's reader ``account_posting_total`` equals the worked-out net
-      of the loan's own line -- the store has caught up with the read;
-    * (b) the loan-aware superseding invariant, on the read and the independent
+    * (a) the loan-aware superseding invariant, on the read and the independent
       source query: ``linked_net == settled_income_cash - per_loan_correction_net``
       (the loan nets to cash minus the non-principal moved off it);
-    * (c) the same invariant through the store's readers
-      (``account_posting_total == settled_transfer_effect - per_loan_net``);
-    * (d) completeness -- every eligible payment owing a correction has one;
-    * (e) the stored journal's per-entry balance and the read's zero whole-ledger
-      trial balance;
-    * (f) the ledger worked out from the records equals the stored one to the
-      cent per (chart row, paycheck, day) over the scenario owner's whole
-      ledger, every loan's anchors and payment splits included (plan task
-      plan#2527).  It grades the STORE against the loan walk -- its filing,
-      its chart rows, whether it has caught up -- and no split VALUE: the
-      read and the writer take the split from the one walk, so a wrong split
-      moves both alike.
+    * (b) ``settled_transfer_effect``, a read of the records, equals that
+      independent source query;
+    * (c) completeness -- every eligible payment owing a correction has one;
+    * (d) the read's zero whole-ledger trial balance.
 
     IMPORTANT -- this is a STRUCTURAL / reader-consistency sweep, NOT a split-VALUE
-    check.  (a)/(b)/(c)/(e) are accounting IDENTITIES: given Step 2 is correct and
-    every correction balances (both DB-enforced by ``ck_account_postings_balanced``),
-    they hold no matter WHAT interest/principal the split posted -- if the split
+    check.  (a)/(b)/(d) are accounting IDENTITIES: given Step 2 is correct and
+    every correction balances, they hold no matter WHAT interest/principal the
+    split booked -- if the split
     booked interest 700 instead of 500, ``per_loan`` and the loan leg both shift and
     the identities still pass (this is why, in the injected-``+$10`` experiment, only
     the two invariant-only tests survived).  So every caller MUST pair this with a
-    value assertion -- a parallel-run ``ledger == resolver`` or a hand-computed
-    literal -- which is what actually pins the split; the sweep's job is to catch a
+    value assertion -- a hand-computed literal, its arithmetic shown -- which is
+    what actually pins the split; the sweep's job is to catch a
     reader / scenario-scope / routing / balance defect the value checks do not.
-    (b)/(c) also assume the loan has NO OUTBOUND transfer:
+    (a)/(b) also assume the loan has NO OUTBOUND transfer:
     ``_independent_settled_income_cash`` sums transfers INTO the loan only, which
     restates ``settled_transfer_effect`` faithfully only while every loan side is a
     to-side (income) -- true for a payment, false for a hypothetical disbursement.
@@ -481,35 +403,22 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     transfer touching a loan is a payment IN by construction.
     """
     loan_id = loan.id
-    linked_reader = posting_service.account_posting_total(loan_id, scenario_id)
     linked_read = account_net(_db.session, loan_id, scenario_id)
     per_loan = _per_loan_correction_net(loan_id, scenario_id)
     income_independent = _independent_settled_income_cash(loan_id, scenario_id)
-    income_reader = posting_service.settled_transfer_effect(loan_id, scenario_id)
+    income_reader = settled_transfer_effect(loan_id, scenario_id)
 
-    # (a) the store's reader == the worked-out net of the loan's own line.
-    assert linked_reader == linked_read, (
-        f"loan {loan_id}: account_posting_total {linked_reader} != worked-out "
-        f"linked net {linked_read} in scenario {scenario_id}"
-    )
-    # (b) superseding invariant, on the read and the independent source query.
+    # (a) superseding invariant, on the read and the independent source query.
     assert linked_read == income_independent - per_loan, (
         f"loan {loan_id}: linked net {linked_read} != income cash "
         f"{income_independent} - non-principal corrections {per_loan}"
     )
-    # (c) superseding invariant through the store's readers.
+    # (b) the records' settled-transfer effect == the independent query.
     assert income_reader == income_independent, (
         f"loan {loan_id}: settled_transfer_effect {income_reader} != independent "
         f"income cash {income_independent}"
     )
-    assert linked_reader == income_reader - per_loan, (
-        f"loan {loan_id}: account_posting_total {linked_reader} != "
-        f"settled_transfer_effect {income_reader} - corrections {per_loan}"
-    )
-    # (d) completeness.
+    # (c) completeness.
     _assert_completeness(loan_id, scenario_id)
-    # (e) the store's per-entry balance + the read's trial balance.
-    assert entries_violating_balance() == []
+    # (d) the read's trial balance.
     assert trial_balance(_db.session) == Decimal("0")
-    # (f) parity with the worked-out ledger.
-    assert_ledger_parity(_db.session, scenario_id)

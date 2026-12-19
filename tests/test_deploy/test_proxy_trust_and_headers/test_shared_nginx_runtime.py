@@ -1,0 +1,418 @@
+"""Proxy trust tests (C-33, F-156): the shared nginx config run against a stub upstream,
+adding none of the app's four security headers (ruling plan#4210) and sending a
+version-free ``Server`` header on a 200 and on a 502, and the ``X-Forwarded-For`` it sends
+upstream (ruling plan#4213).
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.test_deploy._compose import NGINX_TEST_IMAGE
+
+from ._echo_upstream import SAW_FORWARDED_FOR
+from ._helpers import (
+    SECURITY_HEADERS,
+    _docker_available,
+    run_captured,
+    shared_nginx_mounts,
+    stage_synthetic_cert,
+)
+
+
+# The stub upstream's script, mounted into its container.
+_ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
+
+# What the client claims in X-Forwarded-For on the 200 capture, from RFC 5737
+# TEST-NET-3: nginx must pass on the address it saw instead.
+_FORGED_CLIENT = "203.0.113.66"
+
+
+def _docker_or_skip(what: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``docker *args`` and return its result; when it exits non-zero,
+    skip the test, saying ``what`` failed and quoting docker's stderr.
+    """
+    result = run_captured(["docker", *args])
+    if result.returncode != 0:
+        pytest.skip(f"{what}: {result.stderr}")
+    return result
+
+
+def _answers_200(host_port: str) -> bool:
+    """Probe the test nginx's HTTPS port until it answers 200, for about
+    10 s (40 probes a quarter second apart), and say whether it did.
+
+    Only a 200 shows both layers up: until nginx listens, curl cannot
+    connect, and until the stub upstream answers, nginx sends a 502.
+    """
+    for _ in range(40):
+        ready = run_captured(
+            [
+                "curl", "--silent", "--insecure",
+                "--max-time", "1",
+                "--output", "/dev/null",
+                "--write-out", "%{http_code}",
+                f"https://localhost:{host_port}/",
+            ]
+        )
+        if ready.returncode == 0 and ready.stdout == "200":
+            return True
+        time.sleep(0.25)
+    return False
+
+
+# 120s per-test timeout for the runtime header class.  The default
+# in pytest.ini covers Python-only tests; orchestrating a stub
+# upstream + Nginx on a user-defined Docker network needs more
+# headroom for the (possibly cold-cache) image pulls, the network
+# create/destroy, the readiness probes, and the curl probes.
+# Steady-state runs complete in ~10-15s on a hot Docker daemon.
+@pytest.mark.timeout(120)
+@pytest.mark.docker
+class TestSharedNginxRuntimeHeaders:
+    """End-to-end test: run the real shared Nginx config inside a
+    container against a real stub upstream and confirm Nginx adds
+    none of the four security headers, whose one home is the app
+    (ruling plan#4210), on BOTH a 200 response (upstream up) AND a
+    502 response (upstream stopped mid-test).  The stub sets none of
+    them, so any that arrives is Nginx's.  The 502 is a page Nginx
+    makes itself, so it is where a header set only on Nginx's own
+    pages would show.
+
+    The shared Nginx config uses
+    ``resolver 127.0.0.11 valid=30s ipv6=off;`` -- Docker's embedded
+    DNS, which exists ONLY on user-defined networks.  Running the
+    container with the default ``bridge`` driver makes the resolver
+    unreachable and any ``proxy_pass`` to a variable-derived
+    upstream hangs.  So this fixture creates a user-defined Docker
+    network for the run, attaches both the stub upstream container
+    (named ``shekel-prod-app`` so Docker DNS hands out the right
+    address) and the Nginx container.  The stub upstream is a
+    python:3.14-alpine container that backgrounds ``python -m
+    http.server 8000`` and hands PID 1 to ``tail -f /dev/null`` so
+    the container -- and its ``shekel-prod-app`` network alias --
+    outlives the server.  headers_502 forces the 5xx by killing only
+    the recorded server PID in place: nginx then connects to a
+    still-routable container IP and gets an immediate TCP RST (a
+    fast, deterministic 502), instead of the unrouted-IP hang a
+    ``docker stop`` of an ``--rm`` stub produced -- which timed curl
+    out on CI's Docker network.  This also faithfully models the
+    real failure (gunicorn process dies, container stays up).
+
+    Skipped when Docker is not available on the test host.
+    """
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def synthetic_cert_dir(cls, tmp_path_factory) -> Path:
+        """A self-signed cert and key, staged by ``stage_synthetic_cert``,
+        so the ``listen 443 ssl;`` directive in shekel.conf finds them at
+        /etc/nginx/certs/.
+        """
+        return stage_synthetic_cert(tmp_path_factory.mktemp("rt_certs"))
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def running_stack(cls, synthetic_cert_dir: Path):
+        """Bring up the network + stub upstream + Nginx, yield the
+        ``(host_port, stub_container_name)`` pair, then tear
+        everything down.
+
+        Containers and the network are namespaced with the test PID
+        so parallel test runs (or a stale leftover from a previous
+        crash) do not collide.
+        """
+        if not _docker_available():
+            pytest.skip(
+                "docker not available; cannot run the stack"
+            )
+
+        suffix = f"c33-{os.getpid()}"
+        net_name = f"shekel-test-net-{suffix}"
+        # The shared shekel.conf vhost resolves the upstream
+        # ``shekel-prod-app:8000`` via Docker DNS, but we cannot
+        # name our stub container ``shekel-prod-app`` because the
+        # developer's actual production container already owns
+        # that name on the same daemon.  Instead we give the stub
+        # a unique container name and attach the literal
+        # ``shekel-prod-app`` as a network alias on this isolated
+        # test network -- Docker DNS resolves either form.
+        stub_name = f"shekel-test-stub-{suffix}"
+        stub_alias = "shekel-prod-app"
+        nginx_name = f"shekel-test-nginx-{suffix}"
+
+        try:
+            # 1. Create the user-defined network so the
+            #    127.0.0.11 resolver works.
+            _docker_or_skip(
+                "docker network create failed", "network", "create", net_name,
+            )
+
+            # 2. Start a stub upstream that returns 200 OK on every
+            #    request and echoes the X-Forwarded-For nginx sent it
+            #    (``_echo_upstream.py``).  ``--network-alias`` makes
+            #    the stub answer to ``shekel-prod-app`` on this
+            #    network so the shared config's ``set $upstream_shekel
+            #    shekel-prod-app:8000;`` resolves to it without
+            #    colliding with the developer's real production
+            #    container of that name on the same Docker daemon.
+            #
+            #    PID 1 is ``tail -f /dev/null``, not the HTTP server:
+            #    the container (and its alias / routable IP) must
+            #    outlive the server so headers_502 can drop the
+            #    listener in place and have nginx hit a live IP with
+            #    a closed port -> immediate TCP RST -> fast 502.
+            #    Removing the container instead (the old ``docker
+            #    stop`` of an ``--rm`` stub) left nginx's 30s
+            #    resolver cache pointing at an unrouted IP, which
+            #    hangs with no RST until proxy_connect_timeout and
+            #    timed curl out on CI's Docker network.
+            _docker_or_skip(
+                "stub upstream container failed to start",
+                "run", "-d", "--rm",
+                "--name", stub_name,
+                "--network", net_name,
+                "--network-alias", stub_alias,
+                "-v", f"{_ECHO_UPSTREAM}:/upstream.py:ro",
+                "python:3.14-alpine",
+                "sh", "-c",
+                "python /upstream.py & "
+                "echo $! > /tmp/srv.pid; "
+                "exec tail -f /dev/null",
+            )
+
+            # 3. Start Nginx on the same network with the shared
+            #    config + synthetic certs.
+            _docker_or_skip(
+                "nginx container failed to start",
+                "run", "-d", "--rm",
+                "--name", nginx_name,
+                "--network", net_name,
+                "-p", "0:443",
+                *shared_nginx_mounts(synthetic_cert_dir),
+                NGINX_TEST_IMAGE,
+            )
+
+            # 4. Resolve the host-side port docker chose for 443.
+            published = _docker_or_skip(
+                "docker port resolution failed", "port", nginx_name, "443/tcp",
+            )
+            first_line = published.stdout.strip().splitlines()[0]
+            host_port = first_line.rsplit(":", 1)[1]
+
+            # 5. Wait for both Nginx to listen AND the upstream to
+            #    answer (``_answers_200``).
+            if not _answers_200(host_port):
+                logs = run_captured(["docker", "logs", nginx_name]).stdout
+                pytest.skip(
+                    "stack did not become ready within 10s; "
+                    f"nginx logs:\n{logs[:1500]}"
+                )
+
+            yield host_port, stub_name
+        finally:
+            run_captured(["docker", "rm", "-f", nginx_name])
+            run_captured(["docker", "rm", "-f", stub_name])
+            run_captured(["docker", "network", "rm", net_name])
+
+    @staticmethod
+    def _curl_headers(
+        host_port: str, *request_headers: str,
+    ) -> tuple[str, dict[str, str]]:
+        """Issue a HEAD request, sending each of *request_headers*
+        (``"Name: value"``), and parse the response status +
+        headers.  Returns ``(status_line, headers_lower_keyed)``.
+        """
+        sent = [arg for header in request_headers for arg in ("--header", header)]
+        result = run_captured(
+            [
+                "curl", "--silent", "--insecure",
+                "--head", "--max-time", "5",
+                *sent,
+                f"https://localhost:{host_port}/",
+            ]
+        )
+        assert result.returncode == 0, (
+            "curl could not reach the test nginx:\n"
+            f"  stdout: {result.stdout}\n"
+            f"  stderr: {result.stderr}"
+        )
+        headers: dict[str, str] = {}
+        status_line = ""
+        for raw_line in result.stdout.splitlines():
+            line = raw_line.rstrip("\r")
+            if line.startswith("HTTP/"):
+                status_line = line
+                headers = {}
+                continue
+            if not line or ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            headers[key.strip().lower()] = value.strip()
+        return status_line, headers
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def headers_200(cls, running_stack) -> dict[str, str]:
+        """Capture response headers from a 200 (upstream up), the
+        request claiming ``X-Forwarded-For: _FORGED_CLIENT`` as a
+        client may: the stub echoes what nginx passed on in place of
+        it, which only this capture can see, since ``headers_502``
+        kills the stub's listener.
+        """
+        host_port, _stub = running_stack
+        status, headers = cls._curl_headers(
+            host_port, f"X-Forwarded-For: {_FORGED_CLIENT}",
+        )
+        assert "200" in status, (
+            f"expected 200 with stub upstream up; got: {status!r}"
+        )
+        return headers
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def headers_502(cls, running_stack, headers_200) -> dict[str, str]:  # pylint: disable=unused-argument
+        """Kill the upstream stub's HTTP listener in place, then
+        capture the 5xx response headers.  This is the real-world
+        failure mode of a gunicorn process that dies while its
+        container stays up, and the 5xx is a page Nginx makes itself.
+
+        **``headers_200`` is depended on for its ORDERING, not its
+        value, and removing it reintroduces a CI flake.**  This
+        fixture kills the stub's listener permanently for the
+        class's stack, so the 200 capture is only possible BEFORE
+        it runs.  Both fixtures are class-scoped, and pytest
+        instantiates a class-scoped fixture when the first test
+        requesting it executes -- which under ``-n 12`` is whatever
+        order the xdist scheduler hands this worker its share of
+        the ten cases, not the order they appear in this file.  A
+        worker given a ``_502`` case before a ``_200`` case built
+        ``headers_502`` first, and ``headers_200`` then curled a
+        stack whose upstream this fixture had already killed,
+        failing at SETUP with ``expected 200 with stub upstream
+        up; got: 'HTTP/2 502 '``.
+
+        Observed twice, byte-identical, on unrelated branches: runs
+        ``33197999790`` (2026-08-28) and ``33376022611`` attempt 1
+        (2026-08-31), each **one** error -- ``12065 passed ... 1
+        error`` -- on ``test_server_header_does_not_leak_version_
+        on_200``, with the other nine cases passing.  Naming this
+        dependency puts the real constraint in the fixture graph,
+        where pytest enforces it, instead of leaving it to the
+        scheduler.  ``running_stack``'s readiness poll cannot help:
+        the stack IS ready, and the upstream is dead on purpose.
+
+        Pylint: ``unused-argument`` -- ``headers_200`` is asked for so
+        pytest builds it first, as above; its value is never read.
+        """
+        host_port, stub_name = running_stack
+        # Kill only the recorded server PID; the container (PID 1 is
+        # ``tail -f /dev/null``) and its ``shekel-prod-app`` alias
+        # stay alive, so nginx resolves a still-routable IP and the
+        # closed :8000 port yields an immediate TCP RST -> fast,
+        # deterministic 5xx on any Docker network.  The old ``docker
+        # stop`` removed the container, leaving the cached resolver
+        # IP unrouted -> connect hang -> curl timeout on CI.
+        run_captured(
+            [
+                "docker", "exec", stub_name,
+                "sh", "-c", 'kill "$(cat /tmp/srv.pid)"',
+            ]
+        )
+        # The RST is immediate, so the first probe normally already
+        # sees the 5xx; the short retry loop only covers the brief
+        # race between ``docker exec`` returning and the kernel
+        # tearing the listening socket down.
+        last_status = ""
+        last_headers: dict[str, str] = {}
+        for _ in range(8):
+            status, headers = cls._curl_headers(host_port)
+            last_status = status
+            last_headers = headers
+            if "502" in status or "504" in status:
+                # 504 is also acceptable -- "gateway timeout".
+                # Either is a 5xx Nginx generates without the
+                # upstream's response.
+                break
+            time.sleep(0.5)
+        assert "502" in last_status or "504" in last_status, (
+            f"could not force a 5xx after killing the stub listener; "
+            f"last status: {last_status!r}"
+        )
+        return last_headers
+
+    @pytest.mark.parametrize("name", SECURITY_HEADERS)
+    def test_nginx_adds_no_security_header_on_200(
+        self, headers_200: dict[str, str], name: str,
+    ) -> None:
+        """A 200 from the stub upstream, which sets none of the four,
+        arrives without each: Nginx adds no copy beside the one the app
+        sends, which would reach the browser twice (ruling plan#4210).
+        """
+        assert name.lower() not in headers_200, (
+            f"Nginx added {name} to a 200: "
+            f"{headers_200[name.lower()]!r}"
+        )
+
+    @pytest.mark.parametrize("name", SECURITY_HEADERS)
+    def test_nginx_adds_no_security_header_on_502(
+        self, headers_502: dict[str, str], name: str,
+    ) -> None:
+        """The 5xx Nginx makes itself while the upstream is down carries
+        none of the four either: the app is their one home, and this page
+        never reaches it (ruling plan#4210).
+        """
+        assert name.lower() not in headers_502, (
+            f"Nginx added {name} to its 5xx: "
+            f"{headers_502[name.lower()]!r}"
+        )
+
+    def test_nginx_forwards_the_address_it_saw_alone(
+        self, headers_200: dict[str, str]
+    ) -> None:
+        """nginx sends upstream the one address it saw, never the
+        client's own ``X-Forwarded-For`` (ruling plan#4213).
+
+        An appended header (``$proxy_add_x_forwarded_for``) would
+        reach the app as ``_FORGED_CLIENT, <peer>``, and the forged
+        entry was the one Flask-Login's session check read.
+        """
+        saw = headers_200.get(SAW_FORWARDED_FOR.lower(), "")
+        assert _FORGED_CLIENT not in saw, (
+            f"nginx passed on the client's own X-Forwarded-For: {saw!r}"
+        )
+        try:
+            ipaddress.ip_address(saw)
+        except ValueError:
+            pytest.fail(f"nginx must send one address upstream; it sent {saw!r}")
+
+    def test_server_header_does_not_leak_version_on_200(
+        self, headers_200: dict[str, str]
+    ) -> None:
+        """``server_tokens off`` reduces the ``Server`` header to a
+        generic ``nginx`` (no version) on 2xx responses.  Audit
+        finding F-156.
+        """
+        server = headers_200.get("server", "")
+        assert server == "nginx", (
+            f"Server header leaks version info on 200: got "
+            f"{server!r}, expected literal 'nginx'"
+        )
+
+    def test_server_header_does_not_leak_version_on_502(
+        self, headers_502: dict[str, str]
+    ) -> None:
+        """Same posture applies on 5xx responses -- the default
+        Nginx error page would otherwise carry the version banner.
+        """
+        server = headers_502.get("server", "")
+        assert server == "nginx", (
+            f"Server header leaks version info on 5xx: got "
+            f"{server!r}, expected literal 'nginx'"
+        )

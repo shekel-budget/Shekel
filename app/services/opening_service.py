@@ -34,7 +34,8 @@ three tiers -- the ORM listener, ``budget.refuse_append_only_change`` and the
 ``BEFORE TRUNCATE`` arm beside it (rulings **R-HY**, **R-IC**) -- so "restate"
 can only ever mean "say a new thing", never "erase the old one".
 
-**Two rules bound the day, and the one that is NOT here is the point.**
+**Five rules bound the day (:func:`_reject_restatement_day`), and the one that
+is NOT among them is the point.**  The first two:
 
 * The books may not open on or after a day the account already records money
   moving (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
@@ -51,9 +52,17 @@ and the plan says so in as many words: that floor is a rule about ASSERTIONS
 window and seeds contribution history -- and applying it here would make an
 account's books unopenable before the owner's calendar begins.  Which is the
 common case for a real account: the bank opened it years before Shekel knew
-about it.  The opening's journal entry needs no period of its own either;
-:meth:`app.services.pay_calendar.PayCalendar.filing_period` CLAMPS a
-pre-calendar day onto the earliest period rather than refusing it.
+about it.  The opening's ledger line needs no period of its own either: a
+reader windowing the ledger by paycheck files it through
+:meth:`app.services.pay_calendar.PayCalendar.filing_period` (finding
+plan#2875), which CLAMPS a pre-calendar day onto the earliest period rather
+than refusing it.
+
+**The planned-row rule (ruling R-PC88) is asked by the loan setup door too**
+(:func:`reject_loan_start_stranding_planned_rows`, card plan#2436): a loan's
+terms move its account's books start to its origination, so setting one up
+moves a books start as a restatement does, and the one walk answers both in
+each door's own words.
 
 This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
@@ -75,7 +84,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services import account_posting_service, cash_ledger, planned_rows_books
+from app.services import cash_ledger, planned_rows_books
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
 from app.utils.dates import display_today
@@ -95,8 +104,13 @@ class AmortizingAccountOpeningError(ValueError):
     ``budget.account_openings`` row -- every account does, because the fold
     falls through to it for an amortizing account with no
     :class:`~app.models.loan_params.LoanParams` -- and **nothing reads it while
-    the loan is configured**.  A door that wrote there would report success and
-    move no figure, which is the silent no-op this arc exists to delete.
+    the loan is configured**: its balance starts from its terms, and its books
+    start on its origination (card plan#2436, ruling **plan#3954**), the
+    answer every reader of a books start asks the one producer for
+    (:func:`app.services.cash_ledger.books_start`;
+    ``budget.account_books_opened_on`` in SQL).  A door that wrote there would
+    report success and move no figure, which is the silent no-op this arc
+    exists to delete.
 
     The twin of :class:`~app.services.anchor_service.AmortizingAccountAnchorError`,
     and refused for the same reason at the same layer: a loan's balance is
@@ -115,10 +129,7 @@ class AmortizingAccountOpeningError(ValueError):
     written: on a params-less amortizing account the opening is read by the
     fold, is rendered nowhere, and cannot be corrected here.  It is accepted
     because the state is a half-built account whose repair is to finish the
-    loan-params form -- at which point nothing reads the row at all -- and
-    because widening the refusal's predicate from the account KIND to
-    ``configured_loan`` would put a private ``balance_at`` submodule's question
-    in a service that must not import one.
+    loan-params form, at which point nothing reads the row at all.
     """
 
 
@@ -133,8 +144,9 @@ class OpeningRestatementOutcome(enum.Enum):
 
     Members:
         COMMITTED: A new :class:`~app.models.account_opening.AccountOpening`
-            row was appended, the account's posted anchor corrections were
-            re-based onto it, and the commit succeeded.
+            row was appended and the commit succeeded.  (The account's posted
+            anchor corrections were re-based onto it too, until plan task
+            plan#3076 deleted the stored ledger's re-sync.)
         UNCHANGED: The submission matched the opening that already GOVERNS, so
             nothing was written and the session was rolled back.
     """
@@ -346,28 +358,122 @@ def _reject_books_open_on_or_after_planned_rows(
             when a recurring definition moving money in the account has a
             stored rule the walk cannot read.
     """
-    try:
-        stranded = planned_rows_books.first_row_an_opening_strands(
-            account_id, opened_on, calendar_for(user_id),
-        )
-    except (RecurrenceResolutionError, RecurrenceGenerationError) as exc:
-        logger.warning(
-            "Refusing to restate account %d's books: a recurring definition "
-            "moving money in it has a stored rule that cannot be walked.",
-            account_id, exc_info=True,
-        )
-        raise ValidationError(
-            f"These books cannot open on {opened_on.isoformat()} while a "
-            "recurring item moving money in this account has a schedule that "
-            "cannot be read: repair its schedule first."
-        ) from exc
+    refused = f"These books cannot open on {opened_on.isoformat()}"
+    stranded = _first_row_a_books_start_strands(
+        account_id, user_id, opened_on,
+        refused=refused, act=f"restate account {account_id}'s books",
+    )
     if stranded is None:
         return
     raise ValidationError(
-        f"These books cannot open on {opened_on.isoformat()}: the recurring "
-        f"{stranded.described()}.  {stranded.consequence()}  "
-        f"{stranded.remedy()}, then restate the books."
+        f"{refused}: the recurring {stranded.described()}.  "
+        f"{stranded.consequence()}  {stranded.remedy()}, then restate the books."
     )
+
+
+def reject_loan_start_stranding_planned_rows(
+    account_id: int, user_id: int, origination_date: date,
+) -> None:
+    """Refuse setting up a loan as starting where a still-projected recurring row is stranded.
+
+    **Ruling R-PC88 at the loan setup door** (card plan#2436, the adversarial
+    review's M1).  Setting up a loan's terms moves its account's books start
+    to the loan's origination (ruling **plan#3954**,
+    :func:`app.services.cash_ledger.books_start`), so an origination LATER
+    than the account's opening record is the same act a restatement onto that
+    day is: a still-Projected recurring row on or before it would answer an
+    occurrence the walk drops, and a maintain pass reaching it would retire
+    it, silently raising the forecast.  The rows asked about, the walk and the
+    fail-closed answer to a schedule no walk can read are the restatement's
+    own (:func:`_first_row_a_books_start_strands`); only the sentence is the
+    loan's.
+
+    **Its remedy is not the restatement's.**  Marking such a row paid would
+    record money moving on or before the loan's start, which the setup door
+    refuses in turn (:func:`app.services.cash_ledger.reject_loan_start_on_or_after_records`,
+    ruling **plan#4040**), so the owner is offered the two acts that clear
+    it: cancelling the item, or an origination date before the day the
+    refusal names, the earliest stranded row's, which then holds every row.
+
+    Asked before anything is written, after the records bound, whose repair
+    is the dearer: the setup door
+    (``routes/loan/params._setup_refusal``) names only the first refusal.
+
+    Args:
+        account_id: The account being set up as a loan.  Assumed already
+            scoped to the acting user by the caller.
+        user_id: Its owner, whose pay calendar every walk places on.
+        origination_date: The loan's origination date, as submitted.
+
+    Raises:
+        ValidationError: When books starting on *origination_date* would
+            strand a still-projected recurring row, live or hidden by an
+            archive, or when a recurring definition moving money in the
+            account has a stored rule the walk cannot read.
+    """
+    refused = f"This loan cannot start on {origination_date.isoformat()}"
+    stranded = _first_row_a_books_start_strands(
+        account_id, user_id, origination_date,
+        refused=refused, act=f"set up account {account_id}'s loan",
+    )
+    if stranded is None:
+        return
+    clears = (
+        f'Unarchive "{stranded.name}" and cancel that item'
+        if stranded.is_hidden
+        else "Cancel it first"
+    )
+    raise ValidationError(
+        f"{refused}: the recurring {stranded.described()}.  "
+        f"{stranded.consequence()}  {clears}, or enter an origination date "
+        f"before {stranded.books_day.isoformat()}."
+    )
+
+
+def _first_row_a_books_start_strands(
+    account_id: int, user_id: int, day: date, *, refused: str, act: str,
+) -> planned_rows_books.StrandedRow | None:
+    """Return the earliest row books starting on *day* would strand, refusing an unread schedule.
+
+    The one walk both doors that move a books start ask (ruling **R-PC88**):
+    the restatement (:func:`_reject_books_open_on_or_after_planned_rows`) and
+    the loan setup (:func:`reject_loan_start_stranding_planned_rows`).  Which
+    rows, which day and the comparison are
+    :func:`app.services.planned_rows_books.first_row_an_opening_strands`'s,
+    over the owner's calendar.  **A stored rule the walk cannot read refuses
+    the move** (ruling **R-PC97**'s fail-closed answer): with no walk there is
+    no telling whether the move strands a row, and the log carries the error
+    for the repair.
+
+    Args:
+        account_id: The account whose books would start on *day*.
+        user_id: Its owner, whose pay calendar every walk places on.
+        day: The candidate start.
+        refused: The refusal's opening clause, naming the door's act and
+            *day* in its own words (``These books cannot open on ...``).
+        act: The log line's description of the refused act.
+
+    Returns:
+        The earliest stranded row, or ``None``.
+
+    Raises:
+        ValidationError: When a recurring definition moving money in the
+            account has a stored rule the walk cannot read.
+    """
+    try:
+        return planned_rows_books.first_row_an_opening_strands(
+            account_id, day, calendar_for(user_id),
+        )
+    except (RecurrenceResolutionError, RecurrenceGenerationError) as exc:
+        logger.warning(
+            "Refusing to %s: a recurring definition moving money in it has a "
+            "stored rule that cannot be walked.",
+            act, exc_info=True,
+        )
+        raise ValidationError(
+            f"{refused} while a recurring item moving money in this account "
+            "has a schedule that cannot be read: repair its schedule first."
+        ) from exc
 
 
 def stage_account_opening(
@@ -473,13 +579,12 @@ def stage_account_opening(
 def apply_opening_restatement(
     *, account: Account, opening: BooksOpening,
 ) -> OpeningRestatementOutcome:
-    """Restate what *account*'s books opened with, re-base its postings, commit.
+    """Restate what *account*'s books opened with, and commit.
 
     The owner-facing door (plan step **X-f3c-2b-2a**): bounds the day, appends
-    the restatement through :func:`stage_account_opening`, re-bases the
-    account's posted anchor corrections onto it, and commits.  Returns an
-    :class:`OpeningRestatementOutcome` the caller translates into its rendered
-    response.
+    the restatement through :func:`stage_account_opening`, and commits.
+    Returns an :class:`OpeningRestatementOutcome` the caller translates into
+    its rendered response.
 
     **The provenance is ``user_declared`` and this door cannot say otherwise.**
     Only the X-f3c-2a migration writes ``migration_derived``, and it is frozen
@@ -487,17 +592,20 @@ def apply_opening_restatement(
     can tell a guess from an observation.  A door that let an owner mark their
     own figure "derived" would erase the distinction the column exists for.
 
-    **The posting re-sync is not optional and it moves more than the amount.**
-    ``budget.account_openings`` is read by BOTH the balance fold and the posted
-    ledger (ruling **R-GX**): ``ledger_lines.walk_account_ledger``
-    books the ``account_opening`` journal entry dated on ``opened_on`` and
-    seeds every later correction's ``ledger_before`` from the equity.  Moving
-    either therefore re-keys that entry -- ``(source kind, pay period, entry
-    date)`` -- and changes the delta of every true-up after it.  The reconcile
-    walks the UNION of the target and posted keys
-    (:func:`app.services._posting_reconcile.emit_correction_deltas`), so the
-    old-dated entry is reversed to zero and the new one posted in the same
-    transaction; nothing is orphaned and nothing needs a backfill.
+    **A restatement moves more than the amount.**  ``budget.account_openings``
+    is read by BOTH the balance fold and the worked-out ledger (ruling
+    **R-GX**): ``ledger_lines._account_walk.account_corrections`` books the
+    ``account_opening`` correction dated on ``opened_on`` and seeds every
+    later correction's ``ledger_before`` from the equity, so moving either
+    re-keys that correction -- ``(source kind, None, entry date)``, an opening
+    being budgeted in no paycheck (finding plan#2875) -- and changes the
+    delta of every true-up after it.  The worked-out ledger reads the new row
+    as it stands, so nothing is left to re-sync.  *Until plan task plan#3076
+    this door re-synced the stored ledger here, which walked the UNION of the
+    target and posted keys
+    (``app.services._posting_reconcile.emit_correction_deltas``) to
+    reverse the old-dated entry to zero and post the new one in the same
+    transaction.*
 
     **Restating the opening ALONE does not settle the account's books, and the
     step that ships this door measured why.**  The account's later assertions
@@ -568,7 +676,7 @@ def apply_opening_restatement(
         source=AccountOpeningSourceEnum.USER_DECLARED,
     ):
         # Ruling R-EQ: the submission IS the governing opening, so there is
-        # nothing to append and nothing for the reconcile to move.  Roll back
+        # nothing to append.  Roll back
         # rather than returning on an open transaction -- the transaction holds
         # the owner's write lock (taken before it read any of the owner's data,
         # plan step ``balance:X-bn``), and only a commit or a rollback releases
@@ -584,13 +692,9 @@ def apply_opening_restatement(
         )
         return OpeningRestatementOutcome.UNCHANGED
 
-    # EVERY scenario, because a books opening is per-ACCOUNT and scenario-free
-    # (ruling **R-GX**, defect 2 of four): the quantity is what existed before
-    # tracking began, and money that existed before tracking began cannot be a
-    # function of a what-if.  The fresh row autoflushes into the walk's first
-    # query, so the reconcile re-keys the opening entry in this transaction.
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
+    # The commit flushes the staged row.  The stored ledger's re-sync of every
+    # scenario stood here until plan task plan#3076: a books opening is
+    # per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
+    # ledger reads it in whichever scenario it is asked for.
     db.session.commit()
     return OpeningRestatementOutcome.COMMITTED

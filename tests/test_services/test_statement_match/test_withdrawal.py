@@ -107,9 +107,8 @@ def _a_savings_account(seed_user):
     """Create the far side a transfer needs.
 
     ``seed_user`` builds ONE account, so a transfer test builds its own second
-    one -- through the canonical factory, so the account carries the
-    origination assertion and ledger pairing a production account has and the
-    transfer's posting reconcile has somewhere real to post.
+    one -- through the canonical factory, so the account carries the opening
+    and origination assertion a production account has.
     """
     savings_type = (
         db.session.query(AccountType).filter_by(name="Savings").one()
@@ -127,7 +126,8 @@ def _a_savings_account(seed_user):
     # Its BOOKS open the day before that assertion (plan step X-f3c-2b,
     # ruling **R-HG**): an opening equity is the closing balance for its own
     # day, and this suite's bank lines post on ``bootstrap_period.start_date``
-    # itself.  Same shape ``tests/conftest.py``'s own factories take.
+    # itself.  Same shape the seeded owners' factories take
+    # (``tests/_seed_owner_fixtures.py``, ``tests/_other_user_fixtures.py``).
     open_books_before_the_first_assertion(db.session, account)
     return account
 

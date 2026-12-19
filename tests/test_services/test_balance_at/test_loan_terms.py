@@ -325,7 +325,8 @@ class TestNoPaymentMovesTheRecordedStart:
 
     Ruling R-R114 ("Decide at the door") reads the statements alone and moves
     the decision to the door that adds a tracking start later, which refuses
-    one dated on or before a recorded payment (``test_anchor_service.py``'s
+    one dated on or before a recorded payment
+    (``test_anchor_service/test_the_loan_tracking_start.py``'s
     ``TestRecordLoanTrackingStart`` and ``test_loan/test_params.py``'s
     ``TestRecordTrackingStartRoute``).  So an owner correcting a loan kept in
     the app from its origination records a TRUE-UP, which starts nothing, and
@@ -384,11 +385,15 @@ class TestNoPaymentMovesTheRecordedStart:
             )
             db.session.commit()
 
-            resolved = resolved_loan(loan, BalanceContext.build(seed_user["user"].id))
+            ctx = BalanceContext.build(seed_user["user"].id)
+            resolved = resolved_loan(loan, ctx)
 
-            assert [
-                payment.dates.is_confirmed for payment in resolved.context.payments
-            ] == [True], "precondition: the payment is recorded"
+            # The loan's record, as the seam's own "has it been paid?" reads it
+            # (plan task plan#3387); the payment list this read until plan task
+            # plan#3388 is deleted.
+            assert len(ctx.loan_walk(loan).settled_splits) == 1, (
+                "precondition: the payment is recorded"
+            )
             assert resolved.recorded_start == date(2026, 3, 1)
             estimated = _back_projection_by_month(resolved)
             assert (

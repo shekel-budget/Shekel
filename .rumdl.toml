@@ -53,8 +53,10 @@ exclude = [
     ".claude",
     # Append-only test-addition changelog: the repeated "Added: N new tests"
     # section headers are intentional, which MD024 (duplicate heading) would
-    # flag. Same category as the audit registers above.
+    # flag. Same category as the audit registers above. Its front page and the
+    # numbered sections under tests/TEST_PLAN/ alike.
     "tests/TEST_PLAN.md",
+    "tests/TEST_PLAN",
 ]
 
 # ---------------------------------------------------------------------------

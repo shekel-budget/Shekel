@@ -38,6 +38,11 @@ rate-limit store's password from plan#2634 on, and a tree before it reads none; 
 harness reaches no store, so any value serves both sides.
 
 Prints one line per (rule, type) cell plus every row that does not reproduce.
+
+Each row is asked of the set door, ``cash_ledger.amounts_by_key``, alone (a set
+of one, so one row's refusal is still that row's result) since plan step
+plan#4093 (ruling plan#4123: callers price a set); it asked
+``resolve_transaction_amount`` until then.
 """
 
 import json
@@ -55,9 +60,9 @@ from app import ref_cache  # noqa: E402  pylint: disable=wrong-import-position
 from app.models import Transaction  # noqa: E402  pylint: disable=wrong-import-position
 from app.services.balance_at import BalanceContext  # noqa: E402  pylint: disable=wrong-import-position
 from app.services.cash_ledger import (  # noqa: E402  pylint: disable=wrong-import-position
+    amounts_by_key,
     derived_amount_basis,
     amount_rule,
-    resolve_transaction_amount,
 )
 
 #: The pair of columns only an amount-source cutover writes together.
@@ -100,7 +105,7 @@ def main() -> int:
             key = (amount_rule(txn).value, kind)
             try:
                 got = Decimal(
-                    resolve_transaction_amount(txn, basis),
+                    amounts_by_key([txn], basis)[txn.id],
                 ).quantize(Decimal("0.01"))
             except Exception as exc:  # a refusal is a RESULT here, not a crash
                 cells[key]["differ"].append(

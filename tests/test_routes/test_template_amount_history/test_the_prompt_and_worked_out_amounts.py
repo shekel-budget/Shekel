@@ -29,7 +29,7 @@ from tests._test_helpers import (
     transfer_amount,
     transfer_repriced_by_the_owner,
 )
-from tests.conftest import log_in_seed_user
+from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 
@@ -432,8 +432,8 @@ class TestAWorkedOutAmountIsShownNotTyped:
     def _assert_the_line(self, body, template, sentence, dormant):
         """The page shows *sentence* with today's figure, and no box."""
         today = todays_price(
-            template, BalanceContext.build(template.user_id),
-        ).amount
+            [template], BalanceContext.build(template.user_id),
+        )[template].amount
         assert today != Decimal(dormant), (
             "precondition: today's figure is not the dormant history's"
         )
@@ -736,5 +736,5 @@ class TestTheBoxLeavesOutAStandingExtra:
             # Amount rule 4's manual arm: $500.00 stated + $100.00 extra =
             # $600.00 leaves checking.
             assert todays_price(
-                saved, BalanceContext.build(saved.user_id),
-            ).amount == Decimal("600.00")
+                [saved], BalanceContext.build(saved.user_id),
+            )[saved].amount == Decimal("600.00")

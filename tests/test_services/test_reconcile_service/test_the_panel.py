@@ -175,7 +175,7 @@ class TestTheCashFigureBesideTheBookedOne:
             )
             db.session.flush()
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("75.00"),
             )
             db.session.commit()
@@ -192,7 +192,7 @@ class TestTheCashFigureBesideTheBookedOne:
         Both come from ``cash_ledger.credit_entry_sum``, and this grades that
         by settling the row and comparing against what its family's
         movements move through this account -- ``movement_cash_leg``, the one
-        valuation the ledger writer and the cash walk post through (ruling
+        valuation the worked-out ledger and the cash walk book through (ruling
         **R-BAL80**): the debit purchase its own `$40.00`, the card purchase
         nothing, and the row itself nothing (a ``purchases`` close has no
         covering movement, ruling **R-BAL81**).  Two numbers that agree by
@@ -569,7 +569,7 @@ class TestThePanelHoldsONEAmountBasis:
             # And it is the OWNER's own, not some other budget's: a basis
             # prices from a scenario's salary profiles and a scenario's loans,
             # so a foreign one answers a different figure with nothing to say
-            # so (``resolve_transaction_amount`` refuses it).
+            # so (``_resolve_transaction_amount`` refuses it).
             assert built == [
                 (seed_user["user"].id, seed_user["scenario"].id),
             ]

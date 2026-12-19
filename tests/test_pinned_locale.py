@@ -4,8 +4,9 @@ Shekel Budget App -- The Pinned Process Locale
 Tests that the application factory refuses to start under any ``LC_ALL`` but
 the pinned one, and that the production image sets that one (plan step
 ``recurrence:R12``, ruling ``R-R92``).  A module of its own because the refusal
-is the factory's, not a configuration class's, and ``tests/test_config.py``
-sits at pylint's module-length ceiling.
+is the factory's, not a configuration class's (whose tests are the package
+``tests/test_config/``), and that package's one module sat at pylint's
+module-length ceiling when this one was written.
 """
 
 from pathlib import Path
@@ -119,10 +120,10 @@ class TestTheImageSetsThePin:
     """The production image's runtime stage sets ``LC_ALL`` to the pin.
 
     The factory's refusal makes a wrong or missing Dockerfile line fail every
-    start -- but nothing in CI builds the image and starts the app, so without
-    this test the first start to fail would be a production deploy (the
-    entrypoint's first script calls ``create_app``, the container crash-loops,
-    and the deploy rolls back).  It compares the Dockerfile's value with
+    start -- but the suite builds no image, so without this test the first start
+    to fail would be CI's deploy of the image it built
+    (``tools/ci/deploy_runs.py``), whose step 3, ``scripts/init_database.py``,
+    calls ``create_app``.  It compares the Dockerfile's value with
     :data:`app.PINNED_LOCALE`.  Ruling ``recurrence:R-R92`` names ``create_app``,
     ``scripts/test.sh`` and a host ``.env``; the Dockerfile's ``ENV`` and
     ``.env.example`` are as built at plan step ``recurrence:R12``.

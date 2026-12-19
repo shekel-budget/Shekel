@@ -1,6 +1,8 @@
-"""Settings > Security lists the trusted devices, each one forgettable.
+"""The Security page lists the trusted devices, each one forgettable.
 
-Plan#2173, task plan#2411, ruling **plan#2406**.  The Security section shows a
+Plan#2173, task plan#2411, ruling **plan#2406**.  It was Settings > Security
+until ruling plan#3435 made Security a page of its own (``/security``), which
+is the page these tests read.  The Security page shows a
 "Trusted Devices" card: each live device of the signed-in user, named by its
 browser, with the day it was trusted and the day it expires in the display
 timezone, and the browser the page is rendered on marked.  Each row's form
@@ -13,46 +15,37 @@ assertion while guarding nothing).
 its thirty-second step, so each test that signs in through the code form does
 so once.  Devices a test needs beyond the one a real sign-in trusts are made
 through the service, as the trust itself would make them.
+
+**The seed owner is made with two-factor** (plan#3600), and the shared
+sign-in's browser is one it trusts (ruling plan#3621), so ``auth_client``'s own
+browser is in the owner's list.  A test that reads the list therefore signs in
+on a browser of its own with the owner's code and without trusting it
+(:func:`_firefox_signed_in_with_a_code`), which the list leaves out.  An
+account without two-factor never reaches the page: the login gate holds it at
+setup (plan#3452), so the card has no empty state for one.
 """
 
 import logging
 import re
-import time
 from datetime import datetime, time as clock_time, timedelta, timezone
 
-import pyotp
 import sqlalchemy
 
 from app.extensions import db
 from app.models.known_device import KnownDevice
-from app.services import known_device_service
 from tests._csrf_tokens import without_csrf_tokens
-from tests._test_helpers import enable_mfa
-from tests.conftest import SEED_USER_EMAIL, SEED_USER_PASSWORD
+from tests._trusted_devices import (
+    CHROME_WINDOWS, FIREFOX_LINUX, SAFARI_IPHONE, is_trusted, move_trust_to, trust,
+)
+from tests._two_factor_sign_in import code_now, two_factor_secret_of
+from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD
 
-_FIREFOX_LINUX = (
-    "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0"
-)
-_SAFARI_IPHONE = (
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
-    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 "
-    "Safari/604.1"
-)
-_CHROME_WINDOWS = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
-)
-
-_SECURITY_PAGE = "/settings?section=security"
+#: The Security page, a page of its own since ruling plan#3435.
+_SECURITY_PAGE = "/security"
 
 #: The day format the page shows, the ``local_datetime`` filter's default,
 #: spelled here as an oracle.
 _DAY_FORMAT = "%b %-d, %Y"
-
-
-def _code(secret):
-    """Return the authenticator code for *secret* at this instant."""
-    return pyotp.TOTP(secret).at(int(time.time()))
 
 
 def _password(browser):
@@ -78,45 +71,39 @@ def _signed_in(response):
     return "/login" not in location and "/mfa/verify" not in location
 
 
-def _firefox_that_trusted_itself(app, secret):
-    """Return a Firefox browser signed in with a code and "Trust this device".
+def _firefox_signed_in_with_a_code(app, secret, trust_it):
+    """Return a Firefox browser signed in with the owner's code, trusted if *trust_it*.
 
+    *trust_it* ticks "Trust this device"; without it the browser is known and
+    holds no trust, so the owner's list of trusted devices leaves it out.
     The User-Agent is set on the client, so every request it makes sends the
     same one: strong session protection ends a session whose browser changes.
+
+    Args:
+        app: The Flask application.
+        secret: The owner's two-factor secret.
+        trust_it: Whether the sign-in ticks "Trust this device".
+
+    Returns:
+        The signed-in test client.
     """
     browser = app.test_client()
-    browser.environ_base["HTTP_USER_AGENT"] = _FIREFOX_LINUX
+    browser.environ_base["HTTP_USER_AGENT"] = FIREFOX_LINUX
     assert _asked_the_code(_password(browser))
-    response = browser.post("/mfa/verify", data={
-        "totp_code": _code(secret), "trust_device": "1",
-    })
+    form = {"totp_code": code_now(secret)}
+    if trust_it:
+        form["trust_device"] = "1"
+    response = browser.post("/mfa/verify", data=form)
     assert _signed_in(response), (
-        f"Setup failed: the trusting sign-in did not complete "
+        f"Setup failed: the code sign-in did not complete "
         f"({response.status_code}, {response.headers.get('Location')!r})"
     )
     return browser
 
 
-def _trust(user_id, user_agent):
-    """Trust a device for *user_id* through the service, committed; return its id."""
-    known_device_service.record_sign_in(
-        user_id, None, user_agent, now=datetime.now(timezone.utc), trust=True,
-    )
-    db.session.commit()
-    return db.session.execute(
-        sqlalchemy.select(sqlalchemy.func.max(KnownDevice.id))
-        .where(KnownDevice.user_id == user_id)
-    ).scalar_one()
-
-
-def _move_trust_to(device_id, instant):
-    """Set *device_id*'s ``trusted_at`` to *instant*, committed."""
-    db.session.execute(
-        sqlalchemy.update(KnownDevice)
-        .where(KnownDevice.id == device_id)
-        .values(trusted_at=instant)
-    )
-    db.session.commit()
+def _a_browser_trusting_nothing(app, user_id):
+    """Return a browser signed in as the owner that is in no list of trusted devices."""
+    return _firefox_signed_in_with_a_code(app, two_factor_secret_of(user_id), False)
 
 
 def _device_ids_of(user_id):
@@ -125,14 +112,6 @@ def _device_ids_of(user_id):
         sqlalchemy.select(KnownDevice.id)
         .where(KnownDevice.user_id == user_id)
     ).scalars())
-
-
-def _is_trusted(device_id):
-    """Return whether *device_id*'s row holds a trust, read fresh."""
-    return db.session.execute(
-        sqlalchemy.select(KnownDevice.trusted_at)
-        .where(KnownDevice.id == device_id)
-    ).scalar_one() is not None
 
 
 def _text(html):
@@ -160,9 +139,7 @@ def _forget_action(row):
 class TestTheList:
     """Each live device of the user, named, dated, and this browser marked."""
 
-    def test_each_device_shows_its_browser_and_its_two_days(
-        self, auth_client, seed_user,
-    ):
+    def test_each_device_shows_its_browser_and_its_two_days(self, app, seed_user):
         """Newest first; days in the display timezone, not UTC's.
 
         The older device is trusted at 03:00 UTC two days ago, which is the
@@ -171,17 +148,19 @@ class TestTheList:
         thirty days later at 03:00 UTC: again the evening before, Eastern.
         """
         user_id = seed_user["user"].id
-        older = _trust(user_id, _FIREFOX_LINUX)
+        older = trust(user_id, FIREFOX_LINUX)
         utc_day = datetime.now(timezone.utc).date() - timedelta(days=2)
-        _move_trust_to(older, datetime.combine(
+        move_trust_to(older, datetime.combine(
             utc_day, clock_time(3, 0), tzinfo=timezone.utc,
         ))
-        _trust(user_id, _SAFARI_IPHONE)
+        trust(user_id, SAFARI_IPHONE)
         # The display days: one before each UTC day, by the arithmetic above.
         trusted_day = utc_day - timedelta(days=1)
         expires_day = utc_day + timedelta(days=30) - timedelta(days=1)
 
-        page = auth_client.get(_SECURITY_PAGE).get_data(as_text=True)
+        page = _a_browser_trusting_nothing(app, user_id).get(
+            _SECURITY_PAGE,
+        ).get_data(as_text=True)
 
         rows = [_text(row) for row in _rows(page)]
         assert len(rows) == 2
@@ -191,16 +170,17 @@ class TestTheList:
             f"Trusted {trusted_day.strftime(_DAY_FORMAT)}; "
             f"expires {expires_day.strftime(_DAY_FORMAT)}"
         ) in rows[1]
-        # This browser holds no device cookie, so neither row is marked.
+        # This browser's record holds no trust, so it is not listed, and
+        # neither row is marked.
         assert "This browser" not in _card(page)
 
     def test_the_browser_the_page_is_on_is_marked(self, app, seed_user):
         """The device this browser trusted is marked; the other one is not."""
         user_id = seed_user["user"].id
-        browser = _firefox_that_trusted_itself(
-            app, enable_mfa(db.session, user_id),
+        browser = _firefox_signed_in_with_a_code(
+            app, two_factor_secret_of(user_id), True,
         )
-        _trust(user_id, _SAFARI_IPHONE)
+        trust(user_id, SAFARI_IPHONE)
 
         page = browser.get(_SECURITY_PAGE).get_data(as_text=True)
 
@@ -212,19 +192,21 @@ class TestTheList:
         assert _card(page).count("This browser") == 1
 
     def test_only_the_users_live_devices_are_listed(
-        self, auth_client, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """An expired device and another user's are absent; the live one shows."""
         user_id = seed_user["user"].id
-        _trust(user_id, _FIREFOX_LINUX)
-        expired = _trust(user_id, _SAFARI_IPHONE)
-        _move_trust_to(
+        trust(user_id, FIREFOX_LINUX)
+        expired = trust(user_id, SAFARI_IPHONE)
+        move_trust_to(
             expired,
             datetime.now(timezone.utc) - timedelta(days=30, minutes=1),
         )
-        _trust(seed_second_user["user"].id, _CHROME_WINDOWS)
+        trust(seed_second_user["user"].id, CHROME_WINDOWS)
 
-        page = auth_client.get(_SECURITY_PAGE).get_data(as_text=True)
+        page = _a_browser_trusting_nothing(app, user_id).get(
+            _SECURITY_PAGE,
+        ).get_data(as_text=True)
 
         rows = [_text(row) for row in _rows(page)]
         assert len(rows) == 1
@@ -232,13 +214,11 @@ class TestTheList:
         assert "Safari on iPhone" not in page
         assert "Chrome on Windows" not in page
 
-    def test_no_device_with_two_factor_on_says_how_to_trust_one(
-        self, auth_client, seed_user,
-    ):
+    def test_no_device_with_two_factor_on_says_how_to_trust_one(self, app, seed_user):
         """The empty state names the box that trusts a device."""
-        enable_mfa(db.session, seed_user["user"].id)
-
-        page = auth_client.get(_SECURITY_PAGE).get_data(as_text=True)
+        page = _a_browser_trusting_nothing(app, seed_user["user"].id).get(
+            _SECURITY_PAGE,
+        ).get_data(as_text=True)
 
         assert _rows(page) == []
         assert (
@@ -246,34 +226,25 @@ class TestTheList:
             "tick \"Trust this device for 30 days\""
         ) in _text(page).replace("&quot;", '"')
 
-    def test_no_device_with_two_factor_off_says_it_needs_it(self, auth_client):
-        """Without two-factor no device can be trusted, and the card says so."""
-        page = auth_client.get(_SECURITY_PAGE).get_data(as_text=True)
-
-        assert _rows(page) == []
-        assert (
-            "No trusted devices. A device can be trusted once two-factor "
-            "authentication is on."
-        ) in _text(page)
-
 
 class TestTheTrustLength:
     """The card states the trust length from its one constant."""
 
-    def test_the_card_follows_the_constant(
-        self, auth_client, seed_user, monkeypatch,
-    ):
+    def test_the_card_follows_the_constant(self, app, seed_user, monkeypatch):
         """With the lifetime at 7 days, both sentences say 7 and none says 30.
 
-        Two-factor is on, so the empty state that quotes the box's label is
-        the one rendered beside the card's opening sentence.
+        Two-factor is on and no device is trusted, so the empty state that
+        quotes the box's label is the one rendered beside the card's opening
+        sentence.
         """
-        enable_mfa(db.session, seed_user["user"].id)
+        browser = _a_browser_trusting_nothing(app, seed_user["user"].id)
+        # Where the Security page reads the constant: its own route since
+        # ruling plan#3435 moved the page out of Settings.
         monkeypatch.setattr(
-            "app.routes.settings.TRUST_LIFETIME", timedelta(days=7),
+            "app.routes.auth.session_security.TRUST_LIFETIME", timedelta(days=7),
         )
 
-        card = _text(_card(auth_client.get(_SECURITY_PAGE).get_data(as_text=True)))
+        card = _text(_card(browser.get(_SECURITY_PAGE).get_data(as_text=True)))
 
         assert "A device stays trusted for 7 days" in card
         assert "&quot;Trust this device for 7 days&quot;" in card
@@ -288,8 +259,8 @@ class TestForgetting:
     ):
         """Forget this browser from its own row; the next sign-in asks the code."""
         user_id = seed_user["user"].id
-        browser = _firefox_that_trusted_itself(
-            app, enable_mfa(db.session, user_id),
+        browser = _firefox_signed_in_with_a_code(
+            app, two_factor_secret_of(user_id), True,
         )
         browser.post("/logout")
         # Control: before the forget, this browser skips the code.
@@ -321,8 +292,8 @@ class TestForgetting:
         (finding plan#3244; it refused two merge-queue runs on 2026-11-10).
         """
         user_id = seed_user["user"].id
-        mine = _trust(user_id, _FIREFOX_LINUX)
-        theirs = _trust(seed_second_user["user"].id, _CHROME_WINDOWS)
+        mine = trust(user_id, FIREFOX_LINUX)
+        theirs = trust(seed_second_user["user"].id, CHROME_WINDOWS)
         missing = max(mine, theirs) + 1
 
         theirs_response = auth_client.post(f"/trusted-devices/{theirs}/forget")
@@ -333,19 +304,19 @@ class TestForgetting:
         assert without_csrf_tokens(
             theirs_response.get_data(as_text=True),
         ) == without_csrf_tokens(missing_response.get_data(as_text=True))
-        assert _is_trusted(theirs)
-        assert _is_trusted(mine)
+        assert is_trusted(theirs)
+        assert is_trusted(mine)
         # The pair: the same URL, with the user's own device, routes and forgets.
         mine_response = auth_client.post(f"/trusted-devices/{mine}/forget")
         assert mine_response.status_code == 302
-        assert not _is_trusted(mine)
+        assert not is_trusted(mine)
 
     def test_the_forget_and_the_refusal_are_logged(
         self, auth_client, seed_user, seed_second_user, caplog,
     ):
         """``trusted_device_forgotten`` for a forget; the refusal's lookup event."""
-        mine = _trust(seed_user["user"].id, _FIREFOX_LINUX)
-        theirs = _trust(seed_second_user["user"].id, _CHROME_WINDOWS)
+        mine = trust(seed_user["user"].id, FIREFOX_LINUX)
+        theirs = trust(seed_second_user["user"].id, CHROME_WINDOWS)
 
         with caplog.at_level(logging.INFO):
             auth_client.post(f"/trusted-devices/{theirs}/forget")

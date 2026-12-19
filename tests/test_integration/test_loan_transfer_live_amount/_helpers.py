@@ -70,7 +70,8 @@ def _state_price(template, figure):
     generates.  Dated at the epoch the suite's periods sit after, so every
     generated row resolves to it whatever its own due date -- these cases grade
     a MODE, not the series' time dimension, which
-    ``test_amount_source.TestTheTransferRule`` already owns.
+    ``test_amount_source.test_what_each_rule_answers``'s
+    ``TestTheTransferRule`` already owns.
 
     Args:
         template: The TransferTemplate to price.
@@ -97,11 +98,11 @@ def _build_derived_loan_transfer(
     can prove the live override, not the stated price, drives the
     result.
 
-    The loan is built by the shared :func:`create_loan_account` factory, so it
-    carries the genesis posting ledger every production loan-write path opens in
-    the same transaction as the ``LoanParams`` insert (``routes/loan/params.py``)
-    -- a hand-rolled ``LoanParams`` insert would leave it on the no-ledger
-    fallback production never takes.
+    The loan is built by the shared :func:`create_loan_account` factory, which
+    writes the rows every production loan-write path writes
+    (``routes/loan/params.py``).  *It also opened the loan's genesis postings in
+    the stored ledger until plan task plan#3132, which a hand-rolled
+    ``LoanParams`` insert did not.*
     """
     user = seed_user["user"]
     scenario_id = seed_user["scenario"].id
@@ -184,7 +185,7 @@ def _side_leg(transfer_id, account_id):
     ``balance:X-bi-6-4d-2`` (ruling **R-BAL167** class 4): a side's payment
     record hangs off the TRANSFER and nothing keeps a twin's status or figure,
     so a settled side is the transfer's status and the side's record, where
-    these cases read the twin row until then.  ``test_transfer_settle_freeze``
+    these cases read the twin row until then.  ``test_transfer_settle_freeze/``
     imports it.  The leg reads its record off the transfer's list since ruling
     **plan#1984** and can no longer be handed one, so the independent SQL over
     the side links (``transfer_side_record``, never ``transfer_legs``' own

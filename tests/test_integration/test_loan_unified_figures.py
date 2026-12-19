@@ -23,7 +23,7 @@ ledger -- two producers, not one read twice -- but no screen reads either
 schedule's rows: the year-end consumer went at plan step F2, and the one
 ``app/`` reader left asks only whether the schedule is empty.  A narrower
 form of that comparison, a read before origination, stays in
-``tests/test_services/test_confirmed_view.py``.  Hand-computed expectations
+``tests/test_services/test_confirmed_view/test_the_guards.py``.  Hand-computed expectations
 follow the arithmetic conventions in
 ``tests/test_integration/test_loan_resolver_single_source.py``; the
 two files reinforce each other on the loan single-source-of-truth
@@ -39,14 +39,11 @@ from pathlib import Path
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import (
-    balance_at,
-    loan_loaders,
-    loan_payment_service,
-    loan_posting_service,
-    loan_resolver,
-)
+from app.services import balance_at, loan_loaders, loan_payment_service, loan_resolver
+from app.services.cash_ledger import amounts_by_key
+from app.services.transfer_legs import transfer_side_leg
 from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
@@ -118,9 +115,9 @@ def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
     Mirrors ``test_loan_resolver_single_source._create_fixed_loan``
     (same arithmetic, same anchor) so the assertions in the two files
     reinforce each other: both route through the shared
-    :func:`create_loan_account` factory, which opens the loan's genesis
-    posting ledger in the same transaction as the ``LoanParams`` insert --
-    what every production loan write does (``app/routes/loan/params.py``).
+    :func:`create_loan_account` factory, which writes the ``LoanParams`` and
+    its origination rate in one transaction -- what every production loan
+    write does (``app/routes/loan/params.py``).
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
@@ -140,9 +137,8 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
 
     The shared factory carries no ARM knobs, so the ARM columns are set the way
     production's own ARM edit does (``loan.update_params``): assign the params,
-    then re-sync the genesis ledger for every scenario before committing, so the
-    postings and the params land in one transaction and the loan is never left
-    on the no-ledger fallback.
+    then commit.  (Both the door and this helper re-synced the stored ledger's
+    genesis postings before the commit until plan tasks plan#3076 and plan#3132.)
 
     It originates :data:`ARM_STARTS_MONTHS_AGO` months before the first of TODAY's
     month, on the seam's own clock (``date.today()``, the default
@@ -167,7 +163,6 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
     loan_params.is_arm = True
     loan_params.arm_first_adjustment_months = ARM_WINDOW
     loan_params.arm_adjustment_interval_months = 12
-    loan_posting_service.sync_loan_postings_all_scenarios(account.id)
     db.session.commit()
     return account, loan_params
 
@@ -175,19 +170,15 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
 def _resolver_state(account, loan_params, as_of):
     """Run the resolver against a loan and return the state.
 
-    Loads payment context and anchor events the same way every
+    Loads the loan's contract context and anchor events the same way every
     production surface does, so the test pins the SAME schedule the
     dashboard, payoff calculator, debt-strategy, and year-end summary
     render.
     """
-    ctx = loan_payment_service.load_loan_context(
-        account.id, None, loan_params,
-    )
+    ctx = loan_payment_service.load_loan_context(account.id)
     anchor_events = loan_loaders.load_loan_anchor_facts(loan_params)
     return loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(
-            loan_params, anchor_events, ctx.payments, ctx.rate_changes,
-        ),
+        loan_resolver.LoanInputs(loan_params, anchor_events, ctx.rate_changes),
         as_of,
     )
 
@@ -740,7 +731,6 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
             origination_date=as_of, payment_day=payment_day,
             account_type=AcctTypeEnum.MORTGAGE,
         )
-        loan_params = loan_params_for(db.session, account.id)
         extra = Decimal("100.00")
         _add_recurring_payment_with_extra(seed_user, account, extra)
         template = (
@@ -754,22 +744,23 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
         db.session.commit()
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
-        loan = loan_payment_service.load_loan_context(
-            account.id, ctx.amounts(), loan_params,
-        )
-        # The feed: every generated row arrives at P&I + extra (rule 4).
-        contractual_pi = loan.contractual_pi
-        projected = [p for p in loan.payments if p.dates.settled_on is None]
-        assert projected, "no generated row reached the feed"
-        for payment in projected:
-            assert payment.amount == contractual_pi + extra
+        # Each generated row priced as the plan prices it: P&I + extra (rule 4),
+        # the P&I the header's amortize(300000, 0.06, 360) (the deleted list's
+        # until plan task plan#3388).
+        contractual_pi = Decimal("1798.65")
+        generated = db.session.query(Transfer).filter(
+            Transfer.transfer_template_id == template.id,
+            Transfer.is_deleted.is_(False),
+        ).order_by(Transfer.due_date).all()
+        assert generated, "the definition generated no row"
+        legs = [transfer_side_leg(row, is_income=False) for row in generated]
+        assert set(amounts_by_key(legs, ctx.amounts()).values()) == {contractual_pi + extra}
 
         by_due = {
             installment.due_date: installment
             for installment in balance_at.loan_installments(account, ctx)
         }
-        first = projected[0]
-        installment = by_due[first.dates.due_date]
+        installment = by_due[generated[0].due_date]
         # Paid ONCE: the installment's cash is the row's, nothing rides on
         # top, and the principal is that cash less the month's interest.
         assert installment.cash == contractual_pi + extra

@@ -37,13 +37,13 @@ display_today()     -> America/New_York      (app/utils/dates.py, DISPLAY_TIMEZO
 ```
 
 The application's civil day is `display_today()`. The process clock agrees with it
-**only because the deployment pins the timezone**: `deploy/docker-compose.prod.yml` and
-`docker-compose.dev.yml` both set `TZ: America/New_York`, and the prod file says why in its own
-comment --
+**only because the deployment pins the timezone**: the image sets `ENV TZ=America/New_York`
+(`Dockerfile`, step plan#3812), so every container of the app runs it, and the `Dockerfile` says why
+in its own comment:
 
-> the default is UTC, which flipped `date.today()` to the next day at 20:00 America/New_York [...]
-> The app's date logic is naive process-local time throughout, so the process timezone IS the app
-> timezone.
+> The app still reads the process clock as its civil day in places (`date.today()`), so the process
+> timezone is the app's there, and the base image's default is UTC: `date.today()` turned to the
+> next day at 20:00 New York (19:00 in winter) [...]
 
 That is the whole hazard in one sentence. **Correctness rests on an environment variable**, and any
 environment that does not set it computes different calendar dates. CI is exactly such an
@@ -66,10 +66,10 @@ Any value a test builds that the application will later compare against *its own
 
 ### The pitfall that makes it invisible
 
-The two clocks agree in a dev shell (the host is Eastern) and in production (TZ pinned). They
-disagreed in CI **only between 00:00 and 03:59 UTC** -- four hours a night. So the failure was
-unreproducible by anyone who did not happen to run at 20:00-23:59 Eastern, which is precisely why
-three of them were filed as flakes.
+The two clocks agree in a dev shell (the host is Eastern) and in production (TZ pinned). While CI
+ran UTC, before section 3's gate, they disagreed there **only between 00:00 and 03:59 UTC** -- four
+hours a night. So the failure was unreproducible by anyone who did not happen to run at 20:00-23:59
+Eastern, which is precisely why three of them were filed as flakes.
 
 ### Anti-fix
 
@@ -81,7 +81,7 @@ clock in the test.
 
 ## 3. Gate 1 -- the clock gate (per PR, free)
 
-`.github/workflows/ci.yml`'s `lint-and-test` job sets:
+`.github/workflows/ci.yml` sets, in its top-level `env:`, so every job runs it:
 
 ```yaml
 TZ: Pacific/Kiritimati

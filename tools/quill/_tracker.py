@@ -18,7 +18,9 @@ claim is the code repository's branch ``card/N``, read and written by ``_git``.
 - The board's order is ``items(orderBy: {field: POSITION})``, and it LAGS a
   write (L1 measured 7 of 9 just-added cards listed, all 9 about 20 seconds
   later), so a write that places a card reads the board back until it shows
-  the card where it was put (:data:`BOARD_WAIT_SECONDS`).
+  the card where it was put (:mod:`_board_lag`).  Moves sent back to back land
+  as sent (measured 2026-11-14, ``_regroup_pass``), so a pass of several reads
+  back once, after the last (:meth:`Board.move`).
 - GitHub silently drops an issue's ``type`` when the writer lacks push access,
   so every write that sets one reads it back.
 - The listings of open cards and of marked cards (the :data:`setup_tracker.FILING`
@@ -49,7 +51,8 @@ it names (:func:`setup_tracker.is_tracker_issue`, the one test), and a card keep
 outside links apart (:attr:`Card.outside`) for the plan to report.
 
 **A card can be read without the board** (:class:`CardReader`), by a token that may read
-the tracker's issues and nothing else (built for CI's landing check, X-cx L9d).  Such a
+the tracker's issues and nothing else (built for CI's landing check, X-cx L9d, which since
+plan#4279 asks the plan tracker's door instead, so only tests read one alone).  Such a
 card is a :class:`BareCard`, which has no board item at all, so a decision about the board
 handed one raises instead of reading it as a card off the board; :class:`Tracker` is the
 reader that reads each card with its board item, a :class:`Card`.
@@ -57,7 +60,7 @@ reader that reads each card with its board item, a :class:`Card`.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import overload
@@ -65,6 +68,7 @@ from urllib.parse import quote
 
 from tools.quill import _arcs, _queries
 from tools.quill._arcs import ARC_FIELD, ArcCard, arc_answered, arc_of, labels_and_values
+from tools.quill._board_lag import read_until, sits
 from tools.quill._draft import Draft
 from tools.quill._fields import FIELDS, answered_value, value_of
 from tools.quill._filed import filed_labels, filed_values
@@ -81,6 +85,7 @@ from tools.quill._github import (
     paged,
     reading,
 )
+from tools.quill._suggestion import Suggestions
 from tools.quill.setup_tracker import (
     APP_LOGIN,
     FILING,
@@ -93,12 +98,6 @@ from tools.quill.setup_tracker import (
     linked,
 )
 
-#: How long a write waits for the board to show what it placed: three times
-#: the ~20 seconds L1 measured, so a slow read is waited out and a stuck one
-#: is reported rather than waited on forever.
-BOARD_WAIT_SECONDS = 60
-#: How often a board that lags a write is read again.
-POLL_SECONDS = 5
 #: How many cards one read by number asks for (:meth:`CardReader._lookup`), inside GitHub's
 #: limit of about ten seconds a request.  Measured 2026-10-26 15:27-15:33 on the tracker,
 #: the slowest batch in each of three rounds: of 50 cards, 1.8-2.5 s; of 25, 1.4 s.
@@ -113,8 +112,9 @@ _SEARCH_CAP = 1000
 #: (:meth:`Tracker.set_field`): REST's most a page, and a card holds one a field.
 _VALUES_PAGE = 100
 
-#: The board's writes, the only GraphQL mutations quill sends (a recording
-#: sends no other: ``_recorded.refusal``), each sent by :meth:`Board._write` alone.
+#: The board's writes, with the suggestion's two (``_suggestion.SUGGEST``, ``WITHDRAW``) the
+#: only GraphQL mutations quill sends (a recording sends no other: ``_recorded.refusal``), each
+#: sent by :meth:`Board._write` alone.
 #: ``$p`` is the board, ``$c`` a card's node id, ``$i`` a board item, ``$a`` the item
 #: it goes after.
 BOARD_ADD = ("mutation($p: ID!, $c: ID!) { addProjectV2ItemById(input: {projectId: $p, "
@@ -378,22 +378,6 @@ def board_of(github: GitHub, place: Place) -> str:
     return board_id
 
 
-def read_until[T](read: Callable[[], list[T]], holds: Callable[[list[T]], bool],
-                  sleep: Callable[[float], None]) -> tuple[list[T], bool]:
-    """Read the board (``read``, :meth:`Board.held`) every :data:`POLL_SECONDS` until a read
-    of it ``holds``, for at most :data:`BOARD_WAIT_SECONDS`: the board's lag waited out in
-    one place.  The last read, and whether it holds."""
-    waited = 0
-    while True:
-        order = read()
-        if holds(order):
-            return order, True
-        if waited >= BOARD_WAIT_SECONDS:
-            return order, False
-        sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
-
-
 def in_order(held: Iterable[tuple[int, str, str | None]]) -> list[tuple[int, str]]:
     """The developer's drag order (R-BAL177) of what a board holds (:meth:`Board.held`), its
     steps and questions alone (:data:`setup_tracker.IN_ORDER`): ``(card number, board item
@@ -469,33 +453,34 @@ class Board:
         """Take a card off the board (the card itself is untouched)."""
         self._write(BOARD_REMOVE, i=item)
 
-    def place(self, item: str, after: str | None) -> bool:
-        """Move a board item to just after ``after`` (the top when None); whether the
-        board shows it there within :data:`BOARD_WAIT_SECONDS`."""
+    def move(self, item: str, after: str | None) -> None:
+        """Move a board item to just after ``after`` (the top when None), not read back: moves
+        sent back to back land as sent, so a caller sending several reads the board back once,
+        after the last (:meth:`shows`; measured 2026-11-14, ``_regroup_pass``)."""
         if after is None:
             self._write(BOARD_TOP, i=item)
         else:
             self._write(BOARD_AFTER, i=item, a=after)
-        return self.shows(item, after)
 
-    def shows(self, item: str, after: str | None) -> bool:
-        """Read the board until ``item`` sits right after ``after`` (first when None),
-        for at most :data:`BOARD_WAIT_SECONDS` (:func:`read_until`).  It reads every item's
-        position (:meth:`held`), not the order: a move is a write of positions, which it
-        makes whatever the item's type."""
-        def placed(positions: list[tuple[int, str, str | None]]) -> bool:
-            items = [item_id for _, item_id, _ in positions]
-            if item not in items:
-                return False
-            index = items.index(item)
-            return (after is None and index == 0) or bool(index and items[index - 1] == after)
-        return read_until(self.held, placed, self._sleep)[1]
+    def place(self, item: str, after: str | None) -> bool:
+        """:meth:`move` a board item, then whether the board shows it there (:meth:`shows`)."""
+        self.move(item, after)
+        return self.shows([(item, after)])
+
+    def shows(self, placed: Sequence[tuple[str, str | None]]) -> bool:
+        """Read the board until each item of ``placed`` sits right after the item paired with
+        it (first when None, :func:`_board_lag.sits`), for at most
+        ``_board_lag.BOARD_WAIT_SECONDS`` (:func:`read_until`).  It reads every item's position
+        (:meth:`held`), not the order: a move is a write of positions, which it makes whatever
+        the item's type."""
+        return read_until(self.held, partial(sits, placed), self._sleep)[1]
 
 
 class CardReader:
     """A tracker's cards, read by number and without the board: what a token that may read
-    the tracker's issues and nothing else reads (built for CI's landing check, X-cx L9d),
-    each a :class:`BareCard`.  :class:`Tracker` is one that reads each card's board item too.
+    the tracker's issues and nothing else reads (built for CI's landing check, X-cx L9d,
+    which since plan#4279 asks the plan tracker's door instead), each a :class:`BareCard`.
+    :class:`Tracker` is one that reads each card's board item too.
 
     ``github`` is any object with :class:`_github.GitHub`'s ``graphql_lookup`` and
     ``graphql``, and ``place`` the tracker's :class:`setup_tracker.Place`.  ``app_login``, by
@@ -580,7 +565,7 @@ class Tracker(CardReader):  # pylint: disable=too-many-public-methods
     and sets a missing Arc from its one arc label (ruling plan#1856), and plan#1861 reads many
     cards' comments in one request and places a task in its card's order; 22 at plan#1772,
     which moved the read of what a card blocks down to :class:`CardReader`, where CI's landing
-    check reads it) --
+    check read it until plan#4279) --
     ``connect``, then **one method per read or write quill makes of the tracker**
     (most one request; this module is the one place it speaks to GitHub), the
     board's own writes already apart in :class:`Board`: among them the filing
@@ -599,7 +584,9 @@ class Tracker(CardReader):  # pylint: disable=too-many-public-methods
 
     ``github`` is any object with :class:`_github.GitHub`'s ``rest``,
     ``graphql`` and ``graphql_lookup``.  The tracker's :class:`setup_tracker.Place`
-    is its board's (:attr:`Board.location`), its one home.
+    is its board's (:attr:`Board.location`), its one home.  ``suggestions`` are its cards'
+    suggested Priorities (:class:`_suggestion.Suggestions`), apart as the board is, with their
+    own door (ruling plan#3257).
     """
 
     def __init__(self, github: GitHub, board: Board, app_login: str) -> None:
@@ -607,6 +594,7 @@ class Tracker(CardReader):  # pylint: disable=too-many-public-methods
         super().__init__(github, board.location, app_login)
         self.board = board
         self.board_id = board.board_id
+        self.suggestions = Suggestions(github, board.location, app_login)
 
     @classmethod
     def connect(cls, place: Place) -> Tracker:

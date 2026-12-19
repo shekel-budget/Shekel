@@ -3,8 +3,9 @@
 The half of :mod:`app.services.loan_loaders` that answers *which payments*,
 against :mod:`._terms`' *what are this loan's contractual facts*.  It owns the
 two producers -- :func:`settled_income_legs` and
-:func:`projected_income_legs` -- and the partition value that composes them
-(:func:`income_legs`).
+:func:`projected_income_legs` -- the partition value that composes them
+(:func:`income_legs`), and the scenarios a loan has a payment in
+(:func:`scenarios_with_loan_payments`).
 
 A payment INTO an account is the to-side LEG of a transfer into it
 (:class:`~app.services.transfer_legs.TransferLeg`): a payment received by a
@@ -20,8 +21,8 @@ they became one each.**  Settled-ness had two derivations -- this module's
 status-id filter and ``loan_payment_service.get_payment_history``'s read of the
 ``is_settled`` column -- agreeing under a pinned parity; and the amount model's
 eager-load set was baked into the query, so a ROW loader decided what its
-callers would traverse.  The partition is single now, and the load is the
-caller's statement.
+callers would traverse.  The partition is single now, and takes no load
+from its caller (:func:`income_legs` says why).
 
 **The two halves are ONE relation, each other's complement, since X-bi-6-4b**
 (ruling **R-BAL140**).  A payment is PLANNED while its transfer is Projected
@@ -106,17 +107,17 @@ class IncomeLegs:
     projected: list[TransferLeg]
 
 
-def income_legs(
-    account_id: int, scenario_id: int, *, options: tuple, leg_options: tuple,
-) -> IncomeLegs:
+def income_legs(account_id: int, scenario_id: int) -> IncomeLegs:
     """Return an account's income payments split into SETTLED and PROJECTED.
 
     **The single derivation of "which payments are settled, and in what
     order"** (plan step **balance:X-bl-2a**).  Every settled-payment consumer
     reaches this one -- the fold's event stream
-    (:func:`app.services.loan_ledger.loan_event_stream`), the ledger's
-    per-payment principal reader, the escrow forward-only guard, the resolver's
-    payment feed -- so no two of them can classify a payment differently.  It was
+    (:func:`app.services.loan_ledger.loan_event_stream`) and the escrow
+    forward-only guard; the priced payment list was one until plan task
+    plan#3388 deleted it, and the stored ledger's per-payment principal reader
+    until plan step balance:X-bi-6-3's second leaf deleted it -- so no two of
+    them can classify a payment differently.  It was
     two narrowed queries and a third rule in
     ``loan_payment_service.get_payment_history``, which read ``txn.status.is_settled``
     where these filtered on ``settled_status_ids()``; the two agreed under a
@@ -134,9 +135,16 @@ def income_legs(
     dated-record terms.  In a fresh session that is five statements -- the settled
     transfers, their periods, their movements through the one join, the
     projected transfers, their periods (the period load is a ``selectinload``
-    each producer adds) -- fewer when the periods are already loaded and more
-    with whatever the caller's options add; a consumer wanting one half pays
-    for that half alone.
+    each producer adds) -- fewer when the periods are already loaded; a
+    consumer wanting one half pays for that half alone.
+
+    **It takes no load from its caller** (finding plan#4542).  A caller
+    stated the loads its own reads of the parents cost from plan step
+    balance:X-bl-2a until plan step plan#4093, after which every caller
+    stated none: a settled leg is worth a column of its parent and dated by
+    the record the one join attaches, and a projected leg's price is the
+    amount model's door's to load (ruling plan#4121).  A parameter no caller
+    uses would be a second home for that load.
 
     **The classification is TOTAL and refuses what it cannot place.**  A
     transfer here is settled, or it is ``Projected``; the balance-excluded
@@ -150,17 +158,6 @@ def income_legs(
     Args:
         account_id: The account receiving the transfers.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the SETTLED legs' parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
-            today: a settled leg is worth the figure its transfer stores, a
-            column of the parent this loads, and is dated by its record,
-            which the one join attaches.  ``Transfer.pay_period`` is added
-            regardless, because the producer reads it -- it is the sort key.
-        leg_options: The same statement for the PROJECTED legs' parents
-            (:func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-            for a caller that prices them, ``()`` for one that reads dates);
-            ``Transfer.pay_period`` is added regardless, for the same reason.
 
     Returns:
         The :class:`IncomeLegs` for the account; both halves ``[]`` when it has
@@ -173,17 +170,13 @@ def income_legs(
             wrong.
     """
     return IncomeLegs(
-        settled=settled_income_legs(
-            account_id, scenario_id, options=options,
-        ),
-        projected=projected_income_legs(
-            account_id, scenario_id, options=leg_options,
-        ),
+        settled=settled_income_legs(account_id, scenario_id),
+        projected=projected_income_legs(account_id, scenario_id),
     )
 
 
 def settled_income_legs(
-    account_id: int, scenario_id: int, *, options: tuple,
+    account_id: int, scenario_id: int,
 ) -> list[TransferLeg]:
     """Return a loan's SETTLED payments as legs of their transfers, in payment order.
 
@@ -195,18 +188,19 @@ def settled_income_legs(
     **R-BAL140**) -- each reading its covering movement as its ``record``, every
     side's loaded here in one statement
     (:func:`~app.services.transfer_legs.preload_side_records`, ruling
-    **plan#2136**: the walk's visible day, the posting probe and the
-    tracking-start refusal read each leg's record, where the grid's loader
-    that builds the legs reads none), and NOTHING ELSE.  Every settled-payment
-    consumer reads this ONE set, so no two can disagree on which payments are
-    settled: the fold's event stream
+    **plan#2136**: the walk's visible day and the tracking-start refusal read
+    each leg's record, as the loan posting probe did until plan task plan#3093
+    deleted it, where the grid's loader that builds the legs reads none), and
+    NOTHING ELSE.  Every settled-payment consumer reads this ONE set, so no two
+    can disagree on which payments are settled: the fold's event stream
     (:func:`app.services.loan_ledger.walk_loan_ledger`), the fold's display bound
-    (:func:`app.services.loan_ledger.confirmed_shadows_through`), the ledger's
-    per-payment principal reader, the asset contribution pass,
-    :func:`_settled_payment_due_dates` (the escrow forward-only guard's
-    boundary :func:`latest_settled_payment_due_date`, since finding N-34), and
-    the tracking-start refusal (``loan_anchor_service``, rulings **R-R114**,
-    **R-R115**, **R-BAL155**), which asks each leg the day its money moved.
+    (:func:`app.services.loan_ledger.confirmed_shadows_through`), the asset
+    contribution pass, :func:`_settled_payment_due_dates` (the escrow
+    forward-only guard's boundary :func:`latest_settled_payment_due_date`, since
+    finding N-34), and the tracking-start refusal (``loan_anchor_service``,
+    rulings **R-R114**, **R-R115**, **R-BAL155**), which asks each leg the day
+    its money moved.  The stored ledger's per-payment principal reader read it
+    too, until plan step balance:X-bi-6-3's second leaf deleted it.
     *A tracking-start guard that read this set's DUE dates was deleted at plan
     step ``recurrence:R20``; the refusal that returned at R16-c-2 reads the
     movement's day instead.*
@@ -230,9 +224,11 @@ def settled_income_legs(
     balance:X-bi-6-5's third leaf: the status-band rule refuses that state
     at commit.
 
-    Two bounds the resolver's
-    :func:`app.services.rate_period_engine.is_confirmed_payment_eligible` filter
-    applies are deliberately ABSENT:
+    Two bounds the resolver's replay applied through
+    ``rate_period_engine.is_confirmed_payment_eligible`` (the replay and that
+    predicate both deleted at plan step recurrence:R16-e; the lower bound's
+    one spelling is ``rate_period_engine.due_after_anchor``) are deliberately
+    ABSENT here:
 
     * **No post-anchor LOWER bound.**  The fold walks EVERY settled payment from
       origination, because an anchor is a running-balance RESET
@@ -240,16 +236,18 @@ def settled_income_legs(
       A pre-anchor payment is split and posted (its principal effect is later
       subsumed by the anchor correction), never silently dropped.
     * **No has-happened-yet UPPER bound.**  Settlement is the confirming event: the
-      Step-2 cash entry posts the moment a payment settles, so the split correction
-      must post in the SAME moment or the loan-linked ledger holds raw cash with no
-      interest / escrow backout from the payment's period start until the next loan
-      write (the 2026-07-02 adversarial review's H2 -- demonstrated as a ~$1,636
-      understatement on the real Mortgage).  The READERS apply their own bound, so
-      posting early changes when the fact is RECORDED, never when it is SHOWN.
+      Step-2 cash line books the moment a payment settles, so the split must book in
+      the SAME moment or the loan-linked ledger holds raw cash with no interest /
+      escrow backout.  (The 2026-07-02 adversarial review's H2 measured that gap on
+      the stored ledger, where it lasted from the payment's period start until the
+      next loan write: a ~$1,636 understatement on the real Mortgage.)  The READERS
+      apply their own bound, so admitting a payment the moment it settles changes
+      when the fact is RECORDED, never when it is SHOWN.
 
       **That bound is the payment's SETTLED day, not its pay period, on every
       reader** -- the fold's since step C2 (:func:`app.services.loan_ledger.payment_visible_on`),
-      the resolver's replay since plan step **X-an**.  This paragraph used to say
+      and the resolver's replay's from plan step **X-an** until plan step
+      recurrence:R16-e deleted that replay.  This paragraph used to say
       the readers' PERIOD bound kept an early-settled payment out of every
       displayed balance until its period began, and finding **N-187** is that
       sentence being false in both directions at once: an early-settled payment
@@ -266,25 +264,24 @@ def settled_income_legs(
     later takes a later id; the transfer's id is immune to that.  The order is
     immaterial to the guards (they take a ``min`` / ``max`` / set), and
     load-bearing for the walk, so it
-    is applied ONCE here rather than by each caller.  The resolver's
-    biweekly-collision redistribution (a display fix) is NOT applied, and is
-    immaterial to a sequentially walked running balance.  ``pay_period`` is
+    is applied ONCE here rather than by each caller.  The biweekly-collision
+    slot assignment the resolver's replay applied
+    (``amortization_engine.slotted_dates``, deleted with that replay's date
+    feed at plan task plan#3389) was never applied here, and is immaterial to
+    a sequentially walked running balance.  ``pay_period`` is
     eager-loaded HERE, which reads it itself as the sort key.
 
     Args:
         account_id: The loan account whose settled payments to load.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- ``()`` for every caller
-            today: a settled leg is worth the figure its transfer stores
-            (:func:`~app.services.row_valuation.settled_contribution` of
-            its parent), a column of the parent this loads, and dated from its record,
-            which this pre-loads, or from the parent's own columns.
 
     Returns:
         Every settled payment's leg, ascending by ``(pay_period.start_date,
-        transfer id)``; ``[]`` when the loan has no settled payment.
+        transfer id)``; ``[]`` when the loan has no settled payment.  A leg
+        is worth the figure its transfer stores
+        (:func:`~app.services.row_valuation.settled_contribution` of its
+        parent), a column of the parent this loads, and dated from its
+        record, which this pre-loads, or from the parent's own columns.
 
     A door over :func:`_settled_legs_by_account`, the one query, which the
     owner's load (:func:`._records.load_loan_records`) runs over every loan
@@ -293,17 +290,18 @@ def settled_income_legs(
     Raises:
         ValueError: When a transfer carries a status that is neither settled
             nor ``Projected``.  Named here because this view is the door the
-            fold's walk, the posting reader and the escrow forward-only guard
-            reach it through, so a broken status seed surfaces on every loan
-            surface at once rather than on one.
+            fold's walk and the escrow forward-only guard reach it through
+            (the stored ledger's posting reader did too, until plan step
+            balance:X-bi-6-3's second leaf), so a broken status seed surfaces
+            on every loan surface at once rather than on one.
     """
-    return _settled_legs_by_account(
-        [account_id], scenario_id, options=options,
-    ).get(account_id, [])
+    return _settled_legs_by_account([account_id], scenario_id).get(
+        account_id, [],
+    )
 
 
 def _settled_legs_by_account(
-    account_ids: Collection[int], scenario_id: int, *, options: tuple,
+    account_ids: Collection[int], scenario_id: int,
 ) -> dict[int, list[TransferLeg]]:
     """Return each account's SETTLED payments as legs, keyed by its id.
 
@@ -320,7 +318,6 @@ def _settled_legs_by_account(
     Args:
         account_ids: The accounts whose settled payments to load.
         scenario_id: The budget scenario to scope to.
-        options: As :func:`settled_income_legs`.
 
     Returns:
         ``{account id: its settled legs, ascending by (pay_period.start_date,
@@ -331,7 +328,7 @@ def _settled_legs_by_account(
     """
     transfers = (
         db.session.query(Transfer)
-        .options(transfer_period_load_option(), *options)
+        .options(transfer_period_load_option())
         .filter(
             Transfer.to_account_id.in_(account_ids),
             Transfer.scenario_id == scenario_id,
@@ -372,7 +369,7 @@ def _settled_legs_by_account(
 
 
 def projected_income_legs(
-    account_id: int, scenario_id: int, *, options: tuple,
+    account_id: int, scenario_id: int,
 ) -> list[TransferLeg]:
     """Return a loan's PROJECTED payments as legs of their parents, in payment order.
 
@@ -403,21 +400,19 @@ def projected_income_legs(
     deleted the shadows.  A transfer OUT of a loan account is
     not a payment and is not returned.
 
-    Carries no period bound and NO cash: the plan builder resolves each leg's
-    cash (:func:`app.services.cash_ledger.resolve_amount` over the
-    parent), its due date (:func:`loan_payment_due_date`, which takes a leg)
-    and its escrow as the plan is assembled.
+    Carries no period bound and NO cash: the plan builder prices the legs
+    (:func:`app.services.cash_ledger.amounts_by_key`, one set) and dates each
+    (:func:`loan_payment_due_date`, which takes a leg) as the plan is
+    assembled.  It reads no escrow per payment: the loan's calendar charges
+    escrow by installment (plan step R16-a).  Beside the transfers it loads
+    ``Transfer.pay_period`` alone, because THIS function reads it -- it is
+    the sort key; a caller that prices the legs leaves their pricing inputs
+    to the amount model's door, which loads what pricing reads (ruling
+    plan#4121).
 
     Args:
         account_id: The loan account whose projected payments to load.
         scenario_id: The budget scenario to scope to.
-        options: The loader options for every relationship the CALLER will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer`
-            (:func:`~app.utils.amount_relationships.transfer_pricing_load_options`
-            for a caller that prices them, ``()`` for one that reads dates).
-            ``Transfer.pay_period`` is added here regardless, because THIS
-            function reads it -- it is the sort key.
 
     Returns:
         Every projected leg into the account, ascending by
@@ -426,10 +421,49 @@ def projected_income_legs(
     """
     legs = [
         leg for leg in planned_transfer_legs(
-            account_id, scenario_id,
-            options=(transfer_period_load_option(), *options),
+            account_id, scenario_id, options=(transfer_period_load_option(),),
         )
         if leg.is_income
     ]
     legs.sort(key=lambda leg: (leg.pay_period.start_date, leg.transfer.id))
     return legs
+
+
+def scenarios_with_loan_payments(loan_account_id: int) -> list[int]:
+    """Return the scenarios that carry a payment for a loan.
+
+    The distinct ``scenario_id`` set over the live transfers INTO the loan,
+    which the tracking-start door, its one caller, reads the money days of
+    (``loan_anchor_service._earliest_payment_moved_on``, rulings **R-R114**,
+    **R-R115**): a tracking start is a fact of the loan ACCOUNT and re-bases
+    its walk in every scenario the loan has a payment in, so a payment in any
+    one of them contradicts it.  It read the loan's non-deleted income SHADOWS
+    until plan step balance:X-bi-6-4b; every live transfer carried one live
+    income shadow in its own scenario then (Transfer Invariants 1 and 3), so
+    the two sets were one (measured equal on the 2026-09-23 21:17 production
+    dump).  A projected-only scenario is included: the set is of payments,
+    not of payments that moved, and the caller reads only the settled legs
+    of each.
+
+    *It lived in the loan posting package until plan task plan#3133*, whose
+    loan-global re-sync walked the same set (adding the owner's baseline) to
+    re-post a loan's corrections in each scenario; that task deleted the
+    re-sync with the stored ledger's other writers, and moved the query here
+    first, beside the leg loaders the tracking-start door reads it with.
+
+    Args:
+        loan_account_id: The loan whose payment scenarios to enumerate.
+
+    Returns:
+        The distinct scenario ids, ascending.
+    """
+    rows = (
+        db.session.query(Transfer.scenario_id)
+        .filter(
+            Transfer.to_account_id == loan_account_id,
+            Transfer.is_deleted.is_(False),
+        )
+        .distinct()
+        .all()
+    )
+    return sorted(row[0] for row in rows)

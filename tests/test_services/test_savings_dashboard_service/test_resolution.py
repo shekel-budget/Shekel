@@ -56,7 +56,7 @@ class TestCanonicalProducerRouting:
 
           - Real checking anchor 614.29 on the current pay period.
           - One Projected envelope expense ``estimated_amount = 500.00``
-            on the same period (so ``sum_projected`` applies).
+            on the same period (so the entries-aware reservation applies).
           - Three CLEARED debit entries 20.00 + 15.71 + 10.00 = 45.71.
             No credit entries, no uncleared debits.
 
@@ -488,8 +488,8 @@ class TestNoBaselineIsAnsweredOnceForEveryKind:
     baseline for every owner, nothing deletes or un-baselines one, and no path
     promotes a companion to owner -- which is precisely why it needs tests:
     nothing else would ever execute it.  The end-to-end arms live in
-    ``tests/test_routes/test_no_baseline_policy.py``, which sweeps every route
-    in ``url_map``.
+    ``tests/test_routes/test_no_baseline_policy/test_the_sweep.py``, which
+    sweeps every route in ``url_map``.
     """
 
     def test_every_kind_raises_the_same_named_exception(

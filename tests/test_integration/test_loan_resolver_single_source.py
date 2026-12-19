@@ -30,25 +30,19 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import AcctTypeEnum, StatusEnum, TxnTypeEnum
+from app.enums import AcctTypeEnum
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services import (
     loan_loaders,
     loan_payment_service,
-    loan_posting_service,
     loan_resolver,
     savings_dashboard_service,
-    transfer_service,
 )
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
-    amount_basis_for_scenario,
     create_loan_account,
     create_settled_transfer,
     loan_params_for,
-    unseeded_replay_balance,
 )
 
 
@@ -94,29 +88,27 @@ ARM_FIXED_WINDOW_PAYMENT = Decimal("2398.20")
 # -- Fixture helpers -------------------------------------------------------
 
 
-def _create_fixed_loan(seed_user, period):
+def _create_fixed_loan(seed_user):
     """Materialise the canonical fixed-rate $300k mortgage.
 
     Routes through the shared :func:`create_loan_account` factory, which builds
-    the :class:`Account`, the :class:`LoanParams`, the origination
-    :class:`RateHistory` / anchor, AND the loan's genesis posting ledger in one
-    transaction -- the same dance ``app/routes/loan/params.py`` performs on every
-    production loan write.  Commits.  Returns the account and loan_params.
+    the :class:`Account`, the :class:`LoanParams` and the origination
+    :class:`RateHistory` / anchor in one transaction -- the same dance
+    ``app/routes/loan/params.py`` performs on every production loan write.
+    Commits.  Returns the account.
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
     """
-    account = create_loan_account(
+    return create_loan_account(
         seed_user, db.session, name="Single-Source Mortgage",
         principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
         origination_date=FIXED_ORIGINATION_DATE, payment_day=1,
         account_type=AcctTypeEnum.MORTGAGE,
     )
-    return account, loan_params_for(db.session, account.id)
 
 
-def _create_arm_loan(seed_user, period):
+def _create_arm_loan(seed_user):
     """Materialise the canonical 5/5 ARM in its fixed-rate window.
 
     Anchor at origination; no payments; the resolver's monthly_payment
@@ -125,13 +117,11 @@ def _create_arm_loan(seed_user, period):
 
     The shared factory carries no ARM knobs, so the ARM columns are set the way
     production's own ARM edit does (``loan.update_params``): assign the params,
-    then re-sync the genesis ledger for every scenario before committing, so the
-    postings and the params land in one transaction and the loan is never left
-    on the no-ledger fallback.
+    then commit.  (Both the door and this helper re-synced the stored ledger's
+    genesis postings before the commit until plan tasks plan#3076 and plan#3132.)
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
     """
     account = create_loan_account(
         seed_user, db.session, name="Single-Source ARM",
@@ -143,12 +133,11 @@ def _create_arm_loan(seed_user, period):
     loan_params.is_arm = True
     loan_params.arm_first_adjustment_months = ARM_WINDOW
     loan_params.arm_adjustment_interval_months = 12
-    loan_posting_service.sync_loan_postings_all_scenarios(account.id)
     db.session.commit()
     return account, loan_params
 
 
-def _settle_one_payment(seed_user, loan_account, period, auth_client):
+def _settle_one_payment(seed_user, loan_account, period):
     """Settle a PITI transfer through the sole writer, pinned to the period start.
 
     Routes through ``create_settled_transfer`` -- transfer_service, the same
@@ -157,8 +146,7 @@ def _settle_one_payment(seed_user, loan_account, period, auth_client):
     today under C2's settled-date clock.  The HTTP mark-done route stamps
     ``now()``, whose UTC-civil date can sit a day ahead of the host's
     ``date.today()`` and hide the payment; that route path is covered directly by
-    ``test_loan_principal_settles.py``.  ``auth_client`` is kept for call-site
-    symmetry though the settle no longer uses it.
+    ``test_loan_principal_settles.py``.
     """
     create_settled_transfer(
         seed_user, db.session, seed_user["account"], loan_account, period,
@@ -166,30 +154,11 @@ def _settle_one_payment(seed_user, loan_account, period, auth_client):
     )
     # COMMITTED before the surfaces are read (plan step balance:X-i3).  The
     # whole point of this test is that the loan CARD -- rendered by a request
-    # -- reports the same balance the replay does, and a request cannot see a
+    # -- reports the hand-computed balance, and a request cannot see a
     # settle this fixture never committed.  ``expire_all`` alone dropped the
     # identity map without making the rows visible to anyone else.
     db.session.commit()
     db.session.expire_all()
-
-
-def _replay_window(account_id, loan_params, scenario_id):
-    """Return the anchor + settled-payment replay balance as of today.
-
-    The sanity-floor window the deleted ``LoanState.current_balance`` carried
-    (plan step D2a): :func:`tests._test_helpers.unseeded_replay_balance`, the
-    suite's ONE assembly of that replay, so the hand-computed pins below keep
-    their values while the display surfaces under test read the seam.
-
-    It took a loaded ``LoanContext`` -- and so the whole pricing tier -- until
-    plan step **balance:X-bl-2b** put the replay on the amount-free feed.  It
-    takes the SCENARIO now, because that is all the feed needs to be scoped.
-
-    ``loan_params`` is taken and unused: the helper re-loads it from the
-    account id.
-    """
-    del loan_params  # identity carried by account_id; kept for call clarity
-    return unseeded_replay_balance(account_id, scenario_id, date.today())
 
 
 def _loan_card_principal(auth_client, account_id):
@@ -258,7 +227,9 @@ def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
     Fresh fixed-rate mortgage with one origination event and zero
     confirmed payments.  Both display surfaces must show
     ``$300,000.00`` exactly -- the seam-folded balance for
-    ``as_of = date.today()`` (the anchor replay agrees, the sanity floor).
+    ``as_of = date.today()``.  It also checked the old anchor replay as a
+    sanity floor until plan task plan#3393 deleted that replay's suite
+    assembly (ruling plan#3383); the two literal checks below need none.
 
     Pre-Commit-15 this would have rendered the stored
     ``LoanParams.current_principal`` ($300,000) on the loan card and
@@ -269,17 +240,7 @@ def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
     settle landed; see :func:`test_fixed_loan_card_equals_savings_after_settle`).
     """
     with app.app_context():
-        account, loan_params = _create_fixed_loan(
-            seed_user, seed_periods[0],
-        )
-
-        replayed = _replay_window(
-            account.id, loan_params, seed_user["scenario"].id,
-        )
-        assert replayed == FIXED_PRINCIPAL, (
-            f"Sanity floor: the anchor replay should report {FIXED_PRINCIPAL} "
-            f"for a fresh loan, got {replayed}."
-        )
+        account = _create_fixed_loan(seed_user)
 
         card_balance = _loan_card_principal(auth_client, account.id)
         debt_balance = _savings_debt_card_total_debt(seed_user["user"].id)
@@ -312,22 +273,12 @@ def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
         balance           = 300000.00 -  298.65 = 299,701.35
     """
     with app.app_context():
-        account, loan_params = _create_fixed_loan(
-            seed_user, seed_periods[0],
-        )
-        _settle_one_payment(
-            seed_user, account, seed_periods[3], auth_client,
-        )
-
-        scenario_id = seed_user["scenario"].id
-        assert _replay_window(
-            account.id, loan_params, scenario_id,
-        ) == BALANCE_AFTER_ONE_SETTLE
+        account = _create_fixed_loan(seed_user)
+        _settle_one_payment(seed_user, account, seed_periods[3])
 
         # F-008 / F-015 / F-016 / symptom #5 re-pin: loan card display
         # equals the seam-folded balance, not the stored
-        # ``current_principal`` column.  Arithmetic above; same Decimal
-        # the replay window reports.
+        # ``current_principal`` column.  Arithmetic above.
         card_balance = _loan_card_principal(auth_client, account.id)
         assert card_balance == BALANCE_AFTER_ONE_SETTLE, (
             f"Loan card displayed {card_balance}, expected "
@@ -372,19 +323,13 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     inside the 60-month fixed-rate window.
     """
     with app.app_context():
-        account, loan_params = _create_arm_loan(
-            seed_user, seed_periods[0],
-        )
+        account, loan_params = _create_arm_loan(seed_user)
 
-        ctx = loan_payment_service.load_loan_context(
-            account.id, amount_basis_for_scenario(seed_user["scenario"].id),
-            loan_params,
-        )
+        ctx = loan_payment_service.load_loan_context(account.id)
         resolver_state = loan_resolver.resolve_loan(
             loan_resolver.LoanInputs(
                 loan_params,
                 loan_loaders.load_loan_anchor_facts(loan_params),
-                ctx.payments,
                 ctx.rate_changes,
             ),
             date.today(),

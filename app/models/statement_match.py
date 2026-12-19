@@ -170,8 +170,7 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
 class StatementMatchMember(db.Model):
     """One thing a match names -- a bank line or a movement.
 
-    **An EXCLUSIVE ARC of two typed foreign keys**, the shape plan step
-    ``balance:X-ai-s`` states for ``journal_entries`` and
+    **An EXCLUSIVE ARC of two typed foreign keys**, the shape
     ``template_amount_versions`` already carries: exactly one of the two is
     set, and ``ck_statement_match_members_one_subject`` is what says so.  A
     single polymorphic ``(kind, id)`` pair would be a foreign key the database
@@ -219,7 +218,7 @@ class StatementMatchMember(db.Model):
     money twice and would break ``Sigma(lines) = Sigma(members)``, and no act
     can.  A row holding a purchase is never offered: while Projected it is
     worth ``$0.00`` to the matcher's offer
-    (:func:`~app.services.statement_match._settle_price.settle_price`,
+    (:func:`~app.services.statement_match._settle_price.settle_prices`,
     ruling **R-BAL81**), and closed from its purchases it holds no payment to
     name.  A column on this table therefore had nowhere to put the one
     subject the undo most needed to reach.

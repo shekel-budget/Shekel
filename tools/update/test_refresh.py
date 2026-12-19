@@ -14,6 +14,10 @@ prefers it, and finds no solution as uv does, exit 1.  Its world (:data:`_SHEKEL
 real one of 2026-10-31, where a lock with every range lifted moved pyee to 14.0.0, rumdl to
 0.3.0 and setuptools to 84.2.1, and ``uv lock --upgrade-package pyee`` from ``dev``'s lock
 moved nothing.
+
+What uv refuses to install (plan#4406) is faked too (:func:`_refusing`), over the case that
+failed on 2026-12-14 (:data:`_DRIVER`): psycopg pins psycopg-c exactly, whose new release uv
+would not build.  How uv is asked is ``test_install.py``'s.
 """
 from __future__ import annotations
 
@@ -27,9 +31,11 @@ import pytest
 from tools.quill.door import Move
 from tools.update.folder import SUMMARY
 from tools.update.folder import read as read_folder
+from tools.update.install import InstallError
 from tools.update.refresh import (
     Hold,
     RefreshError,
+    Refusal,
     Refreshed,
     main,
     prepared,
@@ -99,6 +105,16 @@ def _uv(releases, keeps=True, revision=5):
     return lock, calls
 
 
+def _installs(_lock_text, _moved_names):
+    """uv installing every lock: it refuses no package."""
+    return {}
+
+
+def _installing(_root):
+    """A ``run``'s install of each lock in a checkout, refusing no package."""
+    return lambda _project_text, lock, moved: _installs(lock, moved)
+
+
 #: The releases :data:`_BASE`'s packages have, each a minor or patch past it.
 _MINORS = {"pillow": [("12.3.0", ()), ("12.4.1", ())],
            "qrcode": [("8.2", ("pillow",)), ("8.2.1", ("pillow",))],
@@ -113,7 +129,7 @@ def _moved(week):
 def test_every_move_within_its_major_is_taken_with_no_hold():
     """Each package moves to its newest minor or patch, in one call with no hold."""
     lock, calls = _uv(_MINORS)
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (_moved(week), dict(week.held), calls) == (
         [("pillow", "12.3.0", "12.4.1"), ("qrcode", "8.2", "8.2.1"), ("zeta", "0.6.3", "0.6.4")],
         {}, [()])
@@ -123,7 +139,7 @@ def test_a_major_is_held_below_its_next_major_and_takes_its_own_minors():
     """pillow's newest release is 13.0.0, a new major: it is held below 13, so it still
     moves to 12.4.1, and the lock is made again from ``dev``'s with that hold."""
     lock, calls = _uv(_MINORS | {"pillow": [*_MINORS["pillow"], ("13.0.0", ())]})
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (_moved(week)[0], dict(week.held), calls) == (
         ("pillow", "12.3.0", "12.4.1"), {"pillow": Hold("<13", "13.0.0 is a new major")},
         [(), ("--upgrade-package", "pillow<13")])
@@ -132,7 +148,7 @@ def test_a_major_is_held_below_its_next_major_and_takes_its_own_minors():
 def test_a_zero_x_minor_is_a_major_held_below_its_next_minor():
     """zeta is a 0.x package, so 0.7.0 is a new major: held below 0.7, it takes 0.6.4."""
     lock, _ = _uv(_MINORS | {"zeta": [*_MINORS["zeta"], ("0.7.0", ())]})
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (_moved(week)[2], dict(week.held)) == (
         ("zeta", "0.6.3", "0.6.4"), {"zeta": Hold("<0.7", "0.7.0 is a new major")})
 
@@ -143,7 +159,7 @@ def test_a_move_adding_a_package_is_held_at_its_version():
     releases = _MINORS | {"qrcode": [("8.2", ("pillow",)), ("8.3", ("pillow", "olefile"))],
                           "olefile": [("0.47", ())]}
     lock, calls = _uv(releases)
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (_moved(week), dict(week.held), calls[1]) == (
         [("pillow", "12.3.0", "12.4.1"), ("zeta", "0.6.3", "0.6.4")],
         {"qrcode": Hold("==8.2", "its next release changes what it needs")},
@@ -156,7 +172,7 @@ def test_a_move_needing_a_package_the_lock_holds_is_held_at_its_version():
     moves the rest."""
     releases = _MINORS | {"qrcode": [("8.2", ("pillow",)), ("8.3", ("pillow", "zeta"))]}
     lock, calls = _uv(releases)
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (_moved(week), dict(week.held), calls) == (
         [("pillow", "12.3.0", "12.4.1"), ("zeta", "0.6.3", "0.6.4")],
         {"qrcode": Hold("==8.2", "its next release changes what it needs")},
@@ -169,7 +185,7 @@ def test_a_hold_at_a_version_wins_over_one_below_a_major():
     releases = _MINORS | {"pillow": [("12.3.0", ()), ("12.4.1", ("olefile",)), ("13.0.0", ())],
                           "olefile": [("0.47", ())]}
     lock, calls = _uv(releases)
-    week = refreshed(_lock(_BASE), lock)
+    week = refreshed(_lock(_BASE), lock, _installs)
     assert (dict(week.held), calls, _moved(week)) == (
         {"pillow": Hold("==12.3.0", "its next release changes what it needs")},
         [(), ("--upgrade-package", "pillow<13"), ("--upgrade-package", "pillow==12.3.0")],
@@ -182,14 +198,14 @@ def test_a_hold_uv_does_not_keep_fails_the_refresh():
     lock, _ = _uv(_MINORS | {"pillow": [*_MINORS["pillow"], ("13.0.0", ())]}, keeps=False)
     with pytest.raises(RefreshError,
                        match="^uv.lock moves pillow from 12.3.0 to 13.0.0, a new major version$"):
-        refreshed(_lock(_BASE), lock)
+        refreshed(_lock(_BASE), lock, _installs)
 
 
 def test_a_change_no_hold_can_undo_fails_at_once():
     """Another uv writes another header, which no hold undoes: the first lock fails."""
     lock, calls = _uv(_MINORS, revision=6)
     with pytest.raises(RefreshError, match="^uv.lock changes its revision$"):
-        refreshed(_lock(_BASE), lock)
+        refreshed(_lock(_BASE), lock, _installs)
     assert calls == [()]
 
 
@@ -269,8 +285,9 @@ def _resolver(releases, revision=5):
     ``pyproject.toml`` and the lock it is given, each package the project needs, then each a
     chosen release needs, in turn, at the lock's version where that package is not freed
     (``--upgrade``, ``--upgrade-package P`` with any bound after it) and the version still
-    fits, else at its newest release that fits; a package with none that fits, or a choice a
-    later need refuses, is uv finding no solution (exit 1)."""
+    fits, else at its newest release that fits, a release fitting where each package it needs
+    has one that fits too; a package with none that fits, or a choice a later need refuses,
+    is uv finding no solution (exit 1)."""
     calls = []
 
     def uv(project, start, arguments):
@@ -284,7 +301,10 @@ def _resolver(releases, revision=5):
             if name in chosen:
                 continue
             fitting = [release for release in releases[name]
-                       if _fits(release[0], clauses.get(name, []))]
+                       if _fits(release[0], clauses.get(name, []))
+                       and all(any(_fits(each[0], [*clauses.get(need, []), *held])
+                                   for each in releases[need])
+                               for need, held in map(_wants, release[1]))]
             if not fitting:
                 raise _refused(arguments, f"no {name} fits {clauses.get(name)}")
             chosen[name] = ([release for release in fitting
@@ -331,7 +351,7 @@ def test_the_week_is_written_and_the_checkouts_lock_left_as_it_was(tmp_path):
     checkout's lock and ``pyproject.toml`` back as they were."""
     lock = _checked_out(tmp_path, _PILLOW, _BASE)
     uv, _ = _resolver(_MINORS | {"pillow": [*_MINORS["pillow"], ("13.0.0", ())]})
-    run(tmp_path, tmp_path / "out", _checkout(uv))
+    run(tmp_path, tmp_path / "out", _checkout(uv), _installing)
     written = tmp_path / "out" / "lock"
     assert ((tmp_path / "uv.lock").read_text(encoding="utf-8"),
             (tmp_path / "pyproject.toml").read_text(encoding="utf-8"),
@@ -349,7 +369,7 @@ def test_a_week_moving_nothing_writes_nothing(tmp_path):
     """No package moves and none needs a card, so no pull request is prepared."""
     _checked_out(tmp_path, _PILLOW, _BASE)
     uv, _ = _resolver({name: [(version, needs)] for name, (version, needs) in _BASE.items()})
-    monday = run(tmp_path, tmp_path / "out", _checkout(uv))
+    monday = run(tmp_path, tmp_path / "out", _checkout(uv), _installing)
     assert (monday.week.moves, monday.alone) == ((), ())
     assert not (tmp_path / "out").exists()
 
@@ -361,7 +381,7 @@ def test_a_failed_refresh_leaves_the_checkouts_lock_as_it_was(tmp_path):
     lock = (tmp_path / "uv.lock").read_text(encoding="utf-8")
     uv, _ = _resolver(_MINORS, revision=6)
     with pytest.raises(RefreshError):
-        run(tmp_path, tmp_path / "out", _checkout(uv))
+        run(tmp_path, tmp_path / "out", _checkout(uv), _installing)
     assert ((tmp_path / "uv.lock").read_text(encoding="utf-8"),
             (tmp_path / "pyproject.toml").read_text(encoding="utf-8")) == (lock, _PILLOW)
 
@@ -382,12 +402,14 @@ _LATEST = {"playwright": [("1.63.0", ("pyee<14",)), ("1.64.1", ("pyee<15",))],
            "setuptools": [("83.0.0", ()), ("84.2.1", ())]}
 
 
-def _monday(project, packages, releases):
+def _monday(project, packages, releases, refusals=_installs):
     """The week's lock and each change prepared alone for ``project`` locked at
-    ``packages``, over ``releases``, and the record of uv's calls."""
+    ``packages``, over ``releases``, uv refusing to install what ``refusals`` says, and the
+    record of uv's calls."""
     uv, calls = _resolver(releases)
     old = _locked(packages, project)
-    week = refreshed(old, lambda arguments: uv(project, old, ("--upgrade", *arguments)))
+    week = refreshed(old, lambda arguments: uv(project, old, ("--upgrade", *arguments)),
+                     refusals)
     return week, {alone.move.what: alone for alone in prepared(project, week, uv)}, calls
 
 
@@ -481,7 +503,7 @@ def test_a_move_uv_cannot_lock_alone_arrives_as_the_edit_and_uvs_words(tmp_path)
     other's cap: each arrives as its requirement moved, no lock, and uv's refusal."""
     _checked_out(tmp_path, _FLASK, _FLASK_DEV)
     uv, _ = _resolver(_FLASK_LATEST)
-    monday = run(tmp_path, tmp_path / "out", _checkout(uv))
+    monday = run(tmp_path, tmp_path / "out", _checkout(uv), _installing)
     alone = {each.move.what: each for each in monday.alone}
     assert {name: (each.edits, each.lock, each.change) for name, each in alone.items()} == {
         "flask": ({"flask>=3.1.3,<4.0.0": "flask>=4.0.0,<5"}, None, None),
@@ -509,7 +531,7 @@ def test_any_other_uv_failure_fails_the_run(tmp_path):
             raise subprocess.CalledProcessError(2, ["uv", "lock", *arguments])
         return uv(project, start, arguments)
     with pytest.raises(subprocess.CalledProcessError):
-        run(tmp_path, tmp_path / "out", _checkout(unreachable))
+        run(tmp_path, tmp_path / "out", _checkout(unreachable), _installing)
     assert ((tmp_path / "uv.lock").read_text(encoding="utf-8"),
             (tmp_path / "pyproject.toml").read_text(encoding="utf-8")) == (lock, _SHEKEL)
 
@@ -544,7 +566,7 @@ def test_each_change_prepared_alone_is_written_with_its_title_and_text(tmp_path)
     naming the requirement moved and what the lock moves on top of the week's."""
     _checked_out(tmp_path, _SHEKEL, _DEV)
     uv, _ = _resolver(_LATEST)
-    monday = run(tmp_path, tmp_path / "out", _checkout(uv))
+    monday = run(tmp_path, tmp_path / "out", _checkout(uv), _installing)
     rumdl = next(each for each in monday.alone if each.move.what == "rumdl")
     folder = tmp_path / "out" / "major" / "rumdl"
     assert ((folder / "pyproject.toml").read_text(encoding="utf-8"),
@@ -638,7 +660,7 @@ def test_the_command_writes_its_report_beside_the_week_for_the_publish(tmp_path,
     _checked_out(tmp_path, _PILLOW, _BASE)
     monkeypatch.chdir(tmp_path)
     uv, _ = _resolver(_MINORS | {"pillow": [*_MINORS["pillow"], ("13.0.0", ())]})
-    assert main(["out"], uv=_checkout(uv)) == 0
+    assert main(["out"], _checkout(uv), _installing) == 0
     report = (tmp_path / "out" / SUMMARY).read_text(encoding="utf-8")
     assert report == capsys.readouterr().out
     assert report.startswith("The Monday lock refresh moved 3 packages and held back 1.\n\n"
@@ -653,7 +675,7 @@ def test_the_command_writes_its_report_alone_when_nothing_moved(tmp_path, monkey
     _checked_out(tmp_path, _PILLOW, _BASE)
     monkeypatch.chdir(tmp_path)
     uv, _ = _resolver({name: [(version, needs)] for name, (version, needs) in _BASE.items()})
-    assert main(["out"], uv=_checkout(uv)) == 0
+    assert main(["out"], _checkout(uv), _installing) == 0
     assert sorted(path.name for path in (tmp_path / "out").iterdir()) == [SUMMARY]
     assert not read_folder(tmp_path / "out")
 
@@ -663,5 +685,169 @@ def test_a_failed_refresh_writes_no_report(tmp_path, monkeypatch):
     _checked_out(tmp_path, _PILLOW, _BASE)
     monkeypatch.chdir(tmp_path)
     uv, _ = _resolver(_MINORS, revision=6)
-    assert main(["out"], uv=_checkout(uv)) == 1
+    assert main(["out"], _checkout(uv), _installing) == 1
     assert not (tmp_path / "out" / SUMMARY).exists()
+
+
+#: A project on the driver, whose C half comes through it.
+_DRIVEN = _project("psycopg[c]>=3.3.6,<4.0.0", "zeta>=0.6.3,<0.7.0")
+#: ``dev``'s lock for :data:`_DRIVEN`, as it stood on 2026-12-14.
+_DRIVER_DEV = {"psycopg": ("3.3.8", ("psycopg-c==3.3.8",)), "psycopg-c": ("3.3.8", ()),
+               "zeta": ("0.6.3", ())}
+#: Each release of :data:`_DRIVER_DEV`'s packages: each psycopg pins its own psycopg-c.
+_DRIVER = {"psycopg": [("3.3.8", ("psycopg-c==3.3.8",)), ("3.3.9", ("psycopg-c==3.3.9",))],
+           "psycopg-c": [("3.3.8", ()), ("3.3.9", ())], "zeta": _MINORS["zeta"]}
+#: What uv said of psycopg-c 3.3.9 (abridged).
+_WORDS = ("error: Failed to download and build `psycopg-c==3.3.9`\n"
+          "  cause: Because you require setuptools==84.1.0 and setuptools==83.0.0, we can "
+          "conclude that your requirements are unsatisfiable.")
+#: How the week holds psycopg-c for it.
+_HELD = Hold("==3.3.8", "uv refuses to install 3.3.9", Refusal("3.3.9", _WORDS))
+
+
+def _refusing(*refused):
+    """uv refusing to install each release of ``refused`` (a package and a version) a lock
+    moves a package to, in :data:`_WORDS`; and the record of each package it was asked of."""
+    asked = []
+
+    def refusals(lock, moved):
+        asked.append(tuple(moved))
+        held = {(package["name"], package["version"])
+                for package in tomllib.loads(lock)["package"]}
+        return {name: _WORDS for name, version in refused
+                if (name, version) in held and name in moved}
+    return refusals, asked
+
+
+def test_a_package_uv_refuses_to_install_is_held_and_the_rest_of_the_week_moves():
+    """uv refuses psycopg-c 3.3.9: it is held at 3.3.8, psycopg, which pins it, stays with it,
+    and zeta still moves; the lock made with the hold is asked of again before it is the
+    week's."""
+    refusals, asked = _refusing(("psycopg-c", "3.3.9"))
+    week, _, calls = _monday(_DRIVEN, _DRIVER_DEV, _DRIVER, refusals)
+    assert (_moved(week), dict(week.held)) == (
+        [("zeta", "0.6.3", "0.6.4")], {"psycopg-c": _HELD})
+    assert asked == [("psycopg", "psycopg-c", "zeta"), ("zeta",)]
+    assert calls[:2] == [("--upgrade",), ("--upgrade", "--upgrade-package", "psycopg-c==3.3.8")]
+
+
+def test_a_package_uv_refuses_is_prepared_alone_at_the_release_refused():
+    """Asked for by name alone, psycopg-c moves nowhere, as psycopg 3.3.8 pins it; asked for
+    at 3.3.9, it moves with psycopg.  Neither move needs a card by the landing check, so the
+    refusal is why it waits for one, in uv's words."""
+    refusals, _ = _refusing(("psycopg-c", "3.3.9"))
+    week, alone, _ = _monday(_DRIVEN, _DRIVER_DEV, _DRIVER, refusals)
+    uv, _ = _resolver(_DRIVER)
+    assert uv(_DRIVEN, week.text, ("--upgrade-package", "psycopg-c")) == week.text
+    assert list(alone) == ["psycopg-c"]
+    driver = alone["psycopg-c"]
+    assert (driver.change.moves, driver.why, driver.refusal, driver.pyproject) == (
+        (Move("psycopg", "3.3.8", "3.3.9", False), Move("psycopg-c", "3.3.8", "3.3.9", False)),
+        "uv refuses to install 3.3.9", _WORDS, None)
+
+
+@pytest.mark.parametrize(("project", "edits"), [
+    (_project("r>=1.0,<2.0"), {}),
+    (_project("r>=1.0,<2.0", "d>=1.0,<2.0"), {"d>=1.0,<2.0": "d>=2.0,<3"}),
+], ids=["through another package", "past its own range"])
+def test_a_refused_release_never_hides_a_newer_major(project, edits):
+    """uv refuses d 1.1 and d 2.0 is out: whether a requirement names d or not, the change
+    prepared is the major's, in the landing check's words and none of uv's of 1.1, which the
+    week's hold keeps."""
+    releases = {"r": [("1.0", ("d",))], "d": [("1.0", ()), ("1.1", ()), ("2.0", ())]}
+    refusals, _ = _refusing(("d", "1.1"))
+    week, alone, _ = _monday(project, {"r": ("1.0", ("d",)), "d": ("1.0", ())}, releases,
+                             refusals)
+    assert (week.moves, dict(week.held)) == (
+        (), {"d": Hold("==1.0", "uv refuses to install 1.1", Refusal("1.1", _WORDS))})
+    assert (list(alone), alone["d"].change.moves, alone["d"].edits, alone["d"].refusal) == (
+        ["d"], (Move("d", "1.0", "2.0", True),), edits, "")
+    assert "new major" in alone["d"].why
+
+
+def test_a_refused_release_its_name_alone_falls_short_of_is_still_prepared():
+    """Asked for by name on top of the week, d moves to 1.1, short of the 1.2 uv refused, and
+    that needs no card; so it is asked for at 1.2, which brings r's new release with it."""
+    project = _project("r>=1.0,<2.0")
+    releases = {"r": [("1.0", ("d<1.2",)), ("1.1", ("d",))],
+                "d": [("1.0", ()), ("1.1", ()), ("1.2", ())]}
+    old = _locked({"r": ("1.0", ("d<1.2",)), "d": ("1.0", ())}, project)
+    week = Refreshed(old, (), {"d": Hold("==1.0", "uv refuses to install 1.2",
+                                         Refusal("1.2", _WORDS))})
+    uv, calls = _resolver(releases)
+    assert [(alone.change.moves, alone.why, alone.refusal)
+            for alone in prepared(project, week, uv)] == [(
+                (Move("d", "1.0", "1.2", False), Move("r", "1.0", "1.1", False)),
+                "uv refuses to install 1.2", _WORDS)]
+    assert calls[-2:] == [("--upgrade-package", "d"), ("--upgrade-package", "d==1.2")]
+
+
+def test_a_week_moving_nothing_is_still_installed():
+    """Nothing moves, and uv is asked of the lock all the same: where a hold left a week with
+    no move, only that tells a release uv refuses from a machine that builds neither."""
+    lock, _ = _uv({name: [(version, needs)] for name, (version, needs) in _BASE.items()})
+    refusals, asked = _refusing()
+    week = refreshed(_lock(_BASE), lock, refusals)
+    assert (week.moves, asked) == ((), [()])
+
+
+def test_uv_is_asked_only_of_a_lock_no_move_of_which_needs_a_card():
+    """pillow 13.0.0 is a new major and uv refuses 12.4.1 below it: held below 13 before uv is
+    asked at all, then at 12.3.0, never loosened."""
+    lock, calls = _uv(_MINORS | {"pillow": [*_MINORS["pillow"], ("13.0.0", ())]})
+    refusals, asked = _refusing(("pillow", "12.4.1"), ("pillow", "13.0.0"))
+    week = refreshed(_lock(_BASE), lock, refusals)
+    assert (dict(week.held), _moved(week)) == (
+        {"pillow": Hold("==12.3.0", "uv refuses to install 12.4.1", Refusal("12.4.1", _WORDS))},
+        [("qrcode", "8.2", "8.2.1"), ("zeta", "0.6.3", "0.6.4")])
+    assert calls == [(), ("--upgrade-package", "pillow<13"),
+                     ("--upgrade-package", "pillow==12.3.0")]
+    assert asked == [("pillow", "qrcode", "zeta"), ("qrcode", "zeta")]
+
+
+def test_a_machine_that_cannot_build_the_old_release_either_fails_the_refresh():
+    """uv refuses pillow's new release, and then the lock holding its old one, which no moved
+    package explains: the machine is at fault, so the run fails in uv's words and holds
+    nothing back for it."""
+    lock, _ = _uv(_MINORS)
+
+    def refusals(_text, moved):
+        if "pillow" in moved:
+            return {"pillow": _WORDS}
+        raise InstallError("error: pg_config not found")
+    with pytest.raises(RefreshError, match="^uv refuses to install it, and none of the packages "
+                                           "it moves: error: pg_config not found$"):
+        refreshed(_lock(_BASE), lock, refusals)
+
+
+def test_a_refused_package_uv_moves_though_held_fails_the_refresh():
+    """A uv that keeps no hold moves pillow to the refused release again: the run fails rather
+    than asking for ever."""
+    lock, calls = _uv(_MINORS, keeps=False)
+    refusals, _ = _refusing(("pillow", "12.4.1"))
+    with pytest.raises(RefreshError, match="^uv moves pillow past the version it is held at$"):
+        refreshed(_lock(_BASE), lock, refusals)
+    assert calls == [(), ("--upgrade-package", "pillow==12.3.0")]
+
+
+def test_what_uv_refused_is_told_in_its_words(tmp_path, monkeypatch):
+    """The week's text, the report and the text of the change waiting alone each say psycopg-c
+    was refused and quote uv; the change's title names its move, as its text does psycopg's."""
+    _checked_out(tmp_path, _DRIVEN, _DRIVER_DEV)
+    monkeypatch.chdir(tmp_path)
+    uv, _ = _resolver(_DRIVER)
+    refusals, _ = _refusing(("psycopg-c", "3.3.9"))
+    assert main(["out"], _checkout(uv),
+                lambda _root: lambda _project_text, lock, moved: refusals(lock, moved)) == 0
+    changes = {change.branch: change for change in read_folder(tmp_path / "out")}
+    driver = changes["update/major/psycopg-c"]
+    report = (tmp_path / "out" / SUMMARY).read_text(encoding="utf-8")
+    held = ("- psycopg-c, held to `==3.3.8`: uv refuses to install 3.3.9.\n\n  ```text\n"
+            + "".join(f"  {line}\n" for line in _WORDS.splitlines()) + "  ```\n")
+    assert held in changes["update/lock"].body and held in report
+    assert "- psycopg-c 3.3.8 to 3.3.9: uv refuses to install 3.3.9.\n" in report
+    assert (driver.title, sorted(driver.files)) == (
+        "chore(deps): psycopg-c from 3.3.8 to 3.3.9, waiting for a card", ["uv.lock"])
+    for line in ("It needs a card: uv refuses to install 3.3.9.",
+                 f"uv said:\n\n```text\n{_WORDS}\n```\n", "| psycopg | 3.3.8 | 3.3.9 |"):
+        assert line in driver.body

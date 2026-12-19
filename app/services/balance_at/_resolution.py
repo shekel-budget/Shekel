@@ -50,15 +50,12 @@ from datetime import date
 from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import loan_resolver
-from app.services.account_projection import (
-    AccountProjectionKind,
-    classify_account,
-)
 from app.services.amortization_engine import AmortizationRow, RateChangeRecord
 from app.services.loan_loaders import (
     load_loan_anchor_facts,
     load_loan_params,
     synthesize_origination_anchor,
+    when_configured_loan,
 )
 from app.services.loan_payment_service import LoanContext, load_loan_context
 from app.services.recurrence import RecurrenceOwner
@@ -78,8 +75,8 @@ class ResolvedLoan:
     The unit of work :class:`~app.services.balance_at.BalanceContext`
     memoizes: a loan's loaded inputs AND the :class:`LoanState` they resolve to,
     bundled so that every surface reading any part of a loan -- its balance, its
-    schedule, its payment / rate / payoff, its payment feed -- reads ONE
-    resolution rather than triggering its own.
+    schedule, its payment / rate / payoff -- reads ONE resolution rather than
+    triggering its own.
 
     Before this bundle existed, a single ``/savings`` render ran the resolver
     ELEVEN times for two loans (measured 2026-07-13), because each consumer
@@ -98,10 +95,15 @@ class ResolvedLoan:
             anchor plus any balance true-ups), from
             :func:`~app.services.loan_loaders.load_loan_anchor_facts`.
         context: The loan's loaded :class:`~app.services.loan_payment_service.LoanContext`
-            (payments, rate changes, escrow lines, contractual P&I).  Carried
-            because the payment feed answers questions the ``LoanState`` cannot
-            -- "has this loan ever had a confirmed payment?" above all -- and
-            re-loading it was one of the redundant resolutions.
+            (its rate changes and escrow).  Carried so a reader of the loan's
+            rate-change feed -- the forward plan
+            (:func:`app.services.balance_at._plan.loan_plan`) -- reads this
+            resolution's load rather than its own, re-loading it having been
+            one of the redundant resolutions.  It carried the loan's PAYMENT
+            LIST too until plan task plan#3388 deleted it (ruling **R-R93**),
+            and that list answered "has this loan ever had a confirmed
+            payment?" until plan task plan#3387 moved the question onto the
+            loan's record.
         state: The resolved :class:`~app.services.loan_resolver.LoanState` as of
             the context's ``as_of``: the committed (plan-aware) schedule, the
             payment, the rate, and the life-of-loan interest.  No balance and no
@@ -202,7 +204,7 @@ def resolved_loan(
     :func:`resolve_loan_bundle` through the shared store-once primitive
     (``_memoize._memoize_once``), so a loan is loaded and resolved at most once per
     pass however many surfaces ask.  Every seam consumer that wants a loan's
-    schedule, payment, rate, payment feed, or standing extra goes through here, so
+    schedule, payment, rate, or standing payment goes through here, so
     the loan tile's figures, the net-worth hero, the liability band, and the debt
     card read ONE resolution -- identical BY CONSTRUCTION rather than by the luck
     of four producers agreeing.
@@ -230,7 +232,7 @@ def resolved_loan(
         account: The account to resolve.  Must belong to ``ctx.user_id`` (the
             caller owns the ownership check -- the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`,
-            whose ``scenario`` scopes the payment history and whose ``as_of`` is
+            whose ``scenario`` scopes the confirmed seed and whose ``as_of`` is
             the date the loan is RESOLVED at.
 
     Returns:
@@ -249,9 +251,10 @@ def configured_loan(
 
     The seam's ONE spelling of "does this account's balance come from an
     amortization schedule?", and the gate every balance surface splits on: the
-    kind-correct dispatch (:func:`._kind_correct.balance_at_dates`, which the
-    scalar :func:`._kind_correct.balance_at` and the forward liability band
-    :func:`._liability.liability_owed_at_dates` both read) and the per-period
+    kind-correct date-keyed dispatch
+    (:func:`._kind_correct._account_balances_at_dates`, which the scalar
+    :func:`._kind_correct.balance_at` and the forward view
+    :func:`._forward.forward_balances` both read) and the per-period
     map (:func:`._inputs._account_balance_map`) ask it here -- TWO call sites
     in ``app/`` since plan step credit_card:CC-1 (a grep of
     ``configured_loan(`` at that step's as-built), which folded the band's own
@@ -268,15 +271,30 @@ def configured_loan(
     times can move money when one statement is edited and the others are not.
     Nothing enforced the agreement, so nothing would have caught the drift.
 
-    **BOTH halves are load-bearing and neither implies the other.**
-    :func:`resolve_loan_bundle` tests for a
+    **BOTH halves are load-bearing and neither implies the other**, and since
+    plan task plan#3964 the conjunction is stated in the loan leaf
+    (:func:`app.services.loan_loaders.when_configured_loan`, the terms half
+    of :func:`~app.services.loan_loaders.loan_dispatch`) rather than here
+    (ruling plan#3954; ``CLAUDE.md`` rule 14, the placement clause).  The books
+    boundary sits below this seam and asks the same question
+    (:func:`app.services.cash_ledger.books_start`): a configured loan's books
+    start on its origination.  While the question was this private function's
+    alone, the boundary could not reach it and read the opening record
+    instead.  :func:`resolve_loan_bundle` tests for a
     :class:`~app.models.loan_params.LoanParams` row and never consults the
-    account's KIND, so a params row on a non-amortizing account would resolve
-    here; the classifier test is what keeps such a data defect off the
+    account's KIND, so a params row on a non-amortizing account resolves
+    there; the leaf's kind test is what keeps such a data defect off the
     amortization path instead of silently amortizing a savings account.  The
-    resolver test is what degrades a Mortgage-typed account whose terms were
-    never entered -- two clicks in the UI produce one -- to the cash producer
-    rather than letting it reach :func:`._positions.positions`' fail-loud.
+    resolution's ``None`` is the terms half, which degrades a Mortgage-typed
+    account whose terms were never entered -- two clicks in the UI produce
+    one -- to the cash producer rather than letting it reach
+    :func:`._positions.positions`' fail-loud.
+
+    **The leaf is handed this pass's memoized resolution as its terms
+    lookup**, and asks it only for an amortizing account, so a cash account
+    is answered by its kind with no query and a loan by the one resolution
+    the pass already holds: the dispatch issues no statement it did not issue
+    before the leaf existed.
 
     It returns the RESOLUTION rather than a bool because that is what
     :func:`resolved_loan` already hands back; narrowing it to a bool would throw
@@ -293,9 +311,7 @@ def configured_loan(
         The pass's memoized :class:`ResolvedLoan`, or ``None`` when *account* is
         not an amortizing account with loan terms.
     """
-    if classify_account(account) is not AccountProjectionKind.AMORTIZING:
-        return None
-    return resolved_loan(account, ctx)
+    return when_configured_loan(account, lambda: resolved_loan(account, ctx))
 
 
 def resolve_loan_bundle(
@@ -304,7 +320,7 @@ def resolve_loan_bundle(
     """Load a loan's inputs ONCE and resolve it -- the whole-loan read.
 
     The single db-facing loan read the whole app resolves through: it loads the
-    loan's params, anchor facts, payment context and every definition paying
+    loan's params, anchor facts, contract context and every definition paying
     into it, seeds the pure resolver with the confirmed view, and returns all
     of it bundled as a :class:`ResolvedLoan`.  :func:`resolved_loan` memoizes
     it per pass, so a read pass resolves each loan exactly once no matter how many
@@ -323,7 +339,9 @@ def resolve_loan_bundle(
       a cold posting cache no longer drops a loan back to the money-blind anchor
       replay (finding B-12).  When the view cannot answer (``None`` -- no
       baseline scenario, or a loan that has not originated by ``ctx.as_of``) the
-      composer falls back to that replay, the pre-switch behaviour.  The loan's
+      composer seeds the contract from the loan's latest assertion, with no
+      history rows (the replay it fell back to went at plan step
+      recurrence:R16-e).  The loan's
       displayed BALANCE is not derived here at all (plan step D2a): the seam folds
       it from the same recorded events.
     * **The loan's DEFINITIONS**, loaded ONCE here: every active recurring
@@ -348,9 +366,9 @@ def resolve_loan_bundle(
         account: The loan account to resolve.  The caller owns the ownership
             check (the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-            Its ``scenario`` scopes the payment history AND the confirmed seed
-            (``None`` when the user has no baseline -- the loan then resolves from
-            its anchor with no payment feed, the documented degraded state), and
+            Its ``scenario`` scopes the confirmed seed (``None`` when the user
+            has no baseline -- the loan then resolves from its latest
+            assertion with no history rows, the documented degraded state), and
             its ``as_of`` is the date the loan is resolved AT (the resolver's
             "now": what counts as confirmed).
 
@@ -362,24 +380,14 @@ def resolve_loan_bundle(
     if params is None:
         return None
     anchor_facts = load_loan_anchor_facts(params)
-    # ``amounts_or_none``, deliberately, and it is the same nullability this
-    # line has always spelled: a loan's payment feed is the ONE scenario-scoped
-    # input to its resolution, and its params, anchors and rate history are
-    # contract facts.  With no baseline the feed is empty and the CONTRACT terms
-    # still resolve -- plan step C8e's rule, and what keeps escrow and rate
-    # editing working for a user whose baseline is missing.  Every other reader
-    # takes the raising ``amounts`` / ``scenario_id`` (ruling R-BX).
-    #
-    # It was ``ctx.scenario_id_or_none`` until plan step X-au-g-2c, which routed
-    # ``get_payment_history`` through the amount model: the loader now takes the
-    # BASIS that prices the feed rather than an id that only scopes it, so the
-    # feed and its figures cannot come from two different scenarios.  Passing
-    # the pass's own basis is also what keeps this read to ONE pricing pass --
-    # ``ctx.amounts()`` is memoized, so a render resolving several loans runs
-    # the paycheck engine once (findings N-268, N-269).
-    context = load_loan_context(
-        account.id, ctx.amounts_or_none(), params,
-    )
+    # No scenario reaches the load: the loan's params, anchors, rate history
+    # and escrow are contract facts, so they resolve the same with or without
+    # a baseline (plan step C8e's rule, and what keeps escrow and rate editing
+    # working for a user whose baseline is missing).  The payment list was the
+    # one scenario-scoped input, priced through the pass's ``amounts_or_none``
+    # basis, until plan task plan#3388 deleted it (ruling R-R93); the
+    # confirmed seed below is scoped by the pass itself.
+    context = load_loan_context(account.id)
     # ONE query for every definition into the loan (plan step R16-b-2); the
     # standing payment is its oldest member, read off the same list rather
     # than fetched again through the singular query (finding N-511's shape).
@@ -390,9 +398,7 @@ def resolve_loan_bundle(
         account.id, account.user_id,
     )
     state = loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(
-            params, anchor_facts, context.payments, context.rate_changes,
-        ),
+        loan_resolver.LoanInputs(params, anchor_facts, context.rate_changes),
         ctx.as_of,
         confirmed_view=confirmed_view(account, ctx),
     )
@@ -539,14 +545,15 @@ def contractual_schedule_from_origination(
 
     Forks NO amortization math: it seeds
     :func:`loan_resolver.compute_payoff_scenarios` with a synthesized ORIGINATION
-    anchor (:func:`loan_loaders.synthesize_origination_anchor`) and an empty
-    payment feed, evaluated as of ``origination_date``, and returns its
-    ``original_forward`` -- the pure contractual reference (no override, no
-    extra).  Seeding through the composer inherits the resolver's EXACT
-    first-payment-date and remaining-term convention (``next_pay_date`` one month
-    after origination on ``payment_day``, the full ``term_months`` remaining), so
-    the back-projection lands on the same monthly grid as the resolved schedule
-    and the two cannot drift at the seam.
+    anchor (:func:`loan_loaders.synthesize_origination_anchor`) and no confirmed
+    view, and returns its ``original_forward`` -- the pure contractual reference
+    (no override, no extra).  Seeding through the composer inherits the
+    resolver's EXACT first-payment-date and remaining-term convention (the first
+    installment after the anchor, which for the origination is
+    :func:`~app.services.installment_calendar.first_installment_date`, with the
+    full ``term_months`` remaining), so the back-projection lands on the same
+    monthly grid as the resolved schedule and the two cannot drift at the
+    seam.
 
     Pure: takes loaded data (the caller supplies ``rate_changes`` via
     :func:`loan_loaders.load_rate_changes`); performs no I/O.
@@ -570,10 +577,8 @@ def contractual_schedule_from_origination(
         loan_inputs=loan_resolver.LoanInputs(
             loan_params,
             [synthesize_origination_anchor(loan_params)],
-            None,
             rate_changes,
         ),
-        as_of=loan_params.origination_date,
         confirmed_view=None,
     )
     return list(scenarios.original_forward)

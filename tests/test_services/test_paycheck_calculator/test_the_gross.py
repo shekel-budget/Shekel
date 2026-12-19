@@ -9,6 +9,7 @@ import pytest
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
 from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
+from tests._tax_configs import hand_built_law
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -294,8 +295,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
     # wiring, because the two sides' INPUTS still differed by any applicable
     # raise (finding **D45**), and that "a case asserting these two equal on a
     # raise-BEARING profile would fail, and should".  There is one input now,
-    # and ``test_income_service.TestThePerPeriodGrossIsTheENGINES`` grades a
-    # raise-bearing profile end to end.
+    # and ``test_income_service.test_the_engines_gross.TestThePerPeriodGrossIsTheENGINES``
+    # grades a raise-bearing profile end to end.
 
 
 class TestGrossPerPaycheck:
@@ -393,8 +394,10 @@ class TestTheGrossContractIsDocumented:
         the yearly figure is pay x paychecks a year rather than the salary
         typed (R-SAL59), and each raise step rounds to the cent (R-SAL60).
         """
-        from app.services.payroll_basis import (  # pylint: disable=import-outside-toplevel
+        from app.services.pay_rate import (  # pylint: disable=import-outside-toplevel
             BasePay,
+        )
+        from app.services.payroll_basis import (  # pylint: disable=import-outside-toplevel
             PayrollBasis,
         )
 
@@ -551,11 +554,12 @@ class TestEarningLines:
         (cumulative 4815.38) owes nothing -- which is what a cumulative that
         left the earning out would get wrong.
         """
-        configs = {
-            "bracket_set": None,
-            "state_config": None,
-            "fica_config": FakeFicaRules(ss_wage_base="4700"),
-        }
+        configs = hand_built_law(
+            2026,
+            bracket_set=None,
+            state_config=None,
+            fica_config=FakeFicaRules(ss_wage_base="4700"),
+        )
         periods = [
             _period(start_date=date(2026, 1, 2), period_id=1),
             _period(start_date=date(2026, 1, 16), period_id=2),

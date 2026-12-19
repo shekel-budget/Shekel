@@ -101,8 +101,9 @@ class TestTheDeletePost:
         # The imports table renders each evidence sentence in a ``title``
         # attribute, so a bare ``in body`` has passed here against a receipt
         # that said nothing at all -- and the 2026-08-23 review measured that
-        # flipping every category to ``success`` left all 32 cases in this file
-        # green.  Named by adversarial test-quality review 2026-09-02.
+        # flipping every category to ``success`` left all 32 cases of the one
+        # file these parts were split from green.  Named by adversarial
+        # test-quality review 2026-09-02.
         toasts = _flash_toasts(response.get_data(as_text=True))
         assert any(
             "1 line(s) you had skipped went with them" in message
@@ -475,7 +476,7 @@ class TestTheDeletePost:
         _upload(auth_client, seed_user["account"].id, _payload())
         line = db.session.query(BankStatementLine).first()
         txn = create_settled_cash_transaction(
-            seed_user, db.session, seed_user["bootstrap_period"],
+            seed_user, seed_user["bootstrap_period"],
             Decimal("25.00"), settled_on=line.posted_on, name="Coffee",
         )
         db.session.flush()

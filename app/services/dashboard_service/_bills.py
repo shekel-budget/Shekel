@@ -28,6 +28,7 @@ from app.services.cash_flow_set import (
 )
 from app.services.entry_service import compute_entry_sums, compute_remaining
 from app.services.transfer_legs import PlanItem, cell_key
+from app.utils.amount_relationships import transfer_period_load_option
 
 
 # ── Shared bill query and render-ready bill dict ───────────────────
@@ -84,9 +85,12 @@ def _query_unpaid_expense_rows(
 
     selectinload(entries) + joinedload(template) avoid N+1 lookups when a
     consumer checks ``tracks_purchases`` or iterates purchases for the
-    entries-aware still-due / progress computation; the transfer load
-    states its own (the pricing chain, which includes the period a bill's
-    ``period_start_date`` reads).
+    entries-aware still-due / progress computation.  A transfer's one read of
+    its own is the period a bill's ``period_start_date`` reads (a leg's is its
+    transfer's, :func:`txn_to_bill_dict`), so its load is that period alone;
+    what its price reads the amount model's door loads (task plan#4569: the
+    loader applied a transfer's whole pricing chain to every screen until
+    then, this period among it).
 
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
@@ -113,6 +117,7 @@ def _query_unpaid_expense_rows(
             joinedload(Transaction.template),
             selectinload(Transaction.entries),
         ),
+        (transfer_period_load_option(),),
     )
 
 

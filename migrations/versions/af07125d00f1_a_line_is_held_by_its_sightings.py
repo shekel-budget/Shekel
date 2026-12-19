@@ -233,7 +233,7 @@ def _attach_audit_trigger(table: str) -> None:
 
     The idempotent pair ``app.audit_infrastructure`` writes, spelled here
     because the table did not exist when the audit revision ran and the
-    entrypoint's trigger-count assertion expects it at boot.
+    deploy's trigger-count assertion expects it.
     """
     op.execute(f"DROP TRIGGER IF EXISTS audit_{table} ON budget.{table}")
     op.execute(

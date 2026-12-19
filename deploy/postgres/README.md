@@ -11,9 +11,15 @@ Commit C-37).
 | `server.crt` | `scripts/generate_pg_cert.sh` | `0644` | `root` | `/etc/postgresql/certs/server.crt:ro` |
 | `server.key` | `scripts/generate_pg_cert.sh` | `0600` | uid `70` (`postgres` in alpine) | `/etc/postgresql/certs/server.key:ro` |
 
-Both files are listed in `.gitignore`; this directory is committed empty (apart from this README) so
-the bind-mount source path resolves cleanly on a fresh clone but the secret material never reaches
-the repo.
+Both files are listed in `.gitignore`, so the bind-mount source path resolves cleanly on a fresh
+clone but the secret material never reaches the repo.
+
+The directory also holds `provision_roles.sh`, the one place a Shekel database login is made or its
+password set (rulings plan#3412, plan#3413): it makes `shekel_owner`, which owns the database and
+runs the deploy, and `shekel_app`, the web server's login, and hands the owner the schemas, tables
+and routines another login owns. It runs inside the `db` container, as the superuser over the
+container's socket, when the image first creates the cluster and whenever an operator runs it by
+hand; its header says when and how.
 
 ## Generating
 
@@ -45,26 +51,36 @@ docker compose \
     up -d db
 ```
 
-On a fresh deploy, also set the matching app-side env vars (already declared in
-`deploy/docker-compose.prod.yml`):
+On a fresh deploy, also set the matching env vars on the `app` and `migrate` services (already
+declared in `deploy/docker-compose.prod.yml`):
 
-- `DATABASE_URL` includes `?sslmode=require` so the SQLAlchemy engine refuses any plaintext
-  connection.
-- `DB_SSLMODE=require` makes `entrypoint.sh` apply the same posture to `DATABASE_URL_APP` (the
-  least-privilege role's URL).
-- `PGSSLMODE=require` covers every `psql` call in `entrypoint.sh` (schema bootstrap, role
-  provisioning). The audit-trigger check runs inside entrypoint step 3 over `DATABASE_URL`.
+- `DB_SSLMODE=require` adds `?sslmode=require` to the database URL each entrypoint builds
+  (`scripts/_entrypoint_lib.sh`), so neither engine accepts a plaintext connection: the web server's
+  `DATABASE_URL_APP` (`entrypoint.sh`) and the deploy's `DATABASE_URL`, the owner's
+  (`scripts/owner_entrypoint.sh`). The deploy's audit-trigger check runs over the owner's, inside
+  its step 3 (`scripts/init_database.py`).
+- `PGSSLMODE=require` covers every `psql` call in the deploy (`scripts/deploy.sh`: the schemas and
+  the web login's grants).
 
 Verify the channel encryption:
 
 ```bash
-# From inside the app container, confirm the connection negotiated TLS.
-docker exec shekel-prod-app psql "${DATABASE_URL}" -c "SHOW ssl;"
-docker exec shekel-prod-app psql "${DATABASE_URL}" \
-    -c "SELECT pid, ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();"
+cd /opt/docker/shekel
+
+# Each service's own connection, by the URL its entrypoint builds, in a one-shot
+# container of it: the owner's in the migrate service, the web login's in the app.
+# The single quotes keep the URL the container's, never the host shell's.
+docker compose run --rm --no-deps --pull never migrate sh -c \
+    'psql "$DATABASE_URL" -Atc "SELECT current_user, ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"'
+docker compose run --rm --no-deps --pull never app sh -c \
+    'psql "$DATABASE_URL_APP" -Atc "SELECT current_user, ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"'
 ```
 
-Expected output: `ssl = on`, a `version` of `TLSv1.2` or `TLSv1.3`, and a non-NULL `cipher`.
+Expected output: one line each, `shekel_owner|t|TLSv1.3|<cipher>` and
+`shekel_app|t|TLSv1.3|<cipher>`, or `TLSv1.2`; an `f` is a cleartext connection. The running web
+server's own connections are 4.12.3's query in `docs/runbook/4_security_operations.md`, read from
+the database's side. (Measured 2026-11-12 on a throwaway stack without TLS: each printed its login
+and `f`.)
 
 ## Rotation
 
@@ -85,7 +101,8 @@ cert rotation: the db restart closes the app's pooled connections, and `ProdConf
 `pool_pre_ping` tests each one at checkout and replaces a closed one, so the first request after the
 restart reconnects under the new cert.
 
-See `docs/runbook.md` §4.13 for the full rotation procedure including the failure-mode walkthrough.
+See `docs/runbook/4_security_operations.md` §4.12.4 for the full rotation procedure including the
+failure-mode walkthrough.
 
 ## Why a self-signed cert
 
@@ -100,7 +117,7 @@ every client.
 
 ## See Also
 
-- `docs/runbook.md` §4.13 -- Postgres TLS cert rotation.
+- `docs/runbook/4_security_operations.md` §4.12.4 -- Postgres TLS cert rotation.
 - `scripts/generate_pg_cert.sh` -- the canonical generator + verifier.
 - `deploy/docker-compose.prod.yml` -- the bind-mount declarations and the matching `ssl_cert_file` /
   `ssl_key_file` postgres flags.

@@ -21,17 +21,20 @@ committed append answer ``(1, 2)`` under ``READ COMMITTED`` and ``(1, 1)`` under
 this module's query mode.
 
 **Why a command may NOT have one snapshot, which is the harder half.**  The
-posting-ledger reconciles are read-modify-write under the owner's write lock
-(:func:`take_owner_write_lock`, below): hold the lock, re-read what is posted,
-write the difference.  The waiting transaction's re-read is
-*required* to see the winner's just-committed postings, and only ``READ
-COMMITTED`` shows them -- under one snapshot the waiter would re-read its own
-pre-lock picture and reconcile to a stale target, which is the divergence ruling
-**R-EN** measured at ``$4,000.00`` asserted against ``$1,000.00`` settled, with
-the trial balance still ``$0.00`` because the anchor-equity leg mirrors the
-error.  A snapshot is therefore not a strictly better setting to run everything
-at; it is right for reads and wrong for writes, and the line between them is
-what this module draws.
+writes the owner's write lock serialises (:func:`take_owner_write_lock`,
+below) read and then write: the anchor doors read the assertion that governs
+and append only when the submission differs from it (ruling **R-EQ**,
+:mod:`app.services.anchor_service`), and the pay-period doors read the
+owner's recorded paydays and append after the last one.  The waiting
+transaction's read is *required* to see the winner's just-committed rows, and
+only ``READ COMMITTED`` shows them -- under one snapshot the waiter would read
+its own pre-lock picture and act on a stale one.  The case measured was the
+posting-ledger reconciles' (read what is posted, write the difference), whose
+divergence ruling **R-EN** measured at ``$4,000.00`` asserted against
+``$1,000.00`` settled; no door has run those reconciles since plan step
+plan#2914.  A snapshot is therefore not a strictly better setting to run
+everything at; it is right for reads and wrong for writes, and the line
+between them is what this module draws.
 
 **Why ``READ ONLY`` and not merely ``REPEATABLE READ``.**  It costs nothing and
 it converts "a render wrote" from a thing a reviewer must notice into a thing
@@ -94,9 +97,12 @@ statement: the page's own work was **eight** statements either way, and the
 machinery around it was **seven** and is now **two** -- one ``SET
 TRANSACTION`` and one user load.  (Eleven rather than ten in total for the
 first GET after a POST, on both sides, because that one inherits an open
-transaction and pays the refusal probe; the saving is the same.)  With the
-rate limiter on, a signed-in browser that sends its device cookie pays one
-more, the limits' read of its record's id (:mod:`app.rate_limits`).
+transaction and pays the refusal probe; the saving is the same.)  Since
+plan#2171 a signed-in request pays a third, the check of whether its sign-in
+record is live (:func:`app.services.sign_in_service.is_live`): three, measured
+2026-11-14 on the same ``GET /settings``.  With the rate limiter on, a
+signed-in browser that sends its device cookie pays one more, the limits'
+read of its record's id (:mod:`app.rate_limits`).
 ``request_started`` is sent by ``Flask.full_dispatch_request``
 immediately before ``preprocess_request``, which is what runs the
 before-request hooks, so a receiver there precedes every one of them by
@@ -194,12 +200,15 @@ reading its codes, and a known browser's password step before its check
 (ruling **R-CC121**); a stranger's password step takes it only once its check
 has committed and found the password right, on the way to signing in (ruling
 plan#3110), so no stranger's try waits on it while bcrypt runs, and the wait
-is no clue to which emails have accounts.  A CLI script, a deploy reconcile
-and Alembic hold no request, so nothing here locks for them: the three deploy
-reconciles lock every owner at their own start
-(:func:`app.services.user_write_lock.lock_every_user_writes`), and a script
-that writes an existing owner's data must take that owner's lock at its own
-start in the same way -- four operator scripts do not yet
+is no clue to which emails have accounts.  A CLI script, the deploy and
+Alembic hold no request, so nothing here locks for them.  The deploy needs
+none: it migrates only while no web server serves
+(:mod:`app.services.user_write_lock` states the order that keeps it so), and
+its three ledger reconciles, which took every owner's lock at their own start,
+went at plan task plan#3077.  A script that writes an existing owner's data
+must take that owner's lock at its own start: the two-factor reset takes every
+owner's (:func:`app.services.user_write_lock.lock_every_user_writes`, ruling
+plan#3823), and three operator scripts take none yet
 (:mod:`app.services.user_write_lock` names them).
 
 **What this module does NOT do**, said here because the boundary is worth
@@ -213,8 +222,8 @@ adopting :func:`write_transaction` so their render falls outside the command,
 which moves the transaction boundary of every write door in the application and
 is not this step's to take.
 
-Non-request callers -- the CLI scripts, the deploy reconciles, Alembic -- never
-reach the hook that records a mode, so :func:`_is_query_request` answers
+Non-request callers -- the CLI scripts, the deploy, Alembic -- never reach the
+hook that records a mode, so :func:`_is_query_request` answers
 ``False`` for them and nothing about their transactions changes.  So does a
 request CONTEXT that was never dispatched, which is not a pedantic distinction:
 ``pytest-flask`` pushes one around every test in this suite.
@@ -223,14 +232,15 @@ request CONTEXT that was never dispatched, which is not a pedantic distinction:
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from flask import Flask, g, has_app_context, request, request_started
+from flask import Flask, Response, g, has_app_context, request, request_started
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.audit_infrastructure import bind_audit_actor
-from app.extensions import db
+from app.extensions import db, login_manager
 from app.models.user import User
 from app.services.user_write_lock import take_owner_write_lock
+from app.utils.session_helpers import sign_in_is_live
 
 # HTTP's safe methods, as this application serves them.  ``OPTIONS`` is left
 # out, and the reason first given here was measurably WRONG: it said Flask
@@ -331,7 +341,7 @@ def _is_query_request() -> bool:
     transaction a request opens is bound the same way and the decision has a
     single site (:func:`_open_this_request_s_own_transaction`).  Absent means
     command:
-    a CLI script, a deploy reconcile, Alembic, and a request context nobody
+    a CLI script, the deploy, Alembic, and a request context nobody
     dispatched all take the transaction they have always had.
 
     Returns:
@@ -656,8 +666,8 @@ def bind_request_actor(user_id: int, owner_id: "int | None") -> None:
     setattr(g, _PENDING_OWNER_KEY, owner_id)
 
 
-def _take_the_request_owner_s_lock() -> None:
-    """Take the signed-in request's owner lock, once the refusal checks have passed.
+def _take_the_request_owner_s_lock() -> Response | None:
+    """Take the signed-in request's owner lock, then ask for its sign-in again under it.
 
     A before-request hook, registered by :func:`register_transaction_boundary`,
     which :func:`app._bind_extensions` calls AFTER ``csrf.init_app`` and
@@ -666,15 +676,48 @@ def _take_the_request_owner_s_lock() -> None:
     for the lock or holds it (ruling **R-CC122**).  A route's OWN limit
     (``@limiter.limit``) is checked inside the view's wrapper, after every
     before-request hook, so a request that one refuses still waits here.
+    Nothing to do for an anonymous request or ``/health``, where
+    :func:`bind_request_actor` was never called and no owner is pending.
 
-    Returns ``None`` so Flask carries on to the next hook.  Nothing to do for
-    an anonymous request or ``/health``, where :func:`bind_request_actor` was
-    never called and no owner is pending.
+    **Once the lock is held, the request's sign-in is asked for again** (ruling
+    plan#4070).  ``load_user`` asked before the lock, as it must, since the
+    lock's key is the signed-in user's owner; but the lock can be waited on,
+    and a save queued behind a sign-out of its own sign-in (a copy of the
+    browser's cookie pressing Save as the browser signs out, or "Log out all
+    other sessions" pressed meanwhile) found its record live and would save
+    once after it.  Every sign-out a request makes takes this lock, so under
+    it the record is either still there, its sign-out not begun, or gone.  A
+    request whose sign-in is gone is answered as a signed-out request is
+    (:meth:`~flask_login.LoginManager.unauthorized`): neither the login gate
+    nor the view runs, and its transaction, holding the lock, ends at the
+    request's teardown with nothing written.  The user's row, read before the
+    lock too, is read again through its expiry instead
+    (:func:`_lock_the_open_transaction`), and the gate turns away a user
+    deactivated during the wait.
+
+    **Asked only when the lock was taken on the transaction open now**, which
+    is every signed-in command whose user has an owner: asking for the record
+    began that transaction.  A query takes no lock and asks once, as its
+    transaction is one snapshot and a second ask could only repeat the first.
+    A render's write block (the grid's and the dashboard's rolling top-up,
+    ``/mfa/setup``'s pending key) takes the lock later, in a transaction of
+    its own, and is not asked again: the top-up appends what the owner's next
+    render would append, and a pending key does nothing until a confirmation,
+    which is a command and is asked.  ``scripts/rotate_sessions.py`` takes no
+    lock (:mod:`app.services.user_write_lock` names it), so its delete can
+    land after the second ask, as it could after the first.
+
+    Returns:
+        ``None`` so Flask carries on to the next hook, or the sign-in page's
+        redirect for a request whose sign-in ended while it waited.
     """
     if not has_app_context() or not hasattr(g, _PENDING_OWNER_KEY):
-        return
+        return None
     owner_id = g.pop(_PENDING_OWNER_KEY)
-    _lock_the_open_transaction(g.get(_ACTOR_KEY), owner_id)
+    user_id = g.get(_ACTOR_KEY)
+    if _lock_the_open_transaction(user_id, owner_id) and not sign_in_is_live(user_id):
+        return login_manager.unauthorized()
+    return None
 
 
 def bind_sign_in_owner(user_id: int, owner_id: "int | None") -> None:
@@ -682,8 +725,8 @@ def bind_sign_in_owner(user_id: int, owner_id: "int | None") -> None:
 
     Sign-in is the one writer of a committed user's rows that no signed-in
     request covers: the code step (``backup_codes``, ``last_totp_timestep``,
-    ``session_invalidated_at``), a known browser's count on its record, and
-    the completion's records run before anyone is signed in, so
+    and a backup code's sign-out everywhere), a known browser's count on its
+    record, and the completion's records run before anyone is signed in, so
     :func:`bind_request_actor` never saw an owner.  Unlocked, a backup-code
     sign-in racing "Regenerate backup codes" wrote the old codes back over the
     new ones, one backup or authenticator code signed in two devices, and a
@@ -713,7 +756,7 @@ def bind_sign_in_owner(user_id: int, owner_id: "int | None") -> None:
     _lock_the_open_transaction(user_id, owner_id)
 
 
-def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") -> None:
+def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") -> bool:
     """Take *owner_id*'s lock on the command transaction open now, and arm every later one.
 
     The half :func:`_bind_transaction_mode` cannot do: the transaction open now
@@ -726,8 +769,11 @@ def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") ->
     The only rows that transaction has read before the lock are *user_id*'s
     own, loaded to sign the request in or to find the account, and the role
     row joined to it (``User.role``, ``lazy="joined"``: the same statement);
-    at ``/login``, also which users the browser's cookies name known records
-    of, read as user ids alone
+    wherever the session names a user, whether its sign-in record is live,
+    asked through ``load_user`` as one EXISTS
+    (:func:`app.services.sign_in_service.is_live`), so no record is loaded
+    (ruling plan#4068); at ``/login``, also which users the browser's cookies
+    name known records of, read as user ids alone
     (:func:`app.services.known_device_service.known_to`), so no record is
     loaded; and on a signed-in request, for the rate limits, which record the
     browser's cookie names, read as its id alone
@@ -735,29 +781,38 @@ def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") ->
     loaded there either.  A sign-in whose check committed holds no open transaction
     here, so the lock is the next one's first act and nothing precedes it.
     The password, MFA and settings doors write the user's row, so it is
-    EXPIRED once the lock is held, and its next use reloads it under the lock:
-    nothing a write decides on was read before it.  The role row is a
-    reference row no request writes.  Only that row, and only if it is loaded (looked up
-    in the identity map, so no statement is issued to find it): under the test
-    client this session is also the test body's, whose other loaded state is
-    not this request's to discard.
+    EXPIRED once the lock is held, and its next use reloads it under the lock.
+    Only that row, and only if it is loaded (looked up in the identity map, so
+    no statement is issued to find it): under the test client this session is
+    also the test body's, whose other loaded state is not this request's to
+    discard.  The role row is a reference row no request writes.  And a
+    signed-in request asks for its sign-in's record again once the lock is
+    held (:func:`_take_the_request_owner_s_lock`, ruling plan#4070).  So
+    nothing a write decides on was read before the lock.
 
     A query binds nothing, for the reason :func:`bind_request_actor` gives.
 
     Args:
         user_id: The user whose row was read before the lock, or ``None``.
         owner_id: The owner to lock; ``None`` takes no lock and arms nothing.
+
+    Returns:
+        Whether the lock was taken on the transaction open now: ``False`` for
+        no owner, for a query and for no open transaction, whose lock is the
+        next transaction's first act.
     """
     if owner_id is None:
-        return
+        return False
     session = db.session()
-    if not _is_query_request() and session.in_transaction():
+    took_it_now = not _is_query_request() and session.in_transaction()
+    if took_it_now:
         take_owner_write_lock(session.connection(), owner_id)
         if user_id is not None:
             loaded = session.identity_map.get(session.identity_key(User, user_id))
             if loaded is not None:
                 session.expire(loaded)
     setattr(g, _OWNER_KEY, owner_id)
+    return took_it_now
 
 
 @contextmanager
@@ -794,9 +849,9 @@ def write_transaction() -> Iterator[None]:
         raise RuntimeError(
             "write_transaction() is for a QUERY request that must write, and "
             "no dispatched request is running here. Outside one there is "
-            "nothing to leave and return to: a CLI script, a deploy reconcile "
-            "and a migration all hold the writable transaction they always "
-            "had, and had no snapshot taken from them."
+            "nothing to leave and return to: a CLI script, the deploy and a "
+            "migration all hold the writable transaction they always had, "
+            "and had no snapshot taken from them."
         )
     if mode == _COMMAND:
         raise RuntimeError(

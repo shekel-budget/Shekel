@@ -37,7 +37,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     MovementFigureSourceEnum,
-    PostingSourceEnum,
     SettledDayBasisEnum,
     StatusEnum,
 )
@@ -61,8 +60,9 @@ from app.utils.log_events import (
 )
 from tests._ledger_reads import (
     ledger_net,
+    lines_net,
     linked_key_of,
-    source_lines,
+    unbudgeted_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -735,10 +735,8 @@ class TestTheCardsGapClosesByThePayment:
         net, which would net the 1/5 origination assertion's in too -- is the
         books-vs-bank difference: -$120.00 before the tick, $0.00 after.
         Checking's cash facts and posted ledger do not move -- the money was
-        never Checking's.  (The per-day read is inline, as
-        ``test_anchor_settle_partition`` reads one: ``_ledger_reads`` has the
-        per-PERIOD one only, and ``linked_net_by_date`` would net the
-        payment's own leg in.)
+        never Checking's.  (The per-day read is inline:
+        ``linked_net_by_date`` would net the payment's own leg in.)
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -763,15 +761,11 @@ class TestTheCardsGapClosesByThePayment:
 
             def correction():
                 """The 1/10 assertion's OWN correction: its true-up lines dated 1/10."""
-                return sum(
-                    (
-                        line.amount for line in source_lines(
-                            db.session, card_key, scenario_id,
-                            PostingSourceEnum.ACCOUNT_TRUEUP,
-                        )
-                        if line.entry_date == _OBSERVED_ON
-                    ),
-                    Decimal("0.00"),
+                return lines_net(
+                    line for line in unbudgeted_lines(
+                        db.session, card_key, scenario_id,
+                    )
+                    if line.entry_date == _OBSERVED_ON
                 )
 
             checking_facts = settled_cash_facts(checking_id, scenario_id)

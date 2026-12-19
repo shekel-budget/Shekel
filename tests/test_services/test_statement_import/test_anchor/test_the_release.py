@@ -7,12 +7,12 @@ from decimal import Decimal
 
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import release_anchors_from
-from app.services.statement_import._anchor import resting_on
+from app.services.statement_import._anchor import LineChange, resting_on
 from app.services.statement_import._balance import standing_bank_levels
 from tests.test_services.test_statement_import._placement_builder import (
-    _change,
     _placement,
     _seed_import,
+    _standing_placements,
 )
 
 from ._helpers import _FILE_CHAIN
@@ -53,7 +53,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         ) == 1
         level, release = _placement(db, row)
         # The level is untouched -- append-only -- and the release names
@@ -82,7 +82,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         ) == 0
         level, release = _placement(db, row)
         assert level.observed_on == date(2026, 3, 1)
@@ -101,7 +101,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), row.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=row.id),
         ) == 0
         level, release = _placement(db, row)
         assert level.observed_on == date(2026, 3, 3)
@@ -125,7 +125,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 1), cause.id),
+            LineChange(days=(date(2026, 3, 1),), import_id=cause.id),
         ) == 0
         level, release = _placement(db, other)
         assert level.observed_on == date(2026, 3, 3)
@@ -153,12 +153,12 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), first.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=first.id),
         ) == 1
 
         assert release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), second.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=second.id),
         ) == 0
         _level, release = _placement(db, row)
         assert release.released_by_import_id == first.id
@@ -185,7 +185,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
         release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         )
         db.session.commit()
 
@@ -200,7 +200,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
 
 class TestWhichPlacementsRestOnAChangedDay:
-    """``resting_on`` over ``standing_bank_levels``: THE predicate, stated once.
+    """``resting_on`` over the standing placements: THE predicate, stated once.
 
     Plan step ``bank_import:X-gr``, finding **BI-490**.  The release door acts
     on this list and the delete confirmation counts it, so what the pair
@@ -231,17 +231,13 @@ class TestWhichPlacementsRestOnAChangedDay:
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        standing = standing_bank_levels(seed_user["account"].id)
+        standing = _standing_placements(seed_user["account"].id)
 
         assert [
-            one.statement_import_id
-            for one in resting_on(standing, _change(
-                seed_user["account"].id, date(2026, 3, 3),
-            ))
+            one.level.statement_import_id
+            for one in resting_on(standing, LineChange(days=(date(2026, 3, 3),)))
         ] == [row.id]
-        assert resting_on(standing, _change(
-                seed_user["account"].id, date(2026, 3, 4),
-            )) == []
+        assert resting_on(standing, LineChange(days=(date(2026, 3, 4),))) == []
 
     def test_standing_bank_levels_holds_the_PLACED_ones_only(
         self, app, db, seed_user,
@@ -294,23 +290,17 @@ class TestWhichPlacementsRestOnAChangedDay:
             period=(date(2026, 3, 4), date(2026, 3, 5)),
             file_name="second.csv",
         )
-        standing = standing_bank_levels(seed_user["account"].id)
+        standing = _standing_placements(seed_user["account"].id)
 
-        def imports_of(levels):
-            return [one.statement_import_id for one in levels]
+        def imports_of(placements):
+            return [one.level.statement_import_id for one in placements]
 
         assert imports_of(
-            resting_on(standing, _change(
-                seed_user["account"].id, date(2026, 3, 1), first.id,
-            )),
+            resting_on(standing, LineChange(days=(date(2026, 3, 1),), import_id=first.id)),
         ) == [second.id]
         assert imports_of(
-            resting_on(standing, _change(
-                seed_user["account"].id, date(2026, 3, 1), second.id,
-            )),
+            resting_on(standing, LineChange(days=(date(2026, 3, 1),), import_id=second.id)),
         ) == [first.id]
         assert imports_of(
-            resting_on(standing, _change(
-                seed_user["account"].id, date(2026, 3, 1),
-            )),
+            resting_on(standing, LineChange(days=(date(2026, 3, 1),))),
         ) == [first.id, second.id]

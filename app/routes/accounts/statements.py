@@ -369,7 +369,7 @@ def _import_flash(outcome):
     **It says which OTHER imports' placements this one released** (plan step
     ``bank_import:X-gr``, finding **BI-488**), the way :func:`_removal_flash`
     has said it for the delete door since ``aa31bedf``.  A fresh line recorded
-    inside the stretch of days another import's placement rests on means that
+    on a day another import's placement was worked out over means that
     placement was worked out without it, so
     :func:`~app.services.statement_import.record_statement` releases it --
     and until this clause the receipt said nothing, leaving the
@@ -835,9 +835,10 @@ def _removal_flash(account_id: int, removal) -> tuple:
     )
     # **A checked balance that rested on these lines no longer stands**
     # (:func:`~app.services.statement_import._anchor.release_anchors_from`).
-    # A stated balance is placed on a day by the lines at or before it, so a
-    # LATER import whose placement reached back over the lines just removed
-    # has lost its evidence, and the imports table now shows it "not placed".
+    # A stated balance is placed on a day by the lines on the days that were
+    # imported when it was worked out, so another import whose placement was
+    # worked out over a day just emptied of a line has lost its evidence, and
+    # the imports table now shows it "not placed".
     # An account that had a checked bank balance and now has none is a change
     # the owner should see stated here, not discover later.
     unplaced = (

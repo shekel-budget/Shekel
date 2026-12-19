@@ -34,7 +34,7 @@ from ._anchor import (
     PlacementRelease,
     resting_on,
 )
-from ._balance import bank_levels, covered_runs, file_names_of
+from ._balance import bank_levels, file_names_of, placements_of
 
 
 @dataclass(frozen=True)
@@ -216,35 +216,36 @@ class OwnedLines:
 
     Attributes:
         count: How many there are -- the lines that GO with the import.
-        earliest: The earliest day any of them posts on -- what a placement
-            release is keyed on, because a placement rests on the lines at or
-            before its day and these are the lines that go.
+        days: Every day one of them posts on, ascending -- what a placement
+            release is keyed on (:class:`~._anchor.LineChange`).  All of them
+            and not the earliest, because a placement rests on the days that
+            were imported when it was worked out and may hold only the last.
     """
 
     count: int
-    earliest: date
+    days: "tuple[date, ...]"
 
 
 def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
-    """Return, per import that alone holds a line, how many and from which day.
+    """Return, per import that alone holds a line, how many and on which days.
 
     Plan step ``bank_import:X-gr``, finding **BI-490**.  **ONE derivation for
     the confirmation and the act**, which is :func:`matches_by_import`' rule
     and for its reason: :func:`~._undo.delete_import` reads it to say how many
-    lines went and from which day the placements it releases are counted, and
+    lines went and which days the placements it releases are asked about, and
     :func:`import_history` reads it to preview that release before the button
     is pressed.  The act computed the same two aggregates for its one import
     inline until this step; a preview beside it would have been a second
-    spelling of *the earliest day this import's lines post on*, and two
+    spelling of *the days this import's lines post on*, and two
     spellings that agree today are still two spellings.
 
     **The lines an import holds ALONE, since plan step ``bank_import:X-f6b-1``**
     (ruling **R-BI10**): deleting the import removes exactly those
     (``budget.remove_line_left_unsighted``), so this is what the receipt
-    counts and the day the release is keyed on.  A line another import also
+    counts and the days the release is keyed on.  A line another import also
     sighted stays, and an import that sighted nothing on its own -- a
     re-import of a span already held -- is absent, which both callers read
-    as *no lines, no day*: it removes nothing and so releases nothing.
+    as *no lines, no days*: it removes nothing and so releases nothing.
 
     Args:
         account_id: The account whose imports to read.
@@ -258,7 +259,7 @@ def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
         db.session.query(
             sole.c.import_id,
             db.func.count(BankStatementLine.id),
-            db.func.min(BankStatementLine.posted_on),
+            db.func.array_agg(BankStatementLine.posted_on.distinct()),
         )
         .join(BankStatementLine, BankStatementLine.id == sole.c.line_id)
         .filter(BankStatementLine.account_id == account_id)
@@ -266,8 +267,8 @@ def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
         .all()
     )
     return {
-        import_id: OwnedLines(count=count, earliest=earliest)
-        for import_id, count, earliest in rows
+        import_id: OwnedLines(count=count, days=tuple(sorted(days)))
+        for import_id, count, days in rows
     }
 
 
@@ -394,8 +395,8 @@ class ImportRemovalPreview:
             its line rather than blocking the delete, so nothing else would
             tell them.  Named by adversarial review 2026-09-02.
         anchors: How many OTHER imports' placed balances the delete would
-            release, because they rest on lines this import owns
-            (:func:`~._anchor.resting_on`).  Plan step ``bank_import:X-gr``,
+            release, because they were worked out over a day it removes a
+            line from (:func:`~._anchor.resting_on`).  Plan step ``bank_import:X-gr``,
             finding **BI-490**, on the developer's ruling of 2026-09-11 that
             the confirmation previews both figures the receipt reports.  The
             receipt has said it since ``aa31bedf``; until this step the owner
@@ -593,8 +594,8 @@ def import_history(
     # **The two figures the receipt reports and the confirmation did not**
     # (plan step ``bank_import:X-gr``, finding **BI-490**), each from the ONE
     # read the act counts with.  The placements are ONE fetch partitioned per
-    # import by the release door's own predicate, keyed on the earliest day
-    # the import's lines post on; the merchants are one aggregate keyed by
+    # import by the release door's own predicate, keyed on the days the
+    # import's lines post on; the merchants are one aggregate keyed by
     # import.  An import owning no line releases nothing and is absent from
     # ``owned``, which is the act's own reading of that absence.
     # ONE read of the level relation for every import on the page (plan step
@@ -602,10 +603,9 @@ def import_history(
     # Standing levels feed the same predicate the delete acts on; every level
     # feeds the badge.
     levels = bank_levels(account_id)
-    standing = [level for level, release in levels if release is None]
-    # The stretches those placements rest on, with every import still
-    # standing -- which is the record the delete door acts in too.
-    runs = covered_runs(account_id)
+    standing = placements_of(
+        account_id, [level for level, release in levels if release is None],
+    )
     # Keyed by import id, which ``uq_anchor_history_statement_import`` makes
     # exact: an import owns at most one level.
     placements = {
@@ -634,8 +634,7 @@ def import_history(
                 skips=skips.get(row.id, 0),
                 anchors=(
                     len(resting_on(standing, LineChange(
-                        days=(owned[row.id].earliest,), runs=runs,
-                        import_id=row.id,
+                        days=owned[row.id].days, import_id=row.id,
                     )))
                     if row.id in owned else 0
                 ),

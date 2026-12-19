@@ -14,10 +14,13 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
-from app.services.statement_import import bank_levels, covered_runs
-# ``LineChange`` has no importer outside the package, so the package does not
-# export it (``CLAUDE.md`` rule 13); its own tests reach into the module.
-from app.services.statement_import._anchor import LineChange
+from app.services.statement_import import bank_levels
+# Neither has an importer outside the package, so the package does not export
+# them (``CLAUDE.md`` rule 13); its own tests reach into the modules.
+from app.services.statement_import._balance import (
+    placements_of,
+    standing_bank_levels,
+)
 
 
 def _seed_import(db, account, *, stated=None, effective_on=None,
@@ -89,16 +92,9 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
     return row
 
 
-def _change(account_id, day, import_id=None):
-    """Return the change of one line on *day*, over the record as it stands.
-
-    The cause of every release here is an import seeded beside the placement,
-    and its window lies inside the placement's own run, so the runs read the
-    same with it as without it.
-    """
-    return LineChange(
-        days=(day,), runs=covered_runs(account_id), import_id=import_id,
-    )
+def _standing_placements(account_id):
+    """Return the account's standing placements, as both doors read them."""
+    return placements_of(account_id, standing_bank_levels(account_id))
 
 
 def _placement(db, statement_import):

@@ -56,12 +56,12 @@ honest export while blaming the file for the app's own stale anchor.
 
 **An anchor is a conclusion drawn from lines, so the doors that CHANGE lines
 release it** (:func:`release_anchors_from`).  Recording a line inside the
-unbroken stretch of imported days leading up to an anchor's day means that
-anchor was solved without it; deleting an import means the lines it was solved
-against are gone.  Both were reproduced as silently wrong openings --
-`$150.00` on the delete path -- before the release existed.  A line outside
+unbroken stretch of days that were imported when an anchor was worked out
+means that anchor was solved without it; deleting an import means the lines it
+was solved against are gone.  Both were reproduced as silently wrong openings
+-- `$150.00` on the delete path -- before the release existed.  A line outside
 that stretch changes nothing the anchor rests on, and releases nothing
-(:class:`LineChange`, ruling **plan#4869**).  Releasing rather than re-solving
+(:class:`LineChange`, ruling **plan#4890**).  Releasing rather than re-solving
 is deliberate: the next import re-establishes an anchor from evidence that is
 present, where a re-solve would be the app inferring its way around facts that
 moved underneath it.
@@ -100,13 +100,13 @@ from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import AnchorRelease
 
 from ._balance import (
     BankBalances,
+    Placement,
     fold_bank_balances,
-    reaches_end_of,
+    placements_of,
     standing_bank_levels,
     walk_rank,
 )
@@ -654,68 +654,58 @@ def recorded_opening_before(
 
 @dataclass(frozen=True)
 class LineChange:
-    """Which recorded days one act changes lines on, in the record it changes.
+    """Which recorded days one act changes lines on.
 
-    **What a placement rests on is the unbroken stretch of imported days
-    leading up to it** (rulings **plan#4869**, importing, and **plan#4873**,
-    deleting; Josh 2026-12-19): the first day of the run that reaches it,
-    through its own day.  A change on any other day leaves it exactly as well
-    founded as it was: the day lies after it, before its run began, or across
-    a span nobody imported.
+    **A placement rests on the days that were imported when it was worked
+    out** (:class:`~._balance.Placement`, ruling **plan#4890**), and a change
+    on any other day leaves it exactly as well founded as it was: the day lies
+    after it, before its stretch began, across a span nobody had imported, or
+    in a file imported since.
 
     A March file added beside an August one is the case: August proves
-    ``1,985.00`` on 08-21 over a run opening 08-03, and March's lines are in
-    no stretch of it.  Until the ruling every placement at or after the
-    earliest changed day went, so the older file withdrew August's proven
-    balance and left August priced by nothing (finding **plan#4871**).
+    ``1,985.00`` on 08-21 over a stretch opening 08-03, and March's lines are
+    in no part of it.  Until ruling **plan#4869** every placement at or after
+    the earliest changed day went, so the older file withdrew August's proven
+    balance and left August priced by nothing (finding **plan#4871**).  Until
+    **plan#4890** the stretch was read as it stood at the act, so importing
+    03-01..03-12 beside a 03-05..03-10 file and deleting it again withdrew the
+    ``965.00`` the shorter file had proved alone.
 
     Attributes:
-        days: The days the act records a line on, or removes one from.
-        runs: :func:`~._balance.covered_runs` as they stood BEFORE the act:
-            without the window of an import being recorded, which would join
-            its own new days onto the stretch they are asked about, and with
-            that of one being deleted, whose lines the placements rested on.
+        days: EVERY day the act records a line on, or removes one from.  One
+            placement may rest on some of them and another on others, so no
+            single day answers for the act.
         import_id: The import whose lines these are, whose OWN placement is
             left alone, or ``None`` to leave none out.
     """
 
     days: "tuple[date, ...]"
-    runs: "list[tuple[date, date]]"
     import_id: "int | None" = None
 
-    def undercuts_from(self, placed_on: date) -> "date | None":
-        """Return the earliest changed day a placement on *placed_on* rests on.
+    def undercuts_from(self, placement: Placement) -> "date | None":
+        """Return the earliest changed day *placement* rests on.
 
         Args:
-            placed_on: The day the placement is the balance for.
+            placement: The placement asked about.
 
         Returns:
             The day, or ``None`` when the act changes nothing it rests on.
-            A placement on the day BEFORE its run's first rests on no line --
-            it is the balance the run's lines start from -- so it answers
-            ``None`` for every change.
         """
         return min(
-            (
-                day
-                for first, last in self.runs
-                if reaches_end_of((first, last), placed_on, last)
-                for day in self.days
-                if first <= day <= placed_on
-            ),
+            (day for day in self.days if placement.rests_on(day)),
             default=None,
         )
 
 
 def resting_on(
-    standing: "list[AccountAnchorHistory]", change: LineChange,
-) -> "list[AccountAnchorHistory]":
+    standing: "list[Placement]", change: LineChange,
+) -> "list[Placement]":
     """Return which of *standing* rest on lines *change* changes.
 
     **THE predicate, stated once** (plan step ``bank_import:X-gr``, finding
     **BI-490**, rule 14).  A placement is a conclusion drawn from the lines in
-    the unbroken stretch of imported days leading up to it
-    (:meth:`LineChange.undercuts_from`, ruling **plan#4869**).
+    the stretch of days that were imported when it was worked out
+    (:meth:`LineChange.undercuts_from`, ruling **plan#4890**).
     :func:`release_anchors_from` acts on this list;
     the delete confirmation counts it BEFORE the rows go
     (:func:`~._reads.import_history`), and the receipt counts it after -- and
@@ -725,28 +715,29 @@ def resting_on(
     spelling of the same question.
 
     Args:
-        standing: :func:`~._balance.standing_bank_levels`' rows.
+        standing: :func:`~._balance.placements_of` over
+            :func:`~._balance.standing_bank_levels`' rows.
         change: The act's :class:`LineChange`.
 
     Returns:
         The members of *standing* the change undercuts, in *standing*'s order.
     """
     return [
-        level for level in standing
-        if level.statement_import_id != change.import_id
-        and change.undercuts_from(level.observed_on) is not None
+        placement for placement in standing
+        if placement.level.statement_import_id != change.import_id
+        and change.undercuts_from(placement) is not None
     ]
 
 
 def release_anchors_from(account_id: int, change: LineChange) -> int:
     """Withdraw every standing anchor *change* undercut.
 
-    **An anchor is a conclusion drawn from the lines recorded in the unbroken
-    stretch of days leading up to it, so a write that changes those lines
-    takes the conclusion with it.**  Both doors that change them call this:
-    :func:`~._record.record_statement` with every day it freshly recorded a
-    line on, and :func:`~._undo.delete_import` with the earliest day whose
-    lines it is about to remove.  Which levels go is :func:`resting_on`'s
+    **An anchor is a conclusion drawn from the lines recorded over the days
+    that were imported when it was worked out, so a write that changes those
+    lines takes the conclusion with it.**  Both doors that change them call
+    this: :func:`~._record.record_statement` with every day it freshly
+    recorded a line on, and :func:`~._undo.delete_import` with every day it is
+    about to remove one from.  Which levels go is :func:`resting_on`'s
     answer over :func:`~._balance.standing_bank_levels`; this function only
     writes.
 
@@ -787,16 +778,18 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
     next import re-establishes an anchor from evidence that is actually
     present, and until then the account honestly holds none.
     """
-    released = resting_on(standing_bank_levels(account_id), change)
-    for level in released:
+    released = resting_on(
+        placements_of(account_id, standing_bank_levels(account_id)), change,
+    )
+    for placement in released:
         db.session.add(AnchorRelease(
             account_id=account_id,
-            anchor_id=level.id,
+            anchor_id=placement.level.id,
             released_by_import_id=change.import_id,
             # The day THIS level was undercut from, not the act's earliest: a
             # long export can add a line before the stretch and another inside
             # it, and the badge says "a line this was worked out without".
-            lines_changed_from=change.undercuts_from(level.observed_on),
+            lines_changed_from=change.undercuts_from(placement),
         ))
     return len(released)
 

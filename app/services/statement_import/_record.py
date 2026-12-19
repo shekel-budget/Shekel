@@ -70,7 +70,6 @@ from app.models.statement_import import (
 )
 
 from ._anchor import ImportedBalance, LineChange, release_anchors_from
-from ._balance import covered_runs
 from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
 from ._merchants import resolve_merchants
@@ -99,8 +98,8 @@ class ImportOutcome:
         balance: What the file claimed the account held and what this import
             made of it, or ``None`` when the file states no balance.  The same
             value the row stores, so the receipt and the page say one thing.
-        anchors_released: Other imports whose placed balance rested on a
-            stretch of days this import adds a line inside
+        anchors_released: Other imports whose placed balance was worked out
+            over a day this import adds a line on
             (:class:`~._anchor.LineChange`), and which
             :func:`~._anchor.release_anchors_from` therefore released.  **On
             the receipt since plan step ``bank_import:X-gr``** (finding
@@ -384,10 +383,6 @@ def record_statement(
             account_id, user_id, source_id, parsed.external_account_id,
         )
 
-    # What each standing placement rests on, read while the record is still
-    # the one it was placed in: this import's own window is about to join the
-    # runs, and would stretch one over the very days it adds.
-    runs_before = covered_runs(account_id)
     statement_import = StatementImport(
         account_id=account_id,
         user_id=user_id,
@@ -429,7 +424,7 @@ def record_statement(
             statement_import_id=statement_import.id,
         ))
     # **Every anchor these fresh lines undercut is RELEASED.**  An anchor
-    # solved before a line was recorded in the stretch of days it rests on was
+    # worked out over a day before this line was recorded on it was
     # solved without that line, and an adversarial review reproduced one
     # storing a day two days early under a *corroborated* badge because of it.
     # EVERY fresh day is passed, not the earliest alone: a long export may add
@@ -442,7 +437,6 @@ def record_statement(
     # table's badge.
     anchors_released = release_anchors_from(account_id, LineChange(
         days=tuple({keyed.line.posted_on for keyed in reconciled.fresh}),
-        runs=runs_before,
         import_id=statement_import.id,
     ))
     db.session.flush()

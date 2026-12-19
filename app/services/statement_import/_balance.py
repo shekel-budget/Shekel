@@ -72,6 +72,7 @@ reason -- the recorded-history half of one subject is not a different subject.
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -299,7 +300,7 @@ def standing_bank_levels(account_id: int) -> "list[AccountAnchorHistory]":
 
     The rows the bank walk may anchor on or check against
     (:func:`fold_bank_balances`) and the rows a line change can release
-    (:func:`resting_on`): both questions are about levels that STAND, and
+    (:func:`~._anchor.resting_on`): both questions are about levels that STAND, and
     this is the one narrowing of :func:`bank_levels` that says what standing
     means.
 
@@ -467,21 +468,128 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
     it), the window stands on what the survivor said, which is what a
     declared window means.
     """
-    spans = (
+    return _merged_runs(
         db.session.query(
             StatementImport.declared_start, StatementImport.declared_end,
         )
         .filter(StatementImport.account_id == account_id)
-        .order_by(StatementImport.declared_start)
         .all()
     )
+
+
+def _merged_runs(
+    windows: "Iterable[tuple[date, date]]",
+) -> "list[tuple[date, date]]":
+    """Return *windows* merged into contiguous runs, ascending and disjoint.
+
+    THE merge rule, for the two readers that differ in WHICH windows they
+    hold: :func:`covered_runs`, every import's as the record stands, and
+    :func:`placements_of`, those that stood when one figure was placed.
+
+    Args:
+        windows: ``(first day, last day)`` pairs, in any order.
+
+    Returns:
+        The runs; overlapping and ADJACENT windows are one.
+    """
     runs: "list[tuple[date, date]]" = []
-    for start, end in spans:
+    for start, end in sorted(windows):
         if runs and start <= runs[-1][1] + _ONE_DAY:
             runs[-1] = (runs[-1][0], max(runs[-1][1], end))
         else:
             runs.append((start, end))
     return runs
+
+
+@dataclass(frozen=True)
+class Placement:
+    """One figure a file stated, placed on a day, and the days it rests on.
+
+    **It rests on the unbroken stretch of days that were imported when it was
+    worked out**, from the first of them through the day it is for (ruling
+    **plan#4890**, amending **plan#4869** and **plan#4873**; Josh
+    2026-12-19).  Days imported later never join it, though they may join the
+    same run of :func:`covered_runs`: nothing about the figure was worked out
+    over them.
+
+    Attributes:
+        level: The placed figure's row in the level relation.
+        rests_from: The stretch's first day.  The day AFTER the level's own
+            for a figure placed on the day before its file's window, which is
+            the balance the stretch starts from and rests on no line of it.
+    """
+
+    level: AccountAnchorHistory
+    rests_from: date
+
+    def rests_on(self, day: date) -> bool:
+        """Return whether the figure was worked out over *day*.
+
+        Args:
+            day: The day asked about.
+
+        Returns:
+            ``True`` from :attr:`rests_from` through the day the figure is
+            the balance for, both included.
+        """
+        return self.rests_from <= day <= self.level.observed_on
+
+
+def placements_of(
+    account_id: int, levels: "list[AccountAnchorHistory]",
+) -> "list[Placement]":
+    """Return each of *levels* with the stretch of days it was worked out over.
+
+    The stretch is read off the windows of the imports up to and including
+    the one that placed the level, in the order they ran
+    (:meth:`~app.models.statement_import.StatementImport.act_order`): the
+    record as it stood when the figure was worked out.
+
+    **An import deleted since is not among them**, so a placement worked out
+    over days that only a deleted import covered reads as resting from the
+    first day a surviving one does.  Where a line on those days went with
+    that import, the delete withdrew the placement then; this is the case
+    where none did, because other imports had shown each of them.
+
+    Args:
+        account_id: The account the levels are on.
+        levels: Bank levels of that account, each naming the import that
+            placed it.
+
+    Returns:
+        One :class:`Placement` per level, in *levels*' order.  One query
+        however many are asked about, and none for an empty list.
+    """
+    if not levels:
+        return []
+    acts = (
+        db.session.query(
+            StatementImport.id,
+            StatementImport.declared_start, StatementImport.declared_end,
+        )
+        .filter(StatementImport.account_id == account_id)
+        .order_by(*StatementImport.act_order())
+        .all()
+    )
+    windows = [(start, end) for _import_id, start, end in acts]
+    through = {
+        import_id: count
+        for count, (import_id, _start, _end) in enumerate(acts, start=1)
+    }
+    placements = []
+    for level in levels:
+        # Exactly one run holds it: ``budget.level_lies_within_file`` keeps a
+        # level on its own file's window or the day before, and two runs are
+        # never closer than a whole day nobody imported.
+        [rests_from] = [
+            first
+            for first, last in _merged_runs(
+                windows[:through[level.statement_import_id]],
+            )
+            if reaches_end_of((first, last), level.observed_on, last)
+        ]
+        placements.append(Placement(level=level, rests_from=rests_from))
+    return placements
 
 
 def reaches_end_of(

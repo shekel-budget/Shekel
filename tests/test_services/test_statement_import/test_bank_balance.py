@@ -28,8 +28,9 @@ from app.services.statement_import import (
     fold_bank_balances,
     release_anchors_from,
 )
+from app.services.statement_import._anchor import LineChange
 
-from ._placement_builder import _change, _seed_import
+from ._placement_builder import _seed_import
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
@@ -288,7 +289,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
         )
         release_anchors_from(
             seed_user["account"].id,
-            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
+            LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         )
         db.session.flush()
 

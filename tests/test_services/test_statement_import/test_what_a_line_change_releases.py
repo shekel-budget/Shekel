@@ -1,11 +1,13 @@
 """A placed balance is withdrawn only by a change in the days it rests on.
 
-Rulings **plan#4869** (importing) and **plan#4873** (deleting), Josh
-2026-12-19; finding **plan#4871**.  A placement rests on the unbroken stretch
-of imported days leading up to it.  Until the rulings every placement on or
-after the earliest changed day went, so a March statement withdrew August's
-proven balance though it changed none of August's lines, and August was left
-priced by nothing.
+Rulings **plan#4869** (importing), **plan#4873** (deleting) and **plan#4890**
+(which days), Josh 2026-12-19; finding **plan#4871**.  A placement rests on the
+unbroken stretch of days leading up to it that were imported when it was
+worked out.  Until the first two every placement on or after the earliest
+changed day went, so a March statement withdrew August's proven balance though
+it changed none of August's lines, and August was left priced by nothing.
+Until the third, days imported later joined the stretch, so importing a longer
+file and deleting it withdrew a balance it had no part in.
 
 ``test_anchor/test_the_release.py`` grades the release row itself and ``test_undo`` the delete
 door; these grade WHICH placements go, pure and then through both doors.  The
@@ -17,14 +19,25 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import StatementBalanceEvidenceEnum
+from app.models.account import AccountAnchorHistory
 from app.services.statement_import import (
     bank_levels,
+    covered_runs,
     delete_import,
     fold_bank_balances,
     import_history,
 )
 from app.services.statement_import._anchor import LineChange
+from app.services.statement_import._balance import (
+    Placement,
+    placements_of,
+    standing_bank_levels,
+)
 
+from tests._test_helpers import capture_sql_statements
+
+from ._placement_builder import _seed_import
 from .test_worked_back_opening import (
     _MARCH_1,
     _MARCH_5,
@@ -34,11 +47,7 @@ from .test_worked_back_opening import (
     _upload,
 )
 
-#: The run 03-05..03-10 and, after a gap, 03-20..03-25.
-_RUNS = [
-    (date(2026, 3, 5), date(2026, 3, 10)),
-    (date(2026, 3, 20), date(2026, 3, 25)),
-]
+_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: August, which proves 2,000.00 - 10.00 - 5.00 = 1,985.00 on 08-21.
 _AUGUST = [
@@ -65,35 +74,77 @@ class TestTheStretchAPlacementRestsOn:
     """:meth:`LineChange.undercuts_from`, pure."""
 
     @pytest.mark.parametrize(
-        "changed, placed_on, undercut_from",
+        "changed, stretch, undercut_from",
         [
             # Both ends of the stretch are inside it ...
-            (_march(5), 10, 5),
-            (_march(10), 10, 10),
+            (_march(5), (5, 10), 5),
+            (_march(10), (5, 10), 10),
             # ... the day before it and the day after the placement are not.
-            (_march(4), 10, None),
-            (_march(11), 10, None),
+            (_march(4), (5, 10), None),
+            (_march(11), (5, 10), None),
             # One line before the stretch and another inside it: the day named
             # is the one the placement was worked out without.
-            (_march(1, 8), 10, 8),
-            (_march(8, 6), 10, 6),
-            # The other run's lines, and the gap's, are no part of it.
-            (_march(8, 15), 25, None),
-            (_march(8, 21), 25, 21),
-            # The balance a run STARTS from rests on no line of it.
-            (_march(4, 5), 4, None),
-            ((), 10, None),
+            (_march(1, 8), (5, 10), 8),
+            (_march(8, 6), (5, 10), 6),
+            # Another stretch's lines, and the gap's, are no part of it.
+            (_march(8, 15), (20, 25), None),
+            (_march(8, 21), (20, 25), 21),
+            # The balance a stretch STARTS from rests on no line of it.
+            (_march(4, 5), (5, 4), None),
+            ((), (5, 10), None),
         ],
     )
     def test_only_a_day_inside_the_stretch_undercuts_it(
-        self, changed, placed_on, undercut_from,
+        self, changed, stretch, undercut_from,
     ):
         """Each case names the earliest changed day the placement rests on."""
-        change = LineChange(days=changed, runs=_RUNS)
+        rests_from, placed_on = _march(*stretch)
+        placement = Placement(
+            level=AccountAnchorHistory(observed_on=placed_on),
+            rests_from=rests_from,
+        )
 
-        assert change.undercuts_from(date(2026, 3, placed_on)) == (
+        assert LineChange(days=changed).undercuts_from(placement) == (
             None if undercut_from is None else date(2026, 3, undercut_from)
         )
+
+
+class TestTheDaysAPlacementWasWorkedOutOver:
+    """:func:`placements_of`: the record as it stood at each placement."""
+
+    def test_each_reads_the_windows_up_to_and_including_its_own(
+        self, app, db, seed_user,
+    ):
+        """Four files in the order they ran, ruling **plan#4890**.
+
+        03-05..03-10 stands alone.  03-01..03-04 touches it, so the two are
+        one stretch from 03-01.  03-20..03-25 is across a gap, and its figure
+        is for 03-19, the balance it starts from.  03-11..03-19 then closes
+        the gap: the whole month is one run now, and only its own figure was
+        worked out over that.  One query answers for all four.
+        """
+        account = seed_user["account"]
+        for (first, last), placed_on in (
+            (_march(5, 10), 10), (_march(1, 4), 4),
+            (_march(20, 25), 19), (_march(11, 19), 15),
+        ):
+            _seed_import(
+                db, account, stated="100.00", evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, placed_on), period=(first, last),
+                file_name=f"{first.day}.csv",
+            )
+        levels = standing_bank_levels(account.id)
+
+        placements, statements = capture_sql_statements(
+            lambda: placements_of(account.id, levels),
+        )
+
+        assert [
+            (one.level.observed_on.day, one.rests_from.day)
+            for one in placements
+        ] == [(10, 5), (4, 1), (19, 20), (15, 1)]
+        assert covered_runs(account.id) == [_march(1, 25)]
+        assert len(statements) == 1
 
 
 class TestAnImportWithdrawsOnlyWhatItUndercuts:
@@ -202,6 +253,51 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
         assert release.released_by_import_id == longer.import_id
         assert release.lines_changed_from == date(2026, 3, 8)
 
+    @pytest.mark.parametrize(
+        "late_day, standing",
+        [
+            # 03-03 is in 03-01..03-12 and not in 03-05..03-10 ...
+            (3, {10: "965.00", 14: "961.00"}),
+            # ... and 03-08 is in both.
+            (8, {14: "961.00"}),
+        ],
+    )
+    def test_a_late_line_withdraws_only_balances_BUILT_over_its_day(
+        self, app, db, seed_user, late_day, standing,
+    ):
+        """Ruling **plan#4890**: the days imported when it was worked out.
+
+        965.00 was proved over 03-05..03-10 alone; the longer file's 962.00
+        over 03-01..03-12.  A third file then shows a -6.00 the first two
+        missed: 1,006.00 - 20.00 - 6.00 - 10.00 - 5.00 - 3.00 - 1.00 = 961.00.
+        On 03-03 it takes the 962.00 only.  The longer file has since joined
+        03-03 onto 03-05..03-10, and the 965.00 was never worked out over it.
+        """
+        _upload(
+            seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026",
+            proved_from="980.00",
+        )
+        _upload(
+            seed_user, [_MARCH_1, _MARCH_5, _MARCH_10, _MARCH_12],
+            "962.00", "03/12/2026", proved_from="1000.00",
+        )
+
+        late = _upload(
+            seed_user,
+            sorted([
+                _MARCH_1, _MARCH_5, _MARCH_10, _MARCH_12,
+                (date(2026, 3, late_day), "-6.00", "POS DEBIT (Late)"),
+                (date(2026, 3, 14), "-1.00", "POS DEBIT (Kiosk)"),
+            ]),
+            "961.00", "03/14/2026", proved_from="1006.00",
+        )
+
+        assert _standing(seed_user) == {
+            date(2026, 3, day): Decimal(figure)
+            for day, figure in standing.items()
+        }
+        assert late.anchors_released == 3 - len(standing)
+
 
 class TestADeleteWithdrawsByTheSameRule:
     """Through the delete door, against the confirmation it previews with."""
@@ -259,5 +355,74 @@ class TestADeleteWithdrawsByTheSameRule:
         removal = delete_import(earlier.import_id, user_id, account_id)
 
         assert previewed[earlier.import_id] == 1
+        assert removal.anchors_released == 1
+        assert _standing(seed_user) == {}
+
+    def test_importing_a_file_and_DELETING_it_leaves_every_other_balance(
+        self, app, db, seed_user,
+    ):
+        """Ruling **plan#4890**'s example: 965.00 over 03-05..03-10, then a
+        longer 03-01..03-12 imported and deleted.  The record is the first
+        file's again, and so is the balance it proved."""
+        user_id, account_id = seed_user["user"].id, seed_user["account"].id
+        _upload(
+            seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026",
+            proved_from="980.00",
+        )
+        mistaken = _upload(
+            seed_user, [_MARCH_1, _MARCH_5, _MARCH_10, _MARCH_12],
+            "962.00", "03/12/2026", proved_from="1000.00",
+        )
+        previewed = {
+            row.import_id: row.removes.anchors
+            for row in import_history(user_id, account_id)
+        }
+
+        removal = delete_import(mistaken.import_id, user_id, account_id)
+
+        assert previewed[mistaken.import_id] == 0
+        assert removal.anchors_released == 0
+        assert _standing(seed_user) == {date(2026, 3, 10): Decimal("965.00")}
+        assert fold_bank_balances(
+            account_id, [date(2026, 3, 5)],
+        ).balances == {date(2026, 3, 5): Decimal("970.00")}
+
+    def test_EVERY_deleted_day_is_asked_about_not_the_earliest_alone(
+        self, app, db, seed_user,
+    ):
+        """The lines that go are on 03-01 and 03-08, and only the second is
+        in the days the 982.00 was worked out over, 03-05..03-12.
+
+        The first file shows an 03-08 charge the second does not; the third
+        shows it again, with an 03-01 one that is new.  Deleting the first
+        takes no line, since another file shows each of its three.  Deleting
+        the third then takes both.
+        """
+        user_id, account_id = seed_user["user"].id, seed_user["account"].id
+        march_8 = (date(2026, 3, 8), "-6.00", "POS DEBIT (Kiosk)")
+        first = _upload(
+            seed_user, [_MARCH_5, march_8, _MARCH_10], "985.00", "03/10/2026",
+            proved_from="1006.00",
+        )
+        _upload(
+            seed_user, [_MARCH_5, _MARCH_10, _MARCH_12], "982.00",
+            "03/12/2026", proved_from="1000.00",
+        )
+        third = _upload(
+            seed_user, [_MARCH_1, _MARCH_5, march_8, _MARCH_10], "985.00",
+            "03/10/2026", proved_from="1026.00",
+        )
+        assert third.anchors_released == 0
+        emptied = delete_import(first.import_id, user_id, account_id)
+        assert (emptied.lines_removed, emptied.anchors_released) == (0, 0)
+        previewed = {
+            row.import_id: row.removes.anchors
+            for row in import_history(user_id, account_id)
+        }
+
+        removal = delete_import(third.import_id, user_id, account_id)
+
+        assert removal.lines_removed == 2
+        assert previewed[third.import_id] == 1
         assert removal.anchors_released == 1
         assert _standing(seed_user) == {}

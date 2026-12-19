@@ -243,12 +243,14 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     #: one transaction carry the identical instant and the id is the only
     #: thing that orders them.
     #:
-    #: **ONE spelling, because four readers sort by it** (plan step
+    #: **ONE spelling, because five readers sort by it** (plan step
     #: ``bank_import:X-f6b-1``): the imports table and the hero's *last
-    #: import* line read it newest-first, and the sighting relation reads it
+    #: import* line read it newest-first, the sighting relation reads it
     #: to say which import FIRST sighted a line
     #: (:meth:`StatementLineSighting.first_import_of_each_line`) and which
-    #: sighted it LATEST (:attr:`BankStatementLine.current`).  A fifth
+    #: sighted it LATEST (:attr:`BankStatementLine.current`), and a placed
+    #: balance reads it to say which imports stood when it was worked out
+    #: (``statement_import._balance.placements_of``).  A second
     #: spelling of one order is how two surfaces come to call different
     #: imports the newest.  Stated as names so :meth:`act_order` (a query)
     #: and :attr:`act_key` (a loaded row) read the one list.

@@ -74,15 +74,15 @@
         </div>
       </div>
       {# The chip's CAPTION is the configuration and reads the params row; its
-         VALUE is the modelled dollar and reads the priced dict, which is
-         withheld when no funding job is known (salary:R14-b).  So an account
+         VALUE is the modelled dollar, which there is only when a known job
+         pays it (salary:R14-b).  So an account
          whose employer contribution cannot be priced still shows what it is
          configured to pay, with ``--`` where the figure would be. #}
       {% if params and params.employer_contribution_type_id != EMPLOYER_TYPE_NONE %}
       <div class="pulse-chip">
         <div class="pulse-chip__label">Employer</div>
         <div class="pulse-chip__value font-mono">
-          {%- if employer_params %}+{{ money(employer_contribution_per_period) }}
+          {%- if employer_funded %}+{{ money(employer_contribution_per_period) }}
           {%- else %}--{% endif -%}
         </div>
         <div class="invd-chip__cap">
@@ -364,10 +364,9 @@
         percentage of a paycheck, and no job is named above to take it from.
       </div>
       {% endif %}
-      {# The CONFIGURATION sentence reads the params ROW, never the priced
-         ``employer_params`` dict.  Since plan step salary:R14-b that dict is
-         WITHHELD when no funding job is known -- which is right for the
-         modelled dollar and wrong here: the owner set a 50% match, and the
+      {# The CONFIGURATION sentence reads the params ROW, never
+         ``employer_funded``.  No known funding job means no modelled dollar,
+         and it is no reason to drop this: the owner set a 50% match, and the
          app saying so is how they recognise the notice above as being about
          their own configuration rather than a missing one. #}
       {% if params %}

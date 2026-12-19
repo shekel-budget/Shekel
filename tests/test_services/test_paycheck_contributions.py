@@ -26,10 +26,12 @@ from app.services.paycheck_contributions import (
 )
 from app.services.projection_inputs import load_investment_params_for_accounts
 from tests._test_helpers import (
+    append_balance_assertion,
     create_transfer,
     make_cadence_rule,
     make_investment_account,
     make_salary_profile,
+    settle_instant_on,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -111,6 +113,9 @@ class TestWhatTheOwnerPutsIn:
         transfer lands on the 20th, so the current paycheck, 02-27 .. 03-12,
         holds none of it: a figure read off that paycheck alone would say
         $500.00.
+
+        The year's limit counts the five deductions, 5 * 500.00 = 2,500.00, and
+        no transfer, since this template has no saved rows.
         """
         account = _account(seed_user, seed_periods)
         _funded_by(seed_user, account, deduction="500.00")
@@ -118,13 +123,18 @@ class TestWhatTheOwnerPutsIn:
 
         assert _per_paycheck(seed_user, account) == PaycheckContribution(
             employee=Decimal("638.46"), employer=Decimal("0"),
+            year_to_date=Decimal("2500.00"),
         )
 
     def test_a_one_time_transfer_is_not_a_paychecks(
         self, db, seed_user, seed_periods,
     ):
-        """$900.00 planned once into the current paycheck leaves $0.00."""
+        """$900.00 planned once into the current paycheck leaves $0.00.
+
+        It is in the account, so it does use $900.00 of the year's $7,000.00.
+        """
         account = _account(seed_user, seed_periods)
+        _params(account).annual_contribution_limit = Decimal("7000.00")
         create_transfer(
             seed_user, seed_user["account"], account, seed_periods[4],
             amount=Decimal("900.00"),
@@ -133,6 +143,7 @@ class TestWhatTheOwnerPutsIn:
 
         assert _per_paycheck(seed_user, account) == PaycheckContribution(
             employee=Decimal("0.00"), employer=Decimal("0"),
+            year_to_date=Decimal("900.00"),
         )
 
 
@@ -157,6 +168,7 @@ class TestWhatTheEmployerPutsIn:
 
         assert _per_paycheck(seed_user, account) == PaycheckContribution(
             employee=Decimal("138.46"), employer=Decimal("69.23"),
+            year_to_date=Decimal("0"),
         )
 
     def test_before_the_first_payday_there_is_no_paycheck(
@@ -178,6 +190,7 @@ class TestWhatTheEmployerPutsIn:
             seed_user, account, as_of=before,
         ) == PaycheckContribution(
             employee=Decimal("0.00"), employer=Decimal("0"),
+            year_to_date=Decimal("0"),
         )
 
 
@@ -210,4 +223,34 @@ class TestTheCurrentPaychecksRecord:
         assert record.gross == Decimal("3000.00")
         assert _per_paycheck(seed_user, account) == PaycheckContribution(
             employee=Decimal("200.00"), employer=Decimal("90.00"),
+            year_to_date=Decimal("1400.00"),
         )
+
+    def test_the_year_to_date_counts_paydays_before_the_latest_balance_entry(
+        self, db, seed_user, seed_periods,
+    ):
+        """A balance entered on 02-20 does not hand the year's limit back.
+
+        $300.00 off each of the five paychecks through 02-27 and $250.00 moved
+        in from checking this paycheck: 5 * 300.00 + 250.00 = 1,750.00.  Four
+        of those paydays are on or before the balance entry, so the money is
+        inside the $21,000.00 it states, and the year has still used it
+        (ruling plan#4868).  Counting from the entry would say 550.00, and
+        counting transfers alone, as the limit card did until plan task
+        plan#4846 (finding plan#4205), 250.00.
+        """
+        account = _account(seed_user, seed_periods)
+        _funded_by(seed_user, account, deduction="300.00")
+        create_transfer(
+            seed_user, seed_user["account"], account, seed_periods[4],
+            amount=Decimal("250.00"),
+        )
+        append_balance_assertion(
+            db.session, account, Decimal("21000.00"),
+            settle_instant_on(date(2026, 2, 20)),
+        )
+        db.session.commit()
+
+        assert _per_paycheck(
+            seed_user, account,
+        ).year_to_date == Decimal("1750.00")

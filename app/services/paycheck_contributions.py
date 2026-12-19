@@ -13,6 +13,10 @@ as the whole month's money on the next.
 A ONE-TIME transfer is in neither: it is not what the owner puts in each
 paycheck.  It is in the projected balance, which reads the fold.
 
+Beside them it states how much of the year's contribution limit is used so far,
+off the same paycheck's record (plan task plan#4846), so a page showing the
+limit resolves that paycheck once.  There a one-time transfer does count.
+
 It sits above the balance seam because the two halves come from two producers
 that already exist, the seam's contribution walk
 (:func:`app.services.balance_at.current_paycheck_contributions`) and the
@@ -47,10 +51,18 @@ class PaycheckContribution:
         employee: The owner's own money: the payroll deduction and the
             recurring transfers in.
         employer: The employer's contribution sized on :attr:`employee`.
+        year_to_date: How much of the year's contribution limit is used
+            through the current paycheck, as
+            :attr:`~app.services.balance_at.PaydayContribution.year_to_date`
+            counts it: every transfer in and every payroll deduction of that
+            paycheck's calendar year.  ``$0.00`` before the first payday, and
+            for an account with no yearly limit that no job funds, whose
+            transfers nothing counts.
     """
 
     employee: Decimal
     employer: Decimal
+    year_to_date: Decimal
 
 
 def contributions_per_paycheck(
@@ -71,7 +83,7 @@ def contributions_per_paycheck(
 
     Returns:
         ``{account_id: PaycheckContribution}``, total over *accounts* and in
-        whole cents; ``$0.00`` twice for an account nothing funds.
+        whole cents; ``$0.00`` throughout for an account nothing funds.
 
     Raises:
         BaselineMissingError: When ``ctx.scenario`` is ``None``.
@@ -104,7 +116,9 @@ def contributions_per_paycheck(
             )
         )
         answers[account.id] = PaycheckContribution(
-            employee=employee, employer=employer,
+            employee=employee,
+            employer=employer,
+            year_to_date=ZERO if paycheck is None else paycheck.year_to_date,
         )
     return answers
 

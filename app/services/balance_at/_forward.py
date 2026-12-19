@@ -36,15 +36,22 @@ page's other balance reads refuse first.
 Two rules are left here: the SPLICE (today reads the caller's figure, the future
 reads the dispatch, joined by date) and the FORWARD-ONLY domain (a past date is
 a ledger read, and is refused).
+
+**Its second entry, :func:`growth_line`, reads ONE investment account** (plan
+task plan#4846): the same replay at the same levers, with the return inside
+each balance beside it, for the page that draws what was put in under what it
+grew to.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
-from ._context import BalanceContext
 
+from ._asset_fold import fold_with_accrual
+from ._context import BalanceContext
 from ._inputs import (
     _contribution_inputs_for_accounts,
     _require_scenario,
@@ -252,3 +259,82 @@ def forward_balances(
         )
         for account, current in held_today.items()
     }
+
+
+@dataclass(frozen=True)
+class GrowthPoint:
+    """One date on an investment account's line.
+
+    Attributes:
+        balance: What the account holds at the end of the date.
+        growth: The part of it that is modelled return credited since the line
+            opened.  Negative when the return is.
+    """
+
+    balance: Decimal
+    growth: Decimal
+
+    @property
+    def invested(self) -> Decimal:
+        """What the account would hold had it earned nothing since the line opened.
+
+        The balance it opened on, plus everything paid in since (the owner's
+        money, the employer's, and transfers in), less everything taken out.
+        """
+        return self.balance - self.growth
+
+
+def growth_line(
+    account: Account,
+    ctx: BalanceContext,
+    opens_on: date,
+    sample_dates: list[date],
+    levers: ProjectionLevers | None = None,
+) -> list[GrowthPoint]:
+    """Return an investment account's balance at each date, and its growth since *opens_on*.
+
+    The balance is the one every page reads at that date, so a planned
+    withdrawal, a transfer overdue or estimated, the year's limit and the
+    employer match are in it by the replay's own rules (ruling plan#4198).
+    Two calls that differ only in *levers* draw two lines that differ only by
+    the lever (ruling plan#4842).
+
+    Args:
+        account: The account, the pass owner's, holding an
+            :class:`~app.models.investment_params.InvestmentParams` row.
+        ctx: The read pass.
+        opens_on: The day the line opens at the end of: growth counts from the
+            day after it.
+        sample_dates: The dates to read, each on or after *opens_on*, in the
+            order the points are wanted.
+        levers: What to assume after the pass's now in place of the stored
+            plan; ``None`` is the stored plan.
+
+    Returns:
+        One :class:`GrowthPoint` per sample date, in their order.
+
+    Raises:
+        BaselineMissingError: When ``ctx.scenario`` is ``None``.
+        ValueError: When the account has no investment parameters, so nothing
+            says what it earns.
+        AmountUnresolvable: When a transfer the account is on has no price.
+    """
+    _require_scenario(ctx)
+    inputs = _contribution_inputs_for_accounts(
+        [account], ctx, None if levers is None else {account.id: levers},
+    )[account.id]
+    if inputs.investment_params is None:
+        raise ValueError(
+            f"growth_line: account id={account.id} has no investment "
+            "parameters, so there is no assumed return to draw a line at; "
+            "ask balance_at.forward_balances for its balance."
+        )
+    balances, accrued = fold_with_accrual(
+        account, ctx, [opens_on, *sample_dates], inputs,
+    )
+    return [
+        GrowthPoint(
+            balance=balances[on], growth=accrued[on] - accrued[opens_on],
+        )
+        for on in sample_dates
+    ]

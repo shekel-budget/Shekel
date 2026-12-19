@@ -41,7 +41,7 @@ Centralising a dispatch that two consumers had each grown their own copy of is
 the whole point: a third copy is exactly the duplication this work exists to
 kill.
 
-**Five shapes, one seam.**
+**Several shapes, one seam.**
 
 * The KIND-CORRECT entries (:func:`balance_map`, :func:`build_maps`,
   :func:`balance_at`, plus the growth decomposition
@@ -128,6 +128,10 @@ kill.
   doors read, and outside the seam so the seam's own configured-loan arms can
   read it without a circular import.  They do since CC-5-5c: every balance
   this seam reports is HELD, a configured loan's included (ruling R-CC47).
+* The GROWTH-LINE entry (:func:`growth_line`) is the forward read of ONE
+  investment account with the return inside each balance beside it
+  (:class:`GrowthPoint`), which the investment page draws its two lines from
+  (plan task plan#4846).  See :mod:`._forward`.
 * The PAYCHECK entry (:func:`current_paycheck_contributions`) is not a balance:
   it is the contribution walk's own record of the paycheck the pass falls in
   (:class:`PaydayContribution`), for a page that states what a paycheck puts in
@@ -215,7 +219,7 @@ _recorded_transfers}``,
 {_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
 _inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"
 about, plan task plan#4843), ``_kind_correct -> {_asset_fold, _inputs}``,
-``_forward -> {_kind_correct, _inputs}``, ``_paycheck -> {_asset_fold,
+``_forward -> {_kind_correct, _asset_fold, _inputs}``, ``_paycheck -> {_asset_fold,
 _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
@@ -330,7 +334,7 @@ from ._kernel import (
     interest_by_period_for_account,
     interest_projection_for_account,
 )
-from ._forward import forward_balances
+from ._forward import GrowthPoint, forward_balances, growth_line
 from ._kind_correct import (
     balance_at,
     balance_map,
@@ -419,6 +423,7 @@ __all__ = [
     "GridBalanceView",
     "GridColumn",
     "GridRowFlags",
+    "GrowthPoint",
     "LoanFigures",
     "LoanTerms",
     "PaydayContribution",
@@ -449,6 +454,7 @@ __all__ = [
     "empty_grid_view",
     "forward_balances",
     "grid_balance_view",
+    "growth_line",
     "interest_by_period_for_account",
     "interest_projection_for_account",
     "investment_growth_since_anchor",

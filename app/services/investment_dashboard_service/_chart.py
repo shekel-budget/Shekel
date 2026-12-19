@@ -3,7 +3,10 @@
 Everything ``investment/_growth_chart.html`` draws: the forward projection over
 the owner's own paychecks to the horizon, the modeled-history series behind
 it, the Today and
-retirement markers between them, and the optional what-if overlay.  Split from
+retirement markers between them, and the optional what-if overlay.  Both
+forward lines are the account's own balance read further on
+(:func:`~app.services.balance_at.growth_line`, plan task plan#4846), the
+what-if's with the typed contribution, so the two differ by it alone.  Split from
 the cards at this package's module-size ceiling on plan step D1c's cohesion
 line -- that half answers "what does this account look like right now", this one
 answers "what does it look like from here on".
@@ -20,116 +23,87 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, all money is
 serialization boundary.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from app.models.account import Account
-from app.services import balance_at, growth_engine
-from app.services.investment_projection import build_contribution_timeline
+from app.services import balance_at
+from app.services.balance_at import (
+    BalanceContext,
+    GrowthPoint,
+    ProjectionLevers,
+)
 from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from ._context import (
-    _ProjectionContext,
+    _ChartContext,
+    _load_chart_context,
     _load_investment_params,
-    _load_projection_context,
 )
 
+_ONE_DAY = timedelta(days=1)
 
-def _run_growth_projection(
-    ctx: _ProjectionContext, periods: PeriodWindow,
-) -> list[growth_engine.ProjectedBalance]:
-    """Project balances across *periods* from the shared growth context.
 
-    The single home for the ``growth_engine.project_balance`` splat the
-    committed series and the what-if overlay both issue with identical
-    arguments.  Callers must guard ``ctx.params is not None`` before calling.
+def _projection_start(balance_ctx: BalanceContext) -> date:
+    """Return the day the forward axis opens (ruling R-AF).
 
-    Seeds from ``ctx.projection_seed`` -- the modelled balance on the day
-    BEFORE ``ctx.projection_start``, which is the day after the history line's
-    last valued point (rulings R-AB / R-AE / R-AF).  The window and the seed's
-    past are therefore disjoint: the engine cannot re-grow a day the seed
-    already grew, nor re-apply a contribution it already holds, so nothing has
-    to be subtracted back out of either (deep-quality-hunt #9 / #14, findings
-    N-80 / N-84).
+    The day AFTER the history line's last valued point.
+    :func:`_build_history_series` plots one point per saved pay period through
+    the current one, each valued at its ``end_date``, so an axis that opens the
+    next day CONTINUES that line.  It opened on today's date once, 10-13 days
+    short of that point, and the chart carried a step at the Today marker
+    nobody had chosen.
 
-    The annual-limit accounting seeds from ``ctx.projection_ytd``, which is the
-    THROUGH-current total on this surface: ruling R-AF put the current pay
-    period OUTSIDE the window, so the engine never applies that period's own
-    contribution and the strictly-before seed would leave the limit one period
-    too roomy (:func:`._context._projection_ytd` carries the worked figure).
+    **It reads the CALENDAR rather than the current period's** ``end_date``
+    (plan step C2-e): :meth:`~app.services.pay_calendar.PayCalendar
+    .span_containing` is TOTAL past the schedule, so the projected period
+    covering the clock answers where the saved set has run out.
 
-    **The contribution timeline is assembled HERE since plan step
-    salary:R14-b**, not carried on the context.  A timeline's domain is the
-    axis it will be projected over, and this chart's axis is a function of the
-    horizon the REQUEST names -- so assembling it beside the other per-account
-    inputs fixed it to the owner's saved window and left every period past
-    that to ``periodic_contribution``, one raise-blind figure covering up to
-    38 years of a 40-year chart (finding **D45**).  Built over ``periods``, a
-    dated record answers every projected period and that fallback never fires.
+    Args:
+        balance_ctx: The read pass; its ``as_of`` is the clock and its
+            memoized calendar the paydays, so this issues no query.
 
-    **The employer contribution is sized per period too**, through the engine's
-    own ``salary_basis`` hook: the gross of the paycheck the account's funding
-    profile was paid on each period
-    (:meth:`~app.services.investment_projection.AccountPayrollFeed.gross_at`,
-    which IS that hook's shape since plan step salary:S3-e-2), where
-    ``employer_params`` used to carry ONE gross for the whole run.  That hook
-    existed already and only ``/retirement`` supplied it, which is why this
-    chart's employer line and that page's disagreed about the same account.
+    Returns:
+        The day after the span covering ``as_of`` ends; the owner's first payday
+        when ``as_of`` precedes their whole schedule (nothing is projected
+        backwards, so that is the earliest day a projection can open); and
+        ``as_of`` itself for an owner with no paydays at all, whose axis is
+        empty and whose chart is the empty one.
     """
-    return growth_engine.project_balance(
-        current_balance=ctx.projection_seed,
-        assumed_annual_return=ctx.params.assumed_annual_return,
-        periods=periods,
-        periodic_contribution=ctx.inputs.periodic_contribution,
-        employer_params=ctx.inputs.employer_params,
-        annual_contribution_limit=ctx.params.annual_contribution_limit,
-        ytd_contributions_start=ctx.projection_ytd,
-        contributions=build_contribution_timeline(
-            feed=ctx.feed,
-            contribution_transactions=ctx.transfer_contributions,
-            periods=periods,
-            as_of=ctx.balance_ctx.as_of,
-        ),
-        salary_basis=ctx.feed.gross_at,
+    calendar = balance_ctx.calendar()
+    covering = calendar.span_containing(balance_ctx.as_of)
+    if covering is not None:
+        return covering.end_date + _ONE_DAY
+    opening = calendar.opening_bound()
+    return opening if opening is not None else balance_ctx.as_of
+
+
+def _line(
+    account: Account,
+    ctx: _ChartContext,
+    periods: PeriodWindow,
+    levers: ProjectionLevers | None = None,
+) -> list[GrowthPoint]:
+    """Return *account*'s line over *periods*: one point at each period's end.
+
+    Both lines of the chart are drawn here, so they open on one day and are
+    read on the same dates.  The opening day is taken off the axis itself, the
+    day before its first period, which is the history line's last point.
+
+    Args:
+        account: The account, holding investment parameters.
+        ctx: The chart's inputs.
+        periods: The forward axis; at least one period.
+        levers: The what-if's typed contribution, or ``None`` for the plan.
+
+    Returns:
+        One :class:`~app.services.balance_at.GrowthPoint` per period.
+    """
+    return balance_at.growth_line(
+        account, ctx.balance_ctx, periods[0].start_date - _ONE_DAY,
+        [period.end_date for period in periods], levers,
     )
-
-
-def _build_chart_series(
-    projection: list[growth_engine.ProjectedBalance],
-    seed_balance: Decimal,
-) -> tuple[list[str], list[str], list[str]]:
-    """Build the chart's ``(labels, balances, contributions)`` string lists.
-
-    The single home for the cumulative-contribution chart loop the
-    dashboard and the growth-chart fragment both ran inline with
-    different variable names (so R0801 never clustered them).  The
-    contribution series is the running ``seed_balance + cumulative
-    employee + employer`` total per period, where ``seed_balance`` is the
-    projection's start-of-first-period seed (deep-quality-hunt #9) so the
-    invested-principal line and the with-growth line share one origin.
-
-    **Each row carries the period it priced**, so this no longer takes the
-    axis and builds an id-keyed map of it to find each row's caption (plan
-    step C2-e).  That map is where ledger row **P21**'s collapse would have
-    landed: every period past the owner's saved horizon is a projection with
-    no id, so 471 of a 20-year axis's 523 rows would have resolved to one
-    entry and every projected month would have carried the same caption.  The
-    three lists stay equal length because there is one row per axis period and
-    every row now supplies its own label.
-    """
-    labels: list[str] = []
-    balances: list[str] = []
-    contributions: list[str] = []
-    cumulative_contrib = Decimal("0")
-    for pb in projection:
-        labels.append(pb.period.start_date.strftime("%b %Y"))
-        balances.append(str(round_money(pb.end_balance)))
-        cumulative_contrib += pb.contribution + pb.employer_contribution
-        contributions.append(
-            str(round_money(seed_balance + cumulative_contrib))
-        )
-    return labels, balances, contributions
 
 
 def _empty_chart_context() -> dict:
@@ -144,7 +118,7 @@ def _empty_chart_context() -> dict:
 
 def _assemble_chart_context(
     account: Account,
-    ctx: _ProjectionContext,
+    ctx: _ChartContext,
     horizon_years: int,
     what_if_raw: str | None,
 ) -> dict:
@@ -154,55 +128,40 @@ def _assemble_chart_context(
     use (the owner's paychecks across ``horizon_years`` for the committed +
     optional what-if series, plus modeled history and Today/retirement
     markers), so they cannot disagree on basis.  Empty when the horizon yields
-    no periods; callers guard ``ctx.params is not None``.
+    no periods; callers guard that the account has investment parameters.
 
-    **The axis opens at ``ctx.projection_start``, not at today** (ruling R-AF):
-    the day after the history line's last valued point, which is the day BEFORE
-    ``ctx.projection_seed`` is read on.  Taking the window and the seed from ONE
-    derivation is what makes the two lines MEET -- deriving the window here and
-    the seed in the loader is exactly how they came to be 10-13 days apart, with
-    a step at the Today marker that nobody had chosen.
+    Args:
+        account: The account to draw.
+        ctx: The chart's inputs.
+        horizon_years: Years past the axis's opening; clamped to ``[1, 40]``.
+        what_if_raw: The typed contribution as the request sent it, or
+            ``None``.
 
-    **The axis's first period OPENS on ``projection_start``, and that identity
-    is now structural** (plan step C2-e).  It used to hold by arithmetic --
-    the deleted producer built its first period AT the date it was handed -- and
-    the pay calendar's does not: it answers the period COVERING a day, which
-    opened on a payday.  So :func:`._context._projection_start` derives that day
-    from the calendar itself, as the day after the span covering the clock ends,
-    and the two cannot come apart.  The assert below states it rather than
-    trusting it: an adversarial code review of this step measured **$57.24** of
-    growth counted twice at the head of a $102,686.18 balance on the branch
-    where they HAD come apart -- an owner whose generated schedule has lapsed,
-    where the old fallback opened the window at today while the axis opened it
-    on the last payday.
+    Returns:
+        The chart fragment's context dict.
     """
     horizon_years = max(1, min(horizon_years, 40))
-    end_date = ctx.projection_start + timedelta(days=horizon_years * 365)
+    opens_on = _projection_start(ctx.balance_ctx)
     # The owner's OWN paychecks from the window's opening day, projected past
     # their saved schedule at the cadence they recorded (plan step C2-e).  The
     # axis was fabricated and hardcoded to 14 days until then, so a monthly-paid
     # owner's chart applied 26 paycheck contributions a year (ledger row P20).
     periods = ctx.balance_ctx.calendar().projection_axis(
-        ctx.projection_start, end_date,
+        opens_on, opens_on + timedelta(days=horizon_years * 365),
     )
     if not periods:
         return _empty_chart_context()
-    assert periods[0].start_date == ctx.projection_start, (
-        f"the projection window opens {ctx.projection_start.isoformat()} and "
-        f"its first period opens {periods[0].start_date.isoformat()}: the seed "
-        f"is valued the day before the former, so the engine would re-grow "
-        f"every day between them"
-    )
-    projection = _run_growth_projection(ctx, periods)
-    chart_context = _growth_chart_context(ctx, periods, projection, what_if_raw)
     history = _build_history_series(account, ctx)
-    markers = _build_chart_markers(
-        ctx, len(history["history_balances"]), periods,
-    )
-    return {**chart_context, **history, **markers}
+    return {
+        **_growth_chart_context(account, ctx, periods, what_if_raw),
+        **history,
+        **_build_chart_markers(
+            ctx, len(history["history_balances"]), periods,
+        ),
+    }
 
 
-def _build_history_series(account: Account, ctx: _ProjectionContext) -> dict:
+def _build_history_series(account: Account, ctx: _ChartContext) -> dict:
     """Return the modeled-history chart series over real past periods (C2).
 
     Modeled balances up to and including the current period, read through the
@@ -233,7 +192,7 @@ def _build_history_series(account: Account, ctx: _ProjectionContext) -> dict:
 
 
 def _build_chart_markers(
-    ctx: _ProjectionContext,
+    ctx: _ChartContext,
     history_len: int,
     projection_periods: PeriodWindow,
 ) -> dict:
@@ -271,7 +230,7 @@ def _build_chart_markers(
     dashboard render for one value.
 
     Args:
-        ctx: The shared per-request projection feed.
+        ctx: The chart's inputs.
         history_len: How many points the solid history series holds.
         projection_periods: The axis the dashed projection is plotted over.
 
@@ -300,37 +259,52 @@ def _build_chart_markers(
 
 
 def _growth_chart_context(
-    ctx: _ProjectionContext,
+    account: Account,
+    ctx: _ChartContext,
     periods: PeriodWindow,
-    projection: list[growth_engine.ProjectedBalance],
     what_if_raw: str | None,
 ) -> dict:
-    """Assemble the growth-chart fragment's full template context.
+    """Return the two forward lines, what was put in, and how they compare.
 
-    Builds the committed-projection chart series plus the optional
-    what-if overlay and comparison card.  Split out of
-    :func:`compute_growth_chart_data` so that orchestrator stays a thin
-    load-project-render sequence.
+    ``chart_contributions`` is the committed line with its growth taken out
+    (:attr:`~app.services.balance_at.GrowthPoint.invested`): the balance the
+    line opens on, plus the owner's and the employer's money and the transfers
+    in, less what is withdrawn.  A planned withdrawal lowers it, as it lowers
+    the balance.
+
+    Args:
+        account: The account to draw.
+        ctx: The chart's inputs.
+        periods: The forward axis; at least one period.
+        what_if_raw: The typed contribution as the request sent it.
+
+    Returns:
+        The series, the parsed what-if amount, the comparison, and the
+        committed balance at the horizon.
     """
-    chart_labels, chart_balances, chart_contributions = _build_chart_series(
-        projection, ctx.projection_seed,
-    )
-
+    committed = _line(account, ctx, periods)
     what_if_amount = _parse_what_if(what_if_raw)
-    what_if_balances, comparison = _compute_what_if_overlay(
-        what_if_amount, ctx, periods, projection,
+    what_if = (
+        [] if what_if_amount is None
+        else _line(
+            account, ctx, periods, ProjectionLevers(contribution=what_if_amount),
+        )
     )
-
+    committed_end = committed[-1].balance
     return {
-        "chart_labels": chart_labels,
-        "chart_balances": chart_balances,
-        "chart_contributions": chart_contributions,
-        "what_if_balances": what_if_balances,
+        "chart_labels": [
+            period.start_date.strftime("%b %Y") for period in periods
+        ],
+        "chart_balances": [str(point.balance) for point in committed],
+        "chart_contributions": [str(point.invested) for point in committed],
+        "what_if_balances": [str(point.balance) for point in what_if],
         "what_if_amount": what_if_amount,
-        "comparison": comparison,
+        "comparison": (
+            _compare(committed_end, what_if[-1].balance) if what_if else None
+        ),
         # Committed end balance at the horizon: the verdict strip's current-plan
         # figure when no what-if is entered.
-        "projection_end": round_money(projection[-1].end_balance) if projection else None,
+        "projection_end": committed_end,
     }
 
 
@@ -354,61 +328,24 @@ def _parse_what_if(what_if_raw: str | None) -> Decimal | None:
     return value
 
 
-def _compute_what_if_overlay(
-    what_if_amount: Decimal | None,
-    ctx: _ProjectionContext,
-    periods: PeriodWindow,
-    projection: list[growth_engine.ProjectedBalance],
-) -> tuple[list[str], dict | None]:
-    """Run the what-if projection (when an amount is supplied) plus comparison.
+def _compare(committed_end: Decimal, whatif_end: Decimal) -> dict:
+    """Return the verdict strip's comparison of the two lines at the horizon.
+
+    Args:
+        committed_end: The stored plan's balance at the horizon.
+        whatif_end: The what-if's.
 
     Returns:
-        ``(what_if_balances, comparison)`` where ``what_if_balances``
-        is a list of string-formatted end balances (one per period)
-        and ``comparison`` is ``None`` or a 5-key dict describing
-        committed-vs-what-if end balances.
+        Both figures, their signed difference, and its sign as two flags.
     """
-    if what_if_amount is None or not periods:
-        return [], None
-
-    # contributions=None forces the engine to use periodic_contribution
-    # for every period (a flat-rate what-if).  Employer match is
-    # recalculated automatically because the per-period loop passes
-    # each period's contribution to ``calculate_employer_contribution``.
-    what_if_projection = growth_engine.project_balance(
-        current_balance=ctx.projection_seed,
-        assumed_annual_return=ctx.params.assumed_annual_return,
-        periods=periods,
-        periodic_contribution=what_if_amount,
-        employer_params=ctx.inputs.employer_params,
-        annual_contribution_limit=ctx.params.annual_contribution_limit,
-        ytd_contributions_start=ctx.projection_ytd,
-        contributions=None,
-        # The employer match still sizes off each period's OWN gross (plan
-        # step salary:R14-b): the what-if varies what the OWNER puts in, not
-        # what the employer pays them, so freezing the basis here would make
-        # the overlay and the committed line disagree about the same paycheck.
-        salary_basis=ctx.feed.gross_at,
-    )
-
-    what_if_balances = [
-        str(round_money(pb.end_balance))
-        for pb in what_if_projection
-    ]
-
-    comparison = None
-    if projection and what_if_projection:
-        committed_end = round_money(projection[-1].end_balance)
-        whatif_end = round_money(what_if_projection[-1].end_balance)
-        difference = round_money(whatif_end - committed_end)
-        comparison = {
-            "committed_end": committed_end,
-            "whatif_end": whatif_end,
-            "difference": difference,
-            "is_positive": difference > Decimal("0"),
-            "is_zero": difference == Decimal("0"),
-        }
-    return what_if_balances, comparison
+    difference = whatif_end - committed_end
+    return {
+        "committed_end": committed_end,
+        "whatif_end": whatif_end,
+        "difference": difference,
+        "is_positive": difference > Decimal("0"),
+        "is_zero": difference == Decimal("0"),
+    }
 
 
 def compute_growth_chart_data(
@@ -434,8 +371,8 @@ def compute_growth_chart_data(
     Returns:
         The chart fragment's context dict.
     """
-    params = _load_investment_params(account.id)
-    if not params:
+    if _load_investment_params(account) is None:
         return _empty_chart_context()
-    ctx = _load_projection_context(user_id, account, params)
-    return _assemble_chart_context(account, ctx, horizon_years, what_if_raw)
+    return _assemble_chart_context(
+        account, _load_chart_context(user_id), horizon_years, what_if_raw,
+    )

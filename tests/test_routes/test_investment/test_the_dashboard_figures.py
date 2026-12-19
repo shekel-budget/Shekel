@@ -11,7 +11,6 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine
 from app.services.balance_at import BalanceContext
-from app.utils.money import round_money
 from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
 from tests._test_helpers import open_books_before_the_first_assertion
 from app.models.amount_ownership import AmountOwnership
@@ -20,8 +19,10 @@ from ._helpers import (
     _create_investment_account,
     _create_investment_params,
     _create_deduction,
+    _create_salary_profile,
     _extract_data_attr,
     _add_envelope_expense_with_cleared_entries_inv,
+    _make_projected_shadow_income,
 )
 
 
@@ -217,7 +218,9 @@ class TestInvestmentEntryAwareRouting:
                 Decimal("0.07000"), axis_head.start_date, axis_head.end_date,
             )
             first_point = Decimal(balances[0])
-            assert first_point == seed + round_money(seed * rate), (
+            # Within a cent: the balance carries fractions of one from the
+            # balance entry on, and *seed* is already rounded.
+            assert abs(first_point - seed * (1 + rate)) <= Decimal("0.01"), (
                 f"First chart point {first_point} is not the seed {seed} "
                 "compounded one period; the chart and its seed have "
                 "separated (ruling R-AF)."
@@ -297,8 +300,10 @@ class TestEmployerMatchCapped:
         Setup (F-043 worked example, scaled to fit a deduction):
 
           annual_contribution_limit = $23,500
-          YTD transfer contribution in a past period of current year
+          used of it before this paycheck's deduction
             = $23,300  -> remaining = $200
+            ($1,500 for each earlier payday of this calendar year, which
+             ruling plan#4868 counts, and one transfer in for the rest)
           gross_biweekly                                 = $8,000
           (annual_salary = 8000 * 26 = $208,000)
           match: 50% up to 6% of gross
@@ -351,13 +356,18 @@ class TestEmployerMatchCapped:
         _create_deduction(db.session, profile.id, acct.id, "1500.00")
         db.session.commit()
 
-        # YTD seed: $23,300 settled transfer contribution in a past period
-        # within the current year.  seed_periods_today[0] is ~56 days
-        # before today (period 4 = current), so for any test date this
-        # year it lands in the same calendar year as today.
+        # Filed under the current paycheck, so it is this calendar year's on
+        # whatever day the suite runs.
+        current = current_pay_period(seed_user["user"].id)
+        earlier_paydays = sum(
+            1 for period in seed_periods_today
+            if period.start_date < current.start_date
+            and period.start_date.year == current.start_date.year
+        )
         self._make_settled_shadow_income(
-            seed_user, acct, seed_periods_today[0],
-            Decimal("23300.00"), db.session,
+            seed_user, acct, current,
+            Decimal("23300.00") - earlier_paydays * Decimal("1500.00"),
+            db.session,
         )
 
         resp = auth_client.get(f"/accounts/{acct.id}/investment")
@@ -433,3 +443,44 @@ class TestEmployerMatchCapped:
             "period.  cap_contribution_at_limit may be incorrectly "
             "clamping below the limit."
         )
+
+
+class TestTheLimitCardCountsPayroll:
+    """The card's year-to-date is the year's deductions and transfers (plan#4205)."""
+
+    def test_it_counts_every_payday_of_the_year_so_far(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """$500.00 a paycheck and one $250.00 transfer, against $23,500.00.
+
+        The account's balance was entered today, so every deduction before it
+        is inside that balance and still counts: one for each payday of this
+        calendar year through the current one.  The card read $250.00, the
+        transfer alone, until plan task plan#4846.
+        """
+        acct = _create_investment_account(seed_user, db.session)
+        _create_investment_params(
+            db.session, acct.id,
+            annual_contribution_limit=Decimal("23500.00"),
+        )
+        profile = _create_salary_profile(
+            db.session, seed_user["user"].id, seed_user["scenario"].id,
+        )
+        _create_deduction(db.session, profile.id, acct.id, "500.00")
+        current = current_pay_period(seed_user["user"].id)
+        _make_projected_shadow_income(
+            seed_user, acct, current, Decimal("250.00"), db.session,
+        )
+        paydays = [
+            period.start_date for period in seed_periods_today
+            if period.start_date <= current.start_date
+            and period.start_date.year == current.start_date.year
+        ]
+        used = 500 * len(paydays) + 250
+
+        resp = auth_client.get(f"/accounts/{acct.id}/investment")
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        assert (
+            f'${used:,}.00 <span class="invd-limit-chip__of">/ $23,500.00'
+        ) in html

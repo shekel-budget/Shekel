@@ -128,11 +128,10 @@ def cap_contribution_at_limit(
 ) -> Decimal:
     """Cap a per-period employee contribution at the remaining annual limit.
 
-    Mirrors the cap step in :func:`project_balance`'s per-period loop so
-    callers that need a single point-in-time snapshot of the capped
-    contribution (e.g. the investment dashboard's "Employer contribution
-    per period" card; HIGH-07 / F-043 / F-055) produce the byte-identical
-    value the engine would apply for the same period.  The capped value
+    Mirrors the cap step in :func:`project_balance`'s per-period loop, for
+    the balance seam's contribution walk
+    (``balance_at._asset_contributions``), which every page showing a real
+    account's contributions reads (HIGH-07 / F-043 / F-055).  The capped value
     is what must be fed to :func:`calculate_employer_contribution` so the
     card, the chart, and the year-end summary all read one number.
 

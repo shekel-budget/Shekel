@@ -1,6 +1,6 @@
 """Investment dashboard -- the CARDS beside the chart.
 
-The contribution limit card, the employer-match card, the horizon slider's
+The contribution limit card, the employer's funding notice, the horizon slider's
 default, the "set up contributions" prompt and the transfer-source picker it
 offers.  Split from the chart at this package's module-size ceiling on plan
 step D1c's cohesion line: these answer "what does this account look like right
@@ -17,13 +17,7 @@ from app.enums import AcctTypeEnum, EmployerContributionTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
-from app.services import growth_engine
 from app.services.account_projection import is_payroll_deduction_funded
-from app.services.investment_projection import (
-    AccountPayrollFeed,
-    InvestmentInputs,
-)
-from app.services.pay_calendar import DerivedPeriod
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_template,
 )
@@ -143,19 +137,17 @@ def _compute_suggested_contribution(ctx: _ProjectionContext) -> Decimal:
     zero (Brokerage-style accounts -- no IRS limit to spread over
     remaining periods).
 
-    ``remaining_periods`` is anchored on ``current_period.start_date`` --
-    the SAME boundary the subtracted ``ytd_contributions`` uses
-    (:func:`investment_projection._inputs._ytd_contributions`: same
-    calendar year, ``<= current_period.start_date``).  So the current
-    period is counted once -- in YTD (already contributed) -- and the
-    remaining limit is spread over the periods STRICTLY AFTER it.
-    Anchoring on the clock instead double-counted the current
-    period on the single calendar day a period begins
-    (``today == period start``), where it landed in BOTH the YTD window
-    and the remaining spread (deep-quality-hunt #59).  When there is no
-    current period (the clock falls outside every period, so YTD is zero)
-    the boundary falls back to the clock -- behaviour-identical there, since
-    no period can start on a day no period covers.
+    ``remaining_periods`` is anchored on ``current_period.start_date``, the
+    SAME boundary the subtracted total uses
+    (:attr:`~app.services.paycheck_contributions.PaycheckContribution
+    .year_to_date` counts the current paycheck's calendar year THROUGH that
+    paycheck).  So the current period is counted once -- as already
+    contributed -- and the remaining limit is spread over the periods STRICTLY
+    AFTER it.  Anchoring on the clock instead double-counted the current
+    period on the single calendar day a period begins (``today == period
+    start``), where it landed in BOTH the year-to-date window and the remaining
+    spread (deep-quality-hunt #59).  When no saved period covers the clock the
+    boundary falls back to the clock itself.
 
     **Both the periods and the fallback clock come off the read pass** since
     plan step C2-f2c: the schedule is the pass's own calendar rather than a
@@ -166,10 +158,9 @@ def _compute_suggested_contribution(ctx: _ProjectionContext) -> Decimal:
 
     Args:
         ctx: The shared per-request projection feed -- its ``params`` carry the
-            annual limit (callers guard ``ctx.params is not None``, the same
-            convention :func:`._chart._run_growth_projection` states), its
+            annual limit (the caller guards ``ctx.params is not None``), its
             ``current_period`` is the boundary, its calendar the periods to
-            spread over, and its ``inputs.ytd_contributions`` what has already
+            spread over, and its ``contribution.year_to_date`` what has already
             been used.
 
     Returns:
@@ -189,56 +180,10 @@ def _compute_suggested_contribution(ctx: _ProjectionContext) -> Decimal:
         and period.start_date > boundary
     )
     remaining_limit = max(
-        ctx.params.annual_contribution_limit
-        - (ctx.inputs.ytd_contributions or Decimal("0")),
+        ctx.params.annual_contribution_limit - ctx.contribution.year_to_date,
         Decimal("0"),
     )
     return round_money(remaining_limit / max(remaining_periods, 1))
-
-
-def _compute_employer_per_period(
-    inputs: InvestmentInputs,
-    feed: AccountPayrollFeed,
-    current_period: DerivedPeriod | None,
-) -> Decimal:
-    """Return the per-period employer contribution at the capped employee rate.
-
-    HIGH-07 / F-043 / F-055: feeds the limit-capped contribution to
-    :func:`growth_engine.calculate_employer_contribution` so the
-    per-period employer card matches the growth chart's employer line
-    and the year-end ``year_summary_employer_total`` -- all three
-    surfaces read the same capped value.  Returns ``Decimal("0")`` when
-    the account configures no employer match, and when its funding profile is
-    unknown -- the state in which ``inputs.employer_params`` is withheld
-    (developer, 2026-09-04).
-
-    **It is priced at the CURRENT period's gross since plan step
-    salary:R14-b** (ruling **R-SAL2**), where it read one figure frozen into
-    ``employer_params``.  The card answers *what does a paycheck put in*, so
-    the paycheck it means is the one the owner is being paid; with no current
-    period there is no paycheck to mean, and the employee figure beside it is
-    already ``$0.00`` in that state for the same reason.
-
-    Args:
-        inputs: The account's :class:`InvestmentInputs`.
-        feed: The account's :class:`AccountPayrollFeed`, for the gross of the
-            paycheck its funding profile is paid on the current period.
-        current_period: The period covering the read pass's clock, or ``None``.
-
-    Returns:
-        The employer contribution for the current paycheck.
-    """
-    if not inputs.employer_params or current_period is None:
-        return Decimal("0")
-    capped_contribution = growth_engine.cap_contribution_at_limit(
-        inputs.periodic_contribution,
-        inputs.annual_contribution_limit,
-        inputs.ytd_contributions,
-    )
-    return growth_engine.calculate_employer_contribution(
-        inputs.employer_params, capped_contribution,
-        feed.gross_at(current_period),
-    )
 
 
 def _load_transfer_source_accounts(
@@ -276,7 +221,7 @@ def _has_active_recurring_transfer_to(account_id: int, user_id: int) -> bool:
 
 
 def _compute_employer_funding(ctx: _ProjectionContext) -> dict:
-    """Return the funding-job selector's options and the unfunded notice.
+    """Return what the employer chip and the funding-job selector read.
 
     The "and say so" half of the developer's 2026-09-04 ruling (plan step
     **salary:R14-b**): an employer contribution whose funding salary profile
@@ -288,33 +233,32 @@ def _compute_employer_funding(ctx: _ProjectionContext) -> dict:
     (:attr:`~app.services.investment_projection.AccountPayrollFeed.funds_employer`),
     which is the state this reports.
 
-    The notice fires only where an employer contribution is actually
-    CONFIGURED.  An account with none has nothing unfunded to warn about, and
-    ``ctx.params`` being ``None`` means the account is not parameterised at
-    all -- both are silent.  The predicate reads the params row rather than
-    ``inputs.employer_params``, which is withheld in exactly the state being
-    reported and so cannot distinguish it from "no employer contribution".
+    An account configuring no employer contribution has nothing unfunded to
+    warn about, and ``ctx.params`` being ``None`` means the account is not
+    parameterised at all: both are neither funded nor unset.
 
     Args:
         ctx: The account's :class:`_ProjectionContext`.
 
     Returns:
-        ``{"salary_profiles": [...], "employer_funding_unset": bool}``.
+        ``{"salary_profiles", "employer_funded", "employer_funding_unset"}``.
+        ``employer_funded`` is true when an employer contribution is
+        configured and a known job pays it, which is when its per-paycheck
+        figure is worth showing; ``employer_funding_unset`` is true when one is
+        configured and none does.
     """
     none_id = ref_cache.employer_contribution_type_id(
         EmployerContributionTypeEnum.NONE,
     )
     # No ``is not None`` conjunct on the type id: the column is
-    # ``nullable=False``, so that arm could not fire -- the same rule this
-    # commit applies when it deletes a membership guard in
-    # ``projection_inputs._employee_resolver`` (``_employee_by_payday`` when
-    # this was written).
+    # ``nullable=False``, so that arm could not fire.
     configured = (
         ctx.params is not None
         and ctx.params.employer_contribution_type_id != none_id
     )
     return {
         "salary_profiles": ctx.salary_profiles,
+        "employer_funded": configured and ctx.feed.funds_employer,
         "employer_funding_unset": configured and not ctx.feed.funds_employer,
     }
 

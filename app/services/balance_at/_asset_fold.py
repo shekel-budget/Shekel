@@ -613,6 +613,38 @@ def fold_asset_balances(
     return sample_cumulative(folded.seed, folded.steps, dates)
 
 
+def fold_with_accrual(
+    account: Account,
+    ctx: BalanceContext,
+    dates: list[date],
+    inputs: ContributionInputs,
+) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
+    """Return *account*'s balance at each of *dates*, and the return credited by then.
+
+    Both are samples of ONE resolution, so what is left of a balance once its
+    return is taken out is exactly the cash and the contributions in it.
+
+    Args:
+        account: The account to value.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        dates: The dates to value the account at, in any order; at least one.
+        inputs: The account's
+            :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
+
+    Returns:
+        ``({date: balance}, {date: accrued})``, the second counted from the
+        latest balance entry, where the modelled return begins (rulings R-L /
+        R-Y).
+    """
+    folded = _assemble(account, ctx, max(dates), inputs)
+    return (
+        sample_cumulative(folded.seed, folded.steps, dates),
+        sample_cumulative(
+            _ZERO_MONEY, sorted(folded.accrual_by_day.items()), dates,
+        ),
+    )
+
+
 def payday_contribution_on(
     account: Account,
     ctx: BalanceContext,

@@ -5,8 +5,8 @@ as of the EXPORT INSTANT and labels it with the export's own day, so the header
 day is not the day the figure is for -- and the file's own lines are what solve
 it.
 
-**Every case below is a shape MEASURED on the developer's real exports**, and
-each one is a different answer, which is why the arms are separable at all:
+**Every case in this package is a shape MEASURED on the developer's real
+exports**, and each one is a different answer, which is why the arms are separable at all:
 
 * 2026-08-22 -- header ``2459.60`` as of 08-22, last line 08-21, solves at
   08-21.  The ordinary export.

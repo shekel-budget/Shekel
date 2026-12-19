@@ -163,7 +163,7 @@ class TestTheFoldWalksFromTheAnchor:
 
         A FIRING control, and it is seeded through ``seed_second_user`` rather
         than against an invented account id for the reason its sibling in
-        ``test_anchor`` records: asking about a NON-EXISTENT account makes the
+        ``test_anchor/test_the_recorded_walk.py`` records: asking about a NON-EXISTENT account makes the
         anchor query answer ``None`` and execution never reaches the sums at
         all, so deleting the account filter leaves the test green.
         """

@@ -7,7 +7,7 @@ after the earliest changed day went, so a March statement withdrew August's
 proven balance though it changed none of August's lines, and August was left
 priced by nothing.
 
-``test_anchor`` grades the release row itself and ``test_undo`` the delete
+``test_anchor/test_the_release.py`` grades the release row itself and ``test_undo`` the delete
 door; these grade WHICH placements go, pure and then through both doors.  The
 March figures are ``test_worked_back_opening``'s.
 """

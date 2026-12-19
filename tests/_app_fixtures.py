@@ -445,10 +445,10 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
 
 @pytest.fixture()
 def below_the_transfer_column_drop(db):
-    """The case's database, stepped down through revisions ``1712c506ee99`` and ``c956c1d83108``.
+    """The case's database, stepped down below plan step ``balance:X-bi-6-5``'s column drop.
 
-    For a migration case of a revision below plan step ``balance:X-bi-6-5``'s
-    column drop, requested as ``pytest.mark.usefixtures``;
+    For a migration case of a lower revision, requested as
+    ``pytest.mark.usefixtures``;
     :func:`tests._test_helpers.step_down_through_the_transfer_column_drop`
     says what it restores and why it does not come back up.
     """

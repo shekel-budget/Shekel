@@ -276,8 +276,8 @@ def _reject_settled_addition(txn: Transaction) -> None:
     beside a covering movement
     (``uq_transaction_entries_one_settlement_record`` counts settlement
     records alone), and the ledger and the cash fold book each movement at
-    its own figure (``ledger_lines.purchase_posts``,
-    :func:`app.services.cash_ledger.movement_cash_leg`), so THIS function is
+    its own figure (:func:`app.services.cash_ledger.movement_cash_leg`), so
+    THIS function is
     the guarantee.  Finding **N-318** named a second exposure, the row's own
     leg turning that state into the inflow measured above; no reader has read
     that leg since plan step ``balance:X-bi-4a``, and plan step plan#2513

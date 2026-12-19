@@ -190,8 +190,8 @@ class TestCreateAppBuildsTheDeploy:
     def test_flask_env_deploy_builds_it(self, monkeypatch):
         """``FLASK_ENV=deploy`` and no name given: the deploy's app, the owner's URL.
 
-        What the entrypoint's ``FLASK_ENV=deploy python scripts/init_database.py``
-        does, with ``DATABASE_URL_APP`` set beside it as the web container sets it.
+        What ``scripts/deploy.sh`` step 3's ``python scripts/init_database.py`` does,
+        with ``DATABASE_URL_APP`` set beside it as the web container sets it.
         """
         monkeypatch.setenv("FLASK_ENV", "deploy")
         monkeypatch.setenv("DATABASE_URL", _OWNER_URL)

@@ -33,13 +33,9 @@ from app.enums import (
     EmployerContributionTypeEnum,
     GoalModeEnum,
     IncomeUnitEnum,
-    LedgerAccountClassEnum,
-    LedgerAccountKindEnum,
     LoanAnchorSourceEnum,
     MovementFigureSourceEnum,
     PeriodPlacementEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     RaiseTypeEnum,
     RecurrenceUnitEnum,
     RoleEnum,
@@ -162,10 +158,9 @@ def acct_category_member(category_id):
     single comparison it replaced.
 
     **It answers ``None`` rather than raising, and that is the difference from
-    :func:`ledger_class_is_debit_normal` beside it.**  That accessor is
-    logic-bearing over a CLOSED set -- every ``budget.ledger_accounts.class_id``
-    was written by this application from its own enum, so an unknown one is a
-    genuine data error.  This one is read against
+    :func:`acct_category_id`.**  That accessor takes a member of a CLOSED set,
+    this application's own enum, so one it cannot resolve is a programming
+    error.  This one takes an id read from
     ``ref.account_type_categories``, where ``init`` requires the four
     :class:`~app.enums.AcctCategoryEnum` rows to exist and does NOT forbid
     others; a fifth row is a state the schema permits, and the application's
@@ -220,7 +215,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     stride reads it (``recurrence._months.months_per_step``).
 
     **``None`` rather than a ``KeyError`` for a value no row names**, unlike
-    :func:`ledger_class_is_debit_normal`, and that is the code table this
+    :func:`recurrence_unit_id`, and that is the code table this
     replaced keeping its answer (``_MONTHS_PER_UNIT.get``): the stride refuses
     a unit with no span (``MonthStepError``), so an unmodelled value is
     refused INSIDE the recurrence package's error hierarchy, not by the cache.
@@ -480,7 +475,7 @@ def raise_type_id(member):
     earlier wording here ("what any future reader must go through") as
     exactly the speculative justification CLAUDE.md rule 13 forbids.  It is
     retained rather than deleted because it is one member of a uniform
-    per-enum accessor set that ``tests/test_ref_cache.py`` grades as a set;
+    per-enum accessor set that ``tests/test_ref_cache/`` grades as a set;
     deleting one member alone is its own change, and it is named here so the
     next reader does not have to rediscover that it is unused.
 
@@ -696,133 +691,6 @@ def interest_accrual_convention_member(convention_id):
     """
     require_init()
     return cache().enum_members[InterestAccrualConventionEnum].get(convention_id)
-
-
-def ledger_account_class_id(member):
-    """Return the integer primary key for a LedgerAccountClassEnum member.
-
-    Used by the chart-of-accounts sync hook (Commit 2) to derive a real
-    account's ledger class from its account-type category, and by later
-    Build-Order steps that read postings to compare against
-    ``budget.ledger_accounts.class_id`` without ever reading the string
-    ``name``.  Matches the project-wide IDs-for-logic invariant.
-
-    Args:
-        member: A ``LedgerAccountClassEnum`` member
-                (e.g. ``LedgerAccountClassEnum.ASSET``).
-
-    Returns:
-        int -- the ``ref.ledger_account_classes.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid LedgerAccountClassEnum member.
-    """
-    require_init()
-    return cache().enum_ids[LedgerAccountClassEnum][member]
-
-
-def ledger_class_is_debit_normal(class_id):
-    """Return whether a ledger account class is debit-normal.
-
-    The natural-balance side of a ledger account class, read from the
-    cached ``is_debit_normal`` flag by a reader holding a
-    ``budget.ledger_accounts.class_id``.  A debit-normal class (Asset,
-    Expense) accumulates a balance that increases on a debit; a
-    credit-normal class (Liability, Income, Equity) increases on a
-    credit, so a reader negates that account's debit-positive posting sum
-    to present its natural balance.
-
-    Logic-bearing, so an unknown ``class_id`` raises rather than
-    defaulting -- a missing class is a genuine data/seed error, not a
-    benign lookup miss (contrast ``acct_type_icon``, a display accessor
-    that defaults).
-
-    Args:
-        class_id: The integer primary key of a
-            ``ref.ledger_account_classes`` row.
-
-    Returns:
-        bool -- TRUE if the class is debit-normal (Asset, Expense),
-        FALSE if credit-normal (Liability, Income, Equity).
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *class_id* is not a known ledger-account-class PK.
-    """
-    require_init()
-    return cache().ledger_class_debit_normal[class_id]
-
-
-def ledger_account_kind_id(member):
-    """Return the integer primary key for a LedgerAccountKindEnum member.
-
-    Used by the chart-of-accounts resolver and the loan-payment posting
-    service (Build-Order Step 4) to stamp and read a ledger account's
-    explicit row-kind discriminator via ``budget.ledger_accounts.kind_id``,
-    and by chart readers that enumerate by kind -- always via the integer
-    ID, never the string ``name``.  Matches the project-wide IDs-for-logic
-    invariant.
-
-    Args:
-        member: A ``LedgerAccountKindEnum`` member
-                (e.g. ``LedgerAccountKindEnum.LINKED``).
-
-    Returns:
-        int -- the ``ref.ledger_account_kinds.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid LedgerAccountKindEnum member.
-    """
-    require_init()
-    return cache().enum_ids[LedgerAccountKindEnum][member]
-
-
-def posting_kind_id(member):
-    """Return the integer primary key for a PostingKindEnum member.
-
-    Used by ``posting_service`` (Commit 4) to tag each
-    ``budget.account_postings`` leg with its kind, and by later readers
-    that branch on the leg kind -- always via the integer ID, never the
-    string ``name``.  Matches the project-wide IDs-for-logic invariant.
-
-    Args:
-        member: A ``PostingKindEnum`` member
-                (e.g. ``PostingKindEnum.TRANSFER``).
-
-    Returns:
-        int -- the ``ref.posting_kinds.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid PostingKindEnum member.
-    """
-    require_init()
-    return cache().enum_ids[PostingKindEnum][member]
-
-
-def posting_source_id(member):
-    """Return the integer primary key for a PostingSourceEnum member.
-
-    Used by ``posting_service`` (Commit 4) to tag each
-    ``budget.journal_entries`` row with its source-event kind, and by
-    later readers -- always via the integer ID, never the string
-    ``name``.  Matches the project-wide IDs-for-logic invariant.
-
-    Args:
-        member: A ``PostingSourceEnum`` member
-                (e.g. ``PostingSourceEnum.TRANSFER_MOVEMENT``).
-
-    Returns:
-        int -- the ``ref.posting_sources.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid PostingSourceEnum member.
-    """
-    require_init()
-    return cache().enum_ids[PostingSourceEnum][member]
 
 
 def amount_source_id(member):

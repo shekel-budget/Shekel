@@ -24,14 +24,20 @@ Three rulings say what replaces the freeze:
 **What an occurrence is, and what it is worth, are each asked of generation's
 own rules**, so a rolling top-up that saves a projected paycheck and
 populates it moves no balance on any date.  WHICH occurrences: the seam's one
-definition walk (:func:`~._definition_walk.unwritten_occurrences`), whose
+definition walk (:mod:`._definition_walk`), whose
 claim and date steps are the ones generation takes and whose placement shares
 generation's placement rule, searching the projected paychecks generation's
 saved search cannot reach (that module's step 1 says what differs).  WHAT each
 is worth: the amount model's own arms,
-:func:`~app.services.cash_ledger.transaction_definition_cash` for a
-transaction template and :func:`~app.services.cash_ledger.definition_cash`
-for a transfer template.  WHEN it lands: the day its row would land, the
+:func:`~app.services.cash_ledger.transaction_definition_cash_by_row` for a
+transaction template and
+:func:`~app.services.cash_ledger.definition_cash_by_row` for a transfer
+template, each a set door asked once for every definition a reader walks
+(plan step plan#4093, ruling plan#4162).  What pricing them reads is loaded
+before, once a pass for every definition the owner has
+(:mod:`._owner_definitions`, ruling plan#4826), so a door finds nothing to
+load.  WHEN it lands: the
+day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
 of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
 function :func:`~._cash_fold._cash_plan` lands the row by
@@ -40,7 +46,8 @@ function :func:`~._cash_fold._cash_plan` lands the row by
 **A loan payment is the one definition this tier does not price.**  The loan's
 forward plan already walks every recurring transfer paying it
 (:func:`~._plan_definitions.estimated_from_definitions`) and prices each
-occurrence through the same :func:`~app.services.cash_ledger.definition_cash`;
+occurrence through the same
+:func:`~app.services.cash_ledger.definition_cash_by_row`;
 the paying account reads those payments back off that plan
 (:attr:`~._plan_records.PlannedPayment.unwritten`), so the loan and its payer
 read one figure from one walk.  Of them it debits the occurrences generation
@@ -50,10 +57,20 @@ the rule ``loan_recurrence_sync.loan_payment_window`` hands generation).  So
 it stops at the payoff, where the loan's own plan carries later occurrences
 as excess.
 
-**One walk per definition per read pass** (:attr:`~._context.BalanceContext
+**The read pass loads and walks the OWNER's definitions, once, and each
+account's tier takes its part** (:mod:`._owner_definitions`, card plan#4524,
+ruling **plan#4626**), so loading the definitions and what pricing them
+reads (ruling plan#4826), and asking which of their occurrences a saved row
+answers, take the same statements however many definitions the owner has and
+however many accounts the page reads.
+
+**One priced walk per definition per read pass** (:attr:`~._context.BalanceContext
 .estimates`): a transfer's two accounts each read the one priced walk, so
 their legs cannot disagree, and a later reader asking past the farthest day
-walked so far re-walks that definition once to the new day.  The modelled
+priced so far prices that definition again to the new day.  Pricing stays per
+account and on demand: each account's tier prices the definitions it reads
+in one ask of the amount model's set doors, so one that states no price
+refuses only a read of an account it is on.  The modelled
 fold's contribution tier reads the same walk for the transfers into an
 investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`, task
 plan#3943), so its annual limit and its employer match count the figure the
@@ -64,36 +81,34 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from app.extensions import db
 from app.models.account import Account
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
     DefinitionRow,
     TransactionDefinitionRow,
-    definition_cash,
-    template_pricing_load_options,
-    transaction_definition_cash,
+    definition_cash_by_row,
+    transaction_definition_cash_by_row,
 )
-from app.services.recurrence import definition_recurs, stop_on_closing_date
-from app.services.recurring_transfer_query import (
-    active_recurring_transfer_templates_on,
-    destination_account,
-)
+from app.services.recurrence import stop_on_closing_date
+from app.services.recurring_transfer_query import destination_account
 
 from ._context import BalanceContext
-from ._definition_walk import (
-    UnwrittenOccurrence,
-    WalkedPaychecks,
-    unwritten_occurrences,
-)
+from ._definition_walk import UnwrittenOccurrence
 from ._landing import landing_day
 from ._loan_figures import loan_closing_date
+from ._owner_definitions import (
+    DefinitionKey,
+    definition_key,
+    owed_past_the_schedule,
+    owner_definitions,
+)
 from ._plan import memoized_plan
 from ._resolution import resolved_loan
 
@@ -165,7 +180,7 @@ class PricedWalk:
     The value :attr:`~._context.BalanceContext.estimates` holds per definition.
 
     Attributes:
-        through: The last OCCURRENCE day the walk covered.
+        through: The last OCCURRENCE day priced.
         occurrences: Every occurrence through it on a projected paycheck that
             no row answers, ascending, each priced.
     """
@@ -174,103 +189,164 @@ class PricedWalk:
     occurrences: "tuple[PricedOccurrence, ...]"
 
 
+#: A recurring definition the tier walks and prices.
+_Definition = TransactionTemplate | TransferTemplate
+
+#: An occurrence as the row its definition's kind of door prices.
+_DoorRow = TransactionDefinitionRow | DefinitionRow
+
+
 def priced_occurrences(
-    template: "TransactionTemplate | TransferTemplate",
+    templates: Sequence[_Definition],
     ctx: BalanceContext,
     *,
     through: date,
-) -> list[PricedOccurrence]:
-    """Return *template*'s occurrences on projected paychecks through *through*, priced.
+) -> dict[DefinitionKey, list[PricedOccurrence]]:
+    """Return each of *templates*' occurrences on projected paychecks through *through*, priced.
 
-    Walked and priced at most once per read pass for the farthest day asked:
-    a request inside a walk already held reads it, and a request past it
-    walks the definition again to the new day and replaces it.  A walk is a
-    prefix of any longer one (an occurrence's placement, claim and due date
-    do not depend on how far the walk runs), so the occurrences through
-    *through* are the held walk's, cut at that day.
+    Each definition is priced at most once per read pass for the farthest
+    day asked: a request inside a walk already priced reads it, and a request
+    past it prices the definition again to the new day and replaces it.  The
+    occurrences are the definition's own in the pass's one walk of every
+    definition the owner has
+    (:func:`~._owner_definitions.owed_past_the_schedule`), and only those
+    through *through* are priced, however far that walk runs.
+
+    **The definitions one ask prices are priced together**
+    (:func:`_priced_walks`, ruling plan#4162): one ask of each set door.
+    What pricing them reads is the owner's load's (ruling plan#4826), so the
+    doors find nothing to load; a set missing an input would load it in one
+    statement per input, never once per definition.
 
     Args:
-        template: A recurring transaction or transfer template, not a loan
-            payment (see :func:`_loan_payments`).
-        ctx: The read pass: its calendar places the occurrences, its scenario
-            scopes the rows that answer them, its amount basis prices them.
+        templates: Recurring transaction or transfer templates of the pass's
+            owner, none a loan payment (see :func:`_loan_payments`).
+        ctx: The read pass: its calendar places the occurrences, its
+            scenario scopes the rows that answer them, its amount basis
+            prices them.
         through: The last occurrence day to cover.
 
     Returns:
-        The priced occurrences, ascending by occurrence.
+        ``{(class, id): occurrences}`` for every template, each list
+        ascending by occurrence.
 
     Raises:
-        AmountUnresolvable: When the definition states no price for an
+        AmountUnresolvable: When a definition states no price for an
             occurrence -- exactly where its written row would refuse.
     """
-    key = (type(template), template.id)
-    held = ctx.estimates.get(key)
-    if held is None or held.through < through:
-        held = PricedWalk(
-            through=through,
-            occurrences=tuple(
-                PricedOccurrence(unwritten, _price(template, unwritten, ctx))
-                for unwritten in unwritten_occurrences(
-                    template, ctx,
-                    through=through, paychecks=WalkedPaychecks.PROJECTED,
-                )
-            ),
-        )
-        ctx.estimates[key] = held
-    return [
-        priced for priced in held.occurrences
-        if priced.unwritten.occurrence <= through
+    stale = [
+        template for template in templates
+        if (held := ctx.estimates.get(definition_key(template))) is None
+        or held.through < through
     ]
+    walks = [
+        (template, owed_past_the_schedule(template, ctx, through=through))
+        for template in stale
+    ]
+    for template, occurrences in _priced_walks(walks, ctx):
+        ctx.estimates[definition_key(template)] = PricedWalk(
+            through=through, occurrences=occurrences,
+        )
+    return {
+        definition_key(template): [
+            priced
+            for priced in ctx.estimates[definition_key(template)].occurrences
+            if priced.unwritten.occurrence <= through
+        ]
+        for template in templates
+    }
 
 
-def _price(
-    template: "TransactionTemplate | TransferTemplate",
-    unwritten: UnwrittenOccurrence,
-    ctx: BalanceContext,
-) -> Decimal:
-    """Return what the row *unwritten* would become is worth, as a magnitude.
-
-    The arm a written row of the same kind is priced through: a transaction
-    template's through rule 2 or rule 3
-    (:func:`~app.services.cash_ledger.transaction_definition_cash`), a
-    transfer template's through rule 3 or rule 4
-    (:func:`~app.services.cash_ledger.definition_cash`).
+def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow:
+    """Return the row *unwritten* would become, as its kind's set door takes it.
 
     Args:
         template: The definition.
-        unwritten: The occurrence, placed and dated.
-        ctx: The read pass whose amount basis prices it.
+        unwritten: Its occurrence, placed and dated.
 
     Returns:
-        The occurrence's cash.
-
-    Raises:
-        AmountUnresolvable: When the definition states no price for it.
+        A :class:`~app.services.cash_ledger.TransactionDefinitionRow` for a
+        transaction template, a :class:`~app.services.cash_ledger
+        .DefinitionRow` for a transfer template.
     """
-    subject = (
-        f"Template {template.id}'s occurrence "
-        f"{unwritten.occurrence.isoformat()}"
-    )
     if isinstance(template, TransactionTemplate):
-        return transaction_definition_cash(
-            TransactionDefinitionRow(
-                template=template,
-                due_date=unwritten.due_date,
-                period=unwritten.period,
-            ),
-            ctx.amounts(),
-            subject=subject,
-        )
-    return definition_cash(
-        DefinitionRow(
+        return TransactionDefinitionRow(
             template=template,
             due_date=unwritten.due_date,
-            period_start=unwritten.period.start_date,
-            to_account_id=template.to_account_id,
-        ),
-        ctx.amounts(),
-        subject=subject,
+            period=unwritten.period,
+        )
+    return DefinitionRow(
+        template=template,
+        due_date=unwritten.due_date,
+        period_start=unwritten.period.start_date,
+        to_account_id=template.to_account_id,
     )
+
+
+def _priced_walks(
+    walks: Iterable[tuple[_Definition, list[UnwrittenOccurrence]]],
+    ctx: BalanceContext,
+) -> list[tuple[_Definition, tuple[PricedOccurrence, ...]]]:
+    """Price every occurrence of *walks*, each as the row it would become.
+
+    The arm a written row of the same kind is priced through: a transaction
+    template's through rule 2 or rule 3
+    (:func:`~app.services.cash_ledger.transaction_definition_cash_by_row`), a
+    transfer template's through rule 3 or rule 4
+    (:func:`~app.services.cash_ledger.definition_cash_by_row`).  Each door is
+    asked once, for every occurrence of its kind, and loads what it prices
+    first.  Two occurrences whose rows would carry the same values are priced
+    once, since each rule is a function of those values alone.
+
+    Args:
+        walks: Each definition and its occurrences, placed and dated.
+        ctx: The read pass whose amount basis prices them.
+
+    Returns:
+        Each definition and its occurrences priced, in the order of *walks*.
+
+    Raises:
+        AmountUnresolvable: When a definition states no price for an
+            occurrence.
+    """
+    dated = [
+        (
+            template,
+            [(unwritten, _door_row(template, unwritten)) for unwritten in unwrittens],
+        )
+        for template, unwrittens in walks
+    ]
+    subjects = {
+        row: (
+            f"Template {template.id}'s occurrence "
+            f"{unwritten.occurrence.isoformat()}"
+        )
+        for template, pairs in dated
+        for unwritten, row in pairs
+    }
+    cash: dict[_DoorRow, Decimal] = {
+        **transaction_definition_cash_by_row(
+            {
+                row: subject for row, subject in subjects.items()
+                if isinstance(row, TransactionDefinitionRow)
+            },
+            ctx.amounts,
+        ),
+        **definition_cash_by_row(
+            {
+                row: subject for row, subject in subjects.items()
+                if isinstance(row, DefinitionRow)
+            },
+            ctx.amounts,
+        ),
+    }
+    return [
+        (
+            template,
+            tuple(PricedOccurrence(unwritten, cash[row]) for unwritten, row in pairs),
+        )
+        for template, pairs in dated
+    ]
 
 
 def _loan_payments(
@@ -342,53 +418,15 @@ def past_the_last_saved_paycheck(ctx: BalanceContext, last_day: date) -> bool:
     return horizon is not None and last_day > horizon
 
 
-def _recurring_transaction_templates(
-    account_id: int, user_id: int,
-) -> list[TransactionTemplate]:
-    """Return *account_id*'s active recurring transaction templates, oldest first.
-
-    The definitions a generate pass writes rows on the account from: the
-    owner's templates on the account that
-    :func:`~app.services.recurrence.definition_recurs` admits (active, and
-    carrying a rule), the predicate the engine resolves a plan by.  Loaded
-    and asked rather than restated in SQL (ruling **R-IZ**, task plan#4154);
-    the rule is ``lazy="joined"`` on the template, so asking costs no
-    statement.
-
-    The pricing loads are the amount model's own
-    (:func:`~app.services.cash_ledger.template_pricing_load_options`): the
-    price series every occurrence of a stated-price template reads, and the
-    salary profiles that decide whether a template is a paycheck
-    (``cash_ledger.is_paycheck_definition``).
-
-    Args:
-        account_id: The account the templates' rows live on.
-        user_id: The pass's owner, scoping the query.
-
-    Returns:
-        The templates, ascending by id.
-    """
-    templates = (
-        db.session.query(TransactionTemplate)
-        .options(*template_pricing_load_options())
-        .filter(
-            TransactionTemplate.user_id == user_id,
-            TransactionTemplate.account_id == account_id,
-        )
-        .order_by(TransactionTemplate.id)
-        .all()
-    )
-    return [template for template in templates if definition_recurs(template)]
-
-
 class EstimatedCashTier:
     """One account's ESTIMATED tier, worked out as far as a reader asks.
 
     Held by the account's :class:`~._cash_fold.AssembledCashFold`, which asks
     it for the days through the last one a reader samples.  The account's
-    definitions are loaded on the first ask that reaches past the last saved
-    paycheck and kept for the pass, so a read that stays inside the saved
-    schedule issues no query for them.
+    definitions are its part of the owner's
+    (:func:`~._owner_definitions.owner_definitions`), which the pass loads on
+    the first ask that reaches past the last saved paycheck, so a read that
+    stays inside the saved schedule issues no query for them.
 
     Attributes:
         account: The account the tier is for.
@@ -405,9 +443,6 @@ class EstimatedCashTier:
         """
         self.account = account
         self.ctx = ctx
-        self._definitions: (
-            "tuple[list[TransactionTemplate], list[TransferTemplate]] | None"
-        ) = None
 
     def flows_through(self, last_day: date) -> list[EstimatedFlow]:
         """Return every estimated occurrence attributed to a day on or before *last_day*.
@@ -490,8 +525,8 @@ class EstimatedCashTier:
 
         The occurrences and their worth are the ones the cash tier credits
         the account (:meth:`day_nets_through`, each on the day it lands),
-        read through the same :meth:`_transfer_occurrences` and so the same
-        walk (:func:`priced_occurrences`).  The walk reaches the end of the
+        read through the same :meth:`_occurrences` and so the same walk
+        (:func:`priced_occurrences`).  The walk reaches the end of the
         paycheck holding *last_day*, which covers every occurrence placed on a
         paycheck whose payday falls by *last_day*: an occurrence is placed on
         the paycheck containing it or the first one starting on or after it.
@@ -511,12 +546,16 @@ class EstimatedCashTier:
         if not past_the_last_saved_paycheck(self.ctx, last_day):
             return {}
         through = self.ctx.calendar().span_containing(last_day).end_date
-        _transactions, transfers = self._loaded_definitions()
+        _transactions, transfers = owner_definitions(self.ctx).on_account(
+            self.account.id,
+        )
+        into = [
+            template for template in transfers
+            if template.to_account_id == self.account.id
+        ]
         totals: "dict[date, Decimal]" = {}
-        for template in transfers:
-            if template.to_account_id != self.account.id:
-                continue
-            for priced in self._transfer_occurrences(template, through):
+        for occurrences in self._occurrences(into, through).values():
+            for priced in occurrences:
                 payday = priced.unwritten.period.start_date
                 if payday <= last_day:
                     totals[payday] = totals.get(payday, _ZERO_MONEY) + priced.cash
@@ -533,66 +572,77 @@ class EstimatedCashTier:
             template's into the account when it is income, a transfer
             template's into the account on the side it enters.
         """
-        transactions, transfers = self._loaded_definitions()
+        transactions, transfers = owner_definitions(self.ctx).on_account(
+            self.account.id,
+        )
+        priced = self._occurrences([*transactions, *transfers], through)
         flows: list[EstimatedFlow] = []
         for template in transactions:
             flows.extend(
                 EstimatedFlow(
-                    self.account.id, template, priced, template.is_income,
+                    self.account.id, template, occurrence, template.is_income,
                 )
-                for priced in priced_occurrences(
-                    template, self.ctx, through=through,
-                )
+                for occurrence in priced[definition_key(template)]
             )
         for template in transfers:
             is_income = template.to_account_id == self.account.id
             flows.extend(
-                EstimatedFlow(self.account.id, template, priced, is_income)
-                for priced in self._transfer_occurrences(template, through)
+                EstimatedFlow(self.account.id, template, occurrence, is_income)
+                for occurrence in priced[definition_key(template)]
             )
         return flows
 
-    def _transfer_occurrences(
-        self, template: TransferTemplate, through: date,
-    ) -> list[PricedOccurrence]:
-        """Return a transfer template's priced occurrences, from the loan when it pays one.
+    def _occurrences(
+        self, templates: Sequence[_Definition], through: date,
+    ) -> dict[DefinitionKey, list[PricedOccurrence]]:
+        """Return each of *templates*' priced occurrences, a loan payment's from its loan.
 
-        A template paying a configured loan is one of that loan's definitions
-        (ruling **R-R35**: every recurring transfer into a loan pays it), and
-        its occurrences are read off the loan's plan; any other is walked and
-        priced here.
+        A transfer template paying a configured loan is one of that loan's
+        definitions (ruling **R-R35**: every recurring transfer into a loan
+        pays it), and its occurrences are read off the loan's plan; every
+        other definition is walked and priced here, all of them in one ask
+        (:func:`priced_occurrences`).
 
         Args:
-            template: The recurring transfer template.
+            templates: The recurring transaction and transfer templates.
             through: The last occurrence day to cover.
 
         Returns:
-            The priced occurrences, ascending by occurrence.
+            ``{(class, id): occurrences}`` for every template, each list
+            ascending by occurrence.
         """
-        destination = destination_account(template)
-        if destination is not None and resolved_loan(destination, self.ctx) is not None:
-            return _loan_payments(template, destination, self.ctx, through=through)
-        return priced_occurrences(template, self.ctx, through=through)
+        from_loans: dict[DefinitionKey, list[PricedOccurrence]] = {}
+        walked: list[_Definition] = []
+        for template in templates:
+            loan = self._loan_paid_by(template)
+            if loan is None:
+                walked.append(template)
+            else:
+                from_loans[definition_key(template)] = _loan_payments(
+                    template, loan, self.ctx, through=through,
+                )
+        return {
+            **priced_occurrences(walked, self.ctx, through=through),
+            **from_loans,
+        }
 
-    def _loaded_definitions(
-        self,
-    ) -> "tuple[list[TransactionTemplate], list[TransferTemplate]]":
-        """Return the account's recurring definitions, loading them on the first ask.
+    def _loan_paid_by(self, template: _Definition) -> Account | None:
+        """Return the configured loan *template* pays into, or ``None``.
+
+        Args:
+            template: A recurring transaction or transfer template.
 
         Returns:
-            ``(transaction templates on the account, transfer templates from
-            or to it)``, each active, recurring and ascending by id.
+            The destination of a transfer template whose destination resolves
+            as a loan in this read pass; ``None`` for a transaction template
+            and for any other transfer template.
         """
-        if self._definitions is None:
-            self._definitions = (
-                _recurring_transaction_templates(
-                    self.account.id, self.ctx.user_id,
-                ),
-                active_recurring_transfer_templates_on(
-                    self.account.id, self.ctx.user_id,
-                ),
-            )
-        return self._definitions
+        if not isinstance(template, TransferTemplate):
+            return None
+        destination = destination_account(template)
+        if destination is not None and resolved_loan(destination, self.ctx) is not None:
+            return destination
+        return None
 
 
 __all__ = [

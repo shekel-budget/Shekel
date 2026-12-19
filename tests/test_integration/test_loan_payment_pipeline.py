@@ -68,10 +68,9 @@ class TestLoanPaymentPipeline:
             periods = seed_periods
 
             # Step 1: Create mortgage account.  The shared factory routes the
-            # account through ``account_service.create_account``, inserts the
-            # LoanParams + origination RateHistory the resolver needs, and OPENS
-            # the loan's genesis posting ledger in the same transaction -- the
-            # dance every production loan-write path performs
+            # account through ``account_service.create_account`` and inserts
+            # the LoanParams + origination RateHistory the resolver needs --
+            # the dance every production loan-write path performs
             # (``app/routes/loan/params.py``).
             mortgage = create_loan_account(
                 seed_user, db.session, name="Pipeline Mortgage",
@@ -108,8 +107,8 @@ class TestLoanPaymentPipeline:
             # = 1,354.1667 / (1 - 1 / 6.991798) = 1,580.17.
             assert newest_price(template) is None
             assert todays_price(
-                template, BalanceContext.build(seed_user["user"].id),
-            ).amount == Decimal("1580.17")
+                [template], BalanceContext.build(seed_user["user"].id),
+            )[template].amount == Decimal("1580.17")
 
             # Step 4: Verify the template's transfers were generated, each
             # from checking to the mortgage.  Ordered by id, the order the

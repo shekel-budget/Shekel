@@ -119,7 +119,7 @@ class TestAStep3RefusalRollsBack:
     """Plan step balance:X-cv: a step-3 refusal re-pins, and its log is kept.
 
     The deploy's step 3 is one transaction, so a migration-bearing release whose
-    deploy hook refuses leaves the stamp where the previous image can resolve
+    step 3 refuses leaves the stamp where the previous image can resolve
     it.  The script's direction-free question then answers "re-pin" with no
     change of its own -- and re-pinning RECREATES the container, so the failed
     run's log, which names what to repair, is saved beside the dump first.

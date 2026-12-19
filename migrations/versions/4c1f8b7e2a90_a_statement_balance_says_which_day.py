@@ -67,11 +67,11 @@ attached and ``EXPECTED_TRIGGER_COUNT`` is unchanged.
 the new columns with no change here.
 
 **Inline seed rationale.**  The three rows are seeded here rather than deferred
-to the entrypoint's ``seed_reference_data`` pass, so ``ref_cache.init()``
+to the deploy's ``seed_reference_data`` pass, so ``ref_cache.init()``
 resolves ``StatementBalanceEvidenceEnum`` immediately after a bare
 ``flask db upgrade`` -- an enum member with no matching row is a fatal
 ``RuntimeError`` at app start.  ``ON CONFLICT (name) DO NOTHING`` keeps it
-idempotent against a re-run and against the entrypoint's later reseed, which
+idempotent against a re-run and against the deploy's later reseed, which
 carries the identical rows via ``app/ref_seeds.py``.
 
 **No backfill arm, and that is measured rather than skipped.**  Solving an

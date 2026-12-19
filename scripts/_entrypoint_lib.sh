@@ -12,8 +12,8 @@
 #
 # scripts/deploy.sh, the migrate service's command, sources it too, for the
 # connection settings.  This file is the one home of those settings and their
-# defaults, the secret loader, the database URL built from them, and the wait
-# for PostgreSQL.
+# defaults, the credentials the web server must not hold, the secret loader,
+# the database URL built from the settings, and the wait for PostgreSQL.
 
 # ── The connection settings ──────────────────────────────────────
 # Defaulted once, here, and exported, so the script an entrypoint execs reads
@@ -21,6 +21,51 @@
 export DB_HOST="${DB_HOST:-db}"
 export DB_PORT="${DB_PORT:-5432}"
 export DB_NAME="${DB_NAME:-shekel}"
+
+# ── What the web server must not hold ────────────────────────────
+# The variables that carry the database superuser's or the owner's password
+# (one inside a database URL), and the two passwords' secret files.  A name is
+# held whatever its value, a blank one included.
+#
+# deploy/verify_prod_deploy.sh checks the running gunicorn for the same names
+# from lists of its own, so the check of an image reads nothing it grades by
+# from that image; tests/test_deploy/test_entrypoints.py holds the two equal.
+DATABASE_CREDENTIAL_VARIABLES=(POSTGRES_PASSWORD POSTGRES_PASSWORD_FILE DB_PASSWORD
+    DATABASE_URL OWNER_ROLE_PASSWORD PGPASSWORD)
+DATABASE_CREDENTIAL_FILES=(postgres_password owner_role_password)
+
+# _refuse_database_credentials: exit 1 when this container was handed one of
+# them, naming each and never its value.
+#
+# The compose files are what keep them out of the web server, and they reach a
+# host apart from the image, so this image can be started by files from before
+# the migrate service (card plan#2166).  Those hand the web container the
+# superuser's password and have no service that runs the deploy: started all
+# the same, gunicorn would hold the password, on a schema nothing migrated,
+# with /health green.
+_refuse_database_credentials() {
+    local name handed=()
+    for name in "${DATABASE_CREDENTIAL_VARIABLES[@]}"; do
+        if [ -n "${!name+set}" ]; then
+            handed+=("${name}")
+        fi
+    done
+    for name in "${DATABASE_CREDENTIAL_FILES[@]}"; do
+        if [ -e "/run/secrets/${name}" ]; then
+            handed+=("/run/secrets/${name}")
+        fi
+    done
+    if [ "${#handed[@]}" -eq 0 ]; then
+        return 0
+    fi
+    echo "ERROR: the web server was handed a database credential it must not hold:" >&2
+    printf '         %s\n' "${handed[@]}" >&2
+    echo "       Compose files older than this image hand it over, and run no deploy" >&2
+    echo "       for this image; an override that names one does too.  Update the" >&2
+    echo "       compose files with the image: README.md, \"Updating\"" >&2
+    echo "       (https://github.com/shekel-budget/Shekel#updating)." >&2
+    exit 1
+}
 
 # ── Docker secrets (audit finding F-148 / C-38) ──────────────────
 # When the operator opts into Docker secrets, the secret values ride into the

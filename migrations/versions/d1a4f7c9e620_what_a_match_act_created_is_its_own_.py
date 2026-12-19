@@ -121,7 +121,7 @@ def upgrade():
     )
     # Every new table in auth / budget / salary carries the audit trigger, and
     # ``app.audit_infrastructure.AUDITED_TABLES`` now names this one, so the
-    # entrypoint's ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)`` health
+    # deploy's ``EXPECTED_TRIGGER_COUNT = len(AUDITED_TABLES)`` health
     # check auto-bumps with it.  Trigger name ``audit_<table>`` matches the
     # convention that check enumerates (``tgname LIKE 'audit_%'``); the shared
     # ``system.audit_trigger_func`` already exists from the rebuild migration,

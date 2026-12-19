@@ -10,15 +10,14 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.ref import Status, TransactionType
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_service
-from app.services.cash_ledger import resolve_transaction_amount
 from tests._test_helpers import (
-    amount_basis_for,
     create_account_of_type,
     default_settle_day,
     figure_source_columns,
     make_cadence_rule,
     make_expense_template,
     one_off_row_of,
+    resolved_amount,
     settle_day_columns,
     cover_bare_settled_row,
 )
@@ -186,8 +185,12 @@ def _plan_of(txn):
     figure from then on and the column is that figure; the cases that assert
     a bump read it there directly, because ownership is part of what they
     assert.
+
+    Asked of the amounts door with the row a set of one
+    (:func:`resolved_amount`) since plan step plan#4093 (ruling plan#4123:
+    callers price a set); it asked the one-row resolver until then.
     """
-    return resolve_transaction_amount(txn, amount_basis_for(txn))
+    return resolved_amount(txn)
 
 
 def _add_entry(txn, seed_user, amount, *, description="Test purchase",

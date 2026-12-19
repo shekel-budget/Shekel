@@ -11,9 +11,9 @@ uv on it:
   draws on every run, and the control shows the read warns of a setting it does not know.
 * A scratch project carrying the checkout's ``[tool.uv]`` tables whole, and depending on a
   source package whose build tool is a local wheel no hash covers, is built offline both ways
-  uv builds one: to install it (``uv sync``: the image's, CI's and a local sync), and to read
-  its metadata while resolving (``uv lock``: the Monday refresh's).  uv refuses each, and with
-  the setting taken out builds each, so the refusal is the setting's.
+  uv builds one: to install it (``uv sync``: the image's, CI's, the Monday refresh's and a
+  local sync), and to read its metadata while resolving (``uv lock``: the refresh's).  uv
+  refuses each, and with the setting taken out builds each, so the refusal is the setting's.
 
 A uv that no longer knew the setting would say so only as a warning, and install a tool
 listed nowhere with no hash checked (measured 2026-12-16 with the key misspelled, uv 0.13.8

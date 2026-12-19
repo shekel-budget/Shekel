@@ -25,7 +25,6 @@ from app.services.cash_flow_set import (
 )
 from app.services.cash_ledger import (
     amounts_by_key,
-    contribution_of,
     contributions_by_key,
     settled_amounts_by_key,
 )
@@ -74,7 +73,7 @@ def _closed_at_zero(seed_user, session, period):
     checking = seed_user["account"]
     savings = _savings(seed_user)
     closed = create_transfer(
-        seed_user, session, checking, savings, period, amount=_AMOUNT,
+        seed_user, checking, savings, period, amount=_AMOUNT,
     )
     session.commit()
     settle_transfer(
@@ -124,7 +123,7 @@ class TestALegsRecordIsItsCoveringMovement:
                 settled_on=date(2026, 2, 3),
             )
             projected = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -216,7 +215,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -240,7 +239,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             elsewhere = _savings(seed_user, name="Elsewhere")
@@ -280,7 +279,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
             card_a = _savings(seed_user, name="Card A")
             card_b = _savings(seed_user, name="Card B")
             payment = create_transfer(
-                seed_user, db.session, checking, card_b, seed_periods[2],
+                seed_user, checking, card_b, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -304,7 +303,7 @@ class TestTheLegMapProducers:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -428,11 +427,17 @@ class TestALegIsValuedAsItsParent:
 
     ``settled_figure`` / ``fixed_contribution`` / ``settled_contribution``
     asked of a leg's parent (ruling **plan#1983**; leaf X-bi-6-1b's leg twins
-    of them until then), and ``contribution_of`` / ``contributions_by_key``
-    of a leg's parent (the same ruling; ``contribution_of`` /
-    ``contributions_by_key`` until then), over the four states a
+    of them until then), and ``contributions_by_key`` asked of the leg, which
+    it values as its parent (the same ruling; ``leg_contribution_of`` /
+    ``leg_contributions_by_key`` until then), over the four states a
     display leg can be in: planned, settled with a movement, settled with none
     (the $0.00 record), and excluded.
+
+    The worth was also asked of ``contribution_of`` of the leg's parent until
+    plan step plan#4093 (ruling plan#4123: callers price a set); each such
+    ask is of ``contributions_by_key`` with the leg now.  The planned case
+    asked both, one line apart, and through the door they are the same ask,
+    so it holds the one assertion.
     """
 
     def test_a_planned_leg_is_worth_its_parents_plan_and_records_nothing(
@@ -442,7 +447,7 @@ class TestALegIsValuedAsItsParent:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -451,7 +456,6 @@ class TestALegIsValuedAsItsParent:
 
             assert settled_figure(parent_of(leg)) is None
             assert fixed_contribution(parent_of(leg)) is None
-            assert contribution_of(parent_of(leg), basis) == _AMOUNT
             assert contributions_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
             with pytest.raises(AmountUnresolvable):
                 settled_contribution(parent_of(leg))
@@ -481,7 +485,9 @@ class TestALegIsValuedAsItsParent:
             assert settled_figure(parent_of(leg)) == Decimal("240.00")
             assert fixed_contribution(parent_of(leg)) == Decimal("240.00")
             assert settled_contribution(parent_of(leg)) == Decimal("240.00")
-            assert contribution_of(parent_of(leg), basis) == Decimal("240.00")
+            assert contributions_by_key([leg], basis) == {
+                leg.cell_key: Decimal("240.00"),
+            }
             assert amounts_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
 
     def test_a_settled_leg_with_no_movement_is_the_zero_record(
@@ -501,7 +507,9 @@ class TestALegIsValuedAsItsParent:
             for leg in legs:
                 assert settled_figure(parent_of(leg)) == Decimal("0")
                 assert settled_contribution(parent_of(leg)) == Decimal("0")
-                assert contribution_of(parent_of(leg), basis) == Decimal("0")
+            assert contributions_by_key(legs, basis) == {
+                leg.cell_key: Decimal("0") for leg in legs
+            }
 
     def test_an_excluded_leg_is_worth_zero_whatever_it_remembers(
         self, app, db, seed_user, seed_periods,
@@ -519,9 +527,9 @@ class TestALegIsValuedAsItsParent:
             assert settled_figure(parent_of(leg)) is None
             assert fixed_contribution(parent_of(leg)) == Decimal("0")
             assert settled_contribution(parent_of(leg)) == Decimal("0")
-            assert contribution_of(
-                parent_of(leg), basis_for(checking, seed_user["scenario"]),
-            ) == Decimal("0")
+            assert contributions_by_key(
+                [leg], basis_for(checking, seed_user["scenario"]),
+            ) == {leg.cell_key: Decimal("0")}
 
 
 class TestALegsSettleDayAndTimeliness:
@@ -566,7 +574,7 @@ class TestALegsSettleDayAndTimeliness:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             planned = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, due_date=date(2026, 2, 6),
             )
             undated = create_settled_transfer(
@@ -600,11 +608,11 @@ class TestTheSetsTransferHalf:
             savings = _savings(seed_user)
             other = _savings(seed_user, name="Other")
             touching = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             elsewhere = create_transfer(
-                seed_user, db.session, savings, other, seed_periods[2],
+                seed_user, savings, other, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -639,7 +647,7 @@ class TestTheSetsTransferHalf:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -669,7 +677,7 @@ class TestTheSetsTransferHalf:
             checking = seed_user["account"]
             card = _savings(seed_user, name="Card")
             payment = create_transfer(
-                seed_user, db.session, checking, card, seed_periods[2],
+                seed_user, checking, card, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -703,11 +711,11 @@ class TestTheSetsTransferHalf:
             )
             savings = _savings(seed_user)
             into_card = create_transfer(
-                seed_user, db.session, savings, card, seed_periods[2],
+                seed_user, savings, card, seed_periods[2],
                 amount=Decimal("300.00"),
             )
             into_savings = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -738,11 +746,11 @@ class TestTheSetsTransferHalf:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             in_window = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[4],
+                seed_user, checking, savings, seed_periods[4],
                 amount=_AMOUNT,
             )
             # A second endpoint: ``uq_transfers_adhoc_dedupe`` refuses two
@@ -765,13 +773,13 @@ class TestTheSetsTransferHalf:
                 )
 
             window = (seed_periods[2].id,)
-            every = load_plan_items(scope(window, StatusBand.EVERY), ())
+            every = load_plan_items(scope(window, StatusBand.EVERY), (), ())
             assert [cell_key(item) for item in every] == [
                 (transfer_id, checking.id)
                 for transfer_id in sorted([in_window.id, cancelled.id])
             ]
-            projected = load_plan_items(scope(window, StatusBand.PROJECTED), ())
+            projected = load_plan_items(scope(window, StatusBand.PROJECTED), (), ())
             assert [cell_key(item) for item in projected] == [
                 (in_window.id, checking.id),
             ]
-            assert load_plan_items(scope((), StatusBand.EVERY), ()) == []
+            assert load_plan_items(scope((), StatusBand.EVERY), (), ()) == []

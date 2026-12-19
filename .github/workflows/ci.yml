@@ -17,7 +17,8 @@
 #                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
 #                  cluster tests on one of them (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
-#                  and checks what it holds (step 8).
+#                  checks what it holds, and deploys it three ways: from
+#                  scratch, over main's release, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
 #                  NEEDS the first six and runs ``if: always()``, because a
@@ -41,8 +42,7 @@
 # .pre-commit-config.yaml and pytest.ini cite them.  Every job that runs
 # Python on the runner takes it and its packages from
 # .github/actions/install-lock: ``.python-version``'s interpreter and
-# ``uv.lock``'s packages, installed by the Dockerfile's uv.  The image job runs
-# Python only inside the image it builds.
+# ``uv.lock``'s packages, installed by the Dockerfile's uv.
 #
 # THE TIME LIMITS (rulings plan#2328, plan#2330).  Every job carries a
 # ``timeout-minutes`` of twice its longest successful run, rounded up to a
@@ -57,8 +57,8 @@
 # from GitHub's jobs API; a job GitHub lists again, unchanged, under a re-run
 # attempt counts once), each job's figure on its own limit's line.  Re-checked
 # on ubuntu-26.04 with every install uncached (run 41845380601, 2026-11-04):
-# each job took under half its limit, and the image job, with no run before
-# it, is sized from that one.
+# each job took under half its limit.  The image job's limit is from its first
+# run that makes its deploys (step 8; run 49966392636, 2026-12-16).
 
 name: CI
 
@@ -315,7 +315,7 @@ jobs:
 
       # ── 5. Run pylint ────────────────────────────────────────────
       # Layered pylint gate:
-      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
+      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
       #     always fail on errors (E), fatals (F), and the project's custom
       #     checkers (tools/pylint/shekel_checkers/, loaded via .pylintrc) --
       #     the financial-correctness rules (decimal-from-float, refname-compare,
@@ -323,9 +323,8 @@ jobs:
       #     (every `# pylint: disable=` must carry a standard `Pylint:`
       #     why-comment),
       #     transaction-status-bypass (every Transaction.status_id change must go
-      #     through the transaction_service.apply_status_change seam),
-      #     ledger-model-bypass (every posted-ledger model import must stay
-      #     inside the posting-ledger services), and private-module-import
+      #     through the status_seam.apply_status_change seam), and
+      #     private-module-import
       #     (a package's private modules are private: no module may import
       #     another package's _module, nor any name from it -- the balance
       #     arc's D-gate) -- even if
@@ -337,7 +336,7 @@ jobs:
       #     that drops the score fails the build.  Enforced locally by the Stop
       #     hook via the scripts/hooks/ENFORCE_PYLINT_FLOOR sentinel.
       - name: Lint with pylint
-        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a. Lint scripts/ ────────────────────────────────────────
       # Same layered gate for the operational CLI scripts.  scripts/
@@ -349,7 +348,7 @@ jobs:
       # gate cross-tree duplicate-code is a separate open decision in
       # docs/audits/pylint-cleanup/deep-quality-hunt.md.
       - name: Lint scripts with pylint
-        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a2. Lint the pylint checker package ─────────────────────
       # The custom checkers ARE the enforcement machinery, so they hold the
@@ -360,7 +359,7 @@ jobs:
       # package only -- the tests/ subtree is out of general pylint scope
       # (ratified decision #1) and is covered by the pytest run in step 5b.
       - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a3. Lint the manual verification harnesses (E/F only) ───
       # `tests/manual/` holds the proof instruments every cutover in the
@@ -567,12 +566,9 @@ jobs:
   # the two share and why, and which of its refusals is read rather than
   # measured.  This job runs on the release's runner label.
   #
-  # Its time limit has no run of its own to be sized from yet (rulings
-  # plan#2328, plan#2330): it is twice the release build's longest
-  # (docker-publish.yml's build-and-push: this build plus its push and
-  # signing, longest of 200 successful runs to 2026-10-30, each with the
-  # layer cache on, whether or not it restored one), rounded up to a whole
-  # five minutes, until this job's own runs, which restore none, re-size it.
+  # Its time limit is sized from one run (rulings plan#2328, plan#2330), the
+  # first to make the deploys: 3.43 min, 2.08 of them the deploys' (run
+  # 49966392636, 2026-12-16).
   #
   # Each check's refusal is measured against real images, dated where it is
   # written.  Measured 2026-10-30, the checks' texts run on the rootless
@@ -580,7 +576,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 1 run: 1.35 min (run 41845380601)
+    timeout-minutes: 10  # longest of 1 run: 3.43 min
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -589,6 +585,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The interpreter alone, for the deploys below, whose tool reads the
+      # standard library.  Its venv is no part of the image: .dockerignore
+      # leaves it out of the build.
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: python
 
       - name: Build the image
         id: build
@@ -722,6 +726,26 @@ jobs:
               wrong = wrong or process != app
           sys.exit(wrong)
           '
+
+      # The image, deployed (ruling plan#3755): from scratch, over main's
+      # newest release, and by a restore of the upgraded stack's own backup,
+      # on this runner's daemon, each ending in a healthy app and a sign-in.
+      # The commands are README.md's own blocks, so a step the README lacks
+      # fails here.  The tool's docstring says what each run must end in and
+      # what stands in for the registry and GitHub, where a pull request's
+      # image and files are not.  It pulls main's image with no credential,
+      # as whoever follows the README does.
+      # Measured 2026-12-16 on the rootless daemon: the built image passes;
+      # one defect planted in the checkout's files for each run fails that
+      # run and none before it (from scratch, Nginx's cache tmpfs without its
+      # mode; the upgrade, a hand-over that skips the functions; the restore,
+      # one that leaves schema public the superuser's, finding plan#3735).
+      # So does the first on the superuser's or the owner's password given to
+      # the app under another variable's name, inside a URL, or by .env
+      # mounted in its folder, each of which the check by name passed.
+      - name: The image deploys from scratch, over main's release, and by a restore
+        shell: bash
+        run: python -m tools.ci.deploy_runs --image "${IMAGE}"
 
   lint-and-test:
     needs: [landing, tools, tax-law, lint, test, image]

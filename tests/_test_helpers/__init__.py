@@ -31,8 +31,6 @@ from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
     insert_origination_rate,
-    _sync_loan_ledger,
-    clear_loan_ledger,
     insert_trueup_event,
     insert_tracking_start_event,
     create_loan_account,
@@ -47,7 +45,6 @@ from ._accounts import (
     _LEDGER_SUITE_ANCHOR_BALANCE,
     create_account_via_service,
     create_account_of_type,
-    make_balanced_entry,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -70,7 +67,6 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
-    step_down_through_the_journal_link_drop,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -131,7 +127,6 @@ from ._settle_days_and_sides import (
 )
 from ._rows import (
     add_txn,
-    independent_settled_figure,
     cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,
@@ -161,6 +156,7 @@ from ._anchors import (
     assert_pay_period_invariants,
 )
 from ._prices_and_rules import (
+    priced_alone,
     resolved_amount,
     state_template_price,
     bare_expense_template,
@@ -192,18 +188,9 @@ from ._loan_templates_and_assets import (
     make_investment_account,
 )
 from ._sql_and_locks import (
-    _FROZEN_COUNTER_COLUMNS,
-    _KIND_INJECTED_COUNTER_COLUMNS,
-    _FROZEN_FALLBACK_CONFLICT,
-    _HEAD_FALLBACK_CONFLICT,
-    _FROZEN_FALLBACK_JOIN,
-    _HEAD_FALLBACK_JOIN,
-    _inject_pass_a_kind,
-    inject_cash_backfill_kind_id,
     capture_sql_statements,
     took_advisory_lock,
     advisory_lock_keys,
-    advisory_lock_precedes,
     OWNER_LOCK_BLOCK_TIMEOUT_MS,
     owner_lock_key,
     HeldOwnerKey,

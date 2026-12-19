@@ -207,9 +207,9 @@ amortization-fix.patch
 
 # ── Dev-only scripts ───────────────────────────────────────────────
 # scripts/ is mostly runtime-essential; scripts/deploy.sh runs four of
-# the .py / .sql files on every deploy and the runbook documents
-# many ``docker exec ... python scripts/...`` invocations.  Only the
-# strictly host-only or build-time scripts are excluded here.
+# the .py / .sql files on every deploy and the runbook runs others in
+# one-shot containers (``docker compose run ... python scripts/...``).
+# Only the strictly host-only or build-time scripts are excluded here.
 #
 # scripts/audit/  Audit-time supporting modules (host-only).
 # scripts/hooks/  Git / claude-code hooks (host-only).

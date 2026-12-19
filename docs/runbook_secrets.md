@@ -82,8 +82,9 @@ host to Posture 2 and keeps it there. It writes each file from `.env`'s value wh
 missing or empty, refusing a value that is absent or a placeholder, since it must be the one in use;
 makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's mode from
 the table above on every run, a file already there included; and rewrites `.env` with the
-placeholders, keeping the old one as `.env.bak.<timestamp>`. Its closing text prints the recreate:
-the database first, its provisioning script, then the rest of the stack.
+placeholders, keeping the old one as `.env.bak.<timestamp>`. Its closing text prints the recreate,
+the database first, its provisioning script, then the rest of the stack; or, when the pinned image
+cannot run under the files it copied, no recreate and the runbook section to go on in.
 
 Then confirm the files are what each container reads:
 
@@ -122,22 +123,23 @@ Rotation Procedures).
 
 ### Rotating SECRET_KEY
 
-1. Generate a new key: `python -c "import secrets; print(secrets.token_hex(32))"` The output is a
-   64-character hex string (256 bits of entropy). The production config rejects any value shorter
-   than 32 characters or matching a known placeholder.
-2. Install the new value at the source of truth for your posture:
+1. A key is a 64-character hex string (256 bits of entropy). The production config rejects any value
+   shorter than 32 characters or matching a known placeholder.
+2. Install a new one at the source of truth for your posture:
 
-   - **Posture 1 (env-backed):** update `SECRET_KEY` in `.env`.
-   - **Posture 2 (file-backed):** overwrite the secret file with `printf` (no trailing newline) so
-     the file content is exactly the secret bytes:
+   - **Posture 1 (env-backed):** generate it
+     (`python -c "import secrets; print(secrets.token_hex(32))"`) and update `SECRET_KEY` in `.env`.
+   - **Posture 2 (file-backed):** write the file in place as the operating user, the value never
+     printed:
 
      ```bash
-     sudo printf '%s' '<new-secret-key>' | \
-         sudo tee /opt/docker/shekel/secrets/secret_key >/dev/null
-     sudo chmod 0600 /opt/docker/shekel/secrets/secret_key
+     python3 -I -c 'import secrets; print(secrets.token_hex(32), end="")' \
+         > /opt/docker/shekel/secrets/secret_key
      ```
 
-     Leave the placeholder in `.env` unchanged.
+     `>` rewrites the file that is there, so it keeps its owner and its mode (0600). Leave the
+     placeholder in `.env` unchanged. Never put a key on a `sudo` command line: sudo writes each
+     command's arguments to the journal.
 
 3. Bring the app up on the new key:
 
@@ -148,6 +150,11 @@ Rotation Procedures).
 4. Run the global session-invalidation script (see next section) so that any cookies signed under
    the old key are rejected even if an attacker captured them before the key was rotated.
 5. Impact: all active sessions are invalidated; users must re-authenticate.
+
+Measured 2026-12-16 in Posture 2, on a throwaway stack from card plan#2166's branch laid out as
+production is: the restart left the app down about two seconds and ran no deploy, a page asked on
+the old session redirected to the sign-in, the session-invalidation script removed every sign-in's
+record, and the next sign-in, password and two-factor code, opened the dashboard.
 
 ### Post-rotation session invalidation
 
@@ -235,7 +242,7 @@ under any retired key listed in `TOTP_ENCRYPTION_KEY_OLD`.
 
 The full rotation has four steps and one optional cleanup deploy:
 
-1. **Generate the new primary key.**
+1. **Posture 1: generate the new primary key.** Posture 2's step 2 makes it in its file.
 
    ```bash
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -256,15 +263,19 @@ The full rotation has four steps and one optional cleanup deploy:
    - **Posture 2 (file-backed):**
 
      ```bash
-     # Move the current primary into the retired-key file.
-     sudo mv /opt/docker/shekel/secrets/totp_encryption_key \
-             /opt/docker/shekel/secrets/totp_encryption_key_old
-     # Install the new primary.
-     sudo printf '%s' '<newly-generated-value>' | \
-         sudo tee /opt/docker/shekel/secrets/totp_encryption_key >/dev/null
-     sudo chmod 0600 /opt/docker/shekel/secrets/totp_encryption_key \
-                     /opt/docker/shekel/secrets/totp_encryption_key_old
+     # As the operating user, the values never printed.
+     cd /opt/docker/shekel/secrets
+     # Copy the current primary to the retired-key file, then write a new primary over it.
+     [ ! -e totp_encryption_key_old ] \
+         && cp -p totp_encryption_key totp_encryption_key_old \
+         && python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' \
+             > totp_encryption_key; echo "exit=$?"
      ```
+
+     The copy and the rewrite keep the owner and the mode (0600) the app's user reads by. The new
+     primary is never made with `sudo tee`: that file is root's, and the app crash-loops on
+     `exists but is not readable` (finding plan#4709). `exit=1` is a retired key already there, an
+     earlier rotation still in progress: the paragraph on one, below.
 
      The `totp_encryption_key_old` file is NOT declared in the `secrets:` block of
      `deploy/docker-compose.prod.yml` (because compose requires every declared secret file to
@@ -301,8 +312,14 @@ The full rotation has four steps and one optional cleanup deploy:
    If `TOTP_ENCRYPTION_KEY_OLD` already has a value (e.g. from an earlier in-progress rotation),
    append the new retired value with a comma -- the application reads the value as a comma-separated
    list of Fernet keys, regardless of whether it came from an env var or a secret file. In the
-   file-backed posture, write the comma-joined string into the file with `printf` (no trailing
-   newline) so the file content is exactly the comma-separated list.
+   file-backed posture, this takes the block's place:
+
+   ```bash
+   cd /opt/docker/shekel/secrets
+   { printf ','; cat totp_encryption_key; } >> totp_encryption_key_old \
+       && python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' \
+           > totp_encryption_key; echo "exit=$?"
+   ```
 
 3. **Make the application container again so the new key list takes effect.**
 
@@ -357,12 +374,12 @@ The full rotation has four steps and one optional cleanup deploy:
      +TOTP_ENCRYPTION_KEY_OLD=
      ```
 
-   - **Posture 2 (file-backed):** revert the inline edit to `deploy/docker-compose.prod.yml` from
-     step 2 (remove the `totp_encryption_key_old` entries from the app's `secrets:` list and the
-     top-level `secrets:` block) and delete the file:
+   - **Posture 2 (file-backed):** undo step 2's edit of the host's override,
+     `/opt/docker/shekel/docker-compose.override.yml` (remove the `totp_encryption_key_old` entries
+     from the app's `secrets:` list and the top-level `secrets:` block), and delete the file:
 
      ```bash
-     sudo rm /opt/docker/shekel/secrets/totp_encryption_key_old
+     rm /opt/docker/shekel/secrets/totp_encryption_key_old
      ```
 
    Run `docker compose up -d app`, which makes the app container again without the retired key,
@@ -378,8 +395,18 @@ The full rotation has four steps and one optional cleanup deploy:
 If something goes wrong before step 4 completes:
 
 - Restore the previous primary value to `TOTP_ENCRYPTION_KEY` (and clear `TOTP_ENCRYPTION_KEY_OLD`
-  if you set it) and restart. No ciphertexts have been mutated yet, so the application returns to
-  its previous state.
+  if you set it), then run `docker compose up -d app`, as a `restart` would keep the container as it
+  was made. In Posture 2, undo step 2's edit of the override first, then, where the retired-key file
+  holds that one key:
+
+  ```bash
+  cd /opt/docker/shekel/secrets \
+      && cat totp_encryption_key_old > totp_encryption_key && rm totp_encryption_key_old; echo "exit=$?"
+  ```
+
+  No ciphertexts have been mutated yet, so the application returns to its previous state, but for a
+  two-factor setup finished since step 3: its secret is under the new key, and that user's MFA is
+  reset with `scripts/reset_mfa.py`.
 
 If something goes wrong DURING step 4 (e.g. the script crashes mid-run):
 
@@ -395,6 +422,15 @@ If something goes wrong after step 4 completes:
   `TOTP_ENCRYPTION_KEY` and re-run the script in reverse -- in this case, the previously-current
   rows will be detected as "needing rotation" and re-wrapped under the old key) or accept the new
   primary as the steady state.
+
+Measured 2026-12-16 in Posture 2 on the stack "Rotating SECRET_KEY" names, with a user enrolled in
+two-factor who signed in by password and code after step 3, the secret still under the retired key,
+and after step 5, under the new key alone. Step 3 and step 5 each left the app down about six
+seconds while the deploy ran. With one row under a key the stack did not hold, step 4 printed
+`Rotated 2; already current 0; skipped 1.` and exited 2; after that user's `scripts/reset_mfa.py` it
+printed `Rotated 0; already current 2; skipped 0.` and exited 0, and in the migrate service it
+exited 1. The rollback before step 4, and a rotation begun over one still in progress, each kept the
+user's sign-in working too.
 
 ### Rotating APP_ROLE_PASSWORD and OWNER_ROLE_PASSWORD
 

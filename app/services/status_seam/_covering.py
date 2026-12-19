@@ -29,11 +29,11 @@ would inherit the write with none of the seam's refusals.
 
 **The movement IS the money** (plan step ``balance:X-bi-4a``, ruling
 **R-BAL80**).  The fold's fact producer reads every dated movement and no row
-(``cash_ledger._events.settled_cash_facts``), the posting writer posts each
-one and nothing for the row (``posting_service.sync_transaction_postings``
-walks ``txn.entries``), and the statement matcher offers a settled row AS
+(``cash_ledger._events.settled_cash_facts``), the ledger books each one and
+nothing for the row (``ledger_lines.purchase_target``, over the owner's
+movements), and the statement matcher offers a settled row AS
 its covering movement, priced when dated at what it moves
-(``statement_match._valuation.settlement_price``, rulings **R-BAL81** and
+(``statement_match._valuation.settlement_prices``, rulings **R-BAL81** and
 **R-CC43**), and values an accepted payment member at :func:`covered_cash_leg`
 on the act's account (``statement_match._accepted_view._accepted_row``); the
 mirror itself is kept out of the purchase candidates by
@@ -72,9 +72,8 @@ Two records still WITHDRAW the mirror outright (``_withdraw``): a ``$0.00``
 figure, which ``ck_transaction_entries_positive_amount`` lets no movement
 carry, and a ``purchases`` record, whose figure the row's own purchases
 state -- through the ONE act that takes a movement off the books
-(``movement_removal.remove_movements``, ruling **R-CC54**), which reverses
-the payment's legs and takes it out of every match naming it before it
-deletes it (finding **CC-358**).
+(``movement_removal.remove_movements``, ruling **R-CC54**), which takes it out
+of every match naming it before it deletes it (finding **CC-358**).
 
 **Which entry is the covering movement is a STORED fact of the movement**
 (``transaction_entries.covers_settlement``), never a derivation over the
@@ -106,13 +105,13 @@ one figure in its own side's direction -- ``-figure`` off the from-account,
 ``+figure`` into the to-account -- through the same producer a bill's and a
 paycheck's read.
 
-**A transfer's movements POST, each as its own entry, since plan step
+**A transfer's movements BOOK, each as its own pair, since plan step
 ``balance:X-bi-6-3``** (ruling **R-BAL45**'s shape C, built under
-**R-BAL101**).  The posted ledger books each side's record on its own day
+**R-BAL101**).  The ledger books each side's record on its own day
 against the owner's Transfers-in-transit account -- ``{from-side
 account -figure, transit +figure}`` and ``{to-side account +figure, transit
--figure}`` -- through the ONE movement writer every purchase and covering
-movement posts through (``_posting_purchases``, the counter leg dispatched by
+-figure}`` -- by the ONE movement rule every purchase and covering
+movement books by (``ledger_lines.purchase_target``, the counter leg dispatched by
 the parent's shape), so the walk and the ledger read one movement each and
 nothing is mirrored between them.  Through ``X-bi-6-1b`` the ledger booked
 the pair as ONE entry off the income shadow's record and every
@@ -151,20 +150,16 @@ covering movement's cash ON THE ACCOUNT ASKED ABOUT (:func:`covered_cash_leg`,
 ruling **R-CC40**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
-mutates in place and never commits; the withdraw arm's posting reversal
-FLUSHES, as every ledger write does, and the caller owns the session
-boundary.  The ledger is otherwise the DOOR's: a revert un-dates the mirror
-here and the verb's family reconcile (``posting_service.
-sync_transaction_postings``, which walks ``txn.entries`` after the seam
-returns and posts nothing for an un-dated movement) reverses its legs --
-the parent posts nothing of its own since plan step ``balance:X-bi-4a``
-(ruling **R-BAL80**), so the movement's legs are the whole of what a revert
-reverses -- every production revert of a transaction reaches
-the seam through ``transaction_service.apply_requested_status``, and a
-transfer's through ``transfer_service`` and the pair's own door
-(``posting_service.sync_transfer_postings``, which reads each movement's
-state since plan step ``balance:X-bi-6-3``); ``scripts/integrity_check.py``'s
-DC-10 grades the state a caller of the bare seam would leave.  Money is
+mutates in place and never commits; the withdraw arm's match step FLUSHES
+when a match named the movement, and the caller owns the session boundary.
+A revert un-dates the mirror here, and the worked-out ledger reads an
+un-dated movement as posting nothing (it loads the dated ones alone,
+``cash_ledger._movement_scope._dated_arms``).  A transaction's verb
+reconciled the stored ledger after the seam returned, reversing the
+movement's legs, until plan task plan#3097 deleted that with the stored
+ledger's transaction doors, and a transfer's update reconciled it through the
+pair's own door (``posting_service.sync_transfer_postings``) until plan task
+plan#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 """
@@ -304,7 +299,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     this too through plan step ``credit_card:CC-5-3``, when a settled row was
     its candidate; since ``credit_card:CC-5-4a-1`` (ruling **R-CC43**) the
     movement is the candidate and is priced as a movement
-    (``statement_match._valuation.settlement_price``), so the offer no
+    (``statement_match._valuation.settlement_prices``), so the offer no
     longer asks the row.
 
     **Worth it ON THE ACCOUNT ASKED ABOUT** (plan step ``credit_card:CC-5-3``,
@@ -333,8 +328,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     H1).  One producer is the remedy, not three patches; and the MOVEMENT
     is the matcher's subject since ruling **R-CC43** (plan step
     ``credit_card:CC-5-4a-1``).  An UN-DATED movement -- a reverted row's, kept since plan step
-    ``X-bi-3e-2`` -- is worth nothing here, as it posts nothing
-    (``purchase_posts``) and folds to nothing (``_events.settled_cash_facts``):
+    ``X-bi-3e-2`` -- is worth nothing here, as the ledger and the fold load
+    the dated movements alone (``cash_ledger._movement_scope._dated_arms``):
     the same three-way agreement, stated by the day rather than by the row's
     status, so a member reverted since its match was accepted reads ``0.00``
     and the match stops holding by arithmetic.
@@ -344,7 +339,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     of a movement, its whole figure (for a transfer side's record, its
     transfer's) in its PARENT's direction (plan step
     ``X-bi-3b``, ruling **R-BAL35**), which is what the fact producer and the
-    ledger writer book for it.  This read ``-movement.amount`` for itself
+    worked-out ledger book for it (and the ledger writer did, until plan task
+    plan#3133).  This read ``-movement.amount`` for itself
     until that step, a second spelling stated rather than hidden because a
     spelling that agrees today is still two spellings (rule 14); one producer
     is what deleted it.
@@ -352,7 +348,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     **TOTAL over the parent's contributing gate, as every reader of a
     purchase is** (ruling **R-FM**): a soft-deleted or Credit / Cancelled
     parent's purchases post nothing and fold to nothing
-    (``_events.settled_cash_facts``, ``purchase_posts``), so its covering
+    (``cash_ledger._movement_scope._movements_of``), so its covering
     movement is worth nothing here too -- the producer's own gate, and this
     module's ``is_balance_contributing`` guard went with the spelling.  The
     first cut summed the movement regardless and the accepted register read a
@@ -756,8 +752,9 @@ def _cover(
     )
     _record_onto(row, movement, settlement)
     # Appended to the relationship rather than only added to the session, so
-    # the verbs' ledger reconcile -- which walks ``txn.entries`` after the seam
-    # returns -- posts it in the same pass as the parent's now-zero leg.
+    # the row's loaded family holds the movement for every later reader in
+    # the request; the verbs' ledger reconcile walked ``txn.entries`` after
+    # the seam returned until plan task plan#3097.
     row.entries.append(movement)
     db.session.add(movement)
     _record_moved(row)
@@ -776,10 +773,8 @@ def _withdraw(row: Transaction, press: Press | None) -> None:
 
     **Through the ONE act that takes a movement off the books** (plan step
     ``credit_card:CC-5-4a-3``, ruling **R-CC54**;
-    ``movement_removal.remove_movements``): its ledger reversed, out of
-    every match naming it, taken out of ``row.entries`` -- the collection the
-    verbs' ledger reconcile walks after the seam returns, whose
-    ``delete-orphan`` issues the DELETE.  Until that step this deleted the
+    ``movement_removal.remove_movements``): out of every match naming it,
+    deleted, and taken out of ``row.entries``.  Until that step this deleted the
     payment itself and asked no match (finding **CC-358**): the act naming it
     kept its bank line alone, and matching that line again raised on
     ``uq_statement_match_members_line``.  The screen that offers either
@@ -822,15 +817,13 @@ def _follow_assertion(row: Transaction) -> None:
     * **an identity re-submit**, or a non-settled row that still carries a
       kept movement (re-submitted, cancelled, reactivated): nothing moves.
 
-    The ledger is the door's.  An un-dated movement posts nothing
-    (``ledger_lines.purchase_posts`` needs a day), so the family
-    reconcile every revert door runs after the seam reverses whatever the
-    movement had posted -- the one walk, which reversed the parent's own leg
-    beside it through ``X-bi-3e`` and posts nothing for the row since
-    ``balance:X-bi-4a`` (ruling **R-BAL80**) -- one spelling rather than an
-    explicit reversal here beside it.  The revert
+    No ledger is written here.  An un-dated movement posts nothing
+    (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so
+    the worked-out ledger drops it on the revert by itself; the family
+    reconcile every revert door ran after the seam reversed its stored legs
+    until plan task plan#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
-    because ``journal_entries.transaction_entry_id`` is SET NULL on delete
+    because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
     has no such hazard.
     """
@@ -941,8 +934,7 @@ def sync_covering_movement(
     link is already ``None`` -- ``_mirror_assertion``'s equal-days arm would
     write nothing), and reading it would cost a lazy load of the row's
     ``entries`` and a mid-update autoflush for a no-op wherever the caller
-    has not loaded them (a transaction's door loads them for its reconcile
-    anyway).
+    has not loaded them.
     The seam asks the predicate the transfer seam's arm and status writer
     ask (``_side.sync_side_records``,
     ``transfer_service._status.apply_status_to_all_three``); this arm

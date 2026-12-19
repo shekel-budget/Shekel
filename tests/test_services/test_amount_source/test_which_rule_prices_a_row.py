@@ -18,15 +18,18 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     amount_rule,
     amounts_by_key,
-    contribution_of,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
+    contributions_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
 from app.services.cash_ledger._amount_source import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
-from tests._test_helpers import add_txn, one_off_row_of, payback_row_of, settlement_if_settling
-from app.services.transfer_legs import parent_of
+from tests._test_helpers import (
+    add_txn,
+    one_off_row_of,
+    payback_row_of,
+    priced_alone,
+    settlement_if_settling,
+)
 
 from ._helpers import (
     _OLD_PRICE,
@@ -218,8 +221,8 @@ class TestWhichRulePricesARow:
 
         Making it flip the rule would force ``amount_source_id`` to be rewritten
         on every delete and restore -- a stored value beside a second writer,
-        which is the shape this arc removes.  102 of production's 330 transfer
-        shadows are soft-deleted, so the arm is ordinary rather than theoretical.
+        which is the shape this arc removes.  102 of 330 transfer shadows were
+        soft-deleted on the 2026-08-12 production clone: the arm is ordinary.
         """
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
@@ -333,41 +336,42 @@ class TestThePinsAreTheContractNow:
     def test_a_row_from_another_scenario_is_REFUSED(
         self, app, db, seed_user, seed_periods,
     ):
-        """The pins are checked, and the refusal names both scenarios."""
+        """The pins are checked, and the refusal names both scenarios.
+
+        Asked of ``amounts_by_key`` with the row a set of one since plan step
+        plan#4093 (ruling plan#4123: pricing one row is the amount model's
+        own; a caller prices a set).  It asked the one-row resolver until
+        then, and ``test_the_batch_refuses_the_same_way`` asked the batch
+        that inherits the check; asked through the door the two were the
+        same ask, so they are this one case.  The batch has no status gate
+        above the resolve, so it is the surface a cross-scenario row reaches
+        first on a page that loads every status.
+
+        **The match names both ids** (task plan#4592): the row's scenario and
+        the basis's, each where the sentence puts it.  It matched
+        ``"prices scenario"`` until then, which held whichever ids the
+        refusal printed or dropped.
+        """
         txn = add_txn(
             db.session, seed_user, seed_periods[0], "Haircut", "35.00",
         )
         db.session.flush()
-        foreign = derived_amount_basis(
-            seed_user["user"].id, seed_user["scenario"].id + 1,
-        )
+        own = seed_user["scenario"].id
+        other = own + 1
+        foreign = derived_amount_basis(seed_user["user"].id, other)
 
-        with pytest.raises(AmountUnresolvable, match="prices scenario"):
-            resolve_transaction_amount(txn, foreign)
-
-    def test_the_batch_refuses_the_same_way(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """``amounts_by_key`` inherits it: no row is priced past the pins.
-
-        The batch has no status gate above the resolve, so it is the surface a
-        cross-scenario row reaches first on a page that loads every status.
-        """
-        txn = add_txn(db.session, seed_user, seed_periods[0], "Fuel", "60.00")
-        db.session.flush()
-        foreign = derived_amount_basis(
-            seed_user["user"].id, seed_user["scenario"].id + 1,
-        )
-
-        with pytest.raises(AmountUnresolvable, match="prices scenario"):
-            amounts_by_key([txn], foreign)
+        with pytest.raises(
+            AmountUnresolvable,
+            match=rf"is in scenario {own} and this AmountBasis prices scenario {other}\.",
+        ):
+            priced_alone(amounts_by_key, txn, foreign)
 
 
 class TestPricingReadsNoSTATUS:
     """Rules 2 and 4 answer whatever a row's status is, and that is the point.
 
     Plan step X-au-c2b's headline behaviour change, and an adversarial review of
-    this file found it graded by NO case: every salary and loan fixture here is
+    this package found it graded by NO case: every salary and loan fixture here is
     Projected, so planting ``if not is_projected(txn): return None`` at the top
     of either rule failed nothing.  The maps those rules used to index were
     built by the read-time REPAIR, which filters to Projected non-overridden
@@ -378,7 +382,8 @@ class TestPricingReadsNoSTATUS:
 
     Finding **N-262**'s rule one tier down: status says whether a row COUNTS,
     never what prices it.  ``routes/grid/page.py`` prices every loaded row with
-    no status predicate, and this file records that production carries 7
+    no status predicate, and ``test_which_rule_prices_a_row.py`` records that
+    production carries 7
     Cancelled and 2 Credit template-linked rows, so the arm is reachable the day
     a cutover declares that bucket derived.
     """
@@ -404,10 +409,10 @@ class TestPricingReadsNoSTATUS:
 
         # Same template, two periods, so the figures are each period's own --
         # what is asserted is that BOTH answer rather than that they are equal.
-        assert resolve_transaction_amount(projected, basis) != Decimal(
+        assert priced_alone(amounts_by_key, projected, basis) != Decimal(
             _NOT_AN_ANSWER,
         )
-        assert resolve_transaction_amount(moved, basis) != Decimal(
+        assert priced_alone(amounts_by_key, moved, basis) != Decimal(
             _NOT_AN_ANSWER,
         )
 
@@ -417,7 +422,7 @@ class TestPricingReadsNoSTATUS:
     def test_a_loan_payment_prices_the_same_whatever_its_status(
         self, app, db, seed_user, seed_periods, status_enum,
     ):
-        """Rule 4 resolves the loan for a shadow no balance is counting.
+        """Rule 4 resolves the loan for a transfer no balance is counting.
 
         The repair (``LoanPricing.live_cash``) answered ``None`` for a
         Cancelled or Credit shadow, which was correct -- there is no stored
@@ -431,12 +436,17 @@ class TestPricingReadsNoSTATUS:
 
         **Asked of the TRANSFER and its checking-side LEG since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
-        transfer's, its price is ``resolve_transfer_amount``'s and the leg's
-        contribution is ``contribution_of``'s, where all three were the
+        transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
+        contribution is ``_contribution_of``'s, where all three were the
         checking-side shadow's.  No door moves a transfer to Credit -- the
         state machine's transfer workflow has no Credit edge -- so, as on the
         shadow, the status is written directly; the database holds it, since
         no CHECK constrains a transfer's status.
+
+        **Both are asked of a set door since plan step plan#4093** (ruling
+        plan#4123: pricing one row is the amount model's own; a caller prices
+        a set): the price of ``amounts_by_key`` with the transfer a set of
+        one, the contribution of ``contributions_by_key`` with the leg one.
         """
         xfer = _loan_payment(seed_user, derive=True)
         xfer.status_id = ref_cache.status_id(status_enum)
@@ -449,8 +459,9 @@ class TestPricingReadsNoSTATUS:
         basis = _basis_for(seed_user)
         expense_leg, _income_leg = _legs_of(xfer)
 
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
-        assert contribution_of(parent_of(expense_leg), basis) == Decimal("0")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
+        contributions = contributions_by_key([expense_leg], basis)
+        assert contributions[expense_leg.cell_key] == Decimal("0")
 
 
 #: Every producer that answers "what day is it" without being told.  Matched by

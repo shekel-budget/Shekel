@@ -278,9 +278,9 @@ removes. Read `rows.txt`:
   table and an indented line per column; each row is in `rows_report.txt`) is traced to the change
   in the cut that writes it: an `ADDED` migration in `plan.txt` (its `upgrade()`, `git show
   "$CUT":<its path>`), or a pull request in `production.txt` that changes what the deploy step
-  writes (`scripts/init_database.py`: the reference rows `app/ref_seeds.py` seeds, and its three
-  deploy hooks with the `app/services` code they call). `public.alembic_version` differs by the
-  stamp moving from production's revision to the cut's, exactly when the cut adds a migration. A
+  writes (`scripts/init_database.py`: the reference rows `app/ref_seeds.py` seeds, and, on a side
+  from before plan#2914, three ledger hooks). `public.alembic_version` differs by the stamp moving
+  from production's revision to the cut's, exactly when the cut adds a migration. A
   `system.audit_log` row only on cut is the trigger's record of a write the deploy made, traced
   with the table and `row_id` it names. In the report a column one side lacks reads `null` on
   that side, so `7 -> null` can be a column the cut drops and `null -> 6` one it adds and fills
@@ -630,6 +630,9 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
   `down_revision`. The lines under `MIGRATION-BEARING release` are FILE NAMES: they must be exactly
   the file names of `plan.txt`'s `ADDED` paths. With none, it must read `the target adds no
   migrations`. Any mismatch is a STOP.
+- A non-zero exit is a STOP, but for a refusal 2.6 names as the dry run's expected one for a card
+  the release carries, in 2.6's own words and with every line above read as here: that card's host
+  steps, at step 11, are what the deploy then needs.
 
 ## 10. Ask Josh to log out
 

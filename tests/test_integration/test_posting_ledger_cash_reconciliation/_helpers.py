@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from decimal import Decimal
 
 from sqlalchemy import case
@@ -18,12 +19,15 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services.ledger_lines import ACCOUNT_COUNTER_KINDS, category_key
+from app.services.ledger_lines import category_key, transit_key
+# The two families' kind tables are the chart's own, package-private since plan
+# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# two under different columns); a family filter reads them by name so the fact
+# keeps one spelling.
+from app.services.ledger_lines._chart import _ACCOUNT_COUNTER_KINDS
 from app.utils.balance_predicates import balance_excluded_status_ids, settled_status_ids
 from app.services import cash_ledger
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import account_net, scenario_lines, trial_balance
-from tests._stored_ledger import entries_violating_balance
 
 
 # ---------------------------------------------------------------------------
@@ -129,10 +133,10 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
     **It replaced two helpers** that between them spelled the pre-4a rule --
     ``effective - Sigma(credit)`` over SETTLED rows, plus the purchases posted
     under UNSETTLED parents -- an oracle that would have stayed green had the
-    writer regressed to posting the row's own leg beside its movement.
+    ledger regressed to booking the row's own leg beside its movement.
 
-    Restated in SQL rather than shared with ``ledger_lines.purchase_posts``
-    or ``cash_ledger.movement_cash_leg``, for the reason every helper in this
+    Restated in SQL rather than shared with ``cash_ledger``'s one movement
+    scope or ``cash_ledger.movement_cash_leg``, for the reason every helper in this
     file is: an oracle that imported the rule it grades could not grade it.
     """
     income_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
@@ -187,12 +191,13 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     a plan row posts nothing of its own since plan step ``balance:X-bi-4a``
     (ruling **R-BAL80**), so its family's whole effect is its movements'; and
     a soft-deleted or balance-excluded parent's family is worth ``0`` whatever
-    it holds, as the writer posts nothing for it (``purchase_posts``'s first
-    term, ruling **R-FM**).  The gate is restated here from the same
-    primitive the SQL twin filters on, not imported from the writer.  (It was
-    ``settled_contribution - Sigma(credit)`` for a settled row through
-    ``X-bi-3e``.)  Independent of ``posting_service`` and ``cash_ledger`` (it
-    imports neither producer); the counter leg the ledger should hold for
+    it holds, as the worked-out ledger books nothing for it
+    (``cash_ledger``'s one movement scope, ruling **R-FM**).  The gate
+    is restated here from the same primitive the SQL twin filters on, not
+    imported from the ledger.  (It was ``settled_contribution - Sigma(credit)``
+    for a settled row through ``X-bi-3e``.)  Independent of ``ledger_lines``
+    and ``cash_ledger`` (it calls neither producer); the counter leg the
+    ledger should hold for
     *txn* is the negation of this.
     """
     if txn.is_deleted or txn.status_id in balance_excluded_status_ids():
@@ -252,141 +257,100 @@ def _assert_linked_accounts_reconcile(scenario_id: int) -> None:
         )
 
 
+def _expected_counter_lines(scenario_id: int) -> Counter:
+    """Return the counter line each dated movement in *scenario_id* must book.
+
+    Test-authored from the row tables, one per movement, as ``(chart key,
+    paycheck, day, amount)``.  A movement under a plan row counters on the key the
+    row's CURRENT category and type give, the Uncategorized bucket for a row with
+    none, in the row's paycheck; a transfer side's record counters on Transfers in
+    transit, in the transfer's, and nowhere else -- a transfer between the
+    owner's own accounts is neither income nor expense, so a category counter
+    would be the very mis-post ruling R-BAL45 rejected.  Each is the negation of
+    the movement's signed cash, dated the movement's own day.  A side's figure is
+    the TRANSFER's ``settled_figure`` column, its one home, read by the side
+    links and not through ``transfer_legs`` (ruling R-BAL167 class 4).
+    """
+    expected = Counter()
+    for entry, txn in (
+        _db.session.query(TransactionEntry, Transaction)
+        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
+        .filter(
+            Transaction.scenario_id == scenario_id,
+            Transaction.is_deleted.is_(False),
+            Transaction.status_id.notin_(balance_excluded_status_ids()),
+            TransactionEntry.settled_on.isnot(None),
+            TransactionEntry.is_credit.is_(False),
+        )
+    ):
+        ledger_class = (
+            LedgerAccountClassEnum.INCOME if txn.is_income
+            else LedgerAccountClassEnum.EXPENSE
+        )
+        expected[(
+            category_key(txn.category_id, ledger_class), txn.pay_period_id,
+            entry.settled_on, -entry.amount if txn.is_income else entry.amount,
+        )] += 1
+    for record, transfer in (
+        _db.session.query(TransactionEntry, Transfer)
+        .join(
+            Transfer,
+            _db.or_(
+                TransactionEntry.income_transfer_id == Transfer.id,
+                TransactionEntry.expense_transfer_id == Transfer.id,
+            ),
+        )
+        .filter(
+            Transfer.scenario_id == scenario_id,
+            Transfer.is_deleted.is_(False),
+            TransactionEntry.settled_on.isnot(None),
+        )
+    ):
+        figure = transfer.settled_figure
+        expected[(
+            transit_key(), transfer.pay_period_id, record.settled_on,
+            -figure if record.income_transfer_id is not None else figure,
+        )] += 1
+    return expected
+
+
 def _assert_counter_accounts_reconcile(scenario_id: int) -> None:
-    """Assert every COUNTER line reconciles by its movement's parent.
+    """Assert the COUNTER lines are exactly the ones the scenario's movements owe.
 
     A counter line is one on a key with no real account's own money behind it: a
-    category, the Uncategorized bucket, Transfers in transit.  The scenario's
-    counter lines are netted per (key, parent), each parent being the row its
-    movement sits under or, for a transfer side, the side's record: the record
-    hangs off the transfer and carries no parent row.
+    category, the Uncategorized bucket, Transfers in transit.  Every one the read
+    books is matched to the movement that owes it
+    (:func:`_expected_counter_lines`) by key, paycheck, day and amount, as a
+    multiset, so a same-class miscategorization (a $50 Groceries expense whose
+    counter line landed on Rent: same class, same magnitude) is caught and not
+    just a wrong amount, and so is a line no movement owes or one a movement is
+    missing.  Across a settled pair the two sides' transit lines cancel, which the
+    trial balance reads as transit at zero.
 
-    A row's net on its key is the negation of its independently-computed signed
-    cash effect, and the key is the one its CURRENT category and type give
-    (:func:`_assert_row_counter_net`), so a same-class miscategorization (a $50
-    Groceries expense whose counter line landed on Rent: same class, same
-    magnitude) is caught and not just a wrong amount.  A side's net is the
-    negation of its record's effect, on transit
-    (:func:`_assert_side_counter_net`).  Across a settled pair the two cancel,
-    which the trial balance reads as transit at zero.
-
-    A line on one of these keys comes from a movement, and the sweep refuses one
-    that does not: a correction books on an account's own counters, which it
-    skips, or on a loan's components, and no case here holds a loan with terms.
+    A correction books on an account's own counters, which this skips, or on a
+    loan's components, and no case here holds a loan with terms.
     """
-    nets: dict[tuple, Decimal] = {}
-    for line in scenario_lines(_db.session, scenario_id):
-        if (
-            line.key.kind is LedgerAccountKindEnum.LINKED
-            or line.key.kind in ACCOUNT_COUNTER_KINDS
-        ):
-            continue
-        assert line.movement_id is not None, (
-            f"counter {line.key}: a line of {line.amount} on "
-            f"{line.entry_date} comes from no movement"
-        )
-        movement = _db.session.get(TransactionEntry, line.movement_id)
-        cell = (
-            line.key, movement.transaction_id,
-            None if movement.transaction_id is not None else movement.id,
-        )
-        nets[cell] = nets.get(cell, Decimal("0")) + line.amount
-    for (counter, transaction_id, record_id), net in nets.items():
-        if record_id is None:
-            _assert_row_counter_net(counter, transaction_id, net)
-        else:
-            _assert_side_counter_net(counter, record_id, net)
-
-
-def _assert_row_counter_net(counter, transaction_id: int, net: Decimal) -> None:
-    """Check one plan row's net on a counter key.
-
-    A non-zero net comes from an active row with a DATED movement under it -- its
-    covering movement or a purchase -- whatever its status (plan step
-    ``balance:X-bi-4a``).  Routing: the key must be the one the row's CURRENT
-    category gives, the Uncategorized bucket for a row with none.
-
-    Args:
-        counter: The :class:`~app.services.ledger_lines.ChartKey` the lines sit on.
-        transaction_id: The parent row's id.
-        net: The row's lines' net on *counter* in the swept scenario.
-    """
-    txn = _db.session.get(Transaction, transaction_id)
-    assert txn.is_deleted is False
-    expected_counter = -_signed_cash_effect(txn)
-    assert net == expected_counter, (
-        f"counter {counter}: transaction {transaction_id} net {net} "
-        f"!= expected counter leg {expected_counter}"
+    booked = Counter(
+        (line.key, line.budgeted_period_id, line.entry_date, line.amount)
+        for line in scenario_lines(_db.session, scenario_id)
+        if line.key.kind is not LedgerAccountKindEnum.LINKED
+        and line.key.kind not in _ACCOUNT_COUNTER_KINDS
     )
-    ledger_class = (
-        LedgerAccountClassEnum.INCOME if txn.is_income
-        else LedgerAccountClassEnum.EXPENSE
-    )
-    assert category_key(txn.category_id, ledger_class) == counter, (
-        f"counter {counter}: transaction {transaction_id} routed its counter "
-        f"leg to the wrong category account"
+    expected = _expected_counter_lines(scenario_id)
+    assert booked == expected, (
+        f"scenario {scenario_id}: counter lines no movement owes "
+        f"{dict(booked - expected)}; owed and not booked {dict(expected - booked)}"
     )
 
 
-def _assert_side_counter_net(counter, record_id: int, net: Decimal) -> None:
-    """Check one transfer side's record's net on a counter key.
-
-    A side's net on the counter is the negation of its record's signed cash
-    effect -- the transfer's settled figure ``+figure`` on transit for a from-side
-    record (money left the account), ``-figure`` for a to-side record.  Routing: a
-    side's line lands on the transit key and nowhere else -- a transfer between
-    the owner's own accounts is neither income nor expense, so a category counter
-    here is the very mis-post ruling R-BAL45 rejected.  Read off the record's own
-    columns, the side links, and the figure off the TRANSFER's ``settled_figure``
-    column (its one home since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half), not
-    through ``transfer_legs`` (ruling R-BAL167 class 4).
-
-    Args:
-        counter: The :class:`~app.services.ledger_lines.ChartKey` the lines sit on.
-        record_id: The side's ``budget.transaction_entries`` id.
-        net: The record's lines' net on *counter* in the swept scenario.
-    """
-    record = _db.session.get(TransactionEntry, record_id)
-    assert record.settled_on is not None, (
-        f"counter {counter}: transfer side record {record_id} is un-dated "
-        f"but holds a net {net} -- an un-dated record books no line"
-    )
-    figure = _db.session.get(
-        Transfer,
-        record.income_transfer_id if record.income_transfer_id is not None
-        else record.expense_transfer_id,
-    ).settled_figure
-    expected_counter = (
-        -figure if record.income_transfer_id is not None
-        else figure
-    )
-    assert net == expected_counter, (
-        f"counter {counter}: transfer side record {record_id} net {net} "
-        f"!= expected counter leg {expected_counter}"
-    )
-    assert counter.kind is LedgerAccountKindEnum.TRANSIT, (
-        f"counter {counter}: transfer side record {record_id} routed its "
-        f"counter leg to a non-transit account"
-    )
-
-
-def _assert_full_reconciliation(
-    scenario_id: int, known_parity_differences: tuple = (),
-) -> None:
-    """Assert the whole ledger reconciles: linked, counter, trial, per-entry, parity.
+def _assert_full_reconciliation(scenario_id: int) -> None:
+    """Assert the whole ledger reconciles: linked, counter and trial balance.
 
     The production-wide sweep a case runs after its mutations; not every
     case runs it (measured 2026-11-02: 13 of the 16 cash cases do).  Linked and
     counter reconciliation are scenario-scoped over the worked-out read; the trial
-    balance is its whole-ledger self-check.  Last, what grades the STORE, each of
-    which goes with it: its per-entry balance, and the worked-out ledger equal to
-    the stored one to the cent per (chart row, paycheck, day) (plan task
-    plan#2527).  A case whose fixture wrote a record past every writer names the
-    cells that leaves the store behind on in *known_parity_differences*
-    (``tests._ledger_parity.assert_ledger_parity``).
+    balance is its whole-ledger self-check.
     """
     _assert_linked_accounts_reconcile(scenario_id)
     _assert_counter_accounts_reconcile(scenario_id)
     assert trial_balance(_db.session) == Decimal("0")
-    assert entries_violating_balance() == []
-    assert_ledger_parity(_db.session, scenario_id, known_parity_differences)

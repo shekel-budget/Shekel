@@ -66,6 +66,7 @@ from ._legs import (
     IncomeLegs,
     income_legs,
     projected_income_legs,
+    scenarios_with_loan_payments,
     settled_income_legs,
 )
 from ._records import LoanRecords, load_loan_records
@@ -75,7 +76,6 @@ from ._terms import (
     installment_for,
     precedes_origination,
     latest_settled_payment_due_date,
-    load_all_loan_account_ids,
     load_escrow_lines,
     load_loan_account_ids_for_user,
     load_loan_anchor_facts,
@@ -96,7 +96,6 @@ __all__ = [
     "installment_for",
     "precedes_origination",
     "latest_settled_payment_due_date",
-    "load_all_loan_account_ids",
     "load_escrow_lines",
     "load_loan_account_ids_for_user",
     "load_loan_anchor_facts",
@@ -109,6 +108,7 @@ __all__ = [
     "loan_dispatch",
     "loan_payment_due_date",
     "projected_income_legs",
+    "scenarios_with_loan_payments",
     "settled_income_legs",
     "synthesize_origination_anchor",
     "when_configured_loan",

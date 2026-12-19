@@ -87,6 +87,18 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         #!/usr/bin/env bash
         # Scripted stand-in for the docker CLI.  Every invocation is logged so
         # the test can assert ORDER; behaviour is driven by FAKE_* env vars.
+        # `compose config` reads the compose files and starts nothing, so it is
+        # logged apart: a line that begins `compose` can start a container.
+        if [ "$1 ${{2-}}" = "compose config" ]; then
+            printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
+            [ "$FAKE_CONFIG_RC" != "0" ] && {{
+                printf 'fake compose: %s\\n' "$FAKE_CONFIG_ERR" >&2
+                exit "$FAKE_CONFIG_RC"
+            }}
+            printf 'files-read-in: %s\\n' "$PWD" >>"$FAKE_LOG"
+            printf '%s' "$FAKE_SERVICES"
+            exit 0
+        fi
         printf '%s\\n' "$*" >>"$FAKE_LOG"
 
         # An image is named by its full reference, and the daemon tells the
@@ -392,6 +404,8 @@ class _Stack:
             migrate_logs_rc: str | None = None,
             old_layout_rc: str = "0",
             new_layout_rc: str = "0",
+            services: str = "db\nvalkey\nmigrate\napp\n",
+            config_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
             environment: dict[str, str] | None = None,
@@ -454,6 +468,10 @@ class _Stack:
                 entrypoint in the CURRENT image: ``0`` it holds it, ``1`` it
                 does not, anything else docker failing.
             new_layout_rc: The same probe's, in the TARGET image.
+            services: What ``docker compose config --services`` prints of the
+                compose files in place, one service a line.
+            config_rc: Exit status for that read (non-zero: files compose
+                cannot read).
             script: The script to run, a symlink or copy; defaults to the
                 repository's ``deploy/shekel-deploy.sh``.
             args: The script's arguments, given whole; when absent they are
@@ -543,6 +561,9 @@ class _Stack:
             ),
             "FAKE_OLD_LAYOUT_RC": old_layout_rc,
             "FAKE_NEW_LAYOUT_RC": new_layout_rc,
+            "FAKE_SERVICES": services,
+            "FAKE_CONFIG_RC": config_rc,
+            "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
         })
         env.update(environment or {})
@@ -658,9 +679,8 @@ _DOWNGRADE = {
 }
 
 
-#: A migration-bearing release whose deploy's step 3 ROLLED BACK (plan step
-#: balance:X-cv): the target adds revisions, but its migrations and deploy
-#: hooks are one transaction, so a refusal there leaves the stamp unmoved.
+#: A migration-bearing release whose deploy's step 3 ROLLED BACK (plan step balance:X-cv):
+#: its migrations, seed and audit-trigger check are one transaction, so the stamp is unmoved.
 _STEP_3_ROLLED_BACK = {
     "old_migrations": "0001_a.py\n",
     "new_migrations": "0001_a.py\n0002_b.py\n",
@@ -669,9 +689,10 @@ _STEP_3_ROLLED_BACK = {
 }
 
 
-#: What ``init_database.py`` prints when a hook refuses: the operator's pointer
-#: to the repair, which only the failed container's log carries.
-_REFUSAL_LINE = "Cash posting resync refused (ruling R-BAL104): transfer(s) [7]"
+#: Part of what ``init_database.py`` prints when step 3 refuses: the operator's pointer to
+#: the repair, which only the failed container's log carries.  The audit-trigger check's
+#: (``app.audit_infrastructure``); a ledger hook's until plan task plan#3077.
+_REFUSAL_LINE = "Missing: budget.transactions (writes to them leave no audit row)."
 
 
 def _refusal(output: str) -> str:

@@ -9,20 +9,25 @@
 # reference rows and the first user's seed -- runs before this container
 # starts, in the one-shot migrate service, as the database owner
 # (scripts/owner_entrypoint.sh, scripts/deploy.sh).  So this script loads no
-# owner or superuser credential, and gunicorn, which inherits its
-# environment, holds none.
+# owner or superuser credential and refuses to start when it was handed one,
+# and gunicorn, which inherits its environment, holds none.
 #
 # -u (nounset): a typo'd variable dies loudly instead of expanding empty
 # (polyglot audit 2026-06-12, OPS/SH-23 -- every other script in the repo
 # already runs with it). Optional variables are referenced with :- below.
 set -euo pipefail
 
-# The secret loader, the wait for PostgreSQL and the database URL, shared
-# with the migrate service's entrypoint.
+# The refusal of a credential the web server must not hold, and the secret
+# loader, the wait for PostgreSQL and the database URL, which the migrate
+# service's entrypoint shares.
 # shellcheck source=scripts/_entrypoint_lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/_entrypoint_lib.sh"
 
 echo "=== Shekel Entrypoint ==="
+
+# Before anything else: compose files older than this image hand this
+# container the database superuser's password.
+_refuse_database_credentials
 
 # ── 0. Load Docker secrets if present (audit finding F-148 / C-38) ─
 # The web server's five, each from /run/secrets/<name> when the file is

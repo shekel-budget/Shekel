@@ -34,7 +34,6 @@ from app.services import (
     definition_delete,
     definition_edit,
     definition_unarchive,
-    posting_service,
     recurrence_engine,
     template_amount_service,
 )
@@ -57,10 +56,6 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.routes._recurrence_preview import recurrence_preview_fragment
-from app.services.cash_ledger import (
-    derived_amount_basis,
-    resolve_transaction_amount,
-)
 from app.routes._recurrence_conflict_chooser import (
     PreEditTemplateState,
     RecurrenceConflictKind,
@@ -283,16 +278,11 @@ def edit_template(template_id):
 
 
 # The transaction-template kind for the shared regenerate-or-chooser flow:
-# how to regenerate, resolve, load, and re-edit an expense / income row.
+# how to regenerate, resolve, load, and re-edit an expense / income row.  What
+# a conflicted row is worth is not the kind's to say: the chooser prices its
+# rows as one set through the amount model (plan step plan#4093).
 _TXN_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transaction,
-    # A transaction's amount rule, as a one-argument callable: the chooser
-    # renders this figure as money and a derived row carries no column to read
-    # (plan step X-au-c2b).  The basis is built from the row's own pins, which
-    # is safe because the chooser prices ONE row at a time.
-    resolve_amount=lambda row: resolve_transaction_amount(
-        row, derived_amount_basis(row.account.user_id, row.scenario_id),
-    ),
     regenerate_fn=recurrence_engine.regenerate_for_template,
     preview_fn=recurrence_engine.preview_regeneration_for_template,
     resolve_fn=recurrence_engine.resolve_conflicts,
@@ -602,13 +592,12 @@ def _soft_delete_projected_rows(template):
     delete did.  The row stays as it is, visible,
     for the owner to close, lower or delete through its own door.
 
-    **No posting reversal precedes the statement any more, and none is
-    owed.**  One ran here because a soft-deleted row's purchase postings
-    would strand (plan step X-f3b, ruling **R-FM**); a row holds a posting
-    only through a DATED purchase, which is a movement
-    (``_posting_purchases.posted_purchase_exists_clause`` is an ``EXISTS``
-    over its entries), so every row this hides holds none by construction.
-    Routed through ``is_projected_clause`` (D6-09 / MED-02) as the
+    **No posting reversal precedes the statement any more.**  One ran here
+    because a soft-deleted row's purchase postings would strand (plan step
+    X-f3b, ruling **R-FM**); a row held a posting only through a DATED
+    purchase, which is a movement, so every row this hides held none by
+    construction, and since plan task plan#3097 no transaction door writes the
+    stored ledger at all.  Routed through ``is_projected_clause`` (D6-09 / MED-02) as the
     unarchive's restore scope is.
 
     Args:
@@ -680,17 +669,9 @@ def unarchive_template(template_id):
 
     template.is_active = True
 
-    restore_scope = unarchive.restores()
-    restored = definition_delete.rows_holding_purchase_postings(*restore_scope)
     restored_count = db.session.query(Transaction).filter(
-        *restore_scope,
+        *unarchive.restores(),
     ).update({"is_deleted": False}, synchronize_session="fetch")
-    # The mirror of the archive: a restored row contributes again, so its
-    # purchases' legs go back.  AFTER the update, and read through the session
-    # the bulk statement synchronised, so each row's ``is_deleted`` is the value
-    # the reconcile must price it at.
-    for txn in restored:
-        posting_service.sync_transaction_postings(txn)
 
     # Regenerate to fill in any missing future periods, on the one read pass
     # this restore's generate runs in (plan step R7d-c-1).

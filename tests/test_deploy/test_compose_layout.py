@@ -8,12 +8,16 @@ dev stack), each as ``docker compose config`` renders it, and the two files a re
 need an override for also as parsed, so a run that deselects the ``docker`` tests still grades
 them.  A service "holds" a credential when its environment names the variable, whatever its
 value (a blank or a placeholder included), or a secret file of it is mounted: the test is what
-the service is GIVEN, so a name that should not be there fails even while empty.
+the service is GIVEN, so a name that should not be there fails even while empty.  The dev
+services are given the checkout too, whose ``.env`` names credentials neither holds, so each
+must also leave that file unread.
 """
 from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -73,6 +77,25 @@ SEED_HOLDERS = {"bundled": frozenset({"migrate"}), "production": frozenset({"mig
 
 #: Where the image holds the checkout (the Dockerfile's WORKDIR and ``COPY . .``).
 _IMAGE_APP_DIR = "/home/shekel/app"
+#: The dev stack's mount of the checkout over it, ``.env`` and all.
+_CHECKOUT_MOUNT = f".:{_IMAGE_APP_DIR}"
+#: An app that reads a ``.env`` both ways the dev services could: ``load_dotenv()`` at import,
+#: as ``app/config.py`` does, and the ``flask`` command's own loader, which runs it.  It prints
+#: what its ``.env`` sets, or ``unread``.
+_DOTENV_PROBE = '''\
+import os
+
+from dotenv import load_dotenv
+from flask import Flask
+
+load_dotenv()
+app = Flask(__name__)
+
+
+@app.cli.command("probe")
+def probe():
+    print(os.environ.get("PROBE_FROM_DOTENV", "unread"))
+'''
 #: The migrate service's entrypoint and command, as the image holds them.
 _ENTRYPOINT = [f"{_IMAGE_APP_DIR}/scripts/owner_entrypoint.sh"]
 _COMMAND = [f"{_IMAGE_APP_DIR}/scripts/deploy.sh"]
@@ -162,6 +185,37 @@ class TestEachServiceHoldsItsOwnCredentials:
         credential missing where it is needed fails too."""
         kind, document = stack
         assert _holders(document) == {**HOLDERS, _SEED: SEED_HOLDERS[kind]}
+
+    @pytest.mark.parametrize(
+        ("without", "printed"),
+        [(None, "unread"), ("PYTHON_DOTENV_DISABLED", "read"), ("FLASK_SKIP_DOTENV", "read")],
+        ids=["as declared", "without python-dotenv's switch", "without flask's switch"],
+    )
+    def test_no_dev_service_reads_the_mounted_checkout_s_env_file(
+        self, tmp_path: Path, without: str | None, printed: str,
+    ) -> None:
+        """Each dev service that mounts the checkout runs python under its declared environment
+        and leaves the ``.env`` there unread, so it holds what the compose block gives it and no
+        more.  Either switch taken away, the file is read: the two loaders are two, and neither
+        switch stops the other's."""
+        (tmp_path / ".env").write_text("PROBE_FROM_DOTENV=read\n", encoding="utf-8")
+        (tmp_path / "run.py").write_text(_DOTENV_PROBE, encoding="utf-8")
+        environments = {
+            name: spec["environment"]
+            for name, spec in _parsed(DEV_COMPOSE)["services"].items()
+            if _CHECKOUT_MOUNT in (spec.get("volumes") or [])
+        }
+        assert set(environments) == {"app", "migrate"}, environments
+        for name, declared in environments.items():
+            env = {"PATH": os.environ["PATH"], **declared}
+            if without is not None:
+                del env[without]
+            result = subprocess.run(
+                [sys.executable, "-m", "flask", "--app", "run", "probe"],
+                capture_output=True, text=True, check=False, cwd=tmp_path, env=env,
+            )
+            assert result.returncode == 0, (name, result.stderr)
+            assert result.stdout.strip() == printed, (name, result.stdout, result.stderr)
 
     @pytest.mark.docker
     def test_production_reads_the_deploy_s_passwords_from_files(self) -> None:

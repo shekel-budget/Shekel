@@ -73,8 +73,8 @@ class PricedContribution:
             stores for a leg that has SETTLED
             (:func:`app.services.row_valuation.settled_contribution` of the
             transfer), else
-            what the transfer resolves to
-            (:func:`app.services.cash_ledger.resolve_amount`).
+            what the amount model prices the transfer at
+            (:func:`app.services.cash_ledger.amounts_by_key`).
         is_confirmed: Whether the contribution actually happened, as opposed
             to being still projected: WHICH half of
             :func:`app.services.loan_loaders.income_legs` the leg came from.

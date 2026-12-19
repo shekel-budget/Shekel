@@ -42,7 +42,7 @@ curl() {
     local url="${!#}" file at
     case "$*" in
         "-f -O ${url}") file="${url##*/}" ;;
-        "-f -o $3 ${url}") file="$3" ;;
+        "-f -o ${3-} ${url}") file="$3" ;;
         *)
             echo "ERROR: no stand-in for: curl $*" >&2
             return 2

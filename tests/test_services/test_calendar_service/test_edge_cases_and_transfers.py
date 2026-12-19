@@ -32,7 +32,6 @@ class TestEdgeCases:
     def test_feb_leap_year(self, app, seed_user, db):
         """Txn due_date Feb 29, 2028 (leap year) appears in day_entries[29]."""
         with app.app_context():
-            from app.services import pay_period_service
             # Create a period that overlaps Feb 2028.
             periods = record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
@@ -82,7 +81,7 @@ class TestEdgeCases:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("500.00"), due_date=date(2026, 1, 5),
             )
             db.session.commit()
@@ -144,7 +143,7 @@ class TestATransferIsALegOfItsParent:
                 due_date=date(2026, 1, 5),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()
@@ -225,7 +224,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("900.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, savings, card, seed_periods[0],
+                seed_user, savings, card, seed_periods[0],
                 amount=Decimal("300.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()
@@ -265,7 +264,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), due_date=date(2026, 1, 6),
             )
             db.session.commit()

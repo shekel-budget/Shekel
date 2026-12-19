@@ -46,7 +46,8 @@ Each name, and who reads it:
   ``pyproject.toml`` names, by PEP 503's one reading of a project's name.  ``lock_pins``:
   ``tools/update.publish``, for the release of a package a held-back change proposes in
   the lock it carries, the change's own and a closed pull request's head's, by the reading
-  ``pinned`` makes of a lock (rulings plan#2774, plan#2776).
+  ``pinned`` makes of a lock (rulings plan#2774, plan#2776); ``tools/update.install`` too, for
+  the name of every package a lock holds, to ask uv to install one alone (plan#4406).
 - ``unversioned_between`` and ``Reason``: ``tools/update.queue``, the daily update queue,
   which puts a bot's pull request in the merge queue only when the landing check's own walk
   finds its trial merge moves pinned versions alone, none across a major, over every file it

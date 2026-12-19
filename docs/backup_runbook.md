@@ -194,8 +194,10 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 ### 6.2 Run the Restore
 
 ```bash
-# Restore from a local backup.
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# Restore from a local backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
+# default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # The script will display a confirmation prompt:
 #   WARNING: This will REPLACE ALL DATA in the Shekel database
@@ -204,7 +206,8 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
 
 # A pre-deploy dump shekel-deploy took (.dump), a failed release's way back:
 # docs/runbook/2_deployment.md, 2.3, says when, and puts the pin back first.
@@ -214,9 +217,9 @@ BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
 
 The restore script will:
 
-1. Check, before it changes anything, that the database container holds its provisioning script and
+1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
-   own labels
+   own labels, and that it can write the safety dump's directory, `BACKUP_LOCAL_DIR`
 2. Validate the backup file (a pre-deploy dump: it decodes end to end in the database container's
    `pg_restore`), then take a safety dump of the current database
 3. Stop the application container (if it exists)
@@ -257,7 +260,8 @@ If local backups are unavailable, copy from the NAS first:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 
@@ -394,7 +398,7 @@ python scripts/integrity_check.py --verbose
 
 | Variable | Default | Used By | Description |
 |----------|---------|---------|-------------|
-| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh | Local backup storage directory |
+| `BACKUP_LOCAL_DIR` | `/var/backups/shekel` | backup.sh, retention.sh, restore.sh | Local backup storage directory; restore.sh writes its safety dump there, and refuses a directory it cannot write before it asks to confirm |
 | `BACKUP_NAS_DIR` | `/mnt/nas/backups/shekel` | backup.sh, retention.sh | NAS backup storage directory |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | *(none)* | backup.sh, restore.sh, verify.sh | GPG encryption passphrase (optional) |
 | `DB_CONTAINER` | `shekel-prod-db` | backup.sh, restore.sh, verify_backup.sh | PostgreSQL Docker container name. No other script reads this name: `deploy/shekel-deploy.sh` reads `SHEKEL_DB_CONTAINER`, and `scripts/test.sh` takes no container name, naming its own throwaway cluster. Pointing it at a non-production container is still the documented purpose of the override -- what it can no longer do is reach the deploy pipeline or the test runner |

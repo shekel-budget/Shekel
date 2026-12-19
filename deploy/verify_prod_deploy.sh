@@ -82,7 +82,10 @@ expect /login 200
 
 # What gunicorn must not hold: the variables that carry the superuser's or the
 # owner's password (one inside a database URL), named whatever their value, a
-# blank one included, and the two passwords' secret files.
+# blank one included, and the two passwords' secret files.  The entrypoint
+# refuses to start on the same names (scripts/_entrypoint_lib.sh); a test holds
+# the lists equal, and these are the check's own, never read from the image it
+# grades.
 CREDENTIAL_VARIABLES=(POSTGRES_PASSWORD POSTGRES_PASSWORD_FILE DB_PASSWORD DATABASE_URL
     OWNER_ROLE_PASSWORD PGPASSWORD)
 CREDENTIAL_FILES=(postgres_password owner_role_password)

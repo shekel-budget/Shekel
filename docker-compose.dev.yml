@@ -152,7 +152,7 @@ services:
     # bump both in the same commit, which
     # tests/test_deploy/test_image_supply_chain/test_compose_pins.py
     # holds (ruling plan#2560, until plan#2561 gives the pin one home).
-    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
     container_name: shekel-dev-valkey
     restart: unless-stopped
     network_mode: none
@@ -231,13 +231,24 @@ services:
       # particular a reused Playwright storage-state session (see
       # tools/playwright/shekel_shot.py) -- is not bounced back to the
       # login screen mid-week.  The container reads its config from THIS
-      # block, not the host .env (which only feeds the ${SECRET_KEY} /
-      # ${TOTP_ENCRYPTION_KEY} interpolations above), so the knob must
-      # live here to take effect; ${IDLE_TIMEOUT_MINUTES:-10080} still
-      # lets .env or the shell override it.  Prod is unaffected -- it
-      # reads /opt/docker/shekel/.env and its own compose, never this
-      # file.
+      # block, not the host .env: compose fills this block's ${...} values
+      # from that file, and the two switches below keep the app from
+      # reading the file itself.  So the knob must live here to take
+      # effect; ${IDLE_TIMEOUT_MINUTES:-10080} still lets .env or the
+      # shell override it.  Prod is unaffected -- it reads
+      # /opt/docker/shekel/.env and its own compose, never this file.
       IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-10080}
+      # The log level .env or the shell names; empty, the app picks DEBUG,
+      # since FLASK_DEBUG is on (app/utils/logging_config.py).
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      # The checkout is mounted below with its .env, which names the
+      # owner's database URL and the superuser's password, so each loader
+      # that would put it in this process is switched off: app/config.py's
+      # load_dotenv(), and the flask command's own, which python-dotenv's
+      # switch does not stop.  Production's image holds no .env
+      # (.dockerignore).
+      PYTHON_DOTENV_DISABLED: &no-dotenv "1"
+      FLASK_SKIP_DOTENV: *no-dotenv
       # Rate-limit storage on the dev valkey above (parity audit
       # 2026-06-12, finding D04), over its socket in the valkey-socket
       # volume mounted below, at the address the app's code names, as
@@ -342,8 +353,12 @@ services:
         condition: service_healthy
     environment:
       # The owner's password (the db service's anchor), the one credential
-      # this service holds, as production's holds.
+      # this service holds, as production's holds: the checkout's .env,
+      # mounted below, names the web secrets too, and stays unread as the
+      # app service's does.
       OWNER_ROLE_PASSWORD: *owner-role-password
+      PYTHON_DOTENV_DISABLED: *no-dotenv
+      FLASK_SKIP_DOTENV: *no-dotenv
     volumes:
       # The checkout: the deploy runs its migrations and scripts.
       - .:/home/shekel/app

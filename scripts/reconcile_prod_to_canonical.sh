@@ -5,11 +5,12 @@
 # /home/josh/.claude/plans/review-my-dev-docker-jiggly-quokka.md.
 #
 # Idempotent within reason -- skips steps whose output already exists.
-# Run from the repo root.  After this completes the operator runs
-# ``cd /opt/docker/shekel && docker compose down && docker compose up -d``
-# to roll the stack.  This script intentionally STOPS short of that
-# recreate so the operator has a chance to review the merged config
-# (printed at the end of step 7) before pulling the trigger.
+# Run from the repo root.  This script intentionally STOPS short of
+# recreating the stack, so the operator has a chance to review the merged
+# config (step 7 says where it is) before pulling the trigger.  What it
+# prints last is what to run next, and it asks the pinned image which that
+# is: the recreate, or, when that image cannot run under the files step 7
+# copied, runbook 2.6 and no recreate.
 #
 # Sudo is required ONLY for the cert chown (uid 70).  Everything else
 # runs as the invoking user, relying on josh:josh ownership of
@@ -28,7 +29,7 @@
 #      deploy/postgres/provision_roles.sh to /opt/docker/shekel/
 #
 # Exit codes:
-#   0 -- all steps succeeded; operator may proceed with recreate.
+#   0 -- all steps succeeded; operator may proceed with what it printed last.
 #   1 -- a precondition failed; nothing was changed past the failure.
 #   2 -- a destructive step refused because the input was unsafe.
 
@@ -41,6 +42,10 @@ SHARED_NGINX_CONF_D=/opt/docker/nginx/conf.d
 # base docker-compose.yml's ${VAR:?...} interpolation needs; step 3 reads it
 # as no value, so it is never written to a file as the secret.
 SECRET_PLACEHOLDER=replaced_by_docker_secret
+
+# image_holds_program, which the closing text asks the pinned image with.
+# shellcheck source=_container_lib.sh
+source "$REPO_ROOT/scripts/_container_lib.sh"
 
 log() { printf '\n\033[1;36m== %s ==\033[0m\n' "$*"; }
 warn() { printf '\033[1;33mWARN: %s\033[0m\n' "$*" >&2; }
@@ -246,8 +251,8 @@ SHEKEL_IMAGE=$current_image
 # registration link is hidden on /login when this is false.
 REGISTRATION_ENABLED=false
 
-# Seed user (first-boot only; .env values are read once then scrubbed
-# from the entrypoint's shell env).
+# Seed user (first deploy only: read by the migrate service's seed,
+# scripts/deploy.sh step 4; the web server's container is given none).
 SEED_USER_EMAIL=$SEED_USER_EMAIL
 SEED_USER_PASSWORD=$SEED_USER_PASSWORD
 SEED_USER_DISPLAY_NAME=$SEED_USER_DISPLAY_NAME
@@ -364,7 +369,21 @@ grep -qE '^    read_only: true$' "$snap_dir/merged-config.yml" || die "read_only
 grep -qE '^      shekel-frontend:' "$snap_dir/merged-config.yml" || die "shekel-frontend network not attached in merged config"
 grep -qE '^secrets:$' "$snap_dir/merged-config.yml" || die "secrets block missing in merged config"
 
-cat <<EONEXT
+# What to run next.  The recreate starts the migrate service from the image
+# .env pins, and an image from before card plan#2166 holds no entrypoint for
+# it: after `docker compose down` no app would come back up.  So the image is
+# asked for the program the files just copied start that service with, and a
+# run that gets no answer prints neither text.
+log "What to run next: asking the pinned image"
+migrate_program=$(cd "$PROD_ROOT" && docker compose config --format json \
+    | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["services"]["migrate"]["entrypoint"][0])') \
+    || die "could not read the migrate service's entrypoint from the merged config in $PROD_ROOT"
+holds_program=0
+# shellcheck disable=SC2310 # one docker run, whose status is the answer the case below reads
+image_holds_program "$current_image" "$migrate_program" || holds_program=$?
+case "$holds_program" in
+    0)
+        cat <<EONEXT
 
 ────────────────────────────────────────────────────────────────────
 RECONCILIATION COMPLETE -- pending recreate.
@@ -413,3 +432,33 @@ Rollback (if anything goes wrong):
     cd $PROD_ROOT && docker compose up -d
 ────────────────────────────────────────────────────────────────────
 EONEXT
+        ;;
+    1)
+        cat <<EOCUTOVER
+
+────────────────────────────────────────────────────────────────────
+RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK.
+
+The files are in place and no container has changed.  The image .env pins
+cannot run under them:
+    $current_image
+holds no $migrate_program,
+which the migrate service starts with, so a recreate now would stop the
+app and leave nothing serving.
+
+Spot-check the merged config:
+    less $snap_dir/merged-config.yml
+
+Then go on in docs/runbook/2_deployment.md, 2.6, "The deploy moves out of
+the web container (plan#2166)", at its step 2: the database and its
+provisioning script first, then shekel-deploy, with an image that holds
+that program.  Its way back, step 4, needs these two paths:
+    $snap_dir
+    $backup
+────────────────────────────────────────────────────────────────────
+EOCUTOVER
+        ;;
+    *)
+        die "could not ask the pinned image ($current_image) whether it holds $migrate_program (docker run exited $holds_program).  The files are in place and no container has changed.  Do not recreate the stack on a guess: on an image without that program it would leave nothing serving.  Put docker right and run this again"
+        ;;
+esac

@@ -21,7 +21,7 @@ import logging
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services._recurrence_common import occurrences_to_write
+from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
 from app.services.recurrence_engine._pass import create_for_unclaimed_occurrences
 from app.services.recurrence_engine._amounts import _derive_row_fields

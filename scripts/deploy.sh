@@ -5,8 +5,8 @@
 #
 #   1. The schemas                 scripts/init_db.sql
 #   2. The web login's grants      scripts/init_db_role.sql
-#   3. The fresh build or the migrations, the reference rows, the ledger
-#      hooks and the audit-trigger check, in one transaction
+#   3. The fresh build or the migrations, the reference rows and the
+#      audit-trigger check, in one transaction
 #                                  scripts/init_database.py
 #   4. The first user's seed, once scripts/seed_user.py
 #
@@ -83,15 +83,10 @@ echo "Schemas ready."
 # default privileges for what the migrations below create.
 #
 # The file runs as ONE transaction (psql's --single-transaction; ruling
-# plan#3534).  Its blanket GRANT gives shekel_app UPDATE and DELETE on
-# every budget table, the posting ledger's two among them, and its REVOKE
-# then takes those back from the ledger.  Run a statement at a time, each
-# committing alone, the web login would hold them in between; and for
-# those two tables the revoke is the database's only guard against a raw
-# edit by the web login (app/posting_infrastructure.py).  A `docker
-# compose up` that leaves the app's container in place runs this deploy
-# while gunicorn serves (measured 2026-11-11, plan#3490).  As one
-# transaction, no other session ever sees the re-grant.
+# plan#3534): a statement that fails leaves the web login's privileges as
+# they were, and no other session ever sees part of them.  One can be
+# looking: a `docker compose up` that leaves the app's container in place
+# runs this deploy while gunicorn serves (measured 2026-11-11, plan#3490).
 echo "Granting shekel_app its privileges..."
 _owner_psql --single-transaction -f "${_scripts}/init_db_role.sql"
 echo "Grants ready."
@@ -103,11 +98,11 @@ echo "Grants ready."
 # owner, alone, and asks for no web secret.
 #
 # ONE transaction, committed once (plan step balance:X-cv): the fresh
-# build or the migrations, the reference-data seed, the three deploy
-# hooks and the audit-trigger check commit together or not at all
-# (rulings R-BAL105, R-BAL122).  (A tax-law copy into every user's rows
-# ran here until plan step salary:X-at-1 gave the law one home in the
-# code, app/tax_law/, which no deploy copies.)
+# build or the migrations, the reference-data seed and the audit-trigger
+# check commit together or not at all (rulings R-BAL105, R-BAL122).
+# (Three ledger hooks ran inside it until plan task plan#3077, and a
+# tax-law copy into every user's rows until plan step salary:X-at-1 gave
+# the law one home in the code, app/tax_law/, which no deploy copies.)
 # A failure here leaves alembic_version unmoved, so
 # deploy/shekel-deploy.sh can re-pin the previous image; a failure in a
 # LATER step lands after this commit.

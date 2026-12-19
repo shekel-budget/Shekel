@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- the read pass's RECURRENCE memos, inherited by the context.
 
-:class:`RecurrenceMemosMixin` holds the three methods that resolve and walk a
+:class:`RecurrenceMemosMixin` holds the methods that resolve and walk a
 recurrence once per read pass, and
 :class:`~app.services.balance_at._context.BalanceContext` inherits them, so every
-caller still asks ``ctx.placements_of(...)``.  They moved here verbatim when
+caller still asks ``ctx.placements_of(...)``.  The first three moved here verbatim when
 ``_context.py`` reached the 1,000-line ceiling, which coding-standards ruling
 **balance:R-IR** answers with a split, never an exemption; ruling **R-BAL146**
 chose this shape.
@@ -20,6 +20,8 @@ of the context unclassified.
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
+from collections.abc import Iterable
+
 from app.services.recurrence import (
     BooksWalk,
     RecurrenceSpec,
@@ -28,7 +30,12 @@ from app.services.recurrence import (
     recurrence_spec,
 )
 
-from ._definition_books import definition_books, resolved_with_books
+from ._definition_books import (
+    definition_books,
+    definition_money_accounts,
+    read_books_opened_on,
+    resolved_with_books,
+)
 
 
 class RecurrenceMemosMixin:
@@ -171,6 +178,32 @@ class RecurrenceMemosMixin:
                 spec, self.calendar(), books,
             )
         return self._recurrences[key]
+
+    def read_books_of(self, definitions: Iterable[object]) -> None:
+        """Read where the books of every account *definitions* move money in start, at once.
+
+        For a caller about to resolve many definitions (card plan#4524,
+        ruling **plan#4626**): :meth:`resolved_for` reads an account's books
+        on the first definition that names it, so resolving an owner's
+        definitions one after another read their accounts one after another,
+        and a page's cost grew with how many accounts the owner has.  The
+        batch is read through the body that fills the memo for one
+        definition (:func:`~._definition_books.read_books_opened_on`), so it
+        changes when the days are read and never what they are; an account
+        the pass already holds is not read again.
+
+        Args:
+            definitions: What moves the money, each as :meth:`resolved_for`
+                takes it.
+        """
+        read_books_opened_on(
+            (
+                account_id
+                for definition in definitions
+                for account_id in definition_money_accounts(definition)
+            ),
+            self._books_opened_on,
+        )
 
     def placements_of(self, resolved: ResolvedRecurrence) -> BooksWalk:
         """Return every occurrence *resolved* names, split by its books, walking once.

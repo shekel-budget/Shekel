@@ -18,13 +18,15 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+from sqlalchemy.orm import joinedload
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
+from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.cash_flow_set import (
     AttributionSpan,
@@ -35,6 +37,7 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.transfer_legs import cell_key
+from app.utils.amount_relationships import transfer_period_load_option
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -137,7 +140,7 @@ class TestEveryScopePartOnBothTables:
             rows = {
                 "projected": _row(seed_user, here, "Projected"),
                 "paid": create_settled_cash_transaction(
-                    seed_user, db.session, here, Decimal("20.00"), name="Paid",
+                    seed_user, here, Decimal("20.00"), name="Paid",
                 ),
                 "cancelled": _row(
                     seed_user, here, "Cancelled", status=StatusEnum.CANCELLED,
@@ -153,11 +156,11 @@ class TestEveryScopePartOnBothTables:
 
             transfers = {
                 "out": create_transfer(
-                    seed_user, db.session, checking, savings, here,
+                    seed_user, checking, savings, here,
                     amount=Decimal("101.00"),
                 ),
                 "in": create_transfer(
-                    seed_user, db.session, savings, checking, here,
+                    seed_user, savings, checking, here,
                     amount=Decimal("102.00"),
                 ),
                 "paid": create_settled_transfer(
@@ -169,19 +172,19 @@ class TestEveryScopePartOnBothTables:
                 ),
             }
             deleted = create_transfer(
-                seed_user, db.session, checking, savings, here,
+                seed_user, checking, savings, here,
                 amount=Decimal("105.00"),
             )
             create_transfer(
-                seed_user, db.session, checking, savings, later,
+                seed_user, checking, savings, later,
                 amount=Decimal("106.00"),
             )
             create_transfer(
-                seed_user, db.session, checking, savings, here,
+                seed_user, checking, savings, here,
                 amount=Decimal("107.00"), scenario=what_if,
             )
             create_transfer(
-                seed_user, db.session, savings, other, here,
+                seed_user, savings, other, here,
                 amount=Decimal("108.00"),
             )
             db.session.commit()
@@ -233,6 +236,7 @@ class TestEveryScopePartOnBothTables:
                 _scope(seed_user, state["window"], band,
                        expenses_only=expenses_only),
                 (),
+                (),
             )
 
             expected_rows = sorted(state["rows"][name] for name in row_names)
@@ -264,15 +268,15 @@ class TestTheAttributionSpan:
             early_row = _row(seed_user, early, "Due late", due_date=inside_day)
             _row(seed_user, late, "Due early", due_date=early.start_date)
             early_transfer = create_transfer(
-                seed_user, db.session, checking, savings, early,
+                seed_user, checking, savings, early,
                 amount=Decimal("201.00"), due_date=inside_day,
             )
             create_transfer(
-                seed_user, db.session, checking, savings, late,
+                seed_user, checking, savings, late,
                 amount=Decimal("202.00"), due_date=early.start_date,
             )
             undated = create_transfer(
-                seed_user, db.session, checking, savings, late,
+                seed_user, checking, savings, late,
                 amount=Decimal("203.00"),
             )
             db.session.commit()
@@ -284,6 +288,7 @@ class TestTheAttributionSpan:
                     AttributionSpan(late.start_date, last_covered_day(late)),
                     StatusBand.EVERY,
                 ),
+                (),
                 (),
             )
 
@@ -312,7 +317,7 @@ class TestTheAttributionSpan:
             )
             late = seed_periods[2]
             strayed = create_transfer(
-                seed_user, db.session, checking, savings, late,
+                seed_user, checking, savings, late,
                 amount=Decimal("204.00"),
             )
             db.session.commit()
@@ -331,6 +336,7 @@ class TestTheAttributionSpan:
                     AttributionSpan(late.start_date, last_covered_day(late)),
                     StatusBand.EVERY,
                 ),
+                (),
                 (),
             )
 
@@ -361,7 +367,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (),
+                _scope(seed_user, window, StatusBand.EVERY), (), (),
             )
 
             assert _keys(items) == [first.id, second.id]
@@ -386,11 +392,11 @@ class TestTheListsOrder:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             first = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("301.00"),
             )
             second = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("302.00"),
             )
             db.session.commit()
@@ -401,7 +407,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (),
+                _scope(seed_user, window, StatusBand.EVERY), (), (),
             )
 
             assert _keys(items) == [
@@ -417,10 +423,57 @@ class TestWhatTheLoaderIssues:
         with app.app_context():
             scope = _scope(seed_user, Paychecks(()), StatusBand.EVERY)
             items, statements = capture_sql_statements(
-                lambda: load_plan_items(scope, ()),
+                lambda: load_plan_items(scope, (), ()),
             )
             assert items == []
             assert statements == []
+
+    def test_each_table_takes_the_loads_its_screen_names_and_no_other(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A row and a transfer come back with what the screen named loaded, and nothing more.
+
+        What pricing reads is the amount model's to load (task plan#4569,
+        ruling plan#4121), so the loader adds no load of its own to either
+        table: it applied a transfer's whole pricing chain to every screen
+        until that task.  Asked for nothing, a row's definition and a
+        transfer's definition and period stay unloaded; asked for a row's
+        definition and a transfer's period (the dashboard's two reads of
+        that kind), exactly those load, and what pricing reads beneath the
+        definition does not.  The session is emptied before each load, so
+        neither inherits the other's loaded state.
+        """
+        with app.app_context():
+            period = seed_periods[0]
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("0.00"),
+            )
+            _row(seed_user, period, "Bill")
+            create_transfer(
+                seed_user, seed_user["account"], savings, period,
+                amount=Decimal("250.00"),
+            )
+            db.session.commit()
+            scope = _scope(seed_user, Paychecks((period.id,)), StatusBand.EVERY)
+
+            db.session.expunge_all()
+            [row, side] = load_plan_items(scope, (), ())
+            assert {"template", "entries"} <= inspect(row).unloaded
+            assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
+
+            db.session.expunge_all()
+            [row, side] = load_plan_items(
+                scope,
+                (joinedload(Transaction.template),),
+                (transfer_period_load_option(),),
+            )
+            assert "template" not in inspect(row).unloaded
+            assert "entries" in inspect(row).unloaded
+            assert {"amount_versions", "salary_profiles"} <= (
+                inspect(row.template).unloaded
+            )
+            assert "pay_period" not in inspect(side.transfer).unloaded
+            assert "template" in inspect(side.transfer).unloaded
 
     def test_side_records_load_every_sides_record_in_one_more_statement(
         self, app, db, seed_user, seed_periods,
@@ -448,12 +501,12 @@ class TestWhatTheLoaderIssues:
 
             db.session.expunge_all()
             [plain], plain_load = capture_sql_statements(
-                lambda: load_plan_items(scope, ()),
+                lambda: load_plan_items(scope, (), ()),
             )
             _record, plain_read = capture_sql_statements(lambda: plain.record)
             db.session.expunge_all()
             [loaded], loaded_load = capture_sql_statements(
-                lambda: load_plan_items(scope, (), side_records=True),
+                lambda: load_plan_items(scope, (), (), side_records=True),
             )
             record, loaded_read = capture_sql_statements(lambda: loaded.record)
 

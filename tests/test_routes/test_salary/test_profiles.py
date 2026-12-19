@@ -337,8 +337,8 @@ class TestProfileCreate:
             # is the definition's figure (the template states no price since
             # plan step X-bp, where this read its ``default_amount`` copy).
             assert todays_price(
-                profile.template, BalanceContext.build(seed_user["user"].id),
-            ).amount == Decimal("1000.00")
+                [profile.template], BalanceContext.build(seed_user["user"].id),
+            )[profile.template].amount == Decimal("1000.00")
             rows = pay_list_service.pay_rows(
                 PayrollBasis(profile, calendar_for(seed_user["user"].id)),
             )

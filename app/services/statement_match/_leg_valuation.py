@@ -22,7 +22,7 @@ module imports this one, never the reverse.
 
 **No function here reaches a transfer through its shadow row**: a leg arrives
 as a ``transfer_legs.TransferLeg`` from ``transfer_legs``' loaders, and its
-figure is asked of its transfer (:func:`~._settle_price.settle_price`, the
+figure is asked of its transfer (:func:`~._settle_price.settle_prices`, the
 one price a row and a leg are offered at since ruling **plan#1983**; the
 leg's own ``leg_price`` until then, and through the leg's shadow until plan
 step ``balance:X-bi-6-4d-2``).
@@ -38,10 +38,9 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.services import cash_ledger, transfer_legs
-from app.services.transfer_legs import TransferLeg
-from app.utils.amount_relationships import transfer_pricing_load_options
+from app.services.transfer_legs import TransferLeg, cell_key
 
-from ._settle_price import settle_price
+from ._settle_price import settle_prices
 from ._subjects import CandidateRow, RowKind
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -60,15 +59,17 @@ def offered_legs(
     The LEG arm's ONE loader, for the offer set
     (``_candidates._leg_candidates``) and the re-price (:func:`repriced_leg`),
     so the two cannot load differently: ``transfer_legs.offerable_transfer_legs``
-    with what a candidate reads.  That is what
-    :func:`~._settle_price.settle_price` walks (the
-    amount model's chain,
-    ``amount_relationships.transfer_pricing_load_options``; the endpoints the
-    label composes from and the status ride the transfer row itself,
+    with what a candidate reads beside its price (the endpoints the label
+    composes from and the status ride the transfer row itself,
     ``lazy="joined"``), and each side's record, which :func:`leg_candidate`
     reads for the leg's day: every leg's loaded in ONE statement
     (``transfer_legs.preload_side_records``, ruling **plan#2136**), where the
-    re-price read its leg's by a query of its own until then.
+    re-price read its leg's by a query of its own until then.  What
+    :func:`~._settle_price.settle_prices` reads is the settle composition's to
+    load (``transaction_service.settle_amounts_by_key_or_none``, plan step plan#4093,
+    ruling plan#4121), so no pricing option is applied here; this loader
+    applied ``amount_relationships.transfer_pricing_load_options`` until that
+    step.
 
     Args:
         account_id: The cash account the statement is for.
@@ -81,8 +82,7 @@ def offered_legs(
         One leg per offerable transfer, unordered, its sides' records loaded.
     """
     legs = transfer_legs.offerable_transfer_legs(
-        account_id, owner_id, period_ids,
-        options=transfer_pricing_load_options(), transfer_ids=transfer_ids,
+        account_id, owner_id, period_ids, options=(), transfer_ids=transfer_ids,
     )
     transfer_legs.preload_side_records(leg.transfer for leg in legs)
     return legs
@@ -120,7 +120,7 @@ def leg_candidate(
     function's reason.  **The TRANSFER is the subject, keyed by its id on the
     screen's account** (rulings **R-BAL87**, **R-BAL159**): the figure is
     what settling the transfer books on this account (*amount*, from
-    :func:`~._settle_price.settle_price`), the window is the transfer's
+    :func:`~._settle_price.settle_prices`), the window is the transfer's
     paycheck, the door is
     the transfer's (``transfer_id``, read by
     :func:`~._moving._apply_day`), and the REVISION is the transfer's
@@ -143,7 +143,7 @@ def leg_candidate(
             ``transfer_legs.offerable_transfer_legs``).
         calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
         amount: Its signed cash effect, already resolved by
-            :func:`~._settle_price.settle_price`,
+            :func:`~._settle_price.settle_prices`,
             taken for :func:`~._valuation.transaction_candidate`'s reason.
 
     Returns:
@@ -192,7 +192,7 @@ def repriced_leg(
     if not legs:
         return None
     (leg,) = legs
-    amount = settle_price(leg, basis)
+    amount = settle_prices(legs, basis)[cell_key(leg)]
     if amount is None:
         return None
     return leg_candidate(leg, calendar, amount)

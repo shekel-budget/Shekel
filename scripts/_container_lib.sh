@@ -1,7 +1,7 @@
 #!/bin/bash
 # Shekel Budget App -- the shell scripts' one home of what they ask a
-# container: "is it running?", and "does this custom-format dump decode in
-# its pg_restore?".
+# container: "is it running?", "does this custom-format dump decode in its
+# pg_restore?", and, of an image, "does it hold this program?".
 # SOURCE this file; do not execute it.
 #
 # "Is it running?" is asked by deploy/shekel-deploy.sh of the database before
@@ -24,6 +24,11 @@
 # has just taken, before the pin moves, and by scripts/restore.sh of a
 # pre-deploy dump before it changes anything (ruling plan#3675): the same
 # check of the same artifact, so one spelling of it.
+#
+# "Does the image hold this program?" is asked of the migrate service's
+# entrypoint, which an image from before card plan#2166 lacks, by
+# deploy/shekel-deploy.sh before it moves the pin and by
+# scripts/reconcile_prod_to_canonical.sh before it prints what to run next.
 
 # 0 when docker reports the named container running; 1 when it reports it
 # stopped, cannot find it, or cannot be asked.
@@ -47,4 +52,14 @@ container_running() {
 dump_decodes() {
     local container="$1" file="$2"
     docker exec -i "${container}" pg_restore -f /dev/null <"${file}" >/dev/null 2>&1
+}
+
+# 0 when the image holds an executable file at the path; 1 when it does not.
+# Any other status is docker's own (125 from the daemon, 126 or 127 for the
+# shell) and answers nothing, so a caller never reads it as either.
+#
+# Run with the image's entrypoint replaced, so nothing boots.
+image_holds_program() {
+    local ref="$1" path="$2"
+    docker run --rm --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
 }

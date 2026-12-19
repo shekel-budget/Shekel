@@ -15,21 +15,26 @@ from typing import List, Optional
 
 from app.models.transaction import Transaction
 from app.services.cash_ledger import (
-    resolve_transaction_amount,
-    resolve_transfer_amount,
+    AmountBasis,
+    DefinitionDay,
+    amounts_by_key,
+    stated_prices,
 )
 from app.services.match_withdrawal import (
     MatchWithdrawal,
     pending_alone_and_together,
 )
 from app.services.one_off import due_date_for
+from app.services.pay_calendar import DerivedPeriod
 from app.services.row_valuation import purchases_total
-from app.services.transfer_legs import PlanItem, leg_of
+from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
 from ._context import (
     _build_carry_forward_context,
+    _CarryForwardContext,
     _classify_leftover_target,
     _TargetKind,
+    _TargetResolution,
 )
 
 
@@ -312,34 +317,83 @@ def preview_carry_forward(
     ctx = _build_carry_forward_context(
         source_period_id, target_period_id, scenario_id, balance_ctx,
     )
-
-    plans: List[CarryForwardPlan] = []
+    # A transfer is planned as its FROM side's leg (``_build_transfer_plan``),
+    # and that leg is the item its figure is priced as.
+    transfer_items = [
+        leg_of(transfer, transfer.from_account_id)
+        for transfer in ctx.transfers
+    ]
+    # Every figure the modal names for what moves, priced as ONE set through
+    # the amount model's set door (plan step plan#4093, ruling plan#4123),
+    # which loads what it prices first.  The preview writes nothing, so no
+    # read here can move another's figure.
+    budgets = amounts_by_key(
+        [*ctx.envelope_txns, *ctx.discrete_txns, *transfer_items], ctx.basis,
+    )
 
     # Envelope rollovers first: they are the only kind that can block
     # the batch, so showing them at the top of the modal puts the
-    # actionable failure cases in front of the user.  Each says what its
-    # close frees, from ONE read for the batch (leaf 5c-2c-2).
-    frees = _what_each_close_frees(ctx.envelope_txns)
-    for txn in ctx.envelope_txns:
-        withdraws, shared = frees.get(txn.id, (None, ()))
-        plans.append(replace(
-            _build_envelope_plan(
-                txn, ctx.target_period, ctx.basis, ctx.schedule,
-            ),
-            withdraws=withdraws, shared=shared,
-        ))
+    # actionable failure cases in front of the user.
+    plans = _envelope_plans(ctx, budgets)
 
     for txn in ctx.discrete_txns:
-        plans.append(_build_discrete_plan(txn, ctx.basis))
+        plans.append(_build_discrete_plan(txn, budgets[txn.id]))
 
-    for transfer in ctx.transfers:
-        plans.append(_build_transfer_plan(transfer, ctx.basis))
+    for item in transfer_items:
+        plans.append(_build_transfer_plan(item, budgets[cell_key(item)]))
 
     return CarryForwardPreview(
         source_period=ctx.source_period,
         target_period=ctx.target_period,
         plans=plans,
     )
+
+
+def _envelope_plans(
+    ctx: _CarryForwardContext,
+    budgets: "dict[int | tuple[int, int], Decimal]",
+) -> "list[CarryForwardPlan]":
+    """Return the batch's envelope plans, in the modal's order.
+
+    Each plan's source half is built first (:func:`_build_envelope_plan`),
+    because where a leftover lands is asked only of an envelope with one to
+    roll; every destination is then priced in one ask per kind
+    (:func:`_target_bases`), and each plan takes its destination half
+    (:func:`_resolve_envelope_target_fields`).  Each says what its close
+    frees, from ONE read for the batch (leaf 5c-2c-2).
+
+    Args:
+        ctx: The batch's context (``_build_carry_forward_context``).
+        budgets: The batch's figures (:func:`preview_carry_forward`), which
+            hold every envelope row's under its id.
+
+    Returns:
+        One :class:`CarryForwardPlan` per envelope row, in
+        ``ctx.envelope_txns``' order.
+    """
+    plans = [
+        _build_envelope_plan(txn, budgets[txn.id])
+        for txn in ctx.envelope_txns
+    ]
+    targets = {
+        plan.item.id: _classify_leftover_target(
+            plan.item, ctx.target_period, ctx.scenario_id, ctx.schedule,
+        )
+        for plan in plans if plan.leftover > Decimal("0")
+    }
+    bases = _target_bases(ctx.envelope_txns, targets, ctx.basis)
+    frees = _what_each_close_frees(ctx.envelope_txns)
+    finished = []
+    for plan in plans:
+        withdraws, shared = frees.get(plan.item.id, (None, ()))
+        finished.append(replace(
+            plan, withdraws=withdraws, shared=shared,
+            **_resolve_envelope_target_fields(
+                targets.get(plan.item.id), bases.get(plan.item.id),
+                plan.leftover, ctx.target_period,
+            ),
+        ))
+    return finished
 
 
 def _what_each_close_frees(
@@ -398,37 +452,35 @@ def _what_each_close_frees(
     return frees
 
 
-def _build_envelope_plan(source_txn, target_period, basis, schedule):
-    """Compute the envelope-rollover plan for *source_txn*.
+def _build_envelope_plan(
+    source_txn: Transaction, budget: Decimal,
+) -> CarryForwardPlan:
+    """Compute the SOURCE half of the envelope-rollover plan for *source_txn*.
 
-    Shares the destination decision with the mutating path through
-    ``_classify_leftover_target``: the single ``AMBIGUOUS`` outcome
-    surfaces here as ``blocked=True`` with a stable ``block_reason_code``,
-    and every other outcome produces an actionable plan with the matching
-    ``target_estimated_after`` the bump would land on.
+    What the source spent and what it rolls.  The destination half -- where
+    that leftover lands and what the row there starts at -- is
+    :func:`_resolve_envelope_target_fields`, which
+    :func:`preview_carry_forward` applies once every destination the batch
+    rolls into has been decided and priced together (:func:`_target_bases`).
+    One call built both halves until plan step plan#4093, pricing each
+    destination alone (ruling plan#4123: a caller prices a set).
 
-    Read-only -- the shared classifier queries the database for target
-    rows but never mutates and never invokes
-    ``recurrence_engine.generate_for_template`` (which would create rows);
-    it uses ``recurrence_engine.rows_to_generate_in_period`` instead to
-    predict the engine's create-or-skip decision and the row it would
-    create.
+    Args:
+        source_txn: The envelope source row.
+        budget: What its amount RESOLVES to, priced with the batch's other
+            figures, rather than read off the column a derived row does not
+            carry.  The SAME figure the mutating path rolls from (plan step
+            X-au-c2b): a preview that predicted a leftover from a different
+            base than the execution rolls would be exactly the drift
+            ``_classify_leftover_target`` exists to prevent, one term further
+            out.
 
-    The destination decision lives in
-    ``_resolve_envelope_target_fields`` so this function has a
-    single return point and the dataclass is constructed exactly
-    once -- making it harder for a future edit to forget a field
-    on one branch.
+    Returns:
+        The plan, its destination fields at their defaults.
     """
     # The PURCHASES, never the family (ruling R-BAL68): a reverted manual
     # close's kept movement is not spend, so the whole budget rolls.
     entries_sum = purchases_total(source_txn.purchases)
-    # The source's BUDGET, resolved rather than read off the column, and the
-    # SAME expression the mutating path uses (plan step X-au-c2b): a preview
-    # that predicted a leftover from a different base than the execution rolls
-    # would be exactly the drift ``_classify_leftover_target`` exists to
-    # prevent, one term further out.
-    budget = resolve_transaction_amount(source_txn, basis)
     # **The floor is against an OVERSPENT envelope and never against a
     # refunded one** (developer ruling **bank_import:R-IK**, 2026-09-01, plan step
     # ``bank_import:X-gj-2b-3``).  Ruling **bank_import:R-II** made a merchant
@@ -442,41 +494,47 @@ def _build_envelope_plan(source_txn, target_period, basis, schedule):
     # refused, because it would make the rollover disagree with the figure the
     # owner reads beside it.
     leftover = max(Decimal("0"), budget - entries_sum)
-    target_fields = _resolve_envelope_target_fields(
-        source_txn, target_period, basis, leftover, schedule,
-    )
     return CarryForwardPlan(
         item=source_txn,
         kind=PLAN_KIND_ENVELOPE,
         budget=budget,
         entries_sum=entries_sum,
         leftover=leftover,
-        **target_fields,
     )
 
 
-def _resolve_envelope_target_fields(source_txn, target_period,
-                                    basis, leftover, schedule):
+def _resolve_envelope_target_fields(
+    resolution: _TargetResolution | None,
+    base: Decimal | None,
+    leftover: Decimal,
+    target_period: DerivedPeriod,
+) -> "dict[str, object]":
     """Decide the target-row half of an envelope plan.
 
     Returns a dict of ``CarryForwardPlan`` fields covering the
     target-row decisions only -- ``blocked``, ``block_reason_code``,
     ``block_reason``, ``target_estimated_before``,
-    ``target_estimated_after``, ``target_will_be_generated``.  The
-    caller (``_build_envelope_plan``) supplies the remaining fields
-    (``item``, ``kind``, ``entries_sum``, ``leftover``).
+    ``target_estimated_after``, ``target_will_be_generated``.  The source
+    half (``item``, ``kind``, ``budget``, ``entries_sum``, ``leftover``) is
+    :func:`_build_envelope_plan`'s.  One return per outcome, so a future
+    edit cannot forget a field on one branch.
 
-    A thin switch over ``_classify_leftover_target`` -- the same
+    A thin switch over ``_classify_leftover_target``'s answer -- the same
     read-only decision the mutating path acts on -- so the preview can
-    never predict an outcome execution would not take:
+    never predict an outcome execution would not take.  The classifier
+    queries the database for target rows but never mutates and never
+    invokes ``recurrence_engine.generate_for_template`` (which would create
+    rows); it uses ``recurrence_engine.rows_to_generate_in_period`` instead
+    to predict the engine's create-or-skip decision and the row it would
+    create.
 
-      * ``leftover == 0`` -> empty dict (the mutating path settles the
-        source and never touches the destination).
+      * no decision (``leftover == 0``) -> empty dict (the mutating path
+        settles the source and never touches the destination).
       * ``AMBIGUOUS`` -> blocked; more than one mutable destination row
         is a corrupt state the user resolves manually.
       * ``TOP_UP`` / ``GENERATE`` / ``CREATE`` -> actionable.  The
-        destination starts at ``resolution.base`` (the existing row's
-        estimate, what the row the engine would generate resolves to, or
+        destination starts at *base* (the existing row's resolved amount,
+        what the row the engine would generate resolves to, or
         ``Decimal("0")`` for a freshly created row) and the rollover
         bumps it to ``base + leftover``.  ``target_will_be_generated``
         flags the three cases where a new row appears (engine-generated
@@ -485,16 +543,20 @@ def _resolve_envelope_target_fields(source_txn, target_period,
         as a creation rather than a bump.
       * ``CLOSED`` -> blocked; a rule-less definition's row in the target
         has finalised, or a row of it already answers the target's start.
+
+    Args:
+        resolution: Where the leftover lands (``_classify_leftover_target``),
+            or ``None`` when nothing rolls, which asks no decision.
+        base: What the destination starts at (:func:`_target_bases`), or
+            ``None`` where the outcome is no decision or a refusal.
+        leftover: What the source rolls.
+        target_period: The destination paycheck, which a refusal names.
     """
-    if leftover == Decimal("0"):
+    if resolution is None:
         # Overspend / exact-spend: the mutating path settles source
         # and never touches the target.  No target row inspection
         # needed; fall through with all target_* fields at default.
         return {}
-
-    resolution = _classify_leftover_target(
-        source_txn, target_period, basis, schedule,
-    )
 
     if resolution.kind is _TargetKind.AMBIGUOUS:
         return {
@@ -524,15 +586,107 @@ def _resolve_envelope_target_fields(source_txn, target_period,
         }
 
     return {
-        "target_estimated_before": resolution.base,
-        "target_estimated_after": resolution.base + leftover,
+        "target_estimated_before": base,
+        "target_estimated_after": base + leftover,
         "target_will_be_generated": resolution.kind in (
             _TargetKind.GENERATE, _TargetKind.CREATE,
         ),
     }
 
 
-def _build_discrete_plan(source_txn, basis):
+def _target_bases(
+    sources: "list[Transaction]",
+    targets: "dict[int, _TargetResolution]",
+    basis: AmountBasis,
+) -> "dict[int, Decimal]":
+    """Return what each rolled leftover's destination row starts at, by source.
+
+    The "before" of each actionable envelope plan, priced in ONE ask per
+    kind (plan step plan#4093, ruling plan#4123: a caller prices a set): the
+    preview writes nothing, so no destination's figure can move while
+    another's is read.  The classifier priced them one destination at a time
+    until then, as its ``base``, which the execution never read.
+
+      * ``TOP_UP`` -- what the existing row's amount RESOLVES to, through the
+        amount model's set door (plan step X-au-c2b; it was that row's
+        ``estimated_amount`` COLUMN, which a derived row does not carry).
+      * ``GENERATE`` -- what the row the engine would generate there resolves
+        to (plan step X-bp, plan#2700, an edge case decided under ruling
+        R-BAL207).  The mutating path bumps the FIRST row
+        ``generate_for_template`` creates in the target
+        (``_execute._resolve_or_create_target_row``) to its resolved amount
+        plus the leftover, and the decision's ``generated`` is what that row
+        carries (``recurrence_engine.rows_to_generate_in_period``, the
+        engine's own derivation, in creation order) -- so the preview's
+        "before" and the executed bump name the same figure.  It read the
+        template's ``default_amount`` until then, the NEWEST stated price: a
+        price scheduled after the target paycheck made the preview promise a
+        figure the bump never wrote.
+
+        **Rule 3, the rule that prices that row.**  A generated row declares
+        its definition (``DerivedRowFields.amount_ownership``), and the
+        amount model prices such a row by its definition's series on the
+        row's own due date unless a salary profile names the definition
+        (``cash_ledger.amount_rule``).  A salary-linked definition is the one
+        state where the two rules could part, and both refuse there:
+        ``stated_prices`` refuses a definition that does not own its amount
+        (``AmountUnresolvable``), and rule 2 refuses an EXPENSE row
+        (``salary_row_pricing.salary_net_for``), which an envelope's row is
+        because every door refuses an envelope to an income definition.
+        Asked of the amount model's definition door
+        (``cash_ledger.stated_prices``, ruling plan#4162), which loads what it
+        reads.
+      * ``CREATE`` -- ``Decimal("0")``: a fresh row starts empty and the
+        execution's bump folds the leftover on top.
+
+    Args:
+        sources: The batch's envelope rows.
+        targets: Where each rolled leftover lands, by source id; a source
+            absent from it rolls nothing.
+        basis: The request's amount basis (``ctx.basis``).
+
+    Returns:
+        ``{source id: base}`` for each source whose decision is actionable;
+        a refused one (``AMBIGUOUS``, ``CLOSED``) is absent.
+
+    Raises:
+        AmountUnresolvable: From either door: a destination row whose rule
+            cannot answer, or a definition that does not own its amount or
+            whose series is empty.
+    """
+    top_ups, generated, bases = {}, {}, {}
+    for source in sources:
+        target = targets.get(source.id)
+        if target is None:
+            continue
+        if target.kind is _TargetKind.TOP_UP:
+            top_ups[source.id] = target.row
+        elif target.kind is _TargetKind.GENERATE:
+            generated[source.id] = DefinitionDay(
+                source.template, target.generated.due_date,
+            )
+        elif target.kind is _TargetKind.CREATE:
+            bases[source.id] = Decimal("0")
+    recipients = amounts_by_key(top_ups.values(), basis)
+    stated = stated_prices({
+        ask: (
+            f"The row TransactionTemplate {ask.template.id} would generate, "
+            f"due {ask.on_date.isoformat()}"
+        )
+        for ask in generated.values()
+    })
+    bases.update(
+        {source_id: recipients[row.id] for source_id, row in top_ups.items()}
+    )
+    bases.update(
+        {source_id: stated[ask] for source_id, ask in generated.items()}
+    )
+    return bases
+
+
+def _build_discrete_plan(
+    source_txn: Transaction, budget: Decimal,
+) -> CarryForwardPlan:
     """Plan for a discrete (non-envelope) row: defer whole.
 
     Discrete carry-forward never blocks: the relaxed partial unique
@@ -542,17 +696,19 @@ def _build_discrete_plan(source_txn, basis):
 
     Args:
         source_txn: The row that would move whole.
-        basis: The request's amount basis, for the figure the modal names.
+        budget: What its amount resolves to, the figure the modal names,
+            priced with the batch's other figures
+            (:func:`preview_carry_forward`).
     """
     return CarryForwardPlan(
         item=source_txn,
         kind=PLAN_KIND_DISCRETE,
-        budget=resolve_transaction_amount(source_txn, basis),
+        budget=budget,
         blocked=False,
     )
 
 
-def _build_transfer_plan(transfer, basis):
+def _build_transfer_plan(item: TransferLeg, budget: Decimal) -> CarryForwardPlan:
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
@@ -562,13 +718,14 @@ def _build_transfer_plan(transfer, basis):
     validated upstream).
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and
-    two things follow.  Its figure is ``resolve_transfer_amount`` over the
-    parent, which is what ``resolve_transaction_amount`` answered for either
-    shadow on every door-written state: a derived shadow delegated to exactly
-    that (``cash_ledger``'s amount rule 5), and an owner-priced one held an
-    OWN copy of the parent's figure that ``transfer_service._amount`` kept
-    equal (Transfer Invariant 3) -- so the figure did not move (the
-    2026-09-25 clone grade replayed 95 transfer plans: every figure equal).
+    two things follow.  Its figure is the parent's amount (the set door
+    values a leg as its transfer, ruling **plan#1983**), which is what
+    ``resolve_transaction_amount`` answered for either shadow on every
+    door-written state: a derived shadow delegated to exactly that
+    (``cash_ledger``'s amount rule 5), and an owner-priced one held an OWN
+    copy of the parent's figure that ``transfer_service._amount`` kept equal
+    (Transfer Invariant 3) -- so the figure did not move (the 2026-09-25
+    clone grade replayed 95 transfer plans: every figure equal).
     Its label is its FROM side's
     (:attr:`~app.services.transfer_legs.TransferLeg.name`, "Transfer to
     <account>"), stated here where it was whichever shadow the context's
@@ -578,12 +735,15 @@ def _build_transfer_plan(transfer, basis):
     its money leaves (``transfer_legs.expense_legs``).
 
     Args:
-        transfer: The transfer that would move.
-        basis: The request's amount basis, for the figure the modal names.
+        item: The transfer's FROM-side leg (:func:`preview_carry_forward`
+            builds it with ``transfer_legs.leg_of``); its ``transfer`` is
+            what would move.
+        budget: What the transfer's amount resolves to, the figure the modal
+            names, priced with the batch's other figures.
     """
     return CarryForwardPlan(
-        item=leg_of(transfer, transfer.from_account_id),
+        item=item,
         kind=PLAN_KIND_TRANSFER,
-        budget=resolve_transfer_amount(transfer, basis),
+        budget=budget,
         blocked=False,
     )

@@ -181,7 +181,7 @@ from ._valuation import (
     recorded_leg_payment,
     repriced,
     settlement_candidate,
-    settlement_price,
+    settlement_prices,
 )
 
 _logger = logging.getLogger(__name__)
@@ -512,7 +512,7 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
             "that books a figure, and the offer set never names a row whose "
             "settle books nothing."
         )
-    amount = settlement_price(movement, scope.basis)
+    amount = settlement_prices([movement], scope.basis)[movement.id]
     recorded = (
         None if amount is None
         else settlement_candidate(
@@ -674,9 +674,6 @@ def record_match(
         ValidationError: On any of this function's refusals or a settle door's.
             A 400: every one of them is reachable by an ordinary owner working
             from a stale page.
-        PostingError: From a ledger reconcile, on a broken invariant.  Fails
-            loud rather than rendering as a designed refusal, and in a batch it
-            fails the WHOLE request rather than one item (:mod:`._batch`).
     """
     lines, rows = content.lines, content.rows
     _reject_empty_side(lines, rows)
@@ -853,7 +850,6 @@ def accept_match(
 
     Raises:
         ValidationError: On any refusal of this door's or a settle door's.
-        PostingError: From a ledger reconcile, on a broken invariant.
     """
     matched = matched_subjects(scope.account_id)
     return record_match(

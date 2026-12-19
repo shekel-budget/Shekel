@@ -32,12 +32,15 @@ Backups are written to `/var/backups/shekel/` as `shekel_backup_YYYYMMDD_HHMMSS.
 # List available backups (newest first).
 ls -lht /var/backups/shekel/
 
-# Restore from a specific backup.
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
+# Restore from a specific backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
+# default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-./scripts/restore.sh /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
 
 # A pre-deploy dump shekel-deploy took, a failed release's way back (2.3 says when, and puts the
 # pin back first).
@@ -49,9 +52,10 @@ The script tells the two apart by name: a pre-deploy dump ends `.dump`, and is `
 whole database with its owners and grants; a nightly backup is plain SQL of the app's schemas, taken
 with neither. The restore script will:
 
-1. Check, before it changes anything, that the database container holds its provisioning script and
+1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
-   own labels
+   own labels, and that it can write the safety dump's directory: `BACKUP_LOCAL_DIR`, or
+   `/var/backups/shekel` when that is not set
 2. Validate the backup file: a nightly backup decrypts, its gzip stream is whole, and it is not
    empty; a pre-deploy dump decodes end to end in the database container's `pg_restore`
 3. Display a confirmation prompt (skip with `--skip-confirm`)
@@ -88,7 +92,8 @@ If local backups are unavailable:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-./scripts/restore.sh /tmp/shekel_backup_20260315_020000.sql.gz
+BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+    /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
 

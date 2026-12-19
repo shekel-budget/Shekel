@@ -160,6 +160,9 @@ What lives where
   ``recurrence_engine._plan`` at plan step R16-b-2 (ruling **R-R69**) so the
   balance seam can date an occurrence no row answers yet exactly as the row
   would be dated; plan step R5-b re-examines it when the stored date splits.
+* ``_card_days`` -- the day a repeating row came onto its card, as the walk reads
+  it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
+  does to the row's date (:func:`day_on_a_card`, rulings plan#4836 / plan#4837).
 * ``_reading`` -- the READ door: a stored rule's authored state, its
   occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because
@@ -216,6 +219,11 @@ from app.services.recurrence._bounds import (
     NeverEnds,
     end_bound_from_columns,
     end_bound_from_token,
+)
+from app.services.recurrence._card_days import (
+    CardDays,
+    RowsComeOn,
+    day_on_a_card,
 )
 from app.services.recurrence._frequency import (
     Cadence,
@@ -342,6 +350,7 @@ __all__ = [
     "Cadence",
     "CadenceOption",
     "CadenceReading",
+    "CardDays",
     "ClosesOn",
     "Closing",
     "DayOfMonth",
@@ -371,6 +380,7 @@ __all__ = [
     "RecurrenceSpec",
     "RecurrenceSubmission",
     "ResolvedRecurrence",
+    "RowsComeOn",
     "RuleReading",
     "SelectedCadence",
     "SubmittedCadence",
@@ -385,6 +395,7 @@ __all__ = [
     "cadences_without_a_card",
     "canonical_cadence",
     "compute_due_date",
+    "day_on_a_card",
     "period_of_occurrence",
     "definition_recurs",
     "describe",

@@ -64,8 +64,10 @@ from app.services.balance_at import (
 from app.services.recurrence import (
     RecurrenceSpec,
     RecurrenceSubmission,
+    RowsComeOn,
     stored_cadence,
 )
+from app.services.card_row_dates import destination_id
 from app.services.definition_unarchive import UnarchiveScope
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -685,39 +687,54 @@ class StrandingCheck:
     """What the stranded-row refusal reads, gathered BEFORE an edit is applied.
 
     :func:`refuse_stranding_save` grades the state an edit would LEAVE, and
-    for an ARCHIVED definition it also needs a fact about the state the edit
-    REPLACES: the rows its unarchive would restore (rulings **R-PC93**,
-    **R-PC95**), which read after the edit would already leave out every row
-    the edit moves below the books.  One value, built by
-    :meth:`before_the_edit` where each edit door captures its before-image,
-    so no door can ask the refusal without having asked first.  Everything
-    else the refusal reads is the state AFTER the edit, off a pass of its
-    own (the round-8 review's L1).
+    three facts it needs are about the state the edit REPLACES: for an
+    ARCHIVED definition the rows its unarchive would restore (rulings
+    **R-PC93**, **R-PC95**), which read after the edit would already leave out
+    every row the edit moves below the books; which occurrences the definition
+    named, whose rows the save does not date (task plan#4849); and the account
+    its money went to, which says whether the save is a move (ruling
+    **plan#4879**).  One value, built by :meth:`before_the_edit` where each
+    edit door captures its before-image, so no door can ask the refusal
+    without having asked first.  Everything else the refusal reads is the
+    state AFTER the edit, off a pass of its own (the round-8 review's L1).
 
     Attributes:
         restorable: The rows the definition's unarchive would restore as it
             stood
             (:func:`app.services.planned_rows_books.restorable_before_the_edit`);
             ``None`` for an active definition.
+        comes_on: What the save says of the rows it adds to a card, the one
+            value the regeneration is handed too
+            (``PreEditTemplateState.comes_on``).
+        destination_id: The account the definition's money went to
+            (:func:`~app.services.card_row_dates.destination_id`).
     """
 
     restorable: UnarchiveScope | None
+    comes_on: RowsComeOn
+    destination_id: int
 
     @classmethod
     def before_the_edit(
-        cls, template: Any, pass_ctx: BalanceContext,
+        cls, template: Any, pass_ctx: BalanceContext, comes_on: RowsComeOn,
     ) -> "StrandingCheck":
         """Return the check for *template*, asked before any field of its edit lands.
 
         Args:
             template: The owner-checked definition, unedited.
             pass_ctx: The door's pre-write read pass.
+            comes_on: :func:`~app.services.recurring_definition.rows_an_edit_adds`'s
+                answer, asked of *template* on *pass_ctx*.
 
         Returns:
             The :class:`StrandingCheck`.
         """
         return cls(
-            planned_rows_books.restorable_before_the_edit(template, pass_ctx),
+            restorable=planned_rows_books.restorable_before_the_edit(
+                template, pass_ctx,
+            ),
+            comes_on=comes_on,
+            destination_id=destination_id(template),
         )
 
 
@@ -775,7 +792,10 @@ def refuse_stranding_save(
     """
     stranded = planned_rows_books.definition_edit_refusal(
         template, BalanceContext.build(current_user.id), check.restorable,
-        planned_rows_books.SaveRegeneration(kind.preview_fn, effective_from),
+        planned_rows_books.SaveRegeneration(
+            kind.preview_fn, effective_from, comes_on=check.comes_on,
+            moves=destination_id(template) != check.destination_id,
+        ),
     )
     if stranded is None:
         return None

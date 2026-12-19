@@ -74,6 +74,7 @@ from app.services.loan_ledger import (
 )
 from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
 from app.services.recurrence import (
+    CardDays,
     BooksWalk,
     RecurrenceSpec,
     ResolvedRecurrence,
@@ -84,6 +85,7 @@ from ._card_payment_doors import card_payment_price
 from ._cash_estimate import PricedWalk
 from ._cash_fold import AssembledCashFold
 from ._definition_books import DefinitionBooks
+from ._definition_card_days import CardRowMemo
 from ._memoize import _memoize_once, require_scenario
 from ._plan import LoanForwardPlan
 from ._recurrence_memos import RecurrenceMemosMixin
@@ -93,9 +95,9 @@ from ._resolution import ResolvedLoan
 class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (18/7) -- suppressed because the
-    eighteen ARE one read pass's state and there is no smaller cohesive object
-    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and fifteen
+    Pylint: ``too-many-instance-attributes`` (19/7) -- suppressed because the
+    nineteen ARE one read pass's state and there is no smaller cohesive object
+    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and sixteen
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -110,7 +112,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     recurrence:**R25** (the loan calendars its walk and its pricer share) and
     17 at pay_calendar:**C9** (each recurring definition's priced occurrences
     past the last saved paycheck), 18 at credit_card:**CC-6** (each card's
-    due dates, plan#2787), met in the merge of the two; plan step
+    due dates, plan#2787), met in the merge of the two, 19 at its task
+    plan#4849 (the days a card's rows came onto it); plan step
     **X-i1** raises it further, because that step's remaining inputs (the contribution feed, the
     standing extra, the contractual schedule) are memos of exactly this kind.
     The count is a property of what a read pass IS rather than a threshold
@@ -344,10 +347,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             exactly as :meth:`calendar` and :meth:`amounts` are for the two
             memos above.
         _recurrences: The pass's rule-resolution memo, keyed by the rule's
-            SPEC, its definition's BOOKS and the DUE DATES of the card it
-            pays (what it authors, where its accounts' books open, whether it
-            is an envelope, and for a repeat on each statement's due date the
-            dates its card's terms decide -- not which row it is;
+            SPEC, its definition's BOOKS, the DUE DATES of the card it pays
+            and the CARD DAYS of its rows (what it authors, where its
+            accounts' books open, whether it is an envelope, for a repeat on
+            each statement's due date the dates its card's terms decide, and
+            on a card the days its rows came onto it -- not which row it is;
             :meth:`resolved_for`).  Private
             because this class owns the derivation (its mixin's module imports
             the pure resolver, a leaf below the
@@ -371,6 +375,12 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             date, the card's terms read once per card per pass.  A refusal
             (no configured card) is not memoised.  Keyed by rows, so stale
             after a terms change inside the pass, under the same convention.
+        _card_rows: What the pass has read of the days rows came onto their
+            cards (:class:`~._definition_card_days.CardRowMemo`, task
+            plan#4849), which :meth:`resolved_for` attaches.  Read once per
+            card for every definition on it, so stale after a row is written
+            inside the pass, under the same convention: a generate pass walks
+            a definition before it writes that definition's rows.
     """
 
     user_id: int
@@ -407,8 +417,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         default_factory=LoanCalendars, repr=False, compare=False,
     )
     _recurrences: (
-        "dict[tuple[RecurrenceSpec, DefinitionBooks, DueDateSchedule | None], "
-        "ResolvedRecurrence | None]"
+        "dict[tuple[RecurrenceSpec, DefinitionBooks, DueDateSchedule | None, "
+        "CardDays | None], ResolvedRecurrence | None]"
     ) = field(default_factory=dict, repr=False, compare=False)
     _placements: "dict[ResolvedRecurrence, BooksWalk]" = field(
         default_factory=dict, repr=False, compare=False,
@@ -421,6 +431,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     )
     _card_due_dates: "dict[int, DueDateSchedule]" = field(
         default_factory=dict, repr=False, compare=False,
+    )
+    _card_rows: CardRowMemo = field(
+        default_factory=CardRowMemo, repr=False, compare=False,
     )
 
     def __post_init__(self) -> None:

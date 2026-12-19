@@ -61,7 +61,8 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     resolve_transaction_amount,
 )
-from app.services.recurrence import cadences_without_a_card
+from app.services.recurrence import RowsComeOn, cadences_without_a_card
+from app.services.recurring_definition import rows_an_edit_adds
 from app.routes._recurrence_conflict_chooser import (
     PreEditTemplateState,
     RecurrenceConflictKind,
@@ -230,7 +231,9 @@ def create_template():
                 template,
                 # The day typed, which a bill on a card is dated from (ruling
                 # plan#4837); the rule may hold the payday hosting it instead.
-                GenerationSchedule.for_pass(ctx, comes_on=spec.starts_on),
+                GenerationSchedule.for_pass(
+                    ctx, comes_on=RowsComeOn(spec.starts_on),
+                ),
                 ctx.scenario_id,
             )
 
@@ -413,6 +416,9 @@ def update_template(template_id):
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
+    # The PRE-WRITE pass the before-images and the refusals read (plan step
+    # R7d-f); regeneration below builds its own after the write.
+    pass_ctx = BalanceContext.build(current_user.id)
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
@@ -427,20 +433,24 @@ def update_template(template_id):
         # whether its rows changed by hand move when the save moves it
         # (ruling plan#3230).
         account_id=template.account_id,
-        comes_on=submission.rows_come_on(template.recurrence_rule, display_today()),
+        # What this save says of the rows it adds to a card, handed to the
+        # refusal and the regeneration alike (task plan#4849).
+        comes_on=rows_an_edit_adds(
+            template, pass_ctx,
+            submission.rows_come_on(template.recurrence_rule, display_today()),
+        ),
     )
 
-    # Re-point, rebuild, or clear the recurrence rule from the submission
-    # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
-    # no-existing-rule (build + link) branches; no recurrence key is left in
-    # ``data`` for the field-update loop below to see.  The pass is the
-    # PRE-WRITE one the refusals read (plan step R7d-f); regeneration below
-    # builds its own after the write.
-    pass_ctx = BalanceContext.build(current_user.id)
     # What the stranded-row refusal below reads of the definition as it
     # STANDS -- the rows its unarchive would restore -- asked before the edit
     # touches it (rulings R-PC93, R-PC95).
-    stranding = StrandingCheck.before_the_edit(template, pass_ctx)
+    stranding = StrandingCheck.before_the_edit(
+        template, pass_ctx, before.comes_on,
+    )
+    # Re-point, rebuild, or clear the recurrence rule from the submission
+    # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
+    # no-existing-rule (build + link) branches; no recurrence key is left in
+    # ``data`` for the field-update loop below to see.
     # A salary profile's definition states no price and its form shows no
     # Amount box (ruling plan#2694), so a typed amount is refused FIRST,
     # before the recurrence step below writes the rule.

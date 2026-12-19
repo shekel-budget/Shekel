@@ -39,7 +39,12 @@ from app.services import (
 )
 from app.services.card_terms import configured_card_ids
 from app.services.pay_calendar import DerivedPeriod, calendar_for
-from app.services.recurrence import RecurrenceSubmission, authorable_cadences
+from app.services.recurrence import (
+    RecurrenceSubmission,
+    RowsComeOn,
+    authorable_cadences,
+)
+from app.services.recurring_definition import rows_an_edit_adds
 from app.routes._commit_helpers import (
     STALE_EDITING_MESSAGE,
     StaleConflictContext,
@@ -432,7 +437,7 @@ def create_transfer_template():
     # service rejection, which is propagated verbatim.
     materialize_redirect = materialize_initial_transfers(
         template, rule, start_period,
-        comes_on=None if spec is None else spec.starts_on,
+        comes_on=None if spec is None else RowsComeOn(spec.starts_on),
     )
     if materialize_redirect is not None:
         return materialize_redirect
@@ -578,25 +583,6 @@ def update_transfer_template(template_id):
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
-    # The template's before-image, captured BEFORE anything overwrites it
-    # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
-    # regeneration below tell "the user just cleared the recurrence" -- which
-    # must sweep the instances the deleted rule generated -- from "this
-    # template never recurred", which must not: a RULE-LESS transfer
-    # template's single Transfer is an ordinary auto-generated row, so a
-    # rename would otherwise delete it -- which is exactly what a
-    # ``Once``-ruled transfer suffered until plan step R2e-3 made it
-    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
-    # edit changed the price history (plan step X-bp).
-    before = PreEditTemplateState(
-        series=template_amount_service.series_image(template),
-        had_recurrence_rule=template.recurs,
-        # A transfer names two accounts; the chooser asks no account question
-        # of one (task plan#3237).
-        account_id=None,
-        comes_on=submission.rows_come_on(template.recurrence_rule, display_today()),
-    )
-
     # Route-boundary FK ownership (commit C-27 / F-043), asked BEFORE anything
     # below reads or writes: the field loop writes the submitted FKs, and the
     # destination settle just under this reads the submitted destination's
@@ -642,10 +628,35 @@ def update_transfer_template(template_id):
     # loan-resolution memo.  Regeneration afterwards builds its own, as a
     # writer must.
     pass_ctx = BalanceContext.build(current_user.id)
+    # The template's before-image, captured BEFORE anything overwrites it
+    # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
+    # regeneration below tell "the user just cleared the recurrence" -- which
+    # must sweep the instances the deleted rule generated -- from "this
+    # template never recurred", which must not: a RULE-LESS transfer
+    # template's single Transfer is an ordinary auto-generated row, so a
+    # rename would otherwise delete it -- which is exactly what a
+    # ``Once``-ruled transfer suffered until plan step R2e-3 made it
+    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
+    # edit changed the price history (plan step X-bp).
+    before = PreEditTemplateState(
+        series=template_amount_service.series_image(template),
+        had_recurrence_rule=template.recurs,
+        # A transfer names two accounts; the chooser asks no account question
+        # of one (task plan#3237).
+        account_id=None,
+        # What this save says of the rows it adds to a card, handed to the
+        # refusal and the regeneration alike (task plan#4849).
+        comes_on=rows_an_edit_adds(
+            template, pass_ctx,
+            submission.rows_come_on(template.recurrence_rule, display_today()),
+        ),
+    )
     # What the stranded-row refusal reads of the definition as it STANDS --
     # the rows its unarchive would restore -- asked before the settle or the
     # recurrence step below touches it (rulings R-PC93, R-PC95).
-    stranding = StrandingCheck.before_the_edit(template, pass_ctx)
+    stranding = StrandingCheck.before_the_edit(
+        template, pass_ctx, before.comes_on,
+    )
     # The pre-write recurrence step, in two halves that share one refusal.
     # FIRST what the destination the edit LEAVES decides about the rule's
     # bounds (plan step R7d-f-4): the submission comes back settled, the

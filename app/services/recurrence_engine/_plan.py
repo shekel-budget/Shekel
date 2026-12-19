@@ -250,7 +250,10 @@ def resolve_generation_plan(
     a paycheck recorded below an account's books is not filled with rows whose
     money is already inside that account's opening equity -- measured on a
     production clone as a Van Payment and a birthday before this step.
-    Nothing here reads it: the placements already carry it.
+    Nothing here reads it: the placements already carry it.  On a card the row
+    compared is due no earlier than the day it comes onto it, which for a row
+    this pass adds is the save's to say, so the schedule's ``comes_on`` goes
+    to the walk as it does to the writers (task plan#4849).
 
     Args:
         template: The (Transaction|Transfer)Template to generate from.
@@ -313,7 +316,8 @@ def resolve_generation_plan(
     # read).  The reading's ``resolved`` is ``None`` for an owner with no pay
     # periods, where its placements are empty and the loop below writes
     # nothing -- the same answer ``rule_occurrences`` gave for that state.
-    for placement in read_definition(template, schedule.ctx).placements:
+    reading = read_definition(template, schedule.ctx, schedule.comes_on)
+    for placement in reading.placements:
         period = placement.period
         if period is None:
             # The saved schedule does not reach this occurrence.  Ordinary --

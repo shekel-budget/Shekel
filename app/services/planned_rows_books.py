@@ -123,12 +123,15 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
+    CardRowMemo,
     definition_books,
+    definition_card_days,
     definition_due_dates,
     definition_money_accounts,
     money_account_columns,
     resolved_with_books,
 )
+from app.services.card_row_dates import RowDating
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
@@ -146,6 +149,7 @@ from app.services.recurrence import (
     RecurrenceGenerationError,
     RecurrenceResolutionError,
     ResolvedRecurrence,
+    RowsComeOn,
     recurrence_spec,
 )
 from app.services.recurring_definition import resolved_rule_of
@@ -181,12 +185,17 @@ class DefinitionWalk:
             to the definition's rows
             (:class:`~app.services.recurrence_engine.RegenerationPreview`);
             ``None`` where it regenerates nothing, every row asked as stored.
+        arriving_on: At an edit door whose save moves the definition onto a
+            card, the day its rows come onto it, today
+            (:attr:`~app.services.card_row_dates.RowDating.today`); ``None``
+            elsewhere.
     """
 
     resolved: ResolvedRecurrence | None
     definition: TransactionTemplate | TransferTemplate
     restorable: UnarchiveScope | None
     save_pass: object | None = None
+    arriving_on: date | None = None
 
 
 class SaveRegeneration(NamedTuple):
@@ -198,10 +207,17 @@ class SaveRegeneration(NamedTuple):
     Attributes:
         preview_fn: The engine's ``preview_regeneration_for_template``.
         effective_from: The date the save's regeneration maintains from.
+        comes_on: What the save says of the rows it adds to a card
+            (:func:`~app.services.recurring_definition.rows_an_edit_adds`),
+            which the regeneration is handed too.
+        moves: Whether the save sends the definition's money to another
+            account: a bill's, or a transfer's destination.
     """
 
     preview_fn: object
     effective_from: date
+    comes_on: RowsComeOn | None = None
+    moves: bool = False
 
 
 def first_row_below_the_books(
@@ -276,6 +292,9 @@ def first_row_below_the_books(
         is_hidden=first.is_hidden,
         holding=first.holding,
         dropped=first.dropped,
+        # No books open after today, so where the EARLIEST day compared is the
+        # day the move brings its rows on, every stranded row's is.
+        clears_tomorrow=first.books_day == first.walk.arriving_on,
     )
 
 
@@ -518,7 +537,9 @@ def first_row_an_opening_strands(
     standing in for this account's own), composed by the ONE composition
     (:func:`~app.services.balance_at.resolved_with_books`) -- with, for a
     repeat on each statement's due date, its card's due dates
-    (:func:`~app.services.balance_at.definition_due_dates`).  That walk is
+    (:func:`~app.services.balance_at.definition_due_dates`), and on a card
+    the days its rows came onto it
+    (:func:`~app.services.balance_at.definition_card_days`).  That walk is
     asked after the definition's OWN rows, wherever they sit.  And every row
     SITTING ON the account is asked whether the candidate books hold its own
     day (ruling **R-PC99**), a definition that moved off it included: its
@@ -549,15 +570,19 @@ def first_row_an_opening_strands(
     # the other accounts are read once each, as they stand, and this one as
     # it would.  A second holds every account as it stands, for the rows an
     # archived definition's unarchive would restore.  A card's due dates do
-    # not move with any books, so one memo of them serves both.
+    # not move with any books, and its rows are read by opening day, so one
+    # memo of each serves both.
     memo = {account_id: opened_on}
     standing_memo: dict = {}
     due_dates: dict = {}
+    card_rows = CardRowMemo()
     walks = []
     for definition, moves_money_in in _recurring_definitions_bounding(account_id):
         resolved = None
         if moves_money_in:
-            resolved = _resolved_over(definition, calendar, memo, due_dates)
+            resolved = _resolved_over(
+                definition, calendar, memo, due_dates, card_rows,
+            )
             if resolved is None:
                 continue
         restorable = None
@@ -566,7 +591,9 @@ def first_row_an_opening_strands(
                 definition,
                 lambda held=definition: unarchive_scope(
                     held,
-                    _resolved_over(held, calendar, standing_memo, due_dates),
+                    _resolved_over(
+                        held, calendar, standing_memo, due_dates, card_rows,
+                    ),
                     calendar,
                 ),
             )
@@ -578,16 +605,20 @@ def first_row_an_opening_strands(
 
 def _resolved_over(
     definition, calendar: PayCalendar, books_memo: dict, due_dates: dict,
+    card_rows: CardRowMemo,
 ) -> ResolvedRecurrence | None:
     """Return *definition*'s stored rule resolved over the books *books_memo* holds.
 
     The ONE composition (:func:`~app.services.balance_at.resolved_with_books`)
     of the rule's spec, read once, with the definition's books
-    (:func:`~app.services.balance_at.definition_books`) and, for a repeat on
-    each statement's due date, its card's due dates
-    (:func:`~app.services.balance_at.definition_due_dates`): the restatement
+    (:func:`~app.services.balance_at.definition_books`), for a repeat on
+    each statement's due date its card's due dates
+    (:func:`~app.services.balance_at.definition_due_dates`), and on a card the
+    days its rows came onto it
+    (:func:`~app.services.balance_at.definition_card_days`).  The restatement
     asks it of the candidate books and, for an archived definition's scope,
-    of the books as they stand -- the two memos it is handed.
+    of the books as they stand -- the two memos it is handed -- and the revert
+    (:func:`_revert_refusal`) of the books as they stand.
 
     Args:
         definition: The transaction or transfer template, carrying a rule.
@@ -596,6 +627,8 @@ def _resolved_over(
             through.
         due_dates: The ``card account id -> schedule`` memo the due dates
             are read through.
+        card_rows: The :class:`~app.services.balance_at.CardRowMemo` the card
+            days are read through.
 
     Returns:
         The resolved value, or ``None`` when the owner has no pay periods.
@@ -605,9 +638,11 @@ def _resolved_over(
             repeats on a card's due dates and pays no configured card.
     """
     spec = recurrence_spec(definition.recurrence_rule)
+    books = definition_books(definition, books_memo)
     return resolved_with_books(
-        spec, calendar, definition_books(definition, books_memo),
+        spec, calendar, books,
         definition_due_dates(spec, definition, due_dates),
+        definition_card_days(definition, books.opened_on, card_rows),
     )
 
 
@@ -679,10 +714,8 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     (:func:`~app.services.definition_unarchive.books_reading`), a row
     matched to its occurrence by ``occurs_on`` -- over the walk as it
     stands, composed by the ONE composition the opening door takes
-    (:func:`~app.services.balance_at.resolved_with_books` over
-    :func:`~app.services.balance_at.definition_books` and
-    :func:`~app.services.balance_at.definition_due_dates`).  The refusal names
-    the books that hold it: the account it sits on, or its definition's.
+    (:func:`_resolved_over`).  The refusal names the books that hold it: the
+    account it sits on, or its definition's.
 
     **Its known cost, stated rather than rounded off**: a settled row's
     LOCKED fields -- its amount, paycheck, category and due date
@@ -765,10 +798,7 @@ def _revert_refusal(row) -> str | None:
     if books.opened_on is None:
         return None
     try:
-        spec = recurrence_spec(definition.recurrence_rule)
-        resolved = resolved_with_books(
-            spec, calendar, books, definition_due_dates(spec, definition, {}),
-        )
+        resolved = _resolved_over(definition, calendar, {}, {}, CardRowMemo())
         reading = books_reading(resolved, calendar)
     except (RecurrenceResolutionError, RecurrenceGenerationError):
         logger.warning(
@@ -848,7 +878,9 @@ def definition_edit_refusal(
     the SAME composition the walk takes (the pass's memoised resolution,
     :func:`~app.services.recurring_definition.resolved_rule_of`, reading the
     rule's columns and the definition's accounts and ``is_envelope`` off the
-    edited objects).
+    edited objects) -- with what the save says of the rows it adds, so this
+    walk and the regeneration's are one value (task plan#4849).  No refusal
+    turns on it: a refusal names a row, and a row answers with its own day.
 
     Args:
         template: The edited
@@ -868,26 +900,26 @@ def definition_edit_refusal(
         including a definition with no rule, whose rows no walk names, and an
         owner with no pay periods, who has no rows.
     """
-    resolved = resolved_rule_of(template, ctx)
+    resolved = resolved_rule_of(template, ctx, regeneration.comes_on)
     if resolved is None:
         return None
     save_pass = None
     if ctx.scenario is not None:
         save_pass = regeneration.preview_fn(
-            template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-            effective_from=regeneration.effective_from,
+            template,
+            GenerationSchedule.for_pass(ctx, comes_on=regeneration.comes_on),
+            ctx.scenario_id, effective_from=regeneration.effective_from,
         )
-    row = first_row_below_the_books(
-        ctx.calendar(),
-        (DefinitionWalk(resolved, template, restorable, save_pass=save_pass),),
-    )
+    row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
+        resolved, template, restorable, save_pass=save_pass,
+        arriving_on=RowDating.of(template).today if regeneration.moves else None,
+    ),))
     if row is None:
         return None
     return (
         f"This change cannot be saved: {row.described()}, and {row.books()} "
         f"books open {row.holding.opened_on.isoformat()}.  "
-        f"{row.consequence()}  "
-        f"{row.remedy()}, then make the change."
+        f"{row.consequence()}  {row.edit_remedy()}"
     )
 
 

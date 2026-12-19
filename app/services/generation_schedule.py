@@ -39,11 +39,11 @@ costs is an ORDERING rule the write paths must keep, and the rule is stated at
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date
 
 from app.exceptions import RecurrenceWindowError
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar
+from app.services.recurrence import RowsComeOn
 
 
 @dataclass(frozen=True)
@@ -157,20 +157,22 @@ class GenerationSchedule:
             the seam asks of the window -- "is the period this occurrence was
             placed on one I may write into" -- and because the ANSWER a write
             needs, the period itself, already rode in on the placement.
-        comes_on: The day the rows this pass ADDS come onto the card they are on,
-            where the pass is the owner's save of the definition: the "Starts on"
-            day typed in it, or today where an edit typed none.  ``None`` for a pass
+        comes_on: What the owner's save says of the rows this pass ADDS
+            (:class:`~app.services.recurrence.RowsComeOn`), where the pass is that
+            save: the "Starts on" day typed in it, or today where an edit typed none,
+            and the occurrences the definition named before it.  ``None`` for a pass
             that is no such save (a paycheck recorded, an unarchive, a card's terms
             changed), whose rows come on from their own days.  Read for a row on a
-            card alone (:class:`~app.services.card_row_dates.RowDating`, rulings
-            **plan#4836** and **plan#4837**).  The door states it because the rule
-            cannot: a paycheck's repeat stores the payday hosting the typed day
-            (``recurrence_rules.starts_on``).
+            card alone, by the writers (:class:`~app.services.card_row_dates.RowDating`,
+            rulings **plan#4836** and **plan#4837**) and by the walk that decides which
+            rows the books admit (``resolve_generation_plan``).  The door states it
+            because the rule cannot: a paycheck's repeat stores the payday hosting the
+            typed day (``recurrence_rules.starts_on``).
     """
 
     ctx: BalanceContext
     write_period_ids: frozenset[int]
-    comes_on: date | None = None
+    comes_on: RowsComeOn | None = None
 
     @property
     def calendar(self) -> PayCalendar:
@@ -286,7 +288,7 @@ class GenerationSchedule:
 
     @classmethod
     def for_pass(
-        cls, ctx: BalanceContext, *, comes_on: date | None = None,
+        cls, ctx: BalanceContext, *, comes_on: RowsComeOn | None = None,
     ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 

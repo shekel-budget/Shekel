@@ -217,9 +217,10 @@ def materialize_initial_transfers(template, rule, start_period, *, comes_on):
             submitted).  Required by the rule-less path, which refuses without
             it; ignored for a recurring rule, which fans out across the whole
             schedule.
-        comes_on: The "Starts on" day the form stated, ``None`` when the
-            template does not repeat.  A transfer into a card is dated from it
-            (ruling **plan#4837**).
+        comes_on: What the create says of the rows it makes, the "Starts on" day
+            the form stated (:class:`~app.services.recurrence.RowsComeOn`);
+            ``None`` when the template does not repeat.  A transfer into a card
+            is dated from it (ruling **plan#4837**).
 
     Returns:
         A redirect ``Response`` when either path hits an invalid period or the

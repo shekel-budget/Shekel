@@ -161,7 +161,10 @@ def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> date:
 
     **A bill is compared on its DUE day** (ruling **R-PC86**): the day its
     money lands, so a bill due on or before the opening is already inside
-    the opening balance.  **An envelope is compared on its paycheck's LAST
+    the opening balance.  On a card that day is never earlier than the day the
+    row came onto it (rulings plan#4836, plan#4837), which each reader has
+    settled before it asks: the walk in ``ResolvedRecurrence.row_date``, a
+    stored row in its own ``due_date``.  **An envelope is compared on its paycheck's LAST
     day** (ruling **R-PC89**): its row is dated on one day but its money is
     spent across the whole paycheck, so an envelope in the paycheck the books
     open inside is still owed from the opening onward.  The ruling accepted
@@ -169,7 +172,7 @@ def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> date:
     opening balance too, reserved twice until the owner lowers it.
 
     Args:
-        due_on: The row's due day -- the cash day the generator stamps.
+        due_on: The row's due day -- the cash day the passes write on it.
         period_end: The last day of the paycheck the row lives in.
         is_envelope: Whether the row's definition is an envelope (a
             spending budget whose row takes purchases).  A transfer never is.

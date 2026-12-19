@@ -53,6 +53,7 @@ from app.services.card_statement import DueDateSchedule
 from app.services.cash_ledger import books_start
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    CardDays,
     RecurrenceSpec,
     ResolvedRecurrence,
     resolved_spec,
@@ -96,16 +97,18 @@ class DefinitionBooks:
 
 def resolved_with_books(
     spec: RecurrenceSpec, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: DueDateSchedule | None,
+    due_dates: DueDateSchedule | None, card_days: CardDays | None,
 ) -> ResolvedRecurrence | None:
-    """Return what *spec* MEANS on *calendar*, with *books* and *due_dates* attached.
+    """Return what *spec* MEANS on *calendar*, with what its definition decides attached.
 
     **The ONE composition of a recurrence with what its DEFINITION decides**
     (plan step ``pay_calendar:C18-a``): the pure resolution
     (:func:`~app.services.recurrence.resolved_spec`) with the books floor and
     the envelope flag laid on it, and since plan step ``credit_card:CC-6``
     (plan#2787) the card's due dates a repeat on each statement's due date
-    walks (:func:`~._definition_due_dates.definition_due_dates`).  Two
+    walks (:func:`~._definition_due_dates.definition_due_dates`), and since
+    its task plan#4849 the days its rows came onto their card, which the
+    books compare (:func:`~._definition_card_days.definition_card_days`).  Two
     callers, one body:
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` memoises it
     for every reader of a definition's occurrences, keyed by exactly these
@@ -117,7 +120,8 @@ def resolved_with_books(
     (ruling **R-PC97**) of the books as they stand.  Each hands the due
     dates the same producer reads, so a due-date repeat is walked with its
     dates on every path; one composed with ``None`` is refused by the walk
-    (``recurrence._occurrence``), never walked as no dates.
+    (``recurrence._occurrence``), never walked as no dates.  Each hands the
+    card days the same way, read over the books it hands.
 
     Args:
         spec: The authored recurrence.
@@ -126,10 +130,15 @@ def resolved_with_books(
         due_dates: The destination card's due dates for a repeat on each
             statement's due date, ``None`` for every other unit
             (:func:`~._definition_due_dates.definition_due_dates`'s answer).
+        card_days: The days its rows came onto the card they are on, ``None``
+            off a card
+            (:func:`~._definition_card_days.definition_card_days`'s answer
+            over *books*).
 
     Returns:
-        The resolved value with ``books_opened_on``, ``is_envelope`` and
-        ``due_dates`` set, or ``None`` when the owner has no pay periods.
+        The resolved value with ``books_opened_on``, ``is_envelope``,
+        ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
+        pay periods.
 
     Raises:
         RecurrenceResolutionError: See
@@ -140,7 +149,7 @@ def resolved_with_books(
         return None
     return replace(
         resolved, books_opened_on=books.opened_on,
-        is_envelope=books.is_envelope, due_dates=due_dates,
+        is_envelope=books.is_envelope, due_dates=due_dates, card_days=card_days,
     )
 
 

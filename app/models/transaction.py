@@ -455,7 +455,7 @@ class Transaction(
     occurs_on = db.Column(db.Date, nullable=True)
     # The day a REPEATING row came onto the card it is on (ruling **plan#4836**).  A card
     # counts a row from its date, so such a row is due the later of this day and the one
-    # its rule gives it (``card_today.day_on_a_card``), and each regeneration works that
+    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
     # date out again from here.  The recurrence engine writes it
     # (``card_row_dates.RowDating``, which says which day it is).
     #

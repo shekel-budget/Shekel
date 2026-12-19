@@ -40,7 +40,6 @@ rule that every write of a transfer goes through ``transfer_service``
 (the transfer paragraph of ``CLAUDE.md``'s Architecture).
 """
 import logging
-from datetime import date
 from typing import Any
 
 from flask import Response, abort, flash, request
@@ -57,6 +56,7 @@ from app.services import transfer_recurrence
 from app.services.cash_ledger import resolve_transfer_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence import RowsComeOn
 from app.utils.auth_helpers import get_or_404
 
 logger = logging.getLogger(__name__)
@@ -265,7 +265,7 @@ TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
 
 
 def generate_transfers_for_all_periods(
-    template: TransferTemplate, *, comes_on: date | None = None,
+    template: TransferTemplate, *, comes_on: RowsComeOn | None = None,
 ) -> None:
     """Seed a template's Transfer instances across the user's pay periods.
 
@@ -293,7 +293,8 @@ def generate_transfers_for_all_periods(
     Args:
         template: The flushed :class:`TransferTemplate` whose recurrence
             rule drives generation.
-        comes_on: The "Starts on" day the create form stated
+        comes_on: What the create says of its rows, from the "Starts on" day its
+            form stated
             (:attr:`~app.services.generation_schedule.GenerationSchedule.comes_on`).
             ``None`` from the investment and loan pages, whose transfers go into no
             card.

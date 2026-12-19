@@ -133,6 +133,7 @@ from app.services.recurrence._offer import (
     follows_card_due_dates,
     require_authorable_cadence,
 )
+from app.services.recurrence._card_days import CardDays, day_on_a_card
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
     RecurrenceSpec,
@@ -167,7 +168,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     the pay-period normalisation and the cycle phase, both stated in the module
     docstring.
 
-    Pylint: ``too-many-instance-attributes`` (13/7) -- the first ten are what
+    Pylint: ``too-many-instance-attributes`` (14/7) -- the first ten are what
     one recurrence means, read as a flat unit by a single consumer, and the
     plan's END-state table (section 3) carries all but ``offset_periods``; the
     ninth, ``max_per_month``, joined at plan step salary:R15-a as the
@@ -182,7 +183,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     flat, each read on its own by the walk -- the floor by the comparison,
     the flag by :meth:`books_day`.  The thirteenth, ``due_dates``, is a fact
     about the definition's DESTINATION the read pass attaches the same way
-    (plan step credit_card:CC-6), read by the walk alone.  Pairing
+    (plan step credit_card:CC-6), read by the walk alone; the fourteenth,
+    ``card_days``, is a fact about its ROWS attached beside it (task
+    plan#4849), read by :meth:`row_date` alone.  Pairing
     ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
     every consumer unwrap a two-field object to ask for a date, and since this
     step the pair cannot disagree, so there is nothing for a wrapper to police.
@@ -327,6 +330,15 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             is refused by the walk (``_occurrence``) rather than answered
             with no dates, which would read as a payment that never falls
             due.
+        card_days: The days the definition's rows came onto the card it is
+            on (:class:`~app.services.recurrence.CardDays`, task plan#4849),
+            which :meth:`row_date` dates a row no earlier than; ``None``
+            where no card counts its rows from their dates (off a card, an
+            envelope, the card's own worked-out payment) and where no books
+            bound it.  **:func:`resolve` leaves it ``None``**: the days are
+            the ROWS', read from the database
+            (``balance_at.definition_card_days``) and attached by the same
+            composition.
     """
 
     offset_periods: int
@@ -342,6 +354,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     books_opened_on: date | None = None
     is_envelope: bool = False
     due_dates: DueDateSchedule | None = None
+    card_days: CardDays | None = None
 
     def __post_init__(self) -> None:
         """Refuse a value whose first occurrence and nominal day disagree.
@@ -441,17 +454,26 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         return coordinate.day_of_month
 
     def row_date(self, occurrence: date, period: DerivedPeriod) -> date:
-        """Return the day the row this recurrence generates for *occurrence* is due.
+        """Return the day the row for *occurrence* is due, as the books compare it.
 
-        **The day** :func:`~app.services.recurrence.compute_due_date`
-        **stamps on that row, from this value's own coordinates** (plan step
-        ``pay_calendar:C18-a``, ruling **R-PC86**).  Both hand one body --
-        :func:`~app.services.recurrence._row_day.date_row` -- the placed
-        occurrence and the cadence's unit and placement, so the day the walk
-        bounds by the books and the day the written row carries are one
-        derivation: the occurrence for a calendar cadence funded by the
-        paycheck containing it, the funding payday for every other (plan
-        steps recurrence:R5-a and R8-b, rulings **R-R94** / **R-R95**).
+        **Two steps, each the one the writers take.**  The repeat's own day is
+        :func:`~app.services.recurrence._row_day.date_row`'s, the body
+        :func:`~app.services.recurrence.compute_due_date` also hands the
+        placed occurrence and the cadence's unit and placement (plan step
+        ``pay_calendar:C18-a``, ruling **R-PC86**): the occurrence for a
+        calendar cadence funded by the paycheck containing it, the funding
+        payday for every other (plan steps recurrence:R5-a and R8-b, rulings
+        **R-R94** / **R-R95**).  Then, on a card, no earlier than the day the
+        row came onto it (:func:`~app.services.recurrence.day_on_a_card` over
+        :attr:`card_days`), as ``card_row_dates.RowDating`` dates the row it
+        writes (task plan#4849; until then this read the first step alone, and
+        finding plan#4848 is the rows that dropped).
+
+        **Asked for the books' comparison and nothing else**
+        (:meth:`books_day`): :attr:`card_days` holds no row answering an
+        occurrence after the books open, so for one of those a card's row can
+        be due later than this says.  What day a STORED row is due is its own
+        ``due_date``.
 
         Args:
             occurrence: The date the cadence names, off the placement.
@@ -461,8 +483,12 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             The due day.
         """
-        return date_row(
-            occurrence, period, unit=self.unit, placement=self.placement,
+        return day_on_a_card(
+            date_row(
+                occurrence, period, unit=self.unit, placement=self.placement,
+            ),
+            None if self.card_days is None
+            else self.card_days.since(occurrence, period),
         )
 
     def books_day(self, occurrence: date, period: DerivedPeriod) -> date:
@@ -844,8 +870,9 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         # fourth-Thursday rule every 12 months walks 2026-11-26, 2027-11-25,
         # 2028-11-23 under either spelling (plan step recurrence:R8-c).
         weekday_reading=spec.weekday_reading,
-        # ``books_opened_on`` stays ``None`` and ``is_envelope`` ``False``:
-        # facts about the DEFINITION and its ACCOUNTS, read by the read pass
-        # that attaches both (``BalanceContext.resolved_for``), for the
+        # ``books_opened_on`` and ``card_days`` stay ``None`` and
+        # ``is_envelope`` ``False``:
+        # facts about the DEFINITION, its ACCOUNTS and its ROWS, read by the
+        # read pass that attaches them (``BalanceContext.resolved_for``), for the
         # reason the closing's derived half is left empty above.
     )

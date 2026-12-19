@@ -55,7 +55,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import stated_price
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.recurrence import definition_recurs
+from app.services.recurrence import RowsComeOn, definition_recurs
 from app.utils.digit_strings import parse_row_id
 
 
@@ -592,17 +592,17 @@ class PreEditTemplateState:
             :func:`account_question`).  ``None`` at the transfer doors: a
             transfer definition names two accounts, and task plan#3237 asks
             no account question of one.
-        comes_on: The day the rows the save adds come onto a card
-            (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`),
-            or ``None`` from a door that edits no definition, an unarchive or a
-            loan's sync.  Taken here because the save overwrites the stored start it
-            is read against.
+        comes_on: What the save says of the rows it adds to a card
+            (:func:`~app.services.recurring_definition.rows_an_edit_adds`), or
+            ``None`` from a door that edits no definition, an unarchive or a
+            loan's sync.  Taken here because the save overwrites the stored start
+            and the occurrences it is read against.
     """
 
     series: tuple[tuple[date, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
-    comes_on: date | None
+    comes_on: RowsComeOn | None
 
 
 def choices_asked(

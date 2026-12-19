@@ -25,9 +25,9 @@ the engine's chooser asks it, and ``one_off`` imports the engine.
 
 **Rulings plan#4836 and plan#4837**: a repeating row saves the day it came onto its card
 (``on_card_from``) and is due the later of that day and the one its rule gives it.
-:func:`day_on_a_card` is that rule and :func:`rule_day_of_row` is it read off a stored
-row, for every reader that asks what day a row's repeat gives it; which day a row came
-onto its card is :mod:`app.services.card_row_dates`'s.
+:func:`~app.services.recurrence.day_on_a_card` is that rule and :func:`rule_day_of_row` is
+it read off a stored row, for every reader that asks what day a row's repeat gives it;
+which day a row came onto its card is :mod:`app.services.card_row_dates`'s.
 """
 
 from datetime import date
@@ -37,7 +37,11 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
-from app.services.recurrence import compute_due_date, period_of_occurrence
+from app.services.recurrence import (
+    compute_due_date,
+    day_on_a_card,
+    period_of_occurrence,
+)
 from app.utils.dates import display_today
 
 
@@ -61,35 +65,13 @@ def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | No
     return display_today() if is_revolving(account) and not is_envelope else None
 
 
-def day_on_a_card(day: date, since: date | None) -> date:
-    """Return the day a row due on *day* is dated, on a card since *since*.
-
-    **A card counts a row from its date** (ruling plan#2926) and a true-up holds what is
-    dated on or before it (ruling plan#2963), so a row dated before it came onto the card
-    is one a true-up made in between takes for money already in the card's balance, and it
-    is never paid.  A row is therefore dated no earlier than the day it came on (rulings
-    **plan#2965**, **plan#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
-    trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and Jan 30 pays $0.00;
-    dated Jan 22 Jan 30 pays $100.00.
-
-    Args:
-        day: The day it would be due off a card: its paycheck's first day, or the one
-            its rule gives it.
-        since: The day it came onto the card, or ``None`` for a row no card counts from
-            its date.
-
-    Returns:
-        The later of the two, or *day* where *since* is ``None``.
-    """
-    return day if since is None else max(day, since)
-
-
 def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
     """Return the day repeating *row*'s rule dates it, sitting in *period*.
 
     What the passes wrote, read back: the rule's day for the occurrence the row answers,
-    no earlier than the day the row came onto its card (:func:`day_on_a_card`).  A reader
-    asking the rule alone would call a row the card dated a moved one.
+    no earlier than the day the row came onto its card
+    (:func:`~app.services.recurrence.day_on_a_card`).  A reader asking the rule alone
+    would call a row the card dated a moved one.
 
     Args:
         row: A row answering an occurrence, its ``template`` and rule loaded or loadable.

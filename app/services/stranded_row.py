@@ -70,6 +70,10 @@ class StrandedRow:
         dropped: Whether its schedule's walk drops its occurrence, so a
             later maintain pass would retire it: the "stop being planned"
             half of the refusal.
+        clears_tomorrow: Whether the same save made tomorrow strands nothing:
+            it moves the definition onto a card whose books open today, and
+            every row it would strand is dated today by arriving (ruling
+            **plan#4879**).  Read by :meth:`edit_remedy` alone.
     """
 
     name: str
@@ -78,6 +82,7 @@ class StrandedRow:
     is_hidden: bool = False
     holding: BooksHolding | None = None
     dropped: bool = True
+    clears_tomorrow: bool = False
 
     def described(self) -> str:
         """Return the row as the refusals name it: its name and the day compared.
@@ -124,6 +129,20 @@ class StrandedRow:
         if self.is_hidden:
             return f'Unarchive "{self.name}", mark that item paid or cancel it'
         return "Mark it paid or cancel it first"
+
+    def edit_remedy(self) -> str:
+        """Return what the owner does about a refused EDIT, its last sentence.
+
+        Returns:
+            :meth:`remedy`, ``, then make the change.`` -- and for a move that
+            only today refuses (:attr:`clears_tomorrow`), ``, then make the
+            change, or move it tomorrow.``  The day a card's books open stays
+            inside them, so a bill moved onto it that day is already in the
+            opening balance; tomorrow it is dated tomorrow, outside it
+            (ruling **plan#4879**).
+        """
+        tomorrow = ", or move it tomorrow" if self.clears_tomorrow else ""
+        return f"{self.remedy()}, then make the change{tomorrow}."
 
     def consequence(self) -> str:
         """Return what the save would do to the row, the refusals' middle sentence.

@@ -242,9 +242,10 @@ only ``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
+``_definition_card_days`` (since task plan#4849),
 ``_definition_due_dates``, ``_definition_walk``, ``_fold``, ``_landing``,
-``_least_payment`` and ``_statements_due`` -- the ten modules that import no
-sibling at runtime (an AST census of 2026-12-15, on the merge of plan step
+``_least_payment`` and ``_statements_due`` -- the eleven modules that import no
+sibling at runtime (an AST census of 2026-12-15 counted ten, on the merge of plan step
 credit_card:CC-6's branch with ``dev``, after plan task plan#4520 made every
 import of ``_context`` type-only, which brought ``_definition_walk`` down).
 The census of 2026-09-12 named five, and both sides
@@ -259,7 +260,8 @@ recurrence:R7d-f-2.)  ``_context`` sits at the TOP since plan task plan#4520
 rule's door its amount basis binds), ``_cash_estimate``, ``_cash_fold``,
 ``_plan`` and ``_resolution`` (the records its caches hold), ``_memoize``,
 ``_definition_books`` and ``_recurrence_memos`` (its mixin, ruling R-BAL146,
-which imports ``_definition_books`` and ``_definition_due_dates``), and no
+which imports ``_definition_books``, ``_definition_card_days`` and
+``_definition_due_dates``), and no
 module of the package imports it at runtime: each names ``BalanceContext`` as
 a type only, and only this package's face, above, imports it to export it.
 ``_memoize_once`` lives in ``_memoize`` (in ``_context`` until
@@ -316,6 +318,7 @@ from ._definition_books import (
     resolved_with_books,
     row_books_opened_on,
 )
+from ._definition_card_days import CardRowMemo, definition_card_days
 from ._definition_due_dates import definition_due_dates
 from ._memoize import require_scenario
 from ._grid import (
@@ -427,6 +430,7 @@ __all__ = [
     "ZERO",
     "BalanceContext",
     "BooksSpan",
+    "CardRowMemo",
     "CashAnchorCorrection",
     "CashAnchorHistory",
     "CashAnchorRow",
@@ -463,6 +467,7 @@ __all__ = [
     "cash_outstanding_difference",
     "confirmed_view",
     "definition_books",
+    "definition_card_days",
     "definition_due_dates",
     "definition_money_accounts",
     "empty_grid_view",

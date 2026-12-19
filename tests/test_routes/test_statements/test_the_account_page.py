@@ -6,6 +6,8 @@ from datetime import date
 import logging
 import re
 
+import pytest
+
 from app.models.statement_import import StatementImport
 from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
@@ -413,6 +415,64 @@ class TestTheAccountPageLinksHere:
         assert "placed at 2026-03-03" in message
         assert "states it as of 2026-03-09" in message
 
+    @pytest.mark.parametrize(
+        "stated, placed_on, says",
+        [
+            # The first file's record works back to 120.00 before 03-01
+            # (100.00 at 03-01, plus the 20.00 charged that day), and
+            # 120.00 - 20.00 - 25.00 + 1,500.00 - 4.00 = 1,571.00 at 03-04.
+            ("1571.00", date(2026, 3, 4), "agrees with the statements already"),
+            # No day's closing is 999.00, and the record it was checked
+            # against lies INSIDE the file: the sentence says when that was
+            # recorded, never that it lies before the file.
+            (
+                "999.00", None,
+                "which no day it covers reconciles with what was already "
+                "recorded before it was imported",
+            ),
+        ],
+    )
+    def test_a_LONGER_export_is_checked_against_the_balance_INSIDE_it(
+        self, auth_client, db, seed_user, stated, placed_on, says,
+    ):
+        """Ruling **plan#4859**, on the receipt: the record reached this file.
+
+        The first file proves 1,575.00 at 03-03 over 03-02..03-03.  This one
+        starts a day earlier and ends a day later, so nothing prices the day
+        before it and its opening is worked back from the record inside it.
+        Neither outcome may read as the gap's: no span is missing.
+        """
+        _upload(auth_client, seed_user["account"].id, _payload())
+
+        response = _upload(
+            auth_client, seed_user["account"].id,
+            build.build(
+                build.chained(
+                    "120.00",
+                    [
+                        (date(2026, 3, 1), "-20.00", "POS DEBIT (Food Lion)"),
+                        *_ENTRIES,
+                        (date(2026, 3, 4), "-4.00", "POS DEBIT (Food Lion)"),
+                    ],
+                    with_running=False,
+                ),
+                balance_as_of="03/04/2026", stated_balance=stated,
+            ),
+            filename="longer.csv",
+        )
+        toasts = _flash_toasts(response.get_data(as_text=True))
+
+        assert len(toasts) == 1
+        category, message = toasts[0]
+        assert says in message
+        assert "Importing the span that is missing" not in message
+        assert category == ("warning" if placed_on is None else "success")
+        longer = (
+            db.session.query(StatementImport)
+            .filter_by(file_name="longer.csv").one()
+        )
+        assert _placed_on(seed_user["account"].id, longer.id) == placed_on
+
     def test_the_receipt_says_how_many_PLACEMENTS_the_import_released(
         self, auth_client, db, seed_user, caplog,
     ):
@@ -683,12 +743,13 @@ class TestTheAccountPageLinksHere:
         ruling **bank_import:R-BI35**: the record reached the file and no day
         reconciled it (this case: the date-range export shape, whose header
         states a figure its own lines cannot reach), or nothing recorded
-        reached back to the file's first day (a file after a coverage gap
-        while a level stands,
+        reached the file (a file after a coverage gap while a level stands,
         ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  The
         row cannot tell them apart -- the cause is known at the resolve
         alone, and the receipt says it -- so the badge names both.  *It said
-        "its one cause" until the ruling, whose arm created the second.*
+        "its one cause" until the ruling, whose arm created the second*, and
+        "before the file's first day" until rulings **plan#4859** and
+        **plan#4870** let a balance on a day INSIDE the file check it.
         """
         _upload(auth_client, seed_user["account"].id, _payload())
         # ADJACENT to the first file's last day, so the recorded opening is
@@ -716,8 +777,8 @@ class TestTheAccountPageLinksHere:
         assert badge is not None, "the unplaced figure renders no badge"
         assert badge.group(1).replace("&#39;", "'") == (
             "No day holds this figure: either no day this file covers "
-            "reconciled it with what was already recorded before the file's "
-            "first day, or nothing already recorded reached back that far to "
+            "reconciled it with what was already recorded before it was "
+            "imported, or nothing already recorded reached this file to "
             "check it. A later import can place a balance again."
         )
         assert "released" not in badge.group(1)

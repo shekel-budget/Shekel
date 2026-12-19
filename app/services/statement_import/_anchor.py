@@ -100,7 +100,12 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import AnchorRelease
 
-from ._balance import fold_bank_balances, standing_bank_levels
+from ._balance import (
+    BankBalances,
+    fold_bank_balances,
+    standing_bank_levels,
+    walk_rank,
+)
 from ._errors import StatementBalanceUnexplained
 from ._integrity import opening_balance
 from ._line import ParsedStatement
@@ -188,14 +193,16 @@ class ImportedBalance:
             can carry no release.  ``None`` with :attr:`effective_on` ``None``
             means the figure was never placed.
         opening_known: Whether the resolve had an opening to check the claim
-            against -- the file's own chain or the recorded walk (``True``) --
-            or none: the window's opening lay in a coverage gap, or the
-            account's record priced no day at all (``False``).  Known only at
+            against -- the file's own chain, the recorded walk, or a
+            recorded balance on one of the file's own days worked back to
+            its first (``True``) -- or none: nothing recorded reached the
+            file (a coverage gap), or the account's record priced no day at
+            all (``False``).  Known only at
             the resolve, like :attr:`day_is_solved`, so the read model leaves
             it ``None``.  The receipt reads it to say WHY an unplaced figure
             was not placed (ruling **bank_import:R-BI35**): "no day
             reconciles it with what was recorded" and "nothing recorded
-            reaches back to it" call for different acts of the owner.
+            reaches it" call for different acts of the owner.
         day_is_solved: Whether :attr:`effective_on` was WORKED OUT from a
             balance the app already held, rather than assumed.  ``False`` for
             an unplaced figure and for the last arm of :func:`resolve_anchor`,
@@ -258,12 +265,14 @@ class KnownOpening:
 
 @dataclass(frozen=True)
 class CoverageGap:
-    """The day before a window lies in a GAP: the record prices other days, not it.
+    """Nothing recorded reaches this window, though the record prices other days.
 
     Ruling **bank_import:R-BI35** (plan step ``bank_import:X-f6b-2``): what
     :func:`window_opening` answers when no run of the account's recorded
-    lines reaches the day before a window's first day, while some run IS
-    anchored -- a span nobody imported lies between them.  A value of its own
+    lines prices the day before a window's first day or any day inside the
+    window, while some run IS anchored -- a span nobody imported lies between
+    them.  *It answered a window the record reached only from INSIDE the same
+    way until rulings **plan#4859** and **plan#4870***.  A value of its own
     rather than the ``None`` a first import gets, because the two send
     :func:`resolve_anchor` to different arms: a first import has nothing to
     check against and ASSUMES a day, saying so; a window after a gap has a
@@ -426,56 +435,160 @@ def _refuse_self_contradiction(
     )
 
 
-def window_opening(
-    account_id: int, day: date,
-) -> "KnownOpening | CoverageGap | None":
-    """Return what this account's RECORDED statements say of the day before *day*.
+def _held_at_end_of(
+    folded: BankBalances, day: date,
+) -> "KnownOpening | None":
+    """Return the balance *folded* priced at the end of *day*, as an opening.
 
-    **The balance before any line posted on *day* is the balance at the END of
+    The one place a priced day becomes a :class:`KnownOpening`, so every
+    opening carries the same cap: never stronger than ``corroborated``, and
+    never stronger than the anchor of the run that priced the day
+    (:func:`recorded_opening_before` says why).
+
+    Args:
+        folded: A fold that sampled *day*.
+        day: The day whose end balance is wanted.
+
+    Returns:
+        The :class:`KnownOpening`, or ``None`` when no run prices the day.
+    """
+    balance = folded.balances.get(day)
+    if balance is None:
+        return None
+    return KnownOpening(
+        amount=balance,
+        evidence=weaker_of(
+            StatementBalanceEvidenceEnum.CORROBORATED,
+            folded.anchor_for(day).evidence,
+        ),
+    )
+
+
+def _opening_worked_back(
+    parsed: ParsedStatement, folded: BankBalances,
+) -> "KnownOpening | None":
+    """Return the file's opening worked back from a balance known INSIDE its window.
+
+    Rulings **plan#4859** and **plan#4870**: a file that starts before an
+    earlier one holds the lines nobody had recorded, so a balance the record
+    already prices on one of the file's days reaches the file's first day
+    through the file's own lines::
+
+        opening = balance at the end of day d - sum(file lines through d)
+
+    File 1 holds 03-05 ``-10.00`` and 03-10 ``-5.00`` and placed ``965.00``
+    on 03-10; file 2 runs 03-01 to 03-12 and adds ``-20.00`` on 03-01.  The
+    record prices 03-04 at ``965.00 + 15.00 = 980.00``, so the account held
+    ``980.00 + 20.00 = 1,000.00`` before 03-01.  Until the rulings that window
+    read as a :class:`CoverageGap`: its claim was placed nowhere while its
+    fresh lines withdrew the ``965.00``.
+
+    **``d`` is the day before a recorded run's first day**, which the run
+    prices and which is inside the window whenever the run reaches the window
+    and not the day before it.  So the recorded days are walked by the one
+    fold, over the lines their balance was worked out with, exactly as they
+    are when the record reaches the day before the window; the file's own
+    lines carry only the days nothing recorded.  Where the file adds a line
+    inside the recorded stretch, the opening is therefore unmoved by it.
+
+    **Two runs may begin inside one window, and the walk's own rule picks**
+    (:func:`~._balance.walk_rank`: the strongest anchor, then the latest),
+    because the import is about to merge them into one run that rule anchors.
+    Where the two disagree the weaker moves nothing (ruling **R-BAL66**); it
+    is the agreement page's checkpoint to report while it stands.
+
+    Args:
+        parsed: The file: its lines and the window it declares.
+        folded: The fold over every day of that window, in which the day
+            before the window is unpriced.
+
+    Returns:
+        The :class:`KnownOpening`, no stronger than the balance it was worked
+        back from, or ``None`` when no anchored run begins inside the window.
+    """
+    begun_inside = [
+        run for run in folded.runs
+        if run.anchor is not None
+        and parsed.declared_start
+        <= run.first_day - _ONE_DAY
+        <= parsed.declared_end
+    ]
+    if not begun_inside:
+        return None
+    run = max(
+        begun_inside,
+        key=lambda run: walk_rank(run.anchor.evidence, run.anchor.day),
+    )
+    known_on = run.first_day - _ONE_DAY
+    held = _held_at_end_of(folded, known_on)
+    return KnownOpening(
+        amount=held.amount - sum(
+            (
+                line.amount for line in parsed.lines
+                if line.posted_on <= known_on
+            ),
+            Decimal("0.00"),
+        ),
+        evidence=held.evidence,
+    )
+
+
+def window_opening(
+    account_id: int, parsed: ParsedStatement,
+) -> "KnownOpening | CoverageGap | None":
+    """Return what this account's RECORDED statements say *parsed* opens on.
+
+    **The balance before the window's first line is the balance at the END of
     the day before it**, so this asks :func:`~._balance.fold_bank_balances` for
-    that one day rather than restating the walk.  That is not tidiness: this
+    that day rather than restating the walk.  That is not tidiness: this
     function and the report added at plan step ``bank_import:X-f6e-2`` both
     answer "what does the bank's own record say this account held", and two
     spellings of one quantity is the shape that put ``$15.96`` between the cash
     scalar and the cash series on the real Checking account.
 
     **Three answers, from the ONE fold** (ruling **bank_import:R-BI35**, plan
-    step ``bank_import:X-f6b-2``): the opening, priced; a :class:`CoverageGap`,
-    when the day is unpriced while some run of the record is anchored; or
-    ``None``, when no run is anchored at all and so the record prices no day.
-    The import door resolves a file's claim against this
-    (:func:`resolve_anchor`), and the last two are why: a true first import
-    has nothing to check against, and a window after a gap had a record that
-    did not reach it.  Whether ANY run is anchored is read off the same fold
-    (:attr:`~._balance.BankBalances.prices_any_day`) rather than by asking
-    for the standing levels a second time -- the held cut of this step did
-    that, and also counted a standing level no run reaches, which prices
+    step ``bank_import:X-f6b-2``): the opening, priced -- on the day before
+    the window, or failing that worked back from a day inside it
+    (:func:`_opening_worked_back`, rulings **plan#4859** and **plan#4870**);
+    a :class:`CoverageGap`, when the record prices neither while some run of
+    it is anchored; or ``None``, when no run is anchored at all and so the
+    record prices no day.  The import door resolves a file's claim against
+    this (:func:`resolve_anchor`), and the last two are why: a true first
+    import has nothing to check against, and a window after a gap had a record
+    that did not reach it.  Whether ANY run is anchored is read off the same
+    fold (:attr:`~._balance.BankBalances.prices_any_day`) rather than by
+    asking for the standing levels a second time -- the held cut of this step
+    did that, and also counted a standing level no run reaches, which prices
     nothing and would have left every later claim unsolved for good.
 
     Args:
         account_id: The account to walk.
-        day: The window's first day; the opening is the balance BEFORE any
-            line posted on it.
+        parsed: The file being imported, none of it recorded yet: its window,
+            and the lines a balance inside the window is worked back over.
 
     Returns:
         The :class:`KnownOpening`, a :class:`CoverageGap`, or ``None``, as
         above.
 
-    **The evidence comes back with the figure, and never stronger than
-    ``corroborated``**: :func:`recorded_opening_before` says why.
+    **It must be read before the file's own lines are recorded**: they extend
+    the runs this reads, and they can withdraw the very level it works back
+    from (:func:`release_anchors_from`).
     """
-    day_before = day - timedelta(days=1)
-    folded = fold_bank_balances(account_id, [day_before])
-    balance = folded.balances.get(day_before)
-    if balance is None:
-        return CoverageGap() if folded.prices_any_day else None
-    return KnownOpening(
-        amount=balance,
-        evidence=weaker_of(
-            StatementBalanceEvidenceEnum.CORROBORATED,
-            folded.anchor_for(day_before).evidence,
-        ),
+    day_before = parsed.declared_start - _ONE_DAY
+    folded = fold_bank_balances(
+        account_id,
+        [
+            day_before + _ONE_DAY * count
+            for count in range((parsed.declared_end - day_before).days + 1)
+        ],
     )
+    opening = _held_at_end_of(folded, day_before)
+    if opening is not None:
+        return opening
+    if not folded.prices_any_day:
+        return None
+    worked_back = _opening_worked_back(parsed, folded)
+    return CoverageGap() if worked_back is None else worked_back
 
 
 def recorded_opening_before(
@@ -483,10 +596,11 @@ def recorded_opening_before(
 ) -> "KnownOpening | None":
     """Return what this account's RECORDED statements say it held before *day*.
 
-    :func:`window_opening`'s answer with a gap and an unpriced account read
-    alike, as ``None``: the question "what did the record say it held", for a
-    reader that does not resolve a claim and so does not need to know why
-    nothing is said.  One producer, so the two cannot price a day apart.
+    The question "what did the record say it held", for a reader with no file
+    in hand: the first of :func:`window_opening`'s answers, from the same fold
+    through the same :func:`_held_at_end_of`, so the two cannot price a day
+    apart.  A gap and an unpriced account read alike, as ``None``, because
+    such a reader resolves no claim and has no use for why nothing is said.
 
     Args:
         account_id: The account to walk.
@@ -528,8 +642,10 @@ def recorded_opening_before(
     receipt SAYS which -- an unchecked claim the owner is told about beats a
     checked one that is false.
     """
-    opening = window_opening(account_id, day)
-    return opening if isinstance(opening, KnownOpening) else None
+    day_before = day - _ONE_DAY
+    return _held_at_end_of(
+        fold_bank_balances(account_id, [day_before]), day_before,
+    )
 
 
 def resting_on(
@@ -639,12 +755,12 @@ def resolve_anchor(
             invariant.  The lines may be EMPTY (a feed sync over a quiet
             window states a balance and no line); only the file-chain arm
             reads a line, and an empty file carries no chain.
-        recorded: What the account's already-recorded statements say of the
-            day before the window's first day (:func:`window_opening`): the
-            balance it held, with the strength of that claim; a
+        recorded: What the account's already-recorded statements say this
+            window opens on (:func:`window_opening`): the balance held the day
+            before its first day, with the strength of that claim; a
             :class:`CoverageGap`, when the record prices other days and does
-            not reach this one; or ``None``, when the record prices no day at
-            all -- a true first import.
+            not reach this window; or ``None``, when the record prices no day
+            at all -- a true first import.
 
     Returns:
         The :class:`ImportedBalance`, or ``None`` when the file states no
@@ -713,12 +829,12 @@ def resolve_anchor(
             opening_known=True,
         )
     if isinstance(recorded, CoverageGap):
-        # The record prices other days and does not reach the day before this
-        # window: a span nobody imported.  Assuming a day here would place the
-        # claim as a level with no check (ruling **R-BI35**); recorded
-        # unsolved, it is visible and governs nothing.  Once someone imports
-        # the missing span, a later window's opening is priced and solves its
-        # own.
+        # The record prices other days and reaches neither the day before this
+        # window nor any day in it: a span nobody imported.  Assuming a day
+        # here would place the claim as a level with no check (ruling
+        # **R-BI35**); recorded unsolved, it is visible and governs nothing.
+        # Once someone imports the missing span, a later window's opening is
+        # priced and solves its own.
         return ImportedBalance(
             **claim, effective_on=None, evidence=None, day_is_solved=False,
             opening_known=False,

@@ -4,10 +4,12 @@ Ruling **bank_import:R-BI35** (plan step ``bank_import:X-f6b-2``): the import
 door's ASSUMED arm -- a day guessed for a claim with nothing to check it
 against -- fires for a TRUE first import only, meaning the account's record
 prices no day at all.  When the record prices other days and does not reach
-the day before a file's window (a span nobody imported lies between them), the
+the file's window (a span nobody imported lies between them), the
 claim is recorded UNSOLVED and places no level.  Until the ruling the assumed
 arm fired for both, so a CSV imported after a gap placed its header as a level
-on a guessed day with nothing to expose a wrong figure.
+on a guessed day with nothing to expose a wrong figure.  A record that
+reaches a day INSIDE the window is not a gap (rulings **plan#4859** and
+**plan#4870**): ``test_worked_back_opening`` holds that half.
 
 The cases run the arm three ways: pure (:func:`resolve_anchor` over a stated
 opening), through the one opening read that tells the three states apart
@@ -59,6 +61,13 @@ def _claiming(stated, stated_on, lines, start, end):
         declared_end=end,
         stated_balance=Decimal(stated),
         stated_balance_on=stated_on,
+    )
+
+
+def _opening_on(account_id, day):
+    """Return :func:`window_opening`'s answer for a file of one line on *day*."""
+    return window_opening(
+        account_id, _claiming("0.00", day, [(day, "-4.00")], day, day),
     )
 
 
@@ -155,7 +164,7 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
         self, app, db, seed_user,
     ):
         """Nothing recorded: ``None``, the first-import state."""
-        assert window_opening(seed_user["account"].id, date(2026, 3, 2)) is None
+        assert _opening_on(seed_user["account"].id, date(2026, 3, 2)) is None
 
     def test_a_day_the_run_reaches_is_priced_and_a_day_past_a_gap_is_a_gap(
         self, app, db, seed_user,
@@ -168,8 +177,8 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
         _upload(seed_user, _MARCH_2_TO_3, "1575.00", "03/03/2026", "march.csv")
         account_id = seed_user["account"].id
 
-        priced = window_opening(account_id, date(2026, 3, 4))
-        gap = window_opening(account_id, date(2026, 3, 10))
+        priced = _opening_on(account_id, date(2026, 3, 4))
+        gap = _opening_on(account_id, date(2026, 3, 10))
 
         assert priced == KnownOpening(Decimal("1575.00"), _UNCORROBORATED)
         assert isinstance(gap, CoverageGap)
@@ -249,8 +258,11 @@ class TestThroughTheUploadDoor:
         """A released level prices nothing, so it must not keep the account
         out of the first-import arm, or no statement could place a level
         again.  The first file's level (03-03) is released by a second file
-        that freshly records a line on 03-01, before it; that second file's
-        own opening (02-28) is a gap, so it places nothing.  The account now
+        that freshly records a line on 03-01, before it.  That second file's
+        opening is worked back from the first's record (ruling
+        **plan#4870**): 1,575.00 - 1,500.00 + 25.00 = 100.00 at 03-01, less
+        its own 10.00 that day = 90.00, which its 85.00 reconciles with on no
+        day (85.00, 75.00, 100.00), so it places nothing.  The account now
         holds no standing level, and a third file after a gap is resolved as
         a first import: assumed, placed at 03-20."""
         _upload(seed_user, _MARCH_2_TO_3, "1575.00", "03/03/2026", "march.csv")
@@ -267,7 +279,10 @@ class TestThroughTheUploadDoor:
 
         assert earlier.anchors_released == 1
         assert not earlier.balance.is_anchored
-        assert earlier.balance.opening_known is False
+        # Ruling plan#4870 (Josh 2026-12-19) changed this from False: the
+        # record reaches a day inside the file, so there WAS an opening to
+        # check the claim against.
+        assert earlier.balance.opening_known is True
         assert later.balance.effective_on == date(2026, 3, 20)
         assert later.balance.evidence is _UNCORROBORATED
         assert later.balance.day_is_solved is False

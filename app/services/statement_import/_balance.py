@@ -364,6 +364,29 @@ def anchor_evidence(level: AccountAnchorHistory) -> StatementBalanceEvidenceEnum
     return ref_cache.statement_balance_evidence_member(level.evidence_id)
 
 
+def walk_rank(
+    evidence: StatementBalanceEvidenceEnum, day: date,
+) -> "tuple[int, date]":
+    """Return how one bank figure ranks as the one to walk from; the highest wins.
+
+    **Strongest by evidence, then the latest day**: THE rule for which of
+    several bank figures a walk starts from, stated once because two readers
+    ask it -- a run choosing among the levels it reaches
+    (:func:`_strongest_then_latest`, which says why evidence leads), and a
+    file choosing among the runs that begin inside its window
+    (:func:`~._anchor.window_opening`), which its own import is about to
+    merge into one.
+
+    Args:
+        evidence: How strongly the figure is held.
+        day: The day it is the balance for.
+
+    Returns:
+        The sort key.
+    """
+    return (evidence.strength, day)
+
+
 def _strongest_then_latest(
     levels: "list[AccountAnchorHistory]",
 ) -> AccountAnchorHistory:
@@ -399,15 +422,12 @@ def _strongest_then_latest(
     **R-BAL63**); applied once per account before it, which is finding
     **N-343**'s subject.
     """
-    ordered = sorted(
+    return max(
         levels,
-        # The TIE-BREAK, already applied: ``max`` below returns the FIRST
-        # maximal element, so the strongest level with the most recent day
-        # wins without a second sort.
-        key=lambda level: (level.observed_on, level.id),
-        reverse=True,
+        key=lambda level: (
+            *walk_rank(anchor_evidence(level), level.observed_on), level.id,
+        ),
     )
-    return max(ordered, key=lambda level: anchor_evidence(level).strength)
 
 
 def covered_runs(account_id: int) -> "list[tuple[date, date]]":

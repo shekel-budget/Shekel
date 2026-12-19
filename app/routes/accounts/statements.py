@@ -262,12 +262,13 @@ def _balance_sentence(outcome):
         return "It states no balance, so there was none to check."
     if not outcome.balance.is_anchored:
         if outcome.balance.opening_known is False:
-            # Nothing recorded PRICES the day before this file while the record
-            # prices other days (ruling **bank_import:R-BI35**): a coverage gap
-            # lies between them, a span nobody imported.  The remedy is that span,
-            # which is what the sentence points at; the sentence below names
-            # a figure the record REACHED and could not reconcile, which calls
-            # for a different act.
+            # Nothing recorded PRICES the day before this file or any day in
+            # it, while the record prices other days (ruling
+            # **bank_import:R-BI35**): a coverage gap lies between them, a
+            # span nobody imported.  The remedy is that span, which is what
+            # the sentence points at; the sentence below names a figure the
+            # record REACHED and could not reconcile, which calls for a
+            # different act.
             return (
                 f"It states {outcome.balance.stated} as of "
                 f"{outcome.balance.stated_on}, but nothing already recorded "
@@ -285,11 +286,15 @@ def _balance_sentence(outcome):
         # short of, and an ordinary export whose lines reach fine while the
         # RECORDED opening is what does not agree.  It read "which its own
         # lines do not reach", the first cause, on files in the second state.
+        # **"Before it was imported" and not "before it"**: the record checked
+        # against may lie INSIDE the file's own days, its opening worked back
+        # from there (rulings **plan#4859** and **plan#4870**).
         return (
             f"It states {outcome.balance.stated} as of "
             f"{outcome.balance.stated_on}, which no day it covers reconciles "
-            f"with what was already recorded before it, so nothing here could "
-            f"place that figure and no balance was recorded from it."
+            f"with what was already recorded before it was imported, so "
+            f"nothing here could place that figure and no balance was recorded "
+            f"from it."
         )
     copy = EVIDENCE_COPY[outcome.balance.evidence]
     placement = (

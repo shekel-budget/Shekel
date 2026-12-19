@@ -701,9 +701,7 @@ def plan_statement(
     # than be discovered after its lines are staged.  The opening read tells
     # a coverage gap from a true first import (ruling **bank_import:R-BI35**),
     # which send the claim to different arms.
-    balance = resolve_anchor(
-        parsed, window_opening(account_id, parsed.declared_start),
-    )
+    balance = resolve_anchor(parsed, window_opening(account_id, parsed))
     return StatementPlan(
         parsed=parsed,
         source_id=source_id,

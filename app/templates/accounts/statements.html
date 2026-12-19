@@ -239,13 +239,14 @@
                   <br>
                   {# Never placed: a released placement is told apart above.
                      TWO states reach this branch since bank_import:R-BI35 --
-                     the record reached the file and no day reconciled it, or
-                     nothing recorded reached back to the file's first day --
+                     the record reached the file, from before its first day
+                     or from a day inside it, and no day reconciled it, or
+                     nothing recorded reached the file at all --
                      and the row cannot tell them apart (the cause is known at
                      the resolve alone, and the receipt says it), so the
                      sentence names both. #}
                   <span class="badge text-bg-warning"
-                        title="No day holds this figure: either no day this file covers reconciled it with what was already recorded before the file's first day, or nothing already recorded reached back that far to check it. A later import can place a balance again.">not placed</span>
+                        title="No day holds this figure: either no day this file covers reconciled it with what was already recorded before it was imported, or nothing already recorded reached this file to check it. A later import can place a balance again.">not placed</span>
                   {% endif %}
                   {% else %}
                   <span class="text-muted">no balance stated</span>

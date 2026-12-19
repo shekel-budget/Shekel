@@ -158,7 +158,8 @@ class TestThePerPeriodIdentity:
 # now read -- ``tests/test_routes/test_investment/test_the_projection.py``'s
 # ``TestTheProjectionContinuesTheHistory`` (the seed IS the history line's last
 # point), ``TestTheProjectionAppliesEachContributionOnce`` (applied once),
-# and ``test_retirement_dashboard_service.py``'s three-way seed discrimination.
+# and ``test_retirement_dashboard_service/test_the_projected_accounts.py``'s three-way
+# seed discrimination.
 class TestTheGrowthDecomposition:
     """``asset_growth_at``: what the market did and what the user put in.
 

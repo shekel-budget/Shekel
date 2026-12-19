@@ -264,10 +264,11 @@ class TestTheOtherTwoDerivedShapes:
     ):
         """Negative amortization: the rule's own bound is the whole answer.
 
-        The shape ``test_loan_recurrence_sync`` pins: a $240,000 / 30-year
-        contract at 6% trued up to $900,000, whose $1,438.92 level payment
-        (240,000 x 0.005 / (1 - 1.005^-360)) cannot cover 900,000 x 0.005 =
-        $4,500.00 of monthly interest, so the balance GROWS.  A small stated
+        The shape ``test_loan_recurrence_sync/test_the_payment_window.py``
+        pins: a $240,000 / 30-year contract at 6% trued up to $900,000, whose
+        $1,438.92 level payment (240,000 x 0.005 / (1 - 1.005^-360)) cannot
+        cover 900,000 x 0.005 = $4,500.00 of monthly interest, so the balance
+        GROWS.  A small stated
         payment on a healthy loan is NOT a substitute: the ESTIMATED tier's
         post-contractual extension lets a tiny payment clear a loan at its
         contractual last installment, and the window comes back a date.

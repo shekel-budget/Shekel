@@ -48,7 +48,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
     (``recurring_definition.resolved_definition``, the door generation reads
     since plan step R7d-c-2).  A route that grows the write back turns its
     case red.  The payoff computation itself is graded in
-    tests/test_services/test_loan_recurrence_sync.py.
+    tests/test_services/test_loan_recurrence_sync/test_the_payment_window.py.
     """
 
     def test_transfer_creation_writes_the_start_and_not_the_stop(

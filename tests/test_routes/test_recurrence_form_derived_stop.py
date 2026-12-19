@@ -19,7 +19,7 @@ seam would pass while both read the column.  The refusal and the
 baseline-less classes are CONTROLS: their answers are the ones the old code
 gave, held so the deleted skip and the new read pass changed nothing they
 guard.  The shapes the resolver can answer with are graded in
-``tests/test_services/test_loan_recurrence_sync.py``; what a FORM does with each
+``tests/test_services/test_loan_recurrence_sync/``; what a FORM does with each
 of them is graded here.
 """
 import re

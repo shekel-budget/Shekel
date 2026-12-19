@@ -49,7 +49,8 @@ from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 
 from ._charges import LoanCalendar, installment_charge
-from ._replay import LoanCashEvent, LoanEventStream, replay_loan_events
+from ._replay import replay_loan_events
+from ._stream import LoanCashEvent, LoanEventStream
 
 
 def _rate_at_date(

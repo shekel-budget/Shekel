@@ -5,7 +5,7 @@ what it is charged and pays if every remaining installment is paid as the
 contract bills it -- is the ONE replay
 (:func:`.._replay.replay_loan_events`) run over the loan's recorded facts
 with a third cash source behind them: these projections, beside the plan's
-(:attr:`.._replay.LoanEventStream.projections`) and the settled payments.
+(:attr:`.._stream.LoanEventStream.projections`) and the settled payments.
 So the contractual, the planned and the settled views are one fold with
 three cash sources, and the contract's figures cannot part from the
 balance and the history the same facts give.  Until this step the contract
@@ -20,7 +20,7 @@ last event, ruling plan#3382) through the contract's last
 * its cash is the installment's level P&I and its escrow, read off the
   installment's own charge (:func:`.._charges.contract_charges`, the one
   statement of an installment's rate period and escrow), and the term's last
-  is a CLOSING payment (:class:`.._replay.ClosingCash`), which the replay
+  is a CLOSING payment (:class:`.._stream.ClosingCash`), which the replay
   resolves to whatever closes the loan when it walks it;
 * it is dated at its installment in contract time, and counts from its due
   date or the day after the read, whichever is later
@@ -53,7 +53,7 @@ from app.utils.money import round_money
 from app.utils.plan_landing import landing_day
 
 from ._charges import LoanCalendar, contract_charges
-from ._replay import (
+from ._stream import (
     ClosingCash,
     LoanCashEvent,
     LoanEventStream,
@@ -71,15 +71,15 @@ def contract_projections(
     The contract's remaining installments as cash events, for the seam to
     append to the facts and replay: every installment from the first due
     strictly after the record's last event
-    (:func:`.._replay.latest_recorded_on`: its latest payment's own due date
+    (:func:`.._stream.latest_recorded_on`: its latest payment's own due date
     or its latest assertion's date) through the term's last.  None is dated
     on or before that event, so the replay never pushes one past a recorded
-    fact (:func:`.._replay.projection_boundary`).  A record already past the
+    fact (:func:`.._stream.projection_boundary`).  A record already past the
     term leaves none.
 
     Each one's cash is ``round_money(period_pi + escrow)`` of its own
     installment, as its charge states them, save the term's last, which
-    closes the loan (:attr:`.._replay.ClosingCash.WHAT_CLOSES_THE_LOAN`).
+    closes the loan (:attr:`.._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`).
     Each is visible from ``max(due, as_of + 1d)``
     (:func:`app.utils.plan_landing.landing_day`), so a missed installment --
     one due before the read, which no record reaches because every
@@ -90,7 +90,7 @@ def contract_projections(
     and the closing payment due Apr 15.
 
     The charges are read from origination, as the stream's own composer
-    charges it (:func:`.._replay.with_contract_charges`), so each
+    charges it (:func:`.._stream.with_contract_charges`), so each
     installment's figures come off the one statement of them rather than a
     second lookup of its rate period and escrow.
 
@@ -135,7 +135,7 @@ def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
     still bills is paid as the contract bills it: *facts* with the contract's
     remaining installments as its projections (:func:`contract_projections`),
     charged by the one composer from the calendar the facts were charged on
-    (:func:`.._replay.with_contract_charges`, ruling **R-R100**) and replayed
+    (:func:`.._stream.with_contract_charges`, ruling **R-R100**) and replayed
     once (:func:`.._walk.replay_loan_stream`).  Handed a pass's facts, the
     fact prefix is that pass's facts walk exactly, as the plan's timeline's is
     (``balance_at._loan_stream.merged_stream``), so the contract line, the
@@ -183,7 +183,7 @@ def closing_cash(record: LoanEventStream) -> Decimal:
     installment: its settled payments at the cash each moved and its balance
     assertions, then each installment the record has not reached at its level
     P&I and escrow, then the closing payment, which pays the running balance
-    and every charge standing (:attr:`.._replay.ClosingCash
+    and every charge standing (:attr:`.._stream.ClosingCash
     .WHAT_CLOSES_THE_LOAN`).  The line is read on the day of the record's
     last fact before the installment, so every installment after it counts
     on its own due date; the read day moves no figure, since the replay reads

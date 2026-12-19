@@ -228,7 +228,7 @@ def contract_charges(calendar: LoanCalendar, through: date) -> list[AccrualCharg
 
     THE charge calendar (ruling **R-R100**), taken by every walk through the
     one composer that decides how far a stream reaches
-    (:func:`.._replay.with_contract_charges`).  Every installment from the
+    (:func:`.._stream.with_contract_charges`).  Every installment from the
     loan's first (:func:`~app.services.installment_calendar.installment_dates`) is
     charged, whether or not a payment lands on it: a skipped month owes its
     interest and its escrow, and the next payment clears those arrears before

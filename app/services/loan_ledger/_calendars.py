@@ -55,7 +55,7 @@ from app.services.amortization_engine import RateChangeRecord
 from ._charges import LoanCalendar
 from ._events import loan_event_stream
 from ._periods import resolve_periods
-from ._replay import LoanEventStream
+from ._stream import LoanEventStream
 
 #: The stream of a loan carrying no ``LoanParams`` (the N1 guard): no charge, no
 #: payment, no reset.  One value, so the ledger's walks and a pass's walk cannot
@@ -183,7 +183,7 @@ class LoanCalendars:
             scenario_id: The budget scenario its payments live in.
 
         Returns:
-            The loan's recorded :class:`._replay.LoanEventStream` -- the empty
+            The loan's recorded :class:`._stream.LoanEventStream` -- the empty
             one (:data:`NO_TERMS_STREAM`) when the account carries no
             ``LoanParams``, the N1 guard.
         """

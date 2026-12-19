@@ -38,13 +38,13 @@ taken no as-of since Step 3; the loan half caught up at step A3 (``4e46a0a8``).
 
 **The same walk carries the loan's PROJECTIONS when the seam appends them**
 (plan step **recurrence:R16-c-1**, ruling **R-R90**): :func:`replay_loan_stream`
-is the pure replay over any :class:`~._replay.LoanEventStream`, and a stream
+is the pure replay over any :class:`~._stream.LoanEventStream`, and a stream
 holding the forward plan's payments behind the recorded facts yields the loan's
 WHOLE timeline from one seed, the origination.  Nothing above changes for the
 posted ledger -- :func:`walk_loan_ledger` builds no projection, so its walk is
 still the facts alone -- and a projection cannot alter a recorded payment's
 split, because the replay never places one ahead of a fact
-(:func:`._replay.projection_boundary`).
+(:func:`._stream.projection_boundary`).
 
 Reads the loan's rows; no writes, no commit.
 """
@@ -59,12 +59,8 @@ from app.services.loan_loaders import LoanAnchorFact, LoanRecords
 
 from ._calendars import NO_TERMS_STREAM, LoanCalendars, build_loan_calendar
 from ._events import loan_event_stream
-from ._replay import (
-    LoanEventStream,
-    PaymentOutcome,
-    replay_loan_events,
-    with_contract_charges,
-)
+from ._replay import PaymentOutcome, replay_loan_events
+from ._stream import LoanEventStream, with_contract_charges
 from ._visible import anchor_visible_on
 
 _ZERO_MONEY = Decimal("0.00")
@@ -123,7 +119,7 @@ class LoanLedgerWalk:
     replayed, whole, and a reader bounds it to a date by each event's
     ``visible_on`` (see :func:`walk_loan_ledger`).  **Since plan step
     recurrence:R16-c-1 the stream may carry the loan's PROJECTIONS behind its
-    recorded facts** (:attr:`~._replay.LoanEventStream.projections`), and this
+    recorded facts** (:attr:`~._stream.LoanEventStream.projections`), and this
     is then the loan's whole timeline -- the posted ledger's walk holds the
     facts alone; the seam's holds facts and plan -- and a reader that wants one
     half takes :attr:`settled_splits` or :attr:`projected_splits`.
@@ -138,7 +134,7 @@ class LoanLedgerWalk:
             carries (its opening + every user-trueup), whatever its date,
             chronological.  A reader that shows them applies its own display
             bound.
-        stream: The :class:`~._replay.LoanEventStream` this walk replayed.
+        stream: The :class:`~._stream.LoanEventStream` this walk replayed.
             Carried so a caller holding the walk can replay the SAME events
             again under a what-if (:func:`replay_loan_stream` with an extra) or
             append projections to a copy of it, without loading the loan's rows
@@ -191,7 +187,7 @@ def replay_loan_stream(
     ``walk.stream`` with the extra.
 
     Args:
-        stream: The loan's :class:`._replay.LoanEventStream`
+        stream: The loan's :class:`._stream.LoanEventStream`
             (:func:`._events.loan_event_stream`, with or without projections).
         extra_per_period: The hypothetical per-period extra the replay takes;
             ``0.00`` -- the default -- walks the stream as it stands.
@@ -222,7 +218,7 @@ def load_loan_stream(
     *,
     visible_by: date,
 ) -> LoanEventStream:
-    """Load a loan's facts visible by a day into its :class:`~._replay.LoanEventStream`.
+    """Load a loan's facts visible by a day into its :class:`~._stream.LoanEventStream`.
 
     The seam's per-pass walk's load, public since plan step
     recurrence:R16-c-1 so that walk can take the facts VISIBLE by its
@@ -264,7 +260,7 @@ def load_loan_stream(
     answers what the loan looked like on that day rather than what was
     recorded after it (plan step ``recurrence:R7d-h``: the pass decides which
     crossing answers).  The charge calendar is the contract's through the
-    last fact that enters (:func:`._replay.with_contract_charges`, ruling
+    last fact that enters (:func:`._stream.with_contract_charges`, ruling
     R-R100), so a dropped payment leaves its installment charged and unpaid
     exactly as a never-recorded one would.  For a pass whose
     ``as_of`` is on or after every recorded fact the bound drops nothing and
@@ -490,7 +486,7 @@ def _ledger_stream(params: LoanParams, records: LoanRecords) -> LoanEventStream:
         records: Its records (:class:`app.services.loan_loaders.LoanRecords`).
 
     Returns:
-        The loan's recorded :class:`~._replay.LoanEventStream`.
+        The loan's recorded :class:`~._stream.LoanEventStream`.
     """
     return loan_event_stream(
         records.anchor_facts,

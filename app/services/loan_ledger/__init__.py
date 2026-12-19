@@ -68,6 +68,9 @@ walk needs no fence (plan step D-fold).
   bills: a recast the lender did not state amortizes what the ONE replay says
   the contract leaves owing when the rate changes (plan step recurrence:R16-f,
   ruling plan#3984).  Pure.
+* :mod:`._stream` -- the stream that replay folds: cash arriving, asserted
+  balances, the charges composed onto them and the day the recorded facts end.
+  Pure; split out of :mod:`._replay` at plan step recurrence:R16-f.
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -143,16 +146,18 @@ from ._calendars import LoanCalendars
 from ._contract import closing_cash, contract_line, contract_projections
 from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
+    LoanReplay,
+    PaymentOutcome,
+    ResetOutcome,
+    replay_loan_events,
+)
+from ._stream import (
     ClosingCash,
     LoanCashEvent,
     LoanEventStream,
-    LoanReplay,
     LoanResetEvent,
-    PaymentOutcome,
-    ResetOutcome,
     latest_recorded_on,
     projection_boundary,
-    replay_loan_events,
     with_contract_charges,
 )
 from ._visible import (

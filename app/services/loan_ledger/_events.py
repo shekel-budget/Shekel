@@ -54,7 +54,7 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import TransferLeg, parent_of
 
 from ._charges import LoanCalendar
-from ._replay import (
+from ._stream import (
     LoanCashEvent,
     LoanEventStream,
     LoanResetEvent,
@@ -91,7 +91,7 @@ def loan_event_stream(
     subsumed.
 
     **The CHARGES are the CONTRACT's**, every installment from origination
-    through the stream's last fact (:func:`.._replay.with_contract_charges`,
+    through the stream's last fact (:func:`.._stream.with_contract_charges`,
     plan step recurrence:R16-c-2, rulings **R-R72** and **R-R100**) -- which
     keeps plan step R16-a's rule, the count of charges cannot depend on the
     count of payments, and ends D53's exception to it: a month nobody paid is
@@ -148,7 +148,7 @@ def loan_event_stream(
             escrow in force on its own installment date.
 
     Returns:
-        The loan's :class:`~._replay.LoanEventStream` -- its RECORDED facts.
+        The loan's :class:`~._stream.LoanEventStream` -- its RECORDED facts.
         It carries no projection: the seam appends the forward plan's to a
         copy of this stream (``balance_at._loan_stream``) for a read, and the
         ledger's walk replays it as it is.

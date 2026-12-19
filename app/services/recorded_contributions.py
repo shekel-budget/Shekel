@@ -15,8 +15,8 @@ argument ``transfer_service._endpoints`` was split out of ``_update`` under.
 the account: one that has SETTLED is worth the figure its transfer stores
 (:func:`app.services.row_valuation.settled_contribution` of its parent),
 one still
-PROJECTED what the parent resolves to
-(:func:`app.services.cash_ledger.resolve_amount`), and WHICH half a
+PROJECTED what the amount model prices its parent at
+(:func:`app.services.cash_ledger.amounts_by_key`), and WHICH half a
 leg is in is :func:`app.services.loan_loaders.income_legs`' answer -- the
 same one the balance seam's contribution events read -- so ``is_confirmed``
 is decided by the partition and never by a second reading of the status
@@ -34,18 +34,14 @@ module promises no database access, and this one is a session read.
 
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.cash_ledger import (
-    AmountBasis,
-    resolve_amount,
-    transfer_pricing_load_options,
-)
+from app.services.cash_ledger import AmountBasis, amounts_by_key
 from app.services.investment_projection import (
     PricedContribution,
     TransferContributions,
 )
 from app.services.loan_loaders import income_legs
 from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
+from app.services.transfer_legs import cell_key, parent_of
 
 
 def load_transfer_contributions_for_accounts(
@@ -71,7 +67,11 @@ def load_transfer_contributions_for_accounts(
     whole cross-account set, which is also one paycheck-engine run rather than
     one per account (finding **N-228**, and what re-keying the basis on the
     OWNER rather than an ``Account`` bought: the basis memoizes each
-    derivation, so a per-leg pricing over it runs the engine once).
+    derivation, so pricing every leg over it runs the engine once).  The
+    projected legs of every account are priced as ONE set since plan step
+    plan#4093 (ruling plan#4123), through the amount model's door, which
+    loads what pricing them reads; the feed states no pricing load of its
+    own.
 
     **It is also where a contribution is DATED, since plan step C2-f2c**, and
     that is the same argument applied to the same record's other derived fact.
@@ -101,8 +101,8 @@ def load_transfer_contributions_for_accounts(
     the figure its transfer stores
     (:func:`~app.services.row_valuation.settled_contribution` of its
     parent); one still
-    PROJECTED is worth what the parent resolves to
-    (:func:`~app.services.cash_ledger.resolve_amount`).  Neither
+    PROJECTED is worth what the amount model prices the parent at
+    (:func:`~app.services.cash_ledger.amounts_by_key`).  Neither
     half admits a Credit or Cancelled transfer, so the Python screen this used
     to apply has nothing left to drop; ``is_confirmed`` is decided by WHICH
     half a leg came from rather than by a second reading of the status
@@ -152,16 +152,30 @@ def load_transfer_contributions_for_accounts(
     if not account_ids or not period_ids:
         return TransferContributions(records=[], linked_account_ids=frozenset())
     window = set(period_ids)
-    records: list[PricedContribution] = []
     # One account at a time through the ONE partition: the same producer the
     # balance seam's contribution events read, so the two cannot place a
     # payment in different halves.  ``dict.fromkeys`` keeps the caller's order
-    # and reads a repeated id once, as the ``IN`` it replaced did.
-    for account_id in dict.fromkeys(account_ids):
-        payments = income_legs(
-            account_id, basis.scenario_id,
-            options=(), leg_options=transfer_pricing_load_options(),
-        )
+    # and reads a repeated id once, as the ``IN`` it replaced did.  A settled
+    # leg is worth a column of its parent, and the projected half's producer
+    # loads the period it sorts on and files a leg under, which is all this
+    # reads of a leg beside its price.
+    halves = [
+        income_legs(account_id, basis.scenario_id)
+        for account_id in dict.fromkeys(account_ids)
+    ]
+    # Every account's projected legs in the window priced as ONE set (plan
+    # step plan#4093, ruling plan#4123): the amount model's door loads what
+    # pricing them reads before it prices, so the set costs the same
+    # statements for one account or ten and none when it is loaded already.
+    planned = amounts_by_key(
+        (
+            leg for half in halves for leg in half.projected
+            if leg.pay_period_id in window
+        ),
+        basis,
+    )
+    records: list[PricedContribution] = []
+    for payments in halves:
         records += [
             PricedContribution(
                 account_id=leg.account_id,
@@ -176,7 +190,7 @@ def load_transfer_contributions_for_accounts(
             PricedContribution(
                 account_id=leg.account_id,
                 payday=leg.pay_period.start_date,
-                amount=resolve_amount(parent_of(leg), basis),
+                amount=planned[cell_key(leg)],
                 is_confirmed=False,
             )
             for leg in payments.projected

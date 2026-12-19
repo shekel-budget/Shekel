@@ -904,13 +904,11 @@ def _settled_payment_due_dates(
         return []
     return [
         loan_payment_due_date(leg, params.payment_day)
-        # ``options=()``: this reads each leg's parent's stored due date and
-        # its pay period, and the producer loads the period itself.  It paid
-        # for the amount model's five-chain eager set until plan step
-        # balance:X-bl-2a made the load the caller's statement.
-        for leg in settled_income_legs(
-            account_id, scenario_id, options=(),
-        )
+        # This reads each leg's parent's stored due date and its pay period,
+        # and the producer loads the period itself.  It paid for the amount
+        # model's five-chain eager set until plan step balance:X-bl-2a made
+        # the load the caller's statement.
+        for leg in settled_income_legs(account_id, scenario_id)
     ]
 
 

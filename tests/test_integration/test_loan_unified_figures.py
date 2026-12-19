@@ -42,7 +42,8 @@ from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import balance_at, loan_loaders, loan_payment_service, loan_resolver
-from app.services.cash_ledger import resolve_amount
+from app.services.cash_ledger import amounts_by_key
+from app.services.transfer_legs import transfer_side_leg
 from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
@@ -752,9 +753,8 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
             Transfer.is_deleted.is_(False),
         ).order_by(Transfer.due_date).all()
         assert generated, "the definition generated no row"
-        basis = ctx.amounts()
-        for row in generated:
-            assert resolve_amount(row, basis) == contractual_pi + extra
+        legs = [transfer_side_leg(row, is_income=False) for row in generated]
+        assert set(amounts_by_key(legs, ctx.amounts()).values()) == {contractual_pi + extra}
 
         by_due = {
             installment.due_date: installment

@@ -22,7 +22,6 @@ from app.services import (
 from app.services.account_resolver import resolve_owner_cash_flow_set
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._amounts import _entry_aware_amount, _entry_checking_impact
-from app.services.cash_ledger._amount_source import resolve_transaction_amount
 from app.services.dashboard_service._bills import _entry_progress_fields
 from app.services.dashboard_service._pulse import _row_still_due
 from app.services.entry_service import EntryDetails
@@ -30,7 +29,13 @@ from app.services.entry_service._sums import build_entry_lists_dict, build_entry
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.reconcile_service._rows import wholly_spent_by
 from app.services.settle_day import SettleDay
-from tests._test_helpers import create_savings_account, generate_row_of, planted_basis, typed
+from tests._test_helpers import (
+    create_savings_account,
+    generate_row_of,
+    planted_basis,
+    priced_alone,
+    typed,
+)
 
 from ._helpers import _bill, _settle, _revert, _only_movement, _legs_of, _settled_pair
 
@@ -158,7 +163,7 @@ class TestAKeptMovementIsNotAPurchase:
             target = generate_row_of(envelope.template, seed_periods[1])
             db.session.flush()
             basis = planted_basis(envelope, target)
-            assert resolve_transaction_amount(target, basis) == Decimal("100.00")
+            assert priced_alone(cash_ledger.amounts_by_key, target, basis) == Decimal("100.00")
 
             count = carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
@@ -167,8 +172,8 @@ class TestAKeptMovementIsNotAPurchase:
             db.session.flush()
 
             assert count == 1
-            assert resolve_transaction_amount(
-                target, planted_basis(envelope, target),
+            assert priced_alone(
+                cash_ledger.amounts_by_key, target, planted_basis(envelope, target),
             ) == Decimal("200.00"), "the whole `$100.00` rolled"
             assert envelope.status.is_settled
             assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
@@ -236,7 +241,9 @@ class TestAKeptMovementIsNotAPurchase:
                 "the family still holds the withdrawn close"
             )
             basis = planted_basis(envelope)
-            assert transaction_service.settle_amount(envelope, basis) == Decimal("30.00")
+            assert priced_alone(
+                transaction_service.settle_amounts_by_key, envelope, basis,
+            ) == Decimal("30.00")
 
             _settle(envelope)
             db.session.flush()

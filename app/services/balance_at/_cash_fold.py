@@ -127,7 +127,7 @@ from app.services.cash_ledger import (
     CashLedgerWalk,
     dated_deltas,
     planned_cash_rows,
-    sum_projected,
+    planned_deltas,
     walk_cash_ledger,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar, PeriodWindow
@@ -766,6 +766,13 @@ class _CashPlan:
         by_day: The same items keyed by the day each LANDS on (ruling R-G's
             clamp; a movement in flight's floor is the day it happened) --
             the cash clock.  Empty when the account has no plan.
+        deltas: What each item moves the account by, keyed by the item:
+            the amount model's answer for the whole plan
+            (:func:`~app.services.cash_ledger.planned_deltas`), asked ONCE
+            here so each item is priced once and both groupings -- by day
+            (:func:`_planned_day_nets`) and by pay period
+            (:func:`~._cash_periods._budget_legs`) -- add up the same
+            figures (ruling plan#4568).
         basis: The READ PASS's
             :class:`~app.services.cash_ledger.AmountBasis` -- what every row is
             priced through -- carried here and threaded into every reduction so
@@ -785,6 +792,7 @@ class _CashPlan:
 
     rows: "list[_PlanItem]"
     by_day: "dict[date, list[_PlanItem]]"
+    deltas: "dict[_PlanItem, Decimal]"
     basis: AmountBasis
 
 
@@ -889,7 +897,7 @@ def _cash_plan(
     """
     rows = planned_cash_rows(account.id, basis.scenario_id)
     if not rows:
-        return _CashPlan(rows=[], by_day={}, basis=basis)
+        return _CashPlan(rows=[], by_day={}, deltas={}, basis=basis)
 
     by_day: "dict[date, list[_PlanItem]]" = defaultdict(list)
     for item in rows:
@@ -901,7 +909,10 @@ def _cash_plan(
         period = calendar.require_period(FiledRow.for_row(parent_of(item)))
         nominal = period.attribution_day(item.due_date)
         by_day[landing_day(nominal, as_of)].append(item)
-    return _CashPlan(rows=rows, by_day=dict(by_day), basis=basis)
+    return _CashPlan(
+        rows=rows, by_day=dict(by_day),
+        deltas=planned_deltas(rows, basis), basis=basis,
+    )
 
 
 def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
@@ -910,19 +921,18 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
     The PLANNED tier's reduction, split from its load (:func:`_cash_plan`) so the
     two readers in this module share one valuation.
 
-    **What a planned row is WORTH is not re-implemented here.**  Each day's group
-    is reduced by the shared
-    :func:`~app.services.cash_ledger.sum_projected` -- the same engine the
-    shipping period walk and the grid's subtotal row both call, carrying the
-    entries-aware reservation for an envelope expense and the live override for a
-    salary paycheck or a derived loan debit.  Reducing per GROUP rather than per
-    ROW is what keeps that one rule intact: ``sum_projected`` is additive over
-    disjoint groups, so the days of a period sum to the period's net exactly --
-    which is also why :func:`_budget_legs` may reduce the same rows grouped by
-    pay period and get an answer that reconciles with this one to the cent.
+    **What a planned item is WORTH is not re-implemented here.**  Each day adds
+    up :attr:`_CashPlan.deltas`, the amount model's one answer for the whole
+    plan (:func:`~app.services.cash_ledger.planned_deltas`), which carries
+    the entries-aware reservation for an envelope expense.  The same figures
+    are what :func:`~._cash_periods._budget_legs` adds up by pay period, so
+    the two groupings reconcile to the cent by construction: each item is
+    priced once (ruling plan#4568), where ``sum_projected`` priced every
+    group apart, once per day here and again per period there, until plan
+    step plan#4541.
 
     **The reservation reads no clock, and that is the whole of finding N-39's
-    resolution.**  This reduction once passed *as_of* as ``sum_projected``'s
+    resolution.**  This reduction once passed *as_of* as the reservation's
     entry-date window, so an entry dated after the reader's now could not reduce
     the reservation early -- a deliberate pick between the two answers the three
     shipping producers gave (the scalar windowed, the grid and the daily ramp did
@@ -942,8 +952,7 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
         valued as signed income-minus-expense.  ``{}`` for an account with no
         plan.
     """
-    nets: "dict[date, Decimal]" = {}
-    for day, txns in plan.by_day.items():
-        income, expense = sum_projected(txns, plan.basis)
-        nets[day] = income - expense
-    return nets
+    return {
+        day: sum((plan.deltas[item] for item in items), _ZERO_MONEY)
+        for day, items in plan.by_day.items()
+    }

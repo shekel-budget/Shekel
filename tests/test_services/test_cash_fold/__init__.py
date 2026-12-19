@@ -10,11 +10,11 @@ at X-g4a).  Plan step X-c2b2 pointed all three cash seam entries at it and
 X-g3b the grid, so every figure here is a figure the app RENDERS: the cash-flow
 family (``_cash_flow``), the grid's balance row (``_grid``), the modelled
 replay's cash base (``_asset_fold``) and the net-worth kernel all read this
-producer.  A test in this file that moves is a screen that moves.
+producer.  A test in this package that moves is a screen that moves.
 
 **Every expected figure in this package is HAND-COMPUTED and written out in the test that
 asserts it.**  None is taken from a shipping producer, and that is not a style
-preference: the shipping projection is WRONG about exactly the cases this file
+preference: the shipping projection is WRONG about exactly the cases this package
 exists for (findings cash D1 / D3, and ruling R-G's absorbed past-due bill), so
 grading the fold against it would prove the defect rather than the fix (plan
 Section 7.2, finding N-7).  The every-day parallel run against those producers
@@ -33,7 +33,7 @@ implementation fails rather than a comment asserting it:
   ``as_of + 1``, never absorbed (``test_the_planned_tier.py``'s
   :class:`TestThePlannedTier`), with the ruling's worked Checking figures.
 * the **instant partition** -- an assertion covers exactly the settles that
-  PRECEDED it, to the second (:class:`TestSettledMoneyRidesOnTheAssertionItFollowed`),
-  which is finding cash D1 and the defect the developer hit on a real Money
-  Market transfer.
+  PRECEDED it, to the second (``test_an_assertion_covers_what_preceded_it.py``'s
+  :class:`TestSettledMoneyRidesOnTheAssertionItFollowed`), which is finding cash
+  D1 and the defect the developer hit on a real Money Market transfer.
 """

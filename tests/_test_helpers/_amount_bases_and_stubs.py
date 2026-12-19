@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from ._salary_and_entries import make_salary_profile
 from ._prices_and_rules import make_line_cadence_rule
+from ._read_passes import transfer_amount
 
 
 def rendered_transfer_amount(xfer) -> str:
@@ -28,22 +29,16 @@ def rendered_transfer_amount(xfer) -> str:
     the authorship rule it was written for -- the shape
     ``feedback_a_route_test_must_post_what_the_template_emits`` names.
 
+    The figure is :func:`~._read_passes.transfer_amount`'s, the one test
+    spelling of what a transfer is priced at, rendered as the form renders it.
+
     Args:
         xfer: The transfer whose form is being simulated.
 
     Returns:
         The rendered figure as the form's string, ready to post.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import (
-        derived_amount_basis, resolve_transfer_amount,
-    )
-
-    return str(resolve_transfer_amount(
-        xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
-    ))
+    return str(transfer_amount(xfer))
 
 
 def amount_basis_for(row):
@@ -55,9 +50,10 @@ def amount_basis_for(row):
     with a ``TypeError``.  Two different "bases" live in this suite and neither may
     answer to the bare word.
 
-    **The single-row form of what a read pass holds** (plan step X-au-j).  Both
-    ``settle_amount`` twins take their basis as a REQUIRED parameter, because
-    their two live callers are PASSES and an optional one would leave the
+    **The single-row form of what a read pass holds** (plan step X-au-j).  The
+    settle composition (``transaction_service.settle_amounts_by_key``) takes
+    its basis as a REQUIRED parameter, because its live callers are PASSES
+    and an optional one would leave the
     expensive shape as what a caller gets by saying nothing -- which is how
     findings **N-295** and **N-309** grew back one tier up after plan step
     X-au-c2b closed the same cost within a call.
@@ -65,8 +61,9 @@ def amount_basis_for(row):
     A test valuing one row is the caller that legitimately holds no pass, so it
     builds one for that row and says so.  Shared here rather than spelled at
     each of the sites that need it, which is this project's DRY rule; it stays
-    EXPLICIT at every call (``settle_amount(txn, amount_basis_for(txn))``), so the
-    derivation being built is still visible where it is paid for.
+    EXPLICIT at every call (``priced_alone(settle_amounts_by_key, txn,
+    amount_basis_for(txn))``), so the derivation being built is still visible
+    where it is paid for.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` being valued.

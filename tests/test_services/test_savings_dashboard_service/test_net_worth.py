@@ -254,7 +254,8 @@ class TestNetWorthSeries:
     ):
         """A negatively-held liability adds what it OWES to the series band.
 
-        The per-period reduction (``_sum_composition_at_period``) crosses each
+        The composition reduction (``_sum_composition_at``, which the Horizon
+        shares since plan task plan#4147) crosses each
         liability's held balance through ``liability_sign.owed`` itself -- a
         SECOND site from the hero's (ruling R-CC47, plan step
         credit_card:CC-5-5c; both took ``abs`` until then) -- and this is what

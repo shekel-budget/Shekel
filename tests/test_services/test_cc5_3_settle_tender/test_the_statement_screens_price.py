@@ -122,7 +122,9 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
-            assert _valuation.settlement_price(movement, basis) == -_HOTEL
+            assert _valuation.settlement_prices([movement], basis) == {
+                movement.id: -_HOTEL,
+            }
             on_card = _valuation.settlement_candidate(
                 movement, calendar, -_HOTEL, card.id,
             )

@@ -29,17 +29,13 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.models.transaction import Transaction
 from app.services.cash_flow_set import FarLegs
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    sum_projected,
-)
+from app.services.cash_ledger import CashLedgerWalk
 from app.services.transfer_legs import TransferLeg
 from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
@@ -210,8 +206,8 @@ def period_view_of(
     binds the account it values.
 
     **Why the subtotals had to change basis, measured.**  Today's subtotal counts
-    only rows that are still UNPAID (``cash_ledger.sum_projected`` filters through
-    ``is_projected``), while a balance folded from the facts counts money that
+    only rows that are still UNPAID (it reduced through ``sum_projected``, which
+    filtered through ``is_projected``), while a balance folded from the facts counts money that
     MOVED.  On the real Checking account that identity breaks on 8 of 59 period
     pairs -- worst ``$2,505.17`` -- and every past column reads ``$0.00`` income
     and ``$0.00`` expenses while thousands of dollars moved through it
@@ -393,12 +389,12 @@ def _budget_legs(
 
     Every row ATTRIBUTED to a reported period, whatever day its money moved:
     settled rows at the confirmed cash leg the walk already valued them at, and
-    still-projected rows -- the account's own, and one derived leg per
-    still-projected transfer it is on (plan step **X-bi-6a**) -- at the shared
-    ``sum_projected`` reduction -- the same
-    engine :func:`~._cash_fold._planned_day_nets` reduces the same items through
-    on the other clock, through the same
-    :class:`~app.services.cash_ledger.AmountBasis`, which is why the two
+    still-projected rows -- the account's own, one derived leg per
+    still-projected transfer it is on (plan step **X-bi-6a**), and each
+    movement in flight -- at the figure the plan carries for each
+    (:attr:`~._cash_fold._CashPlan.deltas`, the amount model's one answer for
+    the whole plan, ruling plan#4568).  :func:`~._cash_fold._planned_day_nets`
+    adds up the very same figures on the other clock, which is why the two
     groupings reconcile to the cent.
 
     **Less the far legs** (ruling ``credit_card:R-CC23``, plan step CC-4-1):
@@ -455,39 +451,60 @@ def _budget_legs(
             continue
         if fact.transfer_id in far.transfer_ids:
             continue
-        if fact.is_income:
-            income[fact.pay_period_id] += fact.delta
-        else:
-            # A settled expense's leg is NEGATIVE (money left), so negating it
-            # puts the row on screen the right way up.  **Total over both
-            # directions**: a leg that inverted -- a correction below the card
-            # entries, or an envelope its refunds carried below zero (ruling
-            # **bank_import:R-II**) -- comes out as a NEGATIVE expense, which
-            # is the classification this function pins by TYPE.
-            expense[fact.pay_period_id] -= fact.delta
+        _file_on_its_type(
+            (income, expense), fact.pay_period_id, fact.is_income, fact.delta,
+        )
     # A transfer LEG files under its PARENT's period (plan step X-bi-6a):
     # ``TransferLeg.pay_period_id`` reads the parent's column, so the
     # one attribute this grouping asks is answered by rows and legs alike.
-    by_period: "dict[int, list[Transaction | TransferLeg]]" = (
-        defaultdict(list)
-    )
-    for txn in plan.rows:
-        if txn.pay_period_id not in income:
+    for item in plan.rows:
+        if item.pay_period_id not in income:
             continue
         if (
-            isinstance(txn, TransferLeg)
-            and txn.transfer.id in far.transfer_ids
+            isinstance(item, TransferLeg)
+            and item.transfer.id in far.transfer_ids
         ):
             continue
-        by_period[txn.pay_period_id].append(txn)
-    for period_id, txns in by_period.items():
-        projected_income, projected_expense = sum_projected(txns, plan.basis)
-        income[period_id] += projected_income
-        expense[period_id] += projected_expense
+        _file_on_its_type(
+            (income, expense), item.pay_period_id, item.is_income,
+            plan.deltas[item],
+        )
     return {
         period_id: (income[period_id], expense[period_id])
         for period_id in income
     }
+
+
+def _file_on_its_type(
+    legs: "tuple[dict[int, Decimal], dict[int, Decimal]]",
+    period_id: int,
+    is_income: bool,
+    delta: Decimal,
+) -> None:
+    """Add one signed *delta* to its period's income or expense leg, by TYPE.
+
+    The ONE statement of :func:`_budget_legs`' split, for a settled fact and
+    a planned item alike (ruling plan#4568 made the planned half a figure
+    per item, signed as the walk signs a movement, so the two halves file
+    the same way).  The split asks the TYPE, never the sign: an expense's
+    delta is NEGATIVE (money leaves), so negating it puts the row on screen
+    the right way up, and a delta that inverted -- a correction below the
+    card entries, or an envelope its refunds carried below zero (ruling
+    **bank_import:R-II**) -- comes out as a NEGATIVE expense rather than as
+    income.
+
+    Args:
+        legs: The ``(income, expense)`` accumulators, each ``{period_id:
+            Decimal}``, mutated in place.
+        period_id: The budget column the item is attributed to.
+        is_income: The item's type.
+        delta: Its signed figure: positive in, negative out.
+    """
+    income, expense = legs
+    if is_income:
+        income[period_id] += delta
+    else:
+        expense[period_id] -= delta
 
 
 def _cash_sums(

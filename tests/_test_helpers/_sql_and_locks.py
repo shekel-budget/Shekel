@@ -1,5 +1,9 @@
 """SQL and locks: captured statements, and the per-owner advisory write lock."""
 
+import gc
+
+from sqlalchemy import event
+
 
 def capture_sql_statements(fn):
     """Run ``fn`` while recording every SQL statement the engine emits.
@@ -23,6 +27,26 @@ def capture_sql_statements(fn):
     a per-scenario one, or a constant -- which is exactly what two independent
     adversarial reviews caught it doing.  See :func:`advisory_lock_keys`.
 
+    **It pauses Python's cycle collector while *fn* runs** (ruling
+    plan#4828), so a count measures what the code asks and not when the
+    collector last ran.  The session's identity map holds its rows by weak
+    reference, and rows that refer to one another are freed only when the
+    collector runs, so whether a reader late in a request finds a row an
+    earlier reader loaded and let go, or selects it again, turned on whether
+    a collection ran between them.  Measured on PR #65's merge commit
+    c171f2eee: ``/savings`` read the pricing tables 11 times or 13, at two
+    goals or eight, 11 and 11 with the collector off and 13 and 13 with a
+    collection after every statement.  Paused, a row is freed only when its
+    last reference goes, at the same point on every run.  The prior state is
+    restored on every exit path, so a nested capture leaves the collector
+    paused for its outer one.
+
+    What a paused count cannot see is a statement production runs only after
+    a collection: a later reader's load of rows an earlier reader let go,
+    which then come back without what the earlier reader loaded onto them.
+    The ``/savings`` case above is such a statement, and card plan#4830
+    holds it.
+
     Args:
         fn: A zero-argument callable to run under capture.
 
@@ -30,10 +54,9 @@ def capture_sql_statements(fn):
         ``(result, statements)`` -- *fn*'s return value and a list of
         ``(statement, parameters)`` pairs in emission order.
     """
-    # Imported here rather than at module scope: this helper module is imported
+    # Pylint: ``import-outside-toplevel`` -- this helper module is imported
     # before the app's extensions are configured in some collection orders.
     from app.extensions import db  # pylint: disable=import-outside-toplevel
-    from sqlalchemy import event  # pylint: disable=import-outside-toplevel
 
     statements: list[tuple] = []
 
@@ -41,10 +64,14 @@ def capture_sql_statements(fn):
         statements.append((statement, parameters))
 
     event.listen(db.engine, "before_cursor_execute", _cap)
+    collecting = gc.isenabled()
+    gc.disable()
     try:
         result = fn()
     finally:
         event.remove(db.engine, "before_cursor_execute", _cap)
+        if collecting:
+            gc.enable()
     return result, statements
 
 

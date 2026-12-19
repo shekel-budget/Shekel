@@ -302,8 +302,10 @@ class TestThePublicSeamInheritsTheBinding:
     **It does NOT generalise to every seam entry, and the honest scope is the
     point** (adversarial review, 2026-08-26, which refuted a first draft of this
     docstring claiming it did).  An entry that early-outs BEFORE the funnel
-    never reaches the rule: `liability_owed_at_dates` short-circuits on account
-    KIND, `secured_loan_series` binds the loans and not the property account,
+    never reaches the rule: `forward_balances` asks the replay nothing for a
+    non-loan account when no sample date is ahead of the pass
+    (`liability_owed_at_dates` until plan task plan#4146),
+    `secured_loan_series` binds the loans and not the property account,
     `investment_growth_since_anchor` and `records_balance_at` return ``None``
     on the classifier gate, and every per-period entry answers an owner with no
     pay periods from an empty window. Those are finding **N-362**, owned by

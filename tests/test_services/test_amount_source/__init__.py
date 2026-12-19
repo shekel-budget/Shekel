@@ -49,7 +49,7 @@ none can be stored: ``ck_transactions_names_no_transfer`` refused one (ruling
 **R-BAL258**) until plan step balance:X-bi-6-5 dropped the column a shadow
 named its transfer by.  So a case that priced a shadow asks the TRANSFER, or
 prices its legs through ``amounts_by_key`` -- each leg worth
-``resolve_transfer_amount`` on its parent (**R-BAL13**), which is what rule 5
+``_resolve_transfer_amount`` on its parent (**R-BAL13**), which is what rule 5
 answered for the shadow -- with its figures unchanged (ruling **R-BAL167**
 class 1).  Rule 5 itself -- a twin's dispatch to its parent and its refusal of
 an orphan -- was graded on a twin built UNSAVED (class 4), and three cases

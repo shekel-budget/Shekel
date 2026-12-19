@@ -18,13 +18,15 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+from sqlalchemy.orm import joinedload
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
+from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.cash_flow_set import (
     AttributionSpan,
@@ -35,6 +37,7 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.transfer_legs import cell_key
+from app.utils.amount_relationships import transfer_period_load_option
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -233,6 +236,7 @@ class TestEveryScopePartOnBothTables:
                 _scope(seed_user, state["window"], band,
                        expenses_only=expenses_only),
                 (),
+                (),
             )
 
             expected_rows = sorted(state["rows"][name] for name in row_names)
@@ -285,6 +289,7 @@ class TestTheAttributionSpan:
                     StatusBand.EVERY,
                 ),
                 (),
+                (),
             )
 
             assert _keys(items) == [
@@ -332,6 +337,7 @@ class TestTheAttributionSpan:
                     StatusBand.EVERY,
                 ),
                 (),
+                (),
             )
 
             assert seed_second_periods[2].start_date == late.start_date
@@ -361,7 +367,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (),
+                _scope(seed_user, window, StatusBand.EVERY), (), (),
             )
 
             assert _keys(items) == [first.id, second.id]
@@ -401,7 +407,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (),
+                _scope(seed_user, window, StatusBand.EVERY), (), (),
             )
 
             assert _keys(items) == [
@@ -417,10 +423,57 @@ class TestWhatTheLoaderIssues:
         with app.app_context():
             scope = _scope(seed_user, Paychecks(()), StatusBand.EVERY)
             items, statements = capture_sql_statements(
-                lambda: load_plan_items(scope, ()),
+                lambda: load_plan_items(scope, (), ()),
             )
             assert items == []
             assert statements == []
+
+    def test_each_table_takes_the_loads_its_screen_names_and_no_other(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A row and a transfer come back with what the screen named loaded, and nothing more.
+
+        What pricing reads is the amount model's to load (task plan#4569,
+        ruling plan#4121), so the loader adds no load of its own to either
+        table: it applied a transfer's whole pricing chain to every screen
+        until that task.  Asked for nothing, a row's definition and a
+        transfer's definition and period stay unloaded; asked for a row's
+        definition and a transfer's period (the dashboard's two reads of
+        that kind), exactly those load, and what pricing reads beneath the
+        definition does not.  The session is emptied before each load, so
+        neither inherits the other's loaded state.
+        """
+        with app.app_context():
+            period = seed_periods[0]
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("0.00"),
+            )
+            _row(seed_user, period, "Bill")
+            create_transfer(
+                seed_user, seed_user["account"], savings, period,
+                amount=Decimal("250.00"),
+            )
+            db.session.commit()
+            scope = _scope(seed_user, Paychecks((period.id,)), StatusBand.EVERY)
+
+            db.session.expunge_all()
+            [row, side] = load_plan_items(scope, (), ())
+            assert {"template", "entries"} <= inspect(row).unloaded
+            assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
+
+            db.session.expunge_all()
+            [row, side] = load_plan_items(
+                scope,
+                (joinedload(Transaction.template),),
+                (transfer_period_load_option(),),
+            )
+            assert "template" not in inspect(row).unloaded
+            assert "entries" in inspect(row).unloaded
+            assert {"amount_versions", "salary_profiles"} <= (
+                inspect(row.template).unloaded
+            )
+            assert "pay_period" not in inspect(side.transfer).unloaded
+            assert "template" in inspect(side.transfer).unloaded
 
     def test_side_records_load_every_sides_record_in_one_more_statement(
         self, app, db, seed_user, seed_periods,
@@ -448,12 +501,12 @@ class TestWhatTheLoaderIssues:
 
             db.session.expunge_all()
             [plain], plain_load = capture_sql_statements(
-                lambda: load_plan_items(scope, ()),
+                lambda: load_plan_items(scope, (), ()),
             )
             _record, plain_read = capture_sql_statements(lambda: plain.record)
             db.session.expunge_all()
             [loaded], loaded_load = capture_sql_statements(
-                lambda: load_plan_items(scope, (), side_records=True),
+                lambda: load_plan_items(scope, (), (), side_records=True),
             )
             record, loaded_read = capture_sql_statements(lambda: loaded.record)
 

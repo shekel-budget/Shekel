@@ -11,6 +11,9 @@ these cases pin what that delivers and what it must not change:
 * the estimate runs the same statements for two of each kind of definition as
   for eight, over one account and over two;
 * a second account in the pass loads no definition and asks no claim;
+* accounts that share no definition load what pricing theirs reads once
+  between them, the owner's load asking the amount model for every
+  definition at once (ruling plan#4826);
 * a definition that cannot be priced refuses only a read of an account it is
   on, though every read walks it;
 * another owner's definitions are never loaded, the owner filter being the
@@ -151,12 +154,18 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
     def test_a_second_account_loads_no_definition_and_asks_no_claim(
         self, seed_user, seed_periods,
     ):
-        """One load of each kind of definition and one claim read of each table.
+        """Two reads of each kind of definition and one claim read of each table.
 
-        Read checking alone, then checking and savings: the definitions and
-        the claims are read once either way.  A claim read names its
-        occurrences through ``unnest`` as ``definition_id``, which no other
-        statement does.
+        Read checking alone, then checking and savings: the definitions are
+        read twice either way, by the owner's load and by the amount model's
+        one load of what pricing them reads (ruling plan#4826), and the
+        claims once.  A claim read names its occurrences through ``unnest``
+        as ``definition_id``, which no other statement does.
+
+        This case alone cannot see a second account's pricing load: savings'
+        definitions are the transfers checking's read already loaded.
+        :meth:`test_accounts_that_share_no_definition_load_their_inputs_once`
+        is the case that can.
         """
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
@@ -168,11 +177,60 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
         ):
             _moves_read, statements = _read(account_ids)
 
-            assert _reads_of("transaction_templates", statements) == 1
-            assert _reads_of("transfer_templates", statements) == 1
+            assert _reads_of("transaction_templates", statements) == 2
+            assert _reads_of("transfer_templates", statements) == 2
             assert sum(
                 "definition_id" in statement for statement in statements
             ) == 2
+
+    def test_accounts_that_share_no_definition_load_their_inputs_once(
+        self, seed_user, seed_periods,
+    ):
+        """Two savings accounts, each with its own bill and transfer: no read grows.
+
+        Neither account's definitions are the other's, so pricing the first
+        loads nothing the second needs.  The owner's load asks the amount
+        model to load what pricing every definition reads, at once (ruling
+        plan#4826), so each table is read twice, by that load and by the
+        owner's load itself, whether the pass reads the first account alone
+        or both.  Were each account's pricing to load its own inputs, the
+        second account would read each table once more.
+
+        Each payday the first gains $20.00 - $5.00 = +$15.00, and the second
+        $30.00 - $7.00 = +$23.00.
+        """
+        accounts = [
+            create_savings_account(
+                seed_user, db.session, f"Savings {letter}", Decimal("0.00"),
+            )
+            for letter in ("A", "B")
+        ]
+        for account, letter, fee, saved in zip(
+            accounts, ("A", "B"), ("5.00", "7.00"), ("20.00", "30.00"),
+            strict=True,
+        ):
+            make_expense_template(
+                db.session, seed_user, amount=fee, name=f"Fee {letter}",
+                account=account,
+            )
+            transfer = make_transfer_template(
+                db.session, seed_user, account, amount=saved,
+            )
+            # The builder names every transfer "To Savings", unique per owner.
+            transfer.name = f"To Savings {letter}"
+            db.session.flush()
+        account_ids = [account.id for account in accounts]
+        db.session.commit()
+
+        for count in (1, 2):
+            moves, statements = _read(account_ids[:count])
+
+            assert moves == [
+                dict.fromkeys(_PROJECTED_PAYDAYS, change)
+                for change in (Decimal("15.00"), Decimal("23.00"))
+            ][:count]
+            assert _reads_of("transaction_templates", statements) == 2
+            assert _reads_of("transfer_templates", statements) == 2
 
 
 class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:

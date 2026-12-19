@@ -255,8 +255,9 @@ class TestTheSettleFreezeIsTheSERVICEs:
     ):
         """The panel's figure and the booked figure come from one expression.
 
-        ``transaction_service.settle_amount`` of the leg's transfer is what the
-        reconcile panel renders, and the dispatch books it: one function since
+        The settle composition's answer for the leg's transfer
+        (``transaction_service.settle_amounts_by_key``) is what the reconcile
+        panel renders, and the dispatch books it: one function since
         ruling plan#1983's settle fold, which deleted the leg's twin
         ``leg_settle_amount``.  A panel showing
         one number beside a verb that books another is this arc's own root cause
@@ -266,15 +267,18 @@ class TestTheSettleFreezeIsTheSERVICEs:
         ``balance:X-bi-6-4d-2``, which prices a leg off its transfer and its
         side's record instead; the offer is asked of the from-side LEG and the
         booking read off that side's record (ruling R-BAL167 class 1, plan
-        step balance:X-bi-6-4d-2).
+        step balance:X-bi-6-4d-2).  The offer is asked of the settle's set
+        door, ``settle_amounts_by_key``, with the leg a set of one since plan
+        step plan#4093 (ruling plan#4123: callers price a set); it asked
+        ``settle_amount`` of the leg's parent until then.
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)
             leg = _side_leg(xfer.id, xfer.from_account_id)
 
-            offered = transaction_service.settle_amount(
-                parent_of(leg), amount_basis_for(leg),
-            )
+            offered = transaction_service.settle_amounts_by_key(
+                [leg], amount_basis_for(leg),
+            )[leg.cell_key]
             assert offered == _LIVE_PITI
 
             transfer_service.update_transfer(

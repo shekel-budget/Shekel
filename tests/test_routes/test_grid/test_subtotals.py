@@ -632,8 +632,8 @@ class TestGridPeriodSubtotalCanonical:
         a convenience.**  The entries were dated that future period's start, and
         the retired ``period_subtotal`` counted every loaded entry whatever its
         date, so the reduction applied and the test read ``$50.00``.  The fold
-        values the reservation at the READER'S NOW (``sum_projected``'s
-        entry-date window): an entry dated after today cannot have cleared the
+        values the reservation at the READER'S NOW (the entry-date window the
+        fold's reduction then applied): an entry dated after today cannot have cleared the
         bank, so a future-dated purchase reserves nothing yet and the same
         fixture reads ``$300.00``.  Both halves of that are the shipped rule --
         ruling R-M / plan step X-c0 now REFUSES a future ``purchased_on`` at both

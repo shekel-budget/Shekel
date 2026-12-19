@@ -536,7 +536,7 @@ unix socket, and removes it afterwards. A bare `pytest` has no database to reach
 ./scripts/test.sh --cov=app --cov-report=term-missing
 
 # Run specific test files (fast feedback during development)
-./scripts/test.sh tests/test_services/test_cash_fold.py -v
+./scripts/test.sh tests/test_services/test_cash_fold/test_the_planned_tier.py -v
 ./scripts/test.sh tests/test_routes/test_grid/test_view.py -v
 ```
 

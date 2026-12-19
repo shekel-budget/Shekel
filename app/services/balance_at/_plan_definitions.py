@@ -37,10 +37,14 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from datetime import date
 
 from app.models.account import Account
-from app.services.cash_ledger import DefinitionRow, definition_cash
+from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
 
 from ._context import BalanceContext
-from ._definition_walk import WalkedPaychecks, unwritten_occurrences_each
+from ._definition_walk import (
+    UnwrittenOccurrence,
+    WalkedPaychecks,
+    unwritten_occurrences_each,
+)
 from ._landing import landing_day
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
@@ -76,7 +80,11 @@ def estimated_from_definitions(
        honoured (ruling **R-R37**) and a payment with none runs to the fold's
        own zero crossing;
     2. price each occurrence through the amount model's own arm
-       (:func:`~app.services.cash_ledger.definition_cash`, ruling **R-R67**).
+       (:func:`~app.services.cash_ledger.definition_cash_by_row`, ruling
+       **R-R67**): every definition's occurrences in ONE ask of that set door
+       (ruling plan#4162), which loads what it reads first, so a definition
+       loaded bare costs the walk a handful of statements rather than its
+       inputs once per definition.
 
     Occurrences PAST as well as future are priced (ruling **R-R64**): an
     occurrence the schedule places that nothing answers is "not generated
@@ -115,35 +123,46 @@ def estimated_from_definitions(
             occurrence (an empty series, a derive-mode payment whose loan will
             not resolve) -- exactly where its written row would refuse.
     """
-    basis = ctx.amounts()
-    estimated: list[PlannedPayment] = []
     walked = unwritten_occurrences_each(
         resolved.definitions, ctx,
         through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
     )
-    for template, occurrences in zip(resolved.definitions, walked, strict=True):
-        for unwritten in occurrences:
-            cash = definition_cash(
-                DefinitionRow(
-                    template=template,
-                    due_date=unwritten.due_date,
-                    period_start=unwritten.period.start_date,
-                    to_account_id=account.id,
-                ),
-                basis,
-                subject=(
-                    f"Template {template.id}'s occurrence "
-                    f"{unwritten.occurrence.isoformat()}"
-                ),
-            )
-            estimated.append(PlannedPayment(
+    # A list, not the map the door takes: two occurrences whose rows would
+    # carry the same four values are two payments, and the map below prices
+    # them once because the rule is a function of those four alone.
+    occurrences: list[tuple[UnwrittenOccurrence, DefinitionRow, str]] = [
+        (
+            unwritten,
+            DefinitionRow(
+                template=template,
                 due_date=unwritten.due_date,
-                effective_date=landing_day(unwritten.due_date, as_of),
-                cash=cash,
-                is_estimated=True,
-                unwritten=unwritten,
-            ))
-    return estimated
+                period_start=unwritten.period.start_date,
+                to_account_id=account.id,
+            ),
+            (
+                f"Template {template.id}'s occurrence "
+                f"{unwritten.occurrence.isoformat()}"
+            ),
+        )
+        for template, unwrittens in zip(
+            resolved.definitions, walked, strict=True,
+        )
+        for unwritten in unwrittens
+    ]
+    cash = definition_cash_by_row(
+        {row: subject for _unwritten, row, subject in occurrences},
+        ctx.amounts,
+    )
+    return [
+        PlannedPayment(
+            due_date=unwritten.due_date,
+            effective_date=landing_day(unwritten.due_date, as_of),
+            cash=cash[row],
+            is_estimated=True,
+            unwritten=unwritten,
+        )
+        for unwritten, row, _subject in occurrences
+    ]
 
 
 __all__ = ["estimated_from_definitions"]

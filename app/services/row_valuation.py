@@ -13,9 +13,10 @@ from the record, the amount model answers from the plan, and a row is in
 exactly one of the two states.  *The plan half used to be named here too, and
 NOTHING of it survives.  It was an ``owned_amount`` accessor reading the
 ``estimated_amount`` column, which plan step X-bu deleted as a second spelling
-of what :func:`~app.services.cash_ledger.resolve_transaction_amount` answers --
-the two parted on a row whose plan a cutover had declared DERIVED (finding
-BAL-462).  Its leaf, ``own_figure``, outlived it by one step, because
+of what the amount model's resolver
+(:func:`~app.services.cash_ledger._amount_source._resolve_transaction_amount`)
+answers -- the two parted on a row whose plan a cutover had declared DERIVED
+(finding BAL-462).  Its leaf, ``own_figure``, outlived it by one step, because
 :func:`settled_contribution` below -- then named ``owned_contribution`` --
 spelled the same column read at its
 fall-through; plan step X-bx deleted that spelling too and moved the leaf into
@@ -226,16 +227,13 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             :func:`~app.services.transfer_legs.parent_of`).  ``status_id`` is
             read first, so a parent that has not settled costs one frozenset
             membership test; a row's ``entries`` relationship is read for
-            every SETTLED row.  Callers that value
-            many rows eager-load it through
-            :func:`app.utils.amount_relationships.settlement_load_options`
-            (alone for a settled-only reader -- the loan ledger's walk and
-            confirmed history, the asset and investment contribution passes
-            -- or inside ``valuation_load_options`` for a pass that prices
-            too: the fold's loader, the grid's, the companion's); the
-            reconcile panel, the matcher, ``spending_analysis`` and
-            ``savings_dashboard_service._metrics`` spell the same
-            ``selectinload(Transaction.entries)``.
+            every SETTLED row.  Callers that value many rows eager-load it
+            with ``selectinload(Transaction.entries)`` -- the grid, the
+            dashboard's bills, the companion, the reconcile panel, the
+            matcher, ``spending_analysis`` and
+            ``savings_dashboard_service._metrics`` -- and the amount model's
+            set doors load it for a settled row they value
+            (``cash_ledger._input_graph.VALUATION``).
 
     Returns:
         The recorded figure (:func:`_recorded_figure`) -- for a row the sum of
@@ -389,8 +387,9 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     rather than a docstring asserts, and nowhere does it reach a user as a
     500.
 
-    **It is :func:`~app.services.cash_ledger.contribution_of`'s PARTIAL twin,
-    and the two share every line but the last** (plan step X-bx).  Both gate an
+    **It is :func:`~app.services.cash_ledger._amounts._contribution_of`'s
+    PARTIAL twin, and the two share every line but the last** (plan step
+    X-bx).  Both gate an
     excluded row to ``0`` and answer a settled row from its SETTLEMENT, through
     the one :func:`fixed_contribution` below.  Where a row has NOT settled, that
     one resolves the row's plan and this REFUSES -- so the two can never
@@ -399,8 +398,9 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     **The refusal is the step, and what it replaced was a SECOND SPELLING of
     the plan** (finding **BAL-465**).  This fell through to
     ``own_figure(txn.estimated_amount, ...)``: the plan column read by hand,
-    where ``cash_ledger.resolve_transaction_amount`` is the one producer of a
-    row's plan.  That is the defect ``CLAUDE.md`` rule 14 names, and the one
+    where ``cash_ledger._amount_source._resolve_transaction_amount`` is the
+    one producer of a row's plan.  That is the defect ``CLAUDE.md`` rule 14
+    names, and the one
     plan step X-bu deleted from the BUDGET side (``owned_amount``, finding
     **BAL-462**); it was unexposed here only because :func:`fixed_contribution`
     answers a settled row first, which is a head start and not a guarantee.
@@ -488,7 +488,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             "parent's money DID. There is deliberately no fall back to its "
             "PLAN: a plan is a forecast, and answering one here would report "
             "money as having moved when it has not. A caller that means the "
-            "plan asks the amount model (cash_ledger.contribution_of), which "
+            "plan asks the amount model (cash_ledger.contributions_by_key), which "
             "resolves it. Reaching this means a settled-only reader was handed "
             "a row or transfer outside its scope."
         )

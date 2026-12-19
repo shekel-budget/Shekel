@@ -15,15 +15,14 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.cash_ledger import resolve_transaction_amount
 from app.services.one_off import state_due_date
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
-    amount_basis_for,
     derived_span,
     generate_row_of,
     make_cadence_rule,
     make_expense_template,
+    resolved_amount,
 )
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 
@@ -445,10 +444,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             # used to say here.  The pricing is still asserted, because the
             # CHECK grades that the row is DATED and only this grades that the
             # date it carries prices the row.
-            priced = resolve_transaction_amount(
-                handed_back, amount_basis_for(handed_back),
-            )
-            assert priced == Decimal("100.00")
+            assert resolved_amount(handed_back) == Decimal("100.00")
             assert handed_back.due_date is not None
 
     def test_the_EARLIEST_occurrence_dates_the_row_where_the_rule_fires_twice(
@@ -551,6 +547,4 @@ class TestACarriedForwardLeftoverRowIsDated:
             db.session.commit()
             handed_back = db.session.get(Transaction, fresh.id)
             assert handed_back.estimated_amount is None
-            assert resolve_transaction_amount(
-                handed_back, amount_basis_for(handed_back),
-            ) == Decimal("100.00")
+            assert resolved_amount(handed_back) == Decimal("100.00")

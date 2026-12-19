@@ -52,5 +52,5 @@ def _agreement(seed_user):
 
 
 def _day(agreement, on):
-    """Return the one :class:`AgreementDay` for *on*."""
+    """Return the one :class:`~app.services.bank_agreement.AgreementDay` for *on*."""
     return next(row for row in agreement.days if row.day == on)

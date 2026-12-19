@@ -33,7 +33,7 @@ would inherit the write with none of the seam's refusals.
 nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
 its covering movement, priced when dated at what it moves
-(``statement_match._valuation.settlement_price``, rulings **R-BAL81** and
+(``statement_match._valuation.settlement_prices``, rulings **R-BAL81** and
 **R-CC43**), and values an accepted payment member at :func:`covered_cash_leg`
 on the act's account (``statement_match._accepted_view._accepted_row``); the
 mirror itself is kept out of the purchase candidates by
@@ -299,7 +299,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     this too through plan step ``credit_card:CC-5-3``, when a settled row was
     its candidate; since ``credit_card:CC-5-4a-1`` (ruling **R-CC43**) the
     movement is the candidate and is priced as a movement
-    (``statement_match._valuation.settlement_price``), so the offer no
+    (``statement_match._valuation.settlement_prices``), so the offer no
     longer asks the row.
 
     **Worth it ON THE ACCOUNT ASKED ABOUT** (plan step ``credit_card:CC-5-3``,

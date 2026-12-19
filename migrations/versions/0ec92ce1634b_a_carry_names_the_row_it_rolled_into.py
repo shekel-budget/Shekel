@@ -73,9 +73,10 @@ fold it back by hand, because the carried amount is the resolver's derivation
 from the source's definition, so the refusal names the rows and leaves the fold
 to whoever downgrades.  At this revision nothing writes the column, so the
 downgrade succeeds wherever this revision is the newest code that has run.  The
-revision that rebuilds the existing carries from the change log (plan#3995)
-sits above this one and downgrades first: what it does with the links it
-wrote decides whether a downgrade through both can run.
+revision that rebuilds the existing carries from the change log (plan#3995,
+``5d7c1e9a3b84``) sits above this one and downgrades first: it writes each
+carried-into row's total back as its own figure and clears every link, so a
+downgrade through both runs.
 
 Revision ID: 0ec92ce1634b
 Revises: 93610f087ad4

@@ -288,7 +288,9 @@ def gate_removable_head(
        one question every pay-period door asks, a transfer through the one
        ``transfer_legs`` clause since ruling **R-BAL157**); a transfer made
        by hand -- "items you entered or changed", the ruling's wording,
-       naming each.  **A row paid
+       naming each.  A row the owner never touched that holds money carried
+       from another paycheck is named for that instead (ruling
+       **plan#3979**).  **A row paid
        and set back to Projected is refused too** (ruling **R-PC115**): the
        revert keeps its payment, undated, which is history no bulk door
        deletes (**R-CC54**, **R-CC65**), and the database refuses to delete it
@@ -362,33 +364,76 @@ def gate_removable_head(
     return head
 
 
+#: Why an earliest paycheck's item stays, as :func:`_reject_held_rows` says it:
+#: the ruling's own wording, and the reason that is not the owner's doing.
+_YOURS = "you entered or changed"
+_HOLDS_A_CARRY = "with money carried from another paycheck"
+
+
 def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
     """Refuse a head holding a row that is not an untouched template row.
 
     Refusal 1 of :func:`gate_removable_head`, in the ruling's wording: one
-    sentence per paycheck naming its items, then the one remedy.  An item is
-    named once however many reasons hold it: a changed row that also holds a
-    purchase, or a transfer whose two sides each keep a record of its one
-    payment.
+    sentence per paycheck naming its items, then the one remedy.  A row held
+    only because an envelope was carried into it is named in a sentence of its
+    own, since the owner neither entered nor changed it.
 
     Args:
         head: The periods the removal would take.
 
     Raises:
         PayPeriodRemovalRefused: A row or transfer in *head* is one the
-            owner entered or changed, or a row or transfer there -- a hidden
+            owner entered or changed, a row there holds money carried from
+            another paycheck, or a row or transfer there -- a hidden
             one included -- holds a payment or purchase (ruling
             **R-PC115**).
     """
-    period_ids = [period.period_id for period in head]
-    # Keyed per paycheck by what the owner sees -- a row, or a transfer once
-    # for both its legs -- so an item held for two reasons is named once.
-    held: "dict[int, dict[tuple[str, int], str]]" = {}
+    held = _items_held([period.period_id for period in head])
+    if not held:
+        return
+    sentences = []
+    for period in head:
+        items = held.get(period.period_id, {}).values()
+        for why in (_YOURS, _HOLDS_A_CARRY):
+            names = sorted(name for reason, name in items if reason == why)
+            if names:
+                noun = "item" if len(names) == 1 else "items"
+                sentences.append(
+                    f"{pay_period_locks.paycheck_name(period)} holds "
+                    f"{len(names)} {noun} {why} ({', '.join(names)})."
+                )
+    one = sum(len(items) for items in held.values()) == 1
+    sentences.append(
+        "Delete or move it first." if one else "Delete or move them first.",
+    )
+    raise PayPeriodRemovalRefused(" ".join(sentences))
+
+
+def _items_held(
+    period_ids: "list[int]",
+) -> "dict[int, dict[tuple[str, int], tuple[str, str]]]":
+    """Return every item that keeps its paycheck, with why and its name.
+
+    Keyed per paycheck by what the owner sees -- a row, or a transfer once for
+    both its legs -- so an item is named once, for one reason, however many hold
+    it: a changed row that also holds a purchase, a carried-into row the owner
+    then spent from (theirs, since they did), or a transfer whose two sides
+    each keep a record of its one payment.
+
+    Args:
+        period_ids: The paychecks the removal would take.
+
+    Returns:
+        ``{paycheck id: {item: (why, name)}}``, *why* being :data:`_YOURS` or
+        :data:`_HOLDS_A_CARRY`; a paycheck holding nothing is absent.
+    """
+    held: "dict[int, dict[tuple[str, int], tuple[str, str]]]" = {}
     for model in (Transaction, Transfer):
         for row in _live_rows_of(model, period_ids):
             if not _regenerable(row):
                 item, name = pay_period_locks.item_of(model, row.id, row.name)
-                held.setdefault(row.pay_period_id, {})[item] = name
+                why = _HOLDS_A_CARRY if _as_its_rule_wrote_it(row) else _YOURS
+                held.setdefault(row.pay_period_id, {})[item] = (why, name)
     # Ruling R-PC115's half: every item the delete would take -- hidden ones
     # included -- that holds a payment or purchase, so a paid row set back to
     # Projected (its revert keeps its payment, undated) is one of them.  A
@@ -397,24 +442,9 @@ def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
     # holds (plan step C22), which truncate and regenerate name it by too.
     for movement in pay_period_locks.movements_held_in(period_ids):
         held.setdefault(movement.period_id, {})[movement.item] = (
-            movement.item_name
+            _YOURS, movement.item_name,
         )
-    if not held:
-        return
-    sentences = []
-    for period in head:
-        names = sorted(held.get(period.period_id, {}).values())
-        if names:
-            noun = "item" if len(names) == 1 else "items"
-            sentences.append(
-                f"{pay_period_locks.paycheck_name(period)} holds {len(names)} "
-                f"{noun} you entered or changed ({', '.join(names)})."
-            )
-    one = sum(len(names) for names in held.values()) == 1
-    sentences.append(
-        "Delete or move it first." if one else "Delete or move them first.",
-    )
-    raise PayPeriodRemovalRefused(" ".join(sentences))
+    return held
 
 
 def _reject_stubs(user_id: int, head: "list[DerivedPeriod]") -> None:
@@ -865,11 +895,25 @@ def _regenerable(row) -> bool:
         ``True`` when a rule would write the row back exactly.
     """
     carried_into = isinstance(row, Transaction) and bool(row.carried_from)
-    return (
-        row.recurs and not row.is_override and is_projected(row)
-        and not carried_into
-    )
+    return _as_its_rule_wrote_it(row) and not carried_into
 
+
+def _as_its_rule_wrote_it(row) -> bool:
+    """Return whether *row* is a repeating definition's own, untouched since.
+
+    The half of :func:`_regenerable` that is about the OWNER: such a row was
+    neither entered nor changed by them, so where it still cannot be written
+    back, what holds it is the money carried into it
+    (:func:`_items_held` tells the two apart).
+
+    Args:
+        row: A live ``Transaction`` or ``Transfer``.
+
+    Returns:
+        ``True`` for a Projected row of a repeating definition that is no
+        override.
+    """
+    return row.recurs and not row.is_override and is_projected(row)
 
 
 def settled_item_count(user_id: int) -> int:

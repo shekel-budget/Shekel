@@ -160,9 +160,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ground: one row's part of one other row's amount, never a balance.
     "carried_on",
     # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
-    # its purchases floored at zero, one row's figure from its own two inputs.
-    # It reads no anchor, date or account: what a row's plan holds, never what
-    # a balance is.
+    # what it spent floored at zero, one row's figure from its own two inputs.
+    # Which entries are spend is the caller's: a projected envelope's
+    # purchases, everything a settled one recorded.  It reads no anchor, date
+    # or account: what a row's plan holds, never what a balance is.
     "unspent_budget",
     # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
     # a set since plan#4093, ruling plan#4162), and the classifier it

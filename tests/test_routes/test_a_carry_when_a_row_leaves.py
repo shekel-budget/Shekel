@@ -461,9 +461,9 @@ class TestRemovingThePaychecksThemselves:
     ):
         """Carried money in a removed paycheck is named, and nothing goes.
 
-        The source settled in a paycheck removed with it, so both are named:
-        the refusal counts two where the plain template row beside a paid one
-        would count one.
+        The source settled in a paycheck removed with it, so both are named,
+        each for its own reason: the owner paid the one and never touched the
+        other, which holds the carried money.
         """
         with app.app_context():
             _source, target = _carried(seed_user, seed_periods)
@@ -473,13 +473,35 @@ class TestRemovingThePaychecksThemselves:
                     seed_user["user"].id, seed_periods[2].id,
                 )
 
-            payday = seed_periods[1].start_date.isoformat()
-            assert (
-                f"The {payday} paycheck holds 1 item you entered or changed "
-                "(Spending Money)."
-            ) in str(refused.value)
+            paid, carried = (
+                period.start_date.isoformat() for period in seed_periods[:2]
+            )
+            assert str(refused.value) == (
+                f"The {paid} paycheck holds 1 item you entered or changed "
+                f"(Spending Money). The {carried} paycheck holds 1 item with "
+                "money carried from another paycheck (Spending Money). "
+                "Delete or move them first."
+            )
             db.session.rollback()
             assert _row(target.id) is not None
+
+    def test_a_row_held_for_both_reasons_is_named_once(
+        self, app, seed_user, seed_periods,
+    ):
+        """A purchase on the carried-into row makes it the owner's, said once."""
+        with app.app_context():
+            _source, target = _carried(seed_user, seed_periods)
+            _spend(seed_user, target, "5.00")
+            db.session.commit()
+
+            with pytest.raises(PayPeriodRemovalRefused) as refused:
+                pay_period_admin.remove_earlier_pay_periods(
+                    seed_user["user"].id, seed_periods[2].id,
+                )
+
+            said = str(refused.value)
+            assert said.count("1 item you entered or changed") == 2
+            assert "carried from another paycheck" not in said
 
 
 class TestAnAccountTakesItsHiddenRowsWithIt:

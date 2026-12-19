@@ -450,6 +450,11 @@ class Transfer(
     # engine from an occurrence), and no generate pass asked a shadow whether
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a repeating transfer came onto the CARD it pays, the parallel of
+    # ``Transaction.on_card_from``, which carries the full statement (ruling
+    # **plan#4836**).  NULL into any other account, and on a card's own worked-out
+    # payment, whose rows its repeat places (rulings plan#2669, plan#2671).
+    on_card_from = db.Column(db.Date, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

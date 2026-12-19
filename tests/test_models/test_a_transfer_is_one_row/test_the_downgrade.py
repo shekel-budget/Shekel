@@ -254,6 +254,7 @@ class TestTheDowngrade:
                 assert now["amount_source_id"] == _parent_transfer_id()
                 for column in (
                     "template_id", "credit_payback_for_id", "notes", "occurs_on",
+                    "on_card_from",
                 ):
                     assert now[column] is None, column
                 assert now["transfer_id"] == xfer.id
@@ -263,8 +264,9 @@ class TestTheDowngrade:
                 assert set(now) - set(resynced) == {
                     "name", "estimated_amount", "amount_source_id",
                     "template_id", "credit_payback_for_id", "notes",
-                    "occurs_on", "transfer_id", "transaction_type_id", "id",
-                    "created_at", "updated_at", "version_id",
+                    "occurs_on", "on_card_from", "transfer_id",
+                    "transaction_type_id", "id", "created_at", "updated_at",
+                    "version_id",
                 }, "a column this case does not grade"
                 assert now["transaction_type_id"] == kept["transaction_type_id"]
             assert kept_income["account_id"] == savings.id

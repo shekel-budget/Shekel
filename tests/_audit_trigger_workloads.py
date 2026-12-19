@@ -765,12 +765,26 @@ def audit_triggers_off():
 #   insert      4.7 -  13.1 %      base 23.4-24.3 ms  (52 rows)
 #   update    131.9 - 146.1 %      base  5.2-5.8 ms   (260 rows)
 #   delete     25.2 -  34.3 %      base  5.1-5.4 ms   (52 rows)
+#
+# 2026-12-19, FIVE runs (load average 3.5-7.9 over the minute before each run,
+# falling from peers' suites that had ended; another session's short pytest was
+# live as runs 2 and 3 began, and runs 1 to 3 hold the slower bases),
+# PostgreSQL 18.6 (the test image), after task plan#4810 added
+# ``budget.transactions.on_card_from`` (migration ``f6d3a9c1e7b4``), a date that
+# is NULL on every row these workloads write.  Against the 2026-10-27 block,
+# generate and insert stay under its tops, regenerate tops out 4.6 points above
+# and delete 2.6, and update's range starts 11.7 below:
+#
+#   generate    4.2 -   7.3 %      base 19.9-33.6 ms  (25 rows)
+#   regenerate 10.2 -  16.2 %      base 21.5-36.3 ms  (25 rows)
+#   insert      6.1 -  10.1 %      base 24.1-44.0 ms  (52 rows)
+#   update    120.2 - 141.4 %      base  5.7-7.9 ms   (260 rows)
+#   delete     27.2 -  36.9 %      base  4.8-6.8 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-10-27 block above was measured on, the test image (PostgreSQL 18.6).
-#: The 2026-09-25 pin still held at commit ``bec6f2218``, the one below that
-#: migration (its full suite passed this gate), and of what the surface reads
-#: the migration changes only the audited table's column list.  A
+#: 2026-12-19 block above was measured on, the test image (PostgreSQL 18.6).
+#: Of what the surface reads, that block's migration changes only the audited
+#: table's column list, by one line.  A
 #: PostgreSQL upgrade that re-renders the catalogue's text moves the
 #: fingerprint too, and a re-measure is the right answer then as well.
-PINNED_COST_FINGERPRINT = "6665a3656a1c1a166f9847e0a505528d0b91158a4545597a041bbb2264c3783b"
+PINNED_COST_FINGERPRINT = "f2c6a47d151ba89a04cbb4092c6b2514b5e20583246569016c4e254b3074c653"

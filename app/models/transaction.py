@@ -453,6 +453,15 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a REPEATING row came onto the card it is on (ruling **plan#4836**).  A card
+    # counts a row from its date, so such a row is due the later of this day and the one
+    # its rule gives it (``card_today.day_on_a_card``), and each regeneration works that
+    # date out again from here.  The recurrence engine writes it
+    # (``card_row_dates.RowDating``, which says which day it is).
+    #
+    # NULL where no card counts the row from a date its rule gives it: off a card, on an
+    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    on_card_from = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
     # its ``settled_on`` validator refuses a ``datetime`` on every write path

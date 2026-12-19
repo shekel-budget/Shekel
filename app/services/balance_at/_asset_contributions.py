@@ -49,11 +49,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
 from app.services import growth_engine
-from app.services.cash_ledger import (
-    AmountBasis,
-    ReconciledThrough,
-    amounts_by_key,
-)
+from app.services.cash_ledger import ReconciledThrough
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
@@ -62,16 +58,11 @@ from app.services.investment_projection import (
     AccountPayrollFeed,
     employer_contribution_params,
 )
-from app.services.loan_loaders import (
-    projected_income_legs,
-    settled_income_legs,
-)
 from app.services.pay_calendar import DerivedPeriod
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import cell_key, parent_of
 
 from ._cash_fold import AssembledCashFold
 from ._levers import LeversInForce, ProjectionLevers
+from ._recorded_transfers import RecordedTransferIn
 
 _ZERO = Decimal("0")
 
@@ -267,107 +258,51 @@ class ContributionTier:
 
 
 def _recorded_contributions(
-    basis: AmountBasis, account_id: int, levers: LeversInForce,
+    recorded: Iterable[RecordedTransferIn], levers: LeversInForce,
 ) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
     """Return the transfer-linked contributions recorded per payday.
 
-    The RECORDED half of ruling R-R's partition, loaded through the loan
-    loaders' ONE settled/projected partition -- the app's one definition of "a
-    contribution into this account" (a transfer INTO it, excluding soft-deleted
-    and balance-excluded ones), which the YTD and limit accounting already
-    read.  **Both halves are legs of their transfers since plan step
-    balance:X-bi-6-4b**, divided by one test (ruling **R-BAL140**): a
-    contribution that has SETTLED is read by
-    :func:`~app.services.loan_loaders.settled_income_legs` and worth the
-    figure its transfer stores
-    (:func:`~app.services.row_valuation.settled_contribution` of its
-    parent, ruling **plan#1983**); one still
-    PROJECTED is read by
-    :func:`~app.services.loan_loaders.projected_income_legs` and worth what
-    the amount model prices the parent at
-    (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
-    projected legs asked as one set).  The settled
-    half was the income-shadow row, read from ``budget.transactions``, from
-    plan step balance:X-bi-6a until then.  Both file under their transfer's
-    period, the one the fold lands them in, by its PAYDAY (the eager-loaded
-    ``pay_period.start_date`` both loaders sort by): the key a projected
-    paycheck's estimate files under too (:func:`_transferred_contributions`,
-    task plan#3943).  It was the period's id until then, which a projected
-    paycheck does not have.
-
     These rows are NOT contributed by this module: they are ordinary ACTUAL /
-    PLANNED events in the cash fold underneath it, which is exactly why the
-    partition needs no de-dup rule.  They are read here for the two things the
-    fold cannot know from a cash delta alone -- how much of the year's
-    contribution limit is already consumed, and what employee total the employer
-    match sizes off (ruling R-R consequence (a)).
-
-    Unwindowed by pay period, deliberately: the limit is a CALENDAR-YEAR
-    recurrence, so a windowed feed would under-count the year a projection
-    starts in.  It is windowed by account and scenario, which is the whole
-    domain.
-
-    **Neither half adds a load to its producer's.**  A settled leg is worth
-    the figure its transfer stores, a column of the parent the producer
-    loads, and is dated by its record, the covering movement the producer's
-    one join attaches, so
-    that path loads nothing it does not already carry (it took
-    ``amount_relationships.settlement_load_options`` for the shadow's ENTRIES
-    until plan step balance:X-bi-6-4b).  A projected leg's
-    parent is priced through its definition, and the amount model's door
-    loads what that reads before it prices (plan step plan#4093, ruling
-    plan#4121), so the projected path took
-    ``amount_relationships.transfer_pricing_load_options`` only until then;
-    the payday each leg files under is its parent's period, which the
-    producer loads to sort on.
-    *It passed ``pricing_load_options()`` over ONE mixed row set until plan
-    step balance:X-bi-6a, because the projected shadows in it walked to their
-    parents.*
+    PLANNED events in the cash fold underneath it, which is exactly why ruling
+    R-R's partition needs no de-dup rule.  They are read here for the two
+    things the fold cannot know from a cash delta alone -- how much of the
+    year's contribution limit is already consumed, and what employee total the
+    employer match sizes off (ruling R-R consequence (a)).
 
     Args:
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`, carrying the owner
-            and the scenario the rows live in.
-        account_id: The account receiving the contributions.
+        recorded: The account's recorded transfers in, off its cash fold
+            (:attr:`~._cash_fold.AssembledCashFold.recorded_transfers_in`),
+            which is where they are loaded and priced.
         levers: The account's levers.  A still-projected transfer a typed
             contribution replaces is left out; a settled one is cash that
             moved, so it stays and is reported beside.
 
     Returns:
         ``(totals, settled_early)``, each ``{payday: total}`` over what each
-        contribution is WORTH -- the realized actual for a settled leg, the
-        parent's resolved amount for a projected one.  *settled_early* is the
-        part of *totals* a typed contribution counts toward itself: the
-        recurring transfers already settled under a paycheck it governs,
-        ``{}`` without one.  Both ``{}`` for an account with none.
+        contribution is WORTH.  *settled_early* is the part of *totals* a typed
+        contribution counts toward itself: the recurring transfers already
+        settled under a paycheck it governs, ``{}`` without one.  Both ``{}``
+        for an account with none.
     """
     totals: dict[date, Decimal] = {}
     settled_early: dict[date, Decimal] = {}
-    for leg in settled_income_legs(account_id, basis.scenario_id):
-        payday = leg.pay_period.start_date
-        worth = settled_contribution(parent_of(leg))
-        totals[payday] = totals.get(payday, _ZERO) + worth
-        if levers.replaces(leg.transfer, payday):
-            settled_early[payday] = settled_early.get(payday, _ZERO) + worth
-    # The projected legs priced as ONE set (plan step plan#4093, ruling
-    # plan#4123: pricing one parent is private to the amount model).
-    projected = projected_income_legs(account_id, basis.scenario_id)
-    planned = amounts_by_key(projected, basis)
-    for leg in projected:
-        payday = leg.pay_period.start_date
-        if levers.replaces(leg.transfer, payday):
-            continue
-        totals[payday] = totals.get(payday, _ZERO) + planned[cell_key(leg)]
+    for entry in recorded:
+        if levers.replaces(entry.transfer, entry.payday):
+            if not entry.is_settled:
+                continue
+            settled_early[entry.payday] = (
+                settled_early.get(entry.payday, _ZERO) + entry.amount
+            )
+        totals[entry.payday] = totals.get(entry.payday, _ZERO) + entry.amount
     return totals, settled_early
 
 
 def _transferred_contributions(
-    account: Account,
     cash: AssembledCashFold,
     horizon_end: date,
     levers: LeversInForce,
 ) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
-    """Return every transfer into *account* per payday, recorded and estimated.
+    """Return every transfer into an account per payday, recorded and estimated.
 
     The base ruling R-R consequence (a) reads: the rows recorded on a saved
     paycheck (:func:`_recorded_contributions`) and, past the last saved
@@ -380,9 +315,8 @@ def _transferred_contributions(
     no payday holds both.
 
     Args:
-        account: The investment account.
-        cash: Its assembled cash fold, carrying the pass's amount basis and
-            the estimated tier.
+        cash: The investment account's assembled cash fold, carrying its
+            recorded transfers in and the estimated tier.
         horizon_end: The last day the read samples, as far as the estimate
             is read.
         levers: The account's levers.  Every estimated transfer is a
@@ -400,7 +334,7 @@ def _transferred_contributions(
             would refuse.
     """
     totals, settled_early = _recorded_contributions(
-        cash.plan.basis, account.id, levers,
+        cash.recorded_transfers_in, levers,
     )
     for payday, amount in cash.estimate.transfers_in_by_payday(
         horizon_end,
@@ -411,12 +345,11 @@ def _transferred_contributions(
 
 
 def _plan_for(
-    account: Account,
     cash: AssembledCashFold,
     inputs: ContributionInputs,
     horizon_end: date,
 ) -> "_ContributionPlan | None":
-    """Assemble *account*'s modelled contribution plan, or ``None`` if it has none.
+    """Assemble an account's modelled contribution plan, or ``None`` if it has none.
 
     ``None`` when the walk could answer nothing: no active deduction NAMES
     this account, no amount is typed for it, no employer contribution can be
@@ -445,10 +378,9 @@ def _plan_for(
     explanation of it.
 
     Args:
-        account: The investment account.
-        cash: Its assembled cash fold, carrying the pass's amount basis (the
-            scenario the recorded contributions live in and the derivations
-            pricing them) and the estimated tier past the last saved paycheck.
+        cash: The investment account's assembled cash fold, carrying its
+            recorded transfers in and the estimated tier past the last saved
+            paycheck.
         inputs: The account's :class:`ContributionInputs`.  Its
             ``investment_params`` is not ``None`` -- :func:`contribution_tier`
             guards that.
@@ -484,7 +416,7 @@ def _plan_for(
             and annual_limit is None):
         return None
     transferred, settled_early = _transferred_contributions(
-        account, cash, horizon_end, levers,
+        cash, horizon_end, levers,
     )
     return _ContributionPlan(
         feed=_less_settled_early(feed, settled_early),
@@ -613,7 +545,7 @@ def contribution_tier(
     if (classify_account(account) is not AccountProjectionKind.INVESTMENT
             or inputs.investment_params is None):
         return ContributionTier()
-    plan = _plan_for(account, cash, inputs, horizon_end)
+    plan = _plan_for(cash, inputs, horizon_end)
     if plan is None:
         return ContributionTier()
     return ContributionTier(

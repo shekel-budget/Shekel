@@ -84,12 +84,13 @@ from ._memoize import _memoize_once, require_scenario
 from ._recurrence_memos import RecurrenceMemosMixin
 
 if TYPE_CHECKING:
-    # Type-only: all five RECORD types below are defined by seam SIBLINGS that
+    # Type-only: all six RECORD types below are defined by seam SIBLINGS that
     # import THIS module at runtime.  They type the caches the seam FILLS (this
     # module never builds a plan, never resolves a loan, never assembles a
-    # cash fold and never loads or prices a definition), so they carry NO
+    # cash fold and never loads a feed or prices a definition), so they carry NO
     # runtime edge back -- the sibling cycle a runtime import would close (finding N-25)
     # stays open.
+    from ._asset_contributions import ContributionInputs
     from ._cash_estimate import PricedWalk
     from ._cash_fold import AssembledCashFold
     from ._owner_definitions import OwnerDefinitions
@@ -100,9 +101,9 @@ if TYPE_CHECKING:
 class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (18/7) -- suppressed because the
-    eighteen ARE one read pass's state and there is no smaller cohesive object
-    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and fifteen
+    Pylint: ``too-many-instance-attributes`` (19/7) -- suppressed because the
+    nineteen ARE one read pass's state and there is no smaller cohesive object
+    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and sixteen
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -116,9 +117,10 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     pay_calendar:**C18-a** (each account's books floor), 16 at
     recurrence:**R25** (the loan calendars its walk and its pricer share),
     17 at pay_calendar:**C9** (each recurring definition's priced occurrences
-    past the last saved paycheck) and 18 at balance:**plan#4524** (the owner's
-    recurring definitions, loaded and walked once); plan step
-    **X-i1** raises it further, because that step's remaining inputs (the contribution feed, the
+    past the last saved paycheck), 18 at balance:**plan#4524** (the owner's
+    recurring definitions, loaded and walked once) and 19 at
+    balance:**plan#4143** (each account's stored contribution feed); plan step
+    **X-i1** raises it further, because that step's remaining inputs (the
     standing extra, the contractual schedule) are memos of exactly this kind.
     The count is a property of what a read pass IS rather than a threshold
     this class is drifting past.  *The figure read ``(8/7)`` and "five MEMOS"
@@ -135,7 +137,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     contexts with the same pins are equal whether or not either has resolved a
     loan yet.
 
-    **SIX derivations this class owns, five it stores in PUBLIC caches, and
+    **SIX derivations this class owns, six it stores in PUBLIC caches, and
     TWO in PRIVATE ones.**  The WALK (:meth:`loan_walk`), the CALENDAR
     (:meth:`calendar`), the AMOUNT BASIS (:meth:`amounts`), the PAYCHECK
     PRICING (:meth:`paychecks`), a rule's RESOLUTION
@@ -162,7 +164,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     same pass-through state keyed by a DEFINITION rather than an account, and
     filled by ``_cash_estimate`` for that reason; the fifth,
     :attr:`definitions`, is keyed by the OWNER and filled by
-    ``_owner_definitions``.  Plan step D-ctx-b retired
+    ``_owner_definitions``; the sixth, :attr:`contribution_inputs`, is keyed by
+    the account and filled by ``_inputs``.  Plan step D-ctx-b retired
     the earlier design that INJECTED the builder into a context method: no
     builder crosses into the context now -- the seam owns the derivation, the
     context owns the storage.  Plan step E1d-a moved the RESOLUTION under that
@@ -193,9 +196,10 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     reaches it for a row the amount model has already checked against this
     pass's scenario (``cash_ledger._amount_source``).
 
-    Exposing THOSE FIVE caches hands out no balance the fence must guard: a plan
+    Exposing THOSE SIX caches hands out no balance the fence must guard: a plan
     is payment RECORDS, an estimate is priced OCCURRENCES with no seed under
     them, the owner's definitions are template rows beside the DATES they owe,
+    a contribution feed is what a paycheck PUTS IN and never what it adds up to,
     a payoff is a ``date``, and a
     :class:`~app.services.balance_at._resolution.ResolvedLoan` carries schedule
     detail and NO balance-at-T (its ``current_balance`` was deleted at the root by
@@ -265,6 +269,12 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             replaced by a longer one when a reader asks past it.  Loaded by
             queries scoped to this pass's owner, so no account is bound for
             it.
+        contribution_inputs: The read pass's per-account contribution feed
+            (plan task plan#4844), keyed by ``account.id`` and FILLED by the
+            seam's ``_inputs._contribution_inputs_for_accounts``: the account's
+            stored parameters and payroll feed, under NO lever.  A caller's
+            levers are laid over a copy, so one page's what-if is never the
+            next reader's stored plan.
         _timelines: The pass's per-loan TIMELINE memo (plan step
             recurrence:R16-c-1), keyed by ``account.id`` and FILLED by the seam's
             :func:`~app.services.balance_at._loan_stream.loan_timeline`: the
@@ -385,6 +395,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         default_factory=dict, repr=False, compare=False,
     )
     definitions: "dict[int, OwnerDefinitions]" = field(
+        default_factory=dict, repr=False, compare=False,
+    )
+    contribution_inputs: "dict[int, ContributionInputs]" = field(
         default_factory=dict, repr=False, compare=False,
     )
     _timelines: dict[int, LoanLedgerWalk] = field(

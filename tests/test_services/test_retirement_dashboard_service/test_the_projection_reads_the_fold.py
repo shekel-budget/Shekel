@@ -23,6 +23,7 @@ from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.retirement_readiness import _build_needed_path
 from tests._test_helpers import (
     append_balance_assertion,
+    capture_sql_statements,
     create_settled_transfer,
     create_transfer,
     generate_transfer_of,
@@ -217,6 +218,54 @@ class TestTheWhatIfRateReachesTheProjection:
         )
         [projection] = typed.projections
         assert abs(projection["projected_balance"] - expected) <= Decimal("0.01")
+
+
+class TestAPlanPointReadsNothingAgain:
+    """What a plan point does not change is read from the database once."""
+
+    def test_a_second_plan_point_issues_no_statement(
+        self, db, seed_user, seed_periods,
+    ):
+        """The stored plan loads everything; a 5% what-if then loads nothing.
+
+        The retire-later search pictures a page's accounts at ten or so plan
+        points, and each one re-read every account's payroll rows and its
+        transfers in, so this account has both: a job that funds it and a
+        transfer planned in.
+        """
+        account = _plan(
+            seed_user, seed_periods,
+            retires_on=_RETIRES_ON, annual_return="0.07000",
+        )
+        _params(account).salary_profile_id = make_salary_profile(
+            seed_user, db.session, pay=Decimal("3000.00"),
+        ).id
+        _params(account).annual_contribution_limit = Decimal("23500.00")
+        create_transfer(
+            seed_user, seed_user["account"], account, seed_periods[5],
+            amount=Decimal("250.00"), due_date=date(2026, 3, 13),
+        )
+        db.session.commit()
+
+        def _render():
+            inputs = load_retirement_inputs(
+                BalanceContext.build(seed_user["user"].id, as_of=_NOW),
+            )
+            return inputs, picture_at(inputs, inputs.stored_plan)
+
+        (inputs, stored), loading = capture_sql_statements(_render)
+        # The control: the counter sees this account's transfers being read.
+        assert any("budget.transfers" in sql for sql, _ in loading)
+
+        typed, again = capture_sql_statements(lambda: picture_at(
+            inputs, inputs.plan_with(return_rate_override=Decimal("0.05000")),
+        ))
+        assert again == []
+        # And it is a different plan, not the first one answered twice.
+        assert (
+            typed.projections[0]["projected_balance"]
+            < stored.projections[0]["projected_balance"]
+        )
 
 
 class TestOneContributionDay:

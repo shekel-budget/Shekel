@@ -334,11 +334,11 @@ class TestTheContributionTier:
         # builds none.
         cash = _cash_fold.assembled_fold(account, ctx)
         assert _asset_contributions._plan_for(
-            account, cash, _inputs(params, _flat_feed("0")),
+            cash, _inputs(params, _flat_feed("0")),
             periods[-1].start_date,
         ) is not None
         assert _asset_contributions._plan_for(
-            account, cash, _inputs(params), periods[-1].start_date,
+            cash, _inputs(params), periods[-1].start_date,
         ) is None
 
 

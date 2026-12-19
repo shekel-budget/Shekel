@@ -118,6 +118,7 @@ from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -139,6 +140,7 @@ from ._context import BalanceContext
 from ._landing import landing_day
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
+from ._recorded_transfers import RecordedTransferIn, recorded_transfers_in
 
 _PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
@@ -292,6 +294,22 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     day_nets: "dict[date, Decimal]"
     calendar: PayCalendar
     estimate: EstimatedCashTier = field(repr=False, compare=False)
+
+    @cached_property
+    def recorded_transfers_in(self) -> tuple[RecordedTransferIn, ...]:
+        """Every transfer recorded into the account, loaded on first ask.
+
+        The saved paychecks' counterpart of :attr:`estimate`'s transfers in,
+        for the contribution tier.  Kept on this record because the pass keeps
+        this record once per account: folding one account under many lever sets
+        then reads its transfers once (plan task plan#4844).  Lazy because only
+        an account with a contribution to model asks.
+
+        Raises:
+            AmountUnresolvable: When a definition states no price for a
+                projected transfer.
+        """
+        return recorded_transfers_in(self.account_id, self.plan.basis)
 
     def through(self, last_day: date) -> "FoldThrough":
         """Return the running total's steps covering every day through *last_day*.

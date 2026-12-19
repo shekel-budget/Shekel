@@ -58,7 +58,9 @@ answers a pure transaction running balance and models nothing by contract.
 
 from collections import OrderedDict
 from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
+from functools import partial
 
 from app.models.account import Account
 from app.services.investment_projection import AccountPayrollFeed
@@ -71,7 +73,7 @@ from app.services.projection_inputs import (
 from ._asset_contributions import ContributionInputs
 from ._context import BalanceContext
 from ._levers import ProjectionLevers
-from ._memoize import require_scenario
+from ._memoize import _memoize_once, require_scenario
 from . import _kernel
 from ._positions import positions_period_map
 from ._resolution import configured_loan
@@ -99,6 +101,12 @@ def _contribution_inputs_for_accounts(
     plan#4146, :func:`~app.services.balance_at.forward_balances`), so single-
     and batch-loading run identical logic and preserve the N+1 avoidance: one
     investment-params query and one payroll-feed load for the whole set.
+
+    **Once per PASS, not per call** (plan task plan#4844): what an account
+    stores is kept on the pass (:attr:`~app.services.balance_at.BalanceContext
+    .contribution_inputs`) and the levers are laid over it per call.  A
+    /retirement render folds each account at every plan point its retire-later
+    search tries, and re-read the same payroll rows at each one until then.
 
     The two loaders are the shared building blocks the savings cockpit's
     ``_load_account_params`` and the year-end summary already use -- this seam
@@ -160,6 +168,37 @@ def _contribution_inputs_for_accounts(
         ACCOUNT with no set-wide figure to leak across one -- so batching is an
         optimisation and never a difference in the answer.
     """
+    stored = _load_stored_inputs(
+        [a for a in accounts if a.id not in ctx.contribution_inputs], ctx,
+    )
+    asked = {} if levers is None else levers
+    return {
+        account.id: replace(
+            _memoize_once(
+                ctx, ctx.contribution_inputs, account,
+                partial(stored.__getitem__, account.id),
+            ),
+            levers=asked.get(account.id, _AS_STORED),
+        )
+        for account in accounts
+    }
+
+
+def _load_stored_inputs(
+    accounts: list[Account], ctx: BalanceContext,
+) -> dict[int, ContributionInputs]:
+    """Load what each of *accounts* STORES, under no lever, in one batch.
+
+    The loading half of :func:`_contribution_inputs_for_accounts`, run for the
+    accounts the pass has not read yet.
+
+    Args:
+        accounts: The accounts to load.  An empty list issues no query.
+        ctx: The read pass, for its paycheck PRICER.
+
+    Returns:
+        ``{account_id: ContributionInputs}``, total over *accounts*.
+    """
     if not accounts:
         return {}
 
@@ -207,12 +246,10 @@ def _contribution_inputs_for_accounts(
         ctx.paychecks(), list(investment_params_map.keys()),
         investment_params_map,
     )
-    asked = {} if levers is None else levers
     return {
         account.id: ContributionInputs(
             investment_params=investment_params_map.get(account.id),
             feed=feeds.get(account.id, AccountPayrollFeed.absent()),
-            levers=asked.get(account.id, _AS_STORED),
         )
         for account in accounts
     }

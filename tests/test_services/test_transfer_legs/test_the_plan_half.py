@@ -18,6 +18,7 @@ from app.services.balance_at import ProjectionLevers
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._levers import LeversInForce
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
 from app.services.recorded_contributions import load_transfer_contributions_for_account
 from app.services.transfer_legs import (
@@ -323,7 +324,7 @@ def _recorded(basis, account):
     second half of the producer's answer is empty whatever day it reads from.
     """
     totals, settled_early = _recorded_contributions(
-        basis, account.id,
+        recorded_transfers_in(account.id, basis),
         LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
     )
     assert settled_early == {}

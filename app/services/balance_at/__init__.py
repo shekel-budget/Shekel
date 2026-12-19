@@ -209,7 +209,8 @@ recurrence:R16-c-2 (ruling R-R112).  ``property_equity_chart`` and
 ``home_equity_service`` import
 FROM here, not the other way round.  Inside the package the direction is
 ``_grid -> {_asset_fold, _cash_fold, _cash_periods, _inputs}``,
-``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> _fold``,
+``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> {_fold,
+_recorded_transfers}``,
 ``{_inputs, _positions, _loan_interest} -> _kernel -> _asset_fold ->
 {_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
 _inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"

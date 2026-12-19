@@ -463,8 +463,11 @@ class TestForwardBalances:
             monkeypatch.setattr(
                 _inputs, "load_investment_params_for_accounts", counting_loader,
             )
+            # A pass of its own: the one above has read every account already,
+            # and a pass keeps what it read (plan task plan#4844).
             held = balance_at.forward_balances(
-                accounts, bctx, [today, *future], current,
+                accounts, BalanceContext.build(user_id, as_of=today),
+                [today, *future], current,
             )
             monkeypatch.undo()
 

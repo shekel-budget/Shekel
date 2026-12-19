@@ -44,7 +44,9 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
         row, three hand purchases all carrying a settle day, all three proposed
         against their own lines.  Left unsettled, the envelope is priced at the
         reservation those purchases make and the bank's line matches the
-        ENVELOPE whole, which is the collision the case below covers.
+        ENVELOPE whole, which is the collision
+        ``test_a_destination_this_statement_explains_WHOLE_is_withheld`` covers
+        in ``test_a_search_left_unfinished.py``.
         """
         with app.app_context():
             envelope = _groceries(seed_user)

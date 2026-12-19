@@ -49,9 +49,11 @@ class TestAStandingRuleFilesADepositByItself:
     ):
         """The whole act: the row, its category, its day, and the money.
 
-        **The balance is asserted rather than the row alone**, which is this
-        class's twin's rule: a row written with the wrong sign, the wrong day
-        or a status the walk ignores is a row that exists and changes nothing.
+        **The balance is asserted rather than the row alone**, which is the rule
+        of this class's outflow twin, ``TestARuleFilesANewSwipeByItself`` in
+        ``test_which_swipes_a_rule_files.py``: a row written with the wrong sign,
+        the wrong day or a status the walk ignores is a row that exists and
+        changes nothing.
         """
         with app.app_context():
             category = seed_user["categories"]["Salary"]

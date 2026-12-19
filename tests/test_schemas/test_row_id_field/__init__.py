@@ -9,8 +9,8 @@ I mean", two of which name no row at all.  **74 declarations now use ``RowId``**
 optimistic lock that read it -- ruling R-EN)
 -- 73 named ``*_id`` plus the two ``recurrence_pattern`` fields, which are
 ``ref.recurrence_patterns`` primary keys under a name the first version of the
-gate below could not see.
+gate in ``test_no_id_field_was_missed.py`` could not see.
 
-The completeness arm at the bottom is the one that matters most: it is what
-stops the 76th declaration from being written with the lax field.
+That gate's completeness arm is the one that matters most: it is what stops
+the 76th declaration from being written with the lax field.
 """

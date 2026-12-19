@@ -104,7 +104,7 @@ class TestNoIdFieldWasMissed:
         mean the scan is grading a token that names nothing.
         """
         # pylint: disable=import-outside-toplevel -- resolved here so the
-        # registry above stays a plain frozenset of names.  The rhythm's
+        # registry in ``_helpers.py`` stays a plain frozenset of names.  The rhythm's
         # factories moved to ``_pay_rhythm`` at plan step pay_calendar:C17-d-3.
         from app.schemas.validation import _pay_rhythm, pay_periods
 
@@ -173,7 +173,7 @@ class TestNoIdFieldWasMissed:
         return found
 
     def test_the_class_body_scan_is_not_vacuous(self):
-        """Premise: the narrower reader below is finding real declarations."""
+        """Premise: the narrower reader above is finding real declarations."""
         assert len(self._class_body_field_calls()) > 200
 
     def test_no_schema_field_is_built_by_an_unclassified_call(self):
@@ -542,7 +542,7 @@ class TestNoIdFieldWasMissed:
         register a lax integer builder as "not an integer".
         """
         # pylint: disable=import-outside-toplevel -- resolved here so the
-        # registry above stays a plain frozenset of names.
+        # registry in ``_helpers.py`` stays a plain frozenset of names.
         from app.schemas.validation import _pay_rhythm, auth, pay_periods
 
         modules = {

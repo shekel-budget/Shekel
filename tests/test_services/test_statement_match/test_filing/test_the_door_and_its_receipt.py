@@ -188,9 +188,10 @@ class TestAnImportWithNothingToDoDerivesNothing:
 
         The account here holds a *never a purchase* rule and an *ask me every
         time* one, so the short-circuit fires -- and the answer has to be the
-        same one the whole derivation gives, which the class above already
-        asserts for the same two answers on an account that DOES have a
-        container rule beside them.
+        same one the whole derivation gives, which
+        ``TestAnAnswerlessMerchantIsLeftForTheOwner`` in
+        ``test_which_swipes_a_rule_files.py`` asserts for the same two answers
+        on an account that DOES have a container rule beside them.
         """
         with app.app_context():
             envelope = _groceries(seed_user)

@@ -7,11 +7,12 @@ import ast
 
 #: Field types that CONTAIN another field rather than declaring one
 #: themselves.  ``fields.List(RowId())`` is a row-id declaration and
-#: ``fields.List(fields.Integer())`` is a lax one, and both scanners below read
-#: the OUTER callee -- so without unwrapping, a container is a hole exactly the
-#: size of this gate.  Added at plan step ``bank_import:X-f6a-2``, which
-#: declared the package's first ``fields.List`` of ids and was caught by the
-#: completeness arm rather than by the sweep the arm exists to protect.
+#: ``fields.List(fields.Integer())`` is a lax one, and both scanners in
+#: ``test_no_id_field_was_missed.py`` read the OUTER callee -- so without
+#: unwrapping, a container is a hole exactly the size of this gate.  Added at
+#: plan step ``bank_import:X-f6a-2``, which declared the package's first
+#: ``fields.List`` of ids and was caught by the completeness arm rather than by
+#: the sweep the arm exists to protect.
 _CONTAINER_FIELD_SPELLINGS = frozenset({"List", "Tuple"})
 
 
@@ -45,9 +46,10 @@ def _field_callee(call):
 
 
 #: Every source spelling of marshmallow's lax integer field.  ``fields.Int`` IS
-#: ``fields.Integer`` (asserted below), but this gate reads SOURCE via the AST,
-#: so it sees the token that was written -- and an adversarial review found the
-#: alias invisible to a matcher that only knew one of the two names.
+#: ``fields.Integer`` (``test_the_alias_really_is_the_same_lax_field`` asserts
+#: it), but this gate reads SOURCE via the AST, so it sees the token that was
+#: written -- and an adversarial review found the alias invisible to a matcher
+#: that only knew one of the two names.
 _LAX_INTEGER_SPELLINGS = frozenset({"Integer", "Int"})
 
 
@@ -67,8 +69,8 @@ _LAX_INTEGER_SPELLINGS = frozenset({"Integer", "Int"})
 #: A factory that returns a lax ``Integer`` is exactly as dangerous as an
 #: inline one, so the scan grades the two identically and
 #: ``test_every_lax_factory_really_returns_a_lax_field`` resolves each name and
-#: proves what it builds.  Add a name here when you add a builder; the
-#: stale-entry arm below then holds it to being real.
+#: proves what it builds.  Add a name here when you add a builder; that test
+#: then holds it to being real.
 _LAX_INTEGER_FACTORIES = frozenset({
     "cadence_days_field",
     # A day of the month a monthly or semi-monthly rhythm pays on (plan step
@@ -113,7 +115,7 @@ _LAX_DECLARATIONS = _LAX_INTEGER_SPELLINGS | _LAX_INTEGER_FACTORIES
 
 #: Field builders in the package that return something that is NOT an integer
 #: field, so the row-id question does not arise for them.  Registered anyway,
-#: because ``test_the_factories_are_the_only_unscanned_call_form`` treats an
+#: because ``test_no_schema_field_is_built_by_an_unclassified_call`` treats an
 #: unclassified builder as a hole -- and "it happens to return a String" is a
 #: fact about the helper that should be asserted rather than assumed.
 _NON_INTEGER_FIELD_FACTORIES = frozenset({
@@ -143,7 +145,7 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: cut listed sixteen marshmallow types "so the set is future-proof", twelve of
 #: which named nothing here -- and an adversarial review showed that generosity
 #: was a hole, not foresight: ``account_id = fields.Raw()`` would have passed
-#: the completeness arm below (``Raw`` is "known") AND the lax-declaration arm
+#: the completeness arm (``Raw`` is "known") AND the lax-declaration arm
 #: (``Raw`` is not an Integer spelling), while ``fields.Raw`` accepts ``"007"``,
 #: ``-5`` and ``0`` verbatim -- strictly worse than the ``fields.Integer`` this
 #: whole gate exists to remove.  Pre-authorising a type nobody has declared is
@@ -248,15 +250,15 @@ _NON_INTEGER_FIELD_SPELLINGS = frozenset({
 #: This set is an allowlist, so ``TestNoIdFieldWasMissed
 #: ::test_every_strict_spelling_really_derives_from_row_id`` resolves each name
 #: and asserts it IS a ``RowId`` subclass -- otherwise widening this set would
-#: be a way to smuggle a lax field past the gate below.
+#: be a way to smuggle a lax field past the gate.
 _STRICT_ROW_ID_SPELLINGS = frozenset({
     "RowId", "RecurrenceUnitField", "PeriodPlacementField",
 })
 
 
 #: Every ``fields.Integer`` in the validation package that is NOT a row id,
-#: as an explicit allowlist.  **The gate below is an allowlist rather than a
-#: name pattern, and an adversarial review is why.**  Its first version asked
+#: as an explicit allowlist.  **The gate reading it is an allowlist rather than
+#: a name pattern, and an adversarial review is why.**  Its first version asked
 #: whether the attribute name ended in ``_id``, which cannot see a row id
 #: named anything else -- and ``recurrence_pattern`` (then the primary key of a
 #: ``ref.recurrence_patterns`` row, in two schemas) was exactly that, lax and

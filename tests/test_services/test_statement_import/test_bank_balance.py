@@ -29,7 +29,7 @@ from app.services.statement_import import (
     release_anchors_from,
 )
 
-from .test_anchor import _seed_import
+from .test_anchor import _change, _seed_import
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
@@ -287,7 +287,8 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
             lines=[(date(2026, 3, 2), "-40.00")], file_name="later.csv",
         )
         release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), cause.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
         )
         db.session.flush()
 

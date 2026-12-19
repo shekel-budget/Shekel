@@ -55,13 +55,16 @@ RECORDED history too, and an adversarial review reproduced it rejecting an
 honest export while blaming the file for the app's own stale anchor.
 
 **An anchor is a conclusion drawn from lines, so the doors that CHANGE lines
-release it** (:func:`release_anchors_from`).  Recording a line at or before an
-anchor's day means that anchor was solved without it; deleting an import means
-the lines it was solved against are gone.  Both were reproduced as silently
-wrong openings -- `$150.00` on the delete path -- before the release existed.
-Releasing rather than re-solving is deliberate: the next import re-establishes
-an anchor from evidence that is present, where a re-solve would be the app
-inferring its way around facts that moved underneath it.
+release it** (:func:`release_anchors_from`).  Recording a line inside the
+unbroken stretch of imported days leading up to an anchor's day means that
+anchor was solved without it; deleting an import means the lines it was solved
+against are gone.  Both were reproduced as silently wrong openings --
+`$150.00` on the delete path -- before the release existed.  A line outside
+that stretch changes nothing the anchor rests on, and releases nothing
+(:class:`LineChange`, ruling **plan#4869**).  Releasing rather than re-solving
+is deliberate: the next import re-establishes an anchor from evidence that is
+present, where a re-solve would be the app inferring its way around facts that
+moved underneath it.
 
 **A placed anchor is a LEVEL, and a release is an APPENDED withdrawal** (plan
 step ``balance:X-bj-1``, rulings **R-IS** and **R-JN**).  The solved day and
@@ -103,6 +106,7 @@ from app.models.anchor_release import AnchorRelease
 from ._balance import (
     BankBalances,
     fold_bank_balances,
+    reaches_end_of,
     standing_bank_levels,
     walk_rank,
 )
@@ -648,16 +652,71 @@ def recorded_opening_before(
     )
 
 
+@dataclass(frozen=True)
+class LineChange:
+    """Which recorded days one act changes lines on, in the record it changes.
+
+    **What a placement rests on is the unbroken stretch of imported days
+    leading up to it** (rulings **plan#4869**, importing, and **plan#4873**,
+    deleting; Josh 2026-12-19): the first day of the run that reaches it,
+    through its own day.  A change on any other day leaves it exactly as well
+    founded as it was: the day lies after it, before its run began, or across
+    a span nobody imported.
+
+    A March file added beside an August one is the case: August proves
+    ``1,985.00`` on 08-21 over a run opening 08-03, and March's lines are in
+    no stretch of it.  Until the ruling every placement at or after the
+    earliest changed day went, so the older file withdrew August's proven
+    balance and left August priced by nothing (finding **plan#4871**).
+
+    Attributes:
+        days: The days the act records a line on, or removes one from.
+        runs: :func:`~._balance.covered_runs` as they stood BEFORE the act:
+            without the window of an import being recorded, which would join
+            its own new days onto the stretch they are asked about, and with
+            that of one being deleted, whose lines the placements rested on.
+        import_id: The import whose lines these are, whose OWN placement is
+            left alone, or ``None`` to leave none out.
+    """
+
+    days: "tuple[date, ...]"
+    runs: "list[tuple[date, date]]"
+    import_id: "int | None" = None
+
+    def undercuts_from(self, placed_on: date) -> "date | None":
+        """Return the earliest changed day a placement on *placed_on* rests on.
+
+        Args:
+            placed_on: The day the placement is the balance for.
+
+        Returns:
+            The day, or ``None`` when the act changes nothing it rests on.
+            A placement on the day BEFORE its run's first rests on no line --
+            it is the balance the run's lines start from -- so it answers
+            ``None`` for every change.
+        """
+        return min(
+            (
+                day
+                for first, last in self.runs
+                if reaches_end_of((first, last), placed_on, last)
+                for day in self.days
+                if first <= day <= placed_on
+            ),
+            default=None,
+        )
+
+
 def resting_on(
-    standing: "list[AccountAnchorHistory]", day: date,
-    except_import_id: "int | None" = None,
+    standing: "list[AccountAnchorHistory]", change: LineChange,
 ) -> "list[AccountAnchorHistory]":
-    """Return which of *standing* rest on lines at or after *day*.
+    """Return which of *standing* rest on lines *change* changes.
 
     **THE predicate, stated once** (plan step ``bank_import:X-gr``, finding
-    **BI-490**, rule 14).  A placement is a conclusion drawn from the lines at
-    or before its own day, so a placement on or after *day* rests on lines a
-    change at *day* touches.  :func:`release_anchors_from` acts on this list;
+    **BI-490**, rule 14).  A placement is a conclusion drawn from the lines in
+    the unbroken stretch of imported days leading up to it
+    (:meth:`LineChange.undercuts_from`, ruling **plan#4869**).
+    :func:`release_anchors_from` acts on this list;
     the delete confirmation counts it BEFORE the rows go
     (:func:`~._reads.import_history`), and the receipt counts it after -- and
     because both reach this one function, the confirmation cannot count
@@ -667,28 +726,26 @@ def resting_on(
 
     Args:
         standing: :func:`~._balance.standing_bank_levels`' rows.
-        day: The earliest day whose lines changed.
-        except_import_id: An import whose own level is left alone -- the one
-            whose write this is -- or ``None``.
+        change: The act's :class:`LineChange`.
 
     Returns:
         The members of *standing* the change undercuts, in *standing*'s order.
     """
     return [
         level for level in standing
-        if level.observed_on >= day
-        and level.statement_import_id != except_import_id
+        if level.statement_import_id != change.import_id
+        and change.undercuts_from(level.observed_on) is not None
     ]
 
 
-def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
-    """Withdraw every standing anchor a line change on or after *day* undercut.
+def release_anchors_from(account_id: int, change: LineChange) -> int:
+    """Withdraw every standing anchor *change* undercut.
 
-    **An anchor is a conclusion drawn from the lines recorded at or before its
-    own day, so a write that changes those lines takes the conclusion with
-    it.**  Both doors that change them call this:
-    :func:`~._record.record_statement` with the earliest day it freshly
-    recorded, and :func:`~._undo.delete_import` with the earliest day whose
+    **An anchor is a conclusion drawn from the lines recorded in the unbroken
+    stretch of days leading up to it, so a write that changes those lines
+    takes the conclusion with it.**  Both doors that change them call this:
+    :func:`~._record.record_statement` with every day it freshly recorded a
+    line on, and :func:`~._undo.delete_import` with the earliest day whose
     lines it is about to remove.  Which levels go is :func:`resting_on`'s
     answer over :func:`~._balance.standing_bank_levels`; this function only
     writes.
@@ -700,10 +757,10 @@ def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
 
     Args:
         account_id: The account whose anchors to examine.
-        day: The earliest day whose lines changed.
-        import_id: The import whose lines changed -- the cause the release
+        change: The act's :class:`LineChange`.  Its ``import_id`` is the
+            import whose lines changed -- the cause the release
             records, and the import whose OWN level is never released by its
-            own lines.  ONE parameter for both roles because they are one
+            own lines.  ONE field for both roles because they are one
             import at both doors: the recording import solved its level
             against its own complete line list, so those lines never undercut
             it; the delete door names the DOOMED import here before deleting
@@ -730,13 +787,16 @@ def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
     next import re-establishes an anchor from evidence that is actually
     present, and until then the account honestly holds none.
     """
-    released = resting_on(standing_bank_levels(account_id), day, import_id)
+    released = resting_on(standing_bank_levels(account_id), change)
     for level in released:
         db.session.add(AnchorRelease(
             account_id=account_id,
             anchor_id=level.id,
-            released_by_import_id=import_id,
-            lines_changed_from=day,
+            released_by_import_id=change.import_id,
+            # The day THIS level was undercut from, not the act's earliest: a
+            # long export can add a line before the stretch and another inside
+            # it, and the badge says "a line this was worked out without".
+            lines_changed_from=change.undercuts_from(level.observed_on),
         ))
     return len(released)
 

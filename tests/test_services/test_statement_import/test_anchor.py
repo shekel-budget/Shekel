@@ -54,9 +54,10 @@ from app.services.statement_import import (
 # ``statement_import.__init__`` would be the public surface ``CLAUDE.md``
 # rule 13 forbids.  Reaching into it from the module's own tests is the
 # allowance ``test_merchant_schema`` takes for ``_merchants``.
-from app.services.statement_import._anchor import resting_on
+from app.services.statement_import._anchor import LineChange, resting_on
 from app.services.statement_import._balance import (
     bank_levels,
+    covered_runs,
     standing_bank_levels,
 )
 
@@ -193,6 +194,18 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
         ))
     db.session.flush()
     return row
+
+
+def _change(account_id, day, import_id=None):
+    """Return the change of one line on *day*, over the record as it stands.
+
+    The cause of every release here is an import seeded beside the placement,
+    and its window lies inside the placement's own run, so the runs read the
+    same with it as without it.
+    """
+    return LineChange(
+        days=(day,), runs=covered_runs(account_id), import_id=import_id,
+    )
 
 
 def _placement(db, statement_import):
@@ -947,7 +960,8 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
 
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), cause.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
         ) == 1
         level, release = _placement(db, row)
         # The level is untouched -- append-only -- and the release names
@@ -975,7 +989,8 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
 
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), cause.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
         ) == 0
         level, release = _placement(db, row)
         assert level.observed_on == date(2026, 3, 1)
@@ -993,7 +1008,8 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
 
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), row.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), row.id),
         ) == 0
         level, release = _placement(db, row)
         assert level.observed_on == date(2026, 3, 3)
@@ -1016,7 +1032,8 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         )
 
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 1), cause.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 1), cause.id),
         ) == 0
         level, release = _placement(db, other)
         assert level.observed_on == date(2026, 3, 3)
@@ -1043,11 +1060,13 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             lines=[(date(2026, 3, 2), "-20.00")], file_name="second.csv",
         )
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), first.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), first.id),
         ) == 1
 
         assert release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), second.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), second.id),
         ) == 0
         _level, release = _placement(db, row)
         assert release.released_by_import_id == first.id
@@ -1073,7 +1092,8 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
         release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), cause.id,
+            seed_user["account"].id,
+            _change(seed_user["account"].id, date(2026, 3, 2), cause.id),
         )
         db.session.commit()
 
@@ -1116,9 +1136,13 @@ class TestWhichPlacementsRestOnAChangedDay:
 
         assert [
             one.statement_import_id
-            for one in resting_on(standing, date(2026, 3, 3))
+            for one in resting_on(standing, _change(
+                seed_user["account"].id, date(2026, 3, 3),
+            ))
         ] == [row.id]
-        assert resting_on(standing, date(2026, 3, 4)) == []
+        assert resting_on(standing, _change(
+                seed_user["account"].id, date(2026, 3, 4),
+            )) == []
 
     def test_standing_bank_levels_holds_the_PLACED_ones_only(
         self, app, db, seed_user,
@@ -1168,7 +1192,7 @@ class TestWhichPlacementsRestOnAChangedDay:
             db, seed_user["account"], stated="1095.00",
             effective_on=date(2026, 3, 5), evidence=_FILE_CHAIN,
             lines=[(date(2026, 3, 5), "10.00")],
-            period=(date(2026, 3, 5), date(2026, 3, 5)),
+            period=(date(2026, 3, 4), date(2026, 3, 5)),
             file_name="second.csv",
         )
         standing = standing_bank_levels(seed_user["account"].id)
@@ -1177,11 +1201,17 @@ class TestWhichPlacementsRestOnAChangedDay:
             return [one.statement_import_id for one in levels]
 
         assert imports_of(
-            resting_on(standing, date(2026, 3, 1), first.id),
+            resting_on(standing, _change(
+                seed_user["account"].id, date(2026, 3, 1), first.id,
+            )),
         ) == [second.id]
         assert imports_of(
-            resting_on(standing, date(2026, 3, 1), second.id),
+            resting_on(standing, _change(
+                seed_user["account"].id, date(2026, 3, 1), second.id,
+            )),
         ) == [first.id]
         assert imports_of(
-            resting_on(standing, date(2026, 3, 1)),
+            resting_on(standing, _change(
+                seed_user["account"].id, date(2026, 3, 1),
+            )),
         ) == [first.id, second.id]

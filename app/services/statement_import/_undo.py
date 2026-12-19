@@ -92,7 +92,8 @@ from app.models.merchant import Merchant
 from app.models.statement_import import StatementImport
 from app.services.statement_match import release_match
 
-from ._anchor import release_anchors_from
+from ._anchor import LineChange, release_anchors_from
+from ._balance import covered_runs
 from ._identity import forget_identity_if_last
 from ._reads import (
     lines_by_import,
@@ -444,10 +445,18 @@ def delete_import(
     # level is excluded by name -- the SAME expression the confirmation
     # previewed with rather than its equivalent by ordering (plan step
     # ``bank_import:X-gr``, finding **BI-490**).  That own level goes with
-    # the import by cascade, as a placement is the file's conclusion.
+    # the import by cascade, as a placement is the file's conclusion.  **The
+    # earliest day is enough here** where the recording door passes every
+    # one: the lines that go all lie in this import's own window, which is
+    # inside ONE run while the import still stands, so a placement resting on
+    # any of them rests on a stretch holding the earliest.
     anchors_released = (
         0 if owned is None
-        else release_anchors_from(account_id, owned.earliest, import_id)
+        else release_anchors_from(account_id, LineChange(
+            days=(owned.earliest,),
+            runs=covered_runs(account_id),
+            import_id=import_id,
+        ))
     )
     db.session.flush()
 

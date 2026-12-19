@@ -240,6 +240,24 @@ class TestTheOpeningItWorksBackTo:
 class TestWhichBalanceDecidesWhenTwoLieInside:
     """Two recorded stretches begin inside one window, and they disagree."""
 
+    def test_the_STRONGER_decides_over_the_later(self, app, db, seed_user):
+        """03-20 states 900.00, a first import's and so confirmed by nothing;
+        it would open the month on 907.00 + 38.00 = 945.00.  03-05..03-10
+        PROVES its 965.00, which opens it on 1,000.00.  The weaker figure
+        moves nothing (ruling **R-BAL66**), though it is the later."""
+        _upload(seed_user, [_MARCH_20], "900.00", "03/20/2026")
+        _upload(
+            seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026",
+            proved_from="980.00",
+        )
+
+        opening = window_opening(
+            seed_user["account"].id,
+            _file([_MARCH_1, _MARCH_5, _MARCH_10, _MARCH_12, _MARCH_20]),
+        )
+
+        assert opening == KnownOpening(Decimal("1000.00"), _CORROBORATED)
+
     def test_the_LATER_decides_between_two_equally_strong(
         self, app, db, seed_user,
     ):

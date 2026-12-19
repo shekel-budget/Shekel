@@ -467,11 +467,19 @@ class TestTheAccountPageLinksHere:
         assert says in message
         assert "Importing the span that is missing" not in message
         assert category == ("warning" if placed_on is None else "success")
+        # It adds lines on 03-01 and 03-04 and none inside 03-02..03-03, so the
+        # first file's placement stands and the receipt withdraws nothing.
+        assert "placements were released" not in message
         longer = (
             db.session.query(StatementImport)
             .filter_by(file_name="longer.csv").one()
         )
         assert _placed_on(seed_user["account"].id, longer.id) == placed_on
+        first = (
+            db.session.query(StatementImport)
+            .filter(StatementImport.id != longer.id).one()
+        )
+        assert _placed_on(seed_user["account"].id, first.id) == date(2026, 3, 3)
 
     def test_the_receipt_says_how_many_PLACEMENTS_the_import_released(
         self, auth_client, db, seed_user, caplog,
@@ -508,8 +516,8 @@ class TestTheAccountPageLinksHere:
 
         toasts = _flash_toasts(response.get_data(as_text=True))
         assert any(
-            "1 other import(s) had placed a stated balance at or after the "
-            "earliest day this file adds a line on, so those placements were "
+            "1 other import(s) had placed a stated balance worked out from "
+            "days this file adds a line to, so those placements were "
             "released" in message
             for _, message in toasts
         )

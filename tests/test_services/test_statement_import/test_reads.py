@@ -345,10 +345,11 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         """The page's row carries what deleting it would release and forget.
 
         Two imports: the first names two merchants and is placed at 03-04;
-        the second adds a line on 03-09 and is placed there.  Deleting the
-        FIRST releases the second's placement (03-09 is at or after 03-02, the
-        earliest day the first's lines post on) and forgets both merchants;
-        deleting the SECOND releases nothing (03-04 is before 03-09) and
+        the second adds a line on 03-05 and is placed there.  Deleting the
+        FIRST releases the second's placement (03-05 ends the one stretch of
+        days that opens on 03-02, the earliest day the first's lines post on)
+        and forgets both merchants;
+        deleting the SECOND releases nothing (03-04 is before 03-05) and
         forgets nothing.  Both directions are asserted because either alone
         is satisfied by a constant.
         """
@@ -356,7 +357,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         first = _record(seed_user, account, _NAMED)
         second = _record(
             seed_user, account,
-            [(date(2026, 3, 9), "-12.00", "POINT OF SALE DEBIT L340 X")],
+            [(date(2026, 3, 5), "-12.00", "POINT OF SALE DEBIT L340 X")],
             file_name="second.csv",
         )
 

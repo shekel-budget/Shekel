@@ -7,13 +7,15 @@ A RELEASE withdraws one bank level from the level relation without editing it
 
 **What a release is.**  A bank level
 (:class:`~app.models.account.AccountAnchorHistory` with a
-``statement_import_id``) is a conclusion solved from the lines recorded at or
-before its own day.  Recording a line at or before that day means the level was
-solved without it; deleting an import means the lines it was solved against
-are gone.  Either event withdraws the conclusion -- the import package calls it
-*releasing an anchor* -- and both were reproduced as silently wrong openings
-(``$150.00`` on the delete path) before the release existed
-(``statement_import._anchor.release_anchors_from``).
+``statement_import_id``) is a conclusion solved from the lines recorded in the
+unbroken stretch of imported days leading up to its own.  Recording a line
+inside that stretch means the level was solved without it; deleting an import
+means the lines it was solved against are gone.  Either event withdraws the
+conclusion -- the import package calls it *releasing an anchor* -- and both
+were reproduced as silently wrong openings (``$150.00`` on the delete path)
+before the release existed
+(``statement_import._anchor.release_anchors_from``).  A line outside the
+stretch withdraws nothing (ruling **plan#4869**).
 
 **Why it is its own relation and not a row in the level relation.**  The level
 relation is append-only at the database tier (rulings **R-HY**, **R-IC**), so
@@ -39,8 +41,8 @@ level; the delete door names the DOOMED import before destroying it, so
 therefore means exactly one thing: the import whose lines changed no longer
 exists -- a delete released this level, or the import that released it was
 itself deleted later -- and the badge says that rather than guessing.
-:attr:`lines_changed_from` is the earliest day whose lines changed, the one
-fact both release doors pass, and it stays whatever happens to the import.
+:attr:`lines_changed_from` is the earliest day, of those the level rested on,
+whose lines changed, and it stays whatever happens to the import.
 
 **Append-only, with ONE admitted transition.**  The shared trigger
 ``budget.refuse_append_only_change`` (:mod:`app.append_only_infrastructure`)
@@ -95,9 +97,11 @@ class AnchorRelease(AccountScopedMixin, CreatedAtMixin, db.Model):
             column-subset ``SET NULL`` is what lets the key be composite at
             all, since a bare composite SET NULL would null ``account_id`` too
             and fail on NOT NULL.
-        lines_changed_from: The earliest day whose recorded lines changed --
-            the day the releasing door passed, whichever door it was.  What
-            the badge names when the import cannot be.
+        lines_changed_from: The earliest day, of those the level rested on,
+            whose recorded lines changed
+            (:meth:`~app.services.statement_import._anchor.LineChange
+            .undercuts_from`), whichever door changed them.  What the badge
+            names when the import cannot be.
     """
 
     __tablename__ = "anchor_releases"

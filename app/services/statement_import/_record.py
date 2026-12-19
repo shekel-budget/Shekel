@@ -69,7 +69,8 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 
-from ._anchor import ImportedBalance, release_anchors_from
+from ._anchor import ImportedBalance, LineChange, release_anchors_from
+from ._balance import covered_runs
 from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
 from ._merchants import resolve_merchants
@@ -98,8 +99,9 @@ class ImportOutcome:
         balance: What the file claimed the account held and what this import
             made of it, or ``None`` when the file states no balance.  The same
             value the row stores, so the receipt and the page say one thing.
-        anchors_released: Other imports whose placed balance rested on days
-            this import's fresh lines reach, and which
+        anchors_released: Other imports whose placed balance rested on a
+            stretch of days this import adds a line inside
+            (:class:`~._anchor.LineChange`), and which
             :func:`~._anchor.release_anchors_from` therefore released.  **On
             the receipt since plan step ``bank_import:X-gr``** (finding
             **BI-488**): the door counted them and dropped the count, so an
@@ -382,6 +384,10 @@ def record_statement(
             account_id, user_id, source_id, parsed.external_account_id,
         )
 
+    # What each standing placement rests on, read while the record is still
+    # the one it was placed in: this import's own window is about to join the
+    # runs, and would stretch one over the very days it adds.
+    runs_before = covered_runs(account_id)
     statement_import = StatementImport(
         account_id=account_id,
         user_id=user_id,
@@ -422,25 +428,23 @@ def record_statement(
             ),
             statement_import_id=statement_import.id,
         ))
-    # **Every anchor these fresh lines undercut is RELEASED**, and it happens
-    # after the staging so the earliest fresh day is known.  An anchor solved
-    # before a line at or before its own day was recorded was solved without
-    # that line, and an adversarial review reproduced one storing a day two
-    # days early under a *corroborated* badge because of it.  This import's
+    # **Every anchor these fresh lines undercut is RELEASED.**  An anchor
+    # solved before a line was recorded in the stretch of days it rests on was
+    # solved without that line, and an adversarial review reproduced one
+    # storing a day two days early under a *corroborated* badge because of it.
+    # EVERY fresh day is passed, not the earliest alone: a long export may add
+    # one line before the stretch and another inside it.  This import's
     # OWN anchor is not among them: it was solved against its own complete
     # line list, so it accounts for every line staged here.  **The count is
     # KEPT** (plan step ``bank_import:X-gr``, finding **BI-488**): it is what
     # tells the receipt that this file took a checked balance away from an
     # earlier import, which until then the owner learned only from the imports
     # table's badge.
-    anchors_released = (
-        release_anchors_from(
-            account_id,
-            min(keyed.line.posted_on for keyed in reconciled.fresh),
-            statement_import.id,
-        )
-        if reconciled.fresh else 0
-    )
+    anchors_released = release_anchors_from(account_id, LineChange(
+        days=tuple({keyed.line.posted_on for keyed in reconciled.fresh}),
+        runs=runs_before,
+        import_id=statement_import.id,
+    ))
     db.session.flush()
 
     # The receipt's two counts come from the aggregate every other surface

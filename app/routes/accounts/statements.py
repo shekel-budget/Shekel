@@ -369,9 +369,10 @@ def _import_flash(outcome):
     **It says which OTHER imports' placements this one released** (plan step
     ``bank_import:X-gr``, finding **BI-488**), the way :func:`_removal_flash`
     has said it for the delete door since ``aa31bedf``.  A fresh line recorded
-    at or before another import's placed day means that placement was worked
-    out without it, so :func:`~app.services.statement_import.record_statement`
-    releases it -- and until this clause the receipt said nothing, leaving the
+    inside the stretch of days another import's placement rests on means that
+    placement was worked out without it, so
+    :func:`~app.services.statement_import.record_statement` releases it --
+    and until this clause the receipt said nothing, leaving the
     owner to learn that an import had taken a checked balance away from an
     earlier one from the imports table's badge, if they looked.  The clause
     renders only when the count is non-zero, and only on the branch that
@@ -407,8 +408,8 @@ def _import_flash(outcome):
     )
     released = (
         f"  {outcome.anchors_released} other import(s) had placed a stated "
-        f"balance at or after the earliest day this file adds a line on, so "
-        f"those placements were released: they were worked out without these "
+        f"balance worked out from days this file adds a line to, so those "
+        f"placements were released: they were worked out without these "
         f"lines, and the account holds no checked balance from them."
         if outcome.anchors_released else ""
     )

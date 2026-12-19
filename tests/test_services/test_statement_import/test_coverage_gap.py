@@ -258,18 +258,21 @@ class TestThroughTheUploadDoor:
         """A released level prices nothing, so it must not keep the account
         out of the first-import arm, or no statement could place a level
         again.  The first file's level (03-03) is released by a second file
-        that freshly records a line on 03-01, before it.  That second file's
+        that freshly records a line on 03-02, inside the days it rests on
+        (a line on 03-01 alone withdraws nothing since ruling
+        **plan#4869**).  That second file's
         opening is worked back from the first's record (ruling
         **plan#4870**): 1,575.00 - 1,500.00 + 25.00 = 100.00 at 03-01, less
         its own 10.00 that day = 90.00, which its 85.00 reconciles with on no
-        day (85.00, 75.00, 100.00), so it places nothing.  The account now
+        day (85.00, 75.00, 106.00), so it places nothing.  The account now
         holds no standing level, and a third file after a gap is resolved as
         a first import: assumed, placed at 03-20."""
         _upload(seed_user, _MARCH_2_TO_3, "1575.00", "03/03/2026", "march.csv")
         earlier = _upload(
             seed_user,
             [(date(2026, 3, 1), "10.00", "DEPOSIT (Branch)"),
-             _MARCH_2_TO_3[0]],
+             _MARCH_2_TO_3[0],
+             (date(2026, 3, 2), "-6.00", "POS DEBIT (Late)")],
             "85.00", "03/02/2026", "march-1.csv",
         )
         later = _upload(

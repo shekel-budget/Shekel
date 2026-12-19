@@ -28,8 +28,13 @@ from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import removals_by_match
 
 from ._adapters import supported_sources
-from ._anchor import ImportedBalance, PlacementRelease, resting_on
-from ._balance import bank_levels, file_names_of
+from ._anchor import (
+    ImportedBalance,
+    LineChange,
+    PlacementRelease,
+    resting_on,
+)
+from ._balance import bank_levels, covered_runs, file_names_of
 
 
 @dataclass(frozen=True)
@@ -598,6 +603,9 @@ def import_history(
     # feeds the badge.
     levels = bank_levels(account_id)
     standing = [level for level, release in levels if release is None]
+    # The stretches those placements rest on, with every import still
+    # standing -- which is the record the delete door acts in too.
+    runs = covered_runs(account_id)
     # Keyed by import id, which ``uq_anchor_history_statement_import`` makes
     # exact: an import owns at most one level.
     placements = {
@@ -625,7 +633,10 @@ def import_history(
                 lines=owned[row.id].count if row.id in owned else 0,
                 skips=skips.get(row.id, 0),
                 anchors=(
-                    len(resting_on(standing, owned[row.id].earliest, row.id))
+                    len(resting_on(standing, LineChange(
+                        days=(owned[row.id].earliest,), runs=runs,
+                        import_id=row.id,
+                    )))
                     if row.id in owned else 0
                 ),
                 merchants=len(orphans.get(row.id, ())),

@@ -355,7 +355,7 @@ def apply_status_change(
          books hold -- the books of the account the row sits on holding its
          own day, or its definition's dropping its occurrence -- raises
          ``ValidationError`` before anything is written.  So does a revert of
-         a carried envelope whose next paycheck's row is already settled
+         an envelope that carried money into a row already settled
          (:func:`~._refusals.reject_revert_of_a_spent_carry`, ruling
          **plan#3977**).
       2. assign ``status_id``.

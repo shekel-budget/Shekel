@@ -57,7 +57,10 @@ from app.routes.transactions._press import _mark_paid_posted, _refused
 from app.routes._authored_figure import figure_was_authored
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
-from app.routes._render_helpers import render_transaction_cell
+from app.routes._render_helpers import (
+    render_carried_into_cells,
+    render_transaction_cell,
+)
 from app.routes._shown_lines import read_posted
 from app.routes.transactions._helpers import (
     _credit_payback_idempotent_response,
@@ -343,7 +346,9 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # (it moves to another grid row); an in-place edit only needs the
     # balance rows recomputed.  ``gridRefresh`` reloads the page (app.js);
     # the returned cell still swaps first, which is harmless before reload.
-    response = render_transaction_cell(txn)
+    # The Actual box restates what a carried envelope cost, so the rows its
+    # budget rolled into are redrawn with it (plan step balance:X-ax).
+    response = render_transaction_cell(txn) + render_carried_into_cells(txn)
     return response, 200, {
         "HX-Trigger": (
             "gridRefresh" if period_changed or re_filed else "balanceChanged"

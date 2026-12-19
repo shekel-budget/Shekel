@@ -24,6 +24,7 @@ from app.routes._typed_figure import typed_figure
 from app.routes._render_helpers import (
     fragment_amounts,
     fragment_cash_flow,
+    render_carried_into_cells,
     render_transaction_cell,
 )
 from app.schemas.validation import (
@@ -406,14 +407,13 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     """Build the shared success response for an entries mutation.
 
     The refreshed entry list for the requesting surface plus, on the
-    OWNER's desktop popover surface only, an out-of-band re-render of
-    the parent transaction's grid cell.  An entry mutation changes the
-    cell's "spent / budget" progress display, but the request's primary
-    swap only replaces the entry list inside the popover -- without the
-    OOB fragment the on-grid amount stays stale until an unrelated
-    action re-renders the cell.
+    OWNER's desktop popover surface only, the grid cells the mutation moved,
+    out of band: the parent's ("spent / budget") and those of the rows its
+    budget was carried into (:func:`render_carried_into_cells`).  The primary
+    swap replaces only the list inside the popover, so without them the grid
+    shows old figures until it reloads.
 
-    Two gates on the fragment, both required:
+    Two gates on the fragments, both required:
 
     * ``host == ""`` -- the inline card surfaces (``"tp"``: mobile grid
       and companion page) have no ``#txn-cell-<id>`` element on the
@@ -442,6 +442,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     is_owner = txn.user_id == current_user.id
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
+        response += render_carried_into_cells(txn)
     return response, 200, {"HX-Trigger": "balanceChanged"}
 
 

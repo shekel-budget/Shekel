@@ -24,6 +24,7 @@ from werkzeug.datastructures import MultiDict
 from app.enums import SettledDayBasisEnum
 from app.exceptions import NotFoundError
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     derived_amount_basis,
@@ -838,3 +839,55 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         ),
         **extra,
     )
+
+
+def render_carried_into_cells(source: Transaction) -> str:
+    """Render the cell of every row *source*'s unspent budget reaches, out of band.
+
+    An envelope Carry Forward Unpaid settled is linked to the next paycheck's
+    row, whose figure is worked out from what the envelope recorded (plan step
+    ``balance:X-ax``, ruling **plan#3973**).  So a door that changes that record
+    moves a figure in ANOTHER paycheck's column, which neither its own cell nor
+    the ``balanceChanged`` refreshes (the balance row, the subtotals) redraw.
+    After a ``$30.00`` purchase the projected balance was ``$30.00`` lower over
+    a cell still showing the old total, until the page reloaded.
+
+    The whole chain is drawn: a row carried into and then carried on passes the
+    change along, and a settled one shows its plan beside what it recorded.
+
+    **The doors that owe it are the grid's doors onto a settled row's record**:
+    the purchase list's add, edit and delete
+    (``entries._entry_mutation_response``) and the edit card's Save, whose
+    Actual box states what an envelope with no purchases cost
+    (``transactions.mutations._apply_regular_update``).  Mark Paid on a row
+    already paid changes nothing, a delete or a cancel reloads the page, and
+    the bank-statement screens draw no grid cell.
+
+    **It does not ask whether the page shows those paychecks.**  htmx drops a
+    fragment whose element is not on the page and logs
+    ``htmx:oobErrorNoTarget``; nothing else happens.  Working the window out
+    again here could answer for other columns than the ones drawn (a page left
+    open across a payday), and a cell withheld on that answer is the stale
+    figure this exists to prevent.
+
+    Owner's desktop surface only, as the row's own out-of-band cell is: the
+    markup carries the row's notes, so the caller holds the gate.
+
+    Args:
+        source: The row whose record the request just changed, post-commit.
+
+    Returns:
+        The rendered cells, nearest paycheck first; ``""`` for a row that
+        carried nothing forward.
+
+    Raises:
+        AmountUnresolvable: From :func:`render_transaction_cell`.
+    """
+    cells = []
+    target = source.rolled_into
+    while target is not None:
+        cells.append(
+            render_transaction_cell(target, wrap_div=True, wrap_oob=True),
+        )
+        target = target.rolled_into
+    return "".join(cells)

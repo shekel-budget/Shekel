@@ -169,7 +169,7 @@ class AssetPeriodFigures:
         contribution: The modelled contribution credited inside it.
 
     A fourth field carried the same balance with the ACCRUAL events filtered
-    out -- the pre-growth seed ruling R-U had a forward chart compound FROM.
+    out -- a pre-growth seed for a forward chart to compound FROM.
     **Ruling R-AE retired that idea** (plan step X-g2b): with the seed read at a
     DATE strictly before the projection window, the window and the seed's past
     are disjoint, so there is no overlap for a pre-growth basis to correct --

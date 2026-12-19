@@ -18,12 +18,12 @@ class InvestmentParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
     24): the column is nullable.  A ``NULL`` value means "no annual
     contribution cap configured" (e.g. a brokerage account); the
     investment dashboard's contribution-limit card is hidden, the
-    growth engine projects without capping, and the suggested
+    balance seam's contribution walk caps nothing, and the suggested
     transfer amount falls to the ``Decimal("500.00")`` UX default.
     A stored ``Decimal("0")`` is a distinct, meaningful state: "the
     user explicitly capped contributions at zero this year" -- the
     dashboard's limit card renders ``$0`` (100% used at any positive
-    YTD), the growth engine caps every period's contribution to
+    YTD), that walk caps every payroll contribution to
     ``min(x, 0) = 0``, and the suggested transfer amount is ``$0``
     (no contribution within the cap).  Reads use ``is not None``
     everywhere so the zero state behaves consistently across the

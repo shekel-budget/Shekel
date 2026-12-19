@@ -15,9 +15,9 @@ from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import loan_loaders, transfer_service
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
-from app.services.recorded_contributions import load_transfer_contributions_for_account
 from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
     basis_for,
@@ -430,12 +430,11 @@ class TestTheContributionFeedCountsADriftOnce:
             )
             db.session.commit()
 
-            feed = load_transfer_contributions_for_account(
-                basis_for(savings, seed_user["scenario"]), savings.id,
-                [period.id for period in seed_periods],
+            recorded = recorded_transfers_in(
+                savings.id, basis_for(savings, seed_user["scenario"]),
             )
             assert [
-                (record.amount, record.is_confirmed) for record in feed.records
+                (entry.amount, entry.is_settled) for entry in recorded
             ] == [(Decimal("250.00"), False)]
 
     def test_a_twin_settled_with_its_money_moved_is_one_confirmed_contribution(

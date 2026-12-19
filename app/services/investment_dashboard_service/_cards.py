@@ -44,7 +44,7 @@ def _compute_limit_info(
     Python truthiness.  A stored ``Decimal("0")`` is a meaningful state
     ("user explicitly capped contributions at zero this year") -- the
     card renders ``$0`` with 100% used at any positive YTD, matching
-    the growth engine's ``min(period_contribution, 0) = 0`` semantics.
+    the contribution walk's ``min(period_contribution, 0) = 0`` semantics.
     ``None`` continues to mean "no cap configured" and hides the card.
 
     C1 (Loop B P1): the clamped ``pct`` cannot express OVER-contribution
@@ -79,8 +79,8 @@ def _compute_limit_info(
     elif ytd_contributions > 0:
         # Cap is zero, contributions exist -> 100% used (over).  Kept explicit
         # (not percent_complete, which returns 0 for a <= 0 target) to preserve
-        # the E-12 / HIGH-06 zero-cap semantics matching the growth engine's
-        # min(contribution, 0) = 0.
+        # the E-12 / HIGH-06 zero-cap semantics matching the contribution
+        # walk's min(contribution, 0) = 0.
         pct = Decimal("100")
     else:
         # Cap and YTD both zero -> 0% used.

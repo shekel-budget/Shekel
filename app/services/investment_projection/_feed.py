@@ -31,9 +31,7 @@ artifact of the deleted dictionaries; keeping it would have meant
 re-deriving the period from a date the caller had just peeled off it, and a
 fence around the dates that are not paydays.  That revises one clause of
 **R-SAL18**: an ORM ``budget.pay_periods`` row spells its key ``id`` and
-cannot reach the engine, so it no longer serves
-:func:`~app.services.investment_projection.build_contribution_timeline`;
-no production caller hands one (all six sites pass ``DerivedPeriod``\\ s).
+cannot reach the engine, so a feed is never asked for one.
 
 **Both presence facts are DERIVED from the resolvers**, one home each
 (``CLAUDE.md`` rule 14).  An account is payroll-linked exactly when an
@@ -148,10 +146,9 @@ class AccountPayrollFeed:
         A PRESENCE fact, whatever the deduction pays: one pricing ``$0.00``
         on every payday still means the owner has wired it up, so
         ``/retirement``'s "nothing linked yet" prompt must not tell them to
-        create what exists, and :func:`build_contribution_timeline`'s
-        deduction path emits its zeros rather than nothing (ruling
-        **R-SAL17**).  It is the presence of the employee resolver, which the
-        loader builds exactly when such a deduction exists.
+        create what exists (ruling **R-SAL17**).  It is the presence of the
+        employee resolver, which the loader builds exactly when such a
+        deduction exists.
 
         Returns:
             ``True`` when a deduction funds this account.
@@ -189,11 +186,6 @@ class AccountPayrollFeed:
 
     def gross_at(self, period: DerivedPeriod) -> Decimal | None:
         """Return the funding profile's gross for the paycheck on *period*.
-
-        Also the ``salary_basis`` resolver
-        :func:`~app.services.growth_engine.project_balance` takes: that hook
-        is ``period -> gross`` and so is this, so a caller passes the bound
-        method rather than wrapping it.
 
         Args:
             period: The pay period whose paycheck to read.

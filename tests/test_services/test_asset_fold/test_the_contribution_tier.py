@@ -110,11 +110,9 @@ class TestTheContributionTier:
     ):
         """$500 a period, credited on the pay period's start_date -- the payday.
 
-        ``PayPeriod`` says so in its own docstring ("start_date (payday)"), and
-        it is already the date every ``ContributionRecord`` carries.  So the
-        money is in the account from the payday and accrues for the whole
-        period, where the growth engine adds a period's contribution AFTER its
-        growth and it earns nothing in its own period.
+        ``PayPeriod`` says so in its own docstring ("start_date (payday)").  So
+        the money is in the account from the payday and accrues for the whole
+        period.
 
         Hand-computed on the $20,000 401(k) at 7%, and asserted at the DAY
         rather than at the period, because a period-level assertion cannot tell
@@ -409,8 +407,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
     def test_the_modelled_amount_is_capped_at_the_remaining_limit(self):
         """A $500 deduction against a $1,200 limit pays 500, 500, 200, 0.
 
-        Hand-computed: the cap is ``max(limit - ytd, 0)`` applied per period,
-        which is the growth engine's own ``cap_contribution_at_limit``.
+        Hand-computed: the cap is ``max(limit - ytd, 0)`` applied per period.
         """
         periods = self._periods(date(2026, 1, 2), 4)
         plan = _asset_contributions._ContributionPlan(
@@ -425,6 +422,31 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
         assert [amount for _day, amount in events] == [
             Decimal("500.00"), Decimal("500.00"), Decimal("200.00"),
         ]
+
+    def test_a_stored_limit_of_zero_lets_nothing_in(self):
+        """C24-4 / E-12: zero is a limit of $0.00, and ``None`` is no limit.
+
+        ``min(500.00, max(0 - 0, 0)) = 0.00`` on every payday; with no limit
+        the same plan credits all four.
+        """
+        periods = self._periods(date(2026, 1, 2), 4)
+        credited = {
+            limit: self._credits(
+                _asset_contributions._ContributionPlan(
+                    feed=_flat_feed("500.00"),
+                    employer_params=None,
+                    annual_limit=limit,
+                    transferred_by_payday={},
+                ),
+                periods,
+                ReconciledThrough(date(2026, 1, 1)),
+            )
+            for limit in (Decimal("0"), None)
+        }
+        assert credited[Decimal("0")] == []
+        assert [amount for _day, amount in credited[None]] == (
+            [Decimal("500.00")] * 4
+        )
 
     def test_the_walk_is_ORDER_SENSITIVE_which_is_what_the_window_settles(
         self,

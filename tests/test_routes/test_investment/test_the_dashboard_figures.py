@@ -251,8 +251,7 @@ class TestEmployerMatchCapped:
         Uses the canonical ``transfer_service.create_transfer`` -- the
         only sanctioned path for budget.transfers rows -- and leaves it in
         a ``Received`` status whose ``excludes_from_balance = False`` so
-        the route's YTD aggregation (``calculate_investment_inputs``
-        Step 4) counts the resulting transfer contribution.
+        the year-to-date counts the resulting transfer contribution.
 
         **Created Projected, settled through the settle verb, then laid
         Received on BARE**: the create makes no settled transfer (ruling

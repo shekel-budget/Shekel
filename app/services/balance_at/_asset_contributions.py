@@ -13,12 +13,8 @@ PLANNED event in the cash fold underneath the replay, through its legs, which
 are read off the transfer itself since plan step balance:X-bi-6-4d-2 deleted
 the transaction rows it had; a payroll deduction never is one, so it is the
 modelled CONTRIBUTION event :func:`contribution_tier` dates.  The two feeds
-are therefore disjoint BY
-CONSTRUCTION and there is no de-dup rule to get wrong -- which is why nothing
-here reads ``investment_projection._inputs._average_transfer_contribution``,
-the scalar
-that folds both feeds into one number and so makes them indistinguishable.  The
-recorded feed IS read here, for the two things a cash delta cannot say: how much
+are therefore disjoint BY CONSTRUCTION and there is no de-dup rule to get
+wrong.  The recorded feed IS read here, for the two things a cash delta cannot say: how much
 of the calendar year's contribution limit is already consumed, and what employee
 total the employer match sizes off (ruling R-R consequence (a)).  Past the last
 saved paycheck no transfer has a row, so the same two read the cash fold's
@@ -396,8 +392,7 @@ def _plan_for(
     models_employer = (
         employer_params is not None and feed.funds_employer
     )
-    # PRESENCE, the same question :func:`build_contribution_timeline` asks,
-    # and plan step **salary:S3-e-1** made the two one.  This asked a PRICE
+    # PRESENCE, since plan step **salary:S3-e-1**.  This asked a PRICE
     # question -- *did any priced payday pay this account* -- on the argument
     # that a linked deduction pricing $0.00 on every payday of the window
     # models nothing.  It survived only while there WAS a window: since plan
@@ -569,11 +564,8 @@ def _walk_paydays(
 
     **A contribution lands on its pay period's ``start_date``, because that is
     the payday** -- the :class:`~app.models.pay_period.PayPeriod` model says so
-    in its own docstring ("start_date (payday)"), and it is already the date
-    ``investment_projection.build_contribution_timeline`` stamps on every
-    ``ContributionRecord``.  So the money is in the account from the payday and
-    earns a full period of return, where the growth engine adds a period's
-    contribution AFTER its growth and so earns none in its own period.
+    in its own docstring ("start_date (payday)").  So the money is in the
+    account from the payday and earns a full period of return.
 
     **It credits nothing the latest assertion contains, and the boundary is
     STRICT** (ruling R-Z): a payday is credited only when the assertion does
@@ -599,14 +591,12 @@ def _walk_paydays(
     every payday of the year.**  A period's TRANSFERRED contributions consume
     the year's limit and are never capped or dropped -- they are cash the fold
     already moves -- and the payroll amount is then capped against what is
-    left, through the same
-    :func:`~app.services.growth_engine.cap_contribution_at_limit` the growth
-    engine applies.  The employer amount is sized off the RESOLVED employee
-    total for the period, transferred plus modelled (ruling R-R consequence
-    (a)), and is not itself charged against the employee limit -- the growth
-    engine's own rule.  A transferred contribution is a recorded row on a
-    saved paycheck and the cash fold's estimate on a projected one (task
-    plan#3943), so a projected year's limit and match count every
+    left (:func:`~app.services.growth_engine.cap_contribution_at_limit`).
+    The employer amount is sized off the RESOLVED employee total for the
+    period, transferred plus modelled (ruling R-R consequence (a)), and is not
+    itself charged against the employee limit.  A transferred contribution is
+    a recorded row on a saved paycheck and the cash fold's estimate on a
+    projected one (task plan#3943), so a projected year's limit and match count every
     contribution the projection makes.  **A payday the latest assertion
     contains uses the limit as any other does** (ruling plan#4868): its
     deduction was paid this year, so it leaves less room for the rest.  The

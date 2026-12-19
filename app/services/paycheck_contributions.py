@@ -106,9 +106,10 @@ def contributions_per_paycheck(
             (ZERO if paycheck is None else paycheck.employee)
             + cadence.monthly_to_per_paycheck(monthly_in[account.id])
         )
-        # No paycheck on record means no gross to take a percentage of, so the
-        # employer puts in nothing.
-        employer = ZERO if paycheck is None else (
+        # No paycheck on record, or no funding job recorded for the account
+        # (developer, 2026-09-04), means no gross to take a percentage of, so
+        # the employer puts in nothing.
+        employer = ZERO if paycheck is None or paycheck.gross is None else (
             growth_engine.calculate_employer_contribution(
                 employer_contribution_params(params_by_account[account.id]),
                 employee,

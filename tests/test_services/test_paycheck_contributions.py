@@ -171,6 +171,31 @@ class TestWhatTheEmployerPutsIn:
             year_to_date=Decimal("0"),
         )
 
+    def test_a_rule_no_job_funds_puts_in_nothing(
+        self, db, seed_user, seed_periods,
+    ):
+        """The same match with no funding job recorded: $138.46 and $0.00.
+
+        There is no pay to take 6% of, and the developer's 2026-09-04 ruling is
+        that such an account models no employer money.  The yearly limit is what
+        makes the paycheck's record exist at all here, its gross unknown.
+        """
+        account = _account(
+            seed_user, seed_periods, employer_type="match",
+            match_pct=Decimal("0.50"), match_cap_pct=Decimal("0.06"),
+        )
+        _params(account).annual_contribution_limit = Decimal("7000.00")
+        _monthly_transfer(seed_user, account, "300.00")
+
+        record = balance_at.current_paycheck_contributions(
+            [account], BalanceContext.build(seed_user["user"].id, as_of=_NOW),
+        )[account.id]
+        assert record.gross is None
+        assert _per_paycheck(seed_user, account) == PaycheckContribution(
+            employee=Decimal("138.46"), employer=Decimal("0"),
+            year_to_date=Decimal("0"),
+        )
+
     def test_before_the_first_payday_there_is_no_paycheck(
         self, db, seed_user, seed_periods,
     ):

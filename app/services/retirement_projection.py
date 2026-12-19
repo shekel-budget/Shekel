@@ -18,8 +18,8 @@ facts, and the traditional/return metadata the gap calculator and templates
 read.
 
 **The projection IS the balance every other page reads, run further** (plan
-task plan#4844, ruling plan#4198).  It ran ``growth_engine.project_balance``
-from a balance read the day before the current paycheck until then, a second
+task plan#4844, ruling plan#4198).  It ran a growth engine of its own from a
+balance read the day before the current paycheck until then, a second
 model of one account: a planned withdrawal never reached it, and nor did
 money that settled or a balance entered during the current paycheck (finding
 plan#4203).

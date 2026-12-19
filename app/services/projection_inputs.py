@@ -1,38 +1,23 @@
 """
 Shekel Budget App -- Shared Investment-Projection Inputs (F-22 / Commit 18).
 
-Single home for the deduction-loader query and the
-:func:`calculate_investment_inputs` kwargs splat that were duplicated
-across the investment / retirement / savings / year-end consumers
-pre-Commit-18.  The duplicates triggered pylint R0801 (similar-lines)
-and -- more importantly -- meant the engine-input contract was defined
-in four places at once, any one of which could drift independently.
+The loaders behind what payroll puts into an investment account: the active
+deductions, the investment parameters, and the priced payroll feeds
+(:func:`load_payroll_feeds`).  One home, because four services each held a copy
+of the deduction query before Commit 18.
 
 Boundary discipline (``CLAUDE.md``: "services are isolated from Flask"):
 this module imports no Flask symbol.  All inputs are plain data (user
 id, account id, ORM model instances already loaded by the caller); the
-return values are ORM lists, plain dicts, and the existing
-:class:`~app.services.investment_projection.InvestmentInputs` DTO.
+return values are ORM lists, plain dicts and the payroll feed values.
 
-The deductions-loader and the projection-inputs wrapper live here
-rather than in :mod:`app.services.investment_projection` because that
-module's module-level docstring promises "no database access" -- the
-contract Commit 28 / S6-01 set up so pure-data tests can construct
-FakeDeduction / FakeContribution objects without a DB.  Placing the
-DB-touching helpers in a sibling module preserves that boundary.
-
-**That boundary is why :func:`load_payroll_feeds` is here** (plan step
-**salary:R14-b**).  Pricing an account's payroll feed means running the
-paycheck engine, which means resolving a profile and its tax configs, which
-means a session -- so the PRICING happens at this loader and the pure module
-receives a finished
-:class:`~app.services.investment_projection.AccountPayrollFeed`.  It is the
-same split ``PricedContribution`` and ``TransferContributions`` already sit on,
-applied to the third and last input that was still arriving raw.  **The
-contribution feed itself lives one module over since plan step
-balance:X-bi-6a** (:mod:`app.services.recorded_contributions`): that step's
-edit carried this module past the 1000-line ceiling, and a feed with a
-valuation rule of its own moved out rather than this module shaving.
+The loaders live here rather than in :mod:`app.services.investment_projection`
+because that package promises no database access.  **That boundary is why**
+:func:`load_payroll_feeds` **is here** (plan step **salary:R14-b**): pricing an
+account's payroll feed means running the paycheck engine, which means resolving
+a profile and its tax configs, which means a session, so the PRICING happens at
+this loader and the pure package receives a finished
+:class:`~app.services.investment_projection.AccountPayrollFeed`.
 """
 
 import logging
@@ -52,11 +37,7 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.income_service import PaycheckPricing, ProfilePaychecks
-from app.services.investment_projection import (
-    AccountPayrollFeed,
-    InvestmentInputs,
-    calculate_investment_inputs,
-)
+from app.services.investment_projection import AccountPayrollFeed
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.money import ZERO
 
@@ -758,91 +739,14 @@ def _gross_resolver(
     return _gross
 
 
-def build_investment_projection_inputs(
-    params: InvestmentParams,
-    feed: "AccountPayrollFeed",
-    contributions: list,
-    current_period,
-) -> InvestmentInputs:
-    """Build :class:`InvestmentInputs` for one account.
-
-    The single home for the keyword splat into
-    :func:`~app.services.investment_projection.calculate_investment_inputs`
-    that was duplicated across the investment / retirement / savings /
-    year-end services pre-Commit-18.  Centralising the splat removes
-    the R0801 duplicate and means a future signature change to
-    ``calculate_investment_inputs`` only needs to update one site.
-
-    **The owner's period LIST left this signature at plan step C2-f2c**, and
-    the ``too-many-arguments`` disable that justified six went with it.  The
-    list served the wrapped function's two YTD windows alone, as a lookup from
-    a contribution's pay period to that period's payday;
-    :func:`~app.services.recorded_contributions.load_transfer_contributions_for_accounts`
-    dates each
-    contribution now, so there is nothing left to look up.
-
-    Callers supply the ``feed`` (from :func:`load_payroll_feeds`) and
-    ``contributions`` because the per-consumer contribution-loading
-    queries differ in scenario / status filters (savings + year-end
-    apply ``balance_excluded_status_ids`` + scenario scoping;
-    investment dashboard does not).  Forcing a one-size query inside
-    this helper would silently change the per-period contribution
-    average those consumers compute; passing pre-loaded data
-    preserves each surface's existing filter contract.
-
-    **A verification gate stated here matched NOTHING and was deleted** (plan
-    step C2-f3a, ledger row **P52**); the lesson is kept because it is about
-    gates and not about the argument that has since gone.  It named a ``grep``
-    for the kwarg-self-binding splat below as a duplicate-canary and concluded
-    "the gate passes when only this helper site has it".  ``grep`` is
-    LINE-based and the one call site carrying the pattern closed on the NEXT
-    line, so the expression matched zero lines: the gate passed because
-    nothing matched, which is indistinguishable from passing because one thing
-    matched -- a safety that is not a predicate, which the planning
-    conventions called worse than no safety at all.  The
-    duplication it claimed to police IS real -- the splat sat in four services
-    before Commit 18 -- and it is really policed, by pylint's
-    ``duplicate-code``, which CI enforces as a hard gate.
-
-    Args:
-        params: :class:`InvestmentParams` row for the account.
-        feed: The account's
-            :class:`~app.services.investment_projection.AccountPayrollFeed`
-            from :func:`load_payroll_feeds` -- what its payroll puts in per
-            payday, priced by the paycheck engine.
-        contributions: List of
-            :class:`~app.services.investment_projection.PricedContribution`
-            records already filtered to this account.
-        current_period: The
-            :class:`~app.services.pay_calendar.DerivedPeriod` covering the read
-            pass's clock, or ``None``.  **Both callers pass that type** since
-            pay-calendar plan step C2-f2d-3; this said "an ORM ``PayPeriod`` on
-            ``/retirement``, a ``DerivedPeriod`` on ``/investment``" until then,
-            and only ``start_date`` is read either way.
-
-    Returns:
-        :class:`InvestmentInputs` carrying the current period's contribution,
-        employer params, annual contribution limit and YTD contributions the
-        growth engine and the per-period cards need.
-    """
-    return calculate_investment_inputs(
-        investment_params=params,
-        feed=feed,
-        all_contributions=contributions,
-        current_period=current_period,
-    )
-
-
 # Public API -- re-exported types for callers that only import from
 # this module so they do not also need to reach into
 # ``app.services.investment_projection`` for the DTO.
 __all__ = [
     "Account",
     "AccountPayrollFeed",
-    "InvestmentInputs",
     "InvestmentParams",
     "PayrollWiring",
-    "build_investment_projection_inputs",
     "build_payroll_feeds",
     "load_active_deductions_for_account",
     "load_active_deductions_for_accounts",

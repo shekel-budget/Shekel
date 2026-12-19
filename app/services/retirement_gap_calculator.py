@@ -31,9 +31,8 @@ class RetirementGapAnalysis:  # pylint: disable=too-many-instance-attributes
     because this is a cohesive single-return result aggregate -- every
     field is one figure of the retirement net-frame analysis the
     readiness producer (:mod:`app.services.retirement_readiness`) reads
-    -- mirroring ``amortization_engine.AmortizationRow`` /
-    ``growth_engine.ProjectedBalance``. The pre-tax fields and their
-    after-tax counterparts (``after_tax_monthly_pension``,
+    -- mirroring ``amortization_engine.AmortizationRow``. The pre-tax fields
+    and their after-tax counterparts (``after_tax_monthly_pension``,
     ``after_tax_projected_savings``, ``after_tax_surplus_or_shortfall``)
     are read side-by-side by that consumer; nesting them would fragment
     one domain concept for no design gain.

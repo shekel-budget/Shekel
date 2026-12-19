@@ -56,7 +56,7 @@ class AccountType(db.Model):
                              user sets that appreciates (or depreciates)
                              over time at a configured annual rate
                              (AssetAppreciationParams), projected by the
-                             growth engine with contributions zeroed.
+                             balance seam with no contributions.
                              Checked before has_parameters in
                              ``classify_account`` so a parameterised
                              physical asset (Property) is not mistaken

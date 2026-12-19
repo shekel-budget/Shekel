@@ -219,8 +219,8 @@ from ._payloads_and_windows import (
     pricing_over,
     derived_calendar,
     derived_window,
+    balances_grown_by_period,
     biweekly_window,
-    window_head,
     period_window,
     dashboard_section,
 )

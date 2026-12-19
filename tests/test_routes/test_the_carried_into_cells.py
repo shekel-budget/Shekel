@@ -15,9 +15,11 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from app.services import carry_forward_service
+from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     figure_source_columns,
@@ -173,8 +175,16 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             assert "Spending Money: $175.00 -- Projected" in cells[third.id]
 
 
+def _set_back(client, row):
+    """Save *row*'s edit card with Status set to Projected."""
+    return client.patch(
+        f"/transactions/{row.id}",
+        data={"status_id": ref_cache.status_id(StatusEnum.PROJECTED)},
+    )
+
+
 class TestTheEditCardRedrawsTheNextPaycheck:
-    """The Actual box, the one way to say what an envelope with no purchases cost."""
+    """The Actual box, and the Status box that undoes a carry (ruling plan#3977)."""
 
     def test_an_actual_typed_on_a_carried_envelope(
         self, app, auth_client, seed_user, seed_periods,
@@ -195,6 +205,50 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             assert response.headers["HX-Trigger"] == "balanceChanged"
             assert list(cells) == [target.id]
             assert "Spending Money: $180.00 -- Projected" in cells[target.id]
+
+    def test_a_carried_envelope_set_back(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """`$65.00` spent, `$35.00` carried: the target's cell falls to its own `$100.00`.
+
+        The save clears the link, so the cell is found from the link as it
+        stood before the write.
+        """
+        with app.app_context():
+            source, target, _ = _carried(seed_user, seed_periods, "65.00")
+
+            response = _set_back(auth_client, source)
+
+            cells = _oob_cells(response)
+            assert response.headers["HX-Trigger"] == "balanceChanged"
+            assert list(cells) == [target.id]
+            assert "Spending Money: $100.00 -- Projected" in cells[target.id]
+            db.session.expire_all()
+            assert source.rolled_into is None
+            assert source.settled_on is None
+
+    def test_setting_it_back_is_refused_once_the_next_one_is_paid(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """A 400 that names the paid envelope's paycheck, with the carry standing."""
+        with app.app_context():
+            source, target, _ = _carried(seed_user, seed_periods, "65.00")
+            transaction_service.settle_transaction(target)
+            db.session.commit()
+            payday = seed_periods[1].start_date.strftime("%b %-d, %Y")
+
+            response = _set_back(auth_client, source)
+
+            assert response.status_code == 400
+            body = response.data.decode()
+            assert (
+                f"in the {payday} paycheck, and that one is already paid. Set "
+                "that one back to Projected first, then set this one back."
+            ) in body
+            assert not _OOB_CELL.search(body)
+            db.session.expire_all()
+            assert source.rolled_into is target
+            assert source.settled_on is not None
 
 
 class TestOnlyTheOwnersDesktopGridGetsTheCells:

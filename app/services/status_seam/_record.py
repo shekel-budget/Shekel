@@ -125,7 +125,9 @@ class Settlement:
     (``ck_transactions_carry_needs_settle_day``).  Only a record whose entries
     state the figure may carry one, which is the fourth rule the constructor
     holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
-    and clears none, and a record READ back leaves it ``None``.
+    and clears none, and a record READ back leaves it ``None``.  What clears
+    the link is the REVERT, which carries no record: the seam drops it with
+    the settle day (ruling **plan#3977**).
 
     Attributes:
         amount: What moved.  ``None`` exactly when the row's own entries

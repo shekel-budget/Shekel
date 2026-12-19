@@ -442,7 +442,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     is_owner = txn.user_id == current_user.id
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
-        response += render_carried_into_cells(txn)
+        response += render_carried_into_cells(txn.rolled_into)
     return response, 200, {"HX-Trigger": "balanceChanged"}
 
 

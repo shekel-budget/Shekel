@@ -391,8 +391,8 @@ transaction_table_args = (
     # A carry is the settle's own act -- the source settles at what it spent
     # and rolls the rest forward -- so the link has the settle assertion's
     # lifetime, the twin of ``ck_transactions_cleared_needs_settle_day``: the
-    # revert that releases the day is to release the link in the same write
-    # (plan#3991).
+    # revert that releases the day releases the link in the same write
+    # (``status_seam.apply_status_change``, ruling plan#3977).
     db.CheckConstraint(
         "rolled_into_id IS NULL OR settled_on IS NOT NULL",
         name="ck_transactions_carry_needs_settle_day",

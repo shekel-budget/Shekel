@@ -841,14 +841,15 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     )
 
 
-def render_carried_into_cells(source: Transaction) -> str:
-    """Render the cell of every row *source*'s unspent budget reaches, out of band.
+def render_carried_into_cells(target: Transaction | None) -> str:
+    """Render *target*'s cell and every cell its own budget was carried on to, out of band.
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
-    row, whose figure is worked out from what the envelope recorded (plan step
-    ``balance:X-ax``, ruling **plan#3973**).  So a door that changes that record
-    moves a figure in ANOTHER paycheck's column, which neither its own cell nor
-    the ``balanceChanged`` refreshes (the balance row, the subtotals) redraw.
+    row, *target*, whose figure is worked out from what the envelope recorded
+    (plan step ``balance:X-ax``, ruling **plan#3973**).  So a door that changes
+    that record moves a figure in ANOTHER paycheck's column, which neither its
+    own cell nor the ``balanceChanged`` refreshes (the balance row, the
+    subtotals) redraw.
     After a ``$30.00`` purchase the projected balance was ``$30.00`` lower over
     a cell still showing the old total, until the page reloaded.
 
@@ -857,9 +858,10 @@ def render_carried_into_cells(source: Transaction) -> str:
 
     **The doors that owe it are the grid's doors onto a settled row's record**:
     the purchase list's add, edit and delete
-    (``entries._entry_mutation_response``) and the edit card's Save, whose
-    Actual box states what an envelope with no purchases cost
-    (``transactions.mutations._apply_regular_update``).  Mark Paid on a row
+    (``entries._entry_mutation_response``) and the edit card's Save
+    (``transactions.mutations._apply_regular_update``), whose Actual box states
+    what an envelope with no purchases cost and whose Status sets one back,
+    undoing its carry (ruling **plan#3977**).  Mark Paid on a row
     already paid changes nothing, a delete or a cancel reloads the page, and
     the bank-statement screens draw no grid cell.
 
@@ -873,18 +875,25 @@ def render_carried_into_cells(source: Transaction) -> str:
     Owner's desktop surface only, as the row's own out-of-band cell is: the
     markup carries the row's notes, so the caller holds the gate.
 
+    **It takes the row the carry landed in, not the envelope it came from**,
+    because undoing a carry clears the link: asked of the envelope afterwards,
+    the one save that moves the next paycheck by the whole carried amount would
+    find nothing to draw.  A door that can clear it reads the link before it
+    writes.
+
     Args:
-        source: The row whose record the request just changed, post-commit.
+        target: The row the changed envelope's budget was carried into
+            (``Transaction.rolled_into``), read before the write where the
+            write may clear it and rendered after the commit; ``None`` for an
+            envelope that carried nothing forward.
 
     Returns:
-        The rendered cells, nearest paycheck first; ``""`` for a row that
-        carried nothing forward.
+        The rendered cells, nearest paycheck first; ``""`` for ``None``.
 
     Raises:
         AmountUnresolvable: From :func:`render_transaction_cell`.
     """
     cells = []
-    target = source.rolled_into
     while target is not None:
         cells.append(
             render_transaction_cell(target, wrap_div=True, wrap_oob=True),

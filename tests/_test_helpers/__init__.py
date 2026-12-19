@@ -88,7 +88,7 @@ from ._users_and_eras import (
     registration_spec,
 )
 from ._transfers import (
-    seam_confirmed_view,
+    seam_confirmed_rows,
     contract_forward_references,
     seam_cash_balance_at,
     create_transfer,

@@ -174,8 +174,8 @@ class TestSkippedMonthsBehindASettledPayment:
                 Decimal("0.00"), Decimal("1500.00"), Decimal("197482.47"),
             )
             # Each catch-up stands under the latest installment walked before
-            # it -- June's, which the June payment cleared -- not its own month
-            # (how the schedule page should show that is finding REC-543's).
+            # it -- June's, which the June payment cleared -- not its own month;
+            # the schedule names each by its own (test_loan_schedule_rows).
             assert april.charge_date == date(2026, 6, 1)
             assert may.charge_date == date(2026, 6, 1)
 

@@ -86,8 +86,7 @@ class TestPayoffChartShape:
     Today is frozen to 2026-03-20 by ``_freeze_today_inside_seed_range``,
     so confirmed payments dated in Jan/Feb 2026 are historical and
     chart points dated April 2026 onward are forward.  Each test
-    pins one property of the composer's chart output as exposed by
-    the route -- the architectural fix landed in Commit 4 must
+    pins one property of the chart the route returns -- the architectural fix landed in Commit 4 must
     structurally satisfy them.
     """
 
@@ -353,7 +352,7 @@ class TestPayoffChartShape:
         """C4-7: production code no longer calls ``calculate_summary``.
 
         Static-source guard for the architectural invariant that
-        the route surface routes through ``compute_payoff_scenarios``,
+        the route surface reads the balance seam,
         not directly to the engine's now-deprecated summary helper.
         Lighter-weight than parsing AST; the grep matches any
         call-style use of the symbol on its
@@ -387,8 +386,7 @@ class TestPayoffChartShape:
         ``_payoff_extra_payment_result`` helper (Phase 3 pylint cleanup
         decomposed ``payoff_calculate``; the route just dispatches to
         it).  Slice that helper out of
-        ``app/routes/loan/calculators.py`` and assert it routes through
-        ``compute_payoff_scenarios``, never a direct
+        ``app/routes/loan/calculators.py`` and assert it makes no direct
         ``generate_schedule`` / ``calculate_summary`` call.
         """
         # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
@@ -411,8 +409,8 @@ class TestPayoffChartShape:
         assert "amortization_engine.generate_schedule" not in branch_source, (
             "extra_payment computation still contains a direct "
             "amortization_engine.generate_schedule call -- the "
-            "Commit 4 migration should have collapsed every direct "
-            "engine call onto compute_payoff_scenarios."
+            "lever reads the balance seam's plan fold, "
+            "balance_at.loan_installments."
         )
         assert "amortization_engine.calculate_summary" not in branch_source, (
             "extra_payment computation still contains a direct "
@@ -432,11 +430,11 @@ def _band_inputs(seed_user, acct):
     """
     # Pylint: import-outside-toplevel -- route-private helpers under test.
     from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
-        band_chart_dates, build_baseline_scenarios,
+        band_chart_dates,
     )
     params = load_loan_params(acct.id)
     balance_ctx = BalanceContext.build(seed_user["user"].id)
-    history_rows = build_baseline_scenarios(acct, balance_ctx).history_rows
+    history_rows = balance_at.loan_confirmed_rows(acct, balance_ctx)
     contract = balance_at.loan_contract_installments(acct, balance_ctx)
     dates = band_chart_dates(
         history_rows,

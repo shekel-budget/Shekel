@@ -235,11 +235,11 @@ ruling plan#4805 moved it there for the contract line the loan ledger builds;
 it was the seam's ``_landing`` from task plan#4154 until then.  Every loan producer also
 imports ``_resolution`` for the read
 pass's ONE whole-loan read; ``_resolution`` imports only ``_context`` among its
-siblings (it imported ``_confirmed_view`` too, for the confirmed seed it
+siblings (it imported the confirmed view too, for the confirmed seed it
 threaded into every resolution, from plan step E1d-b until plan step
-recurrence:R16-f); ``_confirmed_view`` imports ``_context`` alone (and
-``_fold`` too, for the balance the view carried, until plan task plan#4165),
-so that sub-chain is a DAG too.  ``_resolution`` also holds the
+recurrence:R16-f), so that sub-chain is a DAG too; ``_schedule_rows``, which
+that view became, reads ``_context`` and ``_positions`` and nothing in the seam
+imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
@@ -303,7 +303,6 @@ from ._cash_flow import (
     cash_last_record_on,
     records_balance_at,
 )
-from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._definition_books import (
     definition_books,
@@ -364,6 +363,12 @@ from ._positions import (
     positions,
     positions_period_map,
 )
+from ._schedule_rows import (
+    LoanPaymentPeriod,
+    loan_confirmed_rows,
+    loan_planned_periods,
+    loan_schedule_rows,
+)
 from ._secured_debt import (
     TIER_CONFIRMED,
     TIER_ESTIMATED,
@@ -419,6 +424,7 @@ __all__ = [
     "GridColumn",
     "GridRowFlags",
     "LoanFigures",
+    "LoanPaymentPeriod",
     "LoanTerms",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
@@ -437,7 +443,6 @@ __all__ = [
     "cash_estimated_flows",
     "cash_last_record_on",
     "cash_outstanding_difference",
-    "confirmed_view",
     "definition_books",
     "definition_money_accounts",
     "empty_grid_view",
@@ -448,6 +453,7 @@ __all__ = [
     "investment_growth_since_anchor",
     "is_standing_loan_payment",
     "loan_closing_date",
+    "loan_confirmed_rows",
     "loan_contract_installments",
     "loan_contract_required_extra",
     "loan_figures",
@@ -456,8 +462,10 @@ __all__ = [
     "loan_interest_paid_in_year",
     "loan_installments",
     "loan_payoff_date",
+    "loan_planned_periods",
     "loan_refinance_installments",
     "loan_required_extra",
+    "loan_schedule_rows",
     "loan_what_if_owed_at_dates",
     "loan_principal_paid_in_year",
     "money_account_columns",

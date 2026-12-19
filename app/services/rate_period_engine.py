@@ -3,9 +3,9 @@ Shekel Budget App -- Rate-Period Amortization Engine
 
 The model of a loan as an ordered sequence of fixed-rate periods: the
 period record, the terms it is built from, the lookup of the period
-governing a date, and the confirmed schedule row a period sizes.  No Flask,
-no ``db`` -- the caller loads the data and passes plain values; every
-function returns plain data.
+governing a date, and an installment's number from origination.  No
+Flask, no ``db`` -- the caller loads the data and passes plain values;
+every function returns plain data.
 
 **The periods are BUILT one tier up**
 (:func:`app.services.loan_ledger.build_rate_periods`, plan step
@@ -49,9 +49,9 @@ reported.  This module replaces that with the correct model:
    plan step recurrence:R16-e deleted it (ruling plan#3382, finding D60's
    third walk).*
 
-The monetary rounding boundary is :func:`app.utils.money.round_money`
-(2dp, ROUND_HALF_UP) -- the convention every hand-computed financial
-test in this project assumes.
+Nothing here rounds: the period's level P&I arrives in cents from its
+builder, and the confirmed schedule row this module shaped until plan task
+plan#4006 is the seam's (:func:`app.services.balance_at.loan_schedule_rows`).
 """
 
 from dataclasses import dataclass
@@ -59,11 +59,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import InterestAccrualConventionEnum
-from app.services.amortization_engine import AmortizationRow
 from app.utils.dates import months_between
-from app.utils.money import round_money
 
-ZERO_MONEY = Decimal("0.00")
 _ONE_DAY = timedelta(days=1)
 
 
@@ -174,11 +171,12 @@ def payment_number(origination_date: date, payment_date: date) -> int:
     to number the amortization schedule CONTINUOUSLY from origination so a
     mid-life loan's rows reflect total payments made (e.g. payment 90 for a
     loan in its 90th month) rather than the projected slice restarting at 1.
+    It is every schedule row's ``month``, recorded or planned
+    (:func:`app.services.balance_at.loan_schedule_rows`).
 
-    This is the same figure each confirmed row carries on its ``month``
-    (:func:`confirmed_amortization_row`); exposing it lets the dashboard
-    renumber the projected rows on the same scale, and the payoff composer
-    count the contract's installments left from the one its line starts on.
+    It counts calendar MONTHS, so it numbers installment dates and nothing
+    else: a payment due before the loan's first installment can fall in that
+    installment's own month, and pays none.
 
     Args:
         origination_date: The loan's origination date.
@@ -201,7 +199,7 @@ def due_after_anchor(anchor_date: date, due_date: date) -> bool:
     raise (``balance_at._plan``, ruling **R-R72**); the settled walk
     reproduces it STRUCTURALLY, resetting at each anchor after the day's
     payments (:func:`app.services.loan_ledger.replay_loan_events`).  The
-    payoff composer's contract line keeps the same boundary in the calendar's
+    contract line keeps the same boundary in the calendar's
     own arithmetic rather than through this test: it starts at the first
     installment STRICTLY after the record's last event
     (:func:`app.services.installment_calendar.installment_after`, which sits
@@ -280,94 +278,3 @@ def period_billing(periods: list[RatePeriod], due: date) -> RatePeriod:
         ValueError: If ``periods`` is empty.
     """
     return period_for_date(periods, due - _ONE_DAY)
-
-
-@dataclass(frozen=True)
-class ConfirmedRowInputs:
-    """The inputs that position and value ONE confirmed amortization row.
-
-    The cohesive argument bundle of :func:`confirmed_amortization_row`: the real
-    economics of one settled payment (its ACTUAL ``principal`` and ``interest``),
-    the installment it pays (its ``installment`` and governing ``period``), the
-    loan's ``origination_date`` that numbers the row, and the running
-    ``remaining_balance`` owed after it that the caller's own walk produced.
-    Bundled so the shared builder the posted reader and the walk view both call
-    takes ONE argument rather than six positional values.
-
-    Attributes:
-        origination_date: The loan's origination date, numbering the row
-            (:func:`payment_number`).
-        installment: The contractual installment this payment PAYS -- the
-            row's date and number, and the date the schedule prices its escrow
-            on -- NOT its settled date, and not its own due date when that
-            falls off the contractual day: a payment due Mar 10 on a loan due
-            the 22nd is row ``#1 Feb 22`` of a loan from Jan 22 (ruling
-            **R-R109**, the caller places it with
-            :func:`~app.services.installment_calendar.installment_paid_by`).
-            It was the payment's due date until that ruling.
-        principal: The payment's REAL principal paid down (may be NEGATIVE for an
-            underpayment, plan D5).
-        interest: The payment's REAL accrued interest.
-        period: The :class:`RatePeriod` governing the installment -- its
-            ``period_pi`` sizes the extra split, its ``annual_rate`` tags the row.
-        remaining_balance: The balance owed AFTER this payment, from the caller's
-            running walk (already cent-quantized).
-    """
-
-    origination_date: date
-    installment: date
-    principal: Decimal
-    interest: Decimal
-    period: RatePeriod
-    remaining_balance: Decimal
-
-
-def confirmed_amortization_row(row: ConfirmedRowInputs) -> AmortizationRow:
-    """Build a CONFIRMED history row from a payment's ACTUAL principal and interest.
-
-    The ONE construction of a confirmed schedule row, shared by the two producers
-    that read a loan's real payment history so they could not drift on HOW a
-    payment's actual economics become a row: the posted-ledger reader
-    ``confirmed_loan_history_rows`` and the walk-based confirmed view
-    (:func:`app.services.balance_at.confirmed_view`, plan step E1c).  Both read the
-    SAME split from the SAME walk (the posted legs are a projection of it, plan
-    step E1a), so their rows were byte-identical -- and extracting the emitter is
-    what made that equality STRUCTURAL rather than two copies that happened to
-    match, which is what let plan step E1d-b DELETE the reader and leave the view
-    as this builder's SOLE caller.  It stays a named emitter because the row's
-    shaping (its P&I / extra split, its numbering, its rate) is a display contract
-    worth stating once.
-
-    It takes the payment's REAL principal and interest -- the CONTRACTUAL replay
-    that wrote ``principal = period_pi - interest`` instead went at plan step
-    recurrence:R16-e -- and splits its P&I against the governing period's
-    contractual ``period_pi`` under the schedule-row invariant
-    ``principal + interest == payment + extra_payment``: the excess above
-    contractual is ``extra_payment`` (an off-schedule or extra payment), the rest
-    the contractual-shaped ``payment``.  So the schedule table's totals need no
-    per-row special-casing, and an underpayment (``principal < 0``, plan D5) or a
-    payoff overpayment surfaces in the row rather than being clamped.
-
-    Pure: plain data in, one row out.  The caller supplies the post-payment
-    ``remaining_balance`` from its own running walk, because the running balance is
-    the caller's -- the posted reader prefix-sums the linked-ledger nets, the walk
-    view folds the source splits -- while THIS row-shaping is identical for both.
-
-    Args:
-        row: The :class:`ConfirmedRowInputs` positioning and valuing this row.
-
-    Returns:
-        The confirmed :class:`~app.services.amortization_engine.AmortizationRow`.
-    """
-    extra = max(row.principal + row.interest - row.period.period_pi, ZERO_MONEY)
-    return AmortizationRow(
-        month=payment_number(row.origination_date, row.installment),
-        payment_date=row.installment,
-        payment=round_money(row.principal + row.interest - extra),
-        principal=row.principal,
-        interest=row.interest,
-        extra_payment=round_money(extra),
-        remaining_balance=row.remaining_balance,
-        is_confirmed=True,
-        interest_rate=row.period.annual_rate,
-    )

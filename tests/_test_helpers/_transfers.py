@@ -1,4 +1,4 @@
-"""Transfers and settled cash: the seam's confirmed and cash views, a projected or settled
+"""Transfers and settled cash: the seam's confirmed rows and cash views, a projected or settled
 transfer, a settled cash transaction, and the default grid account.
 """
 
@@ -10,33 +10,25 @@ from ._settle_days_and_sides import _UNSET_SETTLED_ON, typed, settlement_if_sett
 from ._rows import one_off_row_of
 
 
-def seam_confirmed_view(loan_account_id, scenario_id, as_of):
-    """Return a loan's seam CONFIRMED view at an explicit scenario and as-of.
+def seam_confirmed_rows(loan_account_id, scenario_id, as_of):
+    """Return the schedule rows of a loan's recorded payments, at an explicit scenario and as-of.
 
-    The walk-built :class:`~app.services.loan_resolver.ConfirmedLedgerView`
-    (:func:`app.services.balance_at.confirmed_view`) -- the loan's confirmed
-    schedule rows -- which since plan step E1d-b is what the loan page's
-    confirmed rows are read off, replacing the deleted posted-ledger reader
-    ``loan_payment_service.confirmed_loan_view``.
-
-    *The view carried the balance the loan's recorded events fold to until plan
-    task plan#4165, and the payoff oracle's reference
-    (:func:`contract_forward_references`) seeded its engine walk from it; that
-    walk went at plan step recurrence:R16-f, and the reference is the contract
-    line replayed with its extra since.*
+    :func:`app.services.balance_at.loan_confirmed_rows`, what the loan page's
+    confirmed rows are.  *It returned them inside a ``ConfirmedLedgerView``, or
+    ``None`` for a loan with no record to read, until plan task plan#4006
+    deleted the view: a loan with no record has no rows.*
 
     Pins the scenario and the as-of EXPLICITLY rather than through
     ``BalanceContext.build``, because the callers are frozen-clock or
     named-scenario tests whose baseline lookup must not be re-derived.
 
     Args:
-        loan_account_id: The loan account whose confirmed view to build.
+        loan_account_id: The loan account whose confirmed rows to read.
         scenario_id: The scenario to scope the walk to.
-        as_of: The evaluation date (the resolver's NOW).
+        as_of: The evaluation date.
 
     Returns:
-        The ``ConfirmedLedgerView``, or ``None`` when the seam withholds one (not
-        a configured loan, no scenario, a future date, or not yet originated).
+        The rows in walk order; empty when the loan has no record to read.
     """
     # Pylint: import-outside-toplevel -- helper-local, matching this module's
     # convention of importing app symbols inside the helper that needs them,
@@ -47,7 +39,7 @@ def seam_confirmed_view(loan_account_id, scenario_id, as_of):
     from app.services import balance_at  # pylint: disable=import-outside-toplevel
 
     loan = db.session.get(Account, loan_account_id)
-    return balance_at.confirmed_view(loan, balance_at.BalanceContext(
+    return balance_at.loan_confirmed_rows(loan, balance_at.BalanceContext(
         user_id=loan.user_id,
         scenario=db.session.get(Scenario, scenario_id),
         as_of=as_of,

@@ -114,9 +114,8 @@ def load_loan_context(account_id: int) -> LoanContext:
     # Escrow.  ``escrow_components`` / ``monthly_escrow`` are the CARD's
     # resolution of the lines on today, and the distinction is ruling R-IJ's:
     # what the owner pays this month is a today question, what an installment
-    # costs is not.  Every consumer that prices an installment takes
-    # ``escrow_lines`` and resolves its own (``build_schedule_context`` per
-    # confirmed row).  ``monthly_escrow`` equals
+    # costs is not.  What prices an installment resolves the lines on its own
+    # date (``loan_ledger.installment_charge``).  ``monthly_escrow`` equals
     # ``escrow_monthly_as_of(escrow_lines, today)`` by construction.
     escrow_lines = load_escrow_lines(account_id)
     escrow_components = escrow_calculator.resolve_active_lines(

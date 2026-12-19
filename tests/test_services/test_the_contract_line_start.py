@@ -447,7 +447,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
             assert latest_recorded_on(
                 ctx.loan_walk(loan).stream,
             ) == date(2026, 2, 1)
-            assert len(balance_at.confirmed_view(loan, ctx).history_rows) == 2
+            assert len(balance_at.loan_confirmed_rows(loan, ctx)) == 2
 
             forward = balance_at.loan_contract_installments(loan, ctx)
             assert [outcome.due_date for outcome in forward] == [
@@ -466,10 +466,10 @@ class TestTheSeamCarriesTheRecordsLastEvent:
     ):
         """A read of 2026-06-01 while today is 2026-02-10 answers the same record.
 
-        The view returned ``None`` for a pass after today until plan step
+        The confirmed rows were withheld from a pass after today until plan step
         recurrence:R16-e (ruling plan#3382).  Nothing is recorded after
         Jan 30, so the later pass folds the same 9,994.40 and the same last
-        event: the seam's balance at the read, which the view carried until
+        event: the seam's balance at the read, which the confirmed view carried until
         plan task plan#4165, and the pass's walk's last event.  No installment
         the plan bills from Mar 1 counts before the day after the read, so
         June 1's balance is the record's alone.
@@ -481,7 +481,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
                 user_id=seed_user["user"].id, scenario=seed_user["scenario"],
                 as_of=date(2026, 6, 1),
             )
-            assert balance_at.confirmed_view(loan, later) is not None
+            assert len(balance_at.loan_confirmed_rows(loan, later)) == 2
             assert balance_at.positions(
                 loan, later, [later.as_of],
             )[later.as_of] == _AFTER_FEBRUARY

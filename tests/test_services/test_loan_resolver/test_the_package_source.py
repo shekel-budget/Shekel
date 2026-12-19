@@ -91,7 +91,8 @@ def test_no_generate_schedule_in_resolver():
 
     Phase 6 of the amortization-engine split moves the resolver's
     schedule generation off the legacy ``generate_schedule`` entry
-    point and onto :func:`compute_payoff_scenarios`.  The resolver
+    point, onto the composer (``compute_payoff_scenarios``) the resolver
+    held until plan task plan#4006.  The resolver
     is the single chokepoint other surfaces (year-end debt
     aggregation, savings dashboard debt card, debt-strategy, the
     refinance calculator) read through, so locking it pure-of-engine
@@ -106,7 +107,6 @@ def test_no_generate_schedule_in_resolver():
     source = _loan_resolver_package_source()
     assert "generate_schedule" not in source, (
         "the loan_resolver package references generate_schedule; the "
-        "resolver must route schedule generation through "
-        "compute_payoff_scenarios (Phase 6 / Commit 6 of the "
-        "amortization-engine split)."
+        "resolver generates no schedule: a loan's rows are the balance "
+        "seam's (balance_at.loan_schedule_rows)."
     )

@@ -75,7 +75,7 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             periods = seed_periods
             loan = _paid_then_trued_loan(seed_user, db.session, periods)
             bctx = BalanceContext.build(seed_user["user"].id)
-            # The loan's confirmed rows (the seam's confirmed view) and the
+            # The loan's confirmed rows (the seam's own) and the
             # installments its contract still bills (the contract line): rows
             # carry no balance the answer below reads.  Every balance below
             # comes from the seam, which is the architecture this suite exists
@@ -83,7 +83,7 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             # through the ``debt_schedule_rows`` accessor until plan step
             # recurrence:R16-c-2 deleted it with its last caller, and off
             # ``LoanState.schedule`` until plan step recurrence:R16-f.)
-            confirmed = balance_at.confirmed_view(loan, bctx).history_rows
+            confirmed = balance_at.loan_confirmed_rows(loan, bctx)
             unconfirmed = balance_at.loan_contract_installments(loan, bctx)
 
             # The fixture really is the shape this guards (non-vacuity): the
@@ -277,9 +277,9 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             assert resolved.recorded_start == date(2026, 3, 1)
             # The first confirmed row (``LoanState.schedule[0]`` until plan
             # step recurrence:R16-f) is dated by the installment it pays.
-            assert balance_at.confirmed_view(
+            assert balance_at.loan_confirmed_rows(
                 loan, ctx,
-            ).history_rows[0].payment_date == date(2026, 2, 22)
+            )[0].payment_date == date(2026, 2, 22)
             estimated = _back_projection_by_month(
                 ctx.loan_walk(loan).stream, resolved.recorded_start,
             )

@@ -167,7 +167,7 @@ from app.services.ledger_lines import (
     payment_split_lines,
 )
 from app.services.loan_ledger import walk_loan_ledger
-from app.services.loan_loaders import load_escrow_lines, load_loan_params
+from app.services.loan_loaders import load_loan_params
 from app.services.loan_walk_reads import confirmed_loan_payment_history
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
@@ -275,22 +275,18 @@ def _display_lines(label, account, ctx):
             f"\tcash={row.cash}\tprincipal={row.principal}"
             f"\tinterest={row.interest}\tescrow={row.escrow}"
         )
-    view = balance_at.confirmed_view(account, ctx)
-    if view is None:
-        print(f"{label}\tSCHED\taccount={account.id}\tno confirmed view")
-        return
     schedule = build_schedule_context(
-        view.history_rows, balance_at.loan_installments(account, ctx),
-        load_escrow_lines(account.id), load_loan_params(account.id),
+        balance_at.loan_schedule_rows(account, ctx),
+        load_loan_params(account.id),
     )
     for index, row in enumerate(schedule["amortization_schedule"]):
         if not row.is_confirmed:
             break
         print(
             f"{label}\tSCHED\taccount={account.id}"
-            f"\t#{schedule['schedule_row_numbers'][index]}"
+            f"\t#{row.month}"
             f"\t{row.payment_date}"
-            f"\tescrow={schedule['schedule_row_escrow'][index]}"
+            f"\tescrow={row.escrow}"
             f"\ttotal={schedule['schedule_row_totals'][index]}"
             f"\tbalance={row.remaining_balance}"
         )

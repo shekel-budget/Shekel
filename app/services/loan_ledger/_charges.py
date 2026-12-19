@@ -86,9 +86,9 @@ class AccrualCharge:
 
     **The rate it carries is the whole governing :class:`RatePeriod`, and plan
     step X-au-g-2c-3b-2 is why.**  The accrual samples ``period.annual_rate``;
-    the CONFIRMED schedule row a settled payment builds displays that same rate
+    the schedule row a payment builds displays that same rate
     and sizes its extra-payment split against the same period's ``period_pi``
-    (:func:`~app.services.rate_period_engine.confirmed_amortization_row`).  While
+    (:func:`app.services.balance_at.loan_schedule_rows`).  While
     the charge carried a bare rate, the row re-resolved the period on the
     PAYMENT's own due date -- identical for the one-payment-a-month shape, and
     divergent for the shape this step exists to serve: a rate change effective

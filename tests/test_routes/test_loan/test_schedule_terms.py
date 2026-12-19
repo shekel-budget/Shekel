@@ -301,7 +301,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Nothing about the rule is reached because the dashboard returns
         early when params are missing.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
@@ -350,7 +349,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Confirms the ownership check prevents cross-user mutation of a
         recurrence rule.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         other_loan = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
@@ -475,8 +473,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
-        assert len(escrow) == len(rows)
+        escrow = [row.escrow for row in rows]
 
         before = [
             e for row, e in zip(rows, escrow)
@@ -508,7 +505,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
+        escrow = [row.escrow for row in rows]
         total = context["schedule_totals"]["total_escrow"]
 
         assert total == sum(escrow, Decimal("0.00"))
@@ -545,7 +542,9 @@ class TestScheduleRowsResolveTheirOwnTerms:
         context, html = self._capture_schedule_context(
             app, auth_client, acct.id,
         )
-        assert set(context["schedule_row_escrow"]) == {Decimal("0.00")}
+        assert {
+            row.escrow for row in context["amortization_schedule"]
+        } == {Decimal("0.00")}
         assert context["show_escrow_column"] is False
         assert ">Escrow</th>" not in html
 
@@ -581,7 +580,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
-        escrow = context["schedule_row_escrow"]
+        escrow = [row.escrow for row in rows]
 
         # The premise: nothing is escrowed TODAY, so the old predicate is False.
         assert escrow_calculator.escrow_monthly_as_of(
@@ -711,11 +710,11 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         assert [row.is_confirmed for row in rows[:2]] == [True, False]
         confirmed = rows[0]
         assert (
-            context["schedule_row_numbers"][0],
+            confirmed.month,
             confirmed.payment_date,
             confirmed.interest,
             confirmed.principal,
-            context["schedule_row_escrow"][0],
+            confirmed.escrow,
             context["schedule_row_totals"][0],
         ) == (
             1, date(2026, 2, 22), Decimal("1000.00"), Decimal("199.10"),

@@ -18,12 +18,11 @@ loads the data and passes it in; the resolver returns plain data.
 
 This is a package, split (Phase-3 pylint cleanup) by concern into
 sub-modules; the public surface is re-exported here so
-``from app.services.loan_resolver import resolve_loan`` and
-``loan_resolver.compute_payoff_scenarios`` keep working unchanged:
+``from app.services.loan_resolver import resolve_loan`` keeps working
+unchanged:
 
 * :mod:`._periods` -- the shared foundation: how the note accrues interest
-  (:func:`accrual_convention`) and the :class:`ConfirmedLedgerView` the loan
-  page's rows are read off.  It built the loan's rate periods until plan step
+  (:func:`accrual_convention`).  It built the loan's rate periods until plan step
   recurrence:R16-f moved the builder beside the one replay
   (:func:`app.services.loan_ledger.resolve_periods`, ruling plan#3984), and
   :func:`resolve_loan` takes the periods since.  It selected the
@@ -37,11 +36,14 @@ sub-modules; the public surface is re-exported here so
   (``compute_monthly_payment_baseline``) and the rate
   (``current_rate_baseline``), went at plan task plan#3498 (ruling
   plan#3496), when the last caller of either was gone.
-* :mod:`._payoff` -- :func:`compute_payoff_scenarios` (the confirmed
-  history) and :class:`PayoffScenarios`.  It projected the contract's
-  forward too until plan step recurrence:R16-f (ruling **R-R53**): the
-  contract line is the one replay over the loan's facts with the contract's
-  cash (:func:`app.services.balance_at.loan_contract_installments`).
+*A third module, ``_payoff``, composed the loan page's scenarios
+(``compute_payoff_scenarios``) until plan task plan#4006.  The plan's
+trajectories left it at plan step R7d-g-3 for the balance seam's plan fold
+(ruling **R-R88**) and the contract's at plan step recurrence:R16-f for the
+one replay (ruling **R-R53**,
+:func:`app.services.balance_at.loan_contract_installments`); what was left
+handed on the seam's confirmed rows, which the page reads off the seam
+(:func:`app.services.balance_at.loan_confirmed_rows`).*
 
 ## What this fixes
 
@@ -96,34 +98,23 @@ the true-up corrects the balance only
 * Not a query layer.  Callers load the ``LoanParams`` row and its
   ``RateChangeRecord`` feed themselves (typically via
   ``loan_payment_service.load_loan_context`` for the rate-change feed) and
-  build the periods from them, and the balance seam folds the confirmed view
-  the composer reads.  *Callers loaded the anchor facts too
+  build the periods from them.  *Callers loaded the anchor facts too
   (``loan_loaders.load_loan_anchor_facts``) until plan task plan#4165.*
 * Not a payment reader.  It took the loan's prepared payment feed
   (``loan_payment_service.prepare_payments_for_engine``) until plan step
-  recurrence:R16-e; the confirmed view states what was paid.
+  recurrence:R16-e; the loan's walk states what was paid.
 * Not a writer.  The resolver never inserts or updates anything;
   Commit 16 owns the trueup write path via ``anchor_service``.
 """
 
-from ._payoff import (
-    PayoffScenarios,
-    compute_payoff_scenarios,
-)
-from ._periods import (
-    ConfirmedLedgerView,
-    accrual_convention,
-)
+from ._periods import accrual_convention
 from ._state import (
     LoanState,
     resolve_loan,
 )
 
 __all__ = [
-    "ConfirmedLedgerView",
     "LoanState",
-    "PayoffScenarios",
     "accrual_convention",
-    "compute_payoff_scenarios",
     "resolve_loan",
 ]

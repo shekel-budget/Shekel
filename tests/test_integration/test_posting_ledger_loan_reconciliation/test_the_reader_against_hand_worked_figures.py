@@ -478,7 +478,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             assert _posted_balance(loan.id, scenario_id) == Decimal("97502.24")
             _assert_loan_reconciles(loan, scenario_id)
 
-            # The confirmed view keeps BOTH rows at the true February due date.
+            # The confirmed rows keep BOTH at the true February due date.
             assert [
                 row.payment_date
                 for row in _confirmed_rows_at(loan.id, scenario_id, _AS_OF)
@@ -566,8 +566,8 @@ class TestReadSwitchProductionPath:
 
         The history read switch: the loan page's confirmed rows -- the
         amortization table, the chart's history prefix -- carry the
-        RECORD-derived confirmed rows, equal to the seam's own ``confirmed_view``
-        rows verbatim (the walk-built view since plan step E1d-b; the
+        RECORD-derived confirmed rows, the seam's own ``loan_confirmed_rows``
+        verbatim (walk-built since plan step E1d-b; the
         posted-ledger reader it replaced before that).  They were read off
         ``resolve_loan_bundle``'s schedule until plan step recurrence:R16-f
         deleted ``LoanState.schedule``.

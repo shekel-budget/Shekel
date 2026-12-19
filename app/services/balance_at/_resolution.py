@@ -329,14 +329,14 @@ def resolve_loan_bundle(
     it per pass, so a read pass resolves each loan exactly once no matter how many
     surfaces ask.
 
-    *The genesis-ledger confirmed view*
-    (:func:`~app.services.balance_at._confirmed_view.confirmed_view`) *was
-    threaded into every resolve until plan step recurrence:R16-f* (ruling
-    **R-R53**): its balance seeded the schedule composer's contractual forward
-    and its rows became the schedule's confirmed slice.  That schedule had no
-    app reader, and the contract line is the one replay over the loan's facts
-    with the contract's cash; the loan page reads the confirmed rows off the
-    view itself.  The loan's displayed BALANCE is not derived here at all (plan
+    *A view of the loan's recorded rows was threaded into every resolve until
+    plan step recurrence:R16-f* (ruling **R-R53**): its balance seeded the
+    schedule composer's contractual forward and its rows became the schedule's
+    confirmed slice.  That schedule had no app reader, and the contract line is
+    the one replay over the loan's facts with the contract's cash; the loan
+    page reads the rows off the walk
+    (:func:`~app.services.balance_at._schedule_rows.loan_schedule_rows`).
+    The loan's displayed BALANCE is not derived here at all (plan
     step D2a): the seam folds it from the loan's recorded events.
 
     * **The loan's DEFINITIONS**, loaded ONCE here: every active recurring

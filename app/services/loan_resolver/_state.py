@@ -24,8 +24,8 @@ composer's contractual forward, a walk of its own beside the one replay, and
 ``total_interest`` its life-of-loan sum; no app code read either once the
 property chart's pre-tracking estimate read the contract from origination off
 the one replay (:func:`app.services.balance_at._loan_stream.origination_contract_line`).
-The confirmed rows are the confirmed view's
-(:attr:`._periods.ConfirmedLedgerView.history_rows`), and the contract's
+The confirmed rows are the balance seam's
+(:func:`app.services.balance_at.loan_confirmed_rows`), and the contract's
 remaining installments are the contract line's
 (:func:`app.services.balance_at.loan_contract_installments`).
 

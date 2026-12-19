@@ -5,11 +5,6 @@ loan's per-period map is answered from.
 from datetime import date
 from decimal import Decimal
 
-# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
-# route helper, and the route package exports its blueprint alone; these
-# cases grade the rows the page reads through its one composer call.
-# pylint: disable-next=shekel-private-module-import
-from app.routes.loan._helpers import build_baseline_scenarios
 from app.services import balance_at
 from app.services.liability_sign import owed
 
@@ -297,9 +292,9 @@ class TestLoanCrossPageEquality:
             # nothing has settled since -- the ledger-derived rows make the
             # walk read the REAL balance, equal to today's card, and NOT the
             # replay's scheduled figure.
-            confirmed_rows = build_baseline_scenarios(
+            confirmed_rows = balance_at.loan_confirmed_rows(
                 ctx["account"], _bctx(ctx),
-            ).history_rows
+            )
             assert confirmed_rows, "fixture lost its confirmed payment"
             scalar = _balance_at_scalar_value(
                 ctx, confirmed_rows[-1].payment_date,

@@ -308,9 +308,9 @@ class TestTrueUpAfterLastPaymentIsRead:
             # Non-vacuity: the schedule's last CONFIRMED row still carries the
             # pre-true-up balance, so a walk over it would have read HIGHER --
             # the exact stale read this test exists to forbid.  (The rows are
-            # the confirmed view's; ``LoanState.schedule``'s until plan step
+            # the seam's confirmed rows; ``LoanState.schedule``'s until plan step
             # recurrence:R16-f.)
-            confirmed_rows = balance_at.confirmed_view(loan, bctx).history_rows
+            confirmed_rows = balance_at.loan_confirmed_rows(loan, bctx)
             assert confirmed_rows
             assert confirmed_rows[-1].remaining_balance != ledger
 

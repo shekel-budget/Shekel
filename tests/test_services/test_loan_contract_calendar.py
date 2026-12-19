@@ -528,7 +528,7 @@ class TestInstallmentPaidBy:
 class TestInstallmentAfter:
     """The first installment STRICTLY after a day: where the contract line starts (plan#3382).
 
-    The payoff composer hands it the date of the loan record's last event,
+    The contract line hands it the date of the loan record's last event,
     a payment's own due date or an assertion's date, and starts the
     contract's remaining installments there.
     """

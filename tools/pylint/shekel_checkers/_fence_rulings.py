@@ -126,8 +126,9 @@ _LOAN_PAYMENT_SEAM_MODULES = frozenset({
     "app.services.loan_payment_service",
 })
 # The PURE loan-resolver package (plan step D3, closing finding B-12): the
-# schedule composer, the rate-period machinery, and the anchor replay -- the
-# "wholly unfenced producer tier below the fence" the findings ledger named.
+# schedule composer (gone at plan task plan#4006), the rate-period machinery,
+# and the anchor replay -- the "wholly unfenced producer tier below the fence"
+# the findings ledger named.
 # Until D2a its ``resolve_loan`` returned a bundle carrying a balance-at-T with
 # NO fence entry anywhere; the field is deleted, and this scope makes the
 # package fail CLOSED the same way ``cash_ledger`` does: a new public
@@ -918,10 +919,9 @@ _FENCED_MODULE_RULINGS = {
         # at plan step D2a, and its schedule and life-of-loan interest at plan
         # step recurrence:R16-f.
         "resolve_loan",
-        # The scenario composer: the confirmed view's history rows (schedule
-        # ROWS, no balance-at-T).  Its contractual forward went at plan step
-        # recurrence:R16-f.
-        "compute_payoff_scenarios",
+        # ``compute_payoff_scenarios``, the loan page's composer, was ruled here
+        # until plan task plan#4006 deleted it; its entry went in the same edit,
+        # for the reason the ``row_valuation`` entry gives.
         # Rate-period machinery was ruled here: the period set
         # (``resolve_periods``), until plan step recurrence:R16-f moved its
         # builder to ``app.services.loan_ledger``, whose entry rules it now;

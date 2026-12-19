@@ -110,8 +110,8 @@ def _origination_rate_change(params: FakeLoanParams) -> RateChangeRecord:
     in-memory analogue of that origination row is a
     :class:`RateChangeRecord` effective at ``origination_date`` carrying the
     params' ``interest_rate``.  ``_origination_rate`` raises ``ValueError``
-    on an empty feed, so every ``resolve_loan`` / ``compute_payoff_scenarios``
-    call must include this record.  The rate value is unchanged from the
+    on an empty feed, so every ``resolve_loan`` call must include this
+    record.  The rate value is unchanged from the
     retired column, so every hand-computed expectation stays byte-identical.
     """
     return RateChangeRecord(

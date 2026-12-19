@@ -109,9 +109,8 @@ class TestAmortizationSchedule:
         Pre-Commit-5 the dashboard called ``generate_schedule``,
         which had no ``as_of`` concept and marked any payment record
         as Confirmed based solely on the ``is_confirmed`` field.
-        Post-Commit-5 the dashboard routes through
-        ``compute_payoff_scenarios``, whose replay only consumes
-        confirmed payments with ``payment_date <= as_of``; confirmed
+        Post-Commit-5 the confirmed rows are the payments on the
+        loan's record by the read's ``as_of`` alone; confirmed
         payments dated AFTER today are data-hygiene cases and are
         the plan's to price (Projected badge) -- the new
         architecture's stricter semantic for the Confirmed badge.
@@ -348,8 +347,10 @@ class TestAmortizationSchedule:
         payment with a $125 extra due the 1st and a $50 sweep due the 15th
         whose Mar 15 occurrence is a catch-up paid the day after the frozen
         2026-03-20 today -- so the table is month-by-month, not
-        payment-by-payment: the catch-up is a row of its own dated the day
-        it is paid (Mar 21, $50.00, all principal, balance $249,950.00),
+        payment-by-payment: the catch-up is a row of its own, due before the
+        loan's first installment and so dated its own due date (Mar 15,
+        $50.00, all principal, balance $249,950.00; it read Mar 21, the day it
+        is paid, until plan step recurrence:R16-f, ruling R-R109),
         and April is ONE row (Apr 1: $1,755.17 paid, $1,353.90 interest,
         $401.27 principal, balance $249,548.73) with no separate Apr 15 row.
         """
@@ -374,7 +375,7 @@ class TestAmortizationSchedule:
             r'<tr class="(?:table-success)?">\s*<td>\d+</td>\s*<td>([^<]+)</td>',
             html,
         )
-        assert row_dates[:2] == ["Mar 21, 2026", "Apr 1, 2026"], row_dates[:3]
+        assert row_dates[:2] == ["Mar 15, 2026", "Apr 1, 2026"], row_dates[:3]
         assert "Apr 15, 2026" not in row_dates
         assert "$249,950.00" in html
         assert "$1,755.17" in html
@@ -627,12 +628,12 @@ class TestAmortizationSchedule:
         Creates a mortgage with a confirmed transfer.  If the schedule
         used only the original (no-payments) schedule, no rows would
         be marked Confirmed.  Presence of Confirmed badges proves the
-        committed schedule (via the composer's history_rows) is used.
+        loan's recorded payments are what the table lists.
 
         Re-pinned for Commit 5 of the amortization engine split.
         See ``test_schedule_confirmed_rows_marked`` for the full
-        rationale (same architectural change: composer's replay only
-        consumes confirmed payments with ``payment_date <= as_of``;
+        rationale (same architectural change: the confirmed rows
+        are the payments on the record by the read's ``as_of``;
         a future-dated DONE is the plan's and renders as Projected).
         Previous fixture used April 2026 seed_periods after the frozen
         today (2026-03-20); this rewrite uses February 2026 so the DONE

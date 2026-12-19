@@ -381,8 +381,8 @@ def installment_paid_by(
     :func:`app.services.loan_ledger.payment_visible_on`), the loan page's
     payment-history card (ruling **R-R108**,
     :func:`app.services.loan_walk_reads.confirmed_loan_payment_history`)
-    and the confirmed schedule row's date, number and escrow (ruling
-    **R-R109**, :func:`app.services.balance_at.confirmed_view`).  The first
+    and every schedule row's date, recorded or planned (ruling
+    **R-R109**, :func:`app.services.balance_at.loan_schedule_rows`).  The first
     two each spelled the early-extra fallback out beside
     :func:`installment_of` until plan step recurrence:R16-c-2 gave it this
     one home.  The forward plan's coverage test asks :func:`installment_of`

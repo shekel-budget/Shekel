@@ -265,15 +265,15 @@ class TestScheduleAMortgageInterest:
         # The premise, asserted rather than assumed: 2025 carries no schedule
         # rows, confirmed or contractual, so the figure below cannot be coming
         # from the projection.  (The rows were ``LoanState.schedule`` until
-        # plan step recurrence:R16-f: the confirmed view's rows and the
+        # plan step recurrence:R16-f: the loan's confirmed rows and the
         # contract line's installments since.)
         bctx = BalanceContext.build(seed_user["user"].id)
         dated_2025 = [
             on_date
             for on_date in (
-                *(row.payment_date for row in balance_at.confirmed_view(
+                *(row.payment_date for row in balance_at.loan_confirmed_rows(
                     loan, bctx,
-                ).history_rows),
+                )),
                 *(outcome.due_date for outcome in (
                     balance_at.loan_contract_installments(loan, bctx)
                 )),

@@ -331,6 +331,27 @@ class TestPaymentBreakdown:
         pcts = re.findall(r'data-progress-pct="([0-9.]+)"', html)
         assert sum(Decimal(p) for p in pcts) == Decimal("100.0")
 
+    def test_breakdown_names_an_overdue_month_by_its_own_installment(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """Feb 1 and Mar 1 unpaid on Mar 20: the bar is February's, not the day it lands.
+
+        A $250k / 6.5% / 360-month mortgage from 2026-01-01 with no recurring
+        payment, so its contract bills both installments the day after the
+        read, Mar 21 (ruling plan#3983).  The bar is the first of them alone:
+        interest ``250000 * 0.065 / 12 = $1,354.17`` (HALF_UP) and principal
+        ``$1,580.17 - $1,354.17 = $226.00``, under the name the schedule gives
+        that row, the Feb 1 installment it pays (ruling R-R109).
+        """
+        acct = _create_fresh_mortgage(
+            seed_user, db.session, origination_date=date(2026, 1, 1),
+        )
+        html = auth_client.get(f"/accounts/{acct.id}/loan").data.decode()
+        assert "Feb 2026 payment" in html
+        assert "Mar 2026 payment" not in html
+        card = html[html.index("Feb 2026 payment"):]
+        assert "$1,580.17" in card and "$226.00" in card and "$1,354.17" in card
+
     def test_breakdown_no_inflation_note_when_zero(
         self, auth_client, seed_user, db, seed_periods,
     ):

@@ -413,12 +413,12 @@ class TestPropertyEquityChartProducer:
             )
             db.session.commit()
 
-            # The loan's confirmed rows, off the seam's confirmed view (the
+            # The loan's confirmed rows, off the seam (the
             # resolution's schedule's confirmed rows until plan step
             # recurrence:R16-f deleted ``LoanState.schedule``).
-            confirmed = balance_at.confirmed_view(
+            confirmed = balance_at.loan_confirmed_rows(
                 loan, BalanceContext.build(seed_user["user"].id, as_of=today),
-            ).history_rows
+            )
             assert confirmed, "settled payments must produce confirmed history"
             last_confirmed = confirmed[-1]
             # The loan's balance is the seam's fold (plan step D2a deleted the

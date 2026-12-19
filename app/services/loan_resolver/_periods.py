@@ -1,8 +1,7 @@
-"""Loan-resolver shared foundation: the note's accrual convention, the confirmed view.
+"""Loan-resolver shared foundation: the note's accrual convention.
 
 How a loan's note accrues interest (:func:`accrual_convention`), which every
-builder of the loan's terms reads, and the :class:`ConfirmedLedgerView` the
-seam hands the payoff composer (:mod:`._payoff`).
+builder of the loan's terms reads.
 
 *It built the loan's rate periods too (``resolve_periods``), and carried the
 params and rate changes they came from into the resolver (``LoanInputs``),
@@ -21,20 +20,20 @@ both until plan step recurrence:R16-f deleted the composer's contractual
 forward that read them (ruling R-R53).  What only that forward read went at
 plan task plan#4165: the governing anchor's selection
 (``select_latest_anchor``), the anchors it chose from
-(``LoanInputs.anchor_events``), and the view's balance and last event's
-date.*
+(``LoanInputs.anchor_events``), and the balance and last event's date of
+the confirmed view (``ConfirmedLedgerView``), which plan task plan#4006
+deleted whole: the seam answers the loan's schedule rows themselves
+(:func:`app.services.balance_at.loan_schedule_rows`).*
 
 Pure: no Flask, no ``db.session``; the caller loads the data and passes it in.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
-from app.services.amortization_engine import AmortizationRow
 
 if TYPE_CHECKING:
     # Typing-only import: keeps this resolver a runtime model-free leaf
@@ -92,42 +91,3 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
             f"memory must state the column."
         )
     return member
-
-
-@dataclass(frozen=True)
-class ConfirmedLedgerView:
-    """A loan's genesis-ledger confirmed rows: the payments its record holds.
-
-    What the seam's :func:`app.services.balance_at.confirmed_view` folds off
-    the loan's walk, and the loan page's composer
-    (:func:`._payoff.compute_payoff_scenarios`) hands its amortization table
-    and its band chart.  Produced only there (the single reader call site);
-    the pure resolver consumes it blind.
-
-    *It bundled two more values beside the rows until plan task plan#4165:
-    the record-confirmed balance owed as of the evaluation date, and the date
-    of the latest fact the view folded.  Bundled so the composer's contractual
-    forward (seeded at the balance, started at the first installment after
-    that date, ruling plan#3382) and the table's rows could never desync:
-    they all came from the ledger, or all from the loan's latest assertion
-    when no view was supplied.  That forward went at plan step
-    recurrence:R16-f (ruling R-R53) and nothing read either value since.  The
-    balance was a second home of the fold's balance at the read, which the
-    seam folds once (:func:`app.services.balance_at.positions`); the date is
-    the record's own (:func:`app.services.loan_ledger.latest_recorded_on`),
-    which the contract line starts after
-    (:func:`app.services.loan_ledger.contract_projections`).*
-
-    Attributes:
-        history_rows: The record-derived confirmed schedule rows (the seam's
-            :func:`app.services.balance_at.confirmed_view`, folded from the loan's
-            walk since plan step E1d-b),
-            chronological, each carrying its payment's ACTUAL principal /
-            interest and the real running balance.  Becomes the loan page's
-            confirmed rows (``PayoffScenarios.history_rows``), and was
-            ``LoanState.schedule``'s confirmed slice until plan step
-            recurrence:R16-f.  May be empty (a configured loan with no
-            confirmed payment yet).
-    """
-
-    history_rows: list[AmortizationRow]

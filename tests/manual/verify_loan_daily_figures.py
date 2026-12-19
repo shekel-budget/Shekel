@@ -80,7 +80,6 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import (
     balance_at,
-    loan_resolver,
 )
 
 #: Horizons sampled from each read date.  The first is the read date itself (the
@@ -105,12 +104,6 @@ def _figures(account: Account, day: date) -> dict:
     ctx = balance_at.BalanceContext.build(account.user_id, as_of=day)
     horizon = [day + timedelta(days=offset) for offset in _HORIZON_OFFSETS]
     sampled = balance_at.positions(account, ctx, horizon)
-    # The loan page's composer call, through the PUBLIC seam rather than the
-    # seam's own ``resolved_loan``, which is re-exported nowhere and which
-    # W9910 protects in every import spelling (plan step D-ctx / E1d-a).
-    scenarios = loan_resolver.compute_payoff_scenarios(
-        confirmed_view=balance_at.confirmed_view(account, ctx),
-    )
     # The loan's PLAN is the seam's forward fold since plan step R7d-g-3
     # (ruling R-R88): what the loan is projected to pay -- the first
     # installment ahead, the payoff, the interest still to come -- is read off
@@ -125,7 +118,7 @@ def _figures(account: Account, day: date) -> dict:
     contract = balance_at.loan_contract_installments(account, ctx)
     return {
         "seam": {d.isoformat(): str(sampled[d]) for d in horizon},
-        "history_rows": len(scenarios.history_rows),
+        "history_rows": len(balance_at.loan_confirmed_rows(account, ctx)),
         "contract_len": len(contract),
         "plan_first": (
             installments[0].due_date.isoformat() if installments else None

@@ -253,11 +253,13 @@ class TestOneWalkEdges:
             html,
         )
         # The catch-up is the first planned row, before the loan's first
-        # installment (#0), paid the day after today; the sweep's April
-        # occurrence is installment #1's period (the loan has no other
-        # definition, so the plan is the sweep's occurrences alone).
-        assert rows[0] == ("0", "Mar 21, 2026"), rows[:2]
-        assert rows[1] == ("1", "Apr 15, 2026"), rows[:2]
+        # installment (#0), so it keeps its own due date; the sweep's April
+        # occurrence pays installment #1, Apr 1 (the loan has no other
+        # definition, so the plan is the sweep's occurrences alone).  The rows
+        # read Mar 21, the day the catch-up is paid, and Apr 15 until plan step
+        # recurrence:R16-f named a planned row by its installment (R-R109).
+        assert rows[0] == ("0", "Mar 15, 2026"), rows[:2]
+        assert rows[1] == ("1", "Apr 1, 2026"), rows[:2]
         rates = re.findall(r'>\s*([0-9]+\.[0-9]{3})%\s*</td>', html)
         assert rates and set(rates) == {"5.000"}, rates[:3]
 

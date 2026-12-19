@@ -574,9 +574,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
           CONTRACT terms still resolved (plan step C8e's rule).  That task
           deleted the list (ruling R-R93), and the loan's resolution reads no
           amount basis at all now.
-        * :func:`._confirmed_view.confirmed_view` -- the confirmed ledger view
-          is scenario-scoped by construction, so with no baseline there is no
-          view and the loan page's schedule has no confirmed rows.
+        * :func:`._schedule_rows.loan_confirmed_rows` -- a loan's recorded
+          payments are scenario-scoped by construction, so with no baseline
+          there are none and the rows are empty.
 
         The third is OUTSIDE the seam and takes the nullable for a different
         reason, which is why it is listed apart rather than folded into the

@@ -19,7 +19,7 @@ from ._helpers import (
     _loan_params,
     _make_loan,
     _settle,
-    _view,
+    _rows,
     _economics,
 )
 
@@ -64,8 +64,8 @@ class TestConfirmedViewShapeMatrix:
                 _settle(seed_user, loan, period)
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("200.00"), Decimal("99800.00")),
                 (date(2026, 3, 1), Decimal("499.00"),
@@ -73,7 +73,7 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 4, 1), Decimal("498.00"),
                  Decimal("202.00"), Decimal("99397.00")),
             ]
-            assert [row.payment for row in view.history_rows] == [
+            assert [row.payment for row in rows] == [
                 Decimal("700.00"), Decimal("700.00"), Decimal("700.00"),
             ]
             assert _balance(loan, seed_user) == Decimal("99397.00")
@@ -118,8 +118,8 @@ class TestConfirmedViewShapeMatrix:
                 _settle(seed_user, loan, period)
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
                 (date(2026, 3, 1), Decimal("746.25"),
@@ -127,7 +127,7 @@ class TestConfirmedViewShapeMatrix:
                 (date(2026, 4, 1), Decimal("744.35"),
                  Decimal("255.65"), Decimal("98990.60")),
             ]
-            assert [row.interest_rate for row in view.history_rows] == [
+            assert [row.interest_rate for row in rows] == [
                 Decimal("0.06"), Decimal("0.09"), Decimal("0.09"),
             ]
 
@@ -150,8 +150,8 @@ class TestConfirmedViewShapeMatrix:
                 _settle(seed_user, loan, period, Decimal("200.00"))
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("-300.00"), Decimal("100300.00")),
                 (date(2026, 3, 1), Decimal("501.50"),
@@ -188,7 +188,7 @@ class TestConfirmedViewShapeMatrix:
         on 02-13 re-split it.  *Until that ruling the mid read pinned 0.00 /
         1,000.00 / 99,000.00*: the split each payment carried was a fact of
         the WHOLE walk (the first payment ahead of the second, though it had
-        not settled), and the view re-accumulated the visible subset of those
+        not settled), and the confirmed view re-accumulated the visible subset of those
         splits -- a figure no ledger displayed on any day.  The old values are
         recorded here rather than deleted because rule 5 forbids moving a
         pinned value without the developer's ruling, and this is the ruling.
@@ -201,7 +201,7 @@ class TestConfirmedViewShapeMatrix:
             _settle(seed_user, loan, seed_periods[2])
             db.session.commit()
 
-            mid = _view(loan, seed_user, date(2026, 2, 1))
+            mid = _rows(loan, seed_user, date(2026, 2, 1))
             assert _economics(mid) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
@@ -210,7 +210,7 @@ class TestConfirmedViewShapeMatrix:
                 loan, seed_user, date(2026, 2, 1),
             ) == Decimal("99500.00")
 
-            after = _view(loan, seed_user, date(2026, 2, 13))
+            after = _rows(loan, seed_user, date(2026, 2, 13))
             assert _economics(after) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
@@ -229,7 +229,7 @@ class TestConfirmedViewShapeMatrix:
 
         Periods 3 (02-13..) and 4 (02-27..) both start in February, so payments
         budgeted to them satisfy the SAME 2026-03-01 installment.  The confirmed
-        view keeps the true due date -- two rows in one month, more truthful --
+        seam keeps the true due date -- two rows in one month, more truthful --
         where the resolver's DISPLAY redistribution shifts the second to March.
 
         **Since plan step X-au-g-2c-3b-2 the second payment clears no fresh
@@ -257,8 +257,8 @@ class TestConfirmedViewShapeMatrix:
             _settle(seed_user, loan, seed_periods[4])
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 3, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
                 (date(2026, 3, 1), Decimal("0.00"),
@@ -290,12 +290,12 @@ class TestConfirmedViewShapeMatrix:
             _settle(seed_user, loan, seed_periods[_P1], Decimal("2000.00"))
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("1250.00"),
                  Decimal("750.00"), Decimal("249250.00")),
             ]
-            (row,) = view.history_rows
+            (row,) = rows
             assert row.extra_payment == Decimal("501.12")
             assert row.payment == Decimal("1498.88")
             assert _balance(loan, seed_user) == Decimal("100000.00")
@@ -330,14 +330,14 @@ class TestConfirmedViewShapeMatrix:
                 _settle(seed_user, loan, period)
             db.session.commit()
 
-            plateau = _view(loan, seed_user, date(2025, 6, 1))
+            plateau = _rows(loan, seed_user, date(2025, 6, 1))
             assert _balance(
                 loan, seed_user, date(2025, 6, 1),
             ) == _ORIGINATION_PRINCIPAL
-            assert plateau.history_rows == []
+            assert plateau == []
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
                 (date(2026, 3, 1), Decimal("497.50"),
@@ -367,15 +367,15 @@ class TestConfirmedViewShapeMatrix:
                 _settle(seed_user, loan, period, Decimal("1500.00"))
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("5.00"),
                  Decimal("1000.00"), Decimal("0.00")),
                 (date(2026, 3, 1), Decimal("0.00"),
                  Decimal("0.00"), Decimal("0.00")),
             ]
             assert [
-                (row.payment, row.extra_payment) for row in view.history_rows
+                (row.payment, row.extra_payment) for row in rows
             ] == [
                 (Decimal("1005.00"), Decimal("0.00")),
                 (Decimal("0.00"), Decimal("0.00")),
@@ -400,5 +400,5 @@ class TestConfirmedViewShapeMatrix:
             db.session.commit()
 
             assert [
-                row.month for row in _view(loan, seed_user).history_rows
+                row.month for row in _rows(loan, seed_user)
             ] == [13, 14]

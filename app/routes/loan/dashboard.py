@@ -42,8 +42,6 @@ from app.routes.loan._helpers import (
     _load_route_context,
     band_chart_dates,
     build_band_chart,
-    build_baseline_scenarios,
-    planned_periods,
     render_loan_setup,
 )
 from app.services import (
@@ -128,12 +126,12 @@ def _project_next_year_escrow(escrow_components, escrow_portion):
     return next_year_escrow
 
 
-def _next_period_payments(installments):
-    """Return the plan's payments in the next accrual period that meets a charge.
+def _next_paying_period(periods):
+    """Return the plan's next period that meets a charge, or ``None``.
 
-    The period the allocation bar reads: the first group of
-    :func:`~app.routes.loan._helpers.planned_periods` (the schedule page's own
-    grouping, so "this month" is spelled once) whose payments move cash and
+    The period the allocation bar reads: the first of
+    :func:`~app.services.balance_at.loan_planned_periods` (the schedule page's
+    own grouping, so "this month" is spelled once) whose payments move cash and
     clear any interest or escrow -- the first period whose charge the plan
     pays.  A period whose payments move nothing pays no charge and has nothing
     to allocate: an installment closed at ``$0.00`` ahead of its day, which
@@ -147,27 +145,25 @@ def _next_period_payments(installments):
     charge at all (a loan charging nothing) reads its first period.
 
     Args:
-        installments: The seam's forward plan
-            (:func:`~app.services.balance_at.loan_installments`), in the
-            fold's DUE order.
+        periods: The plan's periods, in walk order.
 
     Returns:
-        The period's installments in the fold's DUE order; empty for an empty plan.
+        The :class:`~app.services.balance_at.LoanPaymentPeriod`, or ``None``
+        for an empty plan.
     """
-    periods = planned_periods(installments)
     for period in periods:
         if any(
-            installment.cash > Decimal("0.00") for installment in period
+            payment.cash > Decimal("0.00") for payment in period.payments
         ) and any(
-            installment.interest > Decimal("0.00")
-            or installment.escrow > Decimal("0.00")
-            for installment in period
+            payment.interest > Decimal("0.00")
+            or payment.escrow > Decimal("0.00")
+            for payment in period.payments
         ):
             return period
-    return periods[0] if periods else []
+    return periods[0] if periods else None
 
 
-def _compute_payment_breakdown(installments, escrow_components):
+def _compute_payment_breakdown(periods, escrow_components):
     """Build the payment allocation breakdown for the next accrual period's payments.
 
     The seam's fold has already split every installment the plan will pay
@@ -175,7 +171,7 @@ def _compute_payment_breakdown(installments, escrow_components):
     ruling **R-R88**): what a payment's cash does -- the interest it pays,
     the escrow it impounds, the principal it retires (any standing extra
     inside it) -- is read off those allocations, summed over the next
-    accrual period the plan pays a charge in (:func:`_next_period_payments`),
+    accrual period the plan pays a charge in (:func:`_next_paying_period`),
     so the bar shows what the owner's own payments do that month rather than
     what the contract's would, and agrees with the band chart, the payoff
     chip and the schedule page, which fold and group the same plan.
@@ -194,7 +190,8 @@ def _compute_payment_breakdown(installments, escrow_components):
     to guarantee they sum to exactly 100.0%.
 
     Args:
-        installments: The seam's forward plan, in the fold's DUE order.
+        periods: The seam's forward plan, grouped by the installment its
+            payments pay (:func:`~app.services.balance_at.loan_planned_periods`).
         escrow_components: Today's active escrow lines, resolved
             (:class:`~app.services.escrow_calculator.ResolvedEscrowLine`),
             for the next-year escrow projection beside the bar.
@@ -203,21 +200,11 @@ def _compute_payment_breakdown(installments, escrow_components):
         dict with breakdown data, or None when the plan holds no payment or
         the period's payments move nothing.
     """
-    period = _next_period_payments(installments)
-    if not period:
+    period = _next_paying_period(periods)
+    if period is None:
         return None
-    cash = sum((installment.cash for installment in period), Decimal("0.00"))
-    principal = sum(
-        (installment.principal for installment in period),
-        Decimal("0.00"),
-    )
-    interest = sum(
-        (installment.interest for installment in period),
-        Decimal("0.00"),
-    )
-    escrow_portion = sum(
-        (installment.escrow for installment in period), Decimal("0.00"),
-    )
+    cash, principal = period.cash, period.principal
+    interest, escrow_portion = period.interest, period.escrow
 
     if principal < Decimal("0.00"):
         shortfall = -principal
@@ -252,16 +239,14 @@ def _compute_payment_breakdown(installments, escrow_components):
         "principal_pct": truncated["principal"],
         "interest_pct": truncated["interest"],
         "escrow_pct": truncated["escrow"],
-        # The period's own installment date: the charge's, or the payment's
-        # for one before the loan's first installment.
-        "payment_date": period[0].charge_date or period[0].visible_on,
+        "payment_date": period.installment,
         "shortfall": shortfall,
         "next_year_escrow": next_year_escrow,
     }
 
 
 def _build_payment_summary(
-    current_owed, monthly_payment, installments, escrow_components,
+    current_owed, monthly_payment, periods, escrow_components,
 ):
     """Build the loan-card payment-summary template context.
 
@@ -276,8 +261,8 @@ def _build_payment_summary(
             the seam's fold, plan C4, through ``liability_sign.owed``).
         monthly_payment: The loan's P&I payment (``ctx.monthly_payment`` -- the
             seam figure), the base the total payment adds escrow to.
-        installments: The seam's forward plan
-            (:func:`~app.services.balance_at.loan_installments`).
+        periods: The seam's forward plan, grouped by installment
+            (:func:`~app.services.balance_at.loan_planned_periods`).
         escrow_components: Today's active escrow lines.
 
     Returns:
@@ -295,12 +280,12 @@ def _build_payment_summary(
             monthly_payment, escrow_components,
         ),
         "payment_breakdown": _compute_payment_breakdown(
-            installments, escrow_components,
+            periods, escrow_components,
         ),
     }
 
 
-def _build_band_context(ctx, history_rows, installments, params):
+def _build_band_context(ctx, params):
     """Build the dashboard's band-chart template context.
 
     Wraps :func:`._helpers.build_band_chart` (the seam's balance at every
@@ -313,15 +298,8 @@ def _build_band_context(ctx, history_rows, installments, params):
 
     Args:
         ctx: The route context (:func:`._helpers._load_route_context`) --
-            its pass and its loan bound the grid.
-        history_rows: The confirmed history from
-            :func:`._helpers.build_baseline_scenarios`, for the grid.
-        installments: The plan as it stands
-            (:func:`~app.services.balance_at.loan_installments`), read once
-            by the route and shared with the allocation bar.  The grid's
-            contract end is the contract line's
-            (:func:`~app.services.balance_at.loan_contract_installments`),
-            read here.
+            its pass and its loan bound the grid, whose recorded rows, contract
+            end and plan's end are the seam's three reads of them.
         params: The loan's :class:`LoanParams`, whose installment calendar
             extends the grid past the contract.
 
@@ -331,9 +309,10 @@ def _build_band_context(ctx, history_rows, installments, params):
     band_chart = build_band_chart(
         ctx.account, ctx.balance_ctx,
         band_chart_dates(
-            history_rows,
+            balance_at.loan_confirmed_rows(ctx.account, ctx.balance_ctx),
             balance_at.loan_contract_installments(ctx.account, ctx.balance_ctx),
-            installments, params, ctx.figures.terms.recorded_start,
+            balance_at.loan_installments(ctx.account, ctx.balance_ctx),
+            params, ctx.figures.terms.recorded_start,
         ),
     )
     return {
@@ -788,14 +767,6 @@ def dashboard(account_id):
     definitions = active_recurring_transfer_templates(
         account.id, current_user.id,
     )
-    scenarios = build_baseline_scenarios(account, ctx.balance_ctx)
-    # The seam's forward plan, split ONCE for the page (plan step R7d-g-3,
-    # ruling R-R88): the allocation bar's next period and the band's grid
-    # read these installments, and the band's line and the payoff chip fold
-    # the same memoized plan, so the card, the chart and the chip cannot
-    # diverge.
-    installments = balance_at.loan_installments(account, ctx.balance_ctx)
-
     context = {
         "account": account,
         "account_type": account_type,
@@ -836,7 +807,8 @@ def dashboard(account_id):
         "collateral_candidates": _load_collateral_candidates(current_user.id),
     }
     context.update(_build_payment_summary(
-        ctx.current_owed, ctx.monthly_payment, installments,
+        ctx.current_owed, ctx.monthly_payment,
+        balance_at.loan_planned_periods(account, ctx.balance_ctx),
         ctx.loan.escrow_components,
     ))
     # The payment card: one strip per definition, each with its figure, its
@@ -860,9 +832,7 @@ def dashboard(account_id):
     context["merge_candidates"] = escrow_calculator.build_merge_candidates(
         ctx.loan.escrow_lines,
     )
-    context.update(_build_band_context(
-        ctx, scenarios.history_rows, installments, params,
-    ))
+    context.update(_build_band_context(ctx, params))
     # YTD chips sum by the user's display-tz civil year (matching the Taxes tab
     # + the L9 attribution rule), not the backend-UTC ``today.year``.  The chips
     # and both tables read the read pass's memoized walk (ctx.balance_ctx), so

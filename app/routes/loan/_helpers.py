@@ -39,14 +39,11 @@ from app.services import (
     cash_ledger,
     escrow_calculator,
     liability_sign,
-    loan_resolver,
 )
-from app.services.amortization_engine import AmortizationRow
 from app.services.balance_at import LoanFigures, LoanTerms
 from app.services.installment_calendar import installment_dates
 from app.services.loan_loaders import latest_settled_payment_due_date
 from app.services.loan_payment_service import LoanContext, load_loan_context
-from app.services.rate_period_engine import payment_number
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import get_or_404
 from app.utils.dates import add_months, display_today
@@ -229,8 +226,8 @@ class _RouteLoanContext:
         resolution + ledger walk); its ``as_of`` is today.
       * ``loan`` -- the service-loaded :class:`LoanContext` (rate changes,
         escrow lines / components, monthly escrow, rate history) the route's
-        own schedule table, refinance calculator and escrow card need, which
-        the seam does not publish.
+        own rate history and escrow card need, which the seam does not
+        publish.
       * ``figures`` -- the seam's :class:`LoanFigures` (payment, rate, payoff,
         arm), carrying deliberately NO balance.
 
@@ -375,12 +372,12 @@ def _loan_terms_now(account) -> LoanTerms:
 def _load_route_context(account) -> _RouteLoanContext:
     """Build the loan ROUTE's read pass: one BalanceContext + the loaded context.
 
-    The single loader the loan detail READ surfaces (the dashboard GET, the
-    calculators, the standalone schedule) resolve a loan through.  It builds ONE
+    The single loader the loan detail READ surfaces (the dashboard GET and the
+    calculators) resolve a loan through.  It builds ONE
     :class:`BalanceContext` for the pass -- so the balance and the rich figures
     come from the same memoized resolution -- and loads the service
-    :class:`LoanContext` (escrow / rate) the route's own schedule table,
-    refinance calculator and escrow card need.  It took the loan's
+    :class:`LoanContext` (escrow / rate) the route's own rate history and
+    escrow card need.  It took the loan's
     :class:`LoanParams` too until plan task plan#3388 deleted the payment
     list they dated; the callers hold their
     own for their own reads.  It no longer runs the private resolver seeding
@@ -537,8 +534,8 @@ def band_chart_dates(
     as a separate argument.*
 
     Args:
-        history_rows: The confirmed history
-            (:attr:`~app.services.loan_resolver.PayoffScenarios.history_rows`);
+        history_rows: The rows of the loan's recorded payments
+            (:func:`~app.services.balance_at.loan_confirmed_rows`);
             its last row ends the grid's contract side when the contract bills
             nothing more, and with no contract left either there is nothing to
             chart.
@@ -660,55 +657,6 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
     ]
 
 
-def build_baseline_scenarios(account, balance_ctx):
-    """Run the baseline composer call for the loan detail page: the confirmed history.
-
-    One ``compute_payoff_scenarios`` call whose ``history_rows`` (the
-    confirmed actuals, ledger-derived) the band chart's x-axis and the
-    amortization table's confirmed half read.  **It composes no contractual
-    forward since plan step recurrence:R16-f** (ruling **R-R53**): the band
-    chart's contract end, the lever's contract-versus-plan line and the
-    refinance calculator's current side read the contract line, the one
-    replay over the loan's facts with the contract's cash
-    (:func:`~app.services.balance_at.loan_contract_installments`), and the
-    composer no longer reads the loan's terms.
-    **It composes no planned trajectory since plan step R7d-g-3** (ruling
-    **R-R88**): what the loan is projected to PAY is the balance seam's forward
-    plan, read through :func:`~app.services.balance_at.loan_installments` and
-    :func:`~app.services.balance_at.positions`, so the page's projected
-    figures and its balance hero come from one fold.
-
-    Read switch: reads the genesis-ledger confirmed view ONCE via the seam's
-    :func:`app.services.balance_at.confirmed_view` -- the FOLD of the loan's
-    recorded events since plan step E1d-b, over the same memoized walk the
-    loan card's seam figure (:attr:`_RouteLoanContext.current_owed`) folds --
-    and threads it into the composer as ``confirmed_view``, so the chart and
-    the table read the confirmed history the card's balance is the sum of, and
-    a loan whose posting cache is cold no longer drops to the money-blind
-    anchor replay here (finding B-12).
-
-    Shared by the dashboard GET, the ARM rate-change band producer
-    (:func:`build_loan_band_chart`) and the standalone schedule route, so the
-    single composer call lives in exactly one place.
-
-    Args:
-        account: The loan :class:`~app.models.account.Account` the confirmed view
-            is built for.
-        balance_ctx: The read pass's :class:`BalanceContext` -- its ``scenario``
-            scopes the confirmed view and its ``as_of`` is the date the view
-            folds the record to, the composer's one clock since plan step
-            recurrence:R16-e took its own ``as_of`` away with the replay.
-
-    Returns:
-        The baseline :class:`loan_resolver.PayoffScenarios`: no rows where the
-        seam has no confirmed view (no baseline scenario, or a loan not yet
-        originated by the pass's as-of).
-    """
-    return loan_resolver.compute_payoff_scenarios(
-        confirmed_view=balance_at.confirmed_view(account, balance_ctx),
-    )
-
-
 def build_loan_band_chart(account, params):
     """Recompute the loan-detail band chart dict from the current loan state.
 
@@ -717,9 +665,9 @@ def build_loan_band_chart(account, params):
     :func:`app.routes.loan.escrow_rates.add_rate_change`) leaves the band stale
     until the chart is rebuilt.  This is the single producer both the dashboard
     GET path and that HTMX rate route share (:func:`_load_route_context` +
-    :func:`build_baseline_scenarios` + :func:`band_chart_dates` +
-    :func:`build_band_chart`), so the refreshed chart cannot diverge from the
-    initially-rendered one.  Ownership
+    :func:`~app.services.balance_at.loan_confirmed_rows` +
+    :func:`band_chart_dates` + :func:`build_band_chart`), so the refreshed
+    chart cannot diverge from the initially-rendered one.  Ownership
     is verified by the caller before this runs (``add_rate_change`` is
     ``require_owner``-gated), satisfying the seam's trust-the-caller contract.
 
@@ -736,7 +684,7 @@ def build_loan_band_chart(account, params):
     return build_band_chart(
         account, ctx.balance_ctx,
         band_chart_dates(
-            build_baseline_scenarios(account, ctx.balance_ctx).history_rows,
+            balance_at.loan_confirmed_rows(account, ctx.balance_ctx),
             balance_at.loan_contract_installments(account, ctx.balance_ctx),
             balance_at.loan_installments(account, ctx.balance_ctx),
             params, ctx.figures.terms.recorded_start,
@@ -744,7 +692,7 @@ def build_loan_band_chart(account, params):
     )
 
 
-def _compute_schedule_totals(schedule, row_escrow):
+def _compute_schedule_totals(schedule):
     """Sum payment, principal, interest, escrow, and extra from a schedule.
 
     The Payment column in the schedule shows P&I + escrow for each month.
@@ -757,8 +705,6 @@ def _compute_schedule_totals(schedule, row_escrow):
 
     Args:
         schedule: List of AmortizationRow objects.
-        row_escrow: The index-parallel per-row monthly escrow, each resolved on
-            that row's own installment date (:func:`build_schedule_context`).
 
     Returns:
         dict with keys: total_payment, total_principal, total_interest,
@@ -771,7 +717,7 @@ def _compute_schedule_totals(schedule, row_escrow):
     total_principal = sum((row.principal for row in schedule), Decimal("0.00"))
     total_interest = sum((row.interest for row in schedule), Decimal("0.00"))
     total_extra = sum((row.extra_payment for row in schedule), Decimal("0.00"))
-    total_escrow = sum(row_escrow, Decimal("0.00"))
+    total_escrow = sum((row.escrow for row in schedule), Decimal("0.00"))
     return {
         "total_payment": total_pi + total_escrow + total_extra,
         "total_principal": total_principal,
@@ -782,175 +728,47 @@ def _compute_schedule_totals(schedule, row_escrow):
     }
 
 
-def planned_periods(installments) -> list[list]:
-    """Group the plan's installments by accrual period.
-
-    The ONE grouping the loan page reads the plan by: the schedule's
-    month-by-month rows and the allocation bar's "this month" both take a
-    group from here, so a period is spelled once -- the installment whose
-    charge the payment meets
-    (:attr:`~app.services.loan_ledger.PaymentOutcome.charge_date`, ruling
-    **R-R89**'s contract interval; ``None`` for every payment before the
-    loan's first installment, which share that one interval).  Until plan
-    step recurrence:R16-c-2 it grouped by the charge's CALENDAR month (finding
-    **D55**'s key), which named the same groups for every charged payment and
-    split the first interval at a month boundary.  A tracking payment and a
-    fixed sweep due inside one interval are one period's payments; a
-    catch-up -- an occurrence due before the read that no row answers, which
-    the plan pays the day after it (ruling **R-R64**, the D1 clamp) --
-    belongs to the period whose charge it meets: its own installment's, or,
-    behind a later settled payment, the installment that payment cleared.
-    The groups end where the plan does: with the payment that pays the loan
-    off, past which the replay walks none (finding **REC-539**), or, for a
-    plan that never clears the loan, with the last period of the
-    post-contractual extension, which is the honest length of what it would
-    pay.
-
-    Args:
-        installments: :func:`~app.services.balance_at.loan_installments`'s
-            answer, in the fold's DUE order.
-
-    Returns:
-        The period groups, each a non-empty list in the fold's DUE order.
-    """
-    periods: list[list] = []
-    for installment in installments:
-        if periods and periods[-1][0].charge_date == installment.charge_date:
-            periods[-1].append(installment)
-        else:
-            periods.append([installment])
-    return periods
-
-
-def planned_schedule_rows(installments, params) -> tuple[list, list[Decimal]]:
-    """Render the seam's forward plan as the schedule's month-by-month display rows.
-
-    One :class:`~app.services.amortization_engine.AmortizationRow` per
-    accrual period the plan pays into (:func:`planned_periods`) -- the
-    sanctioned display class the confirmed history already comes in, so the
-    table reads one shape from origination to payoff -- with, beside it, the
-    escrow that period's payments impounded (the fold's own
-    :attr:`~app.utils.money.PaymentCashSplit.escrow`, summed).  The row
-    holds the period's principal and interest summed and its last
-    installment's balance, and splits the P&I it paid the way a confirmed
-    row does (``rate_period_engine.confirmed_amortization_row``): what the
-    period paid above its contractual P&I is ``extra_payment``, the rest
-    ``payment``, under the schedule-row invariant ``principal + interest ==
-    payment + extra_payment`` -- so a refund past the payoff (the
-    allocation's ``excess``) is in neither, as the ledger's row keeps it
-    out.  The row is dated by the period's first payment and numbered by the
-    period's own installment (``0`` for a payment before the loan's first
-    installment, ruling R-C's early extra).
-
-    Args:
-        installments: :func:`~app.services.balance_at.loan_installments`'s
-            answer, in the fold's DUE order.
-        params: The loan's :class:`~app.models.loan_params.LoanParams`, for
-            the payment number from origination.
-
-    Returns:
-        ``(rows, row_escrow)``: the projected rows, ``is_confirmed=False``,
-        and the index-parallel escrow each row impounded.
-    """
-    rows = []
-    row_escrow = []
-    for period in planned_periods(installments):
-        first, last = period[0], period[-1]
-        principal = sum((i.principal for i in period), Decimal("0.00"))
-        interest = sum((i.interest for i in period), Decimal("0.00"))
-        extra = max(principal + interest - first.period.period_pi, Decimal("0.00"))
-        rows.append(AmortizationRow(
-            month=payment_number(
-                params.origination_date,
-                first.charge_date or first.visible_on,
-            ),
-            payment_date=first.visible_on,
-            payment=round_money(principal + interest - extra),
-            principal=principal,
-            interest=interest,
-            extra_payment=round_money(extra),
-            remaining_balance=last.balance_after,
-            is_confirmed=False,
-            interest_rate=first.period.annual_rate,
-        ))
-        row_escrow.append(
-            sum((i.escrow for i in period), Decimal("0.00")),
-        )
-    return rows, row_escrow
-
-
-def build_schedule_context(history_rows, installments, escrow_lines, params):
-    """Build the amortization-schedule template context.
+def build_schedule_context(schedule, params):
+    """Build the amortization-schedule template context from the schedule's rows.
 
     The standalone schedule route's (:mod:`app.routes.loan.schedule`) template
-    context: the confirmed actuals (the composer's ledger-derived
-    ``history_rows``) followed by the seam's forward plan
-    (:func:`planned_schedule_rows` over
-    :func:`~app.services.balance_at.loan_installments`, plan step R7d-g-3,
-    ruling **R-R88**).  Four index-parallel lists are computed server-side
-    (consumed via ``loop.index0``) so the schedule template renders without
-    inline Jinja arithmetic (MED-04 / E-16): the row's own monthly escrow, its
-    total outflow (P&I + that escrow + extra), the ARM display rate
-    (storage-domain fraction times 100), and a continuous payment number from
-    origination so a mid-life loan's "#" column keeps counting up instead of
-    restarting at 1.
+    context.  The rows arrive whole from the balance seam
+    (:func:`~app.services.balance_at.loan_schedule_rows`), each figure on them
+    the walk's own, so what is worked out here is display alone, server-side so
+    the template renders without inline Jinja arithmetic (MED-04 / E-16): two
+    index-parallel lists (consumed via ``loop.index0``) of each row's total
+    outflow (P&I + its escrow + extra) and its ARM display rate
+    (storage-domain fraction times 100), and the footer's sums.
 
-    **Every row's escrow is the one its installment was charged** (ruling
-    **R-IJ**, plan step X-au-g-2b, finding **N-410**): a confirmed row's on
-    its own installment date (:func:`~app.services.escrow_calculator.escrow_monthly_as_of`),
-    a planned row's the accrual period's charge the fold impounded
-    (:attr:`~app.utils.money.PaymentCashSplit.escrow`, summed over the
-    month's payments) -- the same derivation on the same date family, and
-    for a second payment inside one period the ``0.00`` the fold charged
-    rather than a month's escrow resolved twice.
+    **Each row's escrow is what its payment impounded** (plan step
+    recurrence:R16-f, finding **REC-551**).  It was looked up here by a
+    confirmed row's date, so a second payment inside one installment's
+    interval, or one a balance statement had already squared, showed a month's
+    escrow it never paid.  The number in the "#" column was worked out here a
+    second time too (``schedule_row_numbers``); it is the row's ``month``.
 
-    **The ARM rate column reads the row's own rate and has no fallback**: a
-    confirmed row carries its rate period's ``annual_rate``
-    (``rate_period_engine.confirmed_amortization_row``), a planned row its
-    governing period's (:attr:`~app.services.loan_ledger.PaymentOutcome.period`
-    -- the standing charge's, or the calendar's for a payment no charge
-    stands over), which the plan cannot leave empty.  A control asserts it:
+    **The ARM rate column reads the row's own rate and has no fallback**: it is
+    the rate of the period the row's payment was charged under
+    (:attr:`~app.services.loan_ledger.PaymentOutcome.period`), which no outcome
+    is without.  A control asserts it:
     ``test_loan.test_schedule_terms.TestScheduleRowsResolveTheirOwnTerms``'s
     ``test_every_rendered_row_carries_its_own_rate``.
 
     Args:
-        history_rows: The confirmed history
-            (:attr:`~app.services.loan_resolver.PayoffScenarios.history_rows`).
-        installments: The forward plan
-            (:func:`~app.services.balance_at.loan_installments`).
-        escrow_lines: The loan's escrow lines with their full version history
-            (:attr:`~app.services.loan_payment_service.LoanContext.escrow_lines`);
-            each CONFIRMED row resolves its own monthly escrow from them.
-        params: The loan's :class:`~app.models.loan_params.LoanParams` -- its
-            ``is_arm`` decides the rate column and its ``origination_date``
-            numbers the rows.
+        schedule: The loan's schedule rows, recorded then planned
+            (:func:`~app.services.balance_at.loan_schedule_rows`).
+        params: The loan's :class:`~app.models.loan_params.LoanParams`, whose
+            ``is_arm`` decides the rate column.
 
     Returns:
         dict of template vars: amortization_schedule, show_rate_column,
-        show_escrow_column, schedule_totals, schedule_row_escrow,
-        schedule_row_totals, schedule_row_rates_pct, schedule_row_numbers.
+        show_escrow_column, schedule_totals, schedule_row_totals,
+        schedule_row_rates_pct.
     """
     show_rate_column = bool(params.is_arm)
-    planned_rows, planned_escrow = planned_schedule_rows(installments, params)
-    planned_schedule = list(history_rows) + planned_rows
-    schedule_row_escrow = [
-        escrow_calculator.escrow_monthly_as_of(escrow_lines, row.payment_date)
-        for row in history_rows
-    ] + planned_escrow
-    schedule_row_totals = [
-        round_money(row.payment + escrow + row.extra_payment)
-        for row, escrow in zip(planned_schedule, schedule_row_escrow)
-    ]
-    schedule_row_rates_pct = [
-        row.interest_rate * Decimal("100") for row in planned_schedule
-    ] if show_rate_column else None
-    schedule_row_numbers = [
-        payment_number(params.origination_date, row.payment_date)
-        for row in planned_schedule
-    ]
-    totals = _compute_schedule_totals(planned_schedule, schedule_row_escrow)
+    totals = _compute_schedule_totals(schedule)
     return {
-        "amortization_schedule": planned_schedule,
+        "amortization_schedule": schedule,
         "show_rate_column": show_rate_column,
         # The column is shown when the schedule CHARGES escrow anywhere in it,
         # not when the loan escrows something TODAY.  A loan whose first escrow
@@ -959,8 +777,11 @@ def build_schedule_context(history_rows, installments, escrow_lines, params):
         # every row after it ended.
         "show_escrow_column": totals.get("total_escrow", Decimal("0.00")) > 0,
         "schedule_totals": totals,
-        "schedule_row_escrow": schedule_row_escrow,
-        "schedule_row_totals": schedule_row_totals,
-        "schedule_row_rates_pct": schedule_row_rates_pct,
-        "schedule_row_numbers": schedule_row_numbers,
+        "schedule_row_totals": [
+            round_money(row.payment + row.escrow + row.extra_payment)
+            for row in schedule
+        ],
+        "schedule_row_rates_pct": [
+            row.interest_rate * Decimal("100") for row in schedule
+        ] if show_rate_column else None,
     }

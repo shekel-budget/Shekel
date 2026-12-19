@@ -96,7 +96,7 @@ class TestDashboardPayoffConsistency:
         overlay = _parse_chart_array(payoff_resp.data.decode(), "overlay")
         assert overlay is not None, "Payoff missing overlay chart data"
 
-        # Both derive from _load_route_context -> compute_payoff_scenarios, so the
+        # Both are the balance seam's one fold of the loan's plan, so the
         # overlay's forward slice must byte-match the band's committed forward
         # slice; the overlay is null across the confirmed-history region.
         current_index = band["current_index"]
@@ -250,8 +250,9 @@ class TestDashboardChartComposer:
     chart's line, the schedule's planned rows, the breakdown's next payment
     -- onto the balance seam's plan fold (``balance_at.positions`` /
     ``loan_installments``), the walk the "Projected payoff" chip already
-    read, so the composer keeps only the confirmed history and the
-    contract's grid.  These tests lock the resulting behavior:
+    read.  The composer, left with the confirmed history, went at plan task
+    plan#4006 (``balance_at.loan_confirmed_rows``).  These tests lock the
+    resulting behavior:
 
     * C5-1..C5-4 and C5-8 are "assert-unchanged" -- they pin the
       dashboard output against hand-computed expectations (one point per
@@ -346,8 +347,8 @@ class TestDashboardChartComposer:
     ):
         """C5-2: the schedule route renders term_months rows for a full loan.
 
-        Uses the same fixture as C5-1.  The schedule renders the composer's
-        confirmed ``history_rows`` followed by the seam's forward plan
+        Uses the same fixture as C5-1.  The schedule renders the loan's
+        confirmed rows followed by the seam's forward plan
         (``balance_at.loan_installments``) through the payoff.  History
         contributes two rows (the Feb 1 and Mar 1 2026 confirmed payments);
         the plan contributes the 358 remaining installments.  Total: 360
@@ -543,7 +544,7 @@ class TestDashboardChartComposer:
         dashboard route plus its context-building helpers
         (``_build_dashboard_scenarios`` etc.) after the Phase 3
         pylint-cleanup split + decomposition -- confirming the dashboard
-        was migrated to the ``compute_payoff_scenarios`` composer.  The
+        projects no loan of its own.  The
         bare word ``generate_schedule`` may still appear in a comment /
         docstring, but never as a direct ``amortization_engine.``
         engine call from the dashboard surface.

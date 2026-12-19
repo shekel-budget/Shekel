@@ -7,11 +7,6 @@ import re
 from datetime import date
 from decimal import Decimal
 
-# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
-# route helper, and the route package exports its blueprint alone; these
-# cases grade the rows the page reads through its one composer call.
-# pylint: disable-next=shekel-private-module-import
-from app.routes.loan._helpers import build_baseline_scenarios
 from app.services import (
     balance_at,
     calendar_service,
@@ -492,7 +487,7 @@ def _loan_schedule_table_value(ctx):
     """Read the amortization table's LAST CONFIRMED row balance (C11 surface).
 
     The loan-detail schedule tab renders the loan page's confirmed rows
-    (``routes.loan._helpers.build_baseline_scenarios``; ``LoanState.schedule``'s
+    (``balance_at.loan_confirmed_rows``; ``LoanState.schedule``'s
     confirmed slice until plan step recurrence:R16-f deleted it); its last
     confirmed row's ``remaining_balance`` is the balance the table shows the
     user beside their most recent real payment.  Since the C11 history read
@@ -504,9 +499,7 @@ def _loan_schedule_table_value(ctx):
     keeping the reader total, and in one sign, for the on-schedule kind test
     too.
     """
-    confirmed_rows = build_baseline_scenarios(
-        ctx["account"], _bctx(ctx),
-    ).history_rows
+    confirmed_rows = balance_at.loan_confirmed_rows(ctx["account"], _bctx(ctx))
     if not confirmed_rows:
         return owed(
             balance_at.balance_at(ctx["account"], _bctx(ctx), date.today()),

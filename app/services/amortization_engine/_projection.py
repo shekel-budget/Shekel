@@ -99,20 +99,23 @@ class RateChangeRecord:
 
 @dataclass
 class AmortizationRow:  # pylint: disable=too-many-instance-attributes
-    """A single month in an amortization schedule.
+    """One row of a loan's schedule table: one installment's payments.
 
-    The is_confirmed flag distinguishes historical fact from projection:
-    True when the row is a recorded payment off the loan's confirmed view
-    (:func:`app.services.rate_period_engine.confirmed_amortization_row`),
-    False when it is an accrual period of the loan's forward plan
-    (:func:`app.routes.loan._helpers.planned_schedule_rows`).  *A False row
-    was the contract's forward projection's too until plan step
-    recurrence:R16-f deleted it.*
+    Built in one place, off the loan's walk
+    (:func:`app.services.balance_at.loan_schedule_rows`), for a recorded
+    payment and for what the plan pays toward an installment alike, so every
+    field is set on every row.  ``is_confirmed`` tells the two apart.
+    ``month`` is the installment's number from origination, the table's "#"
+    column; ``payment_date`` the installment itself, not the day the money
+    moved; ``escrow`` what the payments impounded, which the row holds since
+    plan step recurrence:R16-f (finding **REC-551**: the schedule page looked
+    it up by the row's date until then).  ``principal + interest ==
+    payment + extra_payment``, and with ``escrow`` beside them they are the
+    cash that moved, less a payoff's refund.
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- suppressed
+    Pylint: ``too-many-instance-attributes`` (10/7) -- suppressed
     because this is a cohesive value record -- one amortization-table
-    row -- consumed verbatim across the loan routes, year-end summary,
-    and resolver.  Every field is an irreducible column of that row;
+    row -- and every field is an irreducible column of that row;
     splitting it would fragment a single domain concept and break every
     consumer for no design gain.
     """
@@ -122,10 +125,11 @@ class AmortizationRow:  # pylint: disable=too-many-instance-attributes
     payment: Decimal
     principal: Decimal
     interest: Decimal
+    escrow: Decimal
     extra_payment: Decimal
     remaining_balance: Decimal
-    is_confirmed: bool = False
-    interest_rate: Decimal | None = None
+    is_confirmed: bool
+    interest_rate: Decimal
 
 
 @dataclass

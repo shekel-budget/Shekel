@@ -45,7 +45,7 @@ class ShekelRefNameChecker(BaseChecker):
             '"IDs for logic, strings for display only. NEVER compare against '
             'string name columns"). A literal comparison such as '
             "status.name == \"Projected\" silently breaks if the display label is "
-            "renamed and bypasses the cached-enum model in app/enums/ / "
+            "renamed and bypasses the cached-enum model in app/enums.py / "
             "app/ref_cache/. Compare the *_id column or the enum constant. "
             "Comparing .name against a variable or column is not flagged.",
         ),

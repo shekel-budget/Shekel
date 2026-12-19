@@ -785,12 +785,11 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
 class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
     """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
 
-    The twin of the refund class above for money going OUT, and the daily
-    feed's first need: a purchase the owner logged by hand at another amount
-    is a row the near tier's figure bound never admits and never reports, so
+    The twin of the refund class above for money going OUT: a purchase the
+    owner logged by hand at another amount is a row the near tier's figure bound never admits and never reports, so
     ``search_gap`` cannot see it, the proposed-destination test does not look
     for it, and until this step a standing rule filed the swipe a second
-    time -- nightly under the feed.  The arm is the same one the refund
+    time.  The arm is the same one the refund
     takes; what these cases grade is that an OUTFLOW's fact reaches it, that
     the clause names WHERE to look, and that the fact rides on the line for
     the card whether or not a rule reaches it.

@@ -84,7 +84,6 @@ from app.services.statement_import import (
     record_statement,
     recorded_span,
 )
-from app.services.bank_feed import feed_state
 from app.services.pay_calendar import PayCalendarError
 from app.services.statement_match import (
     RECEIPT_LIMIT,
@@ -150,17 +149,6 @@ def statements(account_id):
         # shows, and a template literal would be a second copy of a number
         # only one of the two could keep true.
         filed_limit=RECEIPT_LIMIT,
-        # The bank feed panel (plan step ``bank_import:X-f6b-2``): the
-        # OWNER's feed, rendered on every cash account's statements page from
-        # ONE template the panel's own doors also answer with.  The page
-        # renders it with no listing and no error: Bridge is asked only by a
-        # press (ruling **R-BI27**), never by a page load, because every
-        # request spends one of Bridge's daily allowance.
-        feed=feed_state(current_user.id),
-        listing=None,
-        listing_error=None,
-        panel_error=None,
-        mappable=[],
     )
 
 
@@ -276,8 +264,7 @@ def _balance_sentence(outcome):
         if outcome.balance.opening_known is False:
             # Nothing recorded PRICES the day before this file while the record
             # prices other days (ruling **bank_import:R-BI35**): a coverage gap
-            # lies between them -- a span nobody imported, or a raw day the
-            # bank feed is still re-fetching.  The remedy is the missing span,
+            # lies between them, a span nobody imported.  The remedy is that span,
             # which is what the sentence points at; the sentence below names
             # a figure the record REACHED and could not reconcile, which calls
             # for a different act.

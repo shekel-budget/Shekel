@@ -90,11 +90,9 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # --- Logging ---------------------------------------------------------
     setup_logging(app)
 
-    # Development and test only: ``ProdConfig.__init__`` has already
-    # refused a production start without the key (R-BI23).
-    if not app.config.get("FIELD_ENCRYPTION_KEY"):
+    if not app.config.get("TOTP_ENCRYPTION_KEY"):
         app.logger.warning(
-            "FIELD_ENCRYPTION_KEY is not set. MFA/TOTP will be unavailable "
+            "TOTP_ENCRYPTION_KEY is not set. MFA/TOTP will be unavailable "
             "until this key is configured. See .env.example for details."
         )
 

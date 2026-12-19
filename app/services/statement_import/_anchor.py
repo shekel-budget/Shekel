@@ -263,9 +263,8 @@ class CoverageGap:
     Ruling **bank_import:R-BI35** (plan step ``bank_import:X-f6b-2``): what
     :func:`window_opening` answers when no run of the account's recorded
     lines reaches the day before a window's first day, while some run IS
-    anchored -- a span nobody imported lies between them, or a raw day the
-    bank feed is still re-fetching.  A value of its own rather than the
-    ``None`` a first import gets, because the two send
+    anchored -- a span nobody imported lies between them.  A value of its own
+    rather than the ``None`` a first import gets, because the two send
     :func:`resolve_anchor` to different arms: a first import has nothing to
     check against and ASSUMES a day, saying so; a window after a gap has a
     record that could have checked it and did not reach, so its claim is
@@ -572,9 +571,8 @@ def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
     **An anchor is a conclusion drawn from the lines recorded at or before its
     own day, so a write that changes those lines takes the conclusion with
     it.**  Both doors that change them call this:
-    :func:`~._record.record_parsed`, the recording walk every source shares,
-    with the earliest day it freshly recorded, and
-    :func:`~._undo.delete_import` with the earliest day whose
+    :func:`~._record.record_statement` with the earliest day it freshly
+    recorded, and :func:`~._undo.delete_import` with the earliest day whose
     lines it is about to remove.  Which levels go is :func:`resting_on`'s
     answer over :func:`~._balance.standing_bank_levels`; this function only
     writes.
@@ -672,20 +670,14 @@ def resolve_anchor(
     shape said otherwise.  Found by adversarial review 2026-08-23.
 
     **The assumed arm is a true first import's alone** (ruling
-    **bank_import:R-BI35**, plan step ``bank_import:X-f6b-2``).  Until then it
-    fired whenever the opening was unpriced, a gap included, and that is the
-    ORDINARY night for the bank feed: the day before one of its runs is often
-    a raw day, a hole in coverage, so a claim the feed DERIVED (Bridge's
-    balance less every line after the run) would have been placed as a level
-    every night, badged uncorroborated, with nothing to expose a wrong figure.
-    Measured 2026-09-20 on the developer's feed, a line in Bridge's list and
-    not in its balance would have put that level 43.40 above the recorded
-    walk.  A CSV after a gap took the same arm with an exact figure on a
-    guessed day, and the developer's 2026-08-16 lag shape shows the guess
-    can be wrong by the lines it ignores (-1,006.72 there).  Recorded
-    unsolved, the claim is on the receipt and the statements page, and it
-    places nothing.  The cost is stated: a span only a CSV can fill leaves
-    every later claim of that run unsolved until someone fills it.
+    **bank_import:R-BI35**).  Until then it fired whenever the opening was
+    unpriced, a gap included, so a CSV imported after a gap placed an exact
+    figure on a GUESSED day, badged uncorroborated, though the account had a
+    record that could have checked it; the developer's 2026-08-16 lag shape
+    shows the guess can be wrong by the lines it ignores (-1,006.72 there).
+    Recorded unsolved, the claim is on the receipt and the statements page,
+    and it places nothing.  The cost is stated: every later claim of that run
+    stays unsolved until someone imports the missing span.
     """
     if parsed.stated_balance is None or parsed.stated_balance_on is None:
         return None
@@ -722,12 +714,11 @@ def resolve_anchor(
         )
     if isinstance(recorded, CoverageGap):
         # The record prices other days and does not reach the day before this
-        # window: a span nobody imported, or a raw day the feed is still
-        # re-fetching.  Assuming a day here would place the claim as a level
-        # with no check (ruling **R-BI35**); recorded unsolved, it is visible
-        # and governs nothing.  A window whose opening IS priced solves its
-        # own, which the feed's next night is once the hole closes and a CSV
-        # gap is once someone fills it.
+        # window: a span nobody imported.  Assuming a day here would place the
+        # claim as a level with no check (ruling **R-BI35**); recorded
+        # unsolved, it is visible and governs nothing.  Once someone imports
+        # the missing span, a later window's opening is priced and solves its
+        # own.
         return ImportedBalance(
             **claim, effective_on=None, evidence=None, day_is_solved=False,
             opening_known=False,

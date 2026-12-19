@@ -308,8 +308,7 @@ class SpendingAlreadyHeld:
 
     **Its cost is stated**: while an envelope holds hand-logged unexplained
     purchases within the window, every swipe into it is withheld from the
-    automatic door and needs the owner's tick.  Under the feed the owner
-    hand-logs nothing, so that population empties itself within one window.
+    automatic door and needs the owner's tick.
 
     Attributes:
         named_for_merchant: The unexplained rows naming the line's merchant

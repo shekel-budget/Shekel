@@ -303,8 +303,8 @@ class TestWhatIsNotSpendingTheBooksHold:
         """A row priced from OTHER rows holds nothing they do not.
 
         Both new-envelope forms offer the MERCHANT as the envelope's name,
-        so under the feed an envelope called ``Food Lion`` holding a
-        ``Food Lion`` purchase is the ordinary case.  The envelope is a
+        so an envelope called ``Food Lion`` holding a ``Food Lion``
+        purchase is the ordinary case.  The envelope is a
         negative-cash row in ``unmatched_rows`` (kept there for the
         hand-build form) whose label names the merchant -- and it is priced
         at that very purchase.  Named beside it, the fact said `$100.00` for

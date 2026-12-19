@@ -277,7 +277,7 @@ Security response rule: 404 for both "not found" and "not yours." Structured log
 `log_event()`. Dependencies are declared in `pyproject.toml` and locked in `uv.lock` -- no new
 packages without approval.
 
-**Reference tables: IDs for logic, strings for display only.** Enums in `app/enums/`, cached in
+**Reference tables: IDs for logic, strings for display only.** Enums in `app/enums.py`, cached in
 `app/ref_cache/`. NEVER compare against string `name` columns in Python or Jinja (gate:
 `shekel-refname-compare` for Python; the template hook for Jinja).
 
@@ -340,9 +340,9 @@ wrapper re-verifies it on EVERY invocation, rebuilding when the key moved
 ## Deployment
 
 Docker (Gunicorn + Nginx + Cloudflare Tunnel) on bare-metal Arch Linux: no Ubuntu packages, no
-exposed ports, no systemd. `.env`: `DATABASE_URL`, `SECRET_KEY`, `FIELD_ENCRYPTION_KEY`. The
-compose, hardening, and prod-override-sync conventions auto-load via `.claude/rules/deploy.md` when
-you touch `deploy/` or compose files.
+exposed ports, no systemd. `.env`: `DATABASE_URL`, `SECRET_KEY`, `TOTP_ENCRYPTION_KEY`. The compose,
+hardening, and prod-override-sync conventions auto-load via `.claude/rules/deploy.md` when you touch
+`deploy/` or compose files.
 
 ## Development Status
 

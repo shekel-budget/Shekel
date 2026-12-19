@@ -10,15 +10,16 @@ never stored, so money added to, removed from or re-costed on the source later
 moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 
 **What lives here is the one statement of an envelope's unspent budget**
-(:func:`unspent_budget`).  It is what a still-projected envelope holds back from
-its account (:func:`._amounts._entry_aware_amount`), what a settled one
-carries forward (:func:`._amount_source._resolve_transaction_amount`) and what
-the carry-forward confirmation says one will carry, one
-quantity read at two moments.  It was ``_amounts._entry_checking_impact`` and
-two copies in ``carry_forward_service`` (the execute path and the preview)
-until plan#3987; three spellings that agreed are still three spellings.  It is
-a module of its own because :mod:`._amount_source` is the rule dispatch, near
-its line cap, and a carry is not a fifth rule but a composition over them.
+(:func:`unspent_budget`), and the one of what each envelope carries into a row
+(:func:`_carries_into`).  The first is what a still-projected envelope holds
+back from its account (:func:`._amounts._entry_aware_amount`), what a settled
+one carries forward and what the carry-forward confirmation says one will
+carry, one quantity read at two moments.  It was
+``_amounts._entry_checking_impact`` and two copies in ``carry_forward_service``
+(the execute path and the preview) until plan#3987; three spellings that agreed
+are still three spellings.  It is a module of its own because
+:mod:`._amount_source` is the rule dispatch, near its line cap, and a carry is
+not a fifth rule but a composition over them.
 
 **Where a carry's inputs come from is the row, not the pass** (ruling
 **plan#4052**).  The sources carried into a row are a relation of that row
@@ -35,10 +36,25 @@ rows in, ``Decimal`` out; no Flask import, no writes.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from decimal import Decimal
+from typing import NamedTuple
 
+from app.models.transaction import Transaction
 from app.services.row_valuation import purchases_total
+
+
+class Carry(NamedTuple):
+    """What one settled envelope carries into the row it rolled into.
+
+    Attributes:
+        source: The envelope the money comes from.
+        amount: Its unspent budget (:func:`unspent_budget`), never negative;
+            zero for one that spent its whole budget.
+    """
+
+    source: Transaction
+    amount: Decimal
 
 
 def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
@@ -52,10 +68,10 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
     envelope still holds back from its account
     (:func:`._amounts._entry_aware_amount`); once it has settled and a carry
     linked it forward, it is what rolls into the next paycheck's row
-    (:func:`._amount_source._resolve_transaction_amount`).  Every purchase
-    counts, debit or card, posted or not: a purchase already recorded is not
-    budget still to spend, whichever account its money leaves through (ruling
-    **R-BAL77**, plan step ``balance:X-bi-4a``).
+    (:func:`_carries_into`).  Every purchase counts, debit or card, posted or
+    not: a purchase already recorded is not budget still to spend, whichever
+    account its money leaves through (ruling **R-BAL77**, plan step
+    ``balance:X-bi-4a``).
 
     **The reservation was three buckets through plan step ``X-bi-3e``, and
     ruling R-BAL77 is what reduced it** (plan step ``balance:X-bi-4a``).  It
@@ -132,15 +148,42 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
     return max(budget - purchases_total(spent), Decimal("0"))
 
 
+def _carries_into(
+    row: Transaction, budget_of: Callable[[Transaction], Decimal],
+) -> Iterator[Carry]:
+    """Yield what each envelope linked into *row* carries into it.
+
+    ``unspent_budget(budget_of(source), source.entries)`` for each source that
+    still carries (:func:`_still_carries`), one that carries nothing included.
+    Two readers: the composition sums the amounts
+    (:func:`._amount_source._resolve_transaction_amount`) and the edit forms
+    name them (:func:`._own_amounts.carries_by_key`), so the money a form says
+    was carried in is the money the row's amount counts.
+
+    Args:
+        row: The row the envelopes rolled into, its carry inputs loaded by the
+            door that asks (:data:`._input_graph.PRICING`).
+        budget_of: What a source's budget is: its resolved amount, carried
+            money included.  Handed in, because that is the amount resolver,
+            which reads this module.
+
+    Yields:
+        One :class:`Carry` per source, in the relation's own order.
+    """
+    for source in row.carried_from:
+        if _still_carries(source):
+            yield Carry(source, unspent_budget(budget_of(source), source.entries))
+
+
 def _still_carries(source) -> bool:
     """Return whether *source*, an envelope linked into another row, carries anything into it.
 
     A soft-deleted envelope carries nothing: its budget left the plan with it.
     Its link stays, so a restore brings the carry back.  One question with two
-    readers: the composition skips a source that answers ``False``
-    (:func:`._amount_source._resolve_transaction_amount`), and the declared
-    graph then reads none of that source's inputs (:mod:`._input_graph`), so
-    the load and the price cannot come to count different sources.
+    readers: the carries skip a source that answers ``False``
+    (:func:`_carries_into`), and the declared graph then reads none of that
+    source's inputs (:mod:`._input_graph`), so the load and the price cannot
+    come to count different sources.
 
     Args:
         source: A :class:`~app.models.transaction.Transaction` of some row's

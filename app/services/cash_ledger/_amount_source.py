@@ -165,7 +165,7 @@ from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import AmountRule, amount_rule, transfer_amount_rule
-from ._carry import _still_carries, unspent_budget
+from ._carry import _carries_into
 from ._definition_cash import (
     DefinitionRow,
     _loan_payment_cash_from,
@@ -200,12 +200,12 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
                             for each live source in row.carried_from)
 
     :func:`_own_transaction_amount` is the rule dispatch, which this function
-    was until that step; the second term is the unspent budget
-    (:func:`._carry.unspent_budget`) of every settled envelope a carry-forward
-    linked into the row, each of those budgets this same function's answer for
-    its source, so a chain composes: a row carried into, settled and carried on
-    passes forward what it received and did not spend.  The sources are the
-    row's own relation (``Transaction.carried_from``, ruling **plan#4052**), an
+    was until that step; the second term is what every settled envelope a
+    carry-forward linked into the row carries into it
+    (:func:`._carry._carries_into`), each source's budget being this same
+    function's answer for it, so a chain composes: a row carried into, settled
+    and carried on passes forward what it received and did not spend.  The
+    sources are the row's own relation (``Transaction.carried_from``, ruling **plan#4052**), an
     input of :data:`~._input_graph.PRICING` like its definition, so each set
     door loads the whole chain before this runs, nothing here is cached, and a
     link or purchase written in memory reaches the next price.  A deleted
@@ -328,15 +328,11 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             (the usual case: a template whose rows fall in the saved
             calendar) until its state is one the law lists.
     """
+    carries = _carries_into(
+        txn, lambda source: _resolve_transaction_amount(source, basis),
+    )
     return _own_transaction_amount(txn, basis) + sum(
-        (
-            unspent_budget(
-                _resolve_transaction_amount(source, basis), source.entries,
-            )
-            for source in txn.carried_from
-            if _still_carries(source)
-        ),
-        Decimal("0"),
+        (carry.amount for carry in carries), Decimal("0"),
     )
 
 

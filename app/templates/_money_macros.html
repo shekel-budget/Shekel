@@ -43,6 +43,18 @@
 {%- endif -%}
 {%- endmacro -%}
 
+{%- macro carried_in_lines(carried) -%}
+{#- The money on top of an amount box's figure, said beside the box (plan step
+    balance:X-ax, ruling plan#3978): an envelope Carry Forward Unpaid rolled
+    another paycheck's unspent budget into is worth its OWN amount, which the
+    box states, plus these.  Read-only: each moves with the envelope it came
+    from.  The route decides which lines there are; a row holding none draws
+    nothing. -#}
+{%- for line in carried -%}
+<span class="d-block">+ {{ money(line.amount) }} carried from {{ line.payday.strftime('%b %-d') }}</span>
+{%- endfor -%}
+{%- endmacro -%}
+
 {%- macro pace_pill(pace) -%}
 {%- if pace == 'behind' -%}
 <span class="verdict-pill verdict-pill--warning">Behind</span>

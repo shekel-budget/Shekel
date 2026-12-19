@@ -7,6 +7,8 @@ quick-create / full-create / empty-cell placeholders.  None of these
 mutate state.
 """
 
+from datetime import date
+from decimal import Decimal
 from typing import NamedTuple
 
 from flask import render_template, request
@@ -18,6 +20,7 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.category import Category
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.services import (
     category_service,
     credit_workflow,
@@ -32,6 +35,11 @@ from app.services.account_resolver import (
     resolve_owner_cash_flow_set,
 )
 from app.services.cash_flow_set import CashFlowSet, purchase_accounts
+from app.services.cash_ledger import (
+    AmountBasis,
+    carries_by_key,
+    own_amounts_by_key,
+)
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
@@ -41,7 +49,8 @@ from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
 from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
-    fragment_amounts,
+    amounts_against,
+    fragment_basis,
     render_transaction_cell,
     settles_at_nothing,
 )
@@ -70,16 +79,18 @@ def get_quick_edit(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         return "Not found", 404
+    own = _own_budget(txn, fragment_basis(txn))
     return render_template(
         "grid/_transaction_quick_edit.html",
         txn=txn,
-        # What the row is worth NOW, which is what the field must be primed
-        # with (plan step X-au-c2b).  It read ``txn.estimated_amount``, the
-        # COLUMN: on a derived row that is empty, so the field would open
-        # BLANK and a save would book whatever the user typed over a figure
-        # they never saw.  Priming it with the resolved amount also makes the
-        # save honest -- typing the same number back is a no-op, where
-        # accepting a blank would not be.
+        # What the row's OWN figure is NOW, which is what the field must be
+        # primed with (plan step X-au-c2b; its own rather than its total since
+        # plan step balance:X-ax, :class:`_OwnBudget`).  It read
+        # ``txn.estimated_amount``, the COLUMN: on a derived row that is
+        # empty, so the field would open BLANK and a save would book whatever
+        # the user typed over a figure they never saw.  Priming it with the
+        # resolved figure also makes the save honest -- typing the same number
+        # back is a no-op, where accepting a blank would not be.
         #
         # A MAP the template indexes, not the scalar this first published: an
         # adversarial review measured that a missing scalar renders
@@ -87,7 +98,8 @@ def get_quick_edit(txn_id):
         # forms are the surfaces where an empty figure is POSTED BACK.  A
         # fallback that ships a blank into a save is the shape this whole step
         # exists to delete, so it may not survive on the edit doors.
-        budgets=fragment_amounts(txn).budgets,
+        own_budgets=own.own,
+        carried_in=own.carried,
         # **The SECOND render site of an Estimated box**, and it needs the same
         # withdrawal the full-edit popover got (plan step X-au-j).  An
         # adversarial review found this one ungated: nothing in
@@ -183,7 +195,10 @@ def render_full_edit(txn, *, page_refusal):
     #     schema will not let be false.  The leg is replaced, not lost.
     calendar = calendar_for(current_user.id)
     periods = period_move_options(calendar, txn.pay_period_id)
-    amounts = fragment_amounts(txn)
+    # One basis, two questions: what the row is worth, and its own budget.
+    basis = fragment_basis(txn)
+    amounts = amounts_against(txn, basis)
+    own = _own_budget(txn, basis)
     # A PLACED row's item is edited HERE (ruling **R-BAL23**; the controls
     # **R-BAL36**): its category select offers the owner's ACTIVE categories
     # -- the definition's own edit form's list (``list_active_categories``:
@@ -253,18 +268,21 @@ def render_full_edit(txn, *, page_refusal):
         # inside one card.  ``PayPeriod.label`` is deleted with this step, so
         # the wrong source is unreachable rather than merely unused.
         period=calendar.require_period(FiledRow.for_row(txn)),
-        # See ``get_quick_edit`` for why the Estimated field is primed with the
-        # RESOLVED amount rather than the column, and why it is a MAP.
-        #
+        # The Estimated field and what is carried on top of it.  See
+        # ``get_quick_edit`` for why the field is primed with a RESOLVED figure
+        # rather than the column, and why it is a MAP.
+        own_budgets=own.own,
+        carried_in=own.carried,
         # All three travel because :class:`RenderAmounts` is one value and a
         # surface may not publish two of it, and this card reads every one:
-        # ``budgets`` primes the Estimated field, ``settled`` primes the Actual
-        # box, and ``retained`` draws the re-book notice.  A draft of plan step
-        # X-au-c3 drew that Actual box gated on ``locked`` and then deleted it
-        # as unreachable -- every ``is_settled`` status is also ``is_immutable``,
-        # so it rendered ``disabled`` on 100% of the rows it appeared on.  Being
-        # disabled WAS the defect: a lock protects a budget decision, and what
-        # the bank took is an observation.
+        # ``budgets``, the row's whole plan, is what the delete dialog says the
+        # balance still expects, ``settled`` primes the Actual box, and
+        # ``retained`` draws the re-book notice.  A draft of plan step X-au-c3
+        # drew that Actual box gated on ``locked`` and then deleted it as
+        # unreachable -- every ``is_settled`` status is also ``is_immutable``,
+        # so it rendered ``disabled`` on 100% of the rows it appeared on.
+        # Being disabled WAS the defect: a lock protects a budget decision, and
+        # what the bank took is an observation.
         budgets=amounts.budgets,
         settled=amounts.settled,
         retained=amounts.retained,
@@ -344,6 +362,72 @@ def render_full_edit(txn, *, page_refusal):
         # so the two coincide) with no override, as every picker is.
         tender_accounts=tender_accounts,
         tender_account_id=tender_account_id,
+    )
+
+
+class _CarriedIn(NamedTuple):
+    """One "+ $X carried from <paycheck>" line beside an amount box.
+
+    Attributes:
+        amount: What the envelope carried in, above zero.
+        payday: The start of the paycheck it was carried from.
+    """
+
+    amount: Decimal
+    payday: date
+
+
+class _OwnBudget(NamedTuple):
+    """What an edit form's amount box states, and what sits on top of it.
+
+    **An amount typed on a row holding carried money is the row's OWN budget**
+    (plan step ``balance:X-ax``, ruling **plan#3978**).  The box opened on the
+    row's TOTAL until then: on an envelope worth ``$257.60``, ``$100.00`` of it
+    its own and ``$157.60`` carried in, a Save stating ``$257.60`` as the own
+    figure would have counted the carried money twice (``$415.20``).  So the
+    box and the rendered figure posted beside it are the own figure, the carry
+    is said beside them, and the cell shows the total.
+
+    Both are maps the template indexes, for the reason :func:`get_quick_edit`
+    states: a missing map raises where a missing scalar posts a blank.
+
+    Attributes:
+        own: ``{row id: the row's own amount}``.
+        carried: ``{row id: the lines to say beside it}``, earliest paycheck
+            first; empty when nothing is carried in.
+    """
+
+    own: dict[int, Decimal]
+    carried: dict[int, tuple[_CarriedIn, ...]]
+
+
+def _own_budget(txn: Transaction, basis: AmountBasis) -> _OwnBudget:
+    """Return *txn*'s own amount and the money carried into it, for an edit form.
+
+    An envelope that spent its whole budget is linked too (ruling
+    **plan#3976**) and carries nothing, so it has no line to say.
+
+    Args:
+        txn: The row the form edits.
+        basis: The form's basis (:func:`~app.routes._render_helpers.fragment_basis`).
+
+    Returns:
+        The :class:`_OwnBudget`, one entry per map.
+
+    Raises:
+        AmountUnresolvable: From the amount model, for a row or an envelope
+            carried into it whose rule cannot answer.
+    """
+    lines = sorted(
+        (
+            _CarriedIn(carry.amount, carry.source.pay_period.start_date)
+            for carry in carries_by_key([txn], basis)[txn.id]
+            if carry.amount > 0
+        ),
+        key=lambda line: line.payday,
+    )
+    return _OwnBudget(
+        own=own_amounts_by_key([txn], basis), carried={txn.id: tuple(lines)},
     )
 
 

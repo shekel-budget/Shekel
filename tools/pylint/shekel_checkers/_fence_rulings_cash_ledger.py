@@ -149,6 +149,11 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # folded, dated, summed across items or anchored.
     "own_amounts_by_key",
     "own_amounts_by_key_or_none",
+    # The other part of the same row's amount (plan task plan#3992, ruling
+    # plan#3978): what each envelope carries into it, for the edit forms that
+    # name it beside the row's own figure.  Non-producer on the same ground:
+    # the carries of one item, never added across items.
+    "carries_by_key",
     # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
     # its purchases floored at zero, one row's figure from its own two inputs.
     # It reads no anchor, date or account: what a row's plan holds, never what

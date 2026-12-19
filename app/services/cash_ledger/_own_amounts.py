@@ -1,23 +1,26 @@
 """
-Shekel Budget App -- Cash ledger: a row's OWN amount, before any money carried into it.
+Shekel Budget App -- Cash ledger: a row's OWN amount, and the money carried into it.
 
 A row's amount is its own amount plus the unspent budget of every envelope a
 carry-forward rolled into it (plan step ``balance:X-ax``, ruling **plan#3973**,
 :func:`._amount_source._resolve_transaction_amount`).  Almost every reader wants
 that TOTAL and asks :func:`._amount_source.amounts_by_key` for it.  **What lives
-here is the other question**: the figure the row itself states or its definition
-prices, with nothing carried in.
+here is the two parts**: the figure the row itself states or its definition
+prices (:func:`own_amounts_by_key`), and what each envelope carries into it
+(:func:`carries_by_key`).
 
-**Who asks it** is a reader that offers or writes the row's own figure: the
-recurrence chooser's "Keep $X" (ruling **plan#3978**: an amount the owner types
-on a row holding carried money is its own budget, the carry staying on top), and
-a writer that turns a derived figure into a stated one, which would count the
-carried money twice if it stated the total.
+**Who asks for the own figure** is a reader that offers or writes it: the amount
+box of the grid's edit forms and the recurrence chooser's "Keep $X" (ruling
+**plan#3978**: an amount the owner types on a row holding carried money is its
+own budget, the carry staying on top), and a writer that turns a derived figure
+into a stated one, which would count the carried money twice if it stated the
+total.  The carries are for those same edit forms, which say beside the box what
+sits on top of it.
 
-It is a set door like its siblings (ruling **plan#4123**: a caller prices a set,
-one row being a set of one), over the rules' own inputs
-(:data:`._input_graph.OWN_PRICING`), so asking it never loads a carry.  It is a
-module of its own because :mod:`._amount_source` is near its line cap.
+Each is a set door like its siblings (ruling **plan#4123**: a caller prices a
+set, one row being a set of one).  The own figure reads the rules' own inputs
+(:data:`._input_graph.OWN_PRICING`), so asking it never loads a carry.  They are
+a module of their own because :mod:`._amount_source` is near its line cap.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data and ORM
 rows in, ``Decimal`` out; no Flask import, no writes.
@@ -32,8 +35,13 @@ from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._amount_basis import AmountBasis
-from ._amount_source import _own_transaction_amount, _resolve_transfer_amount
-from ._input_graph import OWN_PRICING
+from ._amount_source import (
+    _own_transaction_amount,
+    _resolve_transaction_amount,
+    _resolve_transfer_amount,
+)
+from ._carry import Carry, _carries_into
+from ._input_graph import OWN_PRICING, PRICING
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 
@@ -111,3 +119,51 @@ def own_amounts_by_key_or_none(
     return _refusals_as_none(
         _priced_each(items, basis, OWN_PRICING, _own_amount),
     )
+
+
+def _carries(parent: PlanParent, basis: AmountBasis) -> tuple[Carry, ...]:
+    """Return what each envelope carries into *parent*; nothing, for a transfer.
+
+    Args:
+        parent: The plan row or transfer asked about.
+        basis: The read pass's :class:`AmountBasis`, which prices each source.
+
+    Returns:
+        One :class:`~._carry.Carry` per envelope that still carries into it.
+
+    Raises:
+        AmountUnresolvable: When the rule that owns a source cannot answer.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    if isinstance(parent, Transfer):
+        return ()
+    return tuple(_carries_into(
+        parent, lambda source: _resolve_transaction_amount(source, basis),
+    ))
+
+
+def carries_by_key(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], tuple[Carry, ...]]":
+    """Return ``{cell_key(item): what each envelope carries into its parent}``.
+
+    The other part of an item's amount (module docstring):
+    :func:`own_amounts_by_key` plus the sum of these is
+    :func:`._amount_source.amounts_by_key`, which sums the same carries
+    (:func:`._carry._carries_into`).
+
+    Args:
+        items: As :func:`own_amounts_by_key` takes them.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        ``{cell_key: carries}`` covering every item: ``()`` for one nothing
+        rolled into, and for every transfer.  An envelope that spent its whole
+        budget is there, carrying zero.
+
+    Raises:
+        AmountUnresolvable: For the first parent in item order holding a source
+            whose rule cannot answer; the set is refused whole.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    return _first_refusal_raised(_priced_each(items, basis, PRICING, _carries))

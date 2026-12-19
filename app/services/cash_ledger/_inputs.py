@@ -65,7 +65,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from sqlalchemy import inspect, select
 
@@ -100,6 +100,10 @@ Priced = PlanParent | TransactionTemplate | TransferTemplate
 #: A set door's key for one item (``transfer_legs.cell_key``): a row's id,
 #: or a transfer leg's ``(transfer id, account id)``.
 CellKey = int | tuple[int, int]
+
+#: What a set door answers per item: a figure, or for the carries door
+#: (``_own_amounts.carries_by_key``) the tuple of what was carried in.
+_Answer = TypeVar("_Answer")
 
 
 def _load_inputs(
@@ -140,8 +144,8 @@ def _priced_each(
     items: Iterable[PlanItem],
     basis: "AmountBasis",
     graph: Mapping[type, tuple[PricingInput, ...]],
-    price: "Callable[[PlanParent, AmountBasis], Decimal]",
-) -> Iterator[tuple[CellKey, Decimal | AmountUnresolvable]]:
+    price: "Callable[[PlanParent, AmountBasis], _Answer]",
+) -> Iterator[tuple[CellKey, _Answer | AmountUnresolvable]]:
     """Yield each item's key and what *price* answers for its parent, or its refusal.
 
     The ONE body of a set door (ruling plan#4557): the whole set loaded once
@@ -169,7 +173,7 @@ def _priced_each(
             ``_contribution_of``.
 
     Yields:
-        ``(cell_key, Decimal)`` for an item priced, ``(cell_key,
+        ``(cell_key, answer)`` for an item priced, ``(cell_key,
         AmountUnresolvable)`` for one refused, in item order.
 
     Raises:
@@ -187,8 +191,8 @@ def _priced_each(
 
 
 def _first_refusal_raised(
-    answers: Iterable[tuple[CellKey, Decimal | AmountUnresolvable]],
-) -> dict[CellKey, Decimal]:
+    answers: Iterable[tuple[CellKey, _Answer | AmountUnresolvable]],
+) -> dict[CellKey, _Answer]:
     """Return *answers* as a map, raising the first refusal among them.
 
     A set door's own form: the set is refused whole at its first refusal in
@@ -199,7 +203,7 @@ def _first_refusal_raised(
         answers: :func:`_priced_each`'s walk.
 
     Returns:
-        ``{cell_key: Decimal}`` covering every item.
+        ``{cell_key: answer}`` covering every item.
 
     Raises:
         AmountUnresolvable: The first item's refusal, as its rule raised it.
@@ -207,14 +211,14 @@ def _first_refusal_raised(
     return {key: _raised_if_refused(answer) for key, answer in answers}
 
 
-def _raised_if_refused(answer: Decimal | AmountUnresolvable) -> Decimal:
+def _raised_if_refused(answer: _Answer | AmountUnresolvable) -> _Answer:
     """Return *answer*, raising it where it is an item's refusal.
 
     Args:
         answer: One item's answer from :func:`_priced_each`.
 
     Returns:
-        The item's figure.
+        The item's answer.
 
     Raises:
         AmountUnresolvable: *answer* itself, where it is one.

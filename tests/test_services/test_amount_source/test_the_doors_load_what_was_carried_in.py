@@ -20,7 +20,11 @@ from sqlalchemy.orm import selectinload
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
-from app.services.cash_ledger import amounts_by_key, own_amounts_by_key
+from app.services.cash_ledger import (
+    amounts_by_key,
+    carries_by_key,
+    own_amounts_by_key,
+)
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
 from tests._test_helpers import (
     add_entry,
@@ -123,6 +127,58 @@ class TestTheWholeChainIsLoaded:
         assert fetched == []
         expected = {"own": "80.00", "own_or_none": "80.00", "plan": "-330.00"}
         assert figure == Decimal(expected.get(door, "330.00"))
+
+
+class TestTheCarriesDoorLoadsWhatTheAmountDoes:
+    """``carries_by_key`` prices the same sources, so it loads the same inputs."""
+
+    def test_bare_rows_cost_the_statements_one_does(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two bare rows, each carried into, read the tables one does: a batch, not a row.
+
+        `$100.00` budgets spent by `$40.00` and `$25.00`: `$60.00` and `$75.00` carried.
+        Loaded by the amount door's own load first, they are read with no fetch at all.
+        """
+        ids = []
+        for name, spent in (("Groceries", "40.00"), ("Fuel", "25.00")):
+            template = _envelope(db.session, seed_user, name)
+            source = _source(
+                db.session, seed_user,
+                generate_row_of(template, seed_periods[0]), spent,
+                date(2026, 1, 5),
+            )
+            source.rolled_into = generate_row_of(template, seed_periods[1])
+            db.session.flush()
+            ids.append(source.rolled_into_id)
+        db.session.commit()
+        basis = _basis_for(seed_user)
+
+        def bare(row_ids):
+            """Return rows *row_ids* in an emptied session, no input loaded."""
+            db.session.expunge_all()
+            return [db.session.get(Transaction, row_id) for row_id in row_ids]
+
+        def priced(rows):
+            """Return the carries of *rows*, and the tables read."""
+            carries, statements = capture_sql_statements(
+                lambda: carries_by_key(rows, basis),
+            )
+            return carries, _tables(statements)
+
+        _one, tables_of_one = priced(bare(ids[:1]))
+        both, tables_of_both = priced(bare(ids))
+
+        assert tables_of_one and tables_of_one == tables_of_both
+        rows = bare(ids)
+        _price, load = _DOORS["amounts"]
+        load(rows)
+        with _lazy_loads() as fetched:
+            assert carries_by_key(rows, basis).keys() == both.keys()
+        assert fetched == []
+        assert [
+            [carry.amount for carry in both[row_id]] for row_id in ids
+        ] == [[Decimal("60.00")], [Decimal("75.00")]]
 
 
 class TestASourcesDefinitionIsItsOwnInput:

@@ -244,7 +244,11 @@ from ._amounts import (
 )
 from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
-from ._own_amounts import own_amounts_by_key, own_amounts_by_key_or_none
+from ._own_amounts import (
+    carries_by_key,
+    own_amounts_by_key,
+    own_amounts_by_key_or_none,
+)
 from ._cash_leg import (
     cash_leg_of,
     credit_entry_sum,
@@ -343,6 +347,7 @@ __all__ = [
     "amounts_by_key",
     "amounts_by_key_or_none",
     "account_opening_fact",
+    "carries_by_key",
     "cash_anchor_facts",
     "coverage_for",
     "contributed_amount",

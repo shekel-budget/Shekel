@@ -27,6 +27,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
+    AmountBasis,
     derived_amount_basis,
     amounts_by_key,
     settled_amounts_by_key,
@@ -164,6 +165,23 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
         by the item's ``cell_key`` for the templates and the entry builders,
         which all index a map.
     """
+    return amounts_against(item, fragment_basis(item))
+
+
+def fragment_basis(item: PlanItem) -> AmountBasis:
+    """Return the basis ONE fragment's item is priced against.
+
+    Pinned off the item's parent (:func:`fragment_amounts` says why).  Asked on
+    its own by a fragment that prices its item under more than one question
+    (the edit card: what the row is worth, and what its own figure is), so one
+    request derives one basis.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+
+    Returns:
+        The parent's owner's and scenario's :class:`AmountBasis`.
+    """
     # **A SETTLED salary row now costs a projection here, and it did not
     # before** (plan step balance:X-au-d, named by that step's adversarial
     # review rather than found later).  Such a row used to resolve through
@@ -180,7 +198,23 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     # N-268 / N-309 are about; this is the shape those findings do not cover
     # and the cost is one derivation rather than one per row.
     parent = parent_of(item)
-    basis = derived_amount_basis(parent.user_id, parent.scenario_id)
+    return derived_amount_basis(parent.user_id, parent.scenario_id)
+
+
+def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
+    """Return :func:`fragment_amounts`' three maps, priced against *basis*.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+        basis: The item's own (:func:`fragment_basis`).
+
+    Returns:
+        A :class:`RenderAmounts`, one entry per map.
+
+    Raises:
+        AmountUnresolvable: From the resolver, for a parent whose rule cannot
+            answer.
+    """
     return RenderAmounts(
         budgets=amounts_by_key([item], basis),
         settled=settled_amounts_by_key([item]),

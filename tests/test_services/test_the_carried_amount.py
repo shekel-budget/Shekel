@@ -29,6 +29,7 @@ from app.models.transaction import Transaction
 from app.services import balance_at, template_amount_service, transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
+    carries_by_key,
     derived_amount_basis,
     own_amounts_by_key,
     unspent_budget,
@@ -125,6 +126,46 @@ class TestARowWithNoCarryIsItsOwnAmount:
         row = generate_row_of(template, seed_periods[1])
         assert _priced(db.session, row.id) == (
             Decimal("500.00"), Decimal("500.00"),
+        )
+
+
+class TestWhatEachEnvelopeCarries:
+    """``carries_by_key``: the money on top of a row's own amount, named by its source."""
+
+    def test_each_carry_names_its_source_and_they_sum_to_the_difference(
+        self, db, seed_user, seed_periods,
+    ):
+        """`$400.00` and `$0.00` carried in, a deleted envelope's `$500.00` not.
+
+        Three `$500.00` envelopes into a fourth: `$100.00` spent leaves `$400.00`, all
+        `$500.00` spent leaves nothing and is still named, and a deleted one carries
+        nothing and is not.  So the fourth is `500 + 400 + 0 = $900.00`.
+        """
+        template = _envelope(db.session, seed_user, "500.00")
+        partly = _settled(
+            db.session, seed_user, template, seed_periods[0],
+            ("100.00", date(2026, 1, 5)),
+        )
+        wholly = _settled(
+            db.session, seed_user, template, seed_periods[1],
+            ("500.00", date(2026, 1, 20)),
+        )
+        deleted = _settled(db.session, seed_user, template, seed_periods[2])
+        target = generate_row_of(template, seed_periods[3])
+        for source in (partly, wholly, deleted):
+            source.rolled_into = target
+        deleted.is_deleted = True
+        db.session.commit()
+        basis = derived_amount_basis(target.user_id, target.scenario_id)
+
+        carries = carries_by_key([target, partly], basis)
+
+        assert carries[partly.id] == ()
+        assert {carry.source.id: carry.amount for carry in carries[target.id]} == {
+            partly.id: Decimal("400.00"), wholly.id: Decimal("0.00"),
+        }
+        assert _priced(db.session, target.id) == (
+            Decimal("900.00"), Decimal("500.00"),
         )
 
 

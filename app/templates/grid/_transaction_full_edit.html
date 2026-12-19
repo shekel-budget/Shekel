@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_withdrawal_macros.html" import frees_lines, page_refusal_banner, posted_ids, shown_line_ids %}
 {# Anchored action card -- renders inside the #txn-popover container
    (rebuild decision 2, docs/design/grid_audit.md): ONE card replaces
@@ -95,7 +95,8 @@
     settle books).  `estimate_caption`: a Save setting the estimate to $0.00
     and the status to Paid / Received in one press takes it off, on a row that
     settles at its plan -- no purchases, no retained figure outranking the
-    estimate (`retained`) -- so that one Save is named rather than refused as
+    estimate (`retained`), and nothing carried in, which a $0.00 of the row's
+    own would still record (`carried_in`, ruling plan#3978) -- so that one Save is named rather than refused as
     out of date at every try (ruling R-CC129, "Warn in both places").
     `zero_caption`: a $0.00 typed in Actual takes it off.  `tender_caption`:
     a different "Paid from" pick re-points it. -#}
@@ -103,7 +104,8 @@
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
    and (not correctable or paid_records_nothing) %}
 {% set estimate_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
-   and correctable and budget_editable and retained[txn.id] is none %}
+   and correctable and budget_editable and retained[txn.id] is none
+   and not carried_in[txn.id] %}
 {% set zero_caption = withdraws_a_line and txn.status and txn.status.is_settled
    and correctable %}
 {% set tender_caption = withdraws_a_line and tender_picker %}
@@ -279,11 +281,20 @@
       <div class="col">
         <label class="form-label mb-0 small">Estimated</label>
         {% if budget_editable %}
+        {#- The row's OWN budget, and what is carried in on top of it said under
+            the box (ruling plan#3978): a figure typed here never states the
+            carried money, which moves with the envelope it came from.  The
+            cell shows the total. -#}
+        {% set carried = carried_in[txn.id] %}
         <input type="number" step="0.01" inputmode="decimal" name="estimated_amount"
-               value="{{ budgets[txn.id] }}"
+               value="{{ own_budgets[txn.id] }}"
                class="form-control form-control-sm"
                placeholder="Estimated amount"
+               {% if carried %}aria-describedby="carried-in-{{ txn.id }}"{% endif %}
                {{ 'disabled' if locked else '' }}>
+        {% if carried %}
+        <div class="form-text" id="carried-in-{{ txn.id }}">{{ carried_in_lines(carried) }}</div>
+        {% endif %}
         {# WHAT WE SHOWED, posted back beside whatever comes out of the box
            above (ruling R-JR, plan step X-au-h).  The door compares the two to
            decide whether a HUMAN authored this figure, instead of asking
@@ -291,7 +302,7 @@
            that renders an amount box, including a notes-only one, and is
            finding N-248.
 
-           It renders from ``budgets[txn.id]``, the SAME expression as the
+           It renders from ``own_budgets[txn.id]``, the SAME expression as the
            visible input, and that is the whole of its correctness: a companion
            computed a second way is a second spelling of the figure, and the
            door would then read a difference nobody typed.  The two must move
@@ -307,7 +318,7 @@
            carried the ``disabled`` and the amount box stopped carrying it,
            every locked-row save would be refused. #}
         <input type="hidden" name="estimated_amount_as_rendered"
-               value="{{ budgets[txn.id] }}">
+               value="{{ own_budgets[txn.id] }}">
         {#- **What a $0.00 estimate saved as Paid WITHDRAWS** (ruling R-CC129,
             developer 2026-10-04, "Warn in both places"): on a reverted row
             whose kept payment is matched, one Save setting this box to 0.00

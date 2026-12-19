@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 
 from app.enums import StatementBalanceEvidenceEnum
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     an_account_whose_books_hide_a_line,

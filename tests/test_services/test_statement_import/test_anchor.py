@@ -30,14 +30,8 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.enums import StatementBalanceEvidenceEnum
 from app.models.account import AccountAnchorHistory
-from app.models.statement_import import (
-    BankStatementLine,
-    StatementImport,
-    StatementLineSighting,
-)
 from app.services.statement_import import (
     KnownOpening,
     StatementBalanceUnexplained,
@@ -49,16 +43,12 @@ from app.services.statement_import import (
     solve_effective_day,
     weaker_of,
 )
-# The package's partition of the release into a fetch and a predicate has no
-# importer outside the package, so exporting the pair from
-# ``statement_import.__init__`` would be the public surface ``CLAUDE.md``
-# rule 13 forbids.  Reaching into it from the module's own tests is the
-# allowance ``test_merchant_schema`` takes for ``_merchants``.
-from app.services.statement_import._anchor import LineChange, resting_on
-from app.services.statement_import._balance import (
-    bank_levels,
-    covered_runs,
-    standing_bank_levels,
+from app.services.statement_import._anchor import resting_on
+from app.services.statement_import._balance import standing_bank_levels
+from tests.test_services.test_statement_import._placement_builder import (
+    _change,
+    _placement,
+    _seed_import,
 )
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
@@ -125,101 +115,6 @@ def _plain(moves, first_day=date(2026, 3, 1)):
 def _known(amount, evidence=_CORROBORATED):
     """Return a :class:`KnownOpening` for a solve to run against."""
     return KnownOpening(amount=Decimal(amount), evidence=evidence)
-
-
-def _seed_import(db, account, *, stated=None, effective_on=None,
-                 evidence=None, lines=(), period=None, file_name="seed.csv"):
-    """Record one import and its lines directly, anchored or not.
-
-    Built through the models rather than through ``record_statement``, and
-    deliberately: these exercise the WALK and the RELEASE over what is stored,
-    so constructing the stored state directly keeps their tests from also being
-    tests of the door that writes it.  A placed figure is a LEVEL row naming
-    the import (plan step ``balance:X-bj-1``), written here as the door
-    writes it.
-
-    Args:
-        db: The session fixture.
-        account: The account to record against.
-        stated: The header figure, or ``None`` for a file stating none.
-        effective_on: The day it is placed at, or ``None`` for unanchored.
-        evidence: The evidence member, required with *effective_on*.
-        lines: ``(day, amount)`` pairs, chronological.
-        period: The declared window ``(start, end)``, defaulting to the
-            lines' own extremes -- what a CSV declares.
-        file_name: Provenance, and the digest's seed.
-
-    Returns:
-        The staged :class:`~app.models.statement_import.StatementImport`.
-        Its level, when it placed one, is :func:`_placement`'s answer.
-    """
-    days = [day for day, _ in lines]
-    start, end = period or (min(days), max(days))
-    row = StatementImport(
-        account_id=account.id,
-        user_id=account.user_id,
-        source_id=ref_cache.statement_source_id(
-            StatementSourceEnum.SECU_CHECKING_CSV
-        ),
-        file_name=file_name,
-        file_digest=file_name.ljust(64, "0")[:64],
-        declared_start=start,
-        declared_end=end,
-        stated_balance=None if stated is None else Decimal(stated),
-        stated_balance_on=None if stated is None else (effective_on or end),
-    )
-    db.session.add(row)
-    db.session.flush()
-    if effective_on is not None:
-        db.session.add(AccountAnchorHistory(
-            account_id=account.id,
-            anchor_balance=Decimal(stated),
-            observed_on=effective_on,
-            evidence_id=ref_cache.statement_balance_evidence_id(evidence),
-            statement_import_id=row.id,
-        ))
-        db.session.flush()
-    for ordinal, (day, amount) in enumerate(lines):
-        line = BankStatementLine(
-            account_id=account.id,
-            posted_on=day,
-            amount=Decimal(amount),
-            sequence_in_group=ordinal,
-        )
-        db.session.add(line)
-        db.session.flush()
-        db.session.add(StatementLineSighting(
-            account_id=account.id, line_id=line.id, import_id=row.id,
-            description="X",
-        ))
-    db.session.flush()
-    return row
-
-
-def _change(account_id, day, import_id=None):
-    """Return the change of one line on *day*, over the record as it stands.
-
-    The cause of every release here is an import seeded beside the placement,
-    and its window lies inside the placement's own run, so the runs read the
-    same with it as without it.
-    """
-    return LineChange(
-        days=(day,), runs=covered_runs(account_id), import_id=import_id,
-    )
-
-
-def _placement(db, statement_import):
-    """Return ``(level, release)`` for one import, or ``None`` when unplaced.
-
-    The page's own read (:func:`~app.services.statement_import._balance
-    .bank_levels`), narrowed to one import, so a test asks the relation what
-    stands rather than a column that no longer exists.
-    """
-    db.session.flush()
-    for level, release in bank_levels(statement_import.account_id):
-        if level.statement_import_id == statement_import.id:
-            return level, release
-    return None
 
 
 class TestTheSolveFindsTheDayTheFigureIsFor:
@@ -1115,6 +1010,13 @@ class TestWhichPlacementsRestOnAChangedDay:
     answers is graded on its own rather than only through the release -- the
     cases above change a day strictly BEFORE a placement, and none of them
     graded the boundary.
+
+    **The pair is imported from the package's private modules.**  The
+    partition of the release into a fetch and a predicate has no importer
+    outside the package, so exporting it from ``statement_import.__init__``
+    would be the public surface ``CLAUDE.md`` rule 13 forbids.  Reaching into
+    it from the module's own tests is the allowance ``test_merchant_schema``
+    takes for ``_merchants``.
     """
 
     def test_a_placement_ON_the_changed_day_itself_rests_on_it(

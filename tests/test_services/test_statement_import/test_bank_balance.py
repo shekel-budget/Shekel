@@ -29,7 +29,7 @@ from app.services.statement_import import (
     release_anchors_from,
 )
 
-from .test_anchor import _change, _seed_import
+from ._placement_builder import _change, _seed_import
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED

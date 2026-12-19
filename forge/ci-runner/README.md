@@ -31,6 +31,7 @@ Gitea's and not in `deploy/`, which is what production runs (ruling plan#4693).
 | `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
 | `job-test.sh` | The whole path's proof: one job, pushed to Gitea's scratch repository, in one machine. |
 | `proof.sh` | What the three proofs share: their verdicts, the test's slot, the network's targets. |
+| `gitea-job.sh` | What the proofs that run a job through Gitea share, `job-test.sh` and `../ci-inputs/job-test.sh`: the push, the machine, the job's log. |
 | `suite-inputs.sh` | Builds the suite's inputs disk: one commit's checkout, uv, Python, packages and images. |
 | `suite-job.sh` | CI's test job, run in a machine from the inputs disk. |
 

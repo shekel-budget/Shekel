@@ -94,7 +94,7 @@ def _settle_on(db, seed_user, transfer, day):
 def _read(seed_user, account, dates, levers=None, *, now=_NOW):
     """Return *account*'s balance at each of *dates*, all after *now*."""
     return balance_at.forward_balances(
-        [account], _ctx(seed_user, now), list(dates), {account.id: _OPENING},
+        {account: _OPENING}, _ctx(seed_user, now), list(dates),
         None if levers is None else {account.id: levers},
     )[account.id]
 

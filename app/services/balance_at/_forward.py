@@ -46,7 +46,6 @@ from app.models.account import Account
 from ._context import BalanceContext
 
 from ._inputs import (
-    ZERO,
     _contribution_inputs_for_accounts,
     _require_scenario,
 )
@@ -98,10 +97,9 @@ def _spliced_series(
 
 
 def forward_balances(
-    accounts: list[Account],
+    held_today: Mapping[Account, Decimal],
     ctx: BalanceContext,
     sample_dates: list[date],
-    current_balances: dict[int, Decimal],
     levers: Mapping[int, ProjectionLevers] | None = None,
 ) -> dict[int, list[Decimal]]:
     """Return what every account HOLDS at each FORWARD sample date.
@@ -158,14 +156,21 @@ def forward_balances(
     plan#4141); this view crossed it for its debts-only callers until plan task
     plan#4146.
 
-    The today point comes from *current_balances*, NOT from a fresh read, and
+    **Each account arrives WITH its today figure, as one argument** (plan task
+    plan#4845, finding plan#4267).  The accounts and an
+    ``{account_id: balance}`` map were two until then, and an account the map
+    lacked read ``$0.00`` today beside a real future.  A caller cannot name an
+    account here without saying what it holds, so there is no missing figure to
+    default or to refuse.
+
+    The today point comes from *held_today*, NOT from a fresh read, and
     that is load-bearing: the caller's current balance is the ledger-confirmed
     figure the net-worth hero renders, so a band built on this reconciles with
     the hero at index 0 by construction.  A schedule walk at ``today`` would
     instead report a loan's balance net of any OVERDUE unconfirmed payment
     (understating the debt), which is why only STRICTLY-future dates are
-    forwarded to the dispatch; ``today`` itself reads *current_balances*
-    through the splice, never the projection.
+    forwarded to the dispatch; ``today`` itself reads *held_today* through the
+    splice, never the projection.
 
     *today* is the CALLER'S as-of date, not a fresh :func:`datetime.date.today`
     read here, and that is deliberate.  The caller already built *sample_dates*
@@ -180,8 +185,10 @@ def forward_balances(
     this projection boundary.)
 
     Args:
-        accounts: The accounts to value (every one appears in the result), the
-            pass owner's.  ``account_type`` must be loaded -- the dispatch
+        held_today: ``{account: Decimal}`` the accounts to value, the pass
+            owner's, each with its current HELD balance as the caller already
+            resolved it (the balance its hero figure sums).  Every one appears
+            in the result.  ``account_type`` must be loaded -- the dispatch
             classifies it through :func:`._resolution.configured_loan` and the
             feed loader through the canonical classifier.
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
@@ -191,9 +198,6 @@ def forward_balances(
         sample_dates: The calendar dates to value each account at, in the
             desired output order (any order; the projection is joined BY DATE,
             not by position).  Every date must be on or after ``ctx.as_of``.
-        current_balances: ``{account_id: Decimal}`` each account's current
-            HELD balance as the caller already resolved it (the balance its
-            hero figure sums).  A missing account is treated as ``0``.
         levers: ``{account_id: ProjectionLevers}`` for the accounts to project
             on something other than their stored plan; an account absent from
             it, and every account under ``None``, reads what is stored.  A
@@ -201,7 +205,7 @@ def forward_balances(
 
     Returns:
         ``{account_id: [Decimal held at each sample date]}`` -- one list per
-        account in *accounts*, aligned with *sample_dates*.
+        account in *held_today*, aligned with *sample_dates*.
 
     Raises:
         BaselineMissingError: When ``ctx.scenario`` is None (ruling
@@ -234,17 +238,17 @@ def forward_balances(
     # order and cardinality are its own business, not an implicit contract.
     future_dates = sorted({d for d in sample_dates if d > today})
     # ONE feed load for the whole set, indexed per account below: the map is
-    # TOTAL over *accounts*, so a missing key is a loader defect, never an
+    # TOTAL over the accounts, so a missing key is a loader defect, never an
     # account read as unfunded.
-    feeds = _contribution_inputs_for_accounts(accounts, ctx, levers)
+    feeds = _contribution_inputs_for_accounts(list(held_today), ctx, levers)
     return {
         account.id: _spliced_series(
             sample_dates,
             today,
-            current_balances.get(account.id, ZERO),
+            current,
             _account_balances_at_dates(
                 account, ctx, future_dates, feeds[account.id],
             ),
         )
-        for account in accounts
+        for account, current in held_today.items()
     }

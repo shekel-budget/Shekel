@@ -302,8 +302,7 @@ class TestOneContributionDay:
         assert lever["solved_amount"] > Decimal("1000.00")
 
         [funded] = balance_at.forward_balances(
-            [account], ctx, [picture.axis[-1].end_date],
-            {account.id: _OPENING},
+            {account: _OPENING}, ctx, [picture.axis[-1].end_date],
             {account.id: ProjectionLevers(
                 contribution=lever["solved_amount"],
             )},

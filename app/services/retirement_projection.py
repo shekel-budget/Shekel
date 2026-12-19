@@ -147,9 +147,10 @@ class ProjectionBatch:
             RAISE-BLIND (finding **D45**), and one ``salary_gross_biweekly``
             scalar sizing every match at today's paycheck.  Date-independent
             like every field here: keyed by PAYDAY, so one feed answers every
-            candidate horizon a retire-later probe asks.  The ``/savings``
-            horizon band reads this build; the retirement picture reads its
-            own per-point build over :attr:`payroll` and never this one.
+            candidate horizon a retire-later probe asks.  The retirement
+            picture reads its own per-point build over :attr:`payroll` and
+            never this one, which had its one page reader in the ``/savings``
+            Horizon until plan task plan#4845.
         linked_account_ids: The accounts a transfer pays into, in any status
             (:func:`~app.services.recorded_contributions
             .transfer_linked_account_ids`): half of "is anything linked to
@@ -320,13 +321,14 @@ def project_accounts_with_batch(
     """Project every account over an explicit period axis.
 
     **The one entry that projects.**  It takes the axis EXPLICITLY rather than
-    resolving one, because its callers differ on exactly that: the retirement
+    resolving one, because its plan points differ on exactly that: the retirement
     picture (:func:`app.services.retirement_plan.picture_at`) hands it
     :func:`resolve_projection_axis` of a horizon-shifted context, once per
-    candidate retirement date and never re-querying; the /savings horizon band
-    hands it that page's own sampling axis.  A convenience entry that resolved
-    the axis itself lived here until plan step C2-f2d-2 and had no ``app/``
-    caller left once the picture became the one producer.
+    candidate retirement date and never re-querying.  The /savings Horizon was
+    a second caller, with its own sampling axis, until plan task plan#4845 read
+    these accounts through the balance seam directly.  A convenience entry that
+    resolved the axis itself lived here until plan step C2-f2d-2 and had no
+    ``app/`` caller left once the picture became the one producer.
 
     Args:
         ctx: The read-only projection context.
@@ -375,10 +377,9 @@ def _balances_along(
         list aligned with *projection_periods*.
     """
     return balance_at.forward_balances(
-        ctx.accounts,
+        {acct: batch.balance_map[acct.id] for acct in ctx.accounts},
         ctx.balance_ctx,
         [period.end_date for period in projection_periods],
-        batch.balance_map,
         {
             acct.id: ProjectionLevers(
                 annual_return=ctx.return_rate_override,

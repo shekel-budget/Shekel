@@ -156,8 +156,8 @@ def test_checking_draws_the_cards_row_on_its_date_and_its_own_row_on_its_paychec
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 5))
 
-    assert [(e.name, e.amount, e.other_member) for e in january.day_entries[14]] == [
-        ("Groceries", Decimal("800.00"), card),
+    assert [(e.name, e.amount, e.other_accounts) for e in january.day_entries[14]] == [
+        ("Groceries", Decimal("800.00"), (card,)),
     ]
     assert january.day_totals[14] == (_ZERO, _ZERO)
     assert _drawn(january, 16) == [("Pharmacy", Decimal("200.00"))]

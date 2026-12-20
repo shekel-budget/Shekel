@@ -123,7 +123,7 @@ from app.utils.dates import utc_instant
 from ._amounts import ReconciledThrough
 from ._cash_leg import movement_cash_leg
 from ._clearing import StatementCoverage, statement_coverage
-from ._movement_scope import _dated_arms, _movements_of, _on_account
+from ._movement_scope import _dated_arms, _in_flight, _movements_of, _on_account
 
 
 @dataclass(frozen=True)
@@ -330,8 +330,8 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             on :attr:`entry_id`, because a ``None`` beside an ``int`` does
             not sort.
         transfer_id: The transfer the movement is a LEG of, ``None`` for a
-            plan row's (leaf ``X-bi-6-4a``): what the far-leg exclusion
-            (``balance_at._cash_periods._budget_legs``) asks.
+            plan row's (leaf ``X-bi-6-4a``): what tells a leg's item from a
+            row's (``balance_at._item_cash.item_cash``).
         entry_id: The ``budget.transaction_entries`` row, and the fact's
             identity: one fact per movement, and an envelope's posted
             purchases are distinct movements sharing one parent.  The sort
@@ -340,7 +340,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             PARENT is attributed to (NOT NULL on its column).  A movement
             takes its parent's because it spends or receives in the parent's
             column and has none of its own; that is what keeps the budget-clock
-            regrouping (``balance_at._cash_periods._budget_legs``) reading a
+            regrouping (``balance_at._item_cash.item_cash``) reading a
             partially-spent envelope at its whole cost -- the dated part as
             these facts, the un-dated part as movements in flight, the rest as
             the envelope's unspent budget.  Never used to date the event; the
@@ -786,8 +786,7 @@ def in_flight_movements(
             _movements_of(
                 _on_account(account_id),
                 scenario_id,
-                TransactionEntry.settled_on.is_(None),
-                TransactionEntry.covers_settlement.is_(False),
+                _in_flight(),
             ),
             key=lambda entry: entry.id,
         )

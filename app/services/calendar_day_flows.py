@@ -15,9 +15,9 @@ written down.  A cap is a forcing function rather than a ceiling to raise
 recurrence question out of the same file.
 
 **The subject is the SIGN, which is what makes these three one module.**  A
-day's fold, its hidden residual and its display order all read the same
-``DayEntry.amount``, and all three read it differently -- two as a FIGURE and
-one as a RANKING.  Keeping them apart is how two of them came to disagree:
+day's fold, its hidden residual and its display order read an entry's signed
+figures, and read them differently -- two as a FIGURE and one as a RANKING.
+Keeping them apart is how two of them came to disagree:
 :func:`fold_income_expense` and :func:`day_overflow` each took ``abs()`` on a
 figure that can now be negative, so a day cell and the "+N more" line it hides
 rows behind reported a refund as spending, in opposite halves of one cell.
@@ -28,15 +28,20 @@ negative EXPENSE, never an income; an expense that came back is not revenue,
 which is ruling **bank_import:R-II**'s own ground and the rule
 :mod:`~app.services.balance_at._cash_periods` states one surface over.
 
-**The two figures count the BALANCE account's entries alone** (developer
-ruling plan#3526, plan task plan#3529).  A day draws every item of the
-owner's cash-flow set, and an entry on another member -- a purchase on the
-card, seen from checking -- carries that member as
-:attr:`DayEntry.other_member` and is drawn but not added: the card's payment
-out of checking is what counts for it, so adding the purchase too counted one
-purchase twice.
+**The two figures count what MOVED on the BALANCE account** (developer rulings
+plan#3526 and plan#4938).  A day draws every item of the owner's cash-flow
+set, each at its whole figure (:attr:`DayEntry.amount`), and adds what that
+item moves on the balance account (:attr:`DayEntry.on_balance`): nothing for a
+purchase on the card seen from checking, where the card's payment out of
+checking is what counts for it, and $335.00 for a $500.00 grocery envelope with
+$165.00 bought on the card.  From plan task plan#3529 until plan task plan#4808
+the folds asked which account the ROW was on and added the whole figure of each
+row on checking, so that envelope counted $500.00 and its $165.00 again inside
+the card's payment.
 
-Pure: no database, no clock, no Flask.  Every fact arrives as an argument.
+No clock, no Flask, no query of its own: every figure arrives as an argument,
+and the status row an item is drawn as is read by primary key
+(:func:`~app.services.grid_view_service.drawn_status`).
 """
 
 from dataclasses import dataclass
@@ -44,10 +49,12 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
+from app.enums import StatusEnum
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import EstimatedFlow
 from app.services.calendar_infrequency import estimate_is_infrequent, is_infrequent
+from app.services.grid_view_service import drawn_status, other_accounts
 from app.services.pay_calendar import PayCadence
 from app.services.transfer_legs import PlanItem, cell_key, leg_label
 
@@ -75,17 +82,33 @@ class EstimateKey(NamedTuple):
     account_id: int
 
 
+class ItemFigures(NamedTuple):
+    """One saved item's two figures, resolved once per build.
+
+    Attributes:
+        whole: What the item comes to in all, whichever accounts its money is
+            on (:func:`~app.services.cash_ledger.whole_amounts_by_key`): the
+            figure its line shows.
+        on_balance: What it moves on the balance account
+            (:func:`~app.services.balance_at.cash_moved_by_item`): the figure
+            its day adds.
+    """
+
+    whole: Decimal
+    on_balance: Decimal
+
+
 @dataclass(frozen=True)
 class DayEntry:  # pylint: disable=too-many-instance-attributes
     """A single plan item's representation on a calendar day.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- suppressed
+    Pylint: ``too-many-instance-attributes`` (13/7) -- suppressed
     because this is a cohesive value record -- one item's row on a
     calendar day -- consumed verbatim by the calendar surface: the day
     cell renders name/amount and the income/paid/infrequent flags, the
-    day-detail table renders name/category/amount and the paid flag as
-    individual cells, both draw ``other_member``'s chip, and the folds
-    read amount/is_income/other_member for the day totals.  The two
+    day-detail table renders name/category/amount and the status as
+    individual cells, both draw ``other_accounts``' chips, and the folds
+    read on_balance/is_income for the day totals.  The two
     category fields are read as independent columns, never as a unit.
     Every field is an irreducible column of the row; splitting it would
     fragment one domain concept and break every consumer for no design
@@ -100,29 +123,40 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
             the shadow row whose id this carried (as ``transaction_id``).
             An estimated occurrence past the last saved paycheck has no row,
             and is an :class:`EstimateKey` (task plan#3945).
-        amount: What the item is WORTH, SIGNED.  **It can be negative for an
-            expense** since ruling **bank_import:R-II**: a settled envelope is
-            worth the sum of its entries, and a merchant refund is a negative
-            one.  Every reader here states which way it takes that sign.
-        other_member: The member of the cash-flow set the item is on when
-            that is not the balance account, else ``None``:
-            :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`'s
-            answer, verbatim.  An entry carrying one is drawn with that
-            account's chip and left out of both figures below (ruling
-            plan#3526).
+        amount: What the item comes to in all, SIGNED: its line's figure.  **It
+            can be negative for an expense** since ruling
+            **bank_import:R-II**: a settled envelope is worth the sum of its
+            entries, and a merchant refund is a negative one.  Every reader
+            here states which way it takes that sign.
+        on_balance: What the item moves on the balance account, on the same
+            sign: what its day's, month's and year's figures add (ruling
+            plan#4938).  ``0.00`` for a bill put on the card, seen from
+            checking.
+        status_name: The name of the status the item is DRAWN as, for display:
+            Credit for a row put on the card, which is stored Paid
+            (:func:`~app.services.grid_view_service.drawn_status`, the grid's
+            answer too).
+        is_paid: Whether that drawn status is a settled one, so a row on the
+            card carries no Paid tick (finding plan#3063).
+        other_accounts: The accounts the item's money is on other than the
+            balance account, each drawn as a chip
+            (:func:`~app.services.grid_view_service.other_accounts`, the
+            grid's rule); empty for an item all on the balance account.
     """
 
     item_key: int | tuple[int, int] | EstimateKey
     name: str
     amount: Decimal
+    on_balance: Decimal
     is_income: bool
+    status_name: str
     is_paid: bool
     is_large: bool
     is_infrequent: bool
     category_group: str | None
     category_item: str | None
     due_date: date | None
-    other_member: Account | None
+    other_accounts: tuple[Account, ...]
 
 
 @dataclass(frozen=True)
@@ -134,7 +168,7 @@ class DayOverflow:
     two service-computed values so the template does no money math: the
     ``count`` of hidden flows -- every one, a card's too, as each is a line
     the cell does not draw -- and their signed ``net`` (income positive,
-    expense negative) over the balance account's alone
+    expense negative) of what they move on the balance account
     (:func:`fold_income_expense`).  Only days whose flow count exceeds the
     cap have one.
     """
@@ -145,10 +179,10 @@ class DayOverflow:
 
 def build_day_entry(
     txn: PlanItem,
-    amount: Decimal,
+    figures: ItemFigures,
     threshold: Decimal,
     pay_cadence: PayCadence | None,
-    other_member: Account | None,
+    balance: Account,
 ) -> DayEntry:
     """Create a DayEntry from a plan item -- a row, or a transfer's leg.
 
@@ -160,11 +194,11 @@ def build_day_entry(
     leg's parent's columns read through the leg.
 
     Args:
-        txn: The row or leg to convert.
-        amount: What the item is WORTH, from the build's one
-            :func:`~app.services.cash_ledger.contributions_by_key` call,
-            a leg valued by its parent transfer (ruling **plan#1983**).
-            It replaced ``txn.effective_amount`` at plan step X-au-c2: that
+        txn: The row or leg to convert, a row with its ``entries`` loaded.
+        figures: The item's :class:`ItemFigures`, from the build's one
+            valuation of its items (``calendar_items._figures``), a leg
+            valued by its parent transfer (ruling **plan#1983**).  It
+            replaced ``txn.effective_amount`` at plan step X-au-c2: that
             model property could not answer for a row whose amount is DERIVED,
             because such a row stores no figure and resolving one needs a
             database -- and, for a paycheck, the owner's whole pay-period set.
@@ -172,26 +206,27 @@ def build_day_entry(
         pay_cadence: The owner's pay cadence for the infrequent badge, or
             ``None`` when no row in this build repeats
             (:func:`~app.services.calendar_infrequency.badge_cadence`).
-        other_member: The member *txn* is on when it is not the balance
-            account, else ``None`` -- the build's set answers it
-            (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`),
-            as this module holds no set.
+        balance: The account whose balance the calendar shows, the one account
+            the entry's chips leave out.
 
     Returns:
         A frozen DayEntry dataclass.
     """
+    drawn = drawn_status(txn)
     return DayEntry(
         item_key=cell_key(txn),
         name=txn.name,
-        amount=amount,
+        amount=figures.whole,
+        on_balance=figures.on_balance,
         is_income=txn.is_income,
-        is_paid=bool(txn.status and txn.status.is_settled),
-        is_large=_is_large(amount, threshold),
+        status_name=drawn.name,
+        is_paid=drawn.is_settled,
+        is_large=_is_large(figures.whole, threshold),
         is_infrequent=is_infrequent(txn, pay_cadence),
         category_group=txn.category.group_name if txn.category else None,
         category_item=txn.category.item_name if txn.category else None,
         due_date=txn.due_date,
-        other_member=other_member,
+        other_accounts=other_accounts(txn, balance),
     )
 
 
@@ -219,10 +254,10 @@ def build_estimated_day_entry(
             ``None`` when nothing in this build repeats.
         other_member: The member the occurrence is on when that is not the
             balance account, else ``None``
-            (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`), as
-            :func:`build_day_entry` takes it for a row: a card's estimated
-            purchase is drawn with its chip and left out of the day's figures
-            (ruling plan#3526).
+            (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`).
+            An occurrence has no movement, so it is on one account whole: a
+            card's estimated purchase is drawn with its chip and adds nothing
+            to the day's figures (ruling plan#3526).
 
     Returns:
         A frozen DayEntry dataclass.
@@ -244,19 +279,21 @@ def build_estimated_day_entry(
         ),
         name=name,
         amount=amount,
+        on_balance=amount if other_member is None else Decimal("0.00"),
         is_income=flow.is_income,
+        status_name=StatusEnum.PROJECTED.value,
         is_paid=False,
         is_large=_is_large(amount, threshold),
         is_infrequent=estimate_is_infrequent(flow, pay_cadence),
         category_group=template.category.group_name if template.category else None,
         category_item=template.category.item_name if template.category else None,
         due_date=unwritten.due_date,
-        other_member=other_member,
+        other_accounts=() if other_member is None else (other_member,),
     )
 
 
 def _is_large(amount: Decimal, threshold: Decimal) -> bool:
-    """Return whether an item's worth is at or above the large threshold.
+    """Return whether an item's whole figure is at or above the large threshold.
 
     **A MAGNITUDE, deliberately**: "large" asks how big the movement is, so a
     refund of $500 is as large as a charge of $500.  The same reading
@@ -264,7 +301,7 @@ def _is_large(amount: Decimal, threshold: Decimal) -> bool:
     below.
 
     Args:
-        amount: What the item is worth, signed.
+        amount: What the item comes to in all, signed.
         threshold: The large threshold.
 
     Returns:
@@ -274,7 +311,7 @@ def _is_large(amount: Decimal, threshold: Decimal) -> bool:
 
 
 def order_for_display(entries: list[DayEntry]) -> None:
-    """Sort one day's entries IN PLACE: income first, then by magnitude.
+    """Sort one day's entries IN PLACE: income first, then by the magnitude shown.
 
     **The one place the day's display order is stated.**  It was spelled as a
     lambda inside the assembly loop, beside two folds that read the same amount
@@ -306,19 +343,19 @@ def fold_income_expense(
     the month headline totals are then summed, so the per-day cells the
     calendar renders and the month total derive from one rule and cannot drift.
 
-    **Only the balance account's entries are folded** (developer ruling
-    plan#3526, plan task plan#3529): an entry whose
-    :attr:`DayEntry.other_member` is set is on another member of the set and
-    adds nothing.  ``$800`` of groceries on the card Jan 3, paid off by the
-    card's payment out of checking Jan 16, folded as ``$800`` on each day and
-    ``$1,600`` for January until that task, while checking's own balance fell
-    ``$800``; it is ``$0`` on Jan 3 and ``$800`` on Jan 16 now.  It folded the
-    whole set's entries from plan step CC-4-3 until then.
+    **Each entry adds what it moves on the balance account**
+    (:attr:`DayEntry.on_balance`, developer rulings plan#3526 and plan#4938).
+    ``$800`` of groceries on the card Jan 3, paid off by the card's payment out
+    of checking Jan 16, is ``$0`` on Jan 3 and ``$800`` on Jan 16, as checking's
+    own balance falls.  From plan step CC-4-3 until plan task plan#3529 it
+    folded every entry's whole figure, ``$1,600`` for that January, and until
+    plan task plan#4808 the whole figure of each entry whose ROW was on the
+    balance account: a ``$75`` bill put on the card with Credit and paid off
+    the next payday read ``$150``, where checking fell ``$75``.
 
     **The expense leg took ``abs()`` until plan step
     ``bank_import:X-gj-2b-3``, and that was a MONEY DEFECT.**
-    :attr:`DayEntry.amount` is
-    :func:`~app.services.cash_ledger.contributions_by_key`'s answer, which for a
+    An entry's figure for a
     settled envelope is the sum of its entries -- NEGATIVE for one whose
     refunds exceeded its purchases, since ruling **bank_import:R-II** relaxed
     ``ck_transaction_entries_positive_amount`` to ``amount <> 0``.  ``abs()``
@@ -339,17 +376,15 @@ def fold_income_expense(
 
     Args:
         entries: The :class:`DayEntry` records for one day (or any collection
-            to fold); each carries ``amount``, ``is_income`` and
-            ``other_member``.
+            to fold); each carries ``on_balance`` and ``is_income``.
 
     Returns:
-        ``(income, expense)`` over the balance account's entries, as a pair of
+        ``(income, expense)`` moved on the balance account, as a pair of
         ``Decimal`` values.
     """
-    counted = [e for e in entries if e.other_member is None]
-    income = sum((e.amount for e in counted if e.is_income), Decimal("0"))
+    income = sum((e.on_balance for e in entries if e.is_income), Decimal("0"))
     expense = sum(
-        (e.amount for e in counted if not e.is_income), Decimal("0"),
+        (e.on_balance for e in entries if not e.is_income), Decimal("0"),
     )
     return income, expense
 

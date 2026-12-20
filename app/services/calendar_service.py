@@ -81,18 +81,18 @@ class DailyView:  # pylint: disable=too-many-instance-attributes
     would fragment a single concept (the running balance and the summary-strip
     figures derived from it) for no design gain.
 
-    The balances are projected-only and entry-aware, sourced from the balance
+    The balances are sourced from the balance
     seam's :func:`~app.services.balance_at.cash_daily_balance_series`, so the
     day-cell end-of-day hero and the flow strip line share one basis and
     reconcile with the grid.  The ``elapsed_*`` / ``remaining_*`` figures are
-    the MEASURED / PROJECTED nominal in-out folds (from ``day_totals``, the
-    same contribution basis the day cells show), so they tie to the
-    day cells beside them; they COINCIDE with the projected balances in
-    ordinary data but deliberately diverge where the projection excludes a
-    settled row (already in the anchor) or a card's row dated by the day its
-    books opened (already in the opening, ruling R-HG), applies an envelope's
-    entry-aware reservation, or takes a live override -- the measured-vs-modeled
-    distinction the presentation labels, not a defect.  ``None`` on
+    the MEASURED / PROJECTED in-out folds (from ``day_totals``): what each
+    drawn item moves on the balance account, the figures the grid's subtotals
+    add (ruling plan#4938).  They COINCIDE with the balance's own movement in
+    ordinary data and part from it in two ways, neither a defect: the balance
+    also takes the owner's true-ups and leaves out a card's row dated by the
+    day its books opened (already in the opening, ruling R-HG), and it moves
+    on the day the money moves, where an item is drawn on the day its account
+    counts it from (finding N-58).  ``None`` on
     :class:`MonthSummary` for the year overview (which does not render daily
     balances; slice-1 scope).
 
@@ -144,9 +144,10 @@ class MonthSummary:  # pylint: disable=too-many-instance-attributes
     scope label the month template renders so the scope is stated, not silent
     -- the analytics-audit cross-cutting fix).  Since plan step CC-4-3 the
     day cells draw the paycheck's rows across the owner's cash-flow set
-    (ruling ``R-CC16``), and since plan task plan#3529 every figure here
-    counts the balance account's alone (ruling plan#3526): a row on another
-    member is drawn with that member's chip and is in no total, so the
+    (ruling ``R-CC16``), and every figure here counts what moved on the
+    balance account alone (rulings plan#3526 and plan#4938): a row with money
+    on another account is drawn at its whole figure with that account's chip,
+    and only what it moved on the balance account is in a total, so the
     month's figures and its balance line are one account's.
 
     ``projected_end_balance`` is the period-flat seam scalar at the last
@@ -215,10 +216,11 @@ def get_month_detail(  # pylint: disable=too-many-arguments
     step ``credit_card:CC-4-3``** (ruling ``R-CC16``): the primary grid
     account plus its active cards, read through the one clause every
     plan-item reader appends, with the balance line still ONE member's.
-    **The totals are that member's alone since plan task plan#3529** (ruling
-    plan#3526): every row is drawn, and one on another member is in no day,
-    month or year figure (:func:`~app.services.calendar_day_flows
-    .fold_income_expense`).
+    **The totals are that member's alone** (rulings plan#3526 and plan#4938):
+    every row is drawn, and the day, month and year figures add what each
+    moved on that account (:func:`~app.services.calendar_day_flows
+    .fold_income_expense`), so a row filed outside the set with money there is
+    drawn too.
     ``account_id`` keeps the meaning the grid gives it -- a member puts its
     balance on the line behind the set's rows; an owned cash-flow account
     outside the set (a savings account) is that account's single-account
@@ -399,8 +401,8 @@ def _assign_transactions_to_days(
     Choice-2 predicate, in :func:`~app.services.calendar_items
     .query_transactions_for_range`, the one query whose rows and legs this
     folds, and past the last saved paycheck the estimated occurrences each
-    member shows); which of those the figures COUNT is the set's answer,
-    carried on each entry (``other_member``, ruling plan#3526).
+    member shows); how much of each the figures COUNT is carried on its entry
+    (``on_balance``, rulings plan#3526 and plan#4938).
     Every item was re-checked here against
     :func:`~app.utils.balance_predicates.is_balance_contributing` until ruling
     **plan#2262** deleted that -- the remediation's belt-and-suspenders, a
@@ -412,8 +414,8 @@ def _assign_transactions_to_days(
     tests grade the one statement now.
 
     **It takes the CONTEXT rather than the five settings it reads off it**
-    (plan step X-au-c2).  Adding ``contributions`` -- what each row is WORTH,
-    resolved once for the whole build -- took the plain-data signature to six
+    (plan step X-au-c2).  Adding each row's figures,
+    resolved once for the whole build, took the plain-data signature to six
     arguments, and the project's rule for a PRIVATE helper is to decompose
     rather than to wrap arguments in an object (``docs/plans/lessons.md``).
     There is nothing to decompose here: the bundle already exists, this helper
@@ -425,10 +427,11 @@ def _assign_transactions_to_days(
 
     Args:
         ctx: The build's :class:`_MonthBuildContext` -- its ``items`` (the
-            ``transactions``, their ``contributions`` and the ``estimated``
+            ``transactions``, their ``figures`` and the ``estimated``
             occurrences), the ``year``, the ``large_threshold``, the
-            ``pay_cadence`` and the ``cash_flow`` set, which names the member
-            each item is on.  ``contributions`` is indexed with ``[]``: a row
+            ``pay_cadence`` and the ``cash_flow`` set, which names the balance
+            account and the member each estimated occurrence is on.
+            ``figures`` is indexed with ``[]``: a row
             missing from it is a build that priced a different set, and a
             default would be a fabricated figure in a day cell.
         month: Target calendar month (1-12).
@@ -451,8 +454,8 @@ def _assign_transactions_to_days(
 
         seen.add(key)
         entry = build_day_entry(
-            txn, ctx.items.contributions[key], threshold, ctx.pay_cadence,
-            ctx.cash_flow.other_member(txn),
+            txn, ctx.items.figures[key], threshold, ctx.pay_cadence,
+            ctx.cash_flow.balance,
         )
         day_map[display_day].append(entry)
 
@@ -501,9 +504,8 @@ class _MonthBuildContext:
     :attr:`~app.services.cash_flow_set.CashFlowSet.balance` the member whose
     running balance, month-end figure and name the summaries carry.  It
     carried that member alone, as ``account``, until plan task plan#3529:
-    the day fold now asks the set which member each item is on (ruling
-    plan#3526), and the set holds the balance line, so one field answers
-    both.
+    an estimated occurrence is asked which member it is on, and the set
+    holds the balance line, so one field answers both.
     Bundling these into the context the build shares keeps
     :func:`_build_month_summary` a two-argument call and makes that
     resolved-once-reused relationship explicit.
@@ -751,15 +753,12 @@ def _compute_month_end_balance(
     which folds the account's cash events (plan step X-c2b2), at the
     actual last day of the month.  The cash-flow entry (not the
     kind-correct :func:`~app.services.balance_at.balance_at`) keeps this a
-    pure transaction running-balance of the BALANCE account, the member
-    whose rows the month's totals count.  The cells draw the whole set's
-    rows since plan step CC-4-3, and until plan task plan#3529 the totals
-    counted them all, so the month's net and this line differed by what
-    moved on the other members, with no reconciling term; the totals are
-    the balance account's alone now (ruling plan#3526), as the grid's have
-    been since plan task plan#2932.  What still separates the net from this
-    line is the basis :class:`DailyView` names (a settled row already in the
-    anchor, an envelope's reservation, a live override) and the day a row
+    pure transaction running-balance of the BALANCE account, the one
+    account whose money the month's totals count.  The cells draw the whole
+    set's rows since plan step CC-4-3, and the totals add what each moved on
+    this account (rulings plan#3526 and plan#4938), as the grid's do.  What
+    separates the net from this line's movement is what :class:`DailyView`
+    names: the owner's true-ups, and the day a row
     is drawn on against the day its money moves
     (:func:`~app.services.calendar_items._drawn_days`).  The balance account can be any cash-flow
     kind via an explicit ``account_id``.  This is the HIGH-02 / W-277

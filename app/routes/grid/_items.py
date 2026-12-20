@@ -109,6 +109,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             window=Paychecks(tuple(p.period_id for p in all_periods)),
             band=StatusBand.EVERY,
             expenses_only=False,
+            money_on_balance=False,
         ),
         valuation_load_options(),
     )

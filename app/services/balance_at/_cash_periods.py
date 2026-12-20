@@ -29,23 +29,17 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.models.transaction import Transaction
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    sum_projected,
-)
-from app.services.transfer_legs import TransferLeg
 from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from ._assertions import CashAnchorCorrection
 from ._cash_fold import AssembledCashFold, period_balances
-from ._cash_plan import _CashPlan
+from ._item_cash import item_cash
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -278,7 +272,7 @@ def period_view_of(
         columns=_assemble_figures(
             window,
             period_balances(folded, window),
-            _budget_legs(folded.walk, folded.plan, window),
+            _budget_legs(folded, window),
             _cash_sums(folded, window),
             _assertion_sums(folded.corrections, window),
         ),
@@ -343,21 +337,18 @@ def _zeroed(window: PeriodWindow) -> "dict[int, Decimal]":
 
 
 def _budget_legs(
-    walk: CashLedgerWalk,
-    plan: _CashPlan,
-    window: PeriodWindow,
+    folded: AssembledCashFold, window: PeriodWindow,
 ) -> "dict[int, tuple[Decimal, Decimal]]":
     """Return ``{period_id: (income, expense)}`` on the BUDGET clock.
 
-    Every row ATTRIBUTED to a reported period, whatever day its money moved:
-    settled rows at the confirmed cash leg the walk already valued them at, and
-    still-projected rows -- the account's own, and one derived leg per
-    still-projected transfer it is on (plan step **X-bi-6a**) -- at the shared
-    ``sum_projected`` reduction -- the same
-    engine :func:`~._cash_plan._planned_day_nets` reduces the same items through
-    on the other clock, through the same
-    :class:`~app.services.cash_ledger.AmountBasis`, which is why the two
-    groupings reconcile to the cent.
+    Every item ATTRIBUTED to a reported period, whatever day its money moved:
+    the sum by paycheck of what each item moves on this account
+    (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
+    the walk already valued it at and still-projected money at the shared
+    ``sum_projected`` reduction.  :func:`~._cash_plan._planned_day_nets`
+    reduces the same plan through the same engine on the other clock, which is
+    why the two groupings reconcile to the cent.  The analytics calendar sums
+    the same figures by the day each item is drawn on (ruling plan#4938).
 
     **Every leg the account holds is its own** (plan task plan#2932).  From
     plan step CC-4-1 this took the far legs of a cash-flow set's intra-set
@@ -367,10 +358,9 @@ def _budget_legs(
     (ruling plan#2926), so a transfer's leg on this account is this account's
     money and nothing is excluded.
 
-    **A partially-spent envelope therefore counts on BOTH sides of the split,
-    and their sum is what the period costs** (ruling **R-FM**, plan step
-    X-f3b).  Its posted purchases are settled facts here, at the parent's own
-    budget column; the reservation
+    **A partially-spent envelope counts at its whole cost here** (ruling
+    **R-FM**, plan step X-f3b).  Its posted purchases are settled facts, at
+    the parent's own budget column; the reservation
     (:func:`~app.services.cash_ledger._amounts._entry_checking_impact`) holds
     the rest.  Before X-f3b a purchase was no fact at all, so an envelope
     budgeted ``$100.00`` with ``$45.85`` already taken by the bank contributed
@@ -379,56 +369,31 @@ def _budget_legs(
 
     The income / expense split follows the transaction TYPE
     (:attr:`~app.services.cash_ledger.CashSourceFact.is_income`), never the sign
-    of the row's value, and the difference is observable: a settled expense whose
-    ``actual_amount`` was corrected BELOW its credit-card entries has a POSITIVE
-    cash leg (it nets money back into checking) and still belongs on the expense
-    row, as a negative expense.  An expense that came back is not income.  The
-    net and the balance agree either way, which is exactly why the shape is
-    pinned -- it is the only one that can tell the two rules apart, and without
-    it this classification would be an untested claim
-    (``test_cash_period_view/test_the_subtotals.py``:
+    of the row's value, and the difference is observable: a settled envelope
+    its refunds carried below zero (ruling **bank_import:R-II**) has a POSITIVE
+    cash leg and still belongs on the expense row, as a negative expense.  An
+    expense that came back is not income.  The net and the balance agree either
+    way, which is exactly why the shape is pinned -- it is the only one that can
+    tell the two rules apart, and without it this classification would be an
+    untested claim (``test_cash_period_view/test_the_subtotals.py``:
     ``test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts``).
 
     Args:
-        walk: The account's walk -- its settled facts carry both clocks.
-        plan: The account's :class:`~._cash_plan._CashPlan`.
+        folded: The account's assembled fold: its settled facts carry both
+            clocks, and its plan the rows still to move.
         window: The reported periods.
 
     Returns:
         ``{period_id: (income, expense)}`` -- SIGNED, UNROUNDED (the caller
         rounds once at the boundary), and total over the window.  Each is a
-        magnitude in the ordinary case; the paragraph above states the two
-        shapes that invert one.
+        magnitude in the ordinary case; the paragraph above states the shape
+        that inverts one.
     """
     income = _zeroed(window)
     expense = _zeroed(window)
-    for fact in walk.source_facts:
-        if fact.pay_period_id not in income:
-            continue
-        if fact.is_income:
-            income[fact.pay_period_id] += fact.delta
-        else:
-            # A settled expense's leg is NEGATIVE (money left), so negating it
-            # puts the row on screen the right way up.  **Total over both
-            # directions**: a leg that inverted -- a correction below the card
-            # entries, or an envelope its refunds carried below zero (ruling
-            # **bank_import:R-II**) -- comes out as a NEGATIVE expense, which
-            # is the classification this function pins by TYPE.
-            expense[fact.pay_period_id] -= fact.delta
-    # A transfer LEG files under its PARENT's period (plan step X-bi-6a):
-    # ``TransferLeg.pay_period_id`` reads the parent's column, so the
-    # one attribute this grouping asks is answered by rows and legs alike.
-    by_period: "dict[int, list[Transaction | TransferLeg]]" = (
-        defaultdict(list)
-    )
-    for txn in plan.rows:
-        if txn.pay_period_id not in income:
-            continue
-        by_period[txn.pay_period_id].append(txn)
-    for period_id, txns in by_period.items():
-        projected_income, projected_expense = sum_projected(txns, plan.basis)
-        income[period_id] += projected_income
-        expense[period_id] += projected_expense
+    for item in item_cash(folded, income.keys()).values():
+        leg = income if item.is_income else expense
+        leg[item.pay_period_id] += item.amount
     return {
         period_id: (income[period_id], expense[period_id])
         for period_id in income

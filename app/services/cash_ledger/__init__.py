@@ -256,6 +256,7 @@ from ._amounts import (
     contribution_of,
     contributions_by_key,
     settled_contribution,
+    whole_amounts_by_key,
 )
 from ._cash_leg import (
     cash_leg_of,
@@ -301,6 +302,7 @@ from ._facts import (
     resolve_anchor,
 )
 from ._flows import sum_projected
+from ._movement_scope import rows_moving_money_on
 from ._openings import (
     BooksStart,
     BooksStartKind,
@@ -391,6 +393,7 @@ __all__ = [
     "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
     "required_books_start",
+    "rows_moving_money_on",
     "settled_amounts_by_key",
     "settled_cash_facts",
     "stated_price",
@@ -398,4 +401,5 @@ __all__ = [
     "sum_projected",
     "transaction_definition_cash",
     "walk_cash_ledger",
+    "whole_amounts_by_key",
 ]

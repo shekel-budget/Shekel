@@ -279,7 +279,7 @@
     on it emits NO bytes here.
     Neutral rather than accent because it recurs on every card row and the
     number beside it is the hero. -#}
-{%- set chips = account_chips(t, account, is_leg, 'mw-100 text-truncate') %}
+{%- set chips = account_chips(t, account, 'mw-100 text-truncate') %}
 {%- if chips %}
 <div class="mt-1">{{ chips|trim }}</div>
 {%- endif %}

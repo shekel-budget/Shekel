@@ -51,10 +51,14 @@ checking alone it is ``$665``, the ``$500`` grocery and the ``$165`` payment,
 and checking's balance moves by exactly that.  The far-leg query, the
 ``others`` view of the set and the seam's composed subtotal went together,
 having no reader left.  The dashboard's still-due totals follow the same rule
-(ruling plan#3524, plan task plan#3528), and so do the analytics calendar's
-day, month and year totals (ruling plan#3526, plan task plan#3529), through
-:meth:`CashFlowSet.other_member`, the one test of which drawn items a screen's
-totals leave out.
+(ruling plan#3524, plan task plan#3528), through
+:meth:`CashFlowSet.other_member`.  The analytics calendar's day, month and year
+totals (ruling plan#3526) count what each item MOVED on the balance account,
+whichever account its row is on
+(:func:`~app.services.balance_at.cash_moved_by_item`, ruling plan#4938), as the
+grid's do; they asked :meth:`CashFlowSet.other_member` too, and added a
+checking row's whole worth though part of it was bought on the card, until plan
+task plan#4808.
 
 The rule's subject -- the transfers with both endpoints in the set -- is
 spelled ONCE, by :func:`leg_accounts_shown`'s test of a transfer its caller
@@ -78,7 +82,8 @@ fence with no reader is deleted, not kept.
 **A screen states its scope ONCE** (plan step **plan#2130**): it fills in a
 :class:`PlanScope` -- the set, the scenario, a :class:`Paychecks`,
 :class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`StatusBand`,
-expenses only -- and
+expenses only, and whether a row filed outside the set joins it for the money it
+moved on the balance account -- and
 :func:`load_plan_items` turns every part into a clause for both parent tables
 in one place and answers one list, the rows by id then the sides.
 
@@ -107,6 +112,7 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.services.cash_ledger import rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -198,25 +204,28 @@ class CashFlowSet:
     def other_member(self, item: "PlanItem | EstimatedFlow") -> Account | None:
         """Return the member *item* is on, or ``None`` when it is the balance account.
 
-        The ONE test of whether a screen's totals count an item it draws
+        Which account an item still to be paid is EXPECTED to move through
         (developer rulings plan#2926, plan#3524 and plan#3526; plan tasks
         plan#2932, plan#3528 and plan#3529).  Its readers are the
-        dashboard's still due and the analytics calendar's folds; the grid
-        needs none, its totals being the balance seam's own column for the
-        one account rather than a sum of the items it draws.  A screen draws
-        every member's items behind one account's balance line, and its
-        totals are that account's own, so an item on
-        another member is drawn, marked with that member's name, and not
-        added in.  A purchase on the card is then counted once, by the card's
-        payment out of checking.  A leg is on the account of the side the set
-        drew (:func:`leg_accounts_shown`), so a checking -> card payment seen
-        from checking's line is checking's.
+        dashboard's still due, over Projected rows alone, and the analytics
+        calendar's ESTIMATED occurrences past the last saved paycheck, which
+        have no row and no movement and so are on one account whole
+        (``calendar_items._estimated_flows`` draws each from the member whose
+        side it shows).  A screen draws every member's items behind one
+        account's balance line, and its totals are that account's own, so such
+        an item on another member is drawn, marked with that member's name,
+        and not added in.  A purchase on the card is then counted once, by the
+        card's payment out of checking.  A leg is on the account of the side
+        the set drew (:func:`leg_accounts_shown`), so a checking -> card
+        payment seen from checking's line is checking's.
 
-        An occurrence estimated past the last saved paycheck is asked the same
-        way (``calendar_items._estimated_flows`` draws each from the member
-        whose side it shows): it has no row, and it carries that member's id
-        as a row does (plan step ``pay_calendar:C9`` met ruling plan#3526 in
-        the merge of the two).
+        **It never answers where an item's money MOVED.**  A checking row
+        bought in part on the card is on checking here and on both accounts in
+        its movements, which are the balance seam's to read: the grid's
+        totals and the calendar's saved items take them from one producer
+        there (:func:`~app.services.balance_at.cash_moved_by_item`, ruling
+        plan#4938).  The calendar's folds asked this for every item until plan
+        task plan#4808.
 
         Args:
             item: A row or a leg this set's loader selected
@@ -592,6 +601,13 @@ class PlanScope:
         expenses_only: ``True`` keeps the expense rows and the sides money
             LEAVES by (:func:`~app.services.transfer_legs.expense_legs`): a
             bill, or money spent.
+        money_on_balance: ``True`` also loads a row filed OUTSIDE the set that
+            has money on the balance account
+            (:func:`~app.services.cash_ledger.rows_moving_money_on`): a
+            Savings bill marked Paid from checking.  The calendar's, whose
+            totals count that money and so must draw the row it belongs to
+            (ruling plan#4938).  A transfer needs no such arm: a side of it on
+            the balance account is a side the set touches.
     """
 
     cash_flow: CashFlowSet
@@ -599,6 +615,7 @@ class PlanScope:
     window: Paychecks | AttributionSpan | DrawnSpan
     band: StatusBand
     expenses_only: bool
+    money_on_balance: bool
 
 
 def load_plan_items(
@@ -611,7 +628,8 @@ def load_plan_items(
     Each part of the scope becomes a clause on both parent tables here --
     the scenario, the window, live (not deleted) and the status band through
     :func:`_scoped`; the set through :func:`own_rows_clause` and
-    :func:`touched_transfers_clause`; expenses only as the rows'
+    :func:`touched_transfers_clause`, and the rows outside it with money on the
+    balance account where the scope asks for them; expenses only as the rows'
     ``transaction_type_id`` and the sides' :func:`~app.services.transfer_legs
     .expense_legs` -- so a screen's rows and its transfers cannot disagree on
     scope.  Were every bill a transfer, the row query would go, and with it
@@ -651,9 +669,12 @@ def load_plan_items(
     """
     if scope.window.selects_nothing:
         return []
-    rows = _scoped(scope, Transaction).options(*row_loads).filter(
-        own_rows_clause(scope.cash_flow),
-    )
+    filed_where = own_rows_clause(scope.cash_flow)
+    if scope.money_on_balance:
+        filed_where = or_(
+            filed_where, rows_moving_money_on(scope.cash_flow.balance.id),
+        )
+    rows = _scoped(scope, Transaction).options(*row_loads).filter(filed_where)
     if scope.expenses_only:
         rows = rows.filter(
             Transaction.transaction_type_id

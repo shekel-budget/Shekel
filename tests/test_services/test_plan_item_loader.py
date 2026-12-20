@@ -14,6 +14,7 @@ The far-leg rule (which side of a transfer the set draws) is
 graded in their screens' suites.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -100,6 +101,7 @@ def _scope(seed_user, window, band, *, expenses_only=False, cash_flow=None):
         window=window,
         band=band,
         expenses_only=expenses_only,
+        money_on_balance=False,
     )
 
 
@@ -238,6 +240,40 @@ class TestEveryScopePartOnBothTables:
             expected_rows = sorted(state["rows"][name] for name in row_names)
             expected_sides = sorted(state["sides"][name] for name in side_names)
             assert _keys(items) == [*expected_rows, *expected_sides]
+
+    def test_money_on_the_balance_account_brings_in_the_row_it_belongs_to(
+        self, app, seed_user, seed_periods,
+    ):
+        """A Savings bill paid from checking is loaded only when the scope asks (ruling plan#4938).
+
+        Two $10.00 bills filed on Savings and settled, one from checking and
+        one from Savings.  Neither is on a member of checking's set, so the
+        grid's scope loads neither; the calendar's loads the one whose money
+        left checking.
+        """
+        with app.app_context():
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("500.00"),
+            )
+            from_checking, _from_savings = (
+                create_settled_cash_transaction(
+                    seed_user, seed_periods[0], Decimal("10.00"),
+                    account=savings, name=name,
+                )
+                for name in ("From checking", "From savings")
+            )
+            [payment] = from_checking.entries
+            payment.account_id = seed_user["account"].id
+            db.session.flush()
+            scope = _scope(
+                seed_user, Paychecks((seed_periods[0].id,)),
+                StatusBand.BALANCE_CONTRIBUTING,
+            )
+
+            assert _keys(load_plan_items(scope, ())) == []
+            assert _keys(load_plan_items(
+                replace(scope, money_on_balance=True), (),
+            )) == [from_checking.id]
 
 
 class TestTheAttributionSpan:

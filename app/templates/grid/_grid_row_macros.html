@@ -78,7 +78,8 @@
      the mobile card's and the Plan row's badges and labels say what the
      desktop cell says; and `draws_blank` (`grid_view_service`), whether a
      card's payoff row has nothing to pay and so draws no figure (plan task
-     plan#3698), which the three ask alike.
+     plan#3698), which the three ask alike; and `other_accounts`
+     (`grid_view_service`), the accounts an item's chips name.
 #}
 
 {% macro mstart(periods, idx) -%}
@@ -165,28 +166,18 @@
 <span class="flag-chip flag-chip--neutral {{ chip_class }}" title="On {{ name }}">{{ name }}</span>
 {%- endmacro %}
 
-{% macro account_chips(item, account, is_leg, chip_class='ms-1') -%}
-{#- The account chips of one plan item, on every surface that draws it: the
-    desktop cell, the mobile card and the Plan row (plan steps
-    credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  ONE rule for
-    "which accounts is this item's money on, other than the balance line's":
-    the item's own account, then the account of each MOVEMENT in the item's
-    family (`entries`: purchases and the seam's covering movement alike, so
-    a settle-with-tender's movement earns its chip by the same test), each
-    distinct account once, in that order, LESS the balance line's account.
-    A row on checking holding a card swipe chips the card from checking's
-    grid and chips checking from the card's; a row on the balance line whose
-    money moved on it chips nothing.  A LEG has no family (its covering
-    movement is on its own account), so it chips its own account or nothing.
+{% macro account_chips(item, account, chip_class='ms-1') -%}
+{#- The account chips of one plan item, on every grid surface that draws it:
+    the desktop cell, the mobile card and the Plan row (plan steps
+    credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  WHICH accounts
+    is `other_accounts`' answer (`grid_view_service`), the one rule the
+    analytics calendar's chips follow too.
 
     `account` is the balance line's Account and is read with `is not none`
     rather than by truth: a surface that forgets to publish it RAISES on
     `.id`, while a legitimate `none` (no balance line: the companion) draws
-    no chip.  Accounts are compared by id and a NAME is read only for a
-    chipped one (`Transaction.account` is a joined load; a movement's
-    account is lazy and identity-mapped, so a movement on a member of the
-    owner's set reads no query -- measured at CC-5-2).  The chip itself is
-    `account_chip` above, the one spelling the dashboard draws too.
+    no chip.  The chip itself is `account_chip` above, the one spelling the
+    dashboard and the calendar draw too.
 
     Emits NOTHING -- no bytes at all -- when there is no chip, so a caller
     can capture the output and wrap it only when it is non-empty (the cell
@@ -195,12 +186,8 @@
     layout class: `ms-1` beside the badges on a card row, `mw-100
     text-truncate` under the amount in the desktop cell. -#}
 {%- if account is not none %}
-{%- set ns = namespace(seen=[account.id]) %}
-{%- for candidate in ([item] if is_leg else [item] + item.entries|list) %}
-{%- if candidate.account_id not in ns.seen %}
-{%- set ns.seen = ns.seen + [candidate.account_id] %}
-{{ account_chip(candidate.account.name, chip_class) }}
-{%- endif %}
+{%- for other in other_accounts(item, account) %}
+{{ account_chip(other.name, chip_class) }}
 {%- endfor %}
 {%- endif %}
 {%- endmacro %}
@@ -510,7 +497,7 @@
             row's own account and its movements' accounts, less the balance
             line's -- ONE rule, `account_chips` above.  It emits no bytes for
             a row on the balance line whose money moved on it. -#}
-        {{- account_chips(txn, account, is_leg) }}
+        {{- account_chips(txn, account) }}
       </span>
       <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
         {% if show_progress %}
@@ -754,7 +741,7 @@
       {% endif %}
       {#- The account chips, as on the interactive card: `account_chips`
           above, the one rule. -#}
-      {{- account_chips(txn, account, is_leg) }}
+      {{- account_chips(txn, account) }}
     </span>
     <span class="font-mono fw-semibold text-nowrap">
       {%- if blank %}

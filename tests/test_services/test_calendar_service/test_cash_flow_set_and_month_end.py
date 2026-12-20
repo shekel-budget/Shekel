@@ -97,7 +97,7 @@ class TestTheCalendarReadsTheCashFlowSet:
                 user_settings=None,
             )
             assert result.total_expenses == Decimal("300.00")
-            assert [(e.name, e.other_member) for e in result.day_entries[5]] == [("Phone", card)]
+            assert [(e.name, e.other_accounts) for e in result.day_entries[5]] == [("Phone", (card,))]
             assert result.account_name == "Checking"
             assert result.projected_end_balance == Decimal("700.00")
             assert result.daily.daily_balances[30] == Decimal("700.00")
@@ -121,7 +121,9 @@ class TestTheCalendarReadsTheCashFlowSet:
             )
             assert result.total_expenses == Decimal("45.00")
             [rent] = result.day_entries[2]
-            assert (rent.name, rent.other_member.id) == ("Rent", seed_user["account"].id)
+            assert (rent.name, [a.id for a in rent.other_accounts]) == (
+                "Rent", [seed_user["account"].id],
+            )
             assert result.account_name == "Rewards Card"
             assert result.projected_end_balance == Decimal("-545.00")
             assert result.daily.daily_balances[30] == Decimal("-545.00")

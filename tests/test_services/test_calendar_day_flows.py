@@ -15,6 +15,7 @@ expense row -- had no cheap case.  ``TestARefundedDayOnTheRealCalendar`` in
 producer chain, so the chain and the arithmetic are graded separately.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -28,23 +29,26 @@ from app.services.calendar_day_flows import (
 )
 
 
-def _entry(amount, *, is_income=False, name="A row", other_member=None):
+def _entry(amount, *, is_income=False, name="A row", on_card=None):
     """One day entry worth *amount*, with every display field held constant.
 
-    On the balance account unless *other_member* names the member it is on.
+    All of it moved on the balance account, unless *on_card* names the card it
+    is all on, where it moved nothing on the balance account.
     """
     return DayEntry(
         item_key=abs(hash(name)) % 100000,
         name=name,
         amount=Decimal(amount),
+        on_balance=Decimal(amount if on_card is None else "0.00"),
         is_income=is_income,
+        status_name="Paid",
         is_paid=True,
         is_large=False,
         is_infrequent=False,
         category_group=None,
         category_item=None,
         due_date=date(2026, 3, 2),
-        other_member=other_member,
+        other_accounts=() if on_card is None else (on_card,),
     )
 
 
@@ -219,13 +223,13 @@ class TestTheDISPLAYORDERKeepsItsMagnitude:
 
 
 class TestAnEntryOnAnotherMemberIsDrawnAndNotCounted:
-    """Ruling plan#3526 (plan task plan#3529): the figures are the balance account's.
+    """Rulings plan#3526 and plan#4938: the figures are what moved on the balance account.
 
-    A day draws every member's items, and one on another member -- a purchase
-    on the card seen from checking -- adds nothing to either figure: the card's
-    payment out of checking is what counts for it.  Before that task the fold
-    added every entry, so one purchase was counted on its own day and again on
-    the payment's.
+    A day draws every member's items, and one all on another member -- a
+    purchase on the card seen from checking -- adds nothing to either figure:
+    the card's payment out of checking is what counts for it.  Before plan task
+    plan#3529 the fold added every entry, so one purchase was counted on its
+    own day and again on the payment's.
     """
 
     _VISA = Account(name="Visa")
@@ -237,15 +241,15 @@ class TestAnEntryOnAnotherMemberIsDrawnAndNotCounted:
         """
         assert fold_income_expense([
             _entry("300.00", name="Rent"),
-            _entry("800.00", name="Groceries", other_member=self._VISA),
+            _entry("800.00", name="Groceries", on_card=self._VISA),
             _entry("50.00", is_income=True, name="Into the Visa",
-                   other_member=self._VISA),
+                   on_card=self._VISA),
         ]) == (Decimal("0"), Decimal("300.00"))
 
     def test_a_day_of_the_cards_alone_folds_to_zero(self):
         """The Jan 3 cell of plan#2932's fixture: $800.00 on the card and nothing else."""
         assert fold_income_expense([
-            _entry("800.00", name="Groceries", other_member=self._VISA),
+            _entry("800.00", name="Groceries", on_card=self._VISA),
         ]) == (Decimal("0"), Decimal("0"))
 
     def test_the_residual_counts_a_hidden_card_line_and_nets_without_it(self):
@@ -257,10 +261,23 @@ class TestAnEntryOnAnotherMemberIsDrawnAndNotCounted:
         be the day's first and shown.
         """
         entries = [_entry("1.00", name=f"Row {i}") for i in range(3)]
-        entries.append(_entry("800.00", name="Groceries", other_member=self._VISA))
+        entries.append(_entry("800.00", name="Groceries", on_card=self._VISA))
         entries.append(_entry("42.00", name="Gas"))
 
         residual = day_overflow(entries)
 
         assert residual.count == 2
         assert residual.net == Decimal("-42.00")
+
+    def test_an_item_partly_on_the_card_adds_the_part_that_is_not(self):
+        """$500.00 of groceries, $165.00 of it on the card: the day adds $335.00.
+
+        The day's line is the whole $500.00 (:attr:`DayEntry.amount`), and the
+        fold reads the $335.00 that moves on the balance account.
+        """
+        groceries = replace(
+            _entry("500.00", name="Groceries"),
+            on_balance=Decimal("335.00"), other_accounts=(self._VISA,),
+        )
+
+        assert fold_income_expense([groceries]) == (Decimal("0"), Decimal("335.00"))

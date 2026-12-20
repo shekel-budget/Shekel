@@ -2,7 +2,7 @@
 
 The analytics calendar builds a month card, or twelve of them for the year
 overview, from one span's items: the plan rows and transfer legs that can be
-drawn inside it, what each is worth, the day each is drawn on, and, past the
+drawn inside it, each one's two figures, the day each is drawn on, and, past the
 owner's last saved paycheck, the occurrences the cash fold estimates there
 (plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
 **N-394**).  :func:`span_items` loads them once and :class:`SpanItems`
@@ -21,13 +21,14 @@ imports, no database writes.
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import balance_at, cash_ledger
 from app.services.balance_at import BalanceContext, EstimatedFlow
+from app.services.calendar_day_flows import ItemFigures
 from app.services.cash_flow_set import (
     CashFlowSet,
     DrawnSpan,
@@ -59,7 +60,9 @@ class SpanItems:
         transactions: The plan ITEMS that can be drawn inside the span
             (:func:`query_transactions_for_range`) -- rows and, since leaf
             ``balance:X-bi-6-1b``, transfer legs.
-        contributions: What each item is WORTH, keyed by
+        figures: Each item's :class:`~app.services.calendar_day_flows
+            .ItemFigures`, what it comes to in all and what it moves on the
+            balance account, keyed by
             :func:`~app.services.transfer_legs.cell_key` and resolved ONCE
             (plan step X-au-c2).  Beside the rows rather than recomputed per
             month because the salary producer behind it runs the paycheck
@@ -68,7 +71,7 @@ class SpanItems:
             in one record with them because the rows and their prices are one
             fact, and two arguments are two things a caller can mismatch
             (:class:`~app.services.cash_ledger.AmountBasis`).
-        days: The day each item is drawn on, keyed as :attr:`contributions`
+        days: The day each item is drawn on, keyed as :attr:`figures`
             is and resolved ONCE for the build (:func:`_drawn_days`), so the
             twelve months of the year overview read one answer.
         estimated: The ESTIMATED occurrences past the last saved paycheck,
@@ -78,8 +81,8 @@ class SpanItems:
     """
 
     transactions: list[PlanItem]
-    contributions: dict
-    days: dict
+    figures: dict[int | tuple[int, int], ItemFigures]
+    days: dict[int | tuple[int, int], date]
     estimated: list[EstimatedFlow]
 
 
@@ -110,46 +113,56 @@ def span_items(
     )
     return SpanItems(
         transactions=transactions,
-        contributions=_contributions(transactions, balance_ctx),
-        days=_drawn_days(transactions, cash_flow, balance_ctx),
+        figures=_figures(transactions, cash_flow, balance_ctx),
+        days=_drawn_days(transactions, balance_ctx),
         estimated=_estimated_flows(cash_flow, balance_ctx, first_day, last_day),
     )
 
 
-def _contributions(items: list[PlanItem], balance_ctx: BalanceContext) -> dict:
-    """Return ``{cell_key: what the item is WORTH}`` over a build's items.
+def _figures(
+    items: list[PlanItem], cash_flow: CashFlowSet, balance_ctx: BalanceContext,
+) -> dict[int | tuple[int, int], ItemFigures]:
+    """Return ``{cell_key: the item's two figures}`` over a build's items.
 
-    ONE :func:`~app.services.cash_ledger.contributions_by_key` call over
-    every item, keyed by :func:`~app.services.transfer_legs.cell_key` and
-    valued by each item's parent (ruling **plan#1983**) -- an ``int`` and a
-    tuple cannot collide, so one dict serves both shapes and the day fold
-    indexes it with one expression.  It merged a row map with its leg twin's
-    (leaf ``balance:X-bi-6-1b``) until that ruling.  It reads the pass's ONE
-    basis (plan step X-au-c2b).
+    **Two questions, so two producers, and neither is worked out from the
+    other** (ruling plan#4938): what an item comes to in all is a fact about
+    the item (:func:`~app.services.cash_ledger.whole_amounts_by_key`), and what
+    it moves on the balance account is a fact about its movements there
+    (:func:`~app.services.balance_at.cash_moved_by_item`, the grid's subtotals
+    taken by item).  Both read the pass's ONE basis (plan step X-au-c2b) and
+    both key an item by :func:`~app.services.transfer_legs.cell_key` -- an
+    ``int`` and a tuple cannot collide, so one dict serves both shapes.
 
     Args:
         items: The build's plan items, :func:`query_transactions_for_range`'s
             list.
+        cash_flow: The set they were loaded for, whose balance account's money
+            the totals count.
         balance_ctx: The read pass.
 
     Returns:
         The map, covering every item.
     """
-    return cash_ledger.contributions_by_key(items, balance_ctx.amounts())
+    moved = balance_at.cash_moved_by_item(items, cash_flow.balance, balance_ctx)
+    return {
+        key: ItemFigures(whole=whole, on_balance=moved[key])
+        for key, whole in cash_ledger.whole_amounts_by_key(
+            items, balance_ctx.amounts(),
+        ).items()
+    }
 
 
 def _drawn_days(
-    items: list[PlanItem], cash_flow: CashFlowSet, balance_ctx: BalanceContext,
-) -> dict:
+    items: list[PlanItem], balance_ctx: BalanceContext,
+) -> dict[int | tuple[int, int], date]:
     """Return ``{cell_key: the day the item is drawn on}`` over a build's items.
 
     **The day its own account counts it from** (plan task plan#2959,
     :func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
     day, or, for an item a card counts from its own date (ruling plan#2926),
     that date, marked or not (ruling plan#4575), on checking's calendar as on
-    the card's (ruling plan#4576).  Asked of the member the item is on
-    (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`, ``None`` for
-    the balance account), through the pass whose calendar answered which
+    the card's (ruling plan#4576).  Asked of the account the item is filed
+    on, through the pass whose calendar answered which
     paychecks the span touches, so an item is placed by the same derived spans
     it was selected by (plan step C2-f1, finding **P12**).  It was the
     paycheck's clamp for every item until that task, so $800.00 on the card
@@ -171,17 +184,14 @@ def _drawn_days(
 
     Args:
         items: The build's plan items, :func:`query_transactions_for_range`'s
-            list, every one on a member of *cash_flow*.
-        cash_flow: The set they were loaded across.
+            list.
         balance_ctx: The read pass.
 
     Returns:
         The map, covering every item.
     """
     return {
-        cell_key(item): balance_at.plan_item_day(
-            item, cash_flow.other_member(item) or cash_flow.balance, balance_ctx,
-        )
+        cell_key(item): balance_at.plan_item_day(item, item.account, balance_ctx)
         for item in items
     }
 
@@ -210,6 +220,12 @@ def query_transactions_for_range(
     ``Transaction.account_id == account_id``, which dropped the phone bill
     that lives on the card from the month it is due in; then the
     paycheck-rows clause, which carried the near-side shadow in as a row.
+
+    **And a row filed outside the set with money on the balance account**
+    (ruling plan#4938): a Savings bill marked Paid from checking, or Savings
+    income received into checking.  The day totals count that money, as the
+    grid's do, so the row it belongs to is drawn, with its own account's chip;
+    neither was until plan task plan#4808.
 
     **It TAKES the window rather than resolving one** (plan step C2-f1).  Its
     caller (:func:`span_items`) already holds the answer -- the calendar
@@ -241,8 +257,9 @@ def query_transactions_for_range(
     :func:`~app.services.calendar_day_flows.order_for_display` does not tell
     apart, were listed in whatever order the planner returned them.
 
-    Eager-loads category, status, template -> recurrence_rule, and
-    pay_period on the rows to prevent N+1 queries downstream; the transfers
+    Eager-loads category, status, template -> recurrence_rule, pay_period
+    and entries (an item's figure, its drawn status and its chips read them)
+    on the rows to prevent N+1 queries downstream; the transfers
     carry the loader's own.
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
@@ -290,6 +307,7 @@ def query_transactions_for_range(
             ),
             band=StatusBand.BALANCE_CONTRIBUTING,
             expenses_only=False,
+            money_on_balance=True,
         ),
         (
             joinedload(Transaction.category),
@@ -298,6 +316,7 @@ def query_transactions_for_range(
                 TransactionTemplate.recurrence_rule,
             ),
             joinedload(Transaction.pay_period),
+            selectinload(Transaction.entries),
         ),
     )
 

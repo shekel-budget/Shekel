@@ -102,7 +102,10 @@ kill.
   balance either: the cash fold's ESTIMATED occurrences past the last saved
   paycheck one at a time (:class:`EstimatedFlow`), which the analytics month
   card lists where it lists a row (task plan#3945), read off the list the
-  fold itself folds.
+  fold itself folds.  :func:`cash_moved_by_item` is no balance either: what
+  each listed item moves on one account, the figures that same screen's
+  totals add and the grid's subtotals add by paycheck (ruling plan#4938).
+  See :mod:`._item_cash`.
 * The ASSERTION REPLAY (:func:`assertion_corrections`, its record
   :class:`CashAnchorCorrection`) is published for the LEDGER, which is not a
   screen: each assertion's balance just before it and the jump it booked, over
@@ -308,6 +311,7 @@ from ._cash_flow import (
     rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDay, card_books_open_on, tick_day_on_a_card
+from ._item_cash import cash_moved_by_item
 from ._plan_item_day import plan_item_day
 from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
@@ -465,6 +469,7 @@ __all__ = [
     "cash_daily_facts_series",
     "cash_estimated_flows",
     "cash_last_record_on",
+    "cash_moved_by_item",
     "cash_outstanding_difference",
     "confirmed_view",
     "definition_books",

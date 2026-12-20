@@ -267,6 +267,7 @@ def query_settled_expenses(
             window=window,
             band=StatusBand.SETTLED,
             expenses_only=True,
+            money_on_balance=False,
         ),
         (
             joinedload(Transaction.category),

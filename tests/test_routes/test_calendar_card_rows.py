@@ -5,7 +5,9 @@ Ruling plan#3526 (plan task plan#3529): the analytics calendar's day, month and
 year figures count what leaves the balance account, and a row on another
 member of the set is drawn with that account's chip, the one the grid and the
 dashboard draw (``grid/_grid_row_macros.account_chip``).  The service-level
-figures are :mod:`tests.test_services.test_the_calendar_counts_a_card_purchase_once`;
+figures are :mod:`tests.test_services.test_the_calendar_counts_a_card_purchase_once`
+and, for a row whose money is on another account than the row,
+:mod:`tests.test_routes.test_the_calendar_counts_where_the_money_moved`;
 this grades what the page renders.
 
 January 2026 is ``seed_periods``' first paycheck's, and the day is held at
@@ -111,4 +113,4 @@ def test_the_calendar_spells_no_chip_of_its_own(app):
     ).read_text(encoding="utf-8")
     assert "flag-chip--neutral" not in month
     assert '{% from "grid/_grid_row_macros.html" import account_chip %}' in month
-    assert month.count("account_chip(entry.other_member.name)") == 2
+    assert month.count("account_chip(other.name)") == 2

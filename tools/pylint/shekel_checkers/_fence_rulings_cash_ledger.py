@@ -111,6 +111,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "contributed_amount",
     "contribution_of",
     "contributions_by_key",
+    # What an item comes to in all, its purchases and its unspent budget
+    # (ruling plan#4938): the figure the analytics calendar lists beside an
+    # item's name.  One per item, keyed as the batch above is, over every
+    # account the item's money is on, so it is further from a balance per
+    # account than the two it joins.
+    "whole_amounts_by_key",
     # ``_amount_source`` / ``_amount_rule`` -- WHERE one row's amount comes
     # from (plan step X-au-b, ruling R-FI).  FIVE names, one ruling, because
     # they are one question at two tiers: ``amount_basis`` resolves the live
@@ -312,6 +318,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # per-movement leg.  Where one lands and what the plan holds at time T
     # are ``balance_at._cash_fold``'s, exactly as for ``planned_cash_rows``.
     "in_flight_movements",
+    # ``_movement_scope`` -- which plan rows have a movement on an account
+    # (ruling plan#4938): a SQL clause over ``Transaction``, for the calendar's
+    # loader.  It reads and answers no figure.
+    "rows_moving_money_on",
     # ``owner_cash_records`` (plan task plan#2648, ruling plan#2623) -- the
     # dated movements ``settled_cash_facts`` loads, over every account one
     # owner holds, each returned as the movement and its parent, beside each

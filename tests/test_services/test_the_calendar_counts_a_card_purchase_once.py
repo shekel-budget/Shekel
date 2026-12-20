@@ -37,8 +37,8 @@ def _month(seed_user, monkeypatch, month, today):
 
 
 def _drawn(summary, day):
-    """The day's entries as ``(name, amount, member it is on or None)`` triples."""
-    return [(e.name, e.amount, e.other_member) for e in summary.day_entries[day]]
+    """The day's entries as ``(name, amount, the accounts its chips name)`` triples."""
+    return [(e.name, e.amount, e.other_accounts) for e in summary.day_entries[day]]
 
 
 def test_bought_in_one_paycheck_and_paid_off_in_the_next(
@@ -61,9 +61,9 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 5))
 
-    assert _drawn(january, 3) == [("Groceries", Decimal("800.00"), card)]
+    assert _drawn(january, 3) == [("Groceries", Decimal("800.00"), (card,))]
     assert january.day_totals[3] == (_ZERO, _ZERO)
-    assert _drawn(january, 16) == [("Transfer to Visa", Decimal("800.00"), None)]
+    assert _drawn(january, 16) == [("Transfer to Visa", Decimal("800.00"), ())]
     assert january.day_totals[16] == (_ZERO, Decimal("800.00"))
     assert (january.total_income, january.total_expenses, january.net) == (
         _ZERO, Decimal("800.00"), Decimal("-800.00"),
@@ -95,9 +95,9 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 16))
 
-    assert _drawn(january, 14) == [("Groceries", Decimal("800.00"), card)]
+    assert _drawn(january, 14) == [("Groceries", Decimal("800.00"), (card,))]
     assert january.day_totals[14] == (_ZERO, _ZERO)
-    assert _drawn(january, 16) == [("Transfer to Visa", Decimal("800.00"), None)]
+    assert _drawn(january, 16) == [("Transfer to Visa", Decimal("800.00"), ())]
     assert january.day_totals[16] == (_ZERO, Decimal("800.00"))
     assert january.total_expenses == Decimal("800.00")
 
@@ -119,7 +119,7 @@ def test_bought_on_the_last_day_of_the_month_counts_in_the_next(
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 5))
     february = _month(seed_user, monkeypatch, 2, date(2026, 1, 5))
 
-    assert _drawn(january, 31) == [("Groceries", Decimal("800.00"), card)]
+    assert _drawn(january, 31) == [("Groceries", Decimal("800.00"), (card,))]
     assert january.total_expenses == _ZERO
-    assert _drawn(february, 13) == [("Transfer to Visa", Decimal("800.00"), None)]
+    assert _drawn(february, 13) == [("Transfer to Visa", Decimal("800.00"), ())]
     assert february.total_expenses == Decimal("800.00")

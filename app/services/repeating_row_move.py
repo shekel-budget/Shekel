@@ -2,9 +2,10 @@
 Shekel Budget App -- the date a repeating row on a card is left with by a move
 
 **Ruling plan#2991**: a repeating bill or a standing transfer on a card, and the card's
-worked-out payment since ruling plan#4823, keeps or takes its date by the rule a one-time
-row does, ``one_off.due_date_after_move``, the one
-statement of it.  This assembles what that function reads for such a row, for the three
+worked-out payment on its due dates since ruling plan#4823, keeps or takes its date by the
+rule a one-time row does, ``one_off.due_date_after_move``, the one statement of it.  A
+card's payoff row never moves (``transfer_service._payoff_move``).
+This assembles what that function reads for such a row, for the three
 doors that move one: the popover (``routes/transactions/_field_updates``), the transfer
 door (``transfer_service._placed``) and Carry Forward (``carry_forward_service._context``).
 

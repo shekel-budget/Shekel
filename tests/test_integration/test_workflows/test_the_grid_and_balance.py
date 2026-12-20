@@ -297,8 +297,8 @@ class TestFullBudgetWorkflow:
              paycheck's first day, and the card's payoff row pays it in
              period 1 (where the press wrote a payback until plan#2929).
           4. Leave third as 'projected'.
-          5. Carry forward from period 0 → period 1: the projected item, and
-             the card's $0.00 payoff row of Jan 2 with it.
+          5. Carry forward from period 0 → period 1: the projected item moves,
+             and the card's payoff row of Jan 2 is cancelled where it is.
           6. Assert final state of both periods.
         """
         with app.app_context():
@@ -355,8 +355,8 @@ class TestFullBudgetWorkflow:
 
             # Step 4: Gas Station stays projected.
             # Step 5: Carry forward from period 0 → period 1, pressed on Jan 16,
-            # payday.  The day is held because a carried payment into the card is
-            # dated by it (ruling plan#4823): today once its new paycheck has started.
+            # payday, so every clock the press reads is inside the paycheck it
+            # carries to.
             with time_machine.travel(
                 datetime(2026, 1, 16, 17, tzinfo=timezone.utc), tick=False,
             ):
@@ -365,9 +365,9 @@ class TestFullBudgetWorkflow:
                     balance_ctx=BalanceContext.build(seed_user["user"].id),
                 )
                 db.session.commit()
-            # Gas Station (projected) moves, and so does the card's payoff row
-            # of Jan 2, which nothing marked: a carried worked-out row counts
-            # its new paycheck's money too (plan#2859).
+            # Gas Station (projected) moves, and the card's payoff row of Jan 2,
+            # which nothing marked, is cancelled where it is (ruling plan#4909):
+            # each is one item carried.
             assert count == 2
 
             # Step 6: Assert final state.
@@ -402,19 +402,19 @@ class TestFullBudgetWorkflow:
             ).filter(Transaction.is_deleted.is_(False)).all()
             assert len(period1_txns) == 1
 
-            # And the card's payoff rows, projected, paying together the
-            # $75.00 the payback did.  Jan 2's is dated Jan 16 when carried that
-            # day (ruling plan#4823), the day Jan 16's own is dated.  Two rows on
-            # one day are priced by id: the carried one, made first, pays the
-            # $75.00 owed at the end of Jan 15, and Jan 16's own sees it as a
-            # credit, max(0, 75.00 - 75.00) = $0.00.  75.00 + 0.00 = $75.00.
-            # Sorted by date, then figure.
+            # And the card's one payoff row there, projected, paying the $75.00
+            # the payback did: what the card owes at the end of Jan 15.  Jan 2's
+            # stays in period 0, cancelled (ruling plan#4909); until then it was
+            # carried beside Jan 16's, and the two split the $75.00.
             assert _payoff_rows_in(
                 db, card, seed_periods[1], as_of=seed_periods[0].start_date,
-            ) == [
-                (seed_periods[1].start_date, Decimal("0.00"), True),
-                (seed_periods[1].start_date, Decimal("75.00"), True),
-            ]
+            ) == [(seed_periods[1].start_date, Decimal("75.00"), True)]
+            [(payoff_day, _price, payoff_is_projected)] = _payoff_rows_in(
+                db, card, seed_periods[0], as_of=seed_periods[0].start_date,
+            )
+            assert (payoff_day, payoff_is_projected) == (
+                seed_periods[0].start_date, False,
+            )
 
             by_name_p1 = {t.name: t for t in period1_txns}
             assert resolved_amount(by_name_p1["Gas Station"]) == Decimal("45.50")

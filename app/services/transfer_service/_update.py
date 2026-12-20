@@ -23,6 +23,7 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 """
 
 import logging
+from collections.abc import Iterable
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -45,6 +46,7 @@ from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
 )
+from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
 from app.services.row_valuation import settled_figure
 from app.services.status_seam import (
@@ -489,6 +491,13 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         else None
     )
 
+    # A card's PAYOFF ROW does not move (rulings **plan#4909**, **plan#4910**):
+    # a later paycheck's save cancels it where it is, and *updates* says so from
+    # here on, its paycheck dropped.  So the two gates below, each keyed on a
+    # move or a moved date, find neither.  The rows between are cancelled with
+    # it, after every refusal.  See :mod:`._payoff_move`.
+    put_off = put_a_payoff_off(transfer, updates, period_after)
+
     # A PLACED transfer's move RE-PLACES its date (ruling **R-BAL93**) and the
     # day it is left with may not be one a sibling of its definition already
     # answers -- both before any write and before the installment guard, so a
@@ -601,6 +610,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     _apply_remaining_fields(
         transfer, remaining, stated=stated, date_moves=date_moves, press=press,
     )
+    for row in put_off:
+        apply_status_to_all_three(row, updates["status_id"], press=press)
 
     # The aggregate's lock -- the transfer's counter moving when a side's
     # record or day moved and the transfer did not -- is the status seam's
@@ -613,17 +624,31 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # statement or commit happens to flush it.
     db.session.flush()
 
+    _log_updated(user_id, transfer_id, updates)
+    for row in put_off:
+        _log_updated(user_id, row.id, ("status_id",))
+    return transfer, bool(settled)
+
+
+def _log_updated(
+    user_id: int, transfer_id: int, fields_changed: "Iterable[str]",
+) -> None:
+    """Log one transfer's update: whose it is and which fields the save wrote.
+
+    Args:
+        user_id: The owner.
+        transfer_id: The transfer written.
+        fields_changed: The kwargs applied, sorted here so the structured log is
+            deterministic: dashboards can group by ``fields_changed`` without
+            spurious cardinality from kwarg ordering.
+    """
     log_event(
         logger, logging.INFO, EVT_TRANSFER_UPDATED, BUSINESS,
         "Transfer updated",
         user_id=user_id,
         transfer_id=transfer_id,
-        # Sorting the field list keeps the structured log deterministic
-        # so dashboards can group by ``fields_changed`` without spurious
-        # cardinality from kwarg ordering.
-        fields_changed=sorted(updates.keys()),
+        fields_changed=sorted(fields_changed),
     )
-    return transfer, bool(settled)
 
 
 def settle_transfer(
@@ -741,7 +766,11 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
     silently ignored like any other unlisted key):
         status_id      -- New status for the transfer; each side's record
                           follows it (dated, un-dated or taken off).
-        pay_period_id  -- New period for the transfer.  A standing
+        pay_period_id  -- New period for the transfer.  **A card's payoff
+                          row does not move**: a later paycheck cancels it and
+                          each unpaid payoff row before that paycheck, and an
+                          earlier one is refused (rulings **plan#4909**,
+                          **plan#4910**; :mod:`._payoff_move`).  A standing
                           transfer into a card is re-dated by ruling
                           **plan#2991**, its occurrence staying.  On a
                           PLACED transfer (a rule-less definition's one-time

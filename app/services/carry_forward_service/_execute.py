@@ -50,7 +50,8 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
          source period that belongs to the specified scenario.
       3. Partition into transfer / envelope / discrete buckets.
       4. Apply each bucket's semantic (settle-and-roll for envelope,
-         move-whole for discrete, ``transfer_service`` for transfers).
+         move-whole for discrete, ``transfer_service`` for transfers, which
+         cancels a card's payoff row where it is and moves any other).
       5. Return the count of carried items (envelope settle counts
          as 1; discrete move counts as 1; each transfer counts as 1).
 
@@ -90,7 +91,7 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
     Raises:
         NotFoundError: If either period is not in *balance_ctx*'s calendar --
             it does not exist, or it is not this owner's.
-        ValidationError: On five conditions, any of which fails the WHOLE
+        ValidationError: On six conditions, any of which fails the WHOLE
             batch -- the caller must rollback the session before issuing any
             follow-up writes.  (a) The envelope branch's ``AMBIGUOUS`` guard: a
             destination period with more than one mutable row for the same
@@ -104,7 +105,9 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             answers.  (e) A placed row or transfer whose move would date it on
             a day another row of its definition answers
             (:func:`._context._discrete_dates`, and for a transfer
-            ``update_transfer``'s own refusal).
+            ``update_transfer``'s own refusal).  (f) A card's payoff row
+            carried to an EARLIER paycheck than its own (ruling
+            **plan#4910**, ``update_transfer``'s refusal too).
             (b) Since plan step C9b, a carried TRANSFER that is a loan payment
             whose destination period would place its installment at or before
             the loan's origination (``transfer_service.update_transfer``
@@ -319,6 +322,10 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # nothing else, as the ``re_placed`` pass states the same rule in
     # SQL for a transaction.  An ad-hoc transfer takes no flag either: no
     # pass will ever write over it.
+    #
+    # **A card's payoff row takes neither the period nor the flag**: the door
+    # cancels it where it is (ruling **plan#4909**), with each unpaid one
+    # before the target, and the target's own asks for what the card owes.
     for transfer in ctx.transfers:
         # The service moves the transfer to the target period, and both of
         # its legs read the transfer's period (``transfer_legs``), so no

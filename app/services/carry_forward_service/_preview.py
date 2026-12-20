@@ -16,6 +16,7 @@ from typing import List, Optional
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services import transfer_service
 from app.services.cash_ledger import (
     AmountBasis,
     resolve_transaction_amount,
@@ -48,6 +49,9 @@ from ._context import (
 PLAN_KIND_ENVELOPE = "envelope"
 PLAN_KIND_DISCRETE = "discrete"
 PLAN_KIND_TRANSFER = "transfer"
+# A card's payoff row, which the batch cancels where it is and never moves
+# (ruling **plan#4909**, ``transfer_service.payoff_moves``).
+PLAN_KIND_PAYOFF = "payoff"
 
 # String constants for ``CarryForwardPlan.block_reason_code``.  The AMBIGUOUS
 # guard is a destination period with more than one mutable row for the same
@@ -63,6 +67,9 @@ BLOCK_CLOSED_TARGET = "closed_target"
 # a row of its definition, or another row answers the day the move would date it
 # (``_context._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
+# A card's payoff row carried to an earlier paycheck than its own, which no
+# payoff row may move to (ruling **plan#4910**).
+BLOCK_EARLIER_PAYCHECK = "earlier_paycheck"
 
 
 # ── Plan dataclasses ─────────────────────────────────────────────────
@@ -103,8 +110,8 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     Attributes:
         item: What the plan moves, held by reference so the modal renders its
             ``name`` without a re-query: the source ROW for an envelope or
-            discrete plan, and for a transfer plan the transfer's FROM-side
-            :class:`~app.services.transfer_legs.TransferLeg` -- its label
+            discrete plan, and for a transfer or payoff plan the transfer's
+            FROM-side :class:`~app.services.transfer_legs.TransferLeg` -- its label
             ("Transfer to <account>", composed from the endpoints' current
             names) is the plan's, and its ``transfer`` is what moves.  It was
             ``transaction``, holding whichever of the transfer's two SHADOW
@@ -112,14 +119,16 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             balance:X-bi-6-4c-2 (finding **BAL-546**: a transfer plan read
             "Transfer to Savings" or "Transfer from Checking" by chance).
         budget: What the row's amount RESOLVES to, carried for EVERY kind
-            because all three modal sentences name it.  The template read
+            because every kind's modal sentence names it.  The template read
             ``plan.transaction.estimated_amount`` until plan step X-au-c2b --
             the COLUMN, which a derived row does not carry, and which the
             preview would then render blank while the execution rolled a real
             figure.  Resolved once per request against ``ctx.basis``.
         kind: One of ``PLAN_KIND_ENVELOPE`` / ``PLAN_KIND_DISCRETE`` /
-            ``PLAN_KIND_TRANSFER``.  Drives the action-label rendering
-            and is the partition the mutating service uses too.
+            ``PLAN_KIND_TRANSFER`` / ``PLAN_KIND_PAYOFF``.  Drives the
+            action-label rendering.  The first three are the partition the
+            mutating service uses; a payoff row is one of its transfers, which
+            the transfer door cancels where it would move any other.
         blocked: True if ``carry_forward_unpaid`` would refuse this
             row (raising ``ValidationError`` and aborting the batch).  Two
             things a transfer's move can meet are said only at the Confirm:
@@ -166,8 +175,12 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             **plan#2991**), so the modal says which
             rows keep their dates and which take new ones.  ``None`` for every
             other row, whose date the move does not write.
+        payoff_says: Payoff-only.  Which payoff rows the batch cancels and which
+            row then asks for what the card owes, the transfer door's own words
+            (``transfer_service.PayoffMove.says``).  ``None`` for every other
+            kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
@@ -193,6 +206,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     withdraws: Optional[MatchWithdrawal] = None
     shared: "tuple[SharedClose, ...]" = ()
     due_after: Optional[date] = None
+    payoff_says: Optional[str] = None
 
     @property
     def keeps_its_date(self) -> bool:
@@ -247,6 +261,14 @@ class CarryForwardPreview:
         return sum(
             1 for p in self.plans
             if p.kind == PLAN_KIND_TRANSFER and not p.blocked
+        )
+
+    @property
+    def payoff_count(self) -> int:
+        """Number of actionable (non-blocked) payoff plans: card payments put off."""
+        return sum(
+            1 for p in self.plans
+            if p.kind == PLAN_KIND_PAYOFF and not p.blocked
         )
 
     @property
@@ -356,9 +378,15 @@ def preview_carry_forward(
 
     transfer_dates = _transfer_dates(ctx)
     for transfer in ctx.transfers:
-        plans.append(_build_transfer_plan(
-            transfer, ctx.basis, transfer_dates.get(transfer.id),
-        ))
+        put_off = transfer_service.payoff_moves(
+            transfer, (ctx.target_period,),
+        ).get(ctx.target_period.period_id)
+        plans.append(
+            _build_transfer_plan(
+                transfer, ctx.basis, transfer_dates.get(transfer.id),
+            ) if put_off is None
+            else _build_payoff_plan(transfer, ctx.basis, put_off)
+        )
 
     return CarryForwardPreview(
         source_period=ctx.source_period,
@@ -640,4 +668,32 @@ def _build_transfer_plan(
         kind=PLAN_KIND_TRANSFER,
         budget=resolve_transfer_amount(transfer, basis),
         **_date_fields(carried),
+    )
+
+
+def _build_payoff_plan(
+    transfer: Transfer, basis: AmountBasis, put_off: transfer_service.PayoffMove,
+) -> CarryForwardPlan:
+    """Plan for a card's payoff row: cancelled where it is, the target's own row asks.
+
+    Ruling **plan#4909** (developer 2026-12-19), "Always one row": a paycheck
+    holds one payoff row, so the one carried is cancelled, and so is each unpaid
+    one before the target.  The transfer door makes that decision and acts on it
+    (``transfer_service._payoff_move``), and this says it in the door's words.
+
+    Args:
+        transfer: The payoff row.
+        basis: The request's amount basis, for the figure the modal names.
+        put_off: What the door will do with it.
+    """
+    blocked = {
+        "blocked": True,
+        "block_reason_code": BLOCK_EARLIER_PAYCHECK,
+        "block_reason": put_off.says,
+    } if put_off.refused else {"payoff_says": put_off.says}
+    return CarryForwardPlan(
+        item=leg_of(transfer, transfer.from_account_id),
+        kind=PLAN_KIND_PAYOFF,
+        budget=resolve_transfer_amount(transfer, basis),
+        **blocked,
     )

@@ -21,7 +21,6 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.services import recurring_view, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import resolve_transfer_amount
@@ -39,6 +38,7 @@ from tests.test_services.test_card_payment_price import (
 _JAN_5 = date(2026, 1, 5)
 _JAN_16 = date(2026, 1, 16)
 _JAN_30 = date(2026, 1, 30)
+_FEB_13 = date(2026, 2, 13)
 _EIGHT_HUNDRED = Decimal("800.00")
 _ZERO = Decimal("0.00")
 
@@ -135,28 +135,30 @@ def test_a_row_moved_into_a_past_paycheck_is_next_on_its_new_date(
 
 
 def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatch):
-    """Jan 16 typed to $300 and carried into Jan 30's paycheck, read Jan 5: Jan 30, $800.00.
+    """Two scheduled payments moved onto Feb 13, the first typed $300, read Jan 5: $800.00.
 
-    Jan 16's paycheck then holds no row.  The carried row lands Jan 30 beside Jan
-    30's worked-out row, which counts it, as it counts any money its own paycheck
-    holds: 800 - 300 = $500.  The day's payment is 300 + 500 = $800.00, where the
-    first row in date order alone read $300.00 (plan#3734 is how two rows come to
-    share a paycheck).
+    Statement mode on due dates.  On Jan 5 Jan 27's row and Feb 27's are both moved into
+    Feb 13's paycheck, so each is dated Feb 13, its first day (ruling plan#4823).  The
+    statement falling due next then closes Feb 5 and holds the $800, so Feb 27's row asks
+    800 - 300 = $500.00 beside the $300 typed over Jan 27's.  The day's payment is 300 +
+    500 = $800.00, where the first row in date order alone read $300.00.
+
+    *Two payoff rows shared a paycheck here until ruling plan#4909 left a paycheck one*
+    (finding plan#3734); a scheduled payment still moves.
     """
-    payment = _paid_off_each_payday(seed_user, seed_periods, monkeypatch, _JAN_5)
-    jan_16 = _row(payment, _JAN_16)
-    _type_over(jan_16, "300.00")
-    transfer_service.update_transfer(
-        jan_16.id, jan_16.user_id, pay_period_id=seed_periods[2].id,
+    payment = _paid_off_each_payday(
+        seed_user, seed_periods, monkeypatch, _JAN_5,
+        mode=CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
     )
+    first, second = _row(payment, date(2026, 1, 27)), _row(payment, date(2026, 2, 27))
+    _type_over(first, "300.00")
+    for row in (first, second):
+        transfer_service.update_transfer(
+            row.id, row.user_id, pay_period_id=seed_periods[3].id,
+        )
     db.session.commit()
 
-    # Moved, it takes the day its repeat gives a row in Jan 30's paycheck (ruling
-    # plan#4823), so the day's two rows are told apart by the occurrence each answers.
-    assert (jan_16.due_date, jan_16.occurs_on) == (_JAN_30, _JAN_16)
-    jan_30 = db.session.query(Transfer).filter_by(
-        transfer_template_id=payment.id, occurs_on=_JAN_30,
-    ).one()
+    assert (first.due_date, second.due_date) == (_FEB_13, _FEB_13)
     basis = BalanceContext.build(seed_user["user"].id, as_of=_JAN_5).amounts()
-    assert resolve_transfer_amount(jan_30, basis) == Decimal("500.00")
-    assert _shown(seed_user, payment, _JAN_5) == (_JAN_30, _EIGHT_HUNDRED, None)
+    assert resolve_transfer_amount(second, basis) == Decimal("500.00")
+    assert _shown(seed_user, payment, _JAN_5) == (_FEB_13, _EIGHT_HUNDRED, None)

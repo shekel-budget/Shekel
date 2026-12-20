@@ -23,7 +23,8 @@ reused as they are:
   date is typed in the same save (:func:`date_after_move`).  **A standing
   transfer into a card moves the same way** (ruling **plan#2991**), its
   occurrence staying (``repeating_row_move``), and so does the card's
-  worked-out payment (ruling **plan#4823**).
+  worked-out payment on its due dates (ruling **plan#4823**).  The payment a
+  card sends each payday does not move at all (:mod:`._payoff_move`).
   For a one-time payment INTO A LOAN the due date is the installment it
   satisfies, so the re-placed date is graded by the loan-installment guard
   exactly as a hand-typed one is (it reads ``updates["due_date"]``, which

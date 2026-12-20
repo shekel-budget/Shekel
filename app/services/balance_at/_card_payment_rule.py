@@ -27,7 +27,7 @@ from decimal import Decimal
 from functools import cached_property
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
+from app.enums import CardPaymentModeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.credit_card_params import CreditCardParams
 from app.models.transfer_template import TransferTemplate
@@ -38,6 +38,7 @@ from app.services.card_statement import (
 )
 from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
+from app.services.payoff_row import repeats_on_paydays
 
 from ._landing import landing_day
 
@@ -94,7 +95,7 @@ class _Payment:
             dated day for a row outside the plan, which never does, and ruling
             R-G's landing for one asked of a due date.
         on_paydays: Whether it repeats on paydays, so that its date is only its
-            paycheck's (:mod:`._card_payment`'s docstring).
+            paycheck's (:func:`~app.services.payoff_row.repeats_on_paydays`).
         counts_to: The latest date money can carry and still shrink it.
         transfer_id: Its row, whose own money is never a credit against it;
             ``None`` for one asked of a due date, which has no money of its own.
@@ -106,26 +107,6 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
-
-
-def _repeats_on_paydays(definition: TransferTemplate) -> bool:
-    """Return whether *definition* repeats on paydays, each or every few.
-
-    Such a payment's date is only its paycheck's, where any other's is a
-    deadline (:mod:`._card_payment`'s docstring), so the money a payment counts and the
-    statement it pays both ask this.
-
-    Args:
-        definition: The payment's definition, which names its repeat.
-
-    Returns:
-        ``True`` for a repeat counted in paydays.
-    """
-    repeat = definition.recurrence_rule
-    return (
-        repeat is not None
-        and repeat.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
-    )
 
 
 def _payment_of(
@@ -158,14 +139,15 @@ def _payment_of(
         The :class:`_Payment`.  The latest date money can carry and still
         shrink it is *dated_on* for a payment on deadlines, and for one
         repeating on paydays the later of *dated_on* and *paycheck*'s last day
-        (:mod:`._card_payment`'s docstring): a row moved into a paycheck that
-        has ended is dated today (ruling plan#4823), after that paycheck's last
-        day, and money dated by its own day is still its to count.  Its
-        paycheck's last day alone falls before the rule's day there, and the
-        money it counts after that day (:func:`~._card_credits._counted_after`)
-        would come out negative.
+        (:mod:`._card_payment`'s docstring).  A payoff row is never moved
+        (ruling plan#4910), but one can be dated after its paycheck ends: a
+        scheduled payment moved there, which the chooser's Keep leaves as it is
+        when the card's payment is switched to paydays.  Money dated by its own
+        day is still its to count.  Its paycheck's last day alone falls before
+        the rule's day there, and the money it counts after that day
+        (:func:`~._card_credits._counted_after`) would come out negative.
     """
-    on_paydays = _repeats_on_paydays(definition)
+    on_paydays = repeats_on_paydays(definition)
     return _Payment(
         mode=ref_cache.card_payment_mode_member(
             definition.card_payment_settings.mode_id,

@@ -42,6 +42,7 @@ from app.services.cash_ledger import (
     cash_anchor_facts,
     transfer_amount_rule,
 )
+from app.services.payoff_row import is_payoff_row
 from app.services.recurrence import cadence_of, follows_card_due_dates
 from app.services.status_seam import Settlement, recorded_settlement
 from app.services.transfer_legs import TransferLeg
@@ -103,14 +104,15 @@ def _is_an_unstated_payoff(
 ) -> bool:
     """Return whether *transfer* is a payoff booked at the figure the card worked out.
 
-    The card's worked-out payment sent by hand each payday, its figure stated by
+    The card's worked-out payment sent by hand each payday
+    (:func:`~app.services.payoff_row.is_payoff_row`), its figure stated by
     nobody: not typed over on the row (the row then owns its amount), and neither
     typed nor read off a bank line as it was marked
     (:attr:`~app.services.status_seam.Settlement.stated`).
     """
     if transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT:
         return False
-    if repeats_on_due_dates(transfer):
+    if not is_payoff_row(transfer):
         return False
     record = settlement if settlement is not None else recorded_settlement(transfer)
     return record is None or not record.stated

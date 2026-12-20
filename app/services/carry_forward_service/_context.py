@@ -185,9 +185,9 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # would hand out a memo keyed by a bare loan id (BalanceContext).
     #
     # **It holds the pass's price of a card's worked-out payment** (plan#2859),
-    # so the preview names the row's figure as it stands before the move: moved,
-    # the row counts its new paycheck's money too, and that paycheck's total
-    # stays what the card owes.  That answer is the
+    # so the preview names the row's figure as it stands before the press: a
+    # payoff row is cancelled at that figure (ruling plan#4909), and a scheduled
+    # one is priced by its new date once moved.  That answer is the
     # pass's scenario's, so the deriver itself refuses a row of any other
     # (``balance_at._card_payment_doors.card_payment_price``): what a card's
     # payment means in a carried non-baseline scenario is the same undecided
@@ -406,7 +406,9 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     Returns:
         ``{transfer id: its carried date}``, for the placed transfers of
         ``ctx.transfers`` and its standing transfers into a card (ruling
-        **plan#2991**), refused by nothing here.
+        **plan#2991**), refused by nothing here.  A card's payoff row is in
+        neither: the door cancels it where it is, at its own date
+        (``_preview._build_payoff_plan``).
     """
     taken: "set[tuple[int, date]]" = set()
     carried = {}

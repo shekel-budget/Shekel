@@ -115,6 +115,8 @@
                     <span class="badge text-bg-secondary">Discrete</span>
                   {% elif plan.kind == "transfer" %}
                     <span class="badge text-bg-primary">Transfer</span>
+                  {% elif plan.kind == "payoff" %}
+                    <span class="badge text-bg-primary">Card payment</span>
                   {% endif %}
                   {% if plan.blocked %}
                     <span class="badge text-bg-danger">
@@ -179,6 +181,19 @@
                     Move transfer
                     ({{ money(plan.budget) }})
                     to {{ current_period.label }}.
+                  {% elif plan.kind == "payoff" %}
+                    {# The transfer door's words for what it will do (ruling
+                       plan#4909); a blocked one's are its reason, below. #}
+                    {% if plan.blocked %}
+                    Would move this payment
+                    ({{ money(plan.budget) }})
+                    to {{ current_period.label }}.
+                    {% else %}
+                    Put off this payment
+                    ({{ money(plan.budget) }})
+                    until {{ current_period.label }}.
+                    {{ plan.payoff_says }}
+                    {% endif %}
                   {% endif %}
                   {# One batch can hold rows keeping their dates and rows taking
                      new ones (rulings R-BAL33, plan#2976). #}
@@ -220,7 +235,7 @@
       {# Summary line.  Pluralised conditionally and matched to
          the service's same-name properties.  Only counts
          actionable plans -- blocked rows are not in any of the
-         three counts. #}
+         counts.  Card payments are counted only where there are some. #}
       <div class="small text-body-secondary">
         <i class="bi bi-info-circle"></i>
         Summary:
@@ -231,7 +246,10 @@
         discrete defer{{ 's' if preview.discrete_count != 1 else '' }},
         <strong>{{ preview.transfer_count }}</strong>
         transfer{{ '' if preview.transfer_count == 1 else 's' }}
-        move.
+        move{% if preview.payoff_count %},
+        <strong>{{ preview.payoff_count }}</strong>
+        card payment{{ '' if preview.payoff_count == 1 else 's' }}
+        put off{% endif %}.
       </div>
     {% endif %}
   </div>

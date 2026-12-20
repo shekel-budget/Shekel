@@ -63,8 +63,8 @@ row paid late is not paid twice; and a purchase on the row's own day rolls to th
 next row.  In the everything-on-the-card amount, that makes the next payday after
 a purchase the one that pays it off (ruling plan#2910), whichever paycheck the
 purchase's row sits in.  An each-payday row dated after its paycheck ends, which a
-move into a paycheck that has ended does (ruling plan#4823), counts money dated by
-its own day as well (:func:`~._card_payment_rule._payment_of`).
+scheduled payment moved there and kept through a switch to paydays is, counts money
+dated by its own day as well (:func:`~._card_payment_rule._payment_of`).
 
 **Money dated by the day before an overdue row lands counts wherever its window
 ends.**  Only an overdue row has such money, because only its landing day is later
@@ -825,7 +825,8 @@ class CardPayments:
         is dated on or after *on*, and what its rows dated that day ask together,
         each read as every reader reads it -- a worked-out row at the card's
         figure, a row typed over at its own.  Two rows on one day are one payment
-        that day (a row carried into a paycheck that holds another, plan#3734).
+        that day (two scheduled payments moved into one paycheck are each dated
+        its first day, or today once it has started: ruling plan#4823).
 
         **A row dated before *on* and still unmarked is not next**, whatever it
         reads: its money is the grid's to show.  The earliest worked-out row in

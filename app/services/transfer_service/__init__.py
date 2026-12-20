@@ -94,6 +94,7 @@ from app.services.transfer_service._placed import (
     another_transfer_answers,
     date_after_move,
 )
+from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._restore import restore_transfer
 from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
@@ -105,12 +106,14 @@ from app.services.transfer_service._update import (
 )
 
 __all__ = [
+    "PayoffMove",
     "SideDay",
     "TransferSpec",
     "another_transfer_answers",
     "create_transfer",
     "date_after_move",
     "delete_transfer",
+    "payoff_moves",
     "restore_transfer",
     "record_leg_clearing",
     "settle_transfer",

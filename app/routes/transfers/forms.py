@@ -16,6 +16,7 @@ from app.services import (
     match_withdrawal,
     pay_period_service,
     transfer_legs,
+    transfer_service,
 )
 from app.services.card_today import date_left_by_a_move
 from app.services.pay_calendar import calendar_for
@@ -169,6 +170,9 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         date_left_by_a_move=date_left_by_a_move(xfer, calendar),
         page_refusal=page_refusal,
         xfer=xfer, statuses=statuses, categories=categories, periods=periods,
+        # What picking each paycheck does to a card's payoff row, which a move
+        # cancels (ruling plan#4910): empty for every other transfer.
+        payoff_moves=transfer_service.payoff_moves(xfer, periods),
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
         settled=amounts.settled, retained=amounts.retained,

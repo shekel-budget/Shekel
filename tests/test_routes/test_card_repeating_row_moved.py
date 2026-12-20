@@ -7,9 +7,10 @@ passed keeps it.  One dated ahead moves with its paycheck: the new paycheck's fi
 or today if that paycheck has started.  A standing transfer always follows that way, unless
 a new date is typed in the same save.  The row keeps the occurrence it answers, so the
 repeat writes no second row, and its date box opens.  Unchanged: off a card and an envelope.
-**The card's worked-out payment moves too since ruling plan#4823** (task plan#4588), which
-amended plan#2991's exclusion of it (:class:`TestTheCardsOwnPayment`); what that does to the
-money is ``test_card_payment_dated_once.py``'s.
+**The card's worked-out payment on its due dates moves too since ruling plan#4823** (task
+plan#4588), which amended plan#2991's exclusion of it (:class:`TestTheCardsOwnPayment`).
+The payment a card sends each payday is never moved: a later paycheck cancels it (rulings
+plan#4909 and plan#4910), which is ``test_card_payoff_put_off.py``'s.
 
 **The failing control.**  Before this task every move left a repeating row's date alone, so
 each re-dating assertion below read the date its rule gave it, and the figures were the ones
@@ -67,6 +68,7 @@ _JAN_18 = date(2026, 1, 18)
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
 _JAN_25 = date(2026, 1, 25)
+_JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
 _FEB_1 = date(2026, 2, 1)
 _FEB_3 = date(2026, 2, 3)
@@ -500,35 +502,16 @@ class TestUnchanged:
         assert _date_box(auth_client, row) is False
 
 class TestTheCardsOwnPayment:
-    """Ruling plan#4823: the card's worked-out payment moves as a standing transfer does.
+    """Ruling plan#4823: a worked-out payment on due dates moves as a standing transfer does.
+
+    It pays its own statement, so it is its own money wherever it sits.  The payoff row, the
+    payment a card sends each payday, was this class's case too until rulings plan#4909 and
+    plan#4910: it is put off now, never moved (``test_card_payoff_put_off.py``).
 
     **The failing control.**  Until ruling plan#4823 every move left it on its old date
     (ruling plan#2991's exclusion), with its date box closed: each assertion of a new date
-    below read the date it had.  That stale date is what paid the card twice once a figure
-    was typed over a carried row (``test_card_payment_dated_once.py``).
+    below read Jan 27.
     """
-
-    @pytest.mark.usefixtures("on_jan_22")
-    def test_moved_it_follows_its_paycheck_and_pays_once(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """$100 trued up Jan 20, Jan 30's payoff row moved Jan 22 to Feb 13's paycheck.
-
-        It is dated Feb 13, the day its repeat gives a row there (ruling plan#3038), and
-        answers Jan 30 still.  Feb 13's own row is dated that day too, so the moved one,
-        written first, is priced first: it pays the $100.00 and Feb 13's asks $0.00.
-        """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
-        _true_up(card, "100.00", _JAN_20)
-        xfer = _row_of(payoff, _JAN_30)
-
-        _move(auth_client, xfer, seed_periods[3])
-
-        assert _dates(xfer) == (_FEB_13, _JAN_30)
-        assert _date_box(auth_client, xfer) is True
-        assert _reads(xfer, _JAN_22) == Decimal("100.00")
-        assert _reads(_row_of(payoff, _FEB_13), _JAN_22) == _ZERO
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_date_typed_on_it_stands_and_it_may_not_be_cleared(
@@ -536,30 +519,30 @@ class TestTheCardsOwnPayment:
     ):
         """Its box open from the move: empty is refused, Feb 20 typed stands."""
         card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
-        _true_up(card, "100.00", _JAN_20)
-        xfer = _row_of(payoff, _JAN_30)
+        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        xfer = _row_of(scheduled, _JAN_27)
         refused = auth_client.patch(
             f"/transfers/instance/{xfer.id}", data={"due_date": _FEB_3.isoformat()},
         )
         assert refused.status_code == 400
         _move(auth_client, xfer, seed_periods[3])
 
+        assert _date_box(auth_client, xfer) is True
         assert _save(auth_client, xfer, due_date="").status_code == 400
-        assert _dates(xfer) == (_FEB_13, _JAN_30)
+        assert _dates(xfer) == (_FEB_13, _JAN_27)
         response = _save(auth_client, xfer, due_date="2026-02-20")
 
         assert response.status_code == 200, response.data[:400]
-        assert _dates(xfer) == (date(2026, 2, 20), _JAN_30)
+        assert _dates(xfer) == (date(2026, 2, 20), _JAN_27)
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_carried_forward_it_takes_today_and_the_modal_says_so(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Carry Forward on Feb 1 from Jan 16's paycheck: dated Feb 1, answering Jan 16."""
+        """Carry Forward on Feb 1 from Jan 16's paycheck: dated Feb 1, answering Jan 27."""
         card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
-        xfer = _row_of(payoff, _JAN_16)
+        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        xfer = _row_of(scheduled, _JAN_27)
 
         modal = auth_client.get(
             f"/pay-periods/{seed_periods[1].id}/carry-forward-preview",
@@ -567,11 +550,11 @@ class TestTheCardsOwnPayment:
         _carry(auth_client, seed_periods[1])
 
         assert "It will be dated Feb 01, 2026" in " ".join(modal.split())
-        assert _dates(xfer) == (_FEB_1, _JAN_16)
+        assert _dates(xfer) == (_FEB_1, _JAN_27)
         assert xfer.pay_period_id == seed_periods[2].id
 
     @pytest.mark.usefixtures("on_jan_22")
-    def test_a_scheduled_payment_moved_past_its_due_date_takes_the_first_day(
+    def test_moved_past_its_due_date_it_takes_the_first_day(
         self, auth_client, seed_user, seed_periods,
     ):
         """The minimum due Jan 27, moved Jan 22 to Jan 30's paycheck: dated Jan 30.
@@ -581,11 +564,11 @@ class TestTheCardsOwnPayment:
         """
         card = _card(seed_user)
         scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-        xfer = _row_of(scheduled, date(2026, 1, 27))
+        xfer = _row_of(scheduled, _JAN_27)
 
         _move(auth_client, xfer, seed_periods[2])
 
-        assert _dates(xfer) == (_JAN_30, date(2026, 1, 27))
+        assert _dates(xfer) == (_JAN_30, _JAN_27)
 
 
 class TestTheDateBox:

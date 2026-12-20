@@ -235,6 +235,8 @@ def update_transfer(xfer_id):
     # next reader concludes it is not needed.  The gates grade what was
     # SUBMITTED; the service is handed what was MEANT.
     data.pop(as_rendered_field("amount"), None)
+    # A card's payoff row takes no flag from a move: the service door cancels
+    # it where it is and drops the flag with the paycheck (ruling plan#4910).
     if recurs and (amount_authored or period_changed):
         data["is_override"] = True
 

@@ -408,10 +408,14 @@ class TestCarryForward:
 class TestCarryForwardThroughTheBrowser:
     """The modal and the press, each on an untyped row, at Feb 2's paycheck."""
 
-    def test_the_modal_names_the_price_and_the_press_moves_the_row(
+    def test_the_modal_names_the_price_and_the_press_puts_it_off(
         self, read_on_feb_2, auth_client, seed_periods, template,
     ):
-        """Jan 16's paycheck carries into Jan 30's: the modal says $500.00, then it moves."""
+        """Jan 16's paycheck carries into Jan 30's: the modal says $500.00, then it cancels.
+
+        A payoff row is cancelled where it is and the next paycheck's own asks (ruling
+        plan#4909).
+        """
         row_id = _row(template, _JAN_16).id
         source_id = seed_periods[1].id
 
@@ -421,7 +425,9 @@ class TestCarryForwardThroughTheBrowser:
         _body(auth_client.post(f"/pay-periods/{source_id}/carry-forward"))
 
         db.session.expire_all()
-        assert db.session.get(Transfer, row_id).pay_period_id == seed_periods[2].id
+        row = db.session.get(Transfer, row_id)
+        assert row.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        assert row.pay_period_id == source_id
 
 
 class TestTheScreensThatReadThePass:

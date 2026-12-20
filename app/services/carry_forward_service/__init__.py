@@ -57,9 +57,11 @@ from ._execute import carry_forward_unpaid
 from ._preview import (
     BLOCK_AMBIGUOUS_TARGETS,
     BLOCK_CLOSED_TARGET,
+    BLOCK_EARLIER_PAYCHECK,
     BLOCK_NOWHERE_TO_LAND,
     PLAN_KIND_DISCRETE,
     PLAN_KIND_ENVELOPE,
+    PLAN_KIND_PAYOFF,
     PLAN_KIND_TRANSFER,
     CarryForwardPlan,
     CarryForwardPreview,
@@ -76,7 +78,9 @@ __all__ = [
     "PLAN_KIND_ENVELOPE",
     "PLAN_KIND_DISCRETE",
     "PLAN_KIND_TRANSFER",
+    "PLAN_KIND_PAYOFF",
     "BLOCK_AMBIGUOUS_TARGETS",
     "BLOCK_CLOSED_TARGET",
+    "BLOCK_EARLIER_PAYCHECK",
     "BLOCK_NOWHERE_TO_LAND",
 ]

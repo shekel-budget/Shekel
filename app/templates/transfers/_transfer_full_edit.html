@@ -268,9 +268,17 @@
        ``period_id`` rather than ``id``: the calendar distinguishes a paycheck
        a foreign key can point at from a span it merely projected, and only
        the first can be a ``pay_period_id``.  ``period_move_options`` offers
-       saved periods only, so every value here is an int. #}
+       saved periods only, so every value here is an int.
+
+       **A card's payoff row does not move: a later paycheck cancels it and
+       each unpaid one before that paycheck, and an earlier one is refused**
+       (ruling plan#4910).  ``payoff_moves`` is what the save would do for each
+       paycheck offered, in the transfer door's own words, and the one for the
+       paycheck picked is shown before the save:
+       ``static/js/pay_period_caption.js`` only picks which.  Empty for any
+       other transfer, so no caption renders. #}
     {% if periods %}
-    <div class="mb-2">
+    <div class="mb-2"{{ ' data-pay-period-captions' if payoff_moves and not locked else '' }}>
       <label class="form-label mb-0 small">Pay Period</label>
       <select name="pay_period_id" class="form-select form-select-sm"
               {{ 'disabled' if locked else '' }}>
@@ -280,6 +288,14 @@
         </option>
         {% endfor %}
       </select>
+      {% if payoff_moves and not locked %}
+      <div aria-live="polite">
+        {% for period_id, move in payoff_moves.items() %}
+        <div class="form-text small{{ ' text-danger' if move.refused else '' }}"
+             data-for-pay-period="{{ period_id }}" hidden>{{ move.says }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
     {% endif %}
 
@@ -344,8 +360,9 @@
        legs read.
 
        **Into a card a move leaves a repeating transfer's date the owner's**, a
-       standing one's (ruling plan#2991) and the card's worked-out payment's (ruling
-       plan#4823; ``card_today.date_left_by_a_move``): its box opens, and
+       standing one's (ruling plan#2991) and that of the card's worked-out payment
+       on its due dates (ruling plan#4823; ``card_today.date_left_by_a_move``): its
+       box opens, and
        it may move but not clear. #}
     <div class="mb-2">
       <label class="form-label mb-0 small">Due Date</label>

@@ -73,7 +73,7 @@ def _line(external_id, *, day=_OCT_8, amount=_COFFEE, description="COFFEE"):
     )
 
 
-def _record(monkeypatch, seed_user, lines, name="feed.dat"):
+def _record(monkeypatch, seed_user, lines, name="lines.dat"):
     """Record *lines* through the door, as one file stating them.
 
     The parse is the only thing replaced, and only for this call; the file
@@ -159,11 +159,11 @@ class TestTheIdStaysWithItsLine:
     ):
         """The ruling's own example, end to end.
 
-        A feed records a $42.17 coffee on Oct 8 as ``TRN-881``; ANOTHER
+        One source records a $42.17 coffee on Oct 8 as ``TRN-881``; ANOTHER
         source then shows the same coffee, so the one line has two imports
-        behind it, one per source.  The feed's import is undone: the line
-        stays on the other source's sighting, and so does the id, though no
-        sighting of the feed's own source shows the line any more.  A file
+        behind it, one per source.  The first source's import is undone: the
+        line stays on the other source's sighting, and so does the id, though
+        no sighting of the first source shows the line any more.  A file
         sending ``TRN-881`` dated Oct 9 is refused, so the bank side of Oct
         8-9 stays $42.17.  Two rules would have recorded the Oct 9 line beside
         the Oct 8 one, $84.34, and this case fails under each: the rule

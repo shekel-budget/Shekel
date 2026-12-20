@@ -664,7 +664,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
     ):
         """Finding **BI-504** at the door: the line's merchant follows its sightings.
 
-        One line, two imports, two WORDS (the cross-source shape the feed
+        One line, two imports, two WORDS (the shape a second source
         brings; staged through the builders because one CSV source refuses
         its own restatement).  The FIRST import named ``COFFEE`` and is
         deleted; the line survives on the second's sighting, its merchant

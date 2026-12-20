@@ -10,9 +10,10 @@ importer.
 **One adapter today, and that is a scope decision rather than an oversight.**
 SECU's checking CSV is the only format the developer's own accounts need for
 this leaf: the Capital One card export has no Shekel account to be imported
-into until the credit-card arc creates one, and ``X-f6b``'s automated source is
-its own step.  What this module buys with one entry is that the second one
-costs nothing structural -- which is the whole of R-FP.
+into until the credit-card arc creates one (card plan#1242), and the SimpleFIN
+feed that was to be the second was dropped after a trial (ruling **plan#4833**).
+What this module buys with one entry is that the second one costs nothing
+structural -- which is the whole of R-FP.
 """
 
 from __future__ import annotations

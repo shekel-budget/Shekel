@@ -139,8 +139,8 @@ class SpanAgreement:
             window SPANS is the adapter's: the SECU CSV, the only adapter
             today, declares its own first..last line day, so a quiet day at
             either edge of a statement still reads as un-imported, which
-            refuses more than it must and never less.  A feed sync will
-            declare the window it requested, quiet days included -- and the
+            refuses more than it must and never less.  A source that states
+            its own range would declare that, quiet days included -- and the
             comparison, which draws only from the account's first recorded
             line to the later of its last and the books' last record, would
             then hold imported days it never compares (finding

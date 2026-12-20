@@ -373,8 +373,8 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         not hold.
 
         **The second bank line is what makes the case real rather than
-        arranged**: the pass offers only rows inside the span its statements
-        cover (``_rows_the_bank_never_showed``), so a row in a period no
+        arranged**: the pass offers a PLANNED row only inside the span its
+        statements cover (``_rows_the_bank_never_showed``), so one in a period no
         statement reaches is a candidate NOWHERE -- and a case that skipped
         the line would have been asserting against that bound instead of
         against this one.

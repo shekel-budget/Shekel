@@ -643,6 +643,18 @@ EVT_MERCHANT_RULE_STATED = _register(
     "are the only record of what was said before.",
 )
 
+EVT_STATEMENT_DOOR_REFUSED = _register(
+    "statement_door_refused", BUSINESS,
+    "A statement door refused the request with a designed refusal -- the "
+    "sentence the owner read -- and wrote nothing (finding plan#1464: a "
+    "refusal used to reach the screen and no log line, so an operator reading "
+    "the log after the fact had no trail of it).  Logged at WARNING by the "
+    "two statement door helpers when a refusal stops the whole request, "
+    "carrying the refusal's class and never its sentence.  Not this event: a "
+    "form its schema refuses, an item a pass refused in its own savepoint, a "
+    "merchant-rule form's refusal, or a database error, which is the "
+    "handled-error path with its traceback.",
+)
 
 # ── Performance events (request lifecycle) ─────────────────────────
 

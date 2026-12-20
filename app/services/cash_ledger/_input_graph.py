@@ -62,6 +62,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import NamedTuple
 
 from sqlalchemy import inspect
@@ -76,6 +77,10 @@ from app.services import amount_ownership, template_amount_service
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 from ._amount_rule import AmountRule, transfer_amount_rule
+
+#: ``selectinload``'s depth for a relationship followed until a level holds
+#: no row (``recursion_depth=-1``).
+_EVERY_LEVEL = -1
 
 
 @dataclass(frozen=True)
@@ -110,12 +115,18 @@ class PricingInput:
             nothing.  It is what keeps the test exact (ruling plan#4122,
             "exactly as today"; ruling plan#4594): an object is missing
             nothing the rules do not read for it.
+        recurs: Whether the relationship leads to rows of its own table and
+            is read again off each of them.  The one such input is the money
+            carried into a row: an envelope carried forward may have been
+            carried into itself, so a chain is read to its end
+            (:func:`_beneath`).
     """
 
     table: type
     key: str
     beneath: tuple[PricingInput, ...] = ()
     read_when: Callable[[object], bool] | None = None
+    recurs: bool = False
 
 
 def _relation_of(node: PricingInput) -> QueryableAttribute:
@@ -132,6 +143,42 @@ def _relation_of(node: PricingInput) -> QueryableAttribute:
         The instrumented attribute, read off the node's table now.
     """
     return getattr(node.table, node.key)
+
+
+def _beneath(node: PricingInput) -> tuple[PricingInput, ...]:
+    """Return the inputs read off each object *node*'s relationship holds.
+
+    :attr:`PricingInput.beneath`, and for a relationship that recurs the node
+    itself again.
+
+    Args:
+        node: A node of the declared graph.
+
+    Returns:
+        The nodes, in declared order; the same tuple object for one node
+        every time, which is what lets :func:`_reads_free` name a graph by its
+        identity.
+    """
+    if not node.recurs:
+        return node.beneath
+    return _beneath_again(node)
+
+
+@lru_cache(maxsize=None)
+def _beneath_again(node: PricingInput) -> tuple[PricingInput, ...]:
+    """Return :func:`_beneath` for a node that recurs, built once per node.
+
+    Cached for the identity :func:`_beneath` promises rather than for speed.
+    The cache holds one entry per recurring node, so it is bounded by the
+    graph and never by the rows walked.
+
+    Args:
+        node: A node that ``recurs``.
+
+    Returns:
+        Its ``beneath`` and then itself.
+    """
+    return (*node.beneath, node)
 
 
 def _names_its_pricing_relation(row) -> bool:
@@ -272,13 +319,38 @@ DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
     TransferTemplate: _TRANSFER_DEFINITION_INPUTS,
 }
 
-#: What the amount RULES read: what a row's or a transfer's amount IS
-#: (``cash_ledger.amounts_by_key``).  Each relationship only under a
-#: declaration, since rule 1 reads the row's columns alone; a transfer's pay
-#: period only under rule 4, which dates a loan payment's installment off
-#: it, and after the ``template`` node, since asking whether rule 4 prices a
-#: transfer reads its definition and settings row.
-PRICING: Mapping[type, tuple[PricingInput, ...]] = {
+# The money carried INTO a row (plan step balance:X-ax, ruling plan#4052): the
+# settled envelopes a carry-forward linked into it, whose unspent budgets the
+# row's amount adds (``_amount_source._resolve_transaction_amount``).  Read off
+# every row, since no column of the row says whether one was: the link is on
+# the source, and a second record of it here would be a second home (rule 14).
+# A source's purchases and what prices its budget are read beneath it, and the
+# envelopes carried into IT, level by level to the end of the chain.  Every
+# linked source still carries: a deleted one holds no link
+# (``ck_transactions_carry_not_from_a_deleted_row``).  The definition is a
+# source's own node even though a source and its target name one definition
+# (``fk_transactions_rolled_into``): a target its owner re-priced reads no
+# definition, and its source still does.
+_CARRIED_FROM = PricingInput(
+    Transaction, "carried_from",
+    (
+        PricingInput(Transaction, "entries"),
+        PricingInput(
+            Transaction, "template", DEFINITION[TransactionTemplate],
+            read_when=_names_its_pricing_relation,
+        ),
+    ),
+    recurs=True,
+)
+
+#: What the amount RULES read: what a row's or a transfer's OWN amount is,
+#: before any money carried into it (``cash_ledger.own_amounts_by_key``).
+#: Each relationship only under a declaration, since rule 1 reads the row's
+#: columns alone; a transfer's pay period only under rule 4, which dates a
+#: loan payment's installment off it, and after the ``template`` node, since
+#: asking whether rule 4 prices a transfer reads its definition and settings
+#: row.
+OWN_PRICING: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(
             Transaction, "template", DEFINITION[TransactionTemplate],
@@ -292,6 +364,14 @@ PRICING: Mapping[type, tuple[PricingInput, ...]] = {
         ),
         PricingInput(Transfer, "pay_period", read_when=_priced_by_rule_4),
     ),
+}
+
+#: What a row's or a transfer's amount IS reads (``cash_ledger.amounts_by_key``):
+#: the rules' own inputs, and for a row the envelopes carried into it.  No
+#: carry reaches a transfer.
+PRICING: Mapping[type, tuple[PricingInput, ...]] = {
+    Transaction: (*OWN_PRICING[Transaction], _CARRIED_FROM),
+    Transfer: OWN_PRICING[Transfer],
 }
 
 #: What a VALUATION reads: what an item is WORTH
@@ -355,11 +435,29 @@ def _load_options(inputs: Iterable[PricingInput]) -> tuple:
     Returns:
         A tuple of SQLAlchemy loader options, splatted into ``Query.options``.
     """
-    return tuple(
-        selectinload(_relation_of(node)).options(*_load_options(node.beneath))
-        if node.beneath else selectinload(_relation_of(node))
-        for node in inputs
+    return tuple(_load_option(node) for node in inputs)
+
+
+def _load_option(node: PricingInput):
+    """Return the ``selectinload`` chain that loads *node* and all beneath it.
+
+    A relationship that recurs is followed to the end of its chain, its
+    ``beneath`` loaded at every level: one statement per input per LEVEL of
+    the deepest chain the set holds, never one per row, and nothing beneath a
+    level that holds no row.
+
+    Args:
+        node: A node of the declared graph.
+
+    Returns:
+        The SQLAlchemy loader option.
+    """
+    load = selectinload(
+        _relation_of(node),
+        recursion_depth=_EVERY_LEVEL if node.recurs else None,
     )
+    beneath = _load_options(node.beneath)
+    return load.options(*beneath) if beneath else load
 
 
 class _Missing(NamedTuple):
@@ -427,8 +525,11 @@ def _inputs_missing(
       through, so it and what it holds are left alone, and pricing it raises
       where it always did.
 
-    Each object is judged once per call: a definition shared by a thousand
-    rows is walked, and reported, once.
+    Each object is judged once per call under each graph it is reached by: a
+    definition shared by a thousand rows is walked, and reported, once.  A row
+    can be reached by two, as an item of the set and as an envelope carried
+    into another item, and the second asks more of it (its purchases), so a
+    verdict under one is never the other's answer.
 
     **The check itself never fetches, and that fixes when a condition is
     asked.**  A ``read_when`` reads the object's own columns and the nodes
@@ -451,8 +552,8 @@ def _inputs_missing(
     Args:
         rows: The rows (or definitions) to judge, each of a table *graph*
             names.
-        graph: :data:`PRICING`, :data:`VALUATION`, :data:`SETTLEMENT`,
-            :data:`PROJECTION` or :data:`DEFINITION`.
+        graph: :data:`OWN_PRICING`, :data:`PRICING`, :data:`VALUATION`,
+            :data:`SETTLEMENT`, :data:`PROJECTION` or :data:`DEFINITION`.
 
     Returns:
         The objects the loader must re-select, each with what it misses, in
@@ -461,7 +562,7 @@ def _inputs_missing(
     Raises:
         KeyError: For a row of a table *graph* does not name.
     """
-    judged: dict[int, bool] = {}
+    judged: dict[tuple[int, int], bool] = {}
     report: list[_Missing] = []
     for row in rows:
         _reads_free(row, graph[type(row)], judged, report)
@@ -469,7 +570,7 @@ def _inputs_missing(
 
 
 def _reads_free(
-    obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
+    obj, inputs: tuple[PricingInput, ...], judged: dict[tuple[int, int], bool],
     report: list[_Missing],
 ) -> bool:
     """Return whether reading *inputs* off *obj*, and all beneath it, fetches nothing.
@@ -482,9 +583,11 @@ def _reads_free(
     Args:
         obj: A row, or an object a row's graph reaches.
         inputs: The nodes read off *obj*.
-        judged: Each object already judged in this call, by ``id()``, with
-            its verdict: ``True`` where it and everything beneath it read
-            free.
+        judged: Each object already judged in this call, by its ``id()`` and
+            that of the *inputs* it was judged under, with its verdict:
+            ``True`` where it and everything beneath it read free.  The
+            graph's tuples live as long as the module (:func:`_beneath`), so
+            an ``id()`` names one.
         report: The call's report, which *obj* joins where it misses
             something of its own.
 
@@ -492,8 +595,9 @@ def _reads_free(
         ``True`` when neither *obj* nor any object beneath it would issue a
         statement; ``True`` too for a detached object, which is left alone.
     """
-    if id(obj) in judged:
-        return judged[id(obj)]
+    key = (id(obj), id(inputs))
+    if key in judged:
+        return judged[key]
     state = inspect(obj)
     free = True
     if state.persistent or state.pending or state.transient:
@@ -504,12 +608,12 @@ def _reads_free(
         if expired or missing:
             report.append(_Missing(obj, missing))
         free = held_free and not expired and not missing
-    judged[id(obj)] = free
+    judged[key] = free
     return free
 
 
 def _nodes_missing(
-    obj, inputs: tuple[PricingInput, ...], judged: dict[int, bool],
+    obj, inputs: tuple[PricingInput, ...], judged: dict[tuple[int, int], bool],
     report: list[_Missing], *, askable: bool,
 ) -> tuple[tuple[PricingInput, ...], bool]:
     """Return the nodes of *inputs* *obj* misses, and whether all it holds reads free.
@@ -517,7 +621,7 @@ def _nodes_missing(
     Each node in its declared order: skipped where its ``read_when`` is
     asked and says the rules do not read it; missing where it is not loaded
     on a persistent *obj* (:func:`_holds`); otherwise each object it holds is
-    judged under the node's ``beneath`` (:func:`_reads_free`).  A node of a
+    judged under what is read beneath it (:func:`_beneath`).  A node of a
     pending or transient *obj* that is not loaded is no miss, since reading
     it fetches nothing.  The ``read_when`` is asked only while *askable*:
     once a node is missing or holds an object that does not read free, every
@@ -548,7 +652,7 @@ def _nodes_missing(
                 askable = False
             continue
         for held in _held(node, inspect(obj).dict[node.key]):
-            if not _reads_free(held, node.beneath, judged, report):
+            if not _reads_free(held, _beneath(node), judged, report):
                 held_free = askable = False
     return tuple(missing), held_free
 

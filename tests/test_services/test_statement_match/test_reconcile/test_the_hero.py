@@ -15,7 +15,7 @@ from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpa
 from app.services.statement_import import RecordedRun
 from app.services.statement_match._release import acts_of
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from tests.test_services.test_statement_match.test_reads_lineless import _planted_lineless
 

@@ -452,7 +452,7 @@ def entry_list_view(
             silent withdrawal ruling **R-CC80** forbids.
 
     Returns:
-        The seven keys the template consumes:
+        The eight keys the template consumes:
 
           - ``entries``: the list as given.
           - ``accounts``: the tuple as given.  The template renders its
@@ -476,7 +476,7 @@ def entry_list_view(
             recorded, so their money has left the account and their envelope is
             no longer holding their budget back.  It is the SAME fact the
             reservation buckets on
-            (``cash_ledger._amounts._entry_checking_impact``), decided HERE in
+            (``cash_ledger.unspent_budget``), decided HERE in
             Python; the template renders the answer and never re-derives it.
           - ``removals`` (dict[int, PurchaseRemoval]): each purchase's
             :class:`~app.services.entry_service._removals.PurchaseRemoval`
@@ -485,12 +485,16 @@ def entry_list_view(
             posts back with it (plan step ``credit_card:CC-5-4a-5``).
           - ``owner_viewing`` (bool): whether those controls may name the
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
+          - ``purchases_closed`` (str | None): the purchase doors' own
+            refusal, printed where the add form would stand, or ``None``
+            where they admit a change (ruling **plan#4901**).
     """
     return {
         "removals": {
             entry.id: controls.removals[entry.id] for entry in entries
         },
         "owner_viewing": controls.owner_viewing,
+        "purchases_closed": controls.closed,
         "entries": entries,
         "accounts": accounts,
         "remaining": compute_remaining(budget, entries),
@@ -523,7 +527,7 @@ def compute_remaining(
     at the budget -- was put to the developer with those numbers and refused,
     because it breaks the identity every surface that renders this depends on
     (``sum(entries) + remaining == budget``) and because
-    ``cash_ledger._amounts._entry_checking_impact`` already reads the plan the
+    ``cash_ledger.unspent_budget`` already reads the plan the
     same way: its own derivation says that treating a refund as spending
     nothing further *is the opposite of what a reservation is for*.
 

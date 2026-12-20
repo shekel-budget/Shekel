@@ -27,8 +27,8 @@ presses, in the order the doors force:
 3. **The never-moved rows** (:func:`_cancel`, :func:`_delete`): each row cancelled, which is
    TWO presses of its full edit, Status to Projected and then the card's Cancel button, because
    the cancel door takes only a Projected row and every one of these is Paid; and each envelope
-   line deleted by its X.  **The line list renders no X under a Paid envelope**
-   (``purchases_closed`` in ``grid/_transaction_entries.html``), and the sheet's lines can
+   line deleted by its X.  **The line list rendered no X under a Paid envelope**
+   when these acts ran (it does since ruling plan#4901), and the sheet's lines can
    sit under one, so on ruling **plan#2439** such a line is removed as that list's own notice
    says: Status to Projected, the X, the card's Paid button, then "Money moved on" set back to
    the day the envelope carried.  Measured 2026-10-31 on copies of the acts-1-16 restore: the
@@ -564,8 +564,8 @@ def _cancelled(run: Run, txn_id: int) -> None:
 def _closed_on(txn_id: int) -> "date | None":
     """Return the day envelope *txn_id* closed on, or ``None`` while it is open.
 
-    Closed is the settled band, the predicate the line list withdraws its X on
-    (``purchases_closed`` in ``grid/_transaction_entries.html``).
+    Closed is the settled band, the predicate the line list withdrew its X on
+    when these acts ran (ruling **plan#4901** gives it back).
     """
     txn = db.session.get(Transaction, txn_id)
     return txn.settled_on if txn.status.is_settled else None
@@ -574,7 +574,7 @@ def _closed_on(txn_id: int) -> "date | None":
 def _delete(run: Run, number: int, row: dict, gone: "frozenset[int]") -> None:
     """Delete one never-moved envelope line by its X, reopening a closed envelope around it.
 
-    A closed envelope's list renders no X, so on ruling **plan#2439** the
+    A closed envelope's list rendered no X, so on ruling **plan#2439** the
     owner reopens it in its full edit, presses the X, closes it again, and
     types back the day it closed on, which the re-close would otherwise move
     to the day of the act.

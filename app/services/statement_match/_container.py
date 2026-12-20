@@ -681,9 +681,9 @@ def close_container(
         # **A row created to hold something that has already happened says
         # so.**  A first version justified this by calling a Projected `$0.00`
         # row "carry-forward bait that would roll a NEGATIVE leftover", which is
-        # measurably FALSE -- ``carry_forward_service`` clamps its leftover with
-        # ``max(Decimal("0"), budget - entries)`` in both its preview and its
-        # execute arm.  Found by adversarial design review 2026-08-19.
+        # measurably FALSE -- an unspent budget is floored at zero by its one
+        # producer (``cash_ledger.unspent_budget``).  Found by adversarial
+        # design review 2026-08-19.
         #
         # The real reason is narrower and holds: this row records money that has
         # ALREADY left the account, and the app's vocabulary for that is the

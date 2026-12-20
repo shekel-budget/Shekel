@@ -42,9 +42,9 @@ from ._builders import (
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
+    generate_row_of,
     last_covered_day,
     payback_row_of,
-    rhythm_of,
 )
 
 
@@ -434,6 +434,79 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
             # purchase made three days before its paycheck opened is dated by
             # the day it was made.
             assert row.expected_window == (made_on, made_on)
+
+
+class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
+    """The envelope's identity across paychecks, read where the row is built.
+
+    Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI19**: the
+    double-count safeguard asks whether a purchase sits inside the envelope a
+    merchant's rule files into, and a rule names a definition rather than one
+    paycheck's row of it.  ``test_spending_already_held`` grades that answer
+    through the whole pass; these grade the PRODUCER, for the reason the class
+    above states.
+    """
+
+    def test_purchases_in_TWO_paychecks_of_one_envelope_name_ONE_definition(
+        self, app, db, seed_user,
+    ):
+        """Two rows of Groceries, one definition; Gas is another.
+
+        The two Groceries rows differ and their definition does not, so a
+        constructor that filled the field from the parent's own id would name
+        two definitions here.
+        """
+        later = a_later_period(seed_user)
+        groceries = a_transaction(
+            seed_user, name="Groceries", is_envelope=True,
+        )
+        next_groceries = generate_row_of(groceries.template, later)
+        gas = a_transaction(seed_user, name="Gas", is_envelope=True)
+        first, second, other = (
+            a_purchase(seed_user, parent)
+            for parent in (groceries, next_groceries, gas)
+        )
+        db.session.commit()
+
+        rows = [
+            _candidate(seed_user, entry.id, RowKind.PURCHASE)
+            for entry in (first, second, other)
+        ]
+
+        assert [row.parent_id for row in rows] == [
+            groceries.id, next_groceries.id, gas.id,
+        ]
+        assert groceries.id != next_groceries.id
+        assert [row.envelope_definition_id for row in rows] == [
+            groceries.template_id, groceries.template_id, gas.template_id,
+        ]
+        assert groceries.template_id != gas.template_id
+
+    def test_a_row_and_a_PAYMENT_are_in_no_envelope(
+        self, app, db, seed_user,
+    ):
+        """A bill's own definition is not an envelope it is in.
+
+        The safeguard's container half counts PURCHASES, and this field is the
+        whole of how it tells one: a payment naming its bill's definition here
+        would be counted as spending inside it.
+        """
+        planned = a_transaction(seed_user, name="Electricity")
+        paid = a_transaction(
+            seed_user, name="Water", status=StatusEnum.DONE,
+            settled_on=seed_user["bootstrap_period"].start_date,
+        )
+        db.session.commit()
+        [payment] = paid.entries
+
+        row = _candidate(seed_user, planned.id, RowKind.TRANSACTION)
+        settlement = _candidate(seed_user, payment.id, RowKind.SETTLEMENT)
+
+        assert planned.template_id is not None
+        assert row.envelope_definition_id is None
+        assert paid.template_id is not None
+        assert settlement.parent_id == paid.id
+        assert settlement.envelope_definition_id is None
 
 
 class TestAReconciledDayIsABoundAndNotAnObservation:

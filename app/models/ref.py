@@ -676,8 +676,8 @@ class StatementSource(db.Model):
     statement several ways and the ways carry different facts.
 
     One value today, ``secu_checking_csv``.  Later adapters -- SECU's OFX, the
-    Capital One card, and ``X-f6b``'s automated SimpleFIN feed -- INSERT a row
-    here, because a new source is data and never schema.
+    Capital One card -- INSERT a row here, because a new source is data and
+    never schema.
 
     Why the member names a format rather than an institution, and why an
     adapter without an external transaction id loses nothing, are both measured

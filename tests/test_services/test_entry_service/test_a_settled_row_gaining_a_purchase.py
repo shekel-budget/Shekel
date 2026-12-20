@@ -28,14 +28,12 @@ from ._helpers import _make_entry
 
 
 class TestASettledRowMayStillGAINAPurchase:
-    """Plan step ``bank_import:X-f6a-3b``: the ADD is its own rule.
+    """Plan step ``bank_import:X-f6a-3b``: a closed envelope can still gain one.
 
-    **Adding a purchase and removing one are not the same question**, and
-    keeping them under one refusal made the evidenced direction share a guard
-    with the optimistic one.  Removing a purchase shrinks a recorded cost on
-    nothing but the user's second thoughts.  Adding one to a row whose figure IS
-    its purchases raises that cost by exactly the figure a bank statement just
-    showed -- which is the whole of what the statement importer does.
+    Adding one to a row whose figure IS its purchases raises what it cost by
+    exactly the figure a bank statement just showed, which is the whole of what
+    the statement importer does.  Changing or removing one is the same rule
+    since ruling **plan#4901** (``test_a_settled_rows_purchases.py``).
 
     **The rule is about the row's FIGURE, not its status**, and the two bases
     behave oppositely (measured on a production clone 2026-08-18):
@@ -56,7 +54,7 @@ class TestASettledRowMayStillGAINAPurchase:
         publishing an inflow, while the true-up moved `$0.00` so the
         spending was not recorded at all.)
 
-    :func:`~app.services.entry_service._doors._reject_settled_addition` is the
+    :func:`~app.services.entry_service.closed_purchases_refusal` is the
     only thing that makes the second state unrepresentable --
     ``cash_ledger.movement_cash_leg`` states no precondition and cannot see
     one.
@@ -255,7 +253,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 (fact.delta for fact in cash_ledger.settled_cash_facts(account_id, scenario_id)),
                 Decimal("0.00"),
             ) == facts_before - Decimal("12.00")
-            assert entry_service.removal_refusal(txn) is None
+            assert entry_service.closed_purchases_refusal(txn) is None
 
     def test_the_state_the_refusal_prevents_publishes_a_DOUBLE_COUNT(
         self, app, db, seed_user, seed_entry_template,
@@ -264,7 +262,7 @@ class TestASettledRowMayStillGAINAPurchase:
 
         ``movement_cash_leg`` is TOTAL in every other direction and states no
         precondition here, so nothing but
-        :func:`~app.services.entry_service._doors._reject_settled_addition`
+        :func:`~app.services.entry_service.closed_purchases_refusal`
         keeps this unrepresentable.  A test that only asserted the refusal
         would pass just as well if the underlying state were harmless -- so
         this one builds it through the ORM, past every door, and measures what

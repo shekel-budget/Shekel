@@ -6,7 +6,10 @@ from datetime import date
 import logging
 import re
 
-from app.models.statement_import import StatementImport
+import pytest
+
+from app.models.statement_import import BankStatementLine, StatementImport
+from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 from tests.test_services.test_statement_import import _csv_builder as build
 
@@ -327,6 +330,93 @@ class TestTheAccountPageLinksHere:
         assert "no balance was recorded from it" in message
         assert category == "warning"
 
+    def test_a_file_after_a_GAP_says_the_record_did_not_reach_it(
+        self, auth_client, db, seed_user,
+    ):
+        """Ruling **bank_import:R-BI35**, on the receipt.
+
+        A level stands (the first file's, at 03-03: 100.00 - 25.00 +
+        1,500.00 = 1,575.00, solved on its own chain) and this file opens on
+        03-10 with 03-04..03-09 imported by nobody, so nothing recorded
+        prices the day before it.  Until the ruling this took the ASSUMED
+        arm and read as an ordinary placement at 03-10.  Now the claim is
+        unsolved for a cause the other unplaced sentence does not name -- the
+        record did not REACH the file, rather than reaching it and
+        disagreeing -- and the receipt says which, and what closes it (the
+        span that is missing).
+        """
+        _upload(auth_client, seed_user["account"].id, _payload())
+
+        response = _upload(
+            auth_client, seed_user["account"].id,
+            build.build(
+                build.chained(
+                    "100.00",
+                    [(date(2026, 3, 10), "-4.00", "POINT OF SALE DEBIT L340 X")],
+                    with_running=False,
+                ),
+                balance_as_of="03/10/2026", stated_balance="1571.00",
+            ),
+            filename="after-a-gap.csv",
+        )
+        toasts = _flash_toasts(response.get_data(as_text=True))
+
+        assert len(toasts) == 1
+        category, message = toasts[0]
+        assert (
+            "It states 1571.00 as of 2026-03-10, but the statements already "
+            "recorded for this account give no balance for the day before "
+            "2026-03-10" in message
+        )
+        assert "Importing the span that is missing" in message
+        assert "no balance was recorded from it" in message
+        assert "which no day it covers reconciles" not in message
+        assert category == "warning"
+        # ...and it placed nothing: the first file's level stands alone.
+        [(level, _release)] = bank_levels(seed_user["account"].id)
+        assert level.observed_on == date(2026, 3, 3)
+
+    def test_a_SECOND_file_after_the_gap_is_not_told_its_day_before_is_missing(
+        self, auth_client, db, seed_user,
+    ):
+        """The same sentence where the record DOES cover the day before.
+
+        The first file proves 1,575.00 at 03-03, the second (03-10) falls
+        after a gap and places nothing, and this one follows straight on from
+        it on 03-11.  03-10's line is recorded, so a sentence saying nothing
+        recorded covers or reaches the day before 03-11 would be false: what
+        is missing is a balance for it.
+        """
+        account_id = seed_user["account"].id
+        _upload(auth_client, account_id, _payload())
+
+        def _one_line_on(day, stated):
+            return _upload(
+                auth_client, account_id,
+                build.build(
+                    build.chained(
+                        "100.00",
+                        [(date(2026, 3, day), "-4.00", "POINT OF SALE DEBIT L340 X")],
+                        with_running=False,
+                    ),
+                    balance_as_of=f"03/{day}/2026", stated_balance=stated,
+                ),
+                filename=f"march-{day}.csv",
+            )
+
+        _one_line_on(10, "1571.00")
+        response = _one_line_on(11, "1567.00")
+        _category, message = _flash_toasts(response.get_data(as_text=True))[0]
+
+        assert (date(2026, 3, 10),) in db.session.query(
+            BankStatementLine.posted_on,
+        ).all()
+        assert (
+            "It states 1567.00 as of 2026-03-11, but the statements already "
+            "recorded for this account give no balance for the day before "
+            "2026-03-11" in message
+        )
+
     def test_a_file_stating_NO_balance_says_there_was_none_to_check(
         self, auth_client, db, seed_user,
     ):
@@ -366,6 +456,72 @@ class TestTheAccountPageLinksHere:
         assert "placed at 2026-03-03" in message
         assert "states it as of 2026-03-09" in message
 
+    @pytest.mark.parametrize(
+        "stated, placed_on, says",
+        [
+            # The first file's record works back to 120.00 before 03-01
+            # (100.00 at 03-01, plus the 20.00 charged that day), and
+            # 120.00 - 20.00 - 25.00 + 1,500.00 - 4.00 = 1,571.00 at 03-04.
+            ("1571.00", date(2026, 3, 4), "agrees with the statements already"),
+            # No day's closing is 999.00, and the record it was checked
+            # against lies INSIDE the file: the sentence says when that was
+            # recorded, never that it lies before the file.
+            (
+                "999.00", None,
+                "which no day it covers reconciles with what was already "
+                "recorded before it was imported",
+            ),
+        ],
+    )
+    def test_a_LONGER_export_is_checked_against_the_balance_INSIDE_it(
+        self, auth_client, db, seed_user, stated, placed_on, says,
+    ):
+        """Ruling **plan#4859**, on the receipt: the record reached this file.
+
+        The first file proves 1,575.00 at 03-03 over 03-02..03-03.  This one
+        starts a day earlier and ends a day later, so nothing prices the day
+        before it and its opening is worked back from the record inside it.
+        Neither outcome may read as the gap's: no span is missing.
+        """
+        _upload(auth_client, seed_user["account"].id, _payload())
+
+        response = _upload(
+            auth_client, seed_user["account"].id,
+            build.build(
+                build.chained(
+                    "120.00",
+                    [
+                        (date(2026, 3, 1), "-20.00", "POS DEBIT (Food Lion)"),
+                        *_ENTRIES,
+                        (date(2026, 3, 4), "-4.00", "POS DEBIT (Food Lion)"),
+                    ],
+                    with_running=False,
+                ),
+                balance_as_of="03/04/2026", stated_balance=stated,
+            ),
+            filename="longer.csv",
+        )
+        toasts = _flash_toasts(response.get_data(as_text=True))
+
+        assert len(toasts) == 1
+        category, message = toasts[0]
+        assert says in message
+        assert "Importing the span that is missing" not in message
+        assert category == ("warning" if placed_on is None else "success")
+        # It adds lines on 03-01 and 03-04 and none inside 03-02..03-03, so the
+        # first file's placement stands and the receipt withdraws nothing.
+        assert "placements were released" not in message
+        longer = (
+            db.session.query(StatementImport)
+            .filter_by(file_name="longer.csv").one()
+        )
+        assert _placed_on(seed_user["account"].id, longer.id) == placed_on
+        first = (
+            db.session.query(StatementImport)
+            .filter(StatementImport.id != longer.id).one()
+        )
+        assert _placed_on(seed_user["account"].id, first.id) == date(2026, 3, 3)
+
     def test_the_receipt_says_how_many_PLACEMENTS_the_import_released(
         self, auth_client, db, seed_user, caplog,
     ):
@@ -401,8 +557,8 @@ class TestTheAccountPageLinksHere:
 
         toasts = _flash_toasts(response.get_data(as_text=True))
         assert any(
-            "1 other import(s) had placed a stated balance at or after the "
-            "earliest day this file adds a line on, so those placements were "
+            "1 other import(s) had placed a stated balance worked out from "
+            "days this file adds a line to, so those placements were "
             "released" in message
             for _, message in toasts
         )
@@ -627,21 +783,27 @@ class TestTheAccountPageLinksHere:
         )
         assert "inserted.csv" not in badge.group(1)
 
-    def test_the_NOT_PLACED_badge_states_its_one_cause(
+    def test_the_NOT_PLACED_badge_names_both_causes(
         self, auth_client, db, seed_user,
     ):
-        """A figure never placed: no day of the file reconciled it.
+        """A figure never placed, and the badge names the two ways.
 
-        The one state left in this branch once a release is told apart, so
-        the sentence names it alone -- the date-range export shape, whose
-        header states a figure its own lines cannot reach.
+        Once a release is told apart, TWO states reach this branch since
+        ruling **bank_import:R-BI35**: the record reached the file and no day
+        reconciled it (this case: the date-range export shape, whose header
+        states a figure its own lines cannot reach), or nothing recorded
+        reached the file (a file after a coverage gap while a level stands,
+        ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  The
+        row cannot tell them apart -- the cause is known at the resolve
+        alone, and the receipt says it -- so the badge names both.  *It said
+        "its one cause" until the ruling, whose arm created the second*, and
+        "before the file's first day" until rulings **plan#4859** and
+        **plan#4870** let a balance on a day INSIDE the file check it.
         """
         _upload(auth_client, seed_user["account"].id, _payload())
         # ADJACENT to the first file's last day, so the recorded opening is
         # known (the first import's placement reaches it) and the header's
-        # figure fails to reconcile on any day -- a file the walk could not
-        # reach would be placed by ASSUMPTION instead, which is a different
-        # state and a different badge.
+        # figure fails to reconcile on any day.
         _upload(
             auth_client, seed_user["account"].id,
             build.build(
@@ -662,14 +824,11 @@ class TestTheAccountPageLinksHere:
             page,
         )
         assert badge is not None, "the unplaced figure renders no badge"
-        assert badge.group(1) == (
-            "No day holds this figure: no day this file covers reconciled it "
-            "with what was already recorded before the file&#39;s first day. "
-            "A later import can place a balance again."
-        ) or badge.group(1) == (
-            "No day holds this figure: no day this file covers reconciled it "
-            "with what was already recorded before the file's first day. "
-            "A later import can place a balance again."
+        assert badge.group(1).replace("&#39;", "'") == (
+            "No day holds this figure: either no day this file covers "
+            "reconciled it with what was already recorded before it was "
+            "imported, or nothing already recorded reached this file to "
+            "check it. A later import can place a balance again."
         )
         assert "released" not in badge.group(1)
 

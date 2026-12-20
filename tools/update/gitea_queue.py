@@ -41,25 +41,28 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, tracking
 from tools.ci.gitcmd import run as git_run
 from tools.update import host_teller, judge
 from tools.update.app import INTO
-from tools.update.gitea import NOT_FOUND, Gitea, GiteaError
+from tools.update.gitea import (
+    CREDENTIALS_VARIABLE,
+    NOT_FOUND,
+    Gitea,
+    GiteaError,
+    credential,
+    opened,
+)
 from tools.update.teller import UPDATE
 
 #: The account Renovate opens its pull requests as (``forge/updates/renovate.yaml``'s
 #: ``gitAuthor``).
 RENOVATE = "shekel-renovate"
-#: The variable naming the folder systemd hands a unit its credentials in, and the file there.
-CREDENTIALS_VARIABLE = "CREDENTIALS_DIRECTORY"
-CREDENTIAL = "gitea"
 
 #: Gitea's words for the state of a check that has passed, and of one that has not.
 _GREEN = frozenset({"success", "skipped"})
@@ -69,14 +72,6 @@ _PASSED, _FAILED, _PENDING = "success", "failure", "pending"
 #: A timeline's names for a push to a pull request and for its removal from the merge queue, and
 #: the removal's word for a head that changed.
 _PUSH, _REMOVED, _HEAD_CHANGED = "pull_push", "removed_from_merge_queue", "head_changed"
-
-
-@dataclass(frozen=True)
-class Credential:
-    """An account of Gitea's and its ``token``."""
-
-    account: str
-    token: str
 
 
 def _checks(statuses: Sequence[Mapping[str, object]]) -> str | None:
@@ -204,28 +199,6 @@ def run(gitea: Gitea, account: str, root: Path) -> int:
     (:func:`tools.update.judge.run`); exit as the module says."""
     return judge.run(judge.Judge(_OnGitea(gitea, account), _named(gitea.repository), root,
                                  partial(host_teller.told, UPDATE)))
-
-
-def credential(folder: str) -> Credential:
-    """The account and token ``folder``'s :data:`CREDENTIAL` holds.
-
-    Raises:
-        OSError: when it cannot be read.
-        ValueError: when it holds no ``username=`` or no ``password=`` line.
-    """
-    path = Path(folder) / CREDENTIAL
-    held = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
-                if "=" in line)
-    if not (held.get("username") and held.get("password")):
-        raise ValueError(f"{path} holds no username= and password= lines")
-    return Credential(held["username"], held["password"])
-
-
-def opened(address: str, held: Credential) -> Gitea:
-    """The API of the repository git fetches from ``address``, under ``held``'s token."""
-    parts = urlsplit(address)
-    return Gitea(f"{parts.scheme}://{parts.netloc}",
-                 parts.path.strip("/").removesuffix(".git"), held.token)
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:

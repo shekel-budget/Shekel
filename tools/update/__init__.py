@@ -8,9 +8,11 @@ checked against its hash; the daily issue saying a release is due (``due``, ruli
 that code and that group with no App's token; and the alert of a failed run (``alert``), which
 ``.github/workflows/docker-publish.yml``'s weekly rebuild runs too (ruling plan#3724). The queue
 and the alert tell the plan tracker through what its tellers share (``teller``). What the queue
-decides is one module (``judge``), which this computer's Gitea asks too (plan#4379): its queue
-(``gitea_queue``, by Gitea's API, ``gitea``) and the notice that a release is due
-(``release_told``), each telling the plan through the installed ``quill`` (``host_teller``).
+decides is one module (``judge``), and what the publish decides another (``publishing``), each
+of which this computer's Gitea asks too (plan#4379): its queue (``gitea_queue``, by Gitea's API,
+``gitea``), its publish (``gitea_publish``) and the notice that a release is due
+(``release_told``), the queue and the notice telling the plan through the installed ``quill``
+(``host_teller``).
 Beside them, the daily scan of the image production is running and its judge (``scan``, rulings
 plan#3720, plan#3825), with what it saw (``scan_seen``) and the readers each part shares
 (``_scan_data``), which the scan's command runs on this host and tells the plan tracker through

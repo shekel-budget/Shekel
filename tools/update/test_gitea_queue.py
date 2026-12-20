@@ -15,8 +15,8 @@ from tools.ci.arcs import REPO
 from tools.ci.scratch import commit, commit_files, elsewhere, land, repository, run, with_origin
 from tools.update import gitea_queue, host_teller
 from tools.update.app import mark
-from tools.update.gitea import Gitea, GiteaError
-from tools.update.gitea_queue import RENOVATE, Credential, credential, opened
+from tools.update.gitea import Credential, Gitea, GiteaError, credential, opened
+from tools.update.gitea_queue import RENOVATE
 from tools.update.teller import Untaken
 
 _ADDRESS = "http://127.0.0.1:3000"

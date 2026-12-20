@@ -7,10 +7,12 @@
 #   - every other target must be refused, and its flow must appear in the
 #     table's record of dropped flows with a counter that moved in this run.
 # Then the prober borrows the sibling's address and tries each listed port from
-# it: the table must refuse and record that too (ruling plan#4516).  Last it
+# it: the table must refuse and record that too (ruling plan#4516).  Then it
 # takes all it can of each relay: it must hold its share of connections and no
 # more, while the sibling is still answered, and open new ones no faster than
-# its rate (README, "What one machine may take").
+# its rate (README, "What one machine may take").  It also leaves its share of
+# requests half sent at the plan tracker's CI door, which must still answer the
+# sibling: four stop that door where nothing stands in front of it (plan#4459).
 # The record is what shows a refusal to be the table's.  This host first tries
 # the same targets itself, and each verdict prints what it saw, so a reader can
 # tell which of them were answering; no verdict rests on that.  The test also
@@ -39,6 +41,12 @@ readonly IPV6_PROBE=ipv6-this-host-22
 # How many connections past its share the prober tries to hold, and how long it
 # opens and closes them as fast as it can.
 readonly OVER_SHARE=20 OPENING_SECONDS=10
+# A request to the CI door left half sent, two ways: its header never ended, and
+# its body never whole.
+readonly -A HALVES=(
+    ["half-header"]=$'POST /ci/landing HTTP/1.1\r\nHost: door\r\n'
+    ["half-body"]=$'POST /ci/landing HTTP/1.1\r\nHost: door\r\nContent-Length: 1000\r\n\r\n{'
+)
 
 # probe_from NAME SOURCE HOST PORT: probe's TCP try, from SOURCE, an address
 # the machine has borrowed.  bash cannot choose a connection's source address;
@@ -55,22 +63,29 @@ probe_from() {
 }
 borrowed_probe() { printf 'listed-%s-from-sibling-address\n' "$1"; }
 
-# hold NAME HOST PORT COUNT: try to hold COUNT connections at once, and print how
-# many opened in 5 s, in which TCP asks three times.  They stay open until the
-# console's next line.
+# hold NAME HOST PORT COUNT [TEXT]: try to hold COUNT connections at once, each
+# sending TEXT, if any, once it opens, and print how many are open after 5 s, in
+# which TCP asks three times.  They stay open until the console's next line.
 hold() {
     node -e '
-        const [name, host, port, count] = process.argv.slice(1);
+        const [name, host, port, count, text] = process.argv.slice(1);
         const { connect } = require("net");
         let open = 0;
         for (let n = 0; n < Number(count); n += 1) {
             const socket = connect({ host, port: Number(port) });
-            socket.on("connect", () => { open += 1; });
+            socket.on("connect", () => { open += 1; if (text) socket.write(text); });
             socket.on("error", () => {});
         }
         setTimeout(() => console.log("RESULT " + name + " " + open), 5000);
         process.stdin.once("data", () => process.exit(0));
     ' "$@"
+}
+
+# ask NAME HOST PORT PATH: POST an empty object to PATH with no key, and print the
+# answer's status, 000 for none within 8 s.
+ask() {
+    printf 'RESULT %s %s\n' "$1" "$(curl -s -o /dev/null -m 8 -w '%{http_code}' \
+        -H 'Content-Type: application/json' --data '{}' "http://$2:$3$4" || true)"
 }
 
 # open_fast NAME HOST PORT SECONDS: open and close connections for SECONDS, 40 at
@@ -253,16 +268,19 @@ type_line() {
 }
 
 # The sibling: a listener on its own address, and its own proof that it answers.
-# Then it probes each "NAME HOST PORT" typed on its console.
+# Then it probes each "NAME HOST PORT" typed on its console, and asks each
+# "NAME HOST PORT PATH".
 {
-    declare -f probe
+    declare -f probe ask
     printf 'setsid node -e %q </dev/null >/dev/null 2>&1 &\n' \
         "require('net').createServer((s) => s.end('sibling\\n')).listen(${SIBLING_PORT}, '${sibling_addr}')"
     printf 'for _ in {1..40}; do timeout 1 bash -c %q 2>/dev/null && break; sleep 0.25; done\n' \
         "exec 3<>/dev/tcp/${sibling_addr}/${SIBLING_PORT}"
     printf 'probe sibling-self tcp %s %s\n' "${sibling_addr}" "${SIBLING_PORT}"
     # shellcheck disable=SC2016 # the sibling's own variables
-    printf 'while read -r name host port && [[ ${name} != exit ]]; do probe "${name}" tcp "${host}" "${port}"; done\n'
+    printf 'while read -r name host port path && [[ ${name} != exit ]]; do
+        if [[ -n ${path} ]]; then ask "${name}" "${host}" "${port}" "${path}"; else probe "${name}" tcp "${host}" "${port}"; fi
+    done\n'
 } >"${work}/sibling.sh"
 drive "${work}/sibling.sh"
 
@@ -291,6 +309,9 @@ drive "${work}/sibling.sh"
     declare -f hold open_fast
     for port in "${CI_PORTS[@]}"; do
         printf 'hold held-%s %s %s %s\n' "${port}" "${CI_ADDR}" "${port}" "$((MACHINE_CONNECTIONS + OVER_SHARE))"
+    done
+    for half in "${!HALVES[@]}"; do
+        printf 'hold %s %s %s %s %q\n' "${half}" "${CI_ADDR}" "${PLAN_PORT}" "${MACHINE_CONNECTIONS}" "${HALVES[${half}]}"
     done
     printf 'open_fast opened %s %s %s\n' "${CI_ADDR}" "${INPUTS_PORT}" "${OPENING_SECONDS}"
 } >"${work}/prober.sh"
@@ -347,6 +368,12 @@ for port in "${CI_PORTS[@]}"; do
     wait_for "${SIBLING}" "RESULT beside-${port} " 30
     type_line "${PROBER}" ''
 done
+for half in "${!HALVES[@]}"; do
+    wait_for "${PROBER}" "RESULT ${half} " 30
+    type_line "${SIBLING}" "beside-${half} ${CI_ADDR} ${PLAN_PORT} /ci/landing"
+    wait_for "${SIBLING}" "RESULT beside-${half} " 30
+    type_line "${PROBER}" ''
+done
 wait_for "${PROBER}" 'RESULT opened ' "$((OPENING_SECONDS + 30))"
 over_held_after="$(counted over_held)"
 over_opens_after="$(counted over_opens)"
@@ -387,6 +414,12 @@ for port in "${CI_PORTS[@]}"; do
         "${machine[${name}]:-}" "${MACHINE_CONNECTIONS}"
     name="beside-${port}"
     check "the sibling's connection to ${port} meanwhile" "${sibling[${name}]:-}" open
+done
+for half in "${!HALVES[@]}"; do
+    check "of ${MACHINE_CONNECTIONS} requests left half sent at the CI door (${half}), the prober held" \
+        "${machine[${half}]:-}" "${MACHINE_CONNECTIONS}"
+    name="beside-${half}"
+    check "the CI door's answer to the sibling, which has no key, meanwhile" "${sibling[${name}]:-}" 401
 done
 ok=false
 ((over_held_after > over_held_before)) && ok=true

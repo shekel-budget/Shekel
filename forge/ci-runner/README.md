@@ -325,9 +325,9 @@ Then apply the slots ("Applying them" below): the proofs share their names and i
 sudo forge/ci-runner/network-test.sh
 ```
 
-It needs the slots applied too, and `shekel-prod-db`, `socket-proxy` and `gitea` running, whose
-addresses it reads. It boots two machines from the installed images, on slots 62 and 63. The sibling
-listens on its own address. From the prober, every target is tried at once:
+It needs the slots applied too, the plan tracker running, and `shekel-prod-db`, `socket-proxy` and
+`gitea`, whose addresses it reads. It boots two machines from the installed images, on slots 62 and
+63. The sibling listens on its own address. From the prober, every target is tried at once:
 
 - each listed port on the CI address must answer, through its relay;
 - every other target must be refused, and its flow must gain packets in the table's record.
@@ -336,7 +336,8 @@ Then the prober borrows the sibling's address and tries each listed port from it
 refused and recorded under the sibling's address.
 
 Last, the prober takes all it can of each relay. It must hold its share of connections and no more,
-while the sibling is still answered, and open new ones no faster than its limit.
+while the sibling is still answered, and open new ones no faster than its limit. It also leaves its
+share of requests half sent at the plan tracker's CI door, which must still answer the sibling.
 
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
@@ -349,10 +350,10 @@ reader can tell which targets were answering; no verdict rests on it. Two never 
 - this host's IPv6 address on the tap, which was still tentative when the run of 2026-12-15 read it
   (the test prints its state). An address is not assigned while it is tentative (RFC 4862).
 
-Where nothing listens on a listed port, a stand-in does. The test also checks the switches of every
-tap that exists, and that a relay refuses a connection from outside CI's range. It stops before its
-first probe if the table's record has no room left. It deletes its machines, taps and stand-ins when
-it ends.
+Where nothing listens on a listed port, a stand-in does, which the plan tracker's checks fail on.
+The test also checks the switches of every tap that exists, and that a relay refuses a connection
+from outside CI's range. It stops before its first probe if the table's record has no room left. It
+deletes its machines, taps and stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
 

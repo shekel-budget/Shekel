@@ -36,6 +36,7 @@ from ._helpers import (
     _create_other_user_with_template,
 )
 from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 
 # ── Template Management ───────────────────────────────────────────
@@ -584,7 +585,7 @@ class TestTemplateUpdate:
 
             assert resp.status_code == 200
             assert b"Some upcoming instances were hand-edited" not in resp.data
-            assert b"kept the value it already had" in resp.data
+            assert LEFT_IN_PLACE.encode() in resp.data
 
             db.session.expire_all()
             reloaded = db.session.get(TransferTemplate, tid)

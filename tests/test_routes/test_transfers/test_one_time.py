@@ -24,6 +24,7 @@ from tests._test_helpers import transfer_amount
 
 from ._helpers import _create_savings_account
 from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 
 # ── One-Time Transfer Tests ────────────────────────────────────────────
@@ -473,7 +474,7 @@ class TestOneTimeTransfer:
             }, follow_redirects=True)
 
             assert resp.status_code == 200
-            assert b"kept the value it already had" in resp.data
+            assert LEFT_IN_PLACE.encode() in resp.data
             db.session.expire_all()
             assert db.session.get(
                 TransferTemplate, tmpl_id,
@@ -541,7 +542,7 @@ class TestOneTimeTransfer:
             ).to_account_id == other.id
             # The propagation had nothing to write and said nothing about it:
             # no retained notice, and no Transfer came back.
-            assert b"kept the value it already had" not in resp.data
+            assert LEFT_IN_PLACE.encode() not in resp.data
             assert db.session.query(Transfer).filter_by(
                 transfer_template_id=tmpl.id,
             ).count() == 0

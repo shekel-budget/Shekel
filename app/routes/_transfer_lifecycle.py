@@ -300,6 +300,8 @@ def unarchive_transfer_definition(
             ),
             display_today(),
             redirect=ctx.redirect,
+            # It edits no definition, so it asks no edit's refusal.
+            refuse=None,
         )
         if refused is not None:
             return refused

@@ -30,6 +30,7 @@ Nothing here creates or mutates transfer shadow transactions directly: the
 maintain pass reaches rows through ``transfer_service``, so the transfer
 invariants are its guarantee.
 """
+from collections.abc import Callable
 from datetime import date
 
 from flask import Response, flash
@@ -155,6 +156,8 @@ def sync_loan_payment_start_or_refuse(
         ),
         display_today(),
         redirect=redirect,
+        # This door saves no edit of the definition, so it asks no edit's refusal.
+        refuse=None,
     )
 
 
@@ -164,6 +167,7 @@ def regenerate_or_refuse(
     effective_from: date,
     *,
     redirect: RedirectTarget,
+    refuse: Callable[[], Response | None] | None,
 ) -> Response | None:
     """Run the transfer maintain pass for *template*, translating a service refusal.
 
@@ -199,14 +203,17 @@ def regenerate_or_refuse(
         before: The template's pre-edit state, as the chooser reads it.
         effective_from: The date the pass maintains from.
         redirect: Where a refusal sends the user.
+        refuse: The update door's stranded-row refusal, or ``None``
+            (:func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`).
 
     Returns:
-        The chooser response, the refusal redirect (rolled back, flashed), or
+        The chooser response, a refusal redirect (rolled back, flashed), or
         ``None`` when the pass ran through.
     """
     try:
         return regenerate_or_conflict_chooser(
             template, before, effective_from, TRANSFER_TEMPLATE_KIND,
+            refuse=refuse,
         )
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()

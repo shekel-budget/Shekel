@@ -136,7 +136,7 @@ class UnarchiveScope:
     Read off the definition AS IT STANDS on the reader's pass: before any
     save the caller is grading at the unarchive, the edit doors and the
     opening restatement, because that is what an unarchive would act on;
-    and AFTER the edit's staged write and its regeneration at the conflict
+    and AFTER the edit's staged write at the conflict
     chooser (:func:`~app.services.use_the_template.restored_by_use`,
     ruling **R-BAL253**), because the rows
     "use" hands back go to the definition the save leaves.
@@ -632,8 +632,8 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
     Args:
         definition: The owner-checked transaction or transfer template.
         ctx: A PRE-WRITE read pass for its owner at the unarchive and the
-            edit doors; at the conflict chooser, the edit's own pass, after
-            its staged write and its regeneration
+            edit doors; at the conflict chooser, a pass of the edit's own,
+            built after its staged write
             (:func:`~app.services.use_the_template.restored_by_use`).
 
     Returns:

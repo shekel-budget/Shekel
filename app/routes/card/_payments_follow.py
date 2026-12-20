@@ -246,7 +246,8 @@ def _apply_decisions(
     """Apply the owner's answers for one definition, and finish what they moved.
 
     Only the typed-over rows are answerable: the allow-list handed down leaves
-    a deleted row out, so a crafted form cannot restore one.
+    a deleted row out, so a crafted form cannot restore one, and no row can be
+    left deleted to report.
 
     Args:
         template: The definition.
@@ -259,9 +260,10 @@ def _apply_decisions(
     """
     apply_conflict_decisions(
         kind=TRANSFER_TEMPLATE_KIND,
-        conflict=RecurrenceConflict(overridden=asked.overridden),
+        allowed=asked.overridden,
         decisions=decisions,
         ctx=ctx,
+        effective_from=display_today(),
     )
     return _maintained(template, ctx)
 

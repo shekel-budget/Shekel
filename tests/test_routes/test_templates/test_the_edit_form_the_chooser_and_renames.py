@@ -23,6 +23,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 from ._helpers import _create_template, _future_override_txn, _create_other_user_with_template
 
@@ -479,8 +480,8 @@ class TestTemplateUpdate:
             assert resp.status_code == 200
             # The chooser must NOT have rendered: it had nothing to ask.
             assert b"Some upcoming instances were hand-edited" not in resp.data
-            # And the owner is told which rows the pass declined to change.
-            assert b"kept the value it already had" in resp.data
+            # And the owner is told which rows the pass left in place.
+            assert LEFT_IN_PLACE.encode() in resp.data
 
             db.session.expire_all()
             reloaded = db.session.get(TransactionTemplate, tid)

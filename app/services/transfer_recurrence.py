@@ -827,8 +827,12 @@ _RESOLVED = ConflictReporting(
 
 def resolve_conflicts(
     transfer_ids: Sequence[int], action: str, ctx: BalanceContext,
+    effective_from: date | None = None,
 ) -> str | None:
-    """Resolve override/delete conflicts after a regeneration.
+    """Resolve the rows a regeneration would hold back, by the owner's answers.
+
+    Run BEFORE the edit's regeneration, which then takes each row as the answer
+    leaves it (finding plan#2849), as the transaction twin is.
 
     Routes all mutations through the transfer service, which every write
     of a transfer goes through (``CLAUDE.md``, Architecture).  Soft-deleted
@@ -849,6 +853,9 @@ def resolve_conflicts(
         ctx:          The edit's read pass; its ``user_id`` is the
                       requesting owner's, and transfers it does not own
                       are skipped.
+        effective_from: The bound of the pass that follows, which says whether
+                      a row a move left on a card keeps its hold
+                      (:func:`~app.services.use_the_template.restored_by_use`).
 
     Returns:
         The sentence naming the picked transfers left deleted
@@ -907,7 +914,7 @@ def resolve_conflicts(
         # transfer the answer holds is left exactly as found, and so is one
         # that names no definition (ledger row **N-440**, which this resolver
         # lacked until the guard moved into the rule).
-        use = restored_by_use(picked, ctx)
+        use = restored_by_use(picked, ctx, effective_from)
         for xfer in use.handed_back:
             # Soft-deleted transfers must be restored before they can
             # be updated.  restore_transfer sets is_deleted=False on the

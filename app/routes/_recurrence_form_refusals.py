@@ -765,7 +765,10 @@ def refuse_stranding_save(
     ``routes/transfers/templates._regenerate_and_commit_template``).
 
     **Asked once the edit is whole and before regeneration**, unlike the four
-    rules above, because it reads what the save would LEAVE.  So the session
+    rules above, because it reads what the save would LEAVE -- the conflict
+    chooser's answers included, which is why the doors hand it to
+    ``_recurrence_conflict_chooser.regenerate_or_conflict_chooser`` to ask
+    between the answers and the pass (task plan#4809).  So the session
     holds the edit, and a refusal ROLLS IT BACK before it flashes.  **It
     reads a pass built HERE, after every write the door makes before
     regenerating** (the round-8 review's L1), exactly as the regeneration

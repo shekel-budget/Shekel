@@ -18,6 +18,7 @@ Flask symbol, no write, no clock.
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -32,6 +33,7 @@ from app.services.definition_unarchive import (
     stays_deleted_notice,
     unarchive_scope_on,
 )
+from app.services.generation_schedule import GenerationSchedule
 from app.services.recurring_definition import read_definition
 
 
@@ -55,20 +57,15 @@ class UseRestore(NamedTuple):
         notice: :func:`~app.services.definition_unarchive.stays_deleted_notice`'s
             sentence naming the rows left deleted, or ``None`` when there are none.
         keep_their_hold: The ids of the handed-back rows that take back their figure
-            and keep their hold: rows a move left on a card
+            and keep their hold, because the owner put them where they are and the page
+            asked about an amount: a row a move left on a card
             (:func:`~app.services.card_today.date_left_by_a_move`, ruling **plan#2991**)
-            whose occurrence the rule still names.  The page asks about an amount and
-            says the definition prices a row "on its own due date", so "use" leaves it
-            where the owner put it.  Without the hold the next pass re-dates it, a rename
-            moving money, and a pass from today retires it once its own paycheck has
-            ended.  A row its rule no longer names loses the hold, so the terms door's
-            second pass retires it (``routes/card/_payments_follow``).  Decided under
-            R-BAL207.  **A bill's row on another account than its definition's keeps
-            its hold too** (ruling **plan#3230**, task plan#3237): the owner kept it
-            there when the bill moved, or brought it back where it sat, and "use"
-            answers its price, not its account; without the hold the next pass
-            moves it unasked.  A transfer's two accounts are not asked about
-            (:func:`sits_off_its_definitions_account`).
+            and a bill's row on another account than its definition's
+            (:func:`sits_off_its_definitions_account`, ruling **plan#3230**).  Without the
+            hold the next pass re-dates the one and moves the other, unasked.  **Only
+            while a pass would keep the row** (:func:`_keeps_its_place`): one whose date
+            the edit took away loses its hold, and the pass that follows removes it
+            beside the new date's row (finding plan#2849).  Decided under R-BAL207.
     """
 
     handed_back: tuple
@@ -80,6 +77,7 @@ class UseRestore(NamedTuple):
 
 def restored_by_use(
     rows: Sequence[Transaction | Transfer], ctx: BalanceContext,
+    effective_from: date | None = None,
 ) -> UseRestore:
     """Return which of *rows* the conflict chooser's "use the template" may un-delete.
 
@@ -92,8 +90,8 @@ def restored_by_use(
     :class:`~app.services.definition_unarchive.UnarchiveScope` as it stands on
     the edit's read pass, narrowed to the picked rows
     (:attr:`~app.services.definition_unarchive.UnarchiveScope.among`) so the
-    sentence names only rows the owner asked back.  A live row naming a definition is not asked
-    about: "use" hands it back to its definition as before.
+    sentence names only rows the owner asked back.  A live row naming a
+    definition is not asked about: "use" hands it back to its definition as before.
 
     **A row that names NO definition is never handed back** (ledger row
     **N-440**; the guard the transaction resolver spelled for itself until it
@@ -114,13 +112,14 @@ def restored_by_use(
             :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`, each read through its
             ``template``.
-        ctx: The edit's read pass, the one its regeneration resolved
-            against: the books, the rule and the calendar the save leaves.
-            Built after the edit is staged
+        ctx: A read pass of the edit's own: the books, the rule and the calendar
+            the save leaves.  Built after the edit is staged
             (``routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser``
-            builds it on entry, which both edit routes reach only after
-            writing the edit's fields), so nothing it memoises predates the
-            edit.
+            builds it on entry, which both edit routes reach only after writing the
+            edit's fields), so nothing it memoises predates the edit.
+        effective_from: The bound of the pass that follows
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.writes_into`),
+            which says which rows it would keep; ``None`` for no bound.
 
     Returns:
         The :class:`UseRestore`.
@@ -132,6 +131,42 @@ def restored_by_use(
             :func:`~app.services.definition_unarchive.unarchive_scope_on`.
     """
     owned = [row for row in rows if row.template is not None]
+    restores, notice = _un_deleted(owned, ctx)
+    handed_back = tuple(
+        row for row in owned if not row.is_deleted or row.id in restores
+    )
+    return UseRestore(
+        handed_back=handed_back,
+        left_deleted=tuple(
+            row.id for row in owned if row.is_deleted and row.id not in restores
+        ),
+        orphaned=tuple(row.id for row in rows if row.template is None),
+        notice=notice,
+        keep_their_hold=frozenset(
+            row.id for row in handed_back
+            if (
+                sits_off_its_definitions_account(row)
+                or date_left_by_a_move(row, ctx.calendar())
+            )
+            and _keeps_its_place(row, ctx, effective_from)
+        ),
+    )
+
+
+def _un_deleted(
+    owned: Sequence[Transaction | Transfer], ctx: BalanceContext,
+) -> tuple[set[int], str | None]:
+    """Return which deleted rows among *owned* come back, and the sentence naming the rest.
+
+    Args:
+        owned: The picked rows naming a definition; a live one is not asked about.
+        ctx: The edit's read pass.
+
+    Returns:
+        ``(ids, notice)``: the ids their definition's unarchive would restore, and
+        :func:`~app.services.definition_unarchive.stays_deleted_notice`'s sentences over
+        the others, ``None`` when there are none.
+    """
     picked: dict = {}
     for row in owned:
         if row.is_deleted:
@@ -151,28 +186,45 @@ def restored_by_use(
         notice = stays_deleted_notice(scope)
         if notice is not None:
             notices.append(notice)
-    handed_back = tuple(
-        row for row in owned if not row.is_deleted or row.id in restores
-    )
-    return UseRestore(
-        handed_back=handed_back,
-        left_deleted=tuple(
-            row.id for row in owned if row.is_deleted and row.id not in restores
-        ),
-        orphaned=tuple(row.id for row in rows if row.template is None),
-        notice=" ".join(notices) or None,
-        keep_their_hold=frozenset(
-            row.id for row in handed_back
-            if sits_off_its_definitions_account(row)
-            or (
-                date_left_by_a_move(row, ctx.calendar())
-                and row.occurs_on in {
-                    placement.occurrence
-                    for placement in read_definition(row.template, ctx).placements
-                }
-            )
-        ),
-    )
+    return restores, " ".join(notices) or None
+
+
+def _keeps_its_place(
+    row: Transaction | Transfer, ctx: BalanceContext, effective_from: date | None,
+) -> bool:
+    """Whether *row* still has a place of its own once the edit's pass has run.
+
+    Asked of a row its owner put on a card's date or on another account, to settle
+    whether "use" leaves it held there.  It has none only where the pass would delete it:
+    the rule no longer names its date, in a paycheck the pass writes into.
+
+    * **A date the definition's books drop is still named.**  Such a row stays where it
+      is because that is why the page offers it no move (ruling **R-PC99**).
+    * **A row left over from an ended paycheck stays whatever the rule names** (ruling
+      **plan#4960**), so it stays where its owner put it.  Handed back without its hold,
+      the pass would keep it and move it.
+    * **A row answering no date** has none to lose.
+
+    Args:
+        row: The row, its definition's edit applied.
+        ctx: The edit's read pass.
+        effective_from: The pass's bound.
+
+    Returns:
+        ``False`` when the pass would delete it, an edit that ended the repeat included.
+    """
+    if row.occurs_on is None:
+        return True
+    reading = read_definition(row.template, ctx)
+    if row.occurs_on in {
+        placement.occurrence
+        for placement in (*reading.placements, *reading.below_the_books)
+    }:
+        return True
+    rule = row.template.recurrence_rule
+    return rule is not None and GenerationSchedule.for_pass(ctx).ended_paycheck_of(
+        rule, row, effective_from,
+    ) is not None
 
 
 def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:

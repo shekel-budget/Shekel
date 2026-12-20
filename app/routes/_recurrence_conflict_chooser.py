@@ -10,9 +10,10 @@ would overwrite something the user changed by hand.
 The flow, shared verbatim by the transaction-template and transfer-template
 update routes (each supplying its own :class:`RecurrenceConflictKind`):
 
-* :func:`regenerate_or_conflict_chooser` -- the entry point.  Regenerates the
-  non-overridden future instances, and on a collision decides between applying
-  the user's chooser decisions, rendering the chooser, or committing silently.
+* :func:`regenerate_or_conflict_chooser` -- the entry point.  Applies the
+  user's chooser decisions when the submit carries them, then regenerates the
+  future instances the rule may rewrite, and on a collision nobody has answered
+  decides between rendering the chooser and committing silently.
 * :func:`render_recurrence_conflict_chooser` -- renders the full-page chooser,
   echoing the submitted edit as hidden inputs so Apply re-runs it.
 * :func:`parse_conflict_decisions` / :func:`apply_conflict_decisions` -- read
@@ -35,6 +36,7 @@ because it consumes Flask ``flash`` / ``render_template`` / ``request`` /
 ``url_for``; ``CLAUDE.md::Architecture`` keeps services isolated from Flask
 globals.
 """
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -302,12 +304,12 @@ class RecurrenceConflictKind:
             reads it (``planned_rows_books.SaveRegeneration``) to grade each
             row as the save leaves it; stored beside *regenerate_fn* so the
             pair cannot come to name two engines.
-        resolve_fn: The kind's ``resolve_conflicts(ids, action, ctx)``
-            callable, returning the sentence naming the picked rows it left
-            deleted, or ``None``.  Both kinds have the same three-argument
+        resolve_fn: The kind's ``resolve_conflicts(ids, action, ctx,
+            effective_from=...)`` callable, returning the sentence naming the
+            picked rows it left deleted, or ``None``.  Both kinds have the same
             shape since plan step X-au-f (ruling **R-JD**); the transfer side
-            carried a fourth, ``new_amount=``, until then, and both took the
-            owner's id rather than the read pass until ruling **R-BAL253**.
+            carried a ``new_amount=`` until then, and both took the owner's id
+            rather than the read pass until ruling **R-BAL253**.
             Its actions are "keep", "update" (use) and, on the transaction
             side alone, "move" (ruling **plan#3230**): only a bill's edit asks
             the account question (:attr:`PreEditTemplateState.account_id`), so
@@ -448,26 +450,28 @@ def render_recurrence_conflict_chooser(ctx: ConflictChooserContext, form) -> str
 def apply_conflict_decisions(
     *,
     kind: RecurrenceConflictKind,
-    conflict: RecurrenceConflict,
+    allowed: Collection[int],
     decisions: dict[int, str],
     ctx: BalanceContext,
-) -> None:
+    effective_from: date | None,
+) -> str | None:
     """Apply the chooser's per-instance keep/use decisions.
 
-    Only ids genuinely in the raised conflict set (``conflict.overridden``
-    + ``conflict.deleted``) are acted on; a submitted id outside that set
-    is ignored, so the chooser can never mutate an arbitrary owned row.
+    Only *allowed* ids, the rows a pass genuinely holds back, are acted on; a
+    submitted id outside them is ignored, so the chooser can never mutate an
+    arbitrary owned row.
     "use" ids have their override / soft-delete cleared through
     ``kind.resolve_fn(..., "update", ...)``; "keep" ids are recorded through
-    ``kind.resolve_fn(..., "keep", ...)`` for the audit trail (the
-    regeneration already left them untouched).  ``kind.resolve_fn``
+    ``kind.resolve_fn(..., "keep", ...)`` for the audit trail (a
+    regeneration leaves them untouched).  ``kind.resolve_fn``
     ownership-checks every id and, on the transaction side, refuses transfer
     shadows.
 
     **"Use" brings back only what un-archiving would** (ruling **R-BAL253**,
     developer 2026-10-09): a deleted row whose day sits inside its books
     stays deleted, and the page names it in the unarchive's words, which
-    ``kind.resolve_fn`` returns and this flashes.
+    ``kind.resolve_fn`` returns and so does this.  The caller flashes them once
+    nothing left can undo the answer.
 
     **"Use" states NO figure, for EITHER kind, since plan step X-au-f**
     (ruling **R-JD**).  It was the kind's own answer while a generated transfer
@@ -481,14 +485,19 @@ def apply_conflict_decisions(
     Args:
         kind: The row model / amount / resolver bundle; ``kind.resolve_fn``
             is read here.
-        conflict: The caught :class:`RecurrenceConflict` (the id allow-list).
+        allowed: The ids a decision may act on.
         decisions: The ``{row_id: "keep" | "use"}`` map from
             :func:`parse_conflict_decisions`.
-        ctx: The edit's read pass, the one ``kind.regenerate_fn`` resolved
-            against -- passed through for the ownership checks and the books
-            question inside ``kind.resolve_fn``.
+        ctx: A read pass of the edit's, built after its staged write -- passed
+            through for the ownership checks and the books question inside
+            ``kind.resolve_fn``.
+        effective_from: The bound of the pass that follows, which says whether a
+            row its owner put somewhere stays held there
+            (:func:`~app.services.use_the_template.restored_by_use`).
+
+    Returns:
+        The sentence naming the picked rows left deleted, or ``None``.
     """
-    allowed = set(conflict.overridden) | set(conflict.deleted)
     use_ids = [
         rid for rid, choice in decisions.items()
         if choice == _DECISION_USE and rid in allowed
@@ -497,10 +506,11 @@ def apply_conflict_decisions(
         rid for rid, choice in decisions.items()
         if choice == _DECISION_KEEP and rid in allowed
     ]
-    stays_deleted = kind.resolve_fn(use_ids, "update", ctx)
+    stays_deleted = kind.resolve_fn(
+        use_ids, "update", ctx, effective_from=effective_from,
+    )
     kind.resolve_fn(keep_ids, "keep", ctx)
-    if stays_deleted is not None:
-        flash(stays_deleted, "warning")
+    return stays_deleted
 
 
 # The Recurring surface is the single list both kinds cancel back to.
@@ -633,19 +643,103 @@ def move_the_rows_asked(
         kind.resolve_fn(moving, "move", ctx)
 
 
+def _schedule_to_regenerate(
+    template: Any, before: PreEditTemplateState,
+) -> GenerationSchedule | None:
+    """Open the read pass an edit's regeneration runs in, or ``None`` where it runs none.
+
+    ONE read pass: it pins the owner, the day and the baseline scenario, and its
+    calendar is the one derivation the regeneration resolves against (plan step
+    R7d-c-1).  **Built afresh at each call**, so what an Apply writes between the
+    answers and the pass is in the pass that reads it.
+
+    Args:
+        template: See :func:`regenerate_or_conflict_chooser`.
+        before: The template's pre-edit state.
+
+    Returns:
+        The schedule, or ``None`` for an owner with no baseline scenario, and for
+        a template that neither has nor had a recurrence rule.
+    """
+    ctx = BalanceContext.build(current_user.id)
+    if ctx.scenario is None:
+        return None
+    if not template.recurs and not before.had_recurrence_rule:
+        return None
+    return GenerationSchedule.for_pass(ctx, comes_on=before.comes_on)
+
+
+def _apply_the_answers(
+    template: Any, before: PreEditTemplateState, effective_from: date,
+    kind: RecurrenceConflictKind, decisions: dict[int, str],
+) -> str | None:
+    """Apply a chooser's answers to the rows the edit's regeneration would hold back.
+
+    Which rows those are is the regeneration's own decision, read and not
+    written (``kind.preview_fn``), so an answer reaches exactly the rows the page
+    could ask about.  Each row answered "Move to" moves first
+    (:func:`move_the_rows_asked`), then each is kept or handed back
+    (:func:`apply_conflict_decisions`).
+
+    Args:
+        template: See :func:`regenerate_or_conflict_chooser`.
+        before: The template's pre-edit state.
+        effective_from: The edit's effective date.
+        kind: The per-kind config.
+        decisions: :func:`parse_conflict_decisions`' map.
+
+    Returns:
+        :func:`apply_conflict_decisions`' sentence, or ``None``.
+    """
+    schedule = _schedule_to_regenerate(template, before)
+    if schedule is None:
+        return None
+    ctx = schedule.ctx
+    held = kind.preview_fn(
+        template, schedule, ctx.scenario_id, effective_from=effective_from,
+    )
+    move_the_rows_asked(
+        kind,
+        account_question(
+            template, before.account_id, held.overridden_ids, kind.model, ctx,
+        ),
+        parse_account_decisions(request.form), ctx,
+    )
+    return apply_conflict_decisions(
+        kind=kind, allowed={*held.overridden_ids, *held.deleted_ids},
+        decisions=decisions, ctx=ctx, effective_from=effective_from,
+    )
+
+
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
     effective_from: date,
     kind: RecurrenceConflictKind,
+    *,
+    refuse: Callable[[], Response | None] | None,
 ) -> Response | None:
     """Regenerate a template's future rows, diverting to the conflict chooser.
 
     Shared by the transaction-template and transfer-template update routes
-    (each passes its own :class:`RecurrenceConflictKind`).  Loads the
-    baseline scenario and the owner's whole pay-period schedule, then
-    regenerates the non-overridden future instances via
-    ``kind.regenerate_fn``.  When the edit collides with
+    (each passes its own :class:`RecurrenceConflictKind`).  Three acts, in this
+    order and nowhere else: the chooser's answers, on its Apply
+    (:func:`_apply_the_answers`); the door's refusal of what the save would leave
+    (*refuse*); and one regeneration of the future instances the rule may rewrite
+    (``kind.regenerate_fn``), over the baseline scenario and the owner's whole
+    pay-period schedule.
+
+    **The answers go FIRST** (task plan#4809, finding plan#2849).  They ran after
+    the pass, which had skipped each row while its owner held it, and nothing
+    asked again what the definition gives a row handed back.  Measured: a $200.00
+    transfer on the 3rd, Mar 3 typed over, re-dated to the 10th at $250.00 and
+    answered "Follow the template" left Mar 3 and Mar 10 both live, so checking
+    ended March at $250.00 where one payment leaves $500.00; and a name, category
+    or destination changed with the price never reached the row.  They go before
+    the refusal too, which grades the rows as the save leaves them, and which
+    rolls the answers back with the rest of the edit.
+
+    When the edit collides with
     hand-edited (override / soft-deleted) upcoming instances the regeneration
     raises; the branch then depends on the submit and on whether this edit
     changed the definition's PRICE HISTORY, or moved a bill's ACCOUNT (ruling
@@ -654,14 +748,14 @@ def regenerate_or_conflict_chooser(
     when the price changed, and a move-vs-keep ACCOUNT question of each live
     row changed by hand that the move would leave behind, one page for both:
 
-      * Apply (chooser decisions present): move each row the owner answered
-        "Move to" for (:func:`move_the_rows_asked`), then resolve each
-        conflicted instance per the user's keep/use choice, then return
-        ``None`` so the caller commits the edit together with the
-        resolutions.  What "use" DOES is the same for both kinds since plan
-        step X-au-f: the row is handed back to its definition and priced from
-        the series on its own due date (ruling **R-JD**); a bill's row kept
-        on another account keeps its hold (ruling **plan#3230**).
+      * Apply (chooser decisions present): the rows still held are the ones
+        answered "Keep", so nothing is asked, and ``None`` is returned so the
+        caller commits the edit together with the answers.  What "use" DOES is the same for both
+        kinds since plan step X-au-f: the row is handed back to its definition
+        and priced from the series on its own due date (ruling **R-JD**), and
+        the pass then keeps, moves or removes it as any other of its rows; a
+        bill's row kept on another account keeps its hold while its date stands
+        (ruling **plan#3230**, ``use_the_template.UseRestore``).
       * First submit of an edit that changed the price history (the template
         STILL recurs, and its series differs from ``before.series``) or moved
         a bill with rows changed by hand to ask about: render the chooser,
@@ -749,35 +843,41 @@ def regenerate_or_conflict_chooser(
             *template* by the time this runs.
         effective_from: The edit's effective date.
         kind: The per-kind config (:class:`RecurrenceConflictKind`).
+        refuse: The door's refusal of the state the save would leave
+            (``_recurrence_form_refusals.refuse_stranding_save``), asked once the
+            answers are in and before the regeneration.  It answers ``None`` to
+            let the save through, or the response to short-circuit to, the
+            session rolled back.  ``None`` from a door that edits no definition,
+            an unarchive or a loan's sync.
 
     Returns:
-        The chooser response to short-circuit to, or ``None`` to proceed to
-        commit (no scenario, a template that neither has nor had a recurrence
-        rule, no conflict, an edit that stated no new price and moved no
-        bill's account over a row changed by hand, an edit that cleared the
-        recurrence, or a conflict already resolved from Apply).
+        The chooser response or the refusal to short-circuit to, or ``None`` to
+        proceed to commit (no scenario, a template that neither has nor had a
+        recurrence rule, no conflict, an edit that stated no new price and moved
+        no bill's account over a row changed by hand, an edit that cleared the
+        recurrence, or an Apply).
     """
-    # ONE read pass for the edit: it pins the owner, the day and the baseline
-    # scenario, and its calendar is the one derivation the regeneration
-    # resolves against (plan step R7d-c-1).  It replaces a
-    # ``get_baseline_scenario`` beside a ``calendar_for`` -- two spellings of
-    # what one pass holds, and the pair every construction site of a
-    # ``GenerationSchedule`` was carrying.
-    ctx = BalanceContext.build(current_user.id)
-    if ctx.scenario is None:
-        return None
-    if not template.recurs and not before.had_recurrence_rule:
-        return None
-    schedule = GenerationSchedule.for_pass(ctx, comes_on=before.comes_on)
     decisions = parse_conflict_decisions(request.form)
+    stays_deleted = None
+    if decisions is not None:
+        stays_deleted = _apply_the_answers(
+            template, before, effective_from, kind, decisions,
+        )
+    refused = None if refuse is None else refuse()
+    if refused is not None:
+        return refused
+    schedule = _schedule_to_regenerate(template, before)
+    if schedule is None:
+        return None
+    ctx = schedule.ctx
     try:
         kind.regenerate_fn(
             template, schedule, ctx.scenario_id, effective_from=effective_from,
         )
     except RecurrenceConflict as conflict:
         # The account half (ruling plan#3230), asked of the rows the pass
-        # held back, stated once for the page and the Apply alike.
-        question = account_question(
+        # held back.  An Apply has its answers, so it asks nothing.
+        question = None if decisions is not None else account_question(
             template, before.account_id, conflict.overridden, kind.model, ctx,
         )
         # **A conflict is not automatically a QUESTION** (plan step R10-a,
@@ -792,21 +892,12 @@ def regenerate_or_conflict_chooser(
         # hand-edited" over no instances.  The account question asks only
         # when it has a row to ask about; an empty one still names the move
         # on a page the price opens.
-        asks_price = bool(conflict.overridden or conflict.deleted) and (
-            template_amount_service.series_image(template) != before.series
+        asks_price = (
+            decisions is None and bool(conflict.overridden or conflict.deleted)
+            and template_amount_service.series_image(template) != before.series
         )
         asks_account = question is not None and bool(question.asked)
-        if decisions is not None:
-            move_the_rows_asked(
-                kind, question, parse_account_decisions(request.form), ctx,
-            )
-            apply_conflict_decisions(
-                kind=kind,
-                conflict=conflict,
-                decisions=decisions,
-                ctx=ctx,
-            )
-        elif definition_recurs(template) and (asks_price or asks_account):
+        if definition_recurs(template) and (asks_price or asks_account):
             chooser = render_recurrence_conflict_chooser(
                 ConflictChooserContext(
                     # Built HERE, before the rollback below, because this is
@@ -848,9 +939,11 @@ def regenerate_or_conflict_chooser(
             # two paths that reach the caller's commit, below.
             return chooser
         flash_retained_notice(conflict.retained)
+    # Said only here, past the refusal and the pass: either would have rolled the
+    # answer it reports back.
+    if stays_deleted is not None:
+        flash(stays_deleted, "warning")
     return None
-
-
 
 
 __all__ = [

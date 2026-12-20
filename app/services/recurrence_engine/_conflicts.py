@@ -7,10 +7,15 @@ the chooser a :class:`~app.exceptions.RecurrenceConflict` raised.
 **Nothing here deletes.**  "Keep" leaves the row untouched, "use" clears the
 override / soft-delete flags and hands the row back to its definition, and
 "move" puts a row changed by hand on its definition's account and keeps
-everything else about it, so a row that reaches the chooser survives whichever
-branch the owner picks.  **"Use" un-deletes only what the definition's
-unarchive would restore** (ruling **R-BAL253**, developer 2026-10-09): a
-deleted row its books hold is left deleted and untouched, and named
+everything else about it.  **The edit's regeneration runs next and treats a row
+handed back as any other of its definition's** (finding plan#2849): it takes the
+new name, category and accounts, and one whose date the edit took away goes,
+since the new date has a row.  The answers ran after it until task plan#4809, so
+the pass skipped the row while it was held and both dates stood.
+
+**"Use" un-deletes only what the definition's unarchive would restore** (ruling
+**R-BAL253**, developer 2026-10-09): a deleted row its books hold is left
+deleted and untouched, and named
 (:func:`~app.services.use_the_template.restored_by_use`, the one rule the
 transfer twin asks too).
 
@@ -18,7 +23,7 @@ transfer twin asks too).
 **plan#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
 **and so does a row the owner kept on another account than its definition's**
 (ruling **plan#3230**): "use" answers the price, and the row stays where he put
-it, so no later pass moves it unasked.
+it, so no later pass moves it unasked, while its date stands.
 
 **"Move" is the account half of a bill's edit** (ruling **plan#3230**, task
 plan#3237): a save that moves a bill to another account asks, for each unpaid
@@ -79,6 +84,7 @@ retained id cannot reach this module even from a crafted form.
 """
 import logging
 from collections.abc import Sequence
+from datetime import date
 from typing import NamedTuple
 
 from app.enums import AmountSourceEnum
@@ -169,10 +175,13 @@ _RESOLVED = ConflictReporting(
 
 def resolve_conflicts(
     transaction_ids: Sequence[int], action: str, ctx: BalanceContext,
+    effective_from: date | None = None,
 ) -> str | None:
-    """Resolve override/delete conflicts after a regeneration.
+    """Resolve the rows a regeneration would hold back, by the owner's answers.
 
-    Called by the route layer after the user responds to the conflict prompt.
+    Called by the route layer after the user responds to the conflict prompt,
+    and BEFORE the edit's regeneration, which then takes each row as the answer
+    leaves it (finding plan#2849).
     Each transaction is ownership-checked against its own ``user_id`` column
     before any modification -- transactions the pass's owner does not own
     are silently skipped (defense-in-depth against IDOR).  It walked
@@ -206,6 +215,11 @@ def resolve_conflicts(
         ctx:             The edit's read pass; its ``user_id`` is the
                          requesting owner's, and transactions it does not
                          own are skipped.
+        effective_from:  The bound of the pass that follows, as
+                         ``regenerate_for_template`` takes it: "use" leaves a
+                         row its owner put somewhere held there only where
+                         that pass would keep it
+                         (:func:`~app.services.use_the_template.restored_by_use`).
 
     Returns:
         The sentence naming the picked rows left deleted
@@ -245,7 +259,7 @@ def resolve_conflicts(
         # holds is left exactly as found -- flags, figure and all -- and so is
         # a row that names no definition (ledger row **N-440**, a guard this
         # resolver spelled for itself until it moved into the rule).
-        use = restored_by_use(picked, ctx)
+        use = restored_by_use(picked, ctx, effective_from)
         for txn in use.handed_back:
             txn.is_override = txn.id in use.keep_their_hold
             txn.is_deleted = False

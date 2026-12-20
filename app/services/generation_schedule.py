@@ -42,9 +42,12 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from app.exceptions import RecurrenceWindowError
+from app.models.recurrence_rule import RecurrenceRule
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
-from app.services.recurrence import RowsComeOn
+from app.services.recurrence import RowsComeOn, period_of_occurrence
 
 
 @dataclass(frozen=True)
@@ -241,7 +244,7 @@ class GenerationSchedule:
         (``recurrence_engine.resolve_generation_plan``), which rows the pass may
         touch (``_recurrence_maintain.rows_this_pass_may_maintain``), and which of
         those rows it could not write again and so keeps (ruling **plan#4960**,
-        ``recurrence_engine._pass``).  The first two spelled it apart until task
+        :meth:`ended_paycheck_of`).  The first two spelled it apart until task
         plan#4809; a row selected for a paycheck the rule was not read for is a row
         retired by mistake.
 
@@ -257,6 +260,47 @@ class GenerationSchedule:
         return period.period_id in self.write_period_ids and (
             effective_from is None or period.end_date >= effective_from
         )
+
+    def ended_paycheck_of(
+        self, rule: RecurrenceRule, row: Transaction | Transfer,
+        effective_from: date | None,
+    ) -> DerivedPeriod | None:
+        """Return the paycheck *row* is left over from, or ``None`` where a pass may delete it.
+
+        **Ruling plan#4960**: "editing a bill only removes unpaid ones from paychecks it
+        can still fill, never one left over from a paycheck that has ended."  The question
+        is where the RULE funds the date the row answers, never where the row sits: a bill
+        moved to a later paycheck, or funded from one by the rule before this edit, sits in
+        a paycheck the pass reaches while its own is over.  Measured before it: a $100.00
+        bill due Feb 5 and funded by Feb 13's paycheck, its "Funded from" changed on Feb 14
+        to the paycheck covering the date, was hard-deleted, and checking read $1,000.00
+        for $900.00.
+
+        **A date the saved schedule does not hold is two cases.**  One past its end the
+        pass may delete: the schedule's next extension writes it again.  One before the
+        first payday no pass ever writes, so its row is kept, dated from the paycheck it
+        sits in.
+
+        Asked by the pass of each row it may touch (``recurrence_engine._pass``), and by
+        the conflict chooser's "use" of a row the owner put somewhere, which the pass must
+        not then move (:func:`~app.services.use_the_template.restored_by_use`).
+
+        Args:
+            rule: The definition's recurrence rule, the edit applied.
+            row: A row of the definition answering a date the rule does not name in a
+                paycheck the pass writes into.
+            effective_from: The pass's bound (:meth:`writes_into`).
+
+        Returns:
+            The :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None``.
+        """
+        calendar = self.calendar
+        own = period_of_occurrence(rule, row.occurs_on, calendar)
+        if own is not None:
+            return None if self.writes_into(own, effective_from) else own
+        if row.occurs_on < calendar.opening_bound():
+            return calendar.period_by_id(row.pay_period_id)
+        return None
 
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.

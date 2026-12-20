@@ -794,8 +794,10 @@ def _regenerate_and_commit_template(
     it (the round-7 review's M1).  AFTER the sync, because
     the sync can move the rule's first occurrence, and that moves which
     occurrences the save would leave: graded before it, the refusal would
-    read a rule the save does not keep.  A refusal rolls the whole pending
-    write back, the sync's included.
+    read a rule the save does not keep.  AFTER the conflict chooser's answers
+    too, which are part of the state the save leaves, so it is handed to the
+    regeneration to be asked between the two (task plan#4809).  A refusal
+    rolls the whole pending write back, the sync's and the answers included.
 
     Then re-runs ``transfer_recurrence.regenerate_for_template`` against the
     baseline scenario, diverting to the recurrence-conflict chooser when an
@@ -828,17 +830,14 @@ def _regenerate_and_commit_template(
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},
     )
-    # The standing payment's sync first, then the stranded-row refusal: the
-    # sync may move the rule's first occurrence, and the refusal grades the
-    # rule the save would leave (the edit is whole and flushed by now).
-    # ``rows_follow=False``: the pass below is the one that brings this
-    # definition's rows along, and the standing payment is the only
+    # The standing payment's sync first, before the stranded-row refusal handed
+    # to the regeneration below: the sync may move the rule's first occurrence,
+    # and the refusal grades the rule the save would leave (the edit is whole and
+    # flushed by now).  ``rows_follow=False``: the pass below is the one that
+    # brings this definition's rows along, and the standing payment is the only
     # definition the sync can move from this door (see the helper).
     refused = sync_loan_payment_start_or_refuse(
         template.to_account_id, redirect=edit_form, rows_follow=False,
-    ) or refuse_stranding_save(
-        template, stranding, edit_form,
-        kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
     )
     if refused is not None:
         return refused
@@ -859,6 +858,10 @@ def _regenerate_and_commit_template(
     # 500 (``_standing_payment.regenerate_or_refuse``).
     diverted = regenerate_or_refuse(
         template, before, effective_from, redirect=edit_form,
+        refuse=lambda: refuse_stranding_save(
+            template, stranding, edit_form,
+            kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
+        ),
     )
     # The chooser short-circuits (its pending edit is already rolled back),
     # and so does a refusal.

@@ -100,8 +100,9 @@ refused for the pass that would delete it, never as sitting inside them.
 
 **An OVERRIDDEN row is refused over too.**  The pass keeps a row the owner
 re-priced as a conflict rather than retiring it, but the conflict chooser's
-"use" hands it back to its definition, and the next pass that reaches it then
-retires it like any other.  A row that answers NO occurrence (``occurs_on``
+"use" hands it back to its definition, and the save's own pass then retires it
+like any other.  An Apply is asked after its answers, so a row handed back is
+judged as that pass would leave it.  A row that answers NO occurrence (``occurs_on``
 ``NULL``) is asked neither question here: no walk names it with or without
 the books, and ruling **R-PC96** judges it at the unarchive alone, leaving
 the books move allowed (finding REC-516 retains it either way).

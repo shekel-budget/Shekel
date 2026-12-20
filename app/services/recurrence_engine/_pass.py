@@ -60,7 +60,6 @@ from app.services._recurrence_maintain import (
 )
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDating
-from app.services.recurrence import period_of_occurrence
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.utils.log_events import BUSINESS, log_event
 
@@ -169,40 +168,6 @@ class DerivedRows(NamedTuple):
     added: dict
 
 
-def _ended_paycheck_of(rule, row, schedule, effective_from):
-    """Return the paycheck *row* is left over from, or ``None`` where the pass may delete it.
-
-    **Ruling plan#4960**: "editing a bill only removes unpaid ones from paychecks it can
-    still fill, never one left over from a paycheck that has ended."  The question is
-    where the RULE funds the date the row answers, never where the row sits: a bill moved
-    to a later paycheck, or funded from one by the rule before this edit, sits in a
-    paycheck the pass reaches while its own is over.  Measured before it: a $100.00 bill
-    due Feb 5 and funded by Feb 13's paycheck, its "Funded from" changed on Feb 14 to the
-    paycheck covering the date, was hard-deleted, and checking read $1,000.00 for $900.00.
-
-    **A date the saved schedule does not hold is two cases.**  One past its end the pass
-    may delete: the schedule's next extension writes it again.  One before the first
-    payday no pass ever writes, so its row is kept, dated from the paycheck it sits in.
-
-    Args:
-        rule: The definition's recurrence rule, the edit applied.
-        row: A row of the definition that answers an occurrence no placement names.
-        schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`.
-        effective_from: The pass's bound.
-
-    Returns:
-        The :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None``.
-    """
-    calendar = schedule.calendar
-    own = period_of_occurrence(rule, row.occurs_on, calendar)
-    if own is not None:
-        return None if schedule.writes_into(own, effective_from) else own
-    if row.occurs_on < calendar.opening_bound():
-        return calendar.period_by_id(row.pay_period_id)
-    return None
-
-
 def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     """Return the occurrences this pass keeps rows for.
 
@@ -211,7 +176,10 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
             recurrence: no rule funds anything, so nothing is named or left over and
             every row is an orphan.
         existing: The rows the pass may touch.
-        schedule: See :func:`_ended_paycheck_of`.
+        schedule: The pass's
+            :class:`~app.services.generation_schedule.GenerationSchedule`, which says
+            which rows are left over
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.ended_paycheck_of`).
         effective_from: The pass's bound.
 
     Returns:
@@ -221,7 +189,7 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
         return NamedOccurrences(placements=(), leftovers={})
     placed = {placement.occurrence for placement in plan.placements}
     ended = {
-        row.occurs_on: _ended_paycheck_of(plan.rule, row, schedule, effective_from)
+        row.occurs_on: schedule.ended_paycheck_of(plan.rule, row, effective_from)
         for row in existing
         if row.occurs_on is not None and row.occurs_on not in placed
     }
@@ -304,17 +272,19 @@ def create_for_unclaimed_occurrences(selector, plan, build) -> list:
 class RegenerationPreview(NamedTuple):
     """What a regeneration WOULD do to a definition's existing rows, decided and not written.
 
-    :func:`preview_regeneration`'s answer, read by the edit doors' refusal to
-    strand a planned row below the books (plan step ``pay_calendar:C18-a``,
-    ``planned_rows_books.definition_edit_refusal``): that refusal grades the
-    state an edit would LEAVE (ruling **R-PC91**), and a row this pass brings
-    into line is left where the pass puts it, not where it is stored.  Read
-    off the SAME decision function the pass writes from (:func:`_decide`), so
-    asked over the state the pass will run on -- the edit doors build its
-    read pass after their last write before regenerating a definition with a
-    rule, as the regeneration does -- the rows a
-    refusal treats as rewritten or deleted are the ones the pass rewrites
-    and deletes.
+    :func:`preview_regeneration`'s answer, read twice at an edit door.  The
+    conflict chooser's Apply reads the rows the pass would hold back, to take
+    the owner's answers for those alone BEFORE the pass runs
+    (``routes._recurrence_conflict_chooser``, finding plan#2849).  Then the
+    refusal to strand a planned row below the books reads the rest (plan step
+    ``pay_calendar:C18-a``, ``planned_rows_books.definition_edit_refusal``):
+    it grades the state an edit would LEAVE (ruling **R-PC91**), and a row
+    this pass brings into line is left where the pass puts it, not where it is
+    stored.  Read off the SAME decision function the pass writes from
+    (:func:`_decide`), so asked over the state the pass will run on -- the
+    edit doors build its read pass after their last write before regenerating
+    a definition with a rule, as the regeneration does -- the rows a refusal
+    treats as rewritten or deleted are the ones the pass rewrites and deletes.
 
     Attributes:
         rewrites: ``{row id: <the engine's derived fields>}`` for every row
@@ -324,10 +294,16 @@ class RegenerationPreview(NamedTuple):
         retires: The ids of the rows it deletes: those whose occurrence the
             rule no longer names, in a paycheck it could write into, and which
             carry nothing of the owner's.
+        overridden_ids: The ids it holds back because the owner changed the row
+            by hand (``RecurrenceConflict.overridden``).
+        deleted_ids: The ids it holds back because the owner deleted the row
+            (``RecurrenceConflict.deleted``).
     """
 
     rewrites: dict
     retires: frozenset
+    overridden_ids: tuple
+    deleted_ids: tuple
 
 
 class _Decision(NamedTuple):
@@ -407,10 +383,10 @@ def preview_regeneration(
 
     The pass's own decision (:func:`_decide`), read and not applied: which
     rows it would bring into line, with the fields it would write onto each,
-    and which it would delete.  Its caller is an edit door grading the state
-    the save would leave before the save regenerates (plan step
-    ``pay_calendar:C18-a``); each engine exposes it beside its own
-    ``regenerate_for_template``.  Costs one decision more per edit -- the
+    which it would delete, and which it would hold back for their owner.  Its
+    callers are the edit doors, before the save regenerates
+    (:class:`RegenerationPreview`); each engine exposes it beside its own
+    ``regenerate_for_template``.  Costs one decision more per read -- the
     pass decides again when it runs, off the session the edit leaves.
 
     Args:
@@ -427,10 +403,14 @@ def preview_regeneration(
     """
     decision = _decide(acts, template, schedule, scenario_id, effective_from)
     if decision is None:
-        return RegenerationPreview(rewrites={}, retires=frozenset())
+        return RegenerationPreview(
+            rewrites={}, retires=frozenset(), overridden_ids=(), deleted_ids=(),
+        )
     return RegenerationPreview(
         rewrites=decision.derived.kept,
         retires=frozenset(row.id for row in decision.work.retire),
+        overridden_ids=tuple(decision.work.overridden_ids),
+        deleted_ids=tuple(decision.work.deleted_ids),
     )
 
 
@@ -450,7 +430,7 @@ def regenerate_definition(
 
       1. the rule names the occurrence and an auto-generated row answers it, or
          the row is left over from a paycheck that has ended
-         (:func:`_ended_paycheck_of`, ruling **plan#4960**) --
+         (``GenerationSchedule.ended_paycheck_of``, ruling **plan#4960**) --
          the row is UPDATED in place from the definition's derived fields;
       2. the rule names it and nothing answers it -- a row is created;
       3. the rule NO LONGER names it -- the row is removed if it is empty, and

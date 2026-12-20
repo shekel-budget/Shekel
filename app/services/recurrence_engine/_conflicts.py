@@ -11,11 +11,11 @@ everything else about it, so a row that reaches the chooser survives whichever
 branch the owner picks.  **"Use" un-deletes only what the definition's
 unarchive would restore** (ruling **R-BAL253**, developer 2026-10-09): a
 deleted row its books hold is left deleted and untouched, and named
-(:func:`~app.services.definition_unarchive.restored_by_use`, the one rule the
+(:func:`~app.services.use_the_template.restored_by_use`, the one rule the
 transfer twin asks too).
 
 **A row a move left on a card takes its figure back and keeps its hold** (ruling
-**plan#2991**; :attr:`~app.services.definition_unarchive.UseRestore.keep_their_hold`),
+**plan#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
 **and so does a row the owner kept on another account than its definition's**
 (ruling **plan#3230**): "use" answers the price, and the row stays where he put
 it, so no later pass moves it unasked.
@@ -90,7 +90,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services._recurrence_common import log_resource_access_denied
 from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
-from app.services.definition_unarchive import (
+from app.services.use_the_template import (
     UseRestore,
     restored_by_use,
     sits_off_its_definitions_account,
@@ -133,7 +133,7 @@ def log_use_resolved(
     **The ONE statement of what a resolution reports**, for both engines'
     ``resolve_conflicts``: the rows handed back to their definition, the ids
     skipped (gone, not the owner's, or naming no definition: the rule's
-    :attr:`~app.services.definition_unarchive.UseRestore.orphaned`, ledger
+    :attr:`~app.services.use_the_template.UseRestore.orphaned`, ledger
     row **N-440**), and the deleted rows left deleted because the unarchive
     would not restore them (through the chooser: their books hold them,
     ruling **R-BAL253**).  The three sum to the ids handed in.  Spelled in
@@ -146,7 +146,7 @@ def log_use_resolved(
         reporting: The engine's :class:`ConflictReporting`.
         ctx: The edit's read pass; its ``user_id`` is logged.
         use: The rule's answer
-            (:func:`~app.services.definition_unarchive.restored_by_use`).
+            (:func:`~app.services.use_the_template.restored_by_use`).
         skipped_count: The ids that never reached the rule (gone, or not
             the owner's); the rule's orphaned rows are added here.
     """
@@ -189,7 +189,7 @@ def resolve_conflicts(
     **R-BAL253**): a deleted row is un-deleted only where its definition's
     unarchive would restore it, which is asked of the books, the rule and the
     calendar the save leaves -- the pass its regeneration resolved against
-    (:func:`~app.services.definition_unarchive.restored_by_use`) -- and the
+    (:func:`~app.services.use_the_template.restored_by_use`) -- and the
     owner is that pass's, never an id beside it (developer ruling
     2026-08-16).  Every picked row is checked before any is changed, so the
     books are asked once, of rows as they stand.
@@ -209,7 +209,7 @@ def resolve_conflicts(
 
     Returns:
         The sentence naming the picked rows left deleted
-        (:attr:`~app.services.definition_unarchive.UseRestore.notice`), or
+        (:attr:`~app.services.use_the_template.UseRestore.notice`), or
         ``None`` when none is -- always ``None`` for "keep" and "move".
     """
     if action == "keep":
@@ -335,7 +335,7 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     **The relationship is assigned, not only the column** (the adversarial
     review of task plan#3237, M1): a reader of ``txn.account`` later in the
     same request -- the card-move hold in
-    :func:`~app.services.definition_unarchive.restored_by_use` reads it -- would
+    :func:`~app.services.use_the_template.restored_by_use` reads it -- would
     otherwise see the account the row left until the session expired it.  The
     account is read by the definition's COLUMN, which the edit set.
 
@@ -370,7 +370,7 @@ def _move_to_their_definitions_account(
     **Only a row the question can be asked of moves**: one held by its owner's
     hand change (``_recurrence_maintain.owner_hold_on`` answers
     ``BLOCK_OVERRIDE``), live, and on another account than its definition's
-    (:func:`~app.services.definition_unarchive.sits_off_its_definitions_account`).
+    (:func:`~app.services.use_the_template.sits_off_its_definitions_account`).
     A settled row is history and never moves ("Paid rows never move"), and a
     soft-deleted one is on no balance; this refuses those whatever ids it is
     handed.  **It does not ask the books question**: whether the new

@@ -654,7 +654,7 @@ def move_the_rows_asked(
     definition.  Run BEFORE the price answers
     (:func:`apply_conflict_decisions`): a row moved and handed back for its
     price is then its definition's whole and drops its hold, while one kept
-    where it is keeps its hold (``definition_unarchive.UseRestore``).
+    where it is keeps its hold (``use_the_template.UseRestore``).
 
     Args:
         kind: The per-kind config.

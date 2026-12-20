@@ -62,7 +62,6 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services.amount_ownership import derived_ownership
 from app.services.balance_at import BalanceContext
-from app.services.definition_unarchive import restored_by_use
 from app.services._recurrence_common import log_resource_access_denied
 from app.services._recurrence_maintain import PlacedRow, classify_unruled_work
 from app.services._template_rows import row_selector_for
@@ -79,6 +78,7 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_legs, transfer_service
+from app.services.use_the_template import restored_by_use
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
@@ -852,7 +852,7 @@ def resolve_conflicts(
 
     Returns:
         The sentence naming the picked transfers left deleted
-        (:attr:`~app.services.definition_unarchive.UseRestore.notice`), or
+        (:attr:`~app.services.use_the_template.UseRestore.notice`), or
         ``None`` when none is -- always ``None`` for "keep".
 
     **It took a ``new_amount`` until plan step X-au-f** (ruling **R-JD**), and
@@ -866,7 +866,7 @@ def resolve_conflicts(
     **It takes the edit's READ PASS rather than an owner id**, as its twin
     does and for the same reason: which deleted rows come back is asked of
     the books, the rule and the calendar the save leaves
-    (:func:`~app.services.definition_unarchive.restored_by_use`, the ONE rule
+    (:func:`~app.services.use_the_template.restored_by_use`, the ONE rule
     both engines ask), and the owner is that pass's.
     """
     if action == "keep":

@@ -46,8 +46,8 @@ from app.services.card_row_dates import RowDating
 from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
-    sits_off_its_definitions_account,
 )
+from app.services.use_the_template import sits_off_its_definitions_account
 
 
 class AskedAccount(NamedTuple):
@@ -134,7 +134,7 @@ def account_question(
     one, and it is not the account the edit leaves), of every row the
     regeneration held back because it was changed by hand (*overridden*)
     that is live and not already on the new account
-    (:func:`~app.services.definition_unarchive.sits_off_its_definitions_account`).
+    (:func:`~app.services.use_the_template.sits_off_its_definitions_account`).
     A paid row is never a conflict, so it is never asked about and never
     moves; a soft-deleted row is on no balance, so it is not asked about
     either -- "use" brings one back on the bill's account, a row re-priced

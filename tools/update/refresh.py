@@ -10,10 +10,11 @@ through quill's door.  uv builds each package the lock holds only as source to i
 to lock it where its source does not state its metadata, in an environment of its own, with
 only the build tools ``pyproject.toml``'s ``build-constraint-dependencies`` trust by hash, as
 its ``require-build-hashes`` holds the run to (ruling plan#2494): so the run executes package
-code and the workflow gives its job no secret.  The 7-day cooldown is ``pyproject.toml``'s
-``exclude-newer``, which the lock keeps, so no flag here states it.  uv is the Dockerfile's
-(the install set puts it on ``PATH``), so the lock's header, which another uv would write
-otherwise, is as the landing check requires.
+code and the workflow gives its job no secret; on this computer, ``forge/updates/refresh.sh``
+runs it as an account of its own that is handed no credential (ruling plan#5013).  The 7-day
+cooldown is ``pyproject.toml``'s ``exclude-newer``, which the lock keeps, so no flag here
+states it.  uv is the Dockerfile's (the install set puts it on ``PATH``), so the lock's header,
+which another uv would write otherwise, is as the landing check requires.
 
 **What needs a card is the landing check's to say** (:mod:`tools.quill._versions`, through
 the door), never this module's: a move across a major, a move that adds or removes a

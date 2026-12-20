@@ -39,13 +39,22 @@ TITLE_CAP = 100
 _CUT = "..."
 #: The one mark of every failure a teller tells (ruling plan#4319), so a failure while the card
 #: an earlier one filed is open files nothing: the update's and the image build's
-#: (:mod:`tools.update.alert`) and the image scan's (:mod:`tools.update.scan_alerts`).
+#: (:mod:`tools.update.alert`), the update's on this computer (:mod:`tools.update.host_alert`)
+#: and the image scan's (:mod:`tools.update.scan_alerts`), each by :func:`failure`.
 FAILED_MARK = "failed"
 
 
 class Untaken(RuntimeError):
     """The plan took nothing of what a teller told: it refused it, the door answered nothing
     the teller reads, or the door could not be asked (:func:`told`); its message says which."""
+
+
+def failure(place: str, title: str, body: str) -> dict[str, object]:
+    """The ``failed`` alert of a teller's failure told at ``place``, under its one mark
+    :data:`FAILED_MARK` (ruling plan#4319): the card it files titled ``title``, its text
+    ``body``."""
+    return {"kind": "failed", "place": place, "marks": [FAILED_MARK], "title": title,
+            "body": body}
 
 
 def capped(head: str, title: str) -> str:

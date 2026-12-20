@@ -81,7 +81,7 @@ from tools.ci.gitcmd import GitError
 from tools.quill import door
 from tools.update import host_teller, scan
 from tools.update.scan_seen import DEB
-from tools.update.teller import FAILED_MARK, block, capped
+from tools.update.teller import block, capped, failure
 
 #: The scan, as the writer of its alerts the plan records.
 TELLER = "image-scan"
@@ -134,10 +134,10 @@ def found(done: scan.Scanned, when: str, in_image: Sequence[int]) -> list[dict[s
 
 def failed(said: str, when: str) -> dict[str, object]:
     """The ``failed`` alert of the scan's failure at ``when``, which said ``said``."""
-    return {"kind": "failed", "place": FAILURE, "marks": [FAILED_MARK], "title": FAILED_TITLE,
-            "body": f"The daily scan of the image production is running failed at {when}, so "
-                    "no CVE in the image reaches the plan until it runs again. What it said:\n\n"
-                    + block(said)}
+    return failure(FAILURE, FAILED_TITLE,
+                   f"The daily scan of the image production is running failed at {when}, so no "
+                   "CVE in the image reaches the plan until it runs again. What it said:\n\n"
+                   + block(said))
 
 
 def _say(text: str, stream: TextIO) -> None:

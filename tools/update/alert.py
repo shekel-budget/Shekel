@@ -46,7 +46,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from tools.ci.plan_door import Answer, Route, posted
-from tools.update.teller import FAILED_MARK, IMAGE_BUILD, UPDATE, Untaken, told
+from tools.update.teller import IMAGE_BUILD, UPDATE, Untaken, failure, told
 
 #: Each teller's place, as no other teller names one, and the title of the card a failure
 #: there files.
@@ -63,8 +63,8 @@ def inputs(teller: str, run: str, results: Sequence[tuple[str, str]]) -> dict[st
     each name and result GitHub's own."""
     place, title = FAILURES[teller]
     jobs = "\n".join(f"- {job}: {result}" for job, result in results)
-    return {"kind": "failed", "place": place, "marks": [FAILED_MARK], "title": title,
-            "body": f"A run of {place} failed: <{run}>\n\nEach job's result:\n\n{jobs}"}
+    return failure(place, title,
+                   f"A run of {place} failed: <{run}>\n\nEach job's result:\n\n{jobs}")
 
 
 def _result(text: str) -> tuple[str, str]:
@@ -73,6 +73,19 @@ def _result(text: str) -> tuple[str, str]:
     if not (job and equals and result):
         raise argparse.ArgumentTypeError(f"{text!r} is no <job>=<result>")
     return job, result
+
+
+def reported(telling: Callable[[], str]) -> int:
+    """What ``telling``, which tells the plan of a failure, did, printed: the plan's answer, and
+    0; or why the plan took nothing (:class:`tools.update.teller.Untaken`), and 1.  This command
+    reports so, and so does :mod:`tools.update.host_alert`."""
+    try:
+        said = telling()
+    except Untaken as error:
+        print(f"update alert: nothing was told: {error}", file=sys.stderr)
+        return 1
+    print(f"update alert: {said}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None,
@@ -88,13 +101,7 @@ def main(argv: Sequence[str] | None = None,
     parser.add_argument("results", nargs="+", type=_result, metavar="<job>=<result>",
                         help="each job's result")
     args = parser.parse_args(argv)
-    try:
-        said = told(args.teller, inputs(args.teller, args.run, args.results), send)
-    except Untaken as error:
-        print(f"update alert: nothing was told: {error}", file=sys.stderr)
-        return 1
-    print(f"update alert: {said}")
-    return 0
+    return reported(lambda: told(args.teller, inputs(args.teller, args.run, args.results), send))
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
-"""Balance-at-T seam -- what the CURRENT paycheck puts into each account.
+"""Balance-at-T seam -- what each paycheck puts into each account.
 
-Not a balance: the contribution tier's own record of one payday
+Not a balance: the contribution tier's own record of a payday
 (:class:`~._asset_contributions.PaydayContribution`), published because a page
 states it beside the balance it built ("you $X / employer $Y") and a second
 resolution of the deduction, the year's limit or the employer match could
-disagree with the one the fold credits (plan task plan#4844).
+disagree with the one the fold credits (plan task plan#4844).  Two reads of it:
+the current paycheck (:func:`current_paycheck_contributions`), and every one
+through a date (:func:`contribution_schedules`).
 
 **What the deductions are SET to and what this paycheck TOOK are two facts**
 (task plan#4916, ruling plan#4915).  They part once the year's limit is full:
@@ -12,14 +14,15 @@ disagree with the one the fold credits (plan task plan#4844).
 paycheck put in.  A page that copied the second as the first offered ``$0.00``
 as the current amount of a plan paying ``$1,400.00`` again from January.
 
-The paycheck is the one the pass's ``as_of`` falls in.  No lever reaches it
-(:meth:`~._levers.LeversInForce.governs`), so it is the stored plan's whatever
-a page is asking "what if" about, and one read serves every plan point.
+The current paycheck is the one the pass's ``as_of`` falls in.  No lever
+reaches it (:meth:`~._levers.LeversInForce.governs`), so it is the stored plan's
+whatever a page is asking "what if" about, and one read serves every plan point.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
 from bisect import bisect_right
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -31,6 +34,7 @@ from ._asset_contributions import ContributionInputs, PaydayContribution
 from ._asset_fold import modelled_fold
 from ._context import BalanceContext
 from ._inputs import _contribution_inputs_for_accounts, _require_scenario
+from ._levers import ProjectionLevers
 
 
 @dataclass(frozen=True)
@@ -86,15 +90,70 @@ def current_paycheck_contributions(
     }
 
 
+def contribution_schedules(
+    accounts: list[Account],
+    ctx: BalanceContext,
+    through: date,
+    levers: Mapping[int, ProjectionLevers] | None = None,
+) -> dict[int, tuple[PaydayContribution, ...]]:
+    """Return what every paycheck through *through* puts into each account.
+
+    The schedule each account's balance was built from, so a page asking how
+    much of a future year's limit the plan uses reads the plan's own answer for
+    that year rather than multiplying one paycheck's out (ruling plan#4915).
+
+    Args:
+        accounts: The accounts to read, the pass owner's, each with its
+            ``account_type`` loaded for the classifier.
+        ctx: The read pass.
+        through: The last day a payday may fall on.
+        levers: What a page asks to assume after the read's now, per account,
+            as :func:`~._forward.forward_balances` takes them.  Handed the same
+            set and the same last day, both read one fold.
+
+    Returns:
+        ``{account_id: records}``, total over *accounts*: one
+        :class:`PaydayContribution` per payday from the owner's first, in
+        payday order.  Empty for an account that models no contribution and has
+        no yearly limit.
+
+    Raises:
+        BaselineMissingError: When ``ctx.scenario`` is ``None``.
+        AmountUnresolvable: When a transfer into an account has no price, as
+            its balance would refuse.
+    """
+    _require_scenario(ctx)
+    inputs = _contribution_inputs_for_accounts(accounts, ctx, levers)
+    return {
+        account.id: _paydays_through(account, ctx, through, inputs[account.id])
+        for account in accounts
+    }
+
+
+def _paydays_through(
+    account: Account, ctx: BalanceContext, through: date,
+    inputs: ContributionInputs,
+) -> tuple[PaydayContribution, ...]:
+    """Return *account*'s records through *through*, off the fold its balance reads.
+
+    The fold may run further than it was asked to
+    (:func:`~._asset_fold.modelled_fold`), so the paydays past *through* are
+    dropped here.
+    """
+    paydays = modelled_fold(account, ctx, through, inputs).tier.paydays
+    return paydays[
+        :bisect_right(paydays, through, key=lambda entry: entry.payday)
+    ]
+
+
 def _current_paycheck(
     account: Account, ctx: BalanceContext, inputs: ContributionInputs,
 ) -> CurrentPaycheck:
     """Return *account*'s :class:`CurrentPaycheck`, off the fold its balance reads."""
-    paydays = modelled_fold(account, ctx, ctx.as_of, inputs).tier.paydays
-    reached = bisect_right(paydays, ctx.as_of, key=lambda entry: entry.payday)
-    if not reached:
+    paydays = _paydays_through(account, ctx, ctx.as_of, inputs)
+    if not paydays:
         return CurrentPaycheck()
-    record = paydays[reached - 1]
+    record = paydays[-1]
     [period] = ctx.calendar().projection_axis(record.payday, record.payday)
     return CurrentPaycheck(
         amount_set=inputs.feed.amount_set_at(period),
@@ -124,12 +183,17 @@ def _first_payday_of_next_year(
     Returns:
         The payday, or ``None`` when no payday of the next year puts any in.
     """
-    through = date(year + 1, 12, 31)
     return next((
         entry.payday
-        for entry in modelled_fold(account, ctx, through, inputs).tier.paydays
+        for entry in _paydays_through(
+            account, ctx, date(year + 1, 12, 31), inputs,
+        )
         if entry.payday.year == year + 1 and entry.employee > ZERO
     ), None)
 
 
-__all__ = ["CurrentPaycheck", "current_paycheck_contributions"]
+__all__ = [
+    "CurrentPaycheck",
+    "contribution_schedules",
+    "current_paycheck_contributions",
+]

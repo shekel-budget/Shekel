@@ -20,91 +20,24 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import CalcMethodEnum, PaycheckLineKindEnum
+from app.enums import CalcMethodEnum
 from app.extensions import db
-from app.models.paycheck_line import PaycheckLine
 from app.models.transfer_template import TransferTemplate
-from app.models.user import UserSettings
-from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.retirement_readiness import readiness_from_picture
 from tests._test_helpers import (
     create_transfer,
     generate_transfer_of,
     make_cadence_rule,
-    make_investment_account,
     make_recurring_raise,
-    make_salary_profile,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
-from ._helpers import _picture
+from ._helpers import _deduct, _picture, _retiring_account, _settings
 
 _NOW = date(2026, 3, 1)
 _RETIRES_ON = date(2027, 3, 25)
 _ENDS = [date(2026, 3, 12) + timedelta(days=14 * step) for step in range(28)]
-
-
-def _account(seed_user, seed_periods, *, annual_return="0", **kwargs):
-    """Build one $20,000.00 account and plan to retire on 2027-03-25.
-
-    Args:
-        seed_user: The ``seed_user`` fixture dict.
-        seed_periods: The ten saved paychecks.
-        annual_return: The account's assumed annual return, as a string.
-        kwargs: What :func:`make_investment_account` takes besides.
-
-    Returns:
-        ``(account, params)``, *params* its ``InvestmentParams`` row.
-    """
-    account = make_investment_account(
-        seed_user, db.session, seed_periods[0], Decimal("20000.00"), **kwargs,
-    )
-    params = load_investment_params_for_accounts([account])[account.id]
-    params.assumed_annual_return = Decimal(annual_return)
-    _settings(seed_user).planned_retirement_date = _RETIRES_ON
-    db.session.commit()
-    return account, params
-
-
-def _settings(seed_user):
-    """Return the owner's ``UserSettings`` row."""
-    return db.session.query(UserSettings).filter_by(
-        user_id=seed_user["user"].id,
-    ).one()
-
-
-def _deduct(seed_user, account, params, amount, method=CalcMethodEnum.FLAT):
-    """Have a $3,000.00 paycheck put *amount* into *account*.
-
-    Args:
-        seed_user: The ``seed_user`` fixture dict.
-        account: The account paid into.
-        params: Its ``InvestmentParams`` row, which comes to name the job.
-        amount: Dollars, or the fraction of pay for a percentage, as a string.
-        method: Which of the two *amount* is.
-
-    Returns:
-        The job's ``SalaryProfile``.
-    """
-    profile = make_salary_profile(
-        seed_user, db.session, pay=Decimal("3000.00"),
-    )
-    params.salary_profile_id = profile.id
-    db.session.add(PaycheckLine(
-        salary_profile_id=profile.id,
-        target_account_id=account.id,
-        name="401k deferral",
-        amount=Decimal(amount),
-        calc_method_id=ref_cache.calc_method_id(method),
-        paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(
-            PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
-        ),
-        is_active=True,
-    ))
-    db.session.commit()
-    return profile
 
 
 def _withdraw(seed_user, account, seed_periods):
@@ -179,7 +112,9 @@ class TestAPlanThatLandsOnItsTarget:
         01-29, 02-12, 02-26 and 03-12: four whole, one of $200.00, one of none.
         So 22 points hold what today does, and six follow.
         """
-        account, params = _account(seed_user, seed_periods, **match)
+        account, params = _retiring_account(
+            seed_user, seed_periods, _RETIRES_ON, **match,
+        )
         params.annual_contribution_limit = Decimal("1400.00")
         _deduct(seed_user, account, params, "300.00")
 
@@ -195,7 +130,7 @@ class TestAPlanThatLandsOnItsTarget:
         paydays, 03-13 .. 07-03, take $300.00, and the eighteen from 07-17 take
         $315.00.
         """
-        account, params = _account(seed_user, seed_periods)
+        account, params = _retiring_account(seed_user, seed_periods, _RETIRES_ON)
         profile = _deduct(
             seed_user, account, params, "0.1000", CalcMethodEnum.PERCENTAGE,
         )
@@ -216,7 +151,7 @@ class TestAPlanThatLandsOnItsTarget:
         $20,000.00 today; each paycheck's end holds $300.00 for every 20th
         come since, and is $1,000.00 down from 03-26 on.
         """
-        account, _ = _account(seed_user, seed_periods)
+        account, _ = _retiring_account(seed_user, seed_periods, _RETIRES_ON)
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             from_account_id=seed_user["account"].id,
@@ -253,11 +188,11 @@ class TestAPlanThatLandsOnItsTarget:
         Walked back from the target at one blended return the line left both, and it
         took the 401(k)'s whole $300.00 where an after-tax target sees $240.00.
         """
-        account, params = _account(
-            seed_user, seed_periods, annual_return="0.07000",
+        account, params = _retiring_account(
+            seed_user, seed_periods, _RETIRES_ON, annual_return="0.07000",
         )
-        _account(
-            seed_user, seed_periods, annual_return="0.03000",
+        _retiring_account(
+            seed_user, seed_periods, _RETIRES_ON, annual_return="0.03000",
             name="Roth", type_name="Roth IRA",
         )
         _settings(seed_user).estimated_retirement_tax_rate = Decimal("0.2000")
@@ -279,8 +214,8 @@ class TestAPlanThatMissesItsTarget:
         10,000.00 / 1.07 ** (378 / 365) = 9,323.300..., and one paycheck
         before the end 10,000.00 / 1.07 ** (14 / 365) = 9,974.082...
         """
-        account, params = _account(
-            seed_user, seed_periods, annual_return="0.07000",
+        account, params = _retiring_account(
+            seed_user, seed_periods, _RETIRES_ON, annual_return="0.07000",
         )
         _deduct(seed_user, account, params, "300.00")
 
@@ -299,7 +234,7 @@ class TestAPlanThatMissesItsTarget:
         the path after *k* more is 21,200.00 + 300.00 * k.  The plan needs
         nothing until the third, 22,100.00 - 22,000.00 = 100.00.
         """
-        account, params = _account(seed_user, seed_periods)
+        account, params = _retiring_account(seed_user, seed_periods, _RETIRES_ON)
         _deduct(seed_user, account, params, "300.00")
 
         held, needed = _lines(seed_user, missing="-22000.00")
@@ -316,7 +251,7 @@ class TestAPlanThatMissesItsTarget:
         $20,000.00 today and $19,000.00 at the end: the sum alone would ask for
         the $1,000.00 that is on its way out.
         """
-        account, _ = _account(seed_user, seed_periods)
+        account, _ = _retiring_account(seed_user, seed_periods, _RETIRES_ON)
         _withdraw(seed_user, account, seed_periods)
 
         held, needed = _lines(seed_user)

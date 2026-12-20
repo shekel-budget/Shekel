@@ -5,12 +5,15 @@
 from datetime import date
 from decimal import Decimal
 
-from app.enums import AcctTypeEnum
+from app import ref_cache
+from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.extensions import db
+from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_entry import TransactionEntry
+from app.models.user import UserSettings
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence
 from app.services import (
@@ -20,6 +23,7 @@ from app.services import (
     retirement_dashboard_service,
 )
 from app.services.pay_rhythm import FixedDays
+from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.salary_raises import terms_of
 from tests._tax_configs import own_year_rules
@@ -28,6 +32,8 @@ from tests._test_helpers import (
     derived_calendar,
     generate_row_of,
     make_expense_template,
+    make_investment_account,
+    make_salary_profile,
     mark_purchase_settled,
     start_test_pay_list,
 )
@@ -316,3 +322,67 @@ def _make_retirement_account(user, name, anchor_balance):
             anchor_balance=anchor_balance,
         ),
     )
+
+
+def _settings(seed_user):
+    """Return the owner's ``UserSettings`` row."""
+    return db.session.query(UserSettings).filter_by(
+        user_id=seed_user["user"].id,
+    ).one()
+
+
+def _retiring_account(
+    seed_user, seed_periods, retires_on, *, annual_return="0", **kwargs,
+):
+    """Build one $20,000.00 account on the first payday and a retirement date.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        seed_periods: The owner's saved paychecks.
+        retires_on: The planned retirement date, stored in the settings.
+        annual_return: The account's assumed annual return, as a string.
+        kwargs: What :func:`make_investment_account` takes besides.
+
+    Returns:
+        ``(account, params)``, *params* its ``InvestmentParams`` row.
+    """
+    account = make_investment_account(
+        seed_user, db.session, seed_periods[0], Decimal("20000.00"), **kwargs,
+    )
+    params = load_investment_params_for_accounts([account])[account.id]
+    params.assumed_annual_return = Decimal(annual_return)
+    _settings(seed_user).planned_retirement_date = retires_on
+    db.session.commit()
+    return account, params
+
+
+def _deduct(seed_user, account, params, amount, method=CalcMethodEnum.FLAT):
+    """Have a $3,000.00 paycheck put *amount* into *account*.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        account: The account paid into.
+        params: Its ``InvestmentParams`` row, which comes to name the job.
+        amount: Dollars, or the fraction of pay for a percentage, as a string.
+        method: Which of the two *amount* is.
+
+    Returns:
+        The job's ``SalaryProfile``.
+    """
+    profile = make_salary_profile(
+        seed_user, db.session, pay=Decimal("3000.00"),
+    )
+    params.salary_profile_id = profile.id
+    db.session.add(PaycheckLine(
+        salary_profile_id=profile.id,
+        target_account_id=account.id,
+        name="401k deferral",
+        amount=Decimal(amount),
+        calc_method_id=ref_cache.calc_method_id(method),
+        paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(
+            PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
+        ),
+        is_active=True,
+    ))
+    db.session.commit()
+    return profile

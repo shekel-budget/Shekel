@@ -2,17 +2,15 @@
 Shekel Budget App -- Retirement Lever Solver Tests (P2a / P2b)
 
 Covers the contribution solver's annuity-factor math (against a period-by-
-period replay), the headroom facts, the retire-later binary search and its
-degenerate states, and the producer's consistency with the readiness
-picture, which plan step C2-f2d-2 made an IDENTITY rather than an equality.
-
-**Every hand-computed figure assumes the BIWEEKLY cadence** (:data:`_BIWEEKLY`),
-which plan step R7a-2a made an explicit input to the headroom division where it
-was a hardcoded 26.
+period replay), the sum of the accounts' room under their yearly limits, the
+retire-later binary search and its degenerate states, and the producer's
+consistency with the readiness picture, which plan step C2-f2d-2 made an
+IDENTITY rather than an equality.  The room read off a real plan's schedule is
+``test_retirement_dashboard_service/test_the_room_to_contribute.py``'s.
 """
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
@@ -23,10 +21,8 @@ from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services import account_service, retirement_levers, retirement_readiness
-from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCadence, PeriodWindow
-from app.services.pay_rhythm import FixedDays
-from app.services.paycheck_contributions import PaycheckContribution
+from app.services.balance_at import BalanceContext, PaydayContribution
+from app.services.pay_calendar import PeriodWindow
 from app.services.retirement_gap_calculator import RetirementGapAnalysis
 from app.services.retirement_levers import (
     _annuity_factor,
@@ -43,10 +39,6 @@ from tests._test_helpers import (
     last_covered_day,
     start_test_pay_list,
 )
-
-#: 14 days between paydays, 26 a year -- the cadence the seeded scenarios
-#: build and every hand-computed figure here assumes.
-_BIWEEKLY = PayCadence(FixedDays(14))
 
 
 def _delayed(inputs, months):
@@ -94,17 +86,34 @@ def _fake_baseline(*, required, after_tax_projected):
     )
 
 
-class _FakeLimitedProjection(dict):
-    """Per-account projection dict carrying only the headroom inputs."""
+#: The day the room cases are read on, the day before the year they plan.
+_NEW_YEARS_EVE = date(2029, 12, 31)
 
-    def __init__(self, limit, employee_per_period):
-        super().__init__(
-            annual_contribution_limit=limit,
-            contribution=PaycheckContribution(
-                amount_set=employee_per_period, employer=Decimal("0"),
-                year_to_date=Decimal("0"),
-            ),
-        )
+
+def _limited(limit, each, *, paychecks=26, cadence_days=14):
+    """One account's projection dict, carrying only what its room is read off.
+
+    Args:
+        limit: The yearly limit as a string, or ``None`` for none.
+        each: What the owner puts in on every paycheck of 2030, as a string.
+        paychecks: How many paychecks 2030 holds, the first on 2030-01-04.
+        cadence_days: The days between them.
+
+    Returns:
+        The dict.
+    """
+    return {
+        "annual_contribution_limit": None if limit is None else Decimal(limit),
+        "contribution_schedule": tuple(
+            PaydayContribution(
+                payday=date(2030, 1, 4) + timedelta(days=cadence_days * step),
+                transferred=Decimal("0"), employee=Decimal(each),
+                before_caps=Decimal(each), employer=Decimal("0"),
+                year_to_date=Decimal(each) * (step + 1), is_asserted=False,
+            )
+            for step in range(paychecks)
+        ),
+    }
 
 
 # ── P2a: annuity factor ──────────────────────────────────────────
@@ -233,64 +242,63 @@ class TestContributionOutcome:
 
 
 class TestHeadroomPerPeriod:
-    """The per-period room an annual contribution limit leaves.
+    """The room the accounts' yearly limits leave, over one whole year ahead.
 
-    Every limit below is divisible by 26 so the biweekly arithmetic is exact;
-    :data:`_BIWEEKLY` states the cadence those figures were computed at, which
-    plan step R7a-2a made an argument where it was a hardcoded 26.
+    Every limit below is divisible by 26 so the biweekly arithmetic is exact.
     """
 
     def test_a_weekly_owner_has_half_the_room_per_paycheck(self):
         """The same $5,200 cap is $200 a paycheck biweekly and $100 weekly.
 
-        Hand-computed: 5200 / 26 = 200.00 and 5200 / 52 = 100.00, with no
-        current employee contribution.  The divisor has to match how often the
-        contribution actually FIRES: telling a weekly owner they have $200 of
-        room per paycheck would have them contribute $10,400 against a $5,200
-        cap over the year.  The pair is the control -- one assertion alone
-        would pass against either hardcoded number.
+        Hand-computed: 5200 / 26 = 200.00 and 5200 / 52 = 100.00, with nothing
+        going in.  The divisor has to match how often the contribution actually
+        FIRES: telling a weekly owner they have $200 of room per paycheck would
+        have them contribute $10,400 against a $5,200 cap over the year.  The
+        pair is the control -- one assertion alone would pass against either
+        hardcoded number.
         """
-        projections = [_FakeLimitedProjection(Decimal("5200"), Decimal("0"))]
         assert _headroom_per_period(
-            projections, _BIWEEKLY,
+            [_limited("5200", "0")], _NEW_YEARS_EVE,
         ) == Decimal("200.00")
         assert _headroom_per_period(
-            projections, PayCadence(FixedDays(7)),
+            [_limited("5200", "0", paychecks=52, cadence_days=7)],
+            _NEW_YEARS_EVE,
         ) == Decimal("100.00")
 
     def test_hand_computed_aggregate(self):
         """Two capped accounts sum their per-period room.
 
-        limits 2600 and 5200 (chosen divisible by 26): per-period caps
-        2600/26 = 100.00 and 5200/26 = 200.00; current employee 50.00 and
-        100.00 -> rooms 50.00 and 100.00 -> aggregate 150.00.
+        Limits 2600 and 5200; 50.00 and 100.00 a paycheck use 1300 and 2600 of
+        them: (2600 - 1300) / 26 = 50.00 and (5200 - 2600) / 26 = 100.00 ->
+        aggregate 150.00.
         """
-        projections = [
-            _FakeLimitedProjection(Decimal("2600"), Decimal("50.00")),
-            _FakeLimitedProjection(Decimal("5200"), Decimal("100.00")),
-        ]
-        assert _headroom_per_period(projections, _BIWEEKLY) == Decimal("150.00")
+        assert _headroom_per_period(
+            [_limited("2600", "50.00"), _limited("5200", "100.00")],
+            _NEW_YEARS_EVE,
+        ) == Decimal("150.00")
 
     def test_over_contributed_account_floors_at_zero(self):
-        """An account already past its per-period cap contributes no room.
+        """An account past its limit contributes no room, and takes none away.
 
-        limit 2600 -> cap 100.00/period; employee 150.00 -> room
-        max(100 - 150, 0) = 0; second account limit 5200 -> cap 200.00,
-        employee 0 -> room 200.00; aggregate 200.00.
+        150.00 a paycheck is 3900 against a 2600 limit -> room 0; the second
+        account, limit 5200 and nothing going in, has 200.00; aggregate 200.00.
         """
-        projections = [
-            _FakeLimitedProjection(Decimal("2600"), Decimal("150.00")),
-            _FakeLimitedProjection(Decimal("5200"), Decimal("0")),
-        ]
-        assert _headroom_per_period(projections, _BIWEEKLY) == Decimal("200.00")
+        assert _headroom_per_period(
+            [_limited("2600", "150.00"), _limited("5200", "0")],
+            _NEW_YEARS_EVE,
+        ) == Decimal("200.00")
 
     def test_any_unlimited_account_makes_headroom_unbounded(self):
         """One account without a known limit -> None (no honest finite cap)."""
-        projections = [
-            _FakeLimitedProjection(Decimal("2600"), Decimal("50.00")),
-            _FakeLimitedProjection(None, Decimal("0")),
-        ]
-        assert _headroom_per_period(projections, _BIWEEKLY) is None
+        assert _headroom_per_period(
+            [_limited("2600", "50.00"), _limited(None, "0")], _NEW_YEARS_EVE,
+        ) is None
+
+    def test_no_paycheck_left_leaves_nothing_for_a_limit_to_bind(self):
+        """Read on the last payday, 2030-12-20, the limit flags no amount."""
+        assert _headroom_per_period(
+            [_limited("2600", "50.00")], date(2030, 12, 20),
+        ) is None
 
 
 # ── Seeded scenarios ─────────────────────────────────────────────
@@ -607,8 +615,6 @@ class TestPastHorizon:
         ($0 extra applied), and no headroom flag can fire on a None
         amount.
         """
-        from datetime import timedelta
-
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(

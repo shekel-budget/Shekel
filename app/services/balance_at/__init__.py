@@ -132,11 +132,13 @@ kill.
   investment account with the return inside each balance beside it
   (:class:`GrowthPoint`), which the investment page draws its two lines from
   (plan task plan#4846).  See :mod:`._forward`.
-* The PAYCHECK entry (:func:`current_paycheck_contributions`) is not a balance:
-  it is the contribution walk's own record of the paycheck the pass falls in
+* The PAYCHECK entries are not balances.  :func:`current_paycheck_contributions`
+  is the contribution walk's own record of the paycheck the pass falls in
   (:class:`PaydayContribution`) beside what the deductions are set to
   (:class:`CurrentPaycheck`), for a page that states what a paycheck puts in
-  beside the balance it built (plan tasks plan#4844 and plan#4916).  See
+  beside the balance it built (plan tasks plan#4844 and plan#4916);
+  :func:`contribution_schedules` is every such record through a date, for a page
+  asking what the plan leaves of a year's limit (plan#4918).  See
   :mod:`._paycheck`.
 * The LOAN-FIGURES entry (:func:`loan_figures`) answers everything a loan tile
   wants BESIDE its balance -- the payment, the rate, the payoff date, whether it
@@ -361,7 +363,11 @@ from ._outstanding import (
     CashOutstandingDifference,
     cash_outstanding_difference,
 )
-from ._paycheck import CurrentPaycheck, current_paycheck_contributions
+from ._paycheck import (
+    CurrentPaycheck,
+    contribution_schedules,
+    current_paycheck_contributions,
+)
 from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
     loan_installments,
@@ -451,6 +457,7 @@ __all__ = [
     "cash_last_record_on",
     "cash_outstanding_difference",
     "confirmed_view",
+    "contribution_schedules",
     "current_paycheck_contributions",
     "definition_books",
     "definition_money_accounts",

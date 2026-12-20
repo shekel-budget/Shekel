@@ -61,7 +61,6 @@ class TestThePicturesPublishedSurface:
                 ).quantize(Decimal("0.0001"))
             # Point-INDEPENDENT: on the inputs, shared by every point.
             assert picture.as_of == picture.inputs.balance_ctx.as_of
-            assert picture.pay_cadence is picture.inputs.gap.pay_cadence
             assert picture.inputs.tax_rate_missing is True
 
     def test_user_with_no_accounts_returns_safe_defaults(

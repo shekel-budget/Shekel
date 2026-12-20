@@ -44,7 +44,11 @@ from app.services.paycheck_contributions import (
 )
 from app.services.projection_inputs import PayrollWiring, load_payroll_wiring
 from app.services.recorded_contributions import transfer_linked_account_ids
-from app.services.balance_at import BalanceContext, ProjectionLevers
+from app.services.balance_at import (
+    BalanceContext,
+    PaydayContribution,
+    ProjectionLevers,
+)
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 
 
@@ -336,30 +340,63 @@ def project_accounts_with_batch(
         One dict per account in ``ctx.accounts``, its keys stated by
         :func:`_projection_of`.
     """
-    paths = _balances_along(ctx, batch, projection_periods)
+    levers = _levers_of(ctx)
+    paths = _balances_along(ctx, batch, projection_periods, levers)
+    schedules = (
+        balance_at.contribution_schedules(
+            ctx.accounts, ctx.balance_ctx, projection_periods[-1].end_date,
+            levers,
+        )
+        if projection_periods else {}
+    )
     return [
-        _projection_of(acct, ctx, batch, paths[acct.id])
+        _projection_of(
+            acct, ctx, batch, paths[acct.id], schedules.get(acct.id, ()),
+        )
         for acct in ctx.accounts
     ]
+
+
+def _levers_of(
+    ctx: RetirementProjectionContext,
+) -> dict[int, ProjectionLevers]:
+    """Return what this plan point asks the balance seam to assume, per account.
+
+    Its return override as the annual return, and the payroll it believes where
+    that is not the stored one.  Both govern the days after the pass's own
+    (:class:`~app.services.balance_at.ProjectionLevers`), so every plan starts
+    from one balance today.
+
+    **An assumption the plan leaves as stored is no lever here**, which is what
+    lets the seam answer every date asked at one set of assumptions off one
+    fold of each account (plan task plan#4878): the stored plan's reads are the
+    ones the displayed balances already made.
+
+    Args:
+        ctx: The read-only projection context.
+
+    Returns:
+        ``{account_id: ProjectionLevers}``, total over ``ctx.accounts``.
+    """
+    return {
+        acct.id: ProjectionLevers(
+            annual_return=ctx.return_rate_override,
+            payroll=ctx.payroll_override.get(acct.id),
+        )
+        for acct in ctx.accounts
+    }
 
 
 def _balances_along(
     ctx: RetirementProjectionContext,
     batch: ProjectionBatch,
     projection_periods: PeriodWindow,
+    levers: dict[int, ProjectionLevers],
 ) -> dict[int, list[Decimal]]:
     """Return what each account holds at the END of each axis period.
 
     ONE forward read of the balance seam for the set, at the assumptions this
-    plan point makes: its return override as the annual return, and the
-    payroll it believes where that is not the stored one.  Both govern the days
-    after the pass's own (:class:`~app.services.balance_at.ProjectionLevers`),
-    so every plan starts from one balance today.
-
-    **An assumption the plan leaves as stored is no lever here**, which is what
-    lets the seam answer every date asked at one set of assumptions off one
-    fold of each account (plan task plan#4878): the stored plan's reads are the
-    ones the displayed balances already made.
+    plan point makes (:func:`_levers_of`).
 
     An account with no :class:`InvestmentParams` is read too: it has no return
     to model, and a planned transfer still moves it.
@@ -370,6 +407,7 @@ def _balances_along(
         projection_periods: The axis.  Its first period holds the pass's
             ``as_of``, or opens on the owner's first payday when that is still
             ahead, so no end date is in the past.
+        levers: :func:`_levers_of` this context.
 
     Returns:
         ``{account_id: [balance, ...]}``, total over ``ctx.accounts``, each
@@ -379,13 +417,7 @@ def _balances_along(
         {acct: batch.balance_map[acct.id] for acct in ctx.accounts},
         ctx.balance_ctx,
         [period.end_date for period in projection_periods],
-        {
-            acct.id: ProjectionLevers(
-                annual_return=ctx.return_rate_override,
-                payroll=ctx.payroll_override.get(acct.id),
-            )
-            for acct in ctx.accounts
-        },
+        levers,
     )
 
 
@@ -601,6 +633,7 @@ def _projection_of(
     ctx: RetirementProjectionContext,
     batch: ProjectionBatch,
     path: list[Decimal],
+    schedule: tuple[PaydayContribution, ...],
 ) -> dict:
     """Assemble one account's projection dict from its balances along the axis.
 
@@ -617,6 +650,8 @@ def _projection_of(
         path: The account's balance at each axis period's end
             (:func:`_balances_along`); empty when there is nothing to project
             over, and the projected balance is then today's.
+        schedule: What every paycheck through the axis puts in, *path*'s own;
+            empty when there is nothing to project over.
 
     Returns:
         A projection dict with keys ``account``, ``current_balance``,
@@ -625,10 +660,10 @@ def _projection_of(
         when nothing was projected or the account states no return),
         ``path`` (*path* itself), ``contribution`` (the account's
         :class:`~app.services.paycheck_contributions.PaycheckContribution`,
-        for the accounts table), ``none_linked``, and
-        ``annual_contribution_limit`` (the
-        account's stored annual cap, or ``None`` for no-params / uncapped
-        accounts -- the P2a headroom input).
+        for the accounts table), ``none_linked``, and the two the lever's room
+        to contribute reads: ``annual_contribution_limit`` (the account's stored
+        annual cap, or ``None`` for no-params / uncapped accounts) and
+        ``contribution_schedule`` (*schedule* itself).
     """
     params = batch.params_by_account.get(acct.id)
     balance = batch.balance_map[acct.id]
@@ -650,4 +685,5 @@ def _projection_of(
         "annual_contribution_limit": (
             params.annual_contribution_limit if params is not None else None
         ),
+        "contribution_schedule": schedule,
     }

@@ -37,11 +37,13 @@ at caller-supplied stepper values.
 All functions accept plain data and return plain data.  No Flask imports.
 """
 
+from collections import Counter
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from app.services import growth_engine
-from app.services.pay_calendar import PayCadence
+from app.services.balance_at import PaydayContribution
 from app.services.retirement_gap_calculator import funded_ratio_for
 from app.services.retirement_plan import picture_at
 from app.utils.money import ZERO, round_money
@@ -169,45 +171,74 @@ def _annuity_factor(periods, annual_return):
 
 
 def _headroom_per_period(
-    projections: list[dict], pay_cadence: PayCadence,
+    projections: list[dict], as_of: date,
 ) -> Decimal | None:
-    """Aggregate per-period contribution-limit headroom across accounts.
+    """How much more could go in on every paycheck across the owner's accounts.
 
-    For each account with a finite ``annual_contribution_limit``, the
-    per-period room is ``limit / paychecks per year - what the owner puts in
-    per paycheck`` (floored at zero), that second figure being the deduction
-    and the recurring transfers in (:mod:`app.services.paycheck_contributions`);
-    the aggregate is their sum.  An account
-    with no known limit (no params row, or an uncapped account such as a
-    brokerage) makes the aggregate unbounded -- reported as ``None`` so
-    the solver never flags a solution that unlimited account could absorb.
-
-    **The divisor is the OWNER's paycheck count since plan step R7a-2a**, where
-    it was a hardcoded 26.  It has to match the cadence the contributions
-    themselves are made at: a weekly-paid owner making 52 contributions a year
-    was told each could be ``limit / 26``, which is twice the room they have,
-    so the solver would propose a contribution that overshoots the annual cap.
+    The sum of each account's :func:`_room_per_paycheck`.  An account with no
+    known limit (no params row, or an uncapped account such as a brokerage)
+    makes it unbounded -- reported as ``None`` so the solver never flags a
+    solution that unlimited account could absorb.
 
     Args:
-        projections: The per-account projection dicts (each carrying
-            ``annual_contribution_limit`` and ``contribution``).
-        pay_cadence: The owner's
-            :class:`~app.services.pay_calendar.PayCadence` -- how many
-            contributions a year the annual limit is spread over.
+        projections: The per-account projection dicts, each carrying
+            ``annual_contribution_limit`` and ``contribution_schedule``.
+        as_of: The day the plan is read on.
 
     Returns:
-        Decimal per-period headroom, or ``None`` when unbounded.
+        The room per paycheck in whole cents; ``None`` when nothing limits it.
     """
     total = ZERO
     for proj in projections:
         limit = proj["annual_contribution_limit"]
-        if limit is None:
-            return None
-        room = pay_cadence.annual_to_per_paycheck(Decimal(str(limit))) - (
-            proj["contribution"].amount_set
+        room = None if limit is None else _room_per_paycheck(
+            limit, proj["contribution_schedule"], as_of,
         )
-        total += max(room, ZERO)
+        if room is None:
+            return None
+        total += room
     return round_money(total)
+
+
+def _room_per_paycheck(
+    limit: Decimal, schedule: tuple[PaydayContribution, ...], as_of: date,
+) -> Decimal | None:
+    """How much more one account could take on every paycheck left in the plan.
+
+    **The tightest calendar year's** (ruling plan#4915), since the lever adds
+    one amount to every paycheck and a limit is a year's::
+
+        room = min over years ((limit - what the plan puts in that year)
+                               / that year's paychecks still ahead)
+
+    What the plan puts in is every deduction and every transfer in, read off
+    the schedule the account's own balance was built from, so a year whose
+    limit the plan already fills has no room on any day it is read.  It was the
+    limit spread over a typical year less one paycheck's amount, which offered
+    room on a plan that fills its limit by August.
+
+    Args:
+        limit: The account's yearly limit.
+        schedule: What every paycheck through the retirement date puts in, in
+            payday order.
+        as_of: The day the plan is read on.  A paycheck already paid can take
+            no more.
+
+    Returns:
+        The room, at full precision and never below zero; ``None`` when no
+        paycheck is ahead for the limit to bind.
+    """
+    # The year's last paycheck carries the whole year's use.
+    used = {entry.payday.year: entry.year_to_date for entry in schedule}
+    ahead = Counter(
+        entry.payday.year for entry in schedule if entry.payday > as_of
+    )
+    if not ahead:
+        return None
+    return max(
+        min((limit - used[year]) / paychecks for year, paychecks in ahead.items()),
+        ZERO,
+    )
 
 
 def _contribution_outcome(net, annuity_factor, amount):
@@ -265,8 +296,8 @@ def _contribution_lever(baseline, contribution_override):
     Args:
         baseline: The month-0
             :class:`~app.services.retirement_plan.RetirementPicture` -- its
-            axis, its shortfall, its blended return and the owner's cadence
-            are every input this lever has.
+            axis, its shortfall, its blended return and its accounts'
+            schedules are every input this lever has.
         contribution_override: Optional stepper amount; ``None`` displays
             the solved default.
 
@@ -329,9 +360,7 @@ def _contribution_lever(baseline, contribution_override):
         if contribution_override is not None
         else solved_amount
     )
-    headroom = _headroom_per_period(
-        baseline.projections, baseline.pay_cadence,
-    )
+    headroom = _headroom_per_period(baseline.projections, baseline.as_of)
     return {
         "state": state,
         "solved_amount": solved_amount,

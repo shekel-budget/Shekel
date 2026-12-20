@@ -227,10 +227,11 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Ten call sites reach here because no
+    is that census.**  Eleven call sites reach here because no
     :class:`~app.services.balance_at.BalanceContext` is in reach -- the two
-    settle doors, the row re-render helpers (two), the credit workflow, the
-    spending report, the profile archive, and the companion, reconcile and
+    settle doors, the status seam's refusal of a spent carry's revert, the row
+    re-render helpers (two), the credit workflow, the spending report, the
+    profile archive, and the companion, reconcile and
     statement-match scopes through :func:`baseline_amount_basis` -- and the
     pricer it is built over derives
     the owner's calendar on the first paycheck priced

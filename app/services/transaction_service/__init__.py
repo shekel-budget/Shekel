@@ -10,8 +10,8 @@ pattern in ``app/services/entry_service.py``.
 :func:`settle_transaction` is ruling **R-FA**'s verb -- what settling a row
 MEANS, amount and status and ledger together.  :func:`settle_from_entries` is
 the envelope PRIMITIVE underneath it, and it stays public for
-``carry_forward_service``, which settles a BATCH and must reconcile the ledger
-after its ``no_autoflush`` block, so it owns that act itself.
+``carry_forward_service``, which settles a BATCH and names the row each
+envelope's unspent budget rolls into (plan step ``balance:X-ax``).
 
 **Beside them sits :func:`apply_requested_status`, which is not a settle entry
 point but the route layer's ONE status entry point.**  A door states the status
@@ -46,7 +46,7 @@ tick will book (:func:`settle_amounts_by_key` since plan step plan#4093), so
 the panel and the verb cannot show and book two different numbers
 (**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
-FIVE leaves, cut by what each DECIDES rather than by size:
+SIX leaves, cut by what each DECIDES rather than by size:
 
 * :mod:`._status_rules` -- which settled status a row's TYPE takes, and what a
   dropdown may therefore offer;
@@ -55,10 +55,13 @@ FIVE leaves, cut by what each DECIDES rather than by size:
   every settle door shares.  Split off at plan step X-au-j, when the CC-payback
   refusal pushed ``_settle`` past the cap and this docstring's own sentence
   about headroom decided how;
-* :mod:`._settle` -- what settling a row means: the amount, the verb, and the
-  envelope primitive.  The amount and the echo rule are asked of a PARENT,
-  a row or a transfer (ruling **plan#1983**), so the transfer service's
-  settle books and offers through them;
+* :mod:`._settle` -- what settling a row means: the amount and the verb.  The
+  amount and the echo rule are asked of a PARENT, a row or a transfer (ruling
+  **plan#1983**), so the transfer service's settle books and offers through
+  them;
+* :mod:`._envelope_close` -- the envelope primitive the verb calls when a row
+  holds purchases and carry-forward calls directly, split off when plan step
+  ``balance:X-ax`` took ``_settle`` past the cap;
 * :mod:`._door` -- what a DOOR's requested status means, which is a settle for
   one direction and the mechanics alone for every other;
 * :mod:`._delete` -- what REMOVING a row means: the four-step sequence and its
@@ -78,6 +81,7 @@ from app.services.transaction_service._door import (
     StatedRecord,
     apply_requested_status,
 )
+from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
@@ -92,7 +96,6 @@ from app.services.transaction_service._settle import (
     retained_amounts_by_key,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
-    settle_from_entries,
     settle_transaction,
 )
 from app.services.transaction_service._status_rules import (

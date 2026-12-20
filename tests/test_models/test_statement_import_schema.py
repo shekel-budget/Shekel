@@ -435,8 +435,8 @@ class TestTheImportsOwnCheckConstraints:
 
         *``ck_statement_imports_line_count_positive`` refused this until
         plan step ``bank_import:X-f6b-1``*, when the count it read was
-        deleted as derivable: a sync over a window the bank returned no line
-        for still declares that window.
+        deleted as derivable: a file showing no line still declares its
+        window.
         """
         row = _an_import(db, seed_user)
 

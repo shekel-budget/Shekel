@@ -394,7 +394,7 @@ class TestWhatTheScreenMayOFFER:
         clause reads the covering movement, and a movement of nothing is not
         one -- so a ``$0.00`` close is a close with no entries, a later
         purchase under it is counted exactly once, and the door
-        (``_reject_settled_addition``) admits it.  The column read this
+        (``closed_purchases_refusal``) admits it.  The column read this
         replaced filed the same row under "a fixed figure" and refused it.
         """
         with app.app_context():

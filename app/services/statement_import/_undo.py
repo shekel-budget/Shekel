@@ -92,7 +92,7 @@ from app.models.merchant import Merchant
 from app.models.statement_import import StatementImport
 from app.services.statement_match import release_match
 
-from ._anchor import release_anchors_from
+from ._anchor import LineChange, release_anchors_from
 from ._identity import forget_identity_if_last
 from ._reads import (
     lines_by_import,
@@ -146,7 +146,8 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             count**, because this is the one field on this receipt that says
             the act moved money at all.
         anchors_released: OTHER imports' balance anchors this delete withdrew
-            by removing the lines they rested on -- this import's own level,
+            by removing a line from a day they were worked out over
+            (:class:`~._balance.Placement`) -- this import's own level,
             if it placed one, cascades with it and is not counted.  Reported
             rather than silent because an account that had a checked bank
             balance and now has none is a change the owner should see stated,
@@ -395,7 +396,7 @@ def delete_import(
     statement_import = _owned_import(import_id, owner_id, account_id)
     doomed = _Doomed.of(statement_import)
 
-    # Counted, and the EARLIEST day among them taken, before the cascade
+    # Counted, and the days they post on taken, before the cascade
     # removes them: what an anchor rests on is the lines themselves, so the
     # release below is keyed on the days that actually go rather than on this
     # import's declared window.  The lines that go are the ones this import
@@ -406,8 +407,8 @@ def delete_import(
     # 2026-08-16 export took a good anchor with it while deleting 0 lines.
     # **The SAME read the page previews with**
     # (:func:`~._reads.lines_by_import`), for the reason the two reads below
-    # give: the confirmation keys its preview of the release on this day, and
-    # a second spelling of it here could disagree.
+    # give: the confirmation keys its preview of the release on these days,
+    # and a second spelling of them here could disagree.
     owned = lines_by_import(account_id).get(import_id)
     # **Decided BEFORE the rows go, from the ONE read the confirmation
     # previews with** (:func:`~._reads.orphan_merchants_by_import`); deleted
@@ -431,8 +432,9 @@ def delete_import(
 
     # **Every anchor this delete undercuts is withdrawn BEFORE the rows go,
     # naming this import as the cause**, because an anchor is a conclusion
-    # drawn from lines at or before its own day and those lines are about to
-    # go.  Before the release existed, a later overlapping import kept its
+    # drawn from the lines on the days that were imported when it was worked
+    # out (ruling **plan#4890**), and lines on some of them are about to go.
+    # Before the release existed, a later overlapping import kept its
     # span and its anchor while the evidence beneath it vanished, so the
     # coverage test reported "covered" over a `$150.00` hole -- reproduced
     # through these very doors by an adversarial review, 2026-08-23.  Since
@@ -444,10 +446,15 @@ def delete_import(
     # level is excluded by name -- the SAME expression the confirmation
     # previewed with rather than its equivalent by ordering (plan step
     # ``bank_import:X-gr``, finding **BI-490**).  That own level goes with
-    # the import by cascade, as a placement is the file's conclusion.
+    # the import by cascade, as a placement is the file's conclusion.  **Every
+    # day is passed, as the recording door does**: an earlier placement may
+    # rest on the last of them and not the first.
     anchors_released = (
         0 if owned is None
-        else release_anchors_from(account_id, owned.earliest, import_id)
+        else release_anchors_from(account_id, LineChange(
+            days=owned.days,
+            import_id=import_id,
+        ))
     )
     db.session.flush()
 

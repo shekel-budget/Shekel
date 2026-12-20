@@ -274,7 +274,7 @@ def carry_forward(period_id):
         # -- since plan step C9b -- by ruling R-C, when a carried loan payment's
         # destination period would place its installment at or before the loan's
         # origination, where the fold would erase it.  Rollback so no source row
-        # is left settled and no target row is left bumped (batch atomicity per
+        # is left settled and no row is left linked or created (batch atomicity per
         # docs/carry-forward-aftermath-implementation-plan.md).
         db.session.rollback()
         return str(exc), 400

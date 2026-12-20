@@ -14,6 +14,7 @@ what happened, when?            :mod:`._events`           ``loan_ledger._events`
 whose movements?                :mod:`._movement_scope`   (no loan analog)
 where do books open?            :mod:`._books`            (no loan analog)
 what IS the amount?             :mod:`._amount_source`    (see below)
+what was carried into it?       :mod:`._carry`            (no loan analog)
 what would a row be worth?      :mod:`._definition_cash`  (see below)
 what does a pass derive live?   :mod:`._amount_basis`     (no loan analog)
 what does a loan resolve to?    :mod:`._loan_pricing`     (no loan analog)
@@ -241,7 +242,14 @@ from ._amounts import (
     contributions_by_key_or_none,
     settled_contribution,
 )
+from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
+from ._own_amounts import (
+    carried_on,
+    carries_by_key,
+    own_amounts_by_key,
+    own_amounts_by_key_or_none,
+)
 from ._cash_leg import (
     cash_leg_of,
     credit_entry_sum,
@@ -340,6 +348,8 @@ __all__ = [
     "amounts_by_key",
     "amounts_by_key_or_none",
     "account_opening_fact",
+    "carried_on",
+    "carries_by_key",
     "cash_anchor_facts",
     "coverage_for",
     "contributed_amount",
@@ -358,6 +368,8 @@ __all__ = [
     "movement_cash_leg",
     "movement_figure_for",
     "off_statement_sum",
+    "own_amounts_by_key",
+    "own_amounts_by_key_or_none",
     "owner_cash_records",
     "settled_contribution",
     "planned_cash_rows",
@@ -377,5 +389,6 @@ __all__ = [
     "stated_prices",
     "statement_coverage",
     "transaction_definition_cash_by_row",
+    "unspent_budget",
     "walk_cash_ledger",
 ]

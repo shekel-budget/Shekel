@@ -26,9 +26,9 @@
     This will permanently discard {{ pp_confirm.count }} item(s)
   </h6>
   <p class="mb-2">
-    The affected periods hold hand-entered or changed rows that cannot be
-    regenerated from your templates. Confirm to proceed, or cancel to keep
-    them.
+    The affected periods hold rows you entered or changed, or money carried
+    from another paycheck, that cannot be regenerated from your templates.
+    Confirm to proceed, or cancel to keep them.
   </p>
   <form method="POST" action="{{ url_for('pay_periods.' ~ pp_confirm.op) }}"
         class="d-inline">

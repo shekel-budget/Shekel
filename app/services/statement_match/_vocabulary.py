@@ -63,7 +63,7 @@ from app.models.statement_import import (
 #: mirrors -- fails LOUD in the same position ("a member that gains no entry
 #: here fails at the lookup below with a message naming it"), and a registry
 #: that fails open beside one that fails loud is the asymmetry that lets
-#: ``X-f6b``'s SimpleFIN feed silently retire the second bar.
+#: a second adapter silently retire the second bar.
 #: ``test_bars.TestTheSourcesLabelOnlyASKS`` asserts the totality, so adding a
 #: member without deciding its vocabulary breaks the suite rather than the
 #: guard.

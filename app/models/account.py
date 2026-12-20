@@ -248,8 +248,9 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
 
     **A release is an APPENDED row in ``budget.anchor_releases``, never an
     edit here** (:class:`~app.models.anchor_release.AnchorRelease`).  A bank
-    level is solved from the lines recorded at or before its day, so a later
-    import recording such a line, or a delete removing one, withdraws it; the
+    level is solved from the lines recorded over the days that were imported
+    when it was worked out, so a later import recording a line on one of those
+    days, or a delete removing one from them, withdraws it; the
     withdrawal names the level and its cause.  A level STANDS when no release
     names it.
 

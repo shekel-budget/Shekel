@@ -128,20 +128,22 @@ owns the transaction), so a refusal raised here leaves nothing durable behind.
 """
 
 import logging
-from dataclasses import dataclass
 from datetime import date
 from itertools import islice
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from app.models.transaction import Transaction
 from app.services import (
+    carry_link,
     pay_calendar,
     pay_era_write,
     pay_period_batch,
     pay_rhythm,
     pay_schedule_service,
 )
+from app.services.pay_period_change import PaydayChange
 from app.utils.log_events import (
     BUSINESS,
     EVT_PAY_PERIODS_GENERATED,
@@ -356,7 +358,7 @@ def record_paydays(
     if era is not None:
         pay_schedule_service.reject_shift_on_short_cadence(era.rhythm)
     created = _apply(
-        _PaydayChange(
+        PaydayChange(
             user_id=user_id,
             retiring=retiring,
             recording=new_paydays,
@@ -489,7 +491,7 @@ def continue_paydays(user_id: int, num_periods: int) -> "list[PayPeriod]":
     # and a ``DELETE ... NOT IN (<every era>)`` that removes nothing, two
     # no-op statements per continuation -- the old door paid the same two.
     created = _apply(
-        _PaydayChange(
+        PaydayChange(
             user_id=user_id,
             retiring=[],
             recording=recording,
@@ -611,7 +613,7 @@ def prepend_paydays(user_id: int, num_periods: int) -> "list[PayPeriod]":
     # place (ruling R-PC105), its rhythm untouched, so no rhythm is judged.
     # The era it moves is the one read above, not a second read of the row.
     created = _apply(
-        _PaydayChange(
+        PaydayChange(
             user_id=user_id,
             retiring=[],
             recording=list(recording),
@@ -740,7 +742,7 @@ def retire_paydays(user_id: int, doomed_ids: "set[int]") -> int:
             surviving[0],
         )
     _apply(
-        _PaydayChange(
+        PaydayChange(
             user_id=user_id,
             retiring=retiring,
             recording=[],
@@ -751,88 +753,23 @@ def retire_paydays(user_id: int, doomed_ids: "set[int]") -> int:
     return len(retiring)
 
 
-@dataclass(frozen=True)
-class _PaydayChange:
-    """One change to an owner's payday set, applied as ONE operation.
-
-    **Every door that writes composes into this, and an adversarial review of
-    plan step C3-b is why it exists.**  ``retire_paydays`` and
-    ``record_paydays`` used to apply their halves separately, so regenerate --
-    which retires a tail and records a new one -- judged its refusals against an
-    interval that existed for one statement and was then widened again by the
-    rebuild that is the whole point of the door.
-
-    A claim about the final state has to be evaluated against the final state,
-    so the two halves arrive together and every refusal is asked of the payday
-    set the operation actually leaves behind.  *The rule whose false refusals
-    measured this is gone (the coverage rule, deleted 2026-08-11), and its
-    second reason went at plan step C4-c: while the derived columns were stored,
-    two calls also re-materialised the calendar twice per rebuild and the first
-    pass logged a phantom repair the second undid.  What is left is the
-    refusals, and they are enough.*
-
-    Attributes:
-        user_id: The owning user.
-        retiring: The ``budget.pay_periods.id`` values to DELETE.  Already
-            intersected with what the owner actually holds by the caller's
-            :func:`_owner_paydays` read, so the OWNER scoping is structural
-            rather than a property of the two callers.
-        recording: The paydays to create, already filtered of any that exist.
-        era: The batch's ONE era write, or ``None`` for none.  An
-            :class:`~app.services.pay_rhythm.Era` is one this batch MINTS
-            (:func:`~app.services.pay_era_write.era_to_mint`; ``None`` when it
-            records nothing or continues the era covering its first payday
-            on that era's own grid): one value, because a row written
-            through two statements passes through a state neither means, and
-            its ``effective_from`` is the batch's own ``first_payday``, a
-            point on the grid the batch is written on -- always STATED by a
-            door since plan step ``C17-c-2b``, where the continue path
-            stopped computing one.  An
-            :class:`~app.services.pay_era_write.EarliestRephase` MOVES the
-            earliest era's phase in place, its rhythm untouched: down when
-            :func:`prepend_paydays` records below the record (ruling
-            **R-PC105**), up when :func:`retire_paydays` takes the record's
-            first paydays (ruling **R-PC110**) -- the one era write a change
-            that records nothing can carry.  One field rather than two, so a
-            batch that mints cannot also move (review 2 of plan step
-            ``pay_calendar:C18-b``).
-        eras_standing: The ``effective_from`` of every era the batch leaves
-            standing -- those with a surviving payday, and the earliest
-            whenever any payday survives
-            (:func:`~app.services.pay_era_write.eras_describing`); every
-            other era is retired before the mint, all of them for an empty
-            tuple (``reset``'s shape).  Derived by :func:`record_paydays`
-            from the payday sets it computed, so no door can claim a wipe it
-            did not perform; :func:`continue_paydays` and
-            :func:`prepend_paydays` name every era.  Read only when the
-            change RECORDS: a removal retires no era, so
-            :func:`retire_paydays` passes an empty tuple that nothing reads.
-    """
-
-    user_id: int
-    retiring: "list[int]"
-    recording: "list[date]"
-    era: "pay_rhythm.Era | pay_era_write.EarliestRephase | None"
-    eras_standing: "tuple[date, ...]"
-
-
-def _apply(change: _PaydayChange) -> "list[PayPeriod]":
+def _apply(change: PaydayChange) -> "list[PayPeriod]":
     """Carry out one payday change: delete, mint or move the era, insert.
 
     **Every refusal a route RENDERS has already happened**, in
     :func:`record_paydays`, :func:`prepend_paydays` or :func:`retire_paydays`,
-    which is what lets truncate keep promising it
-    deletes nothing on a refusal and what makes the module docstring's "a
-    refusal leaves nothing behind" true of this module rather than of its
-    callers.  Nothing here refuses anything: the bounds are asked at the door
-    and ``mint_era`` re-asks them as the column's own writer.  The order that
-    remains is forced only by the keys:
+    which is what lets truncate keep promising it deletes nothing on a refusal
+    and what makes the module docstring's "a refusal leaves nothing behind"
+    true of this module rather than of its callers.  Nothing here refuses
+    anything: the bounds are asked at the door and ``mint_era`` re-asks them as
+    the column's own writer.  The order that remains is forced only by the keys:
 
-    1. DELETE what is retired -- one bulk statement, scoped by OWNER as well as
-       by id, so the scoping is structural rather than a property of the two
-       callers that happen to pass owner-scoped lists.  It runs FIRST so a
-       payday being retired and re-recorded in the same operation -- which is
-       what regenerate and reset do -- cannot collide on
+    1. Let go of every envelope carried into a row the cascade will take
+       (``carry_link``), then DELETE what is retired -- one bulk statement.
+       Both are scoped by OWNER as well as by id, so the scoping is structural
+       rather than a property of the two callers that happen to pass
+       owner-scoped lists.  It runs FIRST so a payday retired and re-recorded in the same
+       operation, as regenerate and reset do, cannot collide on
        ``uq_pay_periods_user_start``.
     2. When the batch records anything: make sure the owner's
        ``budget.pay_schedule`` row exists (both era and payday keys target
@@ -856,7 +793,7 @@ def _apply(change: _PaydayChange) -> "list[PayPeriod]":
     BEFORE the write.
 
     Args:
-        change: The whole change (:class:`_PaydayChange`).
+        change: The whole change (:class:`PaydayChange`).
 
     Returns:
         The newly created rows, flushed, ``start_date`` ascending.
@@ -876,6 +813,10 @@ def _apply(change: _PaydayChange) -> "list[PayPeriod]":
             rollback discards.
     """
     if change.retiring:
+        carry_link.release_carries_into(
+            Transaction.user_id == change.user_id,
+            Transaction.pay_period_id.in_(change.retiring),
+        )
         db.session.query(PayPeriod).filter(
             PayPeriod.user_id == change.user_id,
             PayPeriod.id.in_(change.retiring),

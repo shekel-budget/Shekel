@@ -201,7 +201,7 @@ def deletion_refusal(
     """Return why *txn* may not be deleted on its own, or ``None``.
 
     **A REFUSAL that returns its own sentence**, the shape
-    ``entry_service.removal_refusal`` already has one table over and for the
+    ``entry_service.closed_purchases_refusal`` has one table over and for the
     same reason: two readers ask it and one of them is a SCREEN.  The full-edit
     card renders the delete control exactly when this is ``None`` and prints
     this sentence when it is not, and the route re-asks it as the
@@ -309,7 +309,7 @@ def reject_unsettleable(parent: PlanParent) -> None:
     while transfers had them;
     :func:`~._settle.settle_amounts_by_key`, which would otherwise price one
     off the loan-payment seam and hand a caller a figure that module refuses
-    to book; and :func:`~._settle.settle_from_entries`, which asked BOTH
+    to book; and :func:`~._envelope_close.settle_from_entries`, which asked BOTH
     questions in its own words and so gave the transfer rule a
     second, shorter spelling.  A verb owns its own preconditions; three verbs
     owning the same two own them once.

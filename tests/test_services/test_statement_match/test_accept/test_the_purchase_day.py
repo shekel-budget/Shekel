@@ -519,7 +519,10 @@ class TestTheStoredTransactionDayReachesTheScreen:
         for proposal in review.proposals:
             statement_match.accept_match(
                 MatchSubmission(
-                    line_ids=frozenset(l.line_id for l in proposal.lines),
+                    lines=frozenset(
+                        statement_match.as_reviewed_line(l)
+                        for l in proposal.lines
+                    ),
                     rows=frozenset(
                         statement_match.as_reviewed(r) for r in proposal.rows
                     ),

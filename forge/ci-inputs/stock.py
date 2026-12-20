@@ -25,7 +25,7 @@ from store import (
     file_path,
     pinned_ref,
 )
-from web import ANYTHING, FetchError, Web
+from web import ANYTHING, SILENCE_SECONDS, FetchError, Web
 
 # What a wheel, an image's layer or a tool is served as: its client reads the bytes alone.
 BYTES = "application/octet-stream"
@@ -73,6 +73,10 @@ class Stock:
         """How many bytes the store's files take."""
         return sum(path.stat().st_size for path in self._root.rglob("*") if path.is_file())
 
+    def _room(self) -> int:
+        """How many bytes more the store may hold."""
+        return max(0, self._size_limit - self.size())
+
     # -- adding ----------------------------------------------------------------
 
     def fetch(self, address: str, sha256: str, content_type: str = BYTES,
@@ -98,7 +102,11 @@ class Stock:
     def download(self, address: str, accept: str = ANYTHING) -> Path:
         """Whatever is at ``address``, checked by nothing yet, as a file in ``parts``."""
         part = self.parts / "download"
-        self._web.save(address, part, self._size_limit - self.size(), accept)
+        try:
+            self._web.save(address, part, self._room(), accept)
+        except FetchError:
+            part.unlink(missing_ok=True)  # The half that came would take room.
+            raise
         return part
 
     def take(self, part: Path, content_type: str) -> StoredFile:
@@ -123,17 +131,27 @@ class Stock:
         self._write_map(answers, self._debian)
 
     def add_commit(self, pin: Pin) -> None:
-        """Fetch the commit ``pin`` names from its repository, which git checks by the commit."""
+        """Fetch the commit ``pin`` names from its repository, which git checks by the commit.
+
+        All of it comes as one file, a pack, so the limit on a file is the limit on the fetch.  One
+        over it ends git with the half that came left there.
+        """
         repository = self._repository(pin)
         if not repository.is_dir():
             made = self.parts / "repository"
             git("init", "--quiet", "--bare", "--template=", made)
             repository.parent.mkdir(parents=True, exist_ok=True)
             made.rename(repository)
-        git("-C", repository, "-c", "http.followRedirects=false", "-c", "maintenance.auto=false",
-            "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
-            "fetch", "--quiet", "--depth", "1", "--no-tags", "--", pin.address,
-            f"+{pin.fingerprint}:{pinned_ref(pin.fingerprint)}")
+        try:
+            git("-C", repository, "-c", "http.followRedirects=false",
+                "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1",
+                "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+                "fetch", "--quiet", "--depth", "1", "--no-tags", "--", pin.address,
+                f"+{pin.fingerprint}:{pinned_ref(pin.fingerprint)}", largest_file=self._room())
+        except FetchError:
+            for half in (repository / "objects" / "pack").glob("tmp_*"):
+                half.unlink()
+            raise
 
     # -- deleting --------------------------------------------------------------
 
@@ -162,10 +180,15 @@ class Stock:
                 shutil.rmtree(repository)
 
     def mark_pass(self, began: int) -> None:
-        """Record that a pass which began at ``began``, in nanoseconds, is finished."""
-        passed = self._root / "passed"
-        passed.touch()
-        os.utime(passed, ns=(began, began))
+        """Record that a pass which began at ``began``, in nanoseconds, is finished.
+
+        In one step: between a file's making and its time's setting it says now, which to a job
+        waiting would be a pass begun since it asked.
+        """
+        part = self.parts / "passed"
+        part.touch()
+        os.utime(part, ns=(began, began))
+        part.rename(self._root / "passed")
 
     # -- where things are ------------------------------------------------------
 
@@ -203,15 +226,20 @@ class Stock:
         return self._root / "git" / asked.netloc / f"{asked.path.removeprefix('/')}.git"
 
 
-def git(*arguments: str | Path) -> str:
+def git(*arguments: str | Path, largest_file: int | None = None) -> str:
     """What git prints for ``arguments``; FetchError, quoting git, when it fails.
 
-    It asks nobody anything, and reads no settings but those its unit gives it by environment:
-    Gitea's credential (``shekel-ci-filler.service``).
+    It may write no file longer than ``largest_file`` bytes.  It gives up on a site that says
+    nothing, asks nobody anything, and reads no settings but those its unit gives it by
+    environment: Gitea's credential (``shekel-ci-filler.service``).
     """
-    ran = subprocess.run(["git", *arguments], check=False, capture_output=True, text=True,
+    # One that meets the limit is ended by a signal, which would leave this host a core dump.
+    limit = [] if largest_file is None else ["prlimit", "--core=0", f"--fsize={largest_file}"]
+    ran = subprocess.run([*limit, "git", *arguments], check=False, capture_output=True, text=True,
                          encoding="utf-8", errors="replace",
-                         env=os.environ | GIT_ENVIRONMENT | {"GIT_TERMINAL_PROMPT": "0"})
+                         env=os.environ | GIT_ENVIRONMENT | {
+                             "GIT_TERMINAL_PROMPT": "0", "GIT_HTTP_LOW_SPEED_LIMIT": "1",
+                             "GIT_HTTP_LOW_SPEED_TIME": str(SILENCE_SECONDS)})
     if ran.returncode != 0:
         raise FetchError(f"git {' '.join(map(str, arguments))}: {ran.stderr.strip()}")
     return ran.stdout

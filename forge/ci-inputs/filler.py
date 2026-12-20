@@ -14,7 +14,8 @@ input that cannot be fetched is logged and tried again later, and never stops th
 Debian's packages are the exception: no commit pins them, so they are fetched anew each day
 (``debian.py``).
 
-An input no branch names is deleted once none has for a month, and sooner when the store is full.
+An input no branch names is deleted once none has for a month, and sooner when the store is short
+of room for new ones.
 
 Usage, from its unit (``shekel-ci-filler.service``): filler.py REPOSITORY STORE STATE, with
 REPOSITORY the address git fetches from, and STATE a folder of this program's own.
@@ -41,8 +42,11 @@ _RETRY_SECONDS = 600
 # How long an input stays once no branch names it: a branch made again, or a release put back,
 # then finds it here.
 _KEEP = timedelta(days=30)
-# One commit's inputs took 0.8 GB (measured 2026-12-16), most of them the next commit's too.
+# The most the store may hold, and how much of that is kept free for what new commits bring: no
+# download is let past the limit, so what is deleted only beyond it would never be.  One commit's
+# inputs took 0.8 GB (measured 2026-12-16), most of them the next commit's too.
 _SIZE_LIMIT = 20 * 1000 ** 3
+_ROOM = 5 * 1000 ** 3
 # What the log calls Debian's packages, and the key their next try is kept under.
 _DEBIAN = "Debian's packages"
 
@@ -141,11 +145,14 @@ class Filler:
         named = set().union(*self._pins.values())
         steps = {pin for pin in named if pin.kind == "debian"}
         named -= steps
-        if self._wanted.name(named, datetime.now(UTC).date()):
-            self._tidy()
-        for pin in sorted(named):
-            if not self._stock.holds(pin) and time.monotonic() >= self._failed.get(pin, 0):
-                self._fetch(pin)
+        today = datetime.now(UTC).date()
+        changed = self._wanted.name(named, today)
+        missing = [pin for pin in sorted(named) if not self._stock.holds(pin)
+                   and time.monotonic() >= self._failed.get(pin, 0)]
+        if changed or missing:
+            self._tidy(today)
+        for pin in missing:
+            self._fetch(pin)
         if self._debian.due(steps) and time.monotonic() >= self._failed.get(_DEBIAN, 0):
             self._refresh_debian(steps)
         self._stock.mark_pass(began)
@@ -185,12 +192,11 @@ class Filler:
             _say(f"{_DEBIAN} left out those of a step apt refuses: apt-get {step.address}: {why}")
         _say(f"{_DEBIAN} fetched anew in {time.monotonic() - started:.1f} s")
 
-    def _tidy(self) -> None:
-        """Delete what no branch has named for long enough, and more of it while over the limit."""
-        today = datetime.now(UTC).date()
+    def _tidy(self, today: date) -> None:
+        """Delete what no branch has named for long enough, and more of it while room is short."""
         self._wanted.forget_before(today - _KEEP)
         self._stock.tidy(self._wanted.pins())
-        while self._stock.size() > _SIZE_LIMIT and self._wanted.oldest() < today:
+        while self._stock.size() > _SIZE_LIMIT - _ROOM and self._wanted.oldest() < today:
             self._wanted.forget_before(self._wanted.oldest() + timedelta(days=1))
             self._stock.tidy(self._wanted.pins())
         self._wanted.save()

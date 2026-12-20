@@ -295,11 +295,11 @@ class Filling:
         self.push({path: site.real(text) for path, text in SMALL.items()})
         self.filler = self.started()
 
-    def started(self) -> Filler:
+    def started(self, size_limit: int = 10 ** 8) -> Filler:
         """A filler as its program starts one, on the same store and state."""
         state = self.folder / "state"
         return Filler(Branches(str(self.gitea), state / "repository.git"),
-                      Stock(self.store, 10 ** 8), Wanted(state / "wanted.json"))
+                      Stock(self.store, size_limit), Wanted(state / "wanted.json"))
 
     def push(self, files: dict[str, str]) -> None:
         """Commit ``files`` to the branch checked out."""
@@ -307,6 +307,17 @@ class Filling:
             (self.gitea / name).parent.mkdir(parents=True, exist_ok=True)
             (self.gitea / name).write_text(text, encoding="utf-8")
         commit_all(self.gitea)
+
+    def move_action(self, content: bytes) -> str:
+        """Publish a commit of the action ``acme/first`` holding ``content``, push one that names
+        it, and return its own.
+        """
+        (self.folder / "first" / "action.yml").write_bytes(content)
+        commit_all(self.folder / "first")
+        moved = self.site.publish("first")
+        self.push({path: self.site.real(SMALL[path]).replace(self.site.commits["1"], moved)
+                   for path in (".github/workflows/ci.yml", ".github/actions/ours/action.yml")})
+        return moved
 
     def git(self, *arguments: str) -> None:
         """Run git in the repository followed."""

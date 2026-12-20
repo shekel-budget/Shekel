@@ -21,8 +21,8 @@ ANYTHING = "*/*"
 
 # releases.astral.sh refuses the name Python's urllib gives itself (measured 2026-12-16).
 _AGENT = "ci-inputs"
-# How long a site may say nothing, in seconds.
-_SILENCE_SECONDS = 60
+# How long a site may say nothing, in seconds: to git too (``stock.git``).
+SILENCE_SECONDS = 60
 # A site that fails for a moment would cost a job its input, so each download is tried this often,
 # with a pause before each further try, in seconds.
 _TRIES = 3
@@ -112,7 +112,7 @@ class Web:
         request = Request(address, headers={"Accept": accept, "User-Agent": _AGENT})
         if token:
             request.add_unredirected_header("Authorization", f"Bearer {token}")
-        return self._opener.open(request, timeout=_SILENCE_SECONDS)
+        return self._opener.open(request, timeout=SILENCE_SECONDS)
 
 
 def _copy(address: str, answer: http.client.HTTPResponse, file: BinaryIO, room: int) -> None:

@@ -3,8 +3,11 @@
 """
 
 import json
+import os
+import random
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -28,7 +31,7 @@ from stand_in import (
 )
 from stock import Stock
 from store import Store
-from test_pins import COMPILED, HUB, PYPI, SMALL, commit_all
+from test_pins import COMPILED, HUB, PYPI, SMALL
 
 
 class TestAPass:
@@ -321,6 +324,43 @@ class TestWhenAskingFails:
         assert said.count("does not answer") == said.count("answers again") == 1
 
 
+    def test_a_site_that_says_nothing_is_given_up_on(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """By git too, which would wait for ever: the other inputs are stored in the same pass."""
+        monkeypatch.setattr("stock.SILENCE_SECONDS", 1)
+        over = threading.Event()
+        refs = "https://github.com/acme/first/info/refs?service=git-upload-pack"
+        filling.site.served[refs] = lambda signed: (200 if over.wait(30) else 504, {}, b"")
+        started = time.monotonic()
+        filling.filler.run_pass()
+        over.set()
+        assert time.monotonic() - started < 20
+        assert filling.held() == [pin for pin in map(filling.site.pin, INPUTS)
+                                  if pin.address != "https://github.com/acme/first"]
+        assert "not stored, and tried again in 600 s: git https://github.com/acme/first " in (
+            capsys.readouterr().out)
+
+    def test_the_time_of_a_pass_never_reads_as_a_later_one(
+        self, filling: Filling, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Read beside each step that sets it: the last pass's, then this one's, and no other."""
+        filling.filler.run_pass()
+        store, read, set_time = Store(filling.store), [], os.utime
+
+        def watched(*arguments: object, **options: object) -> None:
+            """Set a file's time, and read the store's before and after."""
+            read.append(store.passed())
+            set_time(*arguments, **options)
+            read.append(store.passed())
+
+        first = store.passed()
+        monkeypatch.setattr("stock.os.utime", watched)
+        filling.filler.run_pass()
+        assert read and set(read) <= {first, store.passed()}
+
+
 class TestWhatIsDeleted:
     """Inputs no branch names any more."""
 
@@ -373,6 +413,7 @@ class TestWhatIsDeleted:
         filling.age(valkey, 3)
         filling.age(action, 2)
         size = Stock(filling.store, 0).size()
+        monkeypatch.setattr("filler._ROOM", 0)
         for limit, dropped in ((size - 1, [valkey]), (0, [action, valkey])):
             monkeypatch.setattr("filler._SIZE_LIMIT", limit)
             filling.age(filling.site.pin_at(COMPILED), 1)
@@ -381,16 +422,30 @@ class TestWhatIsDeleted:
             assert [pin for pin in map(filling.site.pin, INPUTS) if pin not in held] == dropped
             assert {address for address, _ in filling.site.asked} <= {f"{DEBIAN}{RELEASE}"}
 
+    def test_what_no_branch_names_makes_room_for_a_new_input(
+        self, filling: Filling, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Under its limit, as downloads leave a store, and without the room for the next one."""
+        valkey, action = self._drop_valkey_and_an_action(filling)
+        filling.age(valkey, 3)
+        limit = Stock(filling.store, 0).size() + 100
+        monkeypatch.setattr("filler._SIZE_LIMIT", limit)
+        monkeypatch.setattr("filler._ROOM", 400)
+        newer = f"{PYPI}/newer-1-py3-none-any.whl"
+        lock = filling.site.real(SMALL["uv.lock"])
+        filling.push({"uv.lock": lock.replace(COMPILED, newer).replace(
+            filling.site.digests["2"], filling.site.serve(newer, b"n" * 300))})
+        filling.started(limit).run_pass()
+        assert Store(filling.store).file_for(newer).path.read_bytes() == b"n" * 300
+        assert valkey not in filling.held() and action in filling.held()
+        assert Stock(filling.store, 0).size() <= limit
+
     def test_an_action_moved_to_a_new_commit_drops_the_old_one(self, filling: Filling) -> None:
         """Its repository stays for the new commit, and still serves it whole."""
         filling.filler.run_pass()
         source = filling.site.real("1" * 40)
         repository = filling.store / "git" / "github.com" / "acme" / "first.git"
-        (filling.folder / "first" / "action.yml").write_text("moved", encoding="utf-8")
-        commit_all(filling.folder / "first")
-        moved = filling.site.publish("first")
-        filling.push({path: filling.site.real(SMALL[path]).replace(source, moved) for path in
-                      (".github/workflows/ci.yml", ".github/actions/ours/action.yml")})
+        moved = filling.move_action(b"moved")
         filling.filler.run_pass()
         store = Store(filling.store)
         assert store.holds_commits(repository, [source, moved])
@@ -425,3 +480,13 @@ class TestRoom:
         assert "longer than the" in capsys.readouterr().out
         assert Store(filling.store).passed() > 0
         assert sum(path.stat().st_size for path in filling.store.glob("files/*/*")) <= 20
+
+    def test_an_action_longer_than_the_room_left_is_stopped(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """git ends at the limit, and the half it fetched is not left to take the room."""
+        moved = filling.move_action(random.Random(1).randbytes(600_000))
+        filling.started(300_000).run_pass()
+        assert f"git https://github.com/acme/first {moved}: " in capsys.readouterr().out
+        assert filling.site.pin_at(COMPILED) in filling.held()
+        assert Stock(filling.store, 0).size() < 100_000

@@ -66,8 +66,8 @@ On the host:
 | `/etc/shekel-ci-inputs/certificate/` | `ca.crt`, which a root disk trusts, and `server.pem`, the server's key and certificate. | `root` |
 | `/etc/shekel-ci-inputs/filler.env`, `gitea` | Which repository the filler follows, and the token it reads it with. Both are made by hand. | `root` |
 
-An input stays for 30 days after the last branch that named it is gone. Over 20 GB, the ones unnamed
-the longest go sooner.
+An input stays for 30 days after the last branch that named it is gone. While less than 5 GB of the
+store's 20 is free, the ones unnamed the longest go sooner.
 
 ## Installing it
 

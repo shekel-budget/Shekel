@@ -37,12 +37,22 @@ DEV_BASE_URL = "http://172.32.0.1:5000"
 #: invisible.
 DEV_DATABASE = os.environ.get("VERIFY_DEV_DATABASE", "shekel")
 
+#: Whether the write passes run.  They WRITE, so they are opt-in, and refused
+#: against the shared ``shekel`` (:func:`_may_write`).
+WRITE = os.environ.get("VERIFY_WRITE") == "1"
+
 #: The storage state ``save_dev_session.py`` writes.
 SESSION_STATE = Path(__file__).resolve().parent / ".dev_session_state.json"
 
 #: Marks every row this script creates, so the cleanup pass can find them all
 #: even after an aborted run.
 MARK = "ZZVERIFY-RECURRENCE"
+
+#: The recurring transfers that are a card's own payment, as a SQL subquery.
+#:
+#: Their edit form renders no recurrence control (task plan#4046), so a drive
+#: looking for a stored transfer whose form it can re-link excludes them.
+CARD_PAYMENTS = "(SELECT transfer_template_id FROM budget.card_payment_settings)"
 
 #: How long to wait after a field change that fires a preview fetch.
 #:
@@ -67,10 +77,13 @@ MARK = "ZZVERIFY-RECURRENCE"
 #: (``VERIFY_WRITE=1``) makes 136 preview fetches; a run started within the
 #: hour after other runs met 132 preview 429s through every preview check,
 #: and the same code passed every check in a fresh window.  Measured again
-#: 2026-11-05 at plan#2935, with every loan arm running on a copy holding a
-#: payment-less loan and a one-time transfer into it: 185 fetches, so a drive
-#: adding more than 15 would meet 429s in a fresh window too.  Run it once an
-#: hour; the preview route's counter is
+#: 2026-12-20 at plan#3317, with every loan and card arm running on a copy
+#: holding a payment-less loan, a one-time transfer into it, two cards and a
+#: repeat on due dates: 190 fetches counted with ``VERIFY_WRITE=1`` and 178
+#: without, so a drive adding more than 10 would meet 429s in a fresh window
+#: too.  (A fetch the script aborts for a newer one may never be counted: the
+#: browser started 222.)  Run it once an hour in one signed-in browser; the
+#: preview route's counter is
 #: ``LIMITS:LIMITER/known-device:<id>/templates.preview_recurrence/200/1/hour``
 #: in the dev Valkey, ``<id>`` the signed-in browser's record (``user:<id>``
 #: for a browser no record names), its length the fetches still in the window.
@@ -115,6 +128,30 @@ def _check(label: str, passed: bool, detail: str = "") -> None:
         _failures.append(f"{label}: {detail}")
 
 
+def _may_write(what: str) -> bool:
+    """Return whether a write pass may run, saying so when it may not.
+
+    A save GENERATES rows, so the copy the app is pointed at is the one to
+    write: the shared ``shekel`` is refused as a failure, and a run that did
+    not ask to write prints SKIPPED.
+
+    Args:
+        what: The pass, as a noun phrase, for the message.
+
+    Returns:
+        ``True`` when ``VERIFY_WRITE=1`` names a copy.
+    """
+    if not WRITE:
+        print(f"   SKIPPED ({what}): set VERIFY_WRITE=1 against a copy of the dev "
+              "database to run it")
+        return False
+    if DEV_DATABASE == "shekel":
+        _check(f"{what} runs against a copy, never the shared 'shekel'",
+               False, "point the app at a copy and set VERIFY_DEV_DATABASE to its name")
+        return False
+    return True
+
+
 def _settle(page) -> None:
     """Let the script's last field change settle, PACED to the rate limiter.
 
@@ -140,6 +177,26 @@ def _leave_date(page) -> None:
         page: The Playwright page.
     """
     page.locator("#starts_on").blur()
+
+
+def _said(page) -> str:
+    """Return what the app said on this page: its flashed messages, then any field error.
+
+    A flash renders as a toast, read as text rather than as drawn, because a
+    toast fading in or out draws nothing yet.
+
+    Args:
+        page: The Playwright page, after a save.
+
+    Returns:
+        The messages, each on one line, joined by `` | ``; empty when it said
+        nothing.
+    """
+    return " | ".join(
+        " ".join(words.split())
+        for words in page.locator(".toast-body, .invalid-feedback").all_text_contents()
+        if words.strip()
+    )
 
 
 def _visible(page, element_id: str) -> bool:

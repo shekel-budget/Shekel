@@ -61,7 +61,6 @@ Usage:
 Exit code 0 when every check passes, 1 on a failure, 2 when the preconditions
 are not met.
 """
-import os
 import sys
 import time
 
@@ -72,6 +71,7 @@ from _recurrence_form_kit import (
     DEV_BASE_URL,
     POST_SPACING_SECONDS,
     SESSION_STATE,
+    WRITE,
     _check,
     _settle,
     _sql,
@@ -90,9 +90,6 @@ from _recurrence_form_weekday import (
 #: Marks every row this script creates, so the cleanup pass can find them
 #: all even after an aborted run.
 MARK = "ZZVERIFY-DEDUCTION"
-
-#: Whether the write pass runs.  See the module docstring.
-WRITE = os.environ.get("VERIFY_WRITE") == "1"
 
 
 def _posted(page) -> dict[str, list[str]]:

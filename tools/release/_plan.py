@@ -50,7 +50,7 @@ from functools import partial
 from pathlib import Path
 
 from tools.ci.gitcmd import git
-from tools.release import _cards, _scans, _updates
+from tools.release import _cards, _journal, _scans, _updates
 from tools.release._migrations import ADDED, Migration, migrations
 from tools.release._model import Carried, Group, ReleaseError, first_parent_line
 
@@ -98,8 +98,8 @@ class Plan:
     verdict: Verdict
     passing: Verdict | None
     one_migration: Verdict | None
-    update: _updates.Update
-    scan: _scans.Scan
+    update: _updates.Update | _journal.Judged
+    scan: _journal.Judged
 
     @property
     def refusals(self) -> tuple[str, ...]:
@@ -118,20 +118,21 @@ class Plan:
 class Readers:
     """What a judgment reads beyond git: the plan (``cards``, which asks its ``release-cards``
     read with the read's inputs and answers its text), which every judgment reads; the update
-    workflow's runs (``actions``), which a judgment reads once production's
-    tree holds the workflow (:func:`tools.release._updates.read`); and this host's journal of
-    the image scan's runs (``journal``), which every judgment reads
-    (:func:`tools.release._scans.read`).  Nothing is read unless a way is given, and a
-    judgment that must read and was given no way judges nothing: only the command line, run
-    as ``python -m``, gives the live ones, the installed quill's read
+    workflow's runs (``actions``), which a judgment reads while production's tree holds the
+    workflow (:func:`tools.release._updates.read`); and this host's journal (``journal``,
+    answering a unit's runs), which every judgment reads for the image scan's unit
+    (:data:`tools.release._scans.SCAN`), and for the Monday update's once production's tree
+    lacks the workflow (:data:`tools.release._updates.HOST`).  Nothing is read unless a way is
+    given, and a judgment that must read and was given no way judges nothing: only the command
+    line, run as ``python -m``, gives the live ones, the installed quill's read
     (:func:`tools.release._cards.ask`), the anonymous read of the runs
     (:func:`tools.release._updates.anonymous`) and journalctl
-    (:func:`tools.release._scans.journal`), so no other caller, a test above all, reaches the
+    (:func:`tools.release._journal.journal`), so no other caller, a test above all, reaches the
     live plan, GitHub or this host's journal unless it says so."""
 
     cards: Callable[[Mapping[str, object]], str] | None = None
     actions: Callable[[], _updates.Actions] | None = None
-    journal: Callable[[], str] | None = None
+    journal: Callable[[str], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -264,8 +265,8 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
             the plan's read refuses, fails, or answers what is not of the read's shape
             (:func:`tools.release._cards.read`); when the update workflow's runs must
             be read and cannot be reached (:func:`tools.release._updates.read`); or when
-            no way to read the image scan's journal was given, or a record of it is refused
-            (:func:`tools.release._scans.read`).
+            this host's journal must be read and no way to read it was given, or a record
+            of it is refused (:func:`tools.release._journal.read`).
         tools.quill.door.GitHubError, requests.RequestException, OSError: when the update
             workflow's runs cannot be read, or the plan's read or journalctl cannot be run.
         UnicodeDecodeError: when the plan's read writes what is no UTF-8.
@@ -283,8 +284,9 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
                            "cut carries, and a migration needs no kit (ruling plan#2873)")
     now = inputs.now()
     return Plan(judge.base, verdict, *_offers(judge, verdict, line[1:]),
-                _updates.read(root, judge.base, now, inputs.readers.actions),
-                _scans.read(now, inputs.readers.journal))
+                _updates.read(root, judge.base, now, inputs.readers.actions,
+                              inputs.readers.journal),
+                _journal.read(_scans.SCAN, now, inputs.readers.journal))
 
 
 def _offers(judge: Judge, verdict: Verdict,

@@ -3,8 +3,9 @@ files (migrations, ship markers, locks), built with :mod:`tools.ci.scratch`'s is
 the histories the card reader's tests build on it (a cut after the cutover, a pull request
 merged as ``dev`` takes one writing ship markers) and the plan the plan server's read answers
 for them (:class:`FakePlan`, a deploy-together group in it); the update workflow's runs as
-GitHub lists them; and the journal of the image scan's runs as journalctl answers it
-(:func:`fresh`, a scan that refuses nothing, which every judgment reads)."""
+GitHub lists them; and this host's journal of a unit's runs as journalctl answers it
+(:func:`fresh`, a run no release is refused for, which every judgment reads for the image scan,
+and for the Monday update once production's tree lacks its workflow)."""
 from __future__ import annotations
 
 import json
@@ -21,7 +22,8 @@ from tools.ci import scratch
 from tools.ci.scratch import run
 from tools.quill.door import MARKERS
 from tools.release._plan import Inputs, Readers, plan
-from tools.release._scans import DONE, UNIT
+from tools.release._journal import DONE, INVOCATION
+from tools.release._scans import SCAN
 from tools.release._updates import JOB, PAGE, REFRESH, Actions
 
 
@@ -322,34 +324,59 @@ class Runs:
         return Actions(self, "o/n")
 
 
-# -- the image scan's journal ----------------------------------------------------------------
+# -- this host's journal ---------------------------------------------------------------------
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
+def unit_started(unit: str, at: datetime, invocation: int) -> dict[str, str]:
+    """The journal's record of the start of run ``invocation`` of ``unit`` at ``at``, as PID 1
+    writes it: no result."""
+    return {"__REALTIME_TIMESTAMP": str((at - _EPOCH) // timedelta(microseconds=1)),
+            "_PID": "1", "UNIT": unit, "JOB_TYPE": "start", INVOCATION: f"{invocation:032x}",
+            "MESSAGE": f"Starting {unit}..."}
+
+
+def unit_ended(unit: str, at: datetime, result: str = DONE,
+               invocation: int = 1) -> dict[str, str]:
+    """The journal's record of the end of run ``invocation`` of ``unit``'s start job at
+    ``at``, ending ``result``, as PID 1 writes it."""
+    return {**unit_started(unit, at, invocation), "JOB_RESULT": result,
+            "MESSAGE": f"Finished {unit}."}
+
+
+def never_started(unit: str, at: datetime) -> tuple[dict[str, str], dict[str, str]]:
+    """The journal's two records of the end of a start job of ``unit`` at ``at`` that ended
+    before the unit started, a unit it requires having failed, as PID 1 writes them: each
+    ``dependency``, the first with its invocation id empty, the second with none (measured
+    2026-12-20, :mod:`tools.release._journal`)."""
+    ended = unit_ended(unit, at, "dependency")
+    unnamed = {field: value for field, value in ended.items() if field != INVOCATION}
+    return ({**ended, INVOCATION: "", "MESSAGE": f"Dependency failed for {unit}."},
+            {**unnamed, "MESSAGE": f"{unit}: Job {unit}/start failed with result "
+                                   "'dependency'."})
+
+
 def scan_started(at: datetime, invocation: int) -> dict[str, str]:
     """The journal's record of the start of run ``invocation`` of the image scan's unit at
-    ``at``, as PID 1 writes it: no result."""
-    return {"__REALTIME_TIMESTAMP": str((at - _EPOCH) // timedelta(microseconds=1)),
-            "_PID": "1", "UNIT": UNIT, "JOB_TYPE": "start", "INVOCATION_ID": f"{invocation:032x}",
-            "MESSAGE": "Starting Shekel production image CVE scan, daily..."}
+    ``at`` (:func:`unit_started`)."""
+    return unit_started(SCAN.unit, at, invocation)
 
 
 def scan_ended(at: datetime, result: str = DONE, invocation: int = 1) -> dict[str, str]:
-    """The journal's record of the end of run ``invocation``'s start job at ``at``, ending
-    ``result``, as PID 1 writes it."""
-    return {**scan_started(at, invocation), "JOB_RESULT": result,
-            "MESSAGE": "Finished Shekel production image CVE scan, daily."}
+    """The journal's record of the end of run ``invocation`` of the image scan's start job at
+    ``at``, ending ``result`` (:func:`unit_ended`)."""
+    return unit_ended(SCAN.unit, at, result, invocation)
 
 
-def answering(*records: dict[str, str]) -> Callable[[], str]:
-    """The journal answering ``tools.release._scans.READ`` with ``records``, one JSON object
-    a line, as journalctl writes them."""
-    text = "".join(json.dumps(record) + "\n" for record in records)
-    return lambda: text
+def answering(*records: dict[str, str]) -> Callable[[str], str]:
+    """The journal holding ``records``, answering :func:`tools.release._journal.command` for a
+    unit with those of that unit, one JSON object a line, as journalctl writes them."""
+    return lambda unit: "".join(json.dumps(record) + "\n" for record in records
+                                if record["UNIT"] == unit)
 
 
-def fresh() -> str:
-    """The journal holding one run of the image scan, done an hour ago: one no release is
-    refused for."""
-    return answering(scan_ended(datetime.now(UTC) - timedelta(hours=1)))()
+def fresh(unit: str) -> str:
+    """The journal holding one run of ``unit``, done an hour ago: one no release is refused
+    for."""
+    return answering(unit_ended(unit, datetime.now(UTC) - timedelta(hours=1)))(unit)

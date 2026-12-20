@@ -1,8 +1,9 @@
 """Whether the Monday update still runs (ruling plan#2351): a release is refused once the
-update workflow has published no lock refreshed in the last :data:`STALE_AFTER`, so a script
-that silently stopped surfaces at the next release.
+update has published no lock refreshed in the last :data:`STALE_AFTER`, so a script that
+silently stopped surfaces at the next release.  Where it runs is production's tree's answer:
+GitHub's update workflow (:data:`WORKFLOW`) while the tree holds it, else this host (plan#4379).
 
-**The last update is read, never stored**: the newest run of the update workflow
+**The last update is read, never stored**: on GitHub, the newest run of the update workflow
 (:data:`WORKFLOW`) on ``main`` whose ``publish`` job (:data:`JOB`) succeeded, dated by when
 its ``refresh`` job (:data:`REFRESH`), which the publish needs, started: uv resolved the lock
 then, so a re-run cannot make an old lock look new.  GitHub lists a run's jobs as its latest
@@ -20,13 +21,12 @@ anyone (measured 2026-10-31: answered 200, 60 reads an hour per address), so the
 through quill's one HTTP path with no token (:func:`anonymous`).  Made private, the repository
 would refuse it, and the release would be judged on nothing (exit 2), never passed.
 
-**Only once production holds the workflow**: GitHub runs a scheduled workflow only from the
-default branch, and a dispatched one only when the default branch holds its file
+**GitHub's runs only while production holds the workflow**: GitHub runs a scheduled workflow
+only from the default branch, and a dispatched one only when the default branch holds its file
 ("Scheduled workflows will only run on the default branch"; "This event will only trigger a
 workflow run if the workflow file exists on the default branch", GitHub's events page, read
-2026-10-31), and ``main`` is the default.  Until production's tree holds the file none can
-have run, so the release that brings it is judged without it.  From the next one on, a
-release finding no update in the window is refused, saying how to start one.
+2026-10-31), and ``main`` is the default.  Once production's tree lacks the file, no run of it
+can be scheduled, and the update is this host's (below).
 
 **The window**: the runs are read newest first by when GitHub created each, the listing's
 order, and the walk ends at the first created more than :data:`STALE_AFTER` ago, so a
@@ -36,6 +36,23 @@ it only where a re-run repeated its refresh since: that run is not read, and the
 refused, failing closed, until a fresh run (:data:`START`) publishes.  The update named is
 the newest run by creation whose publish succeeded, which a release needs only one of: an
 older run re-run since can hold a later refresh, which is not looked for.
+
+**On this host**, once the switch-over to Gitea has deleted the workflow from production's tree
+(plan#4383), the update runs from ``forge/updates/`` (plan#4379), and its record is the
+journal's, read as the image scan's is (:mod:`tools.release._journal`): the newest run of
+:data:`HOST`'s unit, the publish, refusing the release when it failed, ended more than
+:data:`STALE_AFTER` before, or none is on record.  The reading rests on how the units chain, as
+their sources say beside them: the timer starts the publish, which ``Requires=`` and is
+``After=`` the refresh, which requires and follows the preparation, each ``Type=oneshot`` and
+none ``RemainAfterExit=``.  So the publish's run is ``done`` only when all three ran and exited
+0, and ends ``dependency`` when either before it failed (:mod:`tools.release._journal`, a run
+that never started); and each start of the publish runs the other two again (measured
+2026-12-20 on josh's user manager: a second start of a oneshot unit requiring another ran that
+one again), so a run is dated, by its end, after uv resolved its lock in that same run, and
+starting it again cannot make an old lock look new.  A week with nothing to move publishes
+nothing and is ``done``: the refresh and the publish each exit 0 then.  Unlike GitHub's reading,
+a newer failed run refuses the release though one before it in the window was ``done``: the
+newest run is the one judged, as the scan's is.
 """
 from __future__ import annotations
 
@@ -47,6 +64,8 @@ from pathlib import Path
 
 from tools.ci.gitcmd import MAIN, GitError, git
 from tools.quill.door import GitHub, reading
+from tools.release import _journal
+from tools.release._journal import Judged, Scheduled
 from tools.release._model import ReleaseError
 
 #: The update workflow, as production's tree holds it, and its file's name, by which GitHub
@@ -66,6 +85,11 @@ STALE_AFTER = timedelta(days=8)
 START = f"gh workflow run {NAME} --ref {BRANCH}"
 #: GitHub's page size for a listing of runs, its largest.
 PAGE = 100
+#: The update on this host, read once production's tree lacks :data:`WORKFLOW`: the unit its
+#: timer starts, the publish, which requires the refresh, which requires the preparation
+#: (``forge/updates/``, plan#4379), and that timer.
+HOST = Scheduled("Monday update", "shekel-update-publish.service", "shekel-update-publish.timer",
+                 STALE_AFTER)
 #: A GitHub remote's URL, as ``git remote get-url`` prints it over SSH or HTTPS, and the
 #: repository it names, ``owner/name``.
 _REMOTE = re.compile(r"(?:git@github\.com:|(?:https|ssh)://(?:git@)?github\.com/)"
@@ -92,21 +116,18 @@ class Published:
 
 @dataclass(frozen=True)
 class Update:
-    """The Monday update as a release reads it at ``now``: whether production's tree holds
-    the workflow (``held``), and, when it does, its runs' page and the newest update in the
-    window (``published``, None when there is none)."""
+    """The Monday update as a release reads it on GitHub at ``now``, production's tree holding
+    the workflow: its runs' page and the newest update in the window (``published``, None when
+    there is none)."""
 
-    held: bool
     now: datetime
-    page: str | None = None
-    published: Published | None = None
+    page: str
+    published: Published | None
 
     @property
     def refusals(self) -> tuple[str, ...]:
         """Why the update refuses the release: none, or the one reason it has stopped.  No
         earlier cut answers it, being no cut's."""
-        if not self.held:
-            return ()
         if self.published is None:
             return (f"no Monday update published from {BRANCH} in the {STALE_AFTER.days} days "
                     f"to {self.now:%Y-%m-%d %H:%M} UTC, so the update has stopped or never "
@@ -137,25 +158,27 @@ def repository(root: Path) -> str:
     return named["repository"]
 
 
-def read(root: Path, base: str, now: datetime,
-         actions: Callable[[], Actions] | None) -> Update:
-    """The Monday update at ``now``, as production's tree ``base`` and the workflow's runs
-    say; no run is read unless ``base`` holds the workflow.
+def read(root: Path, base: str, now: datetime, actions: Callable[[], Actions] | None,
+         read_journal: Callable[[str], str] | None = None) -> Update | Judged:
+    """The Monday update at ``now``: while production's tree ``base`` holds the workflow, as
+    its runs on GitHub say (``actions``), and this host's journal is not read; else as the
+    journal ``read_journal`` answers for :data:`HOST`'s unit, and GitHub is not read.
 
     Raises:
-        ReleaseError: when ``base`` holds the workflow and no way to read its runs was given,
-            or its repository cannot be named (:func:`repository`).
+        ReleaseError: when the one that must be read was given no way to read it, ``base``'s
+            repository cannot be named (:func:`repository`), or a record of the journal is
+            refused (:func:`tools.release._journal.runs`).
         tools.quill.door.GitHubError, requests.RequestException: when GitHub cannot be read.
+        subprocess.CalledProcessError, OSError: when the journal cannot be read.
     """
     if not git(root, "ls-tree", "--name-only", base, "--", WORKFLOW).strip():
-        return Update(held=False, now=now)
+        return _journal.read(HOST, now, read_journal)
     if actions is None:
         raise ReleaseError(f"production's tree holds {WORKFLOW}, and no way to read its runs "
                            "was given")
     reader = actions()
     page = f"https://github.com/{reader.repository}/actions/workflows/{NAME}"
-    return Update(held=True, now=now, page=page,
-                  published=_newest(reader, now - STALE_AFTER))
+    return Update(now, page, _newest(reader, now - STALE_AFTER))
 
 
 def _newest(reader: Actions, since: datetime) -> Published | None:

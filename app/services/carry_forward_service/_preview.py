@@ -34,6 +34,7 @@ from ._context import (
     _build_carry_forward_context,
     _CarryForwardContext,
     _classify_leftover_target,
+    _empty_rows,
     _TargetKind,
     _TargetResolution,
 )
@@ -46,6 +47,9 @@ from ._context import (
 # directly against ``plan.kind`` without an extra import in the
 # template's macro context.
 PLAN_KIND_ENVELOPE = "envelope"
+# An envelope row holding nothing, which moves to the target instead of closing
+# (``_context._TargetKind.MOVE``, ruling **plan#4902**).
+PLAN_KIND_EMPTY_ENVELOPE = "empty_envelope"
 PLAN_KIND_DISCRETE = "discrete"
 PLAN_KIND_TRANSFER = "transfer"
 
@@ -108,18 +112,21 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             balance:X-bi-6-4c-2 (finding **BAL-546**: a transfer plan read
             "Transfer to Savings" or "Transfer from Checking" by chance).
         budget: What the row's amount RESOLVES to, carried for EVERY kind
-            because all three modal sentences name it.  The template read
+            because every kind's modal sentence names it.  The template read
             ``plan.transaction.estimated_amount`` until plan step X-au-c2b --
             the COLUMN, which a derived row does not carry, and which the
             preview would then render blank while the execution rolled a real
             figure.  Resolved once per request against ``ctx.basis``.
-        kind: One of ``PLAN_KIND_ENVELOPE`` / ``PLAN_KIND_DISCRETE`` /
-            ``PLAN_KIND_TRANSFER``.  Drives the action-label rendering
-            and is the partition the mutating service uses too.
+        kind: One of ``PLAN_KIND_ENVELOPE`` / ``PLAN_KIND_EMPTY_ENVELOPE`` /
+            ``PLAN_KIND_DISCRETE`` / ``PLAN_KIND_TRANSFER``.  Drives the
+            action-label rendering and is the partition the mutating service
+            uses too.  An empty envelope is of its own kind only where it
+            MOVES; one that closes into the target's row, or that the target
+            refuses, is an envelope like any other.
         blocked: True iff ``carry_forward_unpaid`` would refuse this
             row (raising ``ValidationError`` and aborting the batch).
-            Only envelope plans can be blocked; discrete and transfer
-            plans are always actionable.
+            Only envelope plans can be blocked; the other kinds are always
+            actionable.
         block_reason_code: Stable identifier for the block category
             when ``blocked`` is True; ``None`` otherwise.  See the
             ``BLOCK_*`` module constants.
@@ -219,6 +226,13 @@ class CarryForwardPreview:
         return sum(
             1 for p in self.plans
             if p.kind == PLAN_KIND_ENVELOPE and not p.blocked
+        )
+
+    @property
+    def moved_envelope_count(self) -> int:
+        """Number of empty envelope rows the batch moves, never blocked."""
+        return sum(
+            1 for p in self.plans if p.kind == PLAN_KIND_EMPTY_ENVELOPE
         )
 
     @property
@@ -378,6 +392,11 @@ def _envelope_plans(
     row were promised as `$170.00` and `$150.00` where the row ended at
     `$220.00`; and only the first creates a row that did not exist.
 
+    **An EMPTY row that moves is planned as the move it is** (ruling
+    **plan#4902**, ``_TargetKind.MOVE``): it settles at nothing and rolls into
+    nothing, so it has no source or destination half.  It IS the destination
+    of its definition's other envelopes, which start from its `$0.00`.
+
     Args:
         ctx: The batch's context (``_build_carry_forward_context``).
         budgets: The batch's figures (:func:`preview_carry_forward`), which
@@ -387,21 +406,29 @@ def _envelope_plans(
         One :class:`CarryForwardPlan` per envelope row, in
         ``ctx.envelope_txns``' order.
     """
+    empty = _empty_rows(ctx.envelope_txns, budgets)
     targets: "dict[int, _TargetResolution]" = {}
     for txn in ctx.envelope_txns:
         if txn.template_id not in targets:
             targets[txn.template_id] = _classify_leftover_target(
-                txn, ctx.target_period, ctx.scenario_id, ctx.schedule,
+                txn, ctx, empty.get(txn.template_id),
             )
     bases = _target_bases(ctx.envelope_txns, targets, ctx.basis)
     frees = _what_each_close_frees(ctx.envelope_txns)
     reached: "dict[int, Decimal]" = {}
     finished = []
     for txn in ctx.envelope_txns:
+        target = targets[txn.template_id]
+        if target.kind is _TargetKind.MOVE and target.row is txn:
+            finished.append(CarryForwardPlan(
+                item=txn, kind=PLAN_KIND_EMPTY_ENVELOPE,
+                budget=budgets[txn.id],
+            ))
+            continue
         plan = _build_envelope_plan(txn, budgets[txn.id])
         withdraws, shared = frees.get(txn.id, (None, ()))
         fields = _resolve_envelope_target_fields(
-            targets[txn.template_id],
+            target,
             reached.get(txn.template_id, bases.get(txn.template_id)),
             plan.leftover, ctx.target_period,
         )
@@ -541,10 +568,11 @@ def _resolve_envelope_target_fields(
         is a corrupt state the user resolves manually.
       * ``CLOSED`` -> blocked; a rule-less definition's row in the target
         has finalised, or a row of it already answers the target's start.
-      * ``TOP_UP`` / ``GENERATE`` / ``CREATE`` -> actionable.  The
-        destination stands at *base* (the existing row's resolved amount,
+      * ``TOP_UP`` / ``GENERATE`` / ``CREATE`` / ``MOVE`` -> actionable.
+        The destination stands at *base* (the existing row's resolved amount,
         what the row the engine would generate resolves to, or
-        ``Decimal("0")`` for a freshly created row) and is worth
+        ``Decimal("0")`` for a freshly created row and for an empty one that
+        moves there) and is worth
         ``base + leftover`` once the source is linked to it: the amount
         model adds the source's unspent budget to the row's own amount
         (``cash_ledger.amounts_by_key``), which is what *leftover* is
@@ -686,8 +714,10 @@ def _target_bases(
         Asked of the amount model's definition door
         (``cash_ledger.stated_prices``, ruling plan#4162), which loads what it
         reads.
-      * ``CREATE`` -- ``Decimal("0")``: a fresh row has no amount of its own
-        and is worth what rolls into it.
+      * ``CREATE`` / ``MOVE`` -- ``Decimal("0")``: a fresh row has no amount
+        of its own and is worth what rolls into it, and an empty one that
+        moves is worth nothing before the batch by what makes it empty
+        (``_context._empty_rows``).
 
     Args:
         sources: The batch's envelope rows, whose definitions the ``GENERATE``
@@ -713,7 +743,7 @@ def _target_bases(
             generated[definition_id] = DefinitionDay(
                 definitions[definition_id], target.generated.due_date,
             )
-        elif target.kind is _TargetKind.CREATE:
+        elif target.kind in (_TargetKind.CREATE, _TargetKind.MOVE):
             bases[definition_id] = Decimal("0")
     recipients = amounts_by_key(top_ups.values(), basis)
     stated = stated_prices({

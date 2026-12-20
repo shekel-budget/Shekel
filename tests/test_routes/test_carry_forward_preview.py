@@ -44,7 +44,11 @@ from app.models.ref import AccountType, Status
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import pay_period_write, transfer_service
+from app.services import (
+    pay_period_write,
+    transaction_service,
+    transfer_service,
+)
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
@@ -57,6 +61,7 @@ from tests._test_helpers import (
     last_covered_day,
     make_expense_template,
     moved_by_the_owner,
+    repriced_by_the_owner,
     resolved_amount,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
@@ -238,6 +243,62 @@ class TestCarryForwardPreviewSuccess:
                 f"into {current.label}."
             ) in said
 
+    def test_an_empty_envelope_is_said_to_move_and_moves(
+        self, app, auth_client, db, seed_user, seed_periods_today,
+    ):
+        """Nothing in it and nothing spent: one row moves, and none is created.
+
+        The current paycheck's own row is paid, so a carry there needs a row to
+        point at; the empty one is it (ruling plan#4902).  The modal promises a
+        move and no settling, and Confirm does that.
+        """
+        with app.app_context():
+            template = _make_envelope_template(seed_user)
+            empty = generate_row_of(template, seed_periods_today[0])
+            repriced_by_the_owner(empty, "0.00")
+            current = current_pay_period(seed_user["user"].id)
+            paid = generate_row_of(template, current)
+            transaction_service.settle_transaction(paid)
+            db.session.commit()
+            empty_id, paid_id, current_id = empty.id, paid.id, current.id
+            label = derived_span(current).label
+
+            resp = auth_client.get(
+                f"/pay-periods/{seed_periods_today[0].id}/carry-forward-preview"
+            )
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert ">Envelope<" in html
+            said = " ".join(
+                html.replace("<strong>", "").replace("</strong>", "").split()
+            )
+            assert (
+                f"Move this empty envelope ($0.00, nothing spent) to {label}."
+            ) in said
+            assert (
+                "Summary: 0 envelopes settle and roll, 1 empty envelope moves, "
+                "0 discrete defers, 0 transfers move."
+            ) in said
+
+            resp = auth_client.post(
+                f"/pay-periods/{seed_periods_today[0].id}/carry-forward"
+            )
+            assert resp.status_code == 200
+            assert resp.headers["HX-Trigger"] == "gridRefresh"
+            db.session.expire_all()
+            rows = (
+                db.session.query(Transaction)
+                .filter_by(template_id=template.id, is_deleted=False)
+                .order_by(Transaction.id)
+                .all()
+            )
+            assert [(row.id, row.pay_period_id) for row in rows] == [
+                (empty_id, current_id), (paid_id, current_id),
+            ]
+            assert rows[0].status_id == ref_cache.status_id(
+                StatusEnum.PROJECTED,
+            )
+
     def test_discrete_row_labeled_as_discrete(
         self, app, auth_client, db, seed_user, seed_periods_today,
     ):
@@ -296,6 +357,7 @@ class TestCarryForwardPreviewSuccess:
             html = resp.data.decode()
             # Counts text appears in the summary.
             assert "envelope" in html.lower()
+            assert "empty envelope" not in html.lower()
             assert "discrete" in html.lower()
             assert "transfer" in html.lower()
 

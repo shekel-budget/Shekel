@@ -547,19 +547,45 @@ def loan_installments(
     return what_if_timeline(account, ctx, extra_monthly).projected_splits
 
 
-def loan_contract_line(
-    account: Account, ctx: BalanceContext,
+def _contract_line_for(
+    account: Account, ctx: BalanceContext, caller: str,
 ) -> LoanLedgerWalk:
-    """Return *account*'s CONTRACT line as the read pass sees it.
+    """Return *account*'s contract line as the read pass sees it, for *caller*.
 
     :func:`~app.services.loan_ledger.contract_line` over the pass's recorded
     facts, read on the pass's own as-of: the seam's ONE composition of it, so
     the installments the loan page lists (:func:`loan_contract_installments`),
     the raw target-date search (:func:`loan_contract_required_extra`) and the
-    debt strategies, which replay it with money added to its bills
-    (:mod:`app.services.debt_strategy_service`), start from one line.  The
-    last takes the WALK rather than its outcomes because a replay needs the
-    stream.
+    line itself (:func:`loan_contract_line`) start from one line.
+
+    Args:
+        account: The amortizing loan account.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        caller: The public function's name, for the fail-loud message: a
+            refusal names the function that was asked, not this one.
+
+    Returns:
+        The contract line's :class:`~app.services.loan_ledger.LoanLedgerWalk`.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    _configured_params(account, ctx, caller)
+    return contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+
+
+def loan_contract_line(
+    account: Account, ctx: BalanceContext,
+) -> LoanLedgerWalk:
+    """Return *account*'s CONTRACT line as the read pass sees it.
+
+    What the debt strategies start each loan from: they replay it with money
+    added to its bills (:mod:`app.services.debt_strategy_service`), so they
+    take the WALK rather than its outcomes, a replay needing the stream.  It
+    is the line :func:`loan_contract_installments` lists and
+    :func:`loan_contract_required_extra` searches over
+    (:func:`_contract_line_for`).
 
     Not memoized: each reader asks once per request, and the facts walk it
     extends is the pass's memo
@@ -581,8 +607,7 @@ def loan_contract_line(
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    _configured_params(account, ctx, "loan_contract_line")
-    return contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+    return _contract_line_for(account, ctx, "loan_contract_line")
 
 
 def loan_contract_installments(
@@ -623,7 +648,9 @@ def loan_contract_installments(
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    return loan_contract_line(account, ctx).projected_splits
+    return _contract_line_for(
+        account, ctx, "loan_contract_installments",
+    ).projected_splits
 
 
 def loan_refinance_installments(
@@ -833,7 +860,9 @@ def loan_contract_required_extra(
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    contract = loan_contract_line(account, ctx)
+    contract = _contract_line_for(
+        account, ctx, "loan_contract_required_extra",
+    )
     return required_extra(
         contract,
         _owed_from(account, ctx, "loan_contract_required_extra"),

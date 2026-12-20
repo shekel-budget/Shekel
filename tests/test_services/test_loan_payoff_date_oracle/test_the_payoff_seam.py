@@ -2,7 +2,7 @@
 figures.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -153,12 +153,13 @@ class TestLoanPayoffDateSeam:
         balance_at.loan_payoff_date,
         balance_at.loan_installments,
         balance_at.loan_contract_installments,
+        balance_at.loan_contract_line,
     ])
     def test_non_loan_account_raises(self, app, seed_user, producer):
         """A non-loan account is a caller error -- fail loud, like ``positions``.
 
-        Checking has no loan facts, so without the refusal each of the three
-        would answer as a paid-off loan does: no payoff, and no installments.
+        Checking has no loan facts, so without the refusal each of them would
+        answer as a paid-off loan does: no payoff, and no installments.
         """
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -167,6 +168,20 @@ class TestLoanPayoffDateSeam:
                 match=rf"{producer.__name__}\(\) requires a configured loan",
             ):
                 producer(seed_user["account"], ctx)
+
+    def test_the_contract_search_refuses_a_non_loan_by_its_own_name(
+        self, app, seed_user,
+    ):
+        """``loan_contract_required_extra`` on Checking names itself, not the line it reads."""
+        with app.app_context():
+            ctx = BalanceContext.build(seed_user["user"].id)
+            with pytest.raises(
+                ValueError,
+                match=r"loan_contract_required_extra\(\) requires a configured loan",
+            ):
+                balance_at.loan_contract_required_extra(
+                    seed_user["account"], ctx, ctx.as_of + timedelta(days=365),
+                )
 
 
 class TestPayoffTailExtension:

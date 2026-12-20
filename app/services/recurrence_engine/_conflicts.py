@@ -88,11 +88,8 @@ from app.models.transaction import Transaction
 from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
-from app.services._recurrence_common import (
-    BLOCK_OVERRIDE,
-    log_resource_access_denied,
-    owner_hold_on,
-)
+from app.services._recurrence_common import log_resource_access_denied
+from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
 from app.services.definition_unarchive import (
     UseRestore,
     restored_by_use,
@@ -142,7 +139,7 @@ def log_use_resolved(
     ruling **R-BAL253**).  The three sum to the ids handed in.  Spelled in
     each resolver, the tail of the two was one block -- pylint's
     ``duplicate-code`` measured it the moment the second count arrived --
-    the lesson :meth:`~app.services._recurrence_common.MaintainOutcome.after`
+    the lesson :meth:`~app.services._recurrence_maintain.MaintainOutcome.after`
     records.
 
     Args:
@@ -315,7 +312,7 @@ def _deleted_off_their_definitions_account(
     Read by "use", which brings such a row back on its definition's account
     (ruling **plan#3230**).  **A row re-priced and then deleted is one too**:
     a delete keeps ``is_override``, so the regeneration files it under its
-    overridden conflicts (``_recurrence_common.owner_hold_on``) and the
+    overridden conflicts (``_recurrence_maintain.owner_hold_on``) and the
     account question, which asks nothing of a deleted row, never reaches it.
     Excluding it here brought it back on the account it was deleted from and
     held it there for good (the adversarial review of task plan#3237, H1).
@@ -371,7 +368,7 @@ def _move_to_their_definitions_account(
     moves too where it has passed (:func:`_put_on_its_definitions_account`).
 
     **Only a row the question can be asked of moves**: one held by its owner's
-    hand change (``_recurrence_common.owner_hold_on`` answers
+    hand change (``_recurrence_maintain.owner_hold_on`` answers
     ``BLOCK_OVERRIDE``), live, and on another account than its definition's
     (:func:`~app.services.definition_unarchive.sits_off_its_definitions_account`).
     A settled row is history and never moves ("Paid rows never move"), and a

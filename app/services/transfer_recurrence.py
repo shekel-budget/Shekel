@@ -63,11 +63,8 @@ from app.models.transfer import Transfer
 from app.services.amount_ownership import derived_ownership
 from app.services.balance_at import BalanceContext
 from app.services.definition_unarchive import restored_by_use
-from app.services._recurrence_common import (
-    PlacedRow,
-    classify_unruled_work,
-    log_resource_access_denied,
-)
+from app.services._recurrence_common import log_resource_access_denied
+from app.services._recurrence_maintain import PlacedRow, classify_unruled_work
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDates, RowDating
 from app.services.recurrence_engine import (
@@ -284,7 +281,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     re-created in the opposite direction.  Both paths ask
     :func:`_rows_holding_owner_records` and
     :func:`_rows_the_definition_reattributes` now, and the decision itself is
-    ``_recurrence_common.classify_unruled_work`` since plan step
+    ``_recurrence_maintain.classify_unruled_work`` since plan step
     ``balance:X-bi-7a``, shared with the transaction twin.
 
     **And only the fields that DIFFER are sent**, for the reason
@@ -622,7 +619,7 @@ def _rows_the_definition_reattributes(existing, template) -> "set[int]":
     """Return the ids of transfers whose ENDPOINTS this template has moved.
 
     The transfer half of what
-    :func:`_recurrence_common.classify_maintain_work` needs and cannot ask for
+    :func:`_recurrence_maintain.classify_maintain_work` needs and cannot ask for
     itself.  A transaction has ONE account; a transfer has two, and each side's
     record is filed against its own -- so "the definition moved where this
     row's records are filed" is a question about the PAIR.
@@ -667,7 +664,7 @@ def _create_from_definition(
         fields: The :class:`DerivedTransferFields` for this (template, period)
             pair.
         template: The TransferTemplate the row is linked to.
-        placed: The :class:`~app.services._recurrence_common.PlacedRow` -- which
+        placed: The :class:`~app.services._recurrence_maintain.PlacedRow` -- which
             paycheck funds this row and which occurrence it answers.  It is ONE
             argument rather than two so neither call site can pair a period with
             another period's occurrence, and so this door stays inside pylint's
@@ -736,8 +733,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     a pass can change.
 
     Args:
-        work: The :class:`~app.services._recurrence_common.MaintainWork` from
-            :func:`~app.services._recurrence_common.classify_maintain_work`.
+        work: The :class:`~app.services._recurrence_maintain.MaintainWork` from
+            :func:`~app.services._recurrence_maintain.classify_maintain_work`.
         derived: The pass's :class:`DerivedTransferFields`, kept rows' and
             added ones' (``recurrence_engine._pass.DerivedRows``) -- the single
             statement of what a generated transfer's definition says.

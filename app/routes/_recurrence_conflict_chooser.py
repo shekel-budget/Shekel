@@ -259,9 +259,9 @@ def build_conflict_choices(
 
     **``require_period`` cannot refuse here, and it is the right twin anyway.**
     ``overridden_ids`` and ``deleted_ids`` are appended in ONE place --
-    ``_recurrence_common.classify_maintain_work``'s ``for row in existing``
+    ``_recurrence_maintain.classify_maintain_work``'s ``for row in existing``
     loop -- and BOTH engines build ``existing`` through
-    ``_recurrence_common.rows_this_pass_may_maintain``
+    ``_recurrence_maintain.rows_this_pass_may_maintain``
     (``recurrence_engine._maintain:167``, ``transfer_recurrence:455``), which
     filters ``pay_period_id`` to ``[p.period_id for p in
     schedule.calendar.saved()]``.  *calendar* below is that same calendar off
@@ -744,7 +744,7 @@ def regenerate_or_conflict_chooser(
     **REC-516**: it answers no occurrence, so no rule ever named it and none
     dropped it, and it is retained as a conflict rather than deleted.  Settled rows are
     immutable and overridden ones raise as conflicts exactly as they do for
-    any other edit (``_recurrence_common.classify_maintain_work``), and since
+    any other edit (``_recurrence_maintain.classify_maintain_work``), and since
     plan steps R10-a and R10-b a row carrying the owner's own records is
     RETAINED rather than removed -- so clearing a recurrence destroys neither
     history, nor a deliberate per-instance change, nor anything the owner

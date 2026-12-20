@@ -553,7 +553,7 @@ class TestOneTimeTransfer:
 
         A Paid transfer carries posting-ledger entries and real money that
         already moved; the same rule
-        ``_recurrence_common.classify_maintain_work`` applies to every
+        ``_recurrence_maintain.classify_maintain_work`` applies to every
         recurring template's regeneration applies here.
 
         **What "history" IS moved one column at plan step X-au-f**, and the

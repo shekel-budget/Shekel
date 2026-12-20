@@ -264,7 +264,7 @@ def non_repeating_live_transfers(template):
     """Return the Transfers a NON-REPEATING template's definition still owns.
 
     Projected, not hand-edited, not soft-deleted -- the same three conditions
-    ``_recurrence_common.classify_maintain_work`` uses to decide which
+    ``_recurrence_maintain.classify_maintain_work`` uses to decide which
     rows a recurring template's regeneration may rewrite.  A settled transfer
     is immutable history and an overridden one is a deliberate per-instance
     change; neither follows the definition, here or there.

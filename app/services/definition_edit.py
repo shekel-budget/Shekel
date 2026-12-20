@@ -113,7 +113,7 @@ def unruled_live_rows(template) -> list[Transaction]:
     """Return the rows a RULE-LESS definition's edit may still rewrite.
 
     Projected, not hand-edited, not soft-deleted -- the same three conditions
-    ``_recurrence_common.classify_maintain_work`` uses to decide which rows a
+    ``_recurrence_maintain.classify_maintain_work`` uses to decide which rows a
     recurring definition's regeneration may rewrite.  A settled row is
     immutable history and an overridden one is a deliberate per-instance
     change; neither follows the definition, here or there.  A one-off's

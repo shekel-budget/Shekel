@@ -302,7 +302,7 @@ def resolve_generation_plan(
     # column -- and reading the bound off two different definitions of "when
     # does this paycheck end" is how a row gets selected for maintenance but
     # never NAMED by the rule, which since plan step R10-a means RETIRED rather
-    # than merely recreated.  ``_recurrence_common.rows_this_pass_may_maintain``
+    # than merely recreated.  ``_recurrence_maintain.rows_this_pass_may_maintain``
     # now selects on a period-id set filtered by the same derived end this line
     # reads, off the same calendar, so the two halves are one predicate rather
     # than two that have to agree.  Plan step C4-c dropped the column both used to

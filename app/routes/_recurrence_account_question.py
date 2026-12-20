@@ -9,7 +9,7 @@ that particular bill."
 
 A bill's edit moves the unpaid rows its regeneration maintains (paychecks
 ending on or after the "Amount effective from" date,
-``_recurrence_common.rows_this_pass_may_maintain``).  A row changed by hand
+``_recurrence_maintain.rows_this_pass_may_maintain``).  A row changed by hand
 (``is_override``: a price typed over, a moved paycheck, a carry-forward) is the
 regeneration's conflict and is left where it is, so this module states which
 of those rows the conflict chooser asks about -- "Move to <the new account>" or

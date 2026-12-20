@@ -20,11 +20,11 @@ worth ``$499.82``, taken with no prompt and an ``overridden_conflict_count`` of
 ``actual_amount``, ``created_at`` and the row's own id.
 
 The decision and the write are separate on purpose
-(:func:`~app.services._recurrence_common.classify_maintain_work` reads,
+(:func:`~app.services._recurrence_maintain.classify_maintain_work` reads,
 :func:`_apply_maintain_work` writes), so what a regeneration decides can be
 asserted without a database write.  **The decision itself is SHARED with the
 transfer engine since plan step R10-b** and lives in
-:mod:`app.services._recurrence_common`; what stays here is what is about this
+:mod:`app.services._recurrence_maintain`; what stays here is what is about this
 table -- what a generated row's definition says, what "the owner's records"
 means on it, and the write.
 """
@@ -111,7 +111,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     non-override row from the owner's first payday forward while the rule was
     resolved only inside the window, retiring rows nothing would recreate.  A
     period-ID set taken from that same window
-    (``_recurrence_common.rows_this_pass_may_maintain``) needs no translation
+    (``_recurrence_maintain.rows_this_pass_may_maintain``) needs no translation
     for ``None`` and cannot exceed the window whatever the bound is, so both
     halves of that helper's job are gone and the helper with them.
 
@@ -249,7 +249,7 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     """Return the ids of rows an account move would re-file: NONE, for a transaction.
 
     The transaction engine's answer to the question
-    :func:`_recurrence_common.classify_maintain_work` asks both engines
+    :func:`_recurrence_maintain.classify_maintain_work` asks both engines
     (``reattributed``: which rows hold records the definition's account move
     would re-attribute), and the answer is the empty set since plan step
     ``credit_card:CC-5-2`` (ruling **R-CC36**).
@@ -309,14 +309,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     point would be a change of its own.
 
     Args:
-        work: The :class:`~app.services._recurrence_common.MaintainWork`
-            from :func:`~app.services._recurrence_common.classify_maintain_work`.
+        work: The :class:`~app.services._recurrence_maintain.MaintainWork`
+            from :func:`~app.services._recurrence_maintain.classify_maintain_work`.
         derived: The pass's :class:`~._pass.DerivedRows` of
             :class:`~._amounts.DerivedRowFields` -- the single statement of
             what a generated row's definition says, for each row in *work*.
         template: The definition every written row is linked to.  Taken whole
             rather than as an id since plan step balance:X-au-d, because
-            :class:`~app.services._recurrence_common.MaintainActs` gives both
+            :class:`~._pass.MaintainActs` gives both
             engines' writers one signature and a transfer's needs the template
             itself.  **Plan step ``pay_calendar:C13-a`` needs it whole for a
             second, independent reason**: a created row states its OWNER as
@@ -361,7 +361,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # derived a row this pass can reach.
     #
     # The rows it can reach are narrower than the fetch:
-    # ``_recurrence_common.classify_maintain_work`` routes an IMMUTABLE, an
+    # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE, an
     # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
     updated = []
@@ -428,7 +428,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     **It RETAINS NOTHING since plan step ``credit_card:CC-5-2`` (ruling
     **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` it made the
     regular pass's one account-move refusal in the shared place
-    (``_recurrence_common.classify_unruled_work``, over this engine's
+    (``_recurrence_maintain.classify_unruled_work``, over this engine's
     :func:`_rows_holding_owner_records` and the rows whose account the
     definition moved): a row holding purchases was RETAINED where it was,
     because the parent-account key dragged its purchases with it.  That key

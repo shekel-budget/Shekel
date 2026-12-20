@@ -33,10 +33,10 @@ close an import cycle, and reaching for it through a private module of another
 package is what ``shekel-private-module-import`` forbids.  The transfer engine
 already imports ``resolve_generation_plan`` from this
 package and its own docstring calls itself "a deliberate parallel" of it, so
-the direction is established rather than new.  ``_recurrence_common`` keeps
-what is genuinely model-agnostic and free of a plan -- the classification, the
-row fetches, the ownership checks -- and was at 870 of its 1,000-line ceiling
-with this family in it.
+the direction is established rather than new.  ``_recurrence_common`` and
+``_recurrence_maintain`` keep what is genuinely model-agnostic and free of a plan:
+the claims and the ownership checks in the first, the classification and the row
+fetch in the second.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows and plain
 data in, plain data out; no Flask import.  It FLUSHES (both engines' writers
@@ -49,10 +49,12 @@ from typing import NamedTuple
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services._recurrence_common import (
-    MaintainOutcome,
     check_scenario_ownership,
-    classify_maintain_work,
     occurrences_to_write,
+)
+from app.services._recurrence_maintain import (
+    MaintainOutcome,
+    classify_maintain_work,
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
@@ -178,7 +180,7 @@ def _derived_rows(
             ``comes_on`` dates what a save adds to a card.
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a CLEARED
             recurrence, which names no occurrence: *work* then keeps and adds nothing.
-        work: The classified :class:`~app.services._recurrence_common.MaintainWork`.
+        work: The classified :class:`~app.services._recurrence_maintain.MaintainWork`.
 
     Returns:
         The :class:`DerivedRows`.
@@ -269,7 +271,7 @@ class _Decision(NamedTuple):
     Attributes:
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a
             cleared recurrence.
-        work: The :class:`~app.services._recurrence_common.MaintainWork`.
+        work: The :class:`~app.services._recurrence_maintain.MaintainWork`.
         derived: What the definition derives for each row *work* writes
             (:class:`DerivedRows`).
     """
@@ -391,7 +393,7 @@ def regenerate_definition(
 
     Overridden and soft-deleted rows are conflicts wherever they sit; immutable
     rows are never touched
-    (:func:`~app.services._recurrence_common.classify_maintain_work`).
+    (:func:`~app.services._recurrence_maintain.classify_maintain_work`).
 
     **The ownership check and the plan resolution both pass a block message,
     and the duplication is deliberate**: the first answers "is this your

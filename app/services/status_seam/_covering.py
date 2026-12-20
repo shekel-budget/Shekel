@@ -119,7 +119,8 @@ the pair as ONE entry off the income shadow's record and every
 purchase-posting door returned for a shadow's entries -- the interval ruling
 **R-BAL45** accepted, closed when that step gave the writer its per-movement
 shape.  The two sides' days part since ``X-bi-6-4c-3`` (ruling **R-BAL142**:
-each side keeps its own day, a side with no evidence borrows the other's), and
+each side keeps its own day, a side with no evidence borrows the other's, or on
+a card keeps the payment's own date, ruling **plan#4906**), and
 each side's record takes its own through the Transfer arm (:mod:`._side`).
 Posting a shadow's movement through the purchase source with a CATEGORY
 counter was rejected at R-BAL45: a transfer between two of the owner's

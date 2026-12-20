@@ -155,8 +155,11 @@ class SettledDayBasisEnum(enum.Enum):
                      scheduled card payment's due date
                      (``transfer_service._status._fallback_day``; plan step
                      ``balance:X-bi-6-4c-3``, rulings **R-BAL142**,
-                     **R-BAL143** and **plan#2889**).  A guess, which
-                     follows its lender when the lender's day is corrected.
+                     **R-BAL143** and **plan#2889**), or on a credit card the
+                     payment's own date (ruling **plan#4906**,
+                     ``transfer_service._side_days.borrowed_day``).  A guess,
+                     which follows its lender when the lender's day is
+                     corrected, on a card only a day the owner typed.
 
     **The partition is over EVIDENCE, which is what makes it exhaustive.**  A
     settle day is backed by a bank line, by a balance assertion, by the owner's

@@ -20,6 +20,8 @@ from app.enums import SettledDayBasisEnum
 from app.services.settle_day import SettleDay, is_evidence
 from app.services.transfer_service._side_days import (
     NO_DAYS,
+    CardDate,
+    PairCardDates,
     PairDays,
     SideDay,
     borrowed_day,
@@ -39,6 +41,9 @@ LATE = date(2026, 9, 3)
 
 CHECKING = 1
 SAVINGS = 2
+
+#: Neither side is on a credit card.
+NO_CARDS = PairCardDates(expense=None, income=None)
 
 
 def _day(day, basis):
@@ -125,11 +130,11 @@ class TestBorrowedDay:
 
     def test_a_side_borrows_its_lenders_day(self):
         """The other side's own day, whatever its basis, labelled ``borrowed``."""
-        assert borrowed_day(_day(EARLY, OBSERVED), TODAY) == _day(EARLY, BORROWED)
+        assert borrowed_day(_day(EARLY, OBSERVED), TODAY, None) == _day(EARLY, BORROWED)
 
     def test_with_no_lender_it_borrows_the_fallback(self):
         """No evidence on either side: the day the pair already shares, or the press."""
-        assert borrowed_day(None, TODAY) == _day(TODAY, BORROWED)
+        assert borrowed_day(None, TODAY, None) == _day(TODAY, BORROWED)
 
 
 class TestPairFallbackDay:
@@ -160,7 +165,7 @@ class TestResolvePairDays:
 
     def test_a_paid_press_leaves_both_sides_borrowing_the_press_day(self):
         """Nothing stated, nothing held: both borrow today (declared change 1)."""
-        assert resolve_pair_days(NO_DAYS, NO_DAYS, TODAY) == PairDays(
+        assert resolve_pair_days(NO_DAYS, NO_DAYS, TODAY, NO_CARDS) == PairDays(
             expense=_day(TODAY, BORROWED), income=_day(TODAY, BORROWED),
         )
 
@@ -170,6 +175,7 @@ class TestResolvePairDays:
             PairDays(expense=_day(TODAY, BORROWED), income=_day(TODAY, BORROWED)),
             PairDays(expense=_day(EARLY, OBSERVED), income=None),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(EARLY, OBSERVED), income=_day(EARLY, BORROWED))
 
     def test_the_income_side_can_be_the_lender(self):
@@ -178,6 +184,7 @@ class TestResolvePairDays:
             NO_DAYS,
             PairDays(expense=None, income=_day(LATE, ENTERED)),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(LATE, BORROWED), income=_day(LATE, ENTERED))
 
     def test_a_borrowing_side_follows_its_lenders_correction(self):
@@ -186,6 +193,7 @@ class TestResolvePairDays:
             PairDays(expense=_day(EARLY, ENTERED), income=_day(EARLY, BORROWED)),
             PairDays(expense=_day(LATE, ENTERED), income=None),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(LATE, ENTERED), income=_day(LATE, BORROWED))
 
     def test_a_side_with_its_own_day_does_not_follow(self):
@@ -194,12 +202,13 @@ class TestResolvePairDays:
             PairDays(expense=_day(EARLY, ENTERED), income=_day(EARLY, OBSERVED)),
             PairDays(expense=_day(LATE, ENTERED), income=None),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(LATE, ENTERED), income=_day(EARLY, OBSERVED))
 
     def test_a_statement_of_nothing_moves_no_side_with_evidence(self):
         """Finding N-304: a figure correction states no day, and no evidenced side moves."""
         current = PairDays(expense=_day(EARLY, OBSERVED), income=_day(LATE, ENTERED))
-        assert resolve_pair_days(current, NO_DAYS, TODAY) == current
+        assert resolve_pair_days(current, NO_DAYS, TODAY, NO_CARDS) == current
 
     def test_a_stated_day_replaces_the_sides_own(self):
         """A stated day ALWAYS applies to its side; the verb decides which reach here."""
@@ -207,6 +216,7 @@ class TestResolvePairDays:
             PairDays(expense=_day(EARLY, OBSERVED), income=_day(EARLY, BORROWED)),
             PairDays(expense=_day(LATE, ENTERED), income=None),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(LATE, ENTERED), income=_day(LATE, BORROWED))
 
     def test_nothing_orders_the_two_sides_days(self):
@@ -215,6 +225,7 @@ class TestResolvePairDays:
             NO_DAYS,
             PairDays(expense=_day(LATE, OBSERVED), income=_day(EARLY, ENTERED)),
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(LATE, OBSERVED), income=_day(EARLY, ENTERED))
 
     def test_a_side_holding_no_day_borrows_its_siblings_evidence(self):
@@ -223,6 +234,7 @@ class TestResolvePairDays:
             PairDays(expense=_day(EARLY, OBSERVED), income=None),
             NO_DAYS,
             TODAY,
+            NO_CARDS,
         ) == PairDays(expense=_day(EARLY, OBSERVED), income=_day(EARLY, BORROWED))
 
     def test_two_borrowing_sides_share_the_fallback(self):
@@ -231,4 +243,61 @@ class TestResolvePairDays:
             PairDays(expense=_day(EARLY, BORROWED), income=_day(EARLY, BORROWED)),
             NO_DAYS,
             EARLY,
+            NO_CARDS,
         ) == PairDays(expense=_day(EARLY, BORROWED), income=_day(EARLY, BORROWED))
+
+
+class TestACardKeepsThePaymentsOwnDate:
+    """Ruling plan#4906: a card's side with no day of its own keeps the payment's date."""
+
+    @pytest.mark.parametrize("basis", [OBSERVED, ASSERTED])
+    def test_it_does_not_take_the_other_sides_day(self, basis):
+        """The bank or a statement shows Checking LATE: the card keeps EARLY, a guess."""
+        assert borrowed_day(
+            _day(LATE, basis), TODAY, CardDate(own=EARLY, restated_on=None),
+        ) == _day(EARLY, BORROWED)
+
+    def test_nor_the_day_paid_was_pressed(self):
+        """No lender: the press day for Checking, the payment's date for the card."""
+        assert resolve_pair_days(
+            NO_DAYS, NO_DAYS, TODAY,
+            PairCardDates(
+                expense=None, income=CardDate(own=EARLY, restated_on=None),
+            ),
+        ) == PairDays(expense=_day(TODAY, BORROWED), income=_day(EARLY, BORROWED))
+
+    def test_a_typed_day_moves_it(self):
+        """The owner types LATE for Checking: the card follows (ruling plan#2889)."""
+        assert borrowed_day(
+            _day(LATE, ENTERED), TODAY, CardDate(own=EARLY, restated_on=None),
+        ) == _day(LATE, BORROWED)
+
+    def test_never_after_the_day_the_money_had_left_by(self):
+        """Dated LATE but gone by EARLY: the card takes EARLY."""
+        assert borrowed_day(
+            _day(EARLY, ASSERTED), TODAY, CardDate(own=LATE, restated_on=None),
+        ) == _day(EARLY, BORROWED)
+
+    @pytest.mark.parametrize("restated_on, expected", [
+        (EARLY, TODAY),
+        (LATE, TODAY),
+        (TODAY, EARLY),
+        (None, EARLY),
+    ])
+    def test_a_payoff_worked_out_from_a_later_true_up_is_paid_after_it(
+        self, restated_on, expected,
+    ):
+        """Stated before the press day: the press day.  Stated that day or never: its date."""
+        assert borrowed_day(
+            None, TODAY, CardDate(own=EARLY, restated_on=restated_on),
+        ) == _day(expected, BORROWED)
+
+    def test_its_own_evidence_stands(self):
+        """A card side the bank showed keeps that day, whatever the payment's date."""
+        assert resolve_pair_days(
+            PairDays(expense=_day(LATE, OBSERVED), income=_day(LATE, OBSERVED)),
+            NO_DAYS, TODAY,
+            PairCardDates(
+                expense=None, income=CardDate(own=EARLY, restated_on=None),
+            ),
+        ) == PairDays(expense=_day(LATE, OBSERVED), income=_day(LATE, OBSERVED))

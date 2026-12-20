@@ -39,6 +39,7 @@ from app.services.cash_ledger import (
     CashLedgerWalk,
     InFlightMovement,
     AmountBasis,
+    account_opening_fact,
     planned_cash_rows,
     sum_projected,
     transfer_amount_rule,
@@ -540,7 +541,7 @@ class OwnDay:
     """The day a card dates a plan item by itself (ruling plan#2926).
 
     Attributes:
-        day: That day (:func:`own_day_on_a_card`, :func:`tick_day_on_a_card`).
+        day: That day (:func:`own_day_on_a_card`).
         moves: Whether the card's books hold it (``books_hold``).  ``False`` for
             a day by the books' opening, which already holds the money, so the
             item moves nothing.
@@ -585,13 +586,32 @@ def own_day_on_a_card(
     return OwnDay.on_books_from(_day_it_counts_from(item, stated_through), opened_on)
 
 
+def card_books_open_on(account: Account) -> "date | None":
+    """Return the day *account*'s books opened where it is a card, or ``None`` off a card.
+
+    What :func:`tick_day_on_a_card` grades a date by.  Read apart from it so a
+    reader dating many items on one card reads the opening once.
+
+    Args:
+        account: The account an item is on.
+
+    Returns:
+        The card's opening day, or ``None`` where *account* is no card.
+    """
+    if not is_revolving(account):
+        return None
+    return account_opening_fact(account.id).opened_on
+
+
 def tick_day_on_a_card(
     item: "_PlanItem | TransactionEntry", *, opened_on: date,
-) -> "OwnDay | None":
-    """Return the day a card dates *item* by itself, or ``None`` for R-G's.
+) -> "date | None":
+    """Return the day a card dates *item* by itself, or ``None`` where it has none.
 
     What the card's reconcile panel offers *item* by and a tick on it records
-    (plan#2958; ruling plan#3046 for a payment into the card, on both accounts).
+    (plan#2958; ruling plan#3046 for a payment into the card, on both accounts),
+    and the day a payment into the card marked from its paying account keeps on
+    the card (ruling plan#4906; ``transfer_service._card_dates``).
     The item's own date (:func:`_own_date`), so the panel offers nothing a
     statement before that date could not show, and records for each item the
     fold counts from its own date the day it counts it from: a payment it offers is
@@ -614,13 +634,15 @@ def tick_day_on_a_card(
     Args:
         item: A plan item on a card, a worked-out payment's leg among them, or a
             purchase in flight as it is stored (the purchase arm's tick).
-        opened_on: The day the card's books opened.
+        opened_on: The day the card's books opened (:func:`card_books_open_on`).
 
     Returns:
-        The :class:`OwnDay`, or ``None`` where the card has no date of the item's
-        own: an envelope's unspent budget and an undated row.
+        That day, or ``None`` where the card has no date of the item's own (an
+        envelope's unspent budget and an undated row), and where its date is by
+        the card's books' opening, which already holds the money.
     """
-    return OwnDay.on_books_from(_own_date(item), opened_on)
+    own = _own_date(item)
+    return own if own is not None and books_hold(opened_on, own) else None
 
 
 def _planned_day(item: _PlanItem, calendar: PayCalendar) -> date:

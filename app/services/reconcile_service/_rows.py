@@ -71,9 +71,8 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services.account_projection import is_revolving
-from app.services.balance_at import tick_day_on_a_card
-from app.services.cash_ledger import AnchorPoint, account_opening_fact
+from app.services.balance_at import card_books_open_on, tick_day_on_a_card
+from app.services.cash_ledger import AnchorPoint
 from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
@@ -308,9 +307,7 @@ class Statement:
         Read once per statement: every row the panel dates asks it
         (:meth:`own_day`), and the purchase arm's writer.
         """
-        if not is_revolving(db.session.get(Account, self.account_id)):
-            return None
-        return account_opening_fact(self.account_id).opened_on
+        return card_books_open_on(db.session.get(Account, self.account_id))
 
     def own_day(self, item: "_Ticked") -> "date | None":
         """Return the day this card dates *item* by itself, or ``None``.
@@ -338,8 +335,7 @@ class Statement:
         opened_on = self.card_books_open_on
         if opened_on is None or item.account_id != self.account_id:
             return None
-        own = tick_day_on_a_card(item, opened_on=opened_on)
-        return own.day if own is not None and own.moves else None
+        return tick_day_on_a_card(item, opened_on=opened_on)
 
     def settle_day_of(self, item: "_Ticked") -> SettleDay:
         """Return the day a tick records for *item*: its own on a card, else :attr:`settle_day`.

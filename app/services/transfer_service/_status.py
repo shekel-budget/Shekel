@@ -64,12 +64,16 @@ from app.models.transfer import Transfer
 from app.services import status_seam
 from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
-from app.services.recurrence import cadence_of, follows_card_due_dates
 from app.services.settle_day import recorded_settle_day
 from app.services.state_machine import verify_transition
 from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
+from app.services.transfer_service._card_dates import (
+    pair_card_dates,
+    repeats_on_due_dates,
+)
 from app.services.transfer_service._side_days import (
     NO_DAYS,
+    PairCardDates,
     PairDays,
     pair_fallback_day,
     resolve_pair_days,
@@ -83,7 +87,10 @@ from app.utils.dates import display_today
 
 
 def _resolved_days(
-    legs: "tuple[TransferLeg, TransferLeg]", stated: PairDays, fallback_day: date,
+    legs: "tuple[TransferLeg, TransferLeg]",
+    stated: PairDays,
+    fallback_day: date,
+    cards: PairCardDates,
 ) -> PairDays:
     """Return each side's day once this act lands -- the one derivation.
 
@@ -108,6 +115,8 @@ def _resolved_days(
         stated: What the act states, already admitted by its verb.
         fallback_day: The day both sides share when neither holds a day of
             its own (:func:`_fallback_day`).
+        cards: The date each side's card keeps the payment on
+            (:func:`~._card_dates.pair_card_dates`, ruling **plan#4906**).
 
     Returns:
         Both sides' days, for a pair in or entering the settled band.
@@ -118,7 +127,7 @@ def _resolved_days(
     )
     current = PairDays(expense=held[0], income=held[1])
     return resolve_pair_days(
-        current, stated, pair_fallback_day(held, fallback_day),
+        current, stated, pair_fallback_day(held, fallback_day), cards,
     )
 
 
@@ -141,8 +150,11 @@ def _fallback_day(transfer: Transfer) -> date:
       then; dated Feb 2, the card read it owed $800.00 for six more days.
       Pressed before the date, it is today.  Decided under ruling **R-BAL207**,
       revisitable: the card's worked-out scheduled payment and a fixed one set
-      up as a plain recurring transfer alike (:func:`_repeats_on_due_dates`),
-      while a payoff row each payday keeps the click day, being sent by hand.
+      up as a plain recurring transfer alike
+      (:func:`~._card_dates.repeats_on_due_dates`).  Any other payment into a
+      card, sent by hand, leaves the paying account on the click day, and the
+      card keeps the payment's own date (:func:`~._side_days.borrowed_day`,
+      ruling **plan#4906**).
       No door shows the day before the press: the popover's day boxes render
       for a settled transfer alone.
     * **A pair ALREADY settled with no day on either side is a ``$0.00``
@@ -183,36 +195,10 @@ def _fallback_day(transfer: Transfer) -> date:
     today = display_today()
     if transfer.due_date is not None and (
         transfer.status_id in settled_status_ids()
-        or _repeats_on_due_dates(transfer)
+        or repeats_on_due_dates(transfer)
     ):
         return min(transfer.due_date, today)
     return today
-
-
-def _repeats_on_due_dates(transfer: Transfer) -> bool:
-    """Return whether *transfer*'s definition repeats on each statement's due date.
-
-    Asked of the stored rule's unit through the one statement of which unit
-    a card's terms date (``recurrence.follows_card_due_dates``).  A transfer
-    with no rule -- a one-time transfer, or a cleared cadence's survivor --
-    answers ``False``.
-
-    Args:
-        transfer: The transfer being written, its definition loaded or
-            loadable.
-
-    Returns:
-        ``True`` for a transfer repeating on its card's due dates.
-
-    Raises:
-        RecurrenceResolutionError: When the stored rule names a unit this
-            application does not model (``recurrence.cadence_of``).
-    """
-    if not transfer.recurs:
-        return False
-    return follows_card_due_dates(
-        cadence_of(transfer.template.recurrence_rule).unit,
-    )
 
 
 def reject_stated_days_without_settle(status_id: int, stated: PairDays) -> None:
@@ -395,7 +381,14 @@ def apply_status_to_all_three(
     # Each SIDE's day, resolved before either side is written; out of the
     # band the arm un-dates both, so nothing is resolved there.
     days = (
-        _resolved_days(legs, stated, _fallback_day(transfer))
+        _resolved_days(
+            legs, stated, _fallback_day(transfer),
+            # Off the RELATIONSHIPS: an endpoint move earlier in this act has
+            # assigned them, and the columns read the old accounts until a flush.
+            pair_card_dates(
+                legs, (transfer.from_account, transfer.to_account), settlement,
+            ),
+        )
         if new_status_id in settled_status_ids() else NO_DAYS
     )
     # The sides BEFORE the transfer's status, so the arm reads the status the

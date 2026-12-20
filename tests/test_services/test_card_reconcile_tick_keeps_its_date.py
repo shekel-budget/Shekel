@@ -791,7 +791,8 @@ class TestCheckingIsUnchanged:
 
         Checking's side takes the statement's day, asserted, and names checking's
         true-up, as before plan#3046, which rules the card's panel.  The card's side
-        borrows it, which moves the card off its date: finding plan#3053.
+        keeps Jan 5 (ruling plan#4906,
+        ``test_card_payment_marked_from_checking_keeps_its_date.py``).
         """
         card = _card(seed_user)
         transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)

@@ -435,7 +435,9 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
 
 #: How an EVIDENCED side's day is known, in the popover's words (ruling
 #: **R-BAL142**'s own wording: the bank showed it, you reconciled it, you typed
-#: it).  A ``borrowed`` side has no entry: its caption names what it borrows.
+#: it).  A ``borrowed`` side has no entry: its caption names what it borrows, or
+#: its day alone where it borrows none, as a card's side keeping the payment's own
+#: date does (ruling plan#4906).
 _KNOWN_AS = {
     SettledDayBasisEnum.OBSERVED: "bank-shown",
     SettledDayBasisEnum.ASSERTED: "reconciled",
@@ -506,7 +508,10 @@ def transfer_side_boxes(
             prefill, caption = None, None
         elif is_evidence(day):
             prefill, caption = day, _KNOWN_AS[day.basis]
-        elif other_day is not None and is_evidence(other_day):
+        elif (
+            other_day is not None and is_evidence(other_day)
+            and other_day.day == day.day
+        ):
             prefill = None
             caption = f"same as {other.name}, {day.day:%m-%d} (a guess)"
         else:

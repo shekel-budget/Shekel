@@ -9,7 +9,8 @@ _fallback_day`` gives it, the one derivation every Paid door reaches; for a
 transfer whose definition repeats on each statement's due date that day is its due
 date, never after today (ruling R-EJ).  Decided under R-BAL207: the card's
 worked-out scheduled payment and a fixed one set up as a plain recurring transfer
-alike, and a payoff row each payday keeps the click day.  Pinned through two doors
+alike.  A payoff row each payday, sent by hand, leaves checking on the click
+day, and the card keeps its own date (ruling plan#4906).  Pinned through two doors
 a browser posts: the grid's Paid (which the popover's Paid, the keyboard and the
 palette post too) and the popover's Status dropdown.
 
@@ -36,6 +37,7 @@ from app import ref_cache
 from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import transfer_sides
@@ -194,13 +196,19 @@ class TestNeverAfterToday:
             ]
 
 
-class TestAPayoffRowKeepsTheClickDay:
-    """A payoff row each payday is sent by hand, so Paid records the day it is pressed."""
+class TestAPayoffRowLeavesCheckingOnTheClickDay:
+    """A payoff row each payday is sent by hand: checking takes the day Paid is pressed."""
 
-    def test_the_jan_16_payoff_row_pressed_feb_2_records_feb_2(
+    def test_the_jan_16_payoff_row_pressed_feb_2(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Its date is Jan 16, its paycheck's payday; Paid on Feb 2 records Feb 2."""
+        """Checking on Feb 2, the press; the card on Jan 16, the payment's own date.
+
+        **Re-expressed by ruling plan#4906** (developer 2026-12-19: the card keeps a
+        payment's own date "however it's marked"): the card's side read Feb 2 too
+        while it copied checking's day, so the card owed the $800.00 for the 17 days
+        between.  No true-up falls between, so either day leaves it owing nothing now.
+        """
         with app.app_context():
             card = _card(seed_user)
             template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
@@ -209,4 +217,38 @@ class TestAPayoffRowKeepsTheClickDay:
 
             _press_paid(auth_client, row)
 
-            assert _days(row) == [_borrowed(_FEB_2), _borrowed(_FEB_2)]
+            assert _days(row) == [_borrowed(_FEB_2), _borrowed(_JAN_16)]
+            assert _owed(card, date(2026, 1, 15)) == Decimal("-800.00")
+            assert _owed(card, _JAN_16) == Decimal("0.00")
+
+
+class TestThePopoverSaysWhichDayTheCardHolds:
+    """The card's date box names its own day, never "same as" a day it does not hold."""
+
+    def test_the_caption_is_the_payments_date(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The Jan 16 payoff, matched to checking's Jan 20 bank line.
+
+        Checking's box reads Jan 20, bank-shown.  The card's is empty, and its
+        caption reads "01-16 (a guess)"; it read "same as Checking, 01-16".
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            row = _row(template, _JAN_16)
+            transfer_service.settle_transfer(
+                row.id, row.user_id,
+                side_days=(transfer_service.SideDay(
+                    row.from_account_id,
+                    SettleDay(date(2026, 1, 20), SettledDayBasisEnum.OBSERVED),
+                ),),
+            )
+            db.session.commit()
+
+            page = auth_client.get(f"/transfers/{row.id}/full-edit").data.decode()
+
+            assert "01-16 (a guess)" in page
+            assert "same as" not in page
+            assert "bank-shown" in page

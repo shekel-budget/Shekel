@@ -307,7 +307,7 @@ from ._cash_flow import (
     records_balance_at,
     rows_counted_from_their_date,
 )
-from ._cash_plan import OwnDay, tick_day_on_a_card
+from ._cash_plan import OwnDay, card_books_open_on, tick_day_on_a_card
 from ._plan_item_day import plan_item_day
 from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
@@ -456,6 +456,7 @@ __all__ = [
     "balance_at",
     "balance_map",
     "build_maps",
+    "card_books_open_on",
     "cash_anchor_history",
     "cash_balance_at",
     "cash_balance_map",

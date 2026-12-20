@@ -12,6 +12,11 @@ borrow the writer's fallback day (``_status._fallback_day``): the day Paid was
 pressed, or for a transfer repeating on each statement's due date its due date
 (ruling plan#2889).
 
+**A credit card's side with none keeps the payment's own date** (ruling
+**plan#4906**): the other side's day says when the money left that account, and
+the card already counts the payment from its own date.  :class:`CardDate` is that
+date, read by :mod:`._card_dates`, and :func:`borrowed_day` is the rule.
+
 This leaf is the whole derivation, and it is PURE: values in, values out, no
 session, no clock (the writer derives its fallback day once and passes it).
 Three names carry the three rules, so each has ONE home:
@@ -107,29 +112,71 @@ class PairDays(NamedTuple):
 NO_DAYS = PairDays(expense=None, income=None)
 
 
-def borrowed_day(lender: SettleDay | None, fallback: date) -> SettleDay:
+@dataclass(frozen=True)
+class CardDate:
+    """The date a credit card keeps a payment on (ruling **plan#4906**).
+
+    Attributes:
+        own: The payment's own date, one the card's books can hold.
+        restated_on: For a payoff booked at the figure the card worked out, the
+            first day from :attr:`own` on that the card's balance was stated for;
+            ``None`` with no such day, and for every other payment.  The card
+            works such a figure out from that statement, so it is money still to
+            leave after it (:mod:`._card_dates`).
+    """
+
+    own: date
+    restated_on: date | None
+
+
+class PairCardDates(NamedTuple):
+    """Each side's :class:`CardDate`, ``None`` for a side that is on no card."""
+
+    expense: CardDate | None
+    income: CardDate | None
+
+
+def borrowed_day(
+    lender: SettleDay | None, fallback: date, card: CardDate | None,
+) -> SettleDay:
     """Return the day a side with no evidence of its own takes.
 
-    **The ONE derivation of a borrowed day** (the REC-552 study's seam S6):
-    the other side's day when that side has one of its own, else *fallback* --
-    the day the pair already shares, or the writer's fallback day
-    (``_status._fallback_day``).  Every writer
-    that (re)derives a borrowed day reaches it through
-    :func:`resolve_pair_days`, so a rule that later clamps a borrowed day (the
-    study's loan-side answers) has one place to go.
+    **The ONE derivation of a borrowed day** (the REC-552 study's seam S6).  Off
+    a card it is the other side's day when that side has one of its own, else
+    *fallback* -- the day the pair already shares, or the writer's fallback day
+    (``_status._fallback_day``).  Every writer that (re)derives a borrowed day
+    reaches it through :func:`resolve_pair_days`, so a rule over it has one
+    place to go.
+
+    **On a card it is the payment's own date** (ruling **plan#4906**), never
+    after that day: the money had left the other account by then, whichever way
+    that is known (a bank line, a balance stated over it, or the day Paid was
+    pressed).  Two things take that day itself:
+
+    * a day the owner TYPED for the other side, the real day of a payment sent
+      late or early (ruling plan#2889, "a later real day goes under 'Money moved
+      on'");
+    * a payoff booked at the figure the card worked out, where the card's
+      balance was stated between the two (:attr:`CardDate.restated_on`).  A
+      statement ON that day holds the money either way, so it moves nothing.
 
     Args:
         lender: The other side's own day, or ``None`` when it has none.
         fallback: The day to borrow when there is no lender
             (:func:`pair_fallback_day`).
+        card: The date this side's card keeps the payment on, or ``None`` off a
+            card and where the card has none (:mod:`._card_dates`).
 
     Returns:
         A ``borrowed`` :class:`SettleDay`.
     """
-    return SettleDay(
-        day=lender.day if lender is not None else fallback,
-        basis=SettledDayBasisEnum.BORROWED,
-    )
+    day = lender.day if lender is not None else fallback
+    typed = lender is not None and lender.basis is SettledDayBasisEnum.ENTERED
+    if card is not None and not typed:
+        still_to_leave = card.restated_on is not None and card.restated_on < day
+        if not still_to_leave:
+            day = min(card.own, day)
+    return SettleDay(day=day, basis=SettledDayBasisEnum.BORROWED)
 
 
 def pair_fallback_day(
@@ -140,10 +187,12 @@ def pair_fallback_day(
     The first day either side records, the expense side's before the income
     side's, and otherwise *fallback*.  So a mark-paid borrows the writer's
     fallback day, a re-derivation never invents a day when either side records
-    one, and two borrowed sides share one day.  (The order put a twin still in
-    the settled band before one that had drifted out of it until plan step
-    ``balance:X-bi-6-4d-2``: a transfer has one status, so there is no drift
-    left to order.)
+    one, and two borrowed sides share one day, save a card's, which keeps the
+    payment's own date (:func:`borrowed_day`).  A card takes payments and sends
+    none, so with one on the income side the day shared is the paying account's.
+    (The order put a twin still in the settled band before one that had drifted
+    out of it until plan step ``balance:X-bi-6-4d-2``: a transfer has one
+    status, so there is no drift left to order.)
 
     Args:
         recorded_expense_first: Each side's recorded day, expense then
@@ -212,7 +261,7 @@ def stated_by_side(
 
 
 def resolve_pair_days(
-    current: PairDays, stated: PairDays, fallback: date,
+    current: PairDays, stated: PairDays, fallback: date, cards: PairCardDates,
 ) -> PairDays:
     """Return each side's day once this act lands (ruling **R-BAL142**).
 
@@ -221,11 +270,13 @@ def resolve_pair_days(
        (:func:`~app.services.settle_day.is_evidence`).  A stated day always
        applies to its side; the VERB decides which stated days reach here.
     2. Both own: each keeps its own.  One own: the other borrows it.  Neither:
-       both borrow *fallback* (:func:`borrowed_day`).
+       both borrow *fallback*.  A card's side borrows no later than the
+       payment's own date (:func:`borrowed_day`, ruling **plan#4906**).
 
     So a figure correction or an untouched Save states nothing and moves no
     side that has evidence (finding **N-304**), a statement on one side
-    re-dates only that side while a borrowing sibling follows, and nothing
+    re-dates only that side while a borrowing sibling follows (a card's follows
+    only a typed day, or one before the payment's date), and nothing
     orders the two sides' days against each other (the study's seam S4: a
     lender may pull a payment before the borrower's account shows it).
 
@@ -236,6 +287,9 @@ def resolve_pair_days(
         stated: What the act states, already admitted by its verb.
         fallback: The day to share when neither side has evidence
             (:func:`pair_fallback_day`).
+        cards: The date each side's card keeps the payment on
+            (``_card_dates.pair_card_dates``).  Required, so no writer can
+            leave a card's side on the other account's day by omission.
 
     Returns:
         Both sides' days.
@@ -245,16 +299,18 @@ def resolve_pair_days(
     if expense is not None and income is not None:
         return PairDays(expense=expense, income=income)
     if expense is not None:
-        return PairDays(expense=expense, income=borrowed_day(expense, fallback))
+        return PairDays(
+            expense=expense, income=borrowed_day(expense, fallback, cards.income),
+        )
     if income is not None:
-        return PairDays(expense=borrowed_day(income, fallback), income=income)
-    # Asked once PER SIDE, although both answer *fallback* today: a borrowed
-    # day is derived for its own side, so an input that later reaches one
-    # side's derivation alone (the REC-552 study's loan-side answers) needs no
-    # second producer.
+        return PairDays(
+            expense=borrowed_day(income, fallback, cards.expense), income=income,
+        )
+    # Once PER SIDE: a card's side keeps the payment's own date beside an
+    # account that takes *fallback*.
     return PairDays(
-        expense=borrowed_day(None, fallback),
-        income=borrowed_day(None, fallback),
+        expense=borrowed_day(None, fallback, cards.expense),
+        income=borrowed_day(None, fallback, cards.income),
     )
 
 

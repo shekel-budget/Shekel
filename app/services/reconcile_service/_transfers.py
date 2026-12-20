@@ -132,7 +132,8 @@ def _settle_one(
             day on the ``asserted`` basis -- the owner asserted a BALANCE for
             that day, so the day bounds the movement from above rather than
             naming it (plan step **X-az**).  The leg on the other account
-            borrows it unless it holds evidence of its own (ruling
+            borrows it, or on a card keeps the payment's own date (ruling
+            **plan#4906**), unless it holds evidence of its own (ruling
             **R-BAL142**; it was stated for both legs until plan step
             ``balance:X-bi-6-4c-3``, like the link below never was), so a
             payment into a card is dated by its own date on checking too, and

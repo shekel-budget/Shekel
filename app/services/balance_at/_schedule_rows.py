@@ -56,7 +56,11 @@ from itertools import groupby
 
 from app.models.account import Account
 from app.services.amortization_engine import AmortizationRow
-from app.services.installment_calendar import installment_of, installment_paid_by
+from app.services.installment_calendar import (
+    final_installment_date,
+    installment_of,
+    installment_paid_by,
+)
 from app.services.loan_ledger import LoanCalendar, PaymentOutcome
 from app.services.rate_period_engine import payment_number
 
@@ -82,11 +86,15 @@ class LoanPaymentPeriod:
         number: The installment's number from origination, the first being 1
             (:func:`~app.services.rate_period_engine.payment_number`); ``0``
             for payments before the loan's first installment.
+        is_final: Whether the installment is the term's last
+            (:func:`~app.services.installment_calendar.final_installment_date`),
+            which bills whatever closes the loan and not the level payment.
         payments: The payments' walk outcomes, at least one, in walk order.
     """
 
     installment: date
     number: int
+    is_final: bool
     payments: Sequence[PaymentOutcome]
 
     @property
@@ -129,6 +137,9 @@ def _payment_period(
     installment = installment_of(*terms, due)
     return LoanPaymentPeriod(
         installment=installment_paid_by(*terms, due),
+        is_final=installment == final_installment_date(
+            *terms, calendar.term_months,
+        ),
         # Counted only once there is an installment to count: the number counts
         # calendar months, and a loan from Jan 5 due the 22nd may be paid on
         # Feb 10, in the month of installment 1 and before it.
@@ -146,7 +157,11 @@ def _schedule_row(period: LoanPaymentPeriod) -> AmortizationRow:
     The ONE row builder.  The P&I the payments made is split against the
     contractual P&I of the rate period they were charged under, under the
     table's invariant ``principal + interest == payment + extra_payment``: what
-    exceeds it is ``extra_payment``, the rest ``payment``.  Cash past the
+    exceeds it is ``extra_payment``, the rest ``payment``.  The term's LAST
+    installment holds no extra: the contract bills whatever closes the loan
+    there, so no P&I paid on it can exceed the bill.  Read against the level,
+    a lender's last bill a few cents above it, or the balloon of a loan that
+    is behind, showed as extra nobody paid.  Cash past the
     payoff (the allocation's ``excess``, a lender's refund) is in neither.
     With the escrow beside them a row's parts add up to the cash that moved,
     less any such refund.
@@ -160,7 +175,10 @@ def _schedule_row(period: LoanPaymentPeriod) -> AmortizationRow:
     """
     principal, interest = period.principal, period.interest
     terms = period.payments[0].period
-    extra = max(principal + interest - terms.period_pi, _ZERO_MONEY)
+    extra = (
+        _ZERO_MONEY if period.is_final
+        else max(principal + interest - terms.period_pi, _ZERO_MONEY)
+    )
     return AmortizationRow(
         month=period.number,
         payment_date=period.installment,

@@ -26,6 +26,8 @@ opening balance, level P&I ``200000 * 0.005 * 1.005^360 / (1.005^360 - 1)`` =
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.models.amount_ownership import AmountOwnership
@@ -38,6 +40,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    make_loan_payment_template,
 )
 
 _PRINCIPAL = Decimal("200000.00")
@@ -387,3 +390,74 @@ class TestThePlanIsGroupedByTheInstallmentItPays:
             assert (row.payment, row.extra_payment, row.remaining_balance) == (
                 _LEVEL_PI, Decimal("500.90"), Decimal("198797.50"),
             )
+
+
+class TestTheLastInstallmentHoldsNoExtra:
+    """The term's last installment bills whatever closes the loan, so none of it is extra."""
+
+    @pytest.mark.parametrize("derives", [True, False])
+    def test_a_last_bill_above_the_level_is_all_payment(
+        self, app, db, seed_user, seed_periods, monkeypatch, derives,
+    ):
+        """$30,000.00 at 7.25% over 60 months closes on $597.64, six cents over its level.
+
+        The level is $597.58 and 59 of them leave $594.05, whose month of
+        interest is 3.59: the lender's own last bill, and nobody paid extra.
+        With a payment worked out from the loan's terms, and with no recurring
+        payment at all, where the plan is the contract's own line.
+        """
+        with app.app_context():
+            as_of = date(2026, 3, 20)
+            freeze_today(monkeypatch, as_of)
+            loan = create_loan_account(
+                seed_user, db.session, name="Closes Above Its Level",
+                principal=Decimal("30000.00"), rate=Decimal("0.07250"),
+                term=60, origination_date=date(2026, 3, 1), payment_day=1,
+            )
+            if derives:
+                make_loan_payment_template(db.session, seed_user, loan)
+            db.session.commit()
+
+            rows = _rows(seed_user, loan, as_of)
+
+        assert _names([rows[-1]]) == [(60, date(2031, 3, 1), False)]
+        assert (
+            rows[-1].payment, rows[-1].extra_payment, rows[-1].remaining_balance,
+        ) == (Decimal("597.64"), _ZERO, _ZERO)
+        assert {row.extra_payment for row in rows} == {_ZERO}
+
+    def test_a_recorded_last_payment_is_all_payment(
+        self, app, db, seed_user, seed_periods, monkeypatch,
+    ):
+        """$3,000.00 at 5% over three months, paid to the end: Apr 15 is $1,008.35, no extra.
+
+        The level is $1,008.34; two of them leave $1,004.17 owing 4.18 of
+        interest.  Mar 15's $1,108.34 is the control: the $100.00 above its
+        level is extra, which leaves $904.17 for Apr 15 to close at $907.94.
+        """
+        with app.app_context():
+            as_of = date(2026, 4, 20)
+            freeze_today(monkeypatch, as_of)
+            for name, march, april in (
+                ("On Schedule", "1008.34", "1008.35"),
+                ("Paid Ahead", "1108.34", "907.94"),
+            ):
+                loan = create_loan_account(
+                    seed_user, db.session, name=name,
+                    principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                    term=3, origination_date=date(2026, 1, 15), payment_day=15,
+                )
+                for period, due, cash in (
+                    (seed_periods[3], date(2026, 2, 15), "1008.34"),
+                    (seed_periods[5], date(2026, 3, 15), march),
+                    (seed_periods[7], date(2026, 4, 15), april),
+                ):
+                    _settled(seed_user, db, loan, period, due, Decimal(cash))
+                db.session.commit()
+
+                _feb, mar, apr = _rows(seed_user, loan, as_of)
+
+                assert mar.extra_payment == Decimal(march) - Decimal("1008.34")
+                assert (
+                    apr.payment, apr.extra_payment, apr.remaining_balance,
+                ) == (Decimal(april), _ZERO, _ZERO)

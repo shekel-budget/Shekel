@@ -12,7 +12,7 @@ from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
-from tests._test_helpers import make_loan_payment_template
+from tests._test_helpers import create_loan_account, make_loan_payment_template
 from tests.oracles.recurrence_baseline import MONTHLY
 
 from ._helpers import (
@@ -619,6 +619,29 @@ class TestAmortizationSchedule:
         assert "$500.00" in html, (
             "The confirmed row must carry the payment's real $500.00 extra"
         )
+
+    def test_a_loan_nobody_pays_extra_on_has_no_extra_column(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """The column shows only where extra was paid, never for the lender's last bill.
+
+        $30,000.00 at 7.25% over 60 months levels at $597.58 and closes on
+        $597.64, so the last row is above the level on a loan that is paid
+        exactly as billed.
+        """
+        acct = create_loan_account(
+            seed_user, db.session, name="Closes Above Its Level",
+            principal=Decimal("30000.00"), rate=Decimal("0.07250"), term=60,
+            origination_date=date(2026, 3, 1), payment_day=1,
+        )
+        db.session.commit()
+
+        html = auth_client.get(
+            f"/accounts/{acct.id}/loan/schedule",
+        ).data.decode()
+
+        assert "$597.64" in html
+        assert ">Extra</th>" not in html
 
     def test_schedule_uses_committed_schedule(
         self, auth_client, seed_user, db, seed_periods,

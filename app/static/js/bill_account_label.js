@@ -24,5 +24,8 @@
   }
 
   typeSelect.addEventListener("change", relabel);
-  relabel();
+  // On ``pageshow``, not as the script runs: the browser's Back puts the Type
+  // the owner had picked back after ``load``, with no change event, so a label
+  // chosen earlier would read "Paid from" beside Income.
+  window.addEventListener("pageshow", relabel);
 })();

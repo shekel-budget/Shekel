@@ -179,6 +179,17 @@
   flex-shrink: 0;
 }
 
+/* The chip naming a row's other account keeps one line and its width while
+   the name beside it truncates; capped, so a long account name leaves the
+   row's own name and amount their room.  The day's detail has both in full. */
+.calendar-day-flow .flag-chip {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Money-state color classes: cells, chips, and the day-detail table
    share them (sizing comes from each context). */
 .calendar-day-income {

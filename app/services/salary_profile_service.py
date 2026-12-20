@@ -68,7 +68,10 @@ deactivation in it.
 import logging
 
 from app.services.amount_ownership import state_own_amount
-from app.services.cash_ledger import amounts_by_key_or_none, derived_amount_basis
+from app.services.cash_ledger import (
+    derived_amount_basis,
+    own_amounts_by_key_or_none,
+)
 from app.utils.log_events import BUSINESS, EVT_SALARY_ROWS_FROZEN, log_event
 
 logger = logging.getLogger(__name__)
@@ -128,7 +131,7 @@ def archive_profile(profile) -> int:
     # a column and the resolver REFUSES a foreign basis, so the grouping is the
     # key rather than a convenience.
     #
-    # Each scenario's rows are asked as ONE set through the amounts door's
+    # Each scenario's rows are asked as ONE set through the own-amount door's
     # per-item form (ruling plan#4557), because a row's refusal is that row's
     # answer here -- ``None``, and the row is left declared, below -- never
     # its neighbours'.  The door loads what pricing the set reads once.
@@ -138,7 +141,11 @@ def archive_profile(profile) -> int:
             by_scenario.setdefault(row.scenario_id, []).append(row)
     frozen = 0
     for scenario_id, rows in by_scenario.items():
-        resolved = amounts_by_key_or_none(
+        # The rows' OWN amounts, never their totals (plan step balance:X-ax):
+        # the freeze states a derived figure as owned, and money a carry rolled
+        # into a row is derived from its source and stays on top, so freezing
+        # the total would count it twice.
+        resolved = own_amounts_by_key_or_none(
             rows, derived_amount_basis(profile.user_id, scenario_id),
         )
         for row in rows:

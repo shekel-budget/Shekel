@@ -30,6 +30,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services import entry_service
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -88,17 +89,16 @@ def destinations_for(
       would post nothing (ruling **R-FM**);
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
-      clause** (:func:`~app.services.entry_service._doors
-      ._reject_settled_addition`, the same predicate over the same fact since
-      plan step ``balance:X-bi-4b-1``; both read the row's ``settled_basis_id``
-      through ``X-bi-4a``): under no movement a new purchase raises what the
-      row cost by exactly its own amount and is a movement of its own, so it
-      is recorded; under a covering movement the purchase's movement would
-      post beside the one that already carries the close (ruling **R-BAL80**)
-      -- measured on a production clone through ``X-bi-3e``, when the row's
-      own leg subtracted it from a gross that never held it: `-163.95` became
-      `+203.67` while the anchor true-up moved `$0.00`.  The rows' ``entries``
-      travel with the scan for it (``selectinload``), as
+      clause**, asked of the purchase doors' own rule
+      (:func:`~app.services.entry_service.closed_purchases_refusal`): under no
+      movement a new purchase raises what the row cost by exactly its own
+      amount and is a movement of its own, so it is recorded; under a
+      covering movement the purchase's movement would post beside the one
+      that already carries the close (ruling **R-BAL80**) -- measured on a
+      production clone through ``X-bi-3e``, when the row's own leg subtracted
+      it from a gross that never held it: `-163.95` became `+203.67` while the
+      anchor true-up moved `$0.00`.  The rows' ``entries`` travel with the scan
+      for it (``selectinload``), as
       :func:`~._candidates._transaction_candidates` loads them: a predicate in
       the comprehension must not cost a query per row.
 
@@ -239,7 +239,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and (not txn.status.is_settled or not txn.covering_movements)
+        and entry_service.closed_purchases_refusal(txn) is None
     )
 
 

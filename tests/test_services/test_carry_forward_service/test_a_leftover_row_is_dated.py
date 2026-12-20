@@ -26,7 +26,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 
-from ._helpers import _create_envelope_template, _add_entry
+from ._helpers import _add_entry, _assert_rolled_into, _create_envelope_template
 
 
 class TestACarriedForwardLeftoverRowIsDated:
@@ -216,15 +216,14 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert settled_figure(source) == Decimal("30.00")
             assert [entry.amount for entry in source.entries] == [Decimal("30.00")]
             # The leftover's row: the definition's, placed on the target's
-            # start, answering it, OWN at exactly the leftover.
+            # start, answering it, $0.00 of its own and worth the leftover.
             target_start = derived_span(seed_periods[1]).start_date
             assert placed.pay_period_id == seed_periods[1].id
             assert placed.template_id == template.id
             assert placed.due_date == target_start
             assert placed.occurs_on == target_start
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert placed.is_override is True
-            assert placed.estimated_amount == Decimal("70.00")
+            _assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
             assert placed.entries == []
 
@@ -258,9 +257,8 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             assert [row.id for row in rows] == [source.id, sibling_id]
             sibling = rows[1]
-            # `$100.00` of its own budget plus the `$70.00` leftover, OWN.
-            assert sibling.estimated_amount == Decimal("170.00")
-            assert sibling.is_override is True
+            # `$100.00` of its own budget plus the `$70.00` leftover.
+            _assert_rolled_into(sibling, "170.00", rows[0])
             assert rows[0].status.is_settled is True
 
     def test_a_rule_less_envelope_whose_sibling_has_closed_is_refused(
@@ -443,8 +441,12 @@ class TestACarriedForwardLeftoverRowIsDated:
             # tier saying what ``_stated_amount``'s deleted no-due-date arm
             # used to say here.  The pricing is still asserted, because the
             # CHECK grades that the row is DATED and only this grades that the
-            # date it carries prices the row.
-            assert resolved_amount(handed_back) == Decimal("100.00")
+            # date it carries prices the row.  `$100.00` of the definition's
+            # price, and the source's whole unspent `$100.00` still on top:
+            # handing the row back replaces its OWN figure and never the
+            # carried money (ruling plan#3978).  It read `$100.00` while the
+            # carry was folded into the figure the hand-back replaced.
+            assert resolved_amount(handed_back) == Decimal("200.00")
             assert handed_back.due_date is not None
 
     def test_the_EARLIEST_occurrence_dates_the_row_where_the_rule_fires_twice(
@@ -547,4 +549,6 @@ class TestACarriedForwardLeftoverRowIsDated:
             db.session.commit()
             handed_back = db.session.get(Transaction, fresh.id)
             assert handed_back.estimated_amount is None
-            assert resolved_amount(handed_back) == Decimal("100.00")
+            # `$100.00` of its definition's, plus the `$100.00` carried, which
+            # the hand-back keeps (ruling plan#3978).
+            assert resolved_amount(handed_back) == Decimal("200.00")

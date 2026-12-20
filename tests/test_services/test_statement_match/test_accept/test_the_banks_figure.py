@@ -322,24 +322,15 @@ class TestWhatAOneToOneMatchSTILLRefuses:
 
 
 class TestASettledPurchaseTakesTheBanksFigure:
-    """Ruling **R-GE** (2026-08-22): the same evidence R-FX already accepted.
+    """Ruling **R-GE** (2026-08-22): a match re-prices a purchase on a paid envelope.
 
-    ``entry_service._reject_settled_parent`` refuses a purchase's ``amount``
-    under a settled parent -- finding **N-229**, widened to the settled BAND at
-    `balance:X-au-c3` -- because re-pricing a row whose money has moved would
-    move it again.  That reason holds for the act it was written about: a human
-    typing a different number on their own second thoughts.
+    2 of the developer's own 10 near misses are exactly this --
+    `Groceries: Walmart`, `$121.12` against the bank's `$121.16`.
 
-    **A bank line is not that act**, which is the argument R-FX accepted one
-    door over when it ruled that the same evidence justifies ADDING a purchase
-    to a settled row.  2 of the developer's own 10 near misses are exactly this
-    -- `Groceries: Walmart`, `$121.12` against the bank's `$121.16`.
-
-    **The BOUND is the door, not the row**, and the second test is its firing
-    control: the permission rides on the figure's own stated SOURCE -- the
-    matcher states ``observed`` with the figure (plan step X-bi-3e-1, ruling
-    **R-BAL69**; it rode on the settle day's basis until then) -- so a caller
-    without a statement cannot reach it.
+    Until ruling **plan#4901** the statement was the ONLY door that could: a
+    typed figure was refused, and the figure's stated SOURCE was what told the
+    two apart (plan step X-bi-3e-1, ruling **R-BAL69**).  A person may correct
+    it too now, and the source still says which of them did.
     """
 
     @staticmethod
@@ -389,84 +380,43 @@ class TestASettledPurchaseTakesTheBanksFigure:
         )
         assert purchase.settled_on == day
 
-    def test_the_HAND_EDIT_door_still_refuses(self, app, db, seed_user):
-        """R-GE's bound, as a firing control.
+    @pytest.mark.parametrize("basis", [
+        None, SettledDayBasisEnum.ENTERED, SettledDayBasisEnum.OBSERVED,
+    ], ids=["no_day", "an_entered_day", "an_observed_day"])
+    def test_a_TYPED_figure_lands_as_typed(self, app, db, seed_user, basis):
+        """The owner's own correction, whatever day is sent beside it.
 
-        Delete the source test in ``entry_service._refusals.cost_fields_changing``
-        and this passes -- which is what makes it worth writing.  The
-        permission must be reachable ONLY with a figure the bank's line
-        stated; an owner typing into the popover still meets N-229's refusal,
-        unchanged.
+        The last case is the one that matters: a person's figure beside the
+        BANK's day is still a person's, so the figure's source is read off the
+        figure and never off the day (ruling **R-BAL69**).  Each was refused
+        until ruling **plan#4901**.
         """
+        day = seed_user["bootstrap_period"].start_date
+        envelope, purchase = self._settled_envelope_with_a_purchase(
+            seed_user, day,
+        )
+        stated_day = (
+            {} if basis is None
+            else {"settle_day": SettleDay(day=day, basis=basis)}
+        )
+
+        entry_service.update_entry(
+            purchase.id, seed_user["user"].id,
+            figure=typed(Decimal("121.16")), **stated_day,
+        )
+        db.session.flush()
+
+        assert purchase.amount == Decimal("121.16")
+        assert purchase.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.TYPED,
+        )
+        assert settled_figure(envelope) == Decimal("121.16")
+
+    def test_the_banks_figure_lands_as_observed(self, app, db, seed_user):
+        """The same correction at the door the matcher reaches: the bank's, not typed."""
         day = seed_user["bootstrap_period"].start_date
         _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
 
-        with pytest.raises(ValidationError):
-            entry_service.update_entry(
-                purchase.id, seed_user["user"].id, figure=typed(Decimal("121.16")),
-            )
-
-        assert purchase.amount == Decimal("121.12")
-
-    def test_an_ENTERED_day_does_not_buy_the_permission(
-        self, app, db, seed_user,
-    ):
-        """The narrower control: it is the figure's SOURCE that permits.
-
-        A caller submitting a settle day beside the figure must not inherit the
-        permission just for having submitted one -- only a figure the bank's
-        line stated carries the evidence, and ``typed`` is what every hand
-        door states.
-        """
-        day = seed_user["bootstrap_period"].start_date
-        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
-
-        with pytest.raises(ValidationError):
-            entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
-                figure=typed(Decimal("121.16")), settle_day=an_entered_day(day),
-            )
-
-        assert purchase.amount == Decimal("121.12")
-
-    def test_an_OBSERVED_day_beside_a_typed_figure_does_not_buy_it_either(
-        self, app, db, seed_user,
-    ):
-        """The direction the re-spelling changed (plan step X-bi-3e-1).
-
-        Until this step the permission was read off the DAY: an ``observed``
-        settle day in the call released ``amount`` whoever wrote the figure.
-        The figure states its own writer now (ruling **R-BAL69**), and a
-        person's figure beside the bank's day is still a person's -- the
-        BAL-508 shape, and the one a day-based predicate lets through.  Put
-        the predicate back on the day and this passes.
-        """
-        day = seed_user["bootstrap_period"].start_date
-        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
-
-        with pytest.raises(ValidationError):
-            entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
-                figure=typed(Decimal("121.16")),
-                settle_day=SettleDay(
-                    day=day, basis=SettledDayBasisEnum.OBSERVED,
-                ),
-            )
-
-        assert purchase.amount == Decimal("121.12")
-
-    def test_the_banks_figure_alone_buys_it(self, app, db, seed_user):
-        """The accepting arm, at the door the matcher reaches.
-
-        Without it the two refusals above prove nothing about the release:
-        a figure the bank's line stated re-costs the settled purchase, which
-        is exactly R-GE's rule with the evidence read off the figure.
-        """
-        day = seed_user["bootstrap_period"].start_date
-        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
-
-        # The figure ALONE: no settle day in the call, so the old day-based
-        # predicate would refuse this and the source-based one admits it.
         entry_service.update_entry(
             purchase.id, seed_user["user"].id,
             figure=observed(Decimal("121.16")),

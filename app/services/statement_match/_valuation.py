@@ -174,10 +174,9 @@ def purchase_candidate(
         # **A purchase always states its own figure.**  The two shapes whose
         # amount is a fact about another row are both TRANSACTIONS -- an
         # envelope worth its purchases and a payback worth the spend it repays
-        # -- and a purchase is what those rows are made OF.  Ruling **R-GE** is
-        # what lets a match correct one even under a settled parent, and it
-        # bounds that permission by the DOOR rather than by the row, so nothing
-        # here narrows it further.  See
+        # -- and a purchase is what those rows are made OF.  One under a paid
+        # envelope is corrected like any other (rulings **R-GE**,
+        # **plan#4901**), so nothing here narrows it.  See
         # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
         states_own_figure=True,
         parent_id=entry.transaction_id,

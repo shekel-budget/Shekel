@@ -376,7 +376,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
            ``_trapdoors({})`` really does answer ``[]`` (measured);
         2. no state is both REACHABLE and ABSORBING -- the trapdoor;
         3. every state has a PATH to Projected -- which is what
-           ``entry_service.removal_refusal`` rests its single *set the row back
+           ``entry_service.closed_purchases_refusal`` rests its *set the row back
            to Projected* remedy on, and what arm 2 alone does NOT grade:
            ``cancelled: {cancelled, done}`` passes arm 2 and fails this.
         """

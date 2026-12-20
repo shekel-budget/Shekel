@@ -127,7 +127,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         control over transactions alone grades one of them: found by a mutation
         sweep 2026-08-23, where hardcoding ``purchase_candidate``'s revision
         left every test passing.  It matters because a purchase is the row
-        ruling **R-GE** newly lets a match re-price -- 2 of the developer's own
+        ruling **R-GE** lets a match re-price -- 2 of the developer's own
         10 near misses are purchases under a settled envelope.
 
         **What moves here is neither the figure nor a day**, so this isolates

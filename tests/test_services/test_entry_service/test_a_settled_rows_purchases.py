@@ -1,5 +1,5 @@
-"""A settled row's purchases are closed, and the helper that marks a purchase settled guards its
-own precondition.
+"""A settled row's purchases follow what its figure is, and the helper that marks a purchase
+settled guards its own precondition.
 """
 
 from datetime import timedelta
@@ -13,7 +13,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import ValidationError
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
@@ -153,41 +153,24 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             ).settled_on == seed_periods[0].start_date
 
 
-class TestASettledRowsPurchasesAreClosed:
-    """Finding **N-229**, widened to the settled BAND at plan step X-au-c3.
+class TestASettledRowsPurchasesFollowItsFigure:
+    """Ruling **plan#4901**: what a settled row's figure IS decides, not that it settled.
 
-    A settled row's money has MOVED, and every entry door would RE-COST it:
-    adding a purchase grows what the row cost, deleting one shrinks it, and
-    re-pricing one does either.  So all three refuse on Paid and Received as
-    well as on the terminal ``Settled`` (developer ruling, 2026-08-17).
+    * Closed FROM its purchases, the row stores no figure of its own: an add, a
+      change or a removal moves what it cost by exactly what the purchase
+      moved, and what it carried to the next paycheck follows
+      (``test_carry_forward_service/test_a_carry_follows_its_source.py``).  All
+      three are admitted.
+    * Closed at one FIXED figure, the figure would not move with them, so all
+      three are refused with one sentence
+      (:func:`~app.services.entry_service.closed_purchases_refusal`).
 
-    **The refusal is FIELD-AWARE, and the one field it admits is
-    ``settled_on``** -- the day the BANK took a purchase.  That is an
-    observation about money which has ALREADY moved rather than a restatement of
-    how much moved: it re-dates that purchase's cash and changes no total.  The
-    last two cases below are that half of the rule; ``_COST_BEARING_FIELDS`` is
-    where it is stated.
-
-    **What decides the width is carry-forward.**  It rolls an envelope's unspent
-    remainder into the NEXT period's row and then settles the source at what was
-    spent -- so a purchase recorded against the closed source afterwards raises
-    its cost while the later row still holds the rolled-forward money, and the
-    same dollars are counted twice.  A forgotten purchase belongs in the period
-    that now holds the money; the way to record it here is to put the row back
-    to Projected, add it, and close the row again.
-
-    **It was the ARCHIVE status alone until this step**, because a Paid envelope
-    re-derived its figure from its entries and late-posting purchases were
-    therefore meant to land on one.  That re-derivation is deleted: it moved
-    money in the OPTIMISTIC direction with no human act, crashing a ``$500``
-    close to ``$50`` on the first back-filled purchase and handing ``$450`` of
-    already-spent money back to the projection.
-
-    Before plan step X-ap a new purchase against an ARCHIVED row was ACCEPTED,
-    persisted, and half-processed: ``actual_amount`` was not recomputed (that
-    half graded ``is_done`` -- exactly Paid) while the postings WERE reconciled
-    (that half graded the settled BAND), so the ledger moved and the figure it
-    was derived from did not.
+    Finding **N-229** refused every re-price under a settled row, and ruling
+    **R-GE** then let a bank statement alone make one, because a carry was
+    settled at what was spent and the next paycheck kept a stored leftover: the
+    same dollars counted twice.  The carry is worked out from the source's
+    record now (ruling **plan#3973**), so there is nothing to count twice, and
+    deleting the purchase and adding it again always reached the same end.
     """
 
     @staticmethod
@@ -199,16 +182,12 @@ class TestASettledRowsPurchasesAreClosed:
         )
         db.session.flush()
 
-    def test_update_is_refused(self, app, db, seed_user, seed_entry_template):
-        """An existing purchase on a settled row cannot be re-priced.
+    def test_a_typed_re_price_moves_the_rows_figure(
+        self, app, db, seed_user, seed_entry_template,
+    ):
+        """A `$50.00` purchase corrected to `$500.00` makes the row `$500.00`.
 
-        The row was closed carrying a $50.00 purchase; re-pricing it to
-        $500.00 would rewrite what the books already say the row cost.
-
-        Specimen was the terminal ``Settled`` ARCHIVE until plan step
-        **balance:X-am** deleted that status.  ``_reject_settled_parent`` reads
-        the BAND and never the member -- that is this class's whole subject --
-        so the case moves to Paid unchanged.
+        Refused until ruling **plan#4901**.  The figure says a person typed it.
         """
         with app.app_context():
             txn = db.session.get(
@@ -216,15 +195,52 @@ class TestASettledRowsPurchasesAreClosed:
             )
             entry = _make_entry(txn, seed_user["user"], amount="50.00")
             self._close(txn)
+            assert settled_figure(txn) == Decimal("50.00")
 
-            with pytest.raises(ValidationError, match="has settled"):
+            entry_service.update_entry(
+                entry.id, seed_user["user"].id, figure=typed(Decimal("500.00")),
+            )
+            db.session.flush()
+
+            assert entry.amount == Decimal("500.00")
+            assert entry.figure_source_id == ref_cache.movement_figure_source_id(
+                MovementFigureSourceEnum.TYPED,
+            )
+            assert settled_figure(txn) == Decimal("500.00")
+            assert txn.covering_movements == []
+
+    @pytest.mark.parametrize("change", [
+        {"figure": typed(Decimal("60.00"))},
+        {"settle_day": an_entered_day(display_today())},
+        {"description": "Food Lion"},
+    ], ids=["amount", "bank_day", "description"])
+    def test_a_fixed_figure_refuses_every_change(
+        self, app, db, seed_user, seed_entry_template, change,
+    ):
+        """A purchase beside a `$500.00` fixed figure, which no door files.
+
+        Built past the doors, since the add door refuses it
+        (``test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase``): the
+        edit door asks the same rule, so nothing about such a purchase can be
+        changed while the row stands settled.
+        """
+        with app.app_context():
+            txn = db.session.get(
+                Transaction, seed_entry_template["transaction"].id,
+            )
+            self._close(txn)
+            assert settled_figure(txn) == Decimal("500.00")
+            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+
+            with pytest.raises(ValidationError, match="records a fixed figure"):
                 entry_service.update_entry(
-                    entry.id, seed_user["user"].id, figure=typed(Decimal("500.00")),
+                    entry.id, seed_user["user"].id, **change,
                 )
 
-            # No rollback: the guard runs BEFORE the setattr loop, so a refused
-            # call stages nothing -- which is the property being asserted.
+            # No rollback: the guard runs BEFORE anything is staged.
             assert entry.amount == Decimal("50.00")
+            assert entry.settled_on is None
+            assert entry.description == "Kroger"
 
     def test_delete_of_an_undated_purchase_is_admitted(
         self, app, db, seed_user, seed_entry_template,
@@ -240,8 +256,8 @@ class TestASettledRowsPurchasesAreClosed:
         booked it on the close day.  A plan row books nothing of its own
         now, so the removal removes a movement in flight and nothing else --
         the ordinary direction of every other removal.  The STORED-figure
-        refusal beside it stands (``test_a_PAID_row_refuses_a_late_purchase``
-        and its siblings).
+        refusal beside it stands
+        (``test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase``).
         """
         with app.app_context():
             txn = db.session.get(
@@ -255,24 +271,13 @@ class TestASettledRowsPurchasesAreClosed:
             db.session.flush()
             assert db.session.get(TransactionEntry, entry_id) is None
 
-    def test_a_PAID_row_refuses_a_late_purchase(
+    def test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """The refusal is the settled BAND, not the archive status alone.
+        """Closed holding no purchase, the row records its `$500.00` estimate.
 
-        **This asserted the opposite until plan step X-au-c3**: a Paid envelope
-        accepted a late purchase and re-derived its figure from it, so a
-        ``$50.00`` purchase recorded after a close at the row's ``$500.00``
-        estimate re-priced the row to ``$50.00`` -- putting ``$450`` of
-        already-spent money back in the projection with no human act, and
-        double-counting it against the leftover carry-forward had already rolled
-        into the next period.
-
-        The row is left exactly as the close left it: worth what it recorded,
-        with no purchase persisted.  Shown to FIRE: narrowing the guard back to
-        ``is_archived`` let the entry through -- that predicate is itself
-        deleted at plan step **balance:X-am** with the status it named, so the
-        narrowing this case refuses is no longer expressible.
+        A late `$50.00` purchase would be counted beside that figure, so the
+        row is left exactly as the close left it, with no purchase recorded.
         """
         with app.app_context():
             txn = db.session.get(
@@ -299,10 +304,8 @@ class TestASettledRowsPurchasesAreClosed:
     def test_the_BANK_POSTING_DAY_is_still_recordable(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """The one edit a closed row admits, and the reason the guard is FIELD-AWARE.
+        """The day the BANK took a purchase changes nothing about what the row COST.
 
-        **Everything above is an argument about what the row COST.  The day the
-        BANK took a purchase is not that** (developer ruling, 2026-08-17).
         Recording it changes no total: a purchase is a movement of its own
         and the row books nothing (ruling **R-BAL80**), so what the family
         moves is the same before and after -- the purchase leaves the
@@ -337,8 +340,7 @@ class TestASettledRowsPurchasesAreClosed:
             db.session.flush()
 
             assert entry.settled_on == posted_on
-            # What the row COST is untouched -- the whole point of admitting
-            # this field and no other.
+            # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
             # And it can be WITHDRAWN again, which is what "the statement does
@@ -350,15 +352,13 @@ class TestASettledRowsPurchasesAreClosed:
             assert entry.settled_on is None
             assert settled_figure(txn) == recorded_before
 
-    def test_a_posting_day_edit_that_also_RE_PRICES_is_refused(
+    def test_a_posting_day_edit_that_also_RE_PRICES_lands_whole(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """The guard grades the whole submission, not its most innocent field.
+        """The edit form sends the day and the amount together, and both land.
 
-        A caller cannot smuggle a re-price past a closed row by sending it
-        alongside the one field the row admits.  ``_reject_settled_parent``
-        refuses when ANY cost-bearing field is present, so the mixed submission
-        is refused whole and neither field lands.
+        `$50.00` corrected to `$55.00` with the day the bank took it.  Refused
+        until ruling **plan#4901**.
         """
         with app.app_context():
             txn = db.session.get(
@@ -366,41 +366,29 @@ class TestASettledRowsPurchasesAreClosed:
             )
             entry = _make_entry(txn, seed_user["user"], amount="50.00")
             self._close(txn)
+            posted_on = display_today()
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.update_entry(
-                    entry.id, seed_user["user"].id,
-                    settle_day=an_entered_day(display_today()),
-                    figure=typed(Decimal("500.00")),
-                )
+            entry_service.update_entry(
+                entry.id, seed_user["user"].id,
+                settle_day=an_entered_day(posted_on),
+                figure=typed(Decimal("55.00")),
+            )
+            db.session.flush()
 
-            # The guard runs BEFORE the setattr loop, so nothing is staged.
-            assert entry.amount == Decimal("50.00")
-            assert entry.settled_on is None
+            assert entry.amount == Decimal("55.00")
+            assert entry.settled_on == posted_on
+            assert settled_figure(txn) == Decimal("55.00")
 
     def test_the_PURCHASE_DAY_is_recordable_on_a_closed_row(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """The second field the guard admits, and the one it was WRONG about.
+        """The day a purchase was MADE is the BUDGET clock, and prices nothing.
 
-        ``purchased_on`` is the BUDGET clock -- the day the purchase was made.
-        A census of every reader in ``app/`` finds no money rule among them:
-        ``Transaction.entries``' ordering, the out-of-period WARNING, the
-        reconcile panel's sort and its offer predicate, the matcher's
-        ``expected_on``, and three template fields.  What the row COST is
-        ``amount`` and ``is_credit``, and neither moves here.
-
-        **It was refused until plan step ``bank_import:X-f6a-3b``**, because
-        :data:`~app.services.entry_service._doors._COST_BEARING_FIELDS` was
-        spelled ``_UPDATABLE_FIELDS - {"settled_on"}`` -- a set defined by what
-        it excludes, which silently claimed two fields nothing prices.  Ruling
+        It was refused until plan step ``bank_import:X-f6a-3b``.  Ruling
         **R-FW**'s purchase-day correction submits this field beside
         ``settled_on`` in ONE ``update_entry`` call, so on the developer's own
         statement 13 of the 15 corrections the review screen offered were
         refused: the screen rendered an Accept button that could never succeed.
-
-        Shown to FIRE: restoring ``purchased_on`` to the cost-bearing set makes
-        this raise.
         """
         with app.app_context():
             txn = db.session.get(
@@ -420,20 +408,13 @@ class TestASettledRowsPurchasesAreClosed:
             db.session.flush()
 
             assert entry.purchased_on == corrected
-            # What the row COST is untouched, which is the whole reason the
-            # field is admitted.
+            # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
     def test_the_DESCRIPTION_is_editable_on_a_closed_row(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """The other field the corrected set stopped claiming.
-
-        Nothing outside ``app/templates/`` reads it, so renaming a purchase on
-        a closed row changes no figure and no derivation.  It was refused for
-        the same reason ``purchased_on`` was: the set was defined by
-        subtraction rather than by what prices a row.
-        """
+        """Renaming a purchase changes no figure and no derivation."""
         with app.app_context():
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,

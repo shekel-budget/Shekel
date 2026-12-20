@@ -109,7 +109,7 @@
               <div class="flex-grow-1">
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                   <strong>{{ plan.item.name }}</strong>
-                  {% if plan.kind == "envelope" %}
+                  {% if plan.kind in ("envelope", "empty_envelope") %}
                     <span class="badge text-bg-info">Envelope</span>
                   {% elif plan.kind == "discrete" %}
                     <span class="badge text-bg-secondary">Discrete</span>
@@ -166,11 +166,31 @@
                         forward.
                       {% endif %}
                     {% else %}
-                      Settle source at
+                      {{ 'Would settle' if plan.blocked else 'Settle' }} source at
                       <strong>{{ money(plan.entries_sum) }}</strong>;
                       no leftover to roll forward
                       (estimate {{ money(plan.budget) }}).
+                      {# A fully spent envelope is carried too (ruling
+                         plan#3976), so what a later change does is said
+                         here, and the row it needs is named when the batch
+                         creates it. "Leaves some unspent", because removing
+                         a purchase from an OVERSPENT one may not. #}
+                      {% if not plan.blocked %}
+                        {% if plan.target_will_be_generated %}
+                        Create a row in {{ current_period.label }} at
+                        <strong>{{ money(plan.target_estimated_after) }}</strong>.
+                        {% endif %}
+                        If a later change leaves some of it unspent, that
+                        rolls into {{ current_period.label }}.
+                      {% endif %}
                     {% endif %}
+                  {% elif plan.kind == "empty_envelope" %}
+                    {# It holds nothing to settle or roll (ruling plan#4902),
+                       so the one row goes along rather than closing here and
+                       leaving another behind. #}
+                    Move this empty envelope
+                    ({{ money(plan.budget) }}, nothing spent)
+                    to {{ current_period.label }}.
                   {% elif plan.kind == "discrete" %}
                     Defer entire row
                     ({{ money(plan.budget) }})
@@ -211,13 +231,19 @@
       {# Summary line.  Pluralised conditionally and matched to
          the service's same-name properties.  Only counts
          actionable plans -- blocked rows are not in any of the
-         three counts. #}
+         counts.  Empty envelopes are named only when there is one:
+         most carries hold none. #}
       <div class="small text-body-secondary">
         <i class="bi bi-info-circle"></i>
         Summary:
         <strong>{{ preview.envelope_count }}</strong>
         envelope{{ '' if preview.envelope_count == 1 else 's' }}
         settle and roll,
+        {% if preview.moved_envelope_count > 0 %}
+        <strong>{{ preview.moved_envelope_count }}</strong>
+        empty envelope{{ '' if preview.moved_envelope_count == 1 else 's' }}
+        move{{ 's' if preview.moved_envelope_count == 1 else '' }},
+        {% endif %}
         <strong>{{ preview.discrete_count }}</strong>
         discrete defer{{ 's' if preview.discrete_count != 1 else '' }},
         <strong>{{ preview.transfer_count }}</strong>

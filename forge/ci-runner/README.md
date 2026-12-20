@@ -337,7 +337,8 @@ refused and recorded under the sibling's address.
 
 Last, the prober takes all it can of each relay. It must hold its share of connections and no more,
 while the sibling is still answered, and open new ones no faster than its limit. It also leaves its
-share of requests half sent at the plan tracker's CI door, which must still answer the sibling.
+share of requests half sent at the plan tracker's CI door: each must stay open with no answer while
+the door answers the sibling, and be refused for want of a key (401) once made whole.
 
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's

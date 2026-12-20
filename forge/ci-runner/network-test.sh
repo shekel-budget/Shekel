@@ -11,8 +11,9 @@
 # takes all it can of each relay: it must hold its share of connections and no
 # more, while the sibling is still answered, and open new ones no faster than
 # its rate (README, "What one machine may take").  It also leaves its share of
-# requests half sent at the plan tracker's CI door, which must still answer the
-# sibling: four stop that door where nothing stands in front of it (plan#4459).
+# requests half sent at the plan tracker's CI door, four of which stop that door
+# where nothing stands in front of it (plan#4459): each must stay open with no
+# answer while the door answers the sibling, and be answered once made whole.
 # The record is what shows a refusal to be the table's.  This host first tries
 # the same targets itself, and each verdict prints what it saw, so a reader can
 # tell which of them were answering; no verdict rests on that.  The test also
@@ -42,10 +43,14 @@ readonly IPV6_PROBE=ipv6-this-host-22
 # opens and closes them as fast as it can.
 readonly OVER_SHARE=20 OPENING_SECONDS=10
 # A request to the CI door left half sent, two ways: its header never ended, and
-# its body never whole.
+# its body never whole.  RESTS holds what then makes each whole.
 readonly -A HALVES=(
     ["half-header"]=$'POST /ci/landing HTTP/1.1\r\nHost: door\r\n'
     ["half-body"]=$'POST /ci/landing HTTP/1.1\r\nHost: door\r\nContent-Length: 1000\r\n\r\n{'
+)
+readonly -A RESTS=(
+    ["half-header"]=$'Content-Length: 2\r\n\r\n{}'
+    ["half-body"]="$(printf '%999s' '')"
 )
 
 # probe_from NAME SOURCE HOST PORT: probe's TCP try, from SOURCE, an address
@@ -63,21 +68,59 @@ probe_from() {
 }
 borrowed_probe() { printf 'listed-%s-from-sibling-address\n' "$1"; }
 
-# hold NAME HOST PORT COUNT [TEXT]: try to hold COUNT connections at once, each
-# sending TEXT, if any, once it opens, and print how many are open after 5 s, in
-# which TCP asks three times.  They stay open until the console's next line.
+# hold NAME HOST PORT COUNT: try to hold COUNT connections at once, and print how
+# many opened in 5 s, in which TCP asks three times.  They stay open until the
+# console's next line.
 hold() {
     node -e '
-        const [name, host, port, count, text] = process.argv.slice(1);
+        const [name, host, port, count] = process.argv.slice(1);
         const { connect } = require("net");
         let open = 0;
         for (let n = 0; n < Number(count); n += 1) {
             const socket = connect({ host, port: Number(port) });
-            socket.on("connect", () => { open += 1; if (text) socket.write(text); });
+            socket.on("connect", () => { open += 1; });
             socket.on("error", () => {});
         }
         setTimeout(() => console.log("RESULT " + name + " " + open), 5000);
         process.stdin.once("data", () => process.exit(0));
+    ' "$@"
+}
+
+# half_send NAME HOST PORT COUNT TEXT REST: open COUNT connections, each sending
+# TEXT, a request left half sent, once it opens, and print how many are open
+# after 5 s with nothing answered on them.  At the console's next line, send
+# each of those REST, which makes its request whole, and print as NAME-finished
+# how many the door then refused for want of a key (401) within 10 s.
+half_send() {
+    node -e '
+        const [name, host, port, count, text, rest] = process.argv.slice(1);
+        const { connect } = require("net");
+        const sent = [];
+        for (let n = 0; n < Number(count); n += 1) {
+            const each = { socket: connect({ host, port: Number(port) }), open: false, said: "" };
+            each.socket.on("connect", () => { each.open = true; each.socket.write(text); });
+            each.socket.on("data", (chunk) => { each.said += chunk; });
+            each.socket.on("close", () => { each.open = false; });
+            each.socket.on("error", () => {});
+            sent.push(each);
+        }
+        let held = [];
+        setTimeout(() => {
+            held = sent.filter((each) => each.open && each.said === "");
+            console.log("RESULT " + name + " " + held.length);
+        }, 5000);
+        process.stdin.once("data", () => {
+            held.forEach((each) => each.socket.write(rest));
+            const refused = () => held.filter((each) => each.said.startsWith("HTTP/1.1 401 ")).length;
+            const until = Date.now() + 10000;
+            const tick = setInterval(() => {
+                if (refused() === held.length || Date.now() > until) {
+                    clearInterval(tick);
+                    console.log("RESULT " + name + "-finished " + refused());
+                    process.exit(0);
+                }
+            }, 100);
+        });
     ' "$@"
 }
 
@@ -306,12 +349,13 @@ drive "${work}/sibling.sh"
     printf 'ip addr del %s/32 dev eth0\n' "${sibling_addr}"
     printf 'printf "RESULT-END\\n"\n'
     # Its share of each relay, once the probes above are judged.
-    declare -f hold open_fast
+    declare -f hold half_send open_fast
     for port in "${CI_PORTS[@]}"; do
         printf 'hold held-%s %s %s %s\n' "${port}" "${CI_ADDR}" "${port}" "$((MACHINE_CONNECTIONS + OVER_SHARE))"
     done
     for half in "${!HALVES[@]}"; do
-        printf 'hold %s %s %s %s %q\n' "${half}" "${CI_ADDR}" "${PLAN_PORT}" "${MACHINE_CONNECTIONS}" "${HALVES[${half}]}"
+        printf 'half_send %s %s %s %s %q %q\n' "${half}" "${CI_ADDR}" "${PLAN_PORT}" "${MACHINE_CONNECTIONS}" \
+            "${HALVES[${half}]}" "${RESTS[${half}]}"
     done
     printf 'open_fast opened %s %s %s\n' "${CI_ADDR}" "${INPUTS_PORT}" "${OPENING_SECONDS}"
 } >"${work}/prober.sh"
@@ -373,6 +417,7 @@ for half in "${!HALVES[@]}"; do
     type_line "${SIBLING}" "beside-${half} ${CI_ADDR} ${PLAN_PORT} /ci/landing"
     wait_for "${SIBLING}" "RESULT beside-${half} " 30
     type_line "${PROBER}" ''
+    wait_for "${PROBER}" "RESULT ${half}-finished " 30
 done
 wait_for "${PROBER}" 'RESULT opened ' "$((OPENING_SECONDS + 30))"
 over_held_after="$(counted over_held)"
@@ -416,10 +461,13 @@ for port in "${CI_PORTS[@]}"; do
     check "the sibling's connection to ${port} meanwhile" "${sibling[${name}]:-}" open
 done
 for half in "${!HALVES[@]}"; do
-    check "of ${MACHINE_CONNECTIONS} requests left half sent at the CI door (${half}), the prober held" \
+    check "of ${MACHINE_CONNECTIONS} requests left half sent at the CI door (${half}), open with no answer after 5 s" \
         "${machine[${half}]:-}" "${MACHINE_CONNECTIONS}"
     name="beside-${half}"
     check "the CI door's answer to the sibling, which has no key, meanwhile" "${sibling[${name}]:-}" 401
+    name="${half}-finished"
+    check "of those, once made whole, the door refused for want of a key (401)" \
+        "${machine[${name}]:-}" "${MACHINE_CONNECTIONS}"
 done
 ok=false
 ((over_held_after > over_held_before)) && ok=true

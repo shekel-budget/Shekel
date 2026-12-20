@@ -45,8 +45,9 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg, parent_of
+from app.services.transfer_legs import PlanParent, TransferLeg, parent_of
 from app.utils.books_boundary import books_hold
+from app.utils.money import ZERO
 
 from ._landing import landing_day
 
@@ -68,6 +69,34 @@ class _WorkedOutRow:
     leg: TransferLeg
     dated_on: date
     lands_on: date
+
+
+@dataclass(frozen=True)
+class OwnDatedItem:
+    """A plan item a card counts from its own date, with that day and its price.
+
+    One element of the ONE priced list (:attr:`_CashPlan.priced_on_their_dates`)
+    every reader of such an item reads, and what the seam hands the worked-out
+    ledger (:func:`~._card_books.card_books`).
+
+    Attributes:
+        item: A still-Projected row, the card's side of a transfer, or a
+            purchase in flight.
+        day: The day the card counts it from (:func:`_day_it_counts_from`).
+        net: What it moves the card by, signed into the account: negative for
+            a purchase, positive for a payment or a refund.
+    """
+
+    item: _PlanItem
+    day: date
+    net: Decimal
+
+    @property
+    def parent(self) -> PlanParent:
+        """The row the item is filed as: itself, a leg's transfer, a purchase's envelope."""
+        if isinstance(self.item, InFlightMovement):
+            return self.item.parent
+        return parent_of(self.item)
 
 
 @dataclass(frozen=True)
@@ -138,9 +167,33 @@ class _CashPlan:
     card: "CardDates | None"
 
     @cached_property
+    def priced_on_their_dates(self) -> "tuple[OwnDatedItem, ...]":
+        """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
+
+        **What each is worth on its own date, stated once** (plan task
+        plan#4582): what a day's items net to (:attr:`nets_on_their_dates`),
+        which of them are named on a day (:func:`_rows_on_their_date`), the
+        money they bring into the card
+        (:func:`~._card_credits._planned_credits`) and the card's books
+        (:func:`~._card_books.card_books`) all read this.  The first priced a
+        day's group and the next two each item again until then, agreeing only
+        because ``sum_projected`` is additive over groups.  The budget clock
+        files every plan item by its paycheck instead, and values each by that
+        same reduction (:func:`~._item_cash.item_cash`).
+        """
+        return tuple(
+            OwnDatedItem(item=item, day=day, net=_item_net(item, self.basis))
+            for day, items in self.on_their_dates.items()
+            for item in items
+        )
+
+    @cached_property
     def nets_on_their_dates(self) -> "dict[date, Decimal]":
-        """``{day: net}`` for :attr:`on_their_dates`, valued once per plan."""
-        return _nets_by_day(self.on_their_dates, self.basis)
+        """``{day: net}`` over :attr:`priced_on_their_dates`, one entry per day holding an item."""
+        nets: "dict[date, Decimal]" = {}
+        for priced in self.priced_on_their_dates:
+            nets[priced.day] = nets.get(priced.day, ZERO) + priced.net
+        return nets
 
 
 def _cash_plan(
@@ -731,26 +784,29 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
         not in them (:attr:`_CashPlan.nets_on_their_dates`), and its worked-out
         payments join afterwards (:func:`~._cash_fold._assemble`).
     """
-    return _nets_by_day(plan.by_day, plan.basis)
+    nets: "dict[date, Decimal]" = {}
+    for day, items in plan.by_day.items():
+        income, expense = sum_projected(items, plan.basis)
+        nets[day] = income - expense
+    return nets
 
 
-def _nets_by_day(
-    items_by_day: "dict[date, list[_PlanItem]]", basis: AmountBasis,
-) -> "dict[date, Decimal]":
-    """Return what each day's plan items are worth, income less expense.
+def _item_net(item: _PlanItem, basis: AmountBasis) -> Decimal:
+    """Return what one plan item moves its account by, income less expense.
+
+    The reduction every plan item is valued by
+    (:func:`~app.services.cash_ledger.sum_projected`), over the item alone, for
+    a reader that needs each item's figure rather than a day's.
 
     Args:
-        items_by_day: The items, keyed by the day each counts on.
+        item: A plan item.
         basis: The read pass's amount basis.
 
     Returns:
-        One net per key.
+        The signed figure.
     """
-    nets: "dict[date, Decimal]" = {}
-    for day, items in items_by_day.items():
-        income, expense = sum_projected(items, basis)
-        nets[day] = income - expense
-    return nets
+    income, expense = sum_projected([item], basis)
+    return income - expense
 
 
 def _rows_on_their_date(
@@ -767,9 +823,8 @@ def _rows_on_their_date(
         :attr:`_CashPlan.nets_on_their_dates`, without rows worth nothing.  A
         transfer's name can be ``None``.
     """
-    named: "list[tuple[Decimal, str | None]]" = []
-    for item in plan.on_their_dates.get(day, []):
-        income, expense = sum_projected([item], plan.basis)
-        if income != expense:
-            named.append((income - expense, item.name))
-    return named
+    return [
+        (priced.net, priced.item.name)
+        for priced in plan.priced_on_their_dates
+        if priced.day == day and priced.net != ZERO
+    ]

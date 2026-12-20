@@ -318,6 +318,13 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # per-movement leg.  Where one lands and what the plan holds at time T
     # are ``balance_at._cash_fold``'s, exactly as for ``planned_cash_rows``.
     "in_flight_movements",
+    # ``InFlightMovement``'s three questions about its PARENT (plan task
+    # plan#4582): the envelope's id, its paycheck and its direction, each read
+    # off the parent the movement carries where it was a copied field.  A
+    # stored row's key, its filing and a yes or no: none is an amount.
+    "transaction_id",
+    "pay_period_id",
+    "is_income",
     # ``_movement_scope`` -- which plan rows have a movement on an account
     # (ruling plan#4938): a SQL clause over ``Transaction``, for the calendar's
     # loader.  It reads and answers no figure.

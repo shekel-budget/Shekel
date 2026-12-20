@@ -123,6 +123,10 @@ kill.
   framing does not, so there the two differ until the row is marked (task
   plan#4583).  See
   :mod:`._assertions`.
+* The CARD-BOOKS entry (:func:`card_books`) is published for the same LEDGER:
+  the plan items a card counts from their own dates, each with its parent, its
+  day and its one price, and the corrections that fold booked with them in
+  (task plan#4582, ruling plan#4578).  See :mod:`._card_books`.
 * The LIABILITY entry (:func:`liability_owed_at_dates`) answers what every
   debt OWES at a list of FORWARD calendar dates in one resolution pass --
   the shape a long-horizon liability band needs, which neither the period-keyed
@@ -312,7 +316,8 @@ from ._cash_flow import (
     records_balance_at,
     rows_counted_from_their_date,
 )
-from ._cash_plan import OwnDay, card_books_open_on, tick_day_on_a_card
+from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
+from ._card_books import CardBooks, card_books
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
 from ._confirmed_view import confirmed_view
@@ -436,6 +441,7 @@ __all__ = [
     "ZERO",
     "BalanceContext",
     "BooksSpan",
+    "CardBooks",
     "CardRowMemo",
     "CashAnchorCorrection",
     "CashAnchorHistory",
@@ -450,6 +456,7 @@ __all__ = [
     "GridRowFlags",
     "LoanFigures",
     "LoanTerms",
+    "OwnDatedItem",
     "OwnDay",
     "first_installment_at_most",
     "installments_payoff",
@@ -462,6 +469,7 @@ __all__ = [
     "balance_at",
     "balance_map",
     "build_maps",
+    "card_books",
     "card_books_open_on",
     "cash_anchor_history",
     "cash_balance_at",

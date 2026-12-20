@@ -200,7 +200,7 @@ from itertools import takewhile
 from app.enums import CardPaymentModeEnum
 from app.models.transfer import Transfer
 from app.services.card_terms import due_dates_of
-from app.services.cash_ledger import CashLedgerWalk, sum_projected
+from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, transfer_side_leg
@@ -229,6 +229,7 @@ from ._card_payment_rule import (
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
+    _item_net,
     _stated_through,
     _WorkedOutRow,
     dated_on_a_card,
@@ -869,5 +870,4 @@ class CardPayments:
         transfer_id = leg.transfer.id
         if transfer_id in self._priced:
             return self._priced[transfer_id].amount
-        income, expense = sum_projected([leg], self.plan.basis)
-        return income - expense
+        return _item_net(leg, self.plan.basis)

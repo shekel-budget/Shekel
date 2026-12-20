@@ -115,6 +115,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
+from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import owner_declared_clause
@@ -724,12 +725,12 @@ class InFlightMovement:
     and the ruling deletes the second.
 
     Attributes:
-        transaction_id: The envelope the purchase was recorded against.
+        parent: The envelope the purchase was recorded against, whose paycheck,
+            direction and category are the purchase's.  It carried three of the
+            parent's columns as copies until plan task plan#4582, when the
+            seam's card books (``balance_at.card_books``) came to hand each
+            item's parent to a reader that files it.
         entry_id: The ``budget.transaction_entries`` row.
-        pay_period_id: The BUDGET clock -- the parent's column, as every
-            movement's is (:class:`CashSourceFact`).
-        is_income: The parent's type, so a budget-clock reduction files it on
-            the parent's leg.
         purchased_on: The day it happened, the floor the plan's landing day is
             clamped up from (``balance_at._cash_plan._cash_plan``), and on a card
             the day it counts from.
@@ -740,13 +741,26 @@ class InFlightMovement:
             asks ``name`` of a row, a leg and this alike.
     """
 
-    transaction_id: int
+    parent: Transaction
     entry_id: int
-    pay_period_id: int
-    is_income: bool
     purchased_on: date
     delta: Decimal
     name: str
+
+    @property
+    def transaction_id(self) -> int:
+        """The parent's ``budget.transactions.id``."""
+        return self.parent.id
+
+    @property
+    def pay_period_id(self) -> int:
+        """The BUDGET clock: the parent's paycheck, as a :class:`CashSourceFact`'s is."""
+        return self.parent.pay_period_id
+
+    @property
+    def is_income(self) -> bool:
+        """The parent's type, so a budget-clock reduction files it on the parent's leg."""
+        return self.parent.is_income
 
 
 def in_flight_movements(
@@ -774,10 +788,8 @@ def in_flight_movements(
     """
     return [
         InFlightMovement(
-            transaction_id=entry.transaction_id,
+            parent=entry.transaction,
             entry_id=entry.id,
-            pay_period_id=entry.transaction.pay_period_id,
-            is_income=entry.transaction.is_income,
             purchased_on=entry.purchased_on,
             delta=movement_cash_leg(entry.transaction, entry),
             name=entry.description,

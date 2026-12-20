@@ -27,12 +27,12 @@ from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.cash_ledger import CashLedgerWalk, CashSourceFact, sum_projected
+from app.services.cash_ledger import CashLedgerWalk, CashSourceFact
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
-from ._cash_plan import _CashPlan, dated_on_a_card
+from ._cash_plan import _CashPlan, _item_net, dated_on_a_card
 from ._statements_due import NextCardPayment
 
 
@@ -279,8 +279,10 @@ def _recorded_credits(
 def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     """Return the money the card's plan brings in, its worked-out rows aside.
 
-    Valued by the reduction every plan item is (``sum_projected``), one item at
-    a time, because the rule reads each credit's own two days.
+    Valued one item at a time, because the rule reads each credit's own two
+    days: an item landing by ruling R-G here (:func:`~._cash_plan._item_net`),
+    and one counted from its own date at the plan's one price for it
+    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`).
 
     Args:
         plan: The card's plan.
@@ -290,25 +292,22 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
         One :class:`_Credit` per planned item worth more than zero.
     """
     dated = [
-        (item, dated_on_a_card(item, calendar), lands_on)
+        (item, dated_on_a_card(item, calendar), lands_on, _item_net(item, plan.basis))
         for lands_on, items in plan.by_day.items()
         for item in items
     ]
     dated.extend(
-        (item, day, day)
-        for day, items in plan.on_their_dates.items()
-        for item in items
+        (priced.item, priced.day, priced.day, priced.net)
+        for priced in plan.priced_on_their_dates
     )
-    money_in: "list[_Credit]" = []
-    for item, dated_on, held_from in dated:
-        income, expense = sum_projected([item], plan.basis)
-        if income - expense > ZERO:
-            is_transfer = isinstance(item, TransferLeg)
-            money_in.append(_Credit(
-                dated_on=dated_on,
-                held_from=held_from,
-                amount=income - expense,
-                transfer_id=item.transfer.id if is_transfer else None,
-                is_payment=is_transfer,
-            ))
-    return money_in
+    return [
+        _Credit(
+            dated_on=dated_on,
+            held_from=held_from,
+            amount=net,
+            transfer_id=item.transfer.id if isinstance(item, TransferLeg) else None,
+            is_payment=isinstance(item, TransferLeg),
+        )
+        for item, dated_on, held_from, net in dated
+        if net > ZERO
+    ]

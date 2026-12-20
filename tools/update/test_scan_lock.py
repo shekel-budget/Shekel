@@ -54,6 +54,16 @@ def test_a_uv_sync_among_other_commands_and_comments_is_read_whole():
     assert scan.chosen(dockerfile) == ("--group", "one", "--no-default-groups", "--group", "two")
 
 
+def test_a_run_instruction_s_own_flags_are_no_part_of_its_command():
+    """Docker takes the flags before the command, on its line or on lines of their own, and the
+    sync is the first command past them."""
+    dockerfile = ("FROM python\n"
+                  "RUN --mount=type=secret,id=proxy,env=https_proxy --network=default \\\n"
+                  "    --mount=type=secret,id=settings,target=/etc/uv/uv.toml \\\n"
+                  "    uv sync --locked --group one && echo done\n")
+    assert scan.chosen(dockerfile) == ("--group", "one")
+
+
 @pytest.mark.parametrize(("dockerfile", "said"), [
     ("FROM python\n# RUN uv sync --group server\n", "runs uv sync 0 times"),
     ("FROM python\nRUN uv sync --group a\nRUN uv sync --group b\n", "runs uv sync 2 times"),

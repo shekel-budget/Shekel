@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Savings Dashboard: emergency-fund and debt metrics.
 
-Average monthly expenses (the higher of recent settled expenses and the
+Average monthly expenses (the higher of what recently left checking and the
 committed-template floor), the DTI band the aggregate debt summary carries
 (the summary itself is :mod:`._debt_summary`'s), the canonical current-pay
 producer (the owner's active profiles' net and gross for the current period,
@@ -12,42 +12,34 @@ imports.
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy.orm import selectinload
-
 from app import ref_cache
 from app.enums import AcctTypeEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.salary_profile import SalaryProfile
-from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
     obligations_aggregator,
 )
 from app.services.account_projection import pays_a_card
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, expenses_paid_from
 from app.services.cash_ledger import (
     is_card_payment_definition,
     template_pricing_load_options,
     transfer_template_pricing_load_options,
 )
-from app.services.pay_calendar import PayCadence, PayCalendar, PeriodWindow
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import (
-    expense_legs,
-    parent_of,
-    recorded_transfer_legs,
-)
+from app.services.pay_calendar import DerivedPeriod, PayCadence, PayCalendar
 from app.services.savings_dashboard_service._types import (
     AccountProjection,
     _DashboardCoreData,
 )
-from app.utils.balance_predicates import settled_status_ids
 
 _DTI_HEALTHY_THRESHOLD = Decimal("36")
 _DTI_HIGH_THRESHOLD = Decimal("43")
+
+#: How many paychecks, the current one the last, the recent average covers.
+_RECENT_PAYCHECKS = 6
 
 
 @dataclass(frozen=True)
@@ -262,137 +254,100 @@ def _current_pay(balance_ctx, current_period):
     )
 
 
-def _checking_account_ids(accounts):
-    """IDs of the user's checking accounts.
+def _checking_accounts(accounts: list[Account]) -> list[Account]:
+    """Return the owner's checking accounts among *accounts*.
 
     The single source for the checking-account scope shared by the two
-    operands of :func:`_compute_avg_monthly_expenses` (DH-#29): both the
-    committed-template floor and the recent-settled-expenses average
-    measure outflow from these accounts, so the set is derived once here
-    and threaded into both.  Resolved by the CHECKING ref-type id (IDs
-    for logic), not a name string.
+    operands of :func:`_compute_avg_monthly_expenses` (DH-#29): the
+    recent-expenses average and the committed-template floor both measure
+    outflow from these accounts, so the set is derived once here and threaded
+    into both.  Resolved by the CHECKING ref-type id (IDs for logic), not a
+    name string.
 
     Args:
-        accounts: List of Account model instances.
+        accounts: The owner's accounts.
 
     Returns:
-        List of integer account IDs whose type is the CHECKING ref type.
+        Those whose type is the CHECKING ref type, in the order given.
     """
     checking_type_id = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
     return [
-        acct.id for acct in accounts
+        acct for acct in accounts
         if acct.account_type_id == checking_type_id
     ]
 
 
-def _recent_settled_expenses_monthly(
-    checking_ids: list[int],
-    all_periods: PeriodWindow,
-    current_period,
-    scenario_id: int,
+def _recent_expenses_monthly(
+    checking: list[Account],
+    ctx: BalanceContext,
+    current_period: DerivedPeriod | None,
     pay_cadence: PayCadence,
 ) -> Decimal:
-    """Average monthly settled checking expenses over the last 6 periods.
+    """Average what left checking over the last six paychecks, as a monthly figure.
 
-    Sums settled expense transactions on the user's checking accounts
-    across the most recent 6 periods (at or before the current period)
-    and converts the per-period average to a monthly figure at the OWNER's
-    pay cadence (a hardcoded 26/12 until plan step R7a-2a, which reported a
-    weekly-paid owner's spending at half its true monthly rate and so
-    understated the emergency fund they need).  Scoped to the same
-    checking-account set
-    as :func:`_committed_expense_floor` (DH-#29) so the two operands of
-    :func:`_compute_avg_monthly_expenses`'s ``max()`` measure the same
-    "outflow from checking" universe -- a settled expense on a
-    non-checking account (e.g. a transfer out of a savings/HSA source) is
-    excluded here just as it is from the floor, rather than inflating only
-    the historical operand.  A transfer OUT of checking is one of its
-    expenses, read as its transfer's from-side LEG since leaf
-    ``balance:X-bi-6-4a`` (ruling **R-BAL106**), never as its shadow row.
+    Formula: ``total out / paychecks counted``, converted to a month at the
+    OWNER's pay cadence (a hardcoded 26/12 until plan step R7a-2a, which
+    reported a weekly-paid owner's spending at half its true monthly rate and
+    so understated the emergency fund they need).
+
+    **What left is what each expense MOVED on checking, whichever account its
+    row is on** (ruling plan#4939, plan task plan#4940), read from the producer
+    the grid's and the calendar's totals read
+    (:func:`~app.services.balance_at.expenses_paid_from`).  This loaded the
+    settled rows filed on checking and added each one's whole figure, so a
+    purchase put on the card counted there and again in the card's payment:
+    $75.00 on the card, paid off, read ``150 / 2 * 26 / 12 = $162.50`` a month
+    over two paychecks, where $75.00 paid from checking read $81.25.  Since
+    then:
+
+    * a checking bill paid from another account does not count, and another
+      account's bill paid from checking does;
+    * an OPEN envelope's purchases from checking count as they are recorded.
+      They waited for the envelope to close, while the same purchases on a
+      card counted as soon as the card was paid.
+
+    A transfer out of checking counts once, one into a second checking account
+    included, and money arriving never does.  Scoped to the checking set
+    :func:`_committed_expense_floor` uses (DH-#29), so the two operands of
+    :func:`_compute_avg_monthly_expenses`'s ``max()`` measure one universe.
 
     Args:
-        checking_ids: IDs of the user's checking accounts (the
-            :func:`_checking_account_ids` set the floor also uses).
-        all_periods: The owner's saved schedule as a
-            :class:`~app.services.pay_calendar.PeriodWindow`.
+        checking: The owner's checking accounts (:func:`_checking_accounts`).
+        ctx: The render's read pass, which scopes the owner, the scenario and
+            the saved paychecks.
         current_period: The current
             :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None``.
-        scenario_id: The baseline scenario's id, from the read pass's
-            raising accessor -- never a nullable (plan step X-v2).
-        pay_cadence: How often the owner is paid
-            (:class:`~app.services.pay_calendar.PayCadence`), which is what
-            turns a per-PERIOD average into a per-MONTH one.
+        pay_cadence: How often the owner is paid, which turns a per-PAYCHECK
+            average into a per-MONTH one.
 
     Returns:
-        The monthly average as a Decimal.  ``Decimal("0.00")`` when
-        there is no current period, no checking account, or no recent
-        periods.
+        The monthly average as a Decimal.  ``Decimal("0.00")`` when there is
+        no current period, no checking account, or no recent paycheck.
 
-    **This function took the nullable SCENARIO OBJECT and answered
-    ``Decimal("0.00")`` for a user with no baseline** (a fabricated expense
-    feeding the runway; the THIRD guard where ruling R-BY allows two).  X-v's
-    AST census missed it because the predicate arrives as a PARAMETER (N-112).
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario: a user with no
+            baseline is refused, not shown a fabricated ``0.00`` (N-112).
     """
-    if current_period is None or not checking_ids:
+    if current_period is None or not checking:
         return Decimal("0.00")
 
-    recent_periods = [
-        p for p in all_periods
-        if p.period_index <= current_period.period_index
-    ][-6:]
-    if not recent_periods:
+    recent_period_ids = [
+        period.period_id for period in ctx.reported_periods()
+        if period.period_index <= current_period.period_index
+    ][-_RECENT_PAYCHECKS:]
+    if not recent_period_ids:
         return Decimal("0.00")
 
-    recent_period_ids = [p.period_id for p in recent_periods]
-    # "Settled checking EXPENSE" is asked in the queries (a leg's side by
-    # ``expense_legs``), not a later ``if`` beside the sum (X-au-c2), so each
-    # accessor below sees only what SETTLED: a row answers from its RECORD
-    # (X-au-c3), a leg from the figure its transfer stores (balance:X-bi-6-4d-2).
-    # ``settled_status_ids()`` is the ``is_settled`` set (Paid, Received).
-    recent_txns = (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.pay_period_id.in_(recent_period_ids),
-            Transaction.account_id.in_(checking_ids),
-            Transaction.scenario_id == scenario_id,
-            Transaction.is_deleted.is_(False),
-            Transaction.transaction_type_id == ref_cache.txn_type_id(
-                TxnTypeEnum.EXPENSE,
-            ),
-            Transaction.status_id.in_(settled_status_ids()),
-        )
-        # ``settled_contribution`` resolves through
-        # ``row_valuation.settled_figure``, which sums EVERY settled row's
-        # entries rather than reading a stored copy (plan step X-au-c3 for
-        # an envelope; balance:X-bi-4b-1 for every row, ruling R-BAL80).
-        # Without this the metric issues one SELECT per settled row where it
-        # used to read a column.
-        .options(selectinload(Transaction.entries))
-        .all()
-    )
-    legs = expense_legs(recorded_transfer_legs(
-        Transfer.from_account_id.in_(checking_ids),
-        Transfer.pay_period_id.in_(recent_period_ids),
-        Transfer.scenario_id == scenario_id,
-        # A leg's money that MOVED is its DATED record (ruling R-BAL80); a
-        # revert keeps an un-dated one, which is not spending.  The
-        # transfer's live and settled filters this stated went at plan step
-        # balance:X-bi-6-4d-2 (finding BAL-534): a dated side record is
-        # unstorable under a deleted transfer (the deleted-row rule's
-        # transfer arm) and under one not Paid or Received (the side band
-        # rule), so this one clause is both.
-        TransactionEntry.settled_on.isnot(None),
-    ))
-
-    # Each row and each leg is worth what its PARENT recorded (ruling
-    # plan#1983): a leg's is its transfer's one stored figure.
-    total_expenses = sum(
-        (settled_contribution(parent_of(item)) for item in [*recent_txns, *legs]),
+    total_out = sum(
+        (
+            expenses_paid_from(account, recent_period_ids, ctx)
+            for account in checking
+        ),
         Decimal("0.00"),
     )
-
-    per_period = total_expenses / len(recent_periods)
-    return pay_cadence.per_paycheck_to_monthly(per_period)
+    return pay_cadence.per_paycheck_to_monthly(
+        total_out / len(recent_period_ids),
+    )
 
 
 def _committed_expense_floor(
@@ -448,14 +403,14 @@ def _committed_expense_floor(
     rhythm, a count-bounded template that has spent its count leaves the
     baseline (plan step R7b-3), and the day is the pass's own rather than a
     bare clock read (pay-calendar plan step C2-f2d-3, ledger row **P55**), so
-    this floor sits on the same day as the settled-expense operand it is
+    this floor sits on the same day as the recent-expenses operand it is
     compared against by ``max()``.  The owner is the pass's, not a second
     argument beside it (developer ruling 2026-08-16: an id beside a required
     pass is two spellings of the owner that nothing checks agree).
 
     Args:
         checking_ids: IDs of the owner's checking accounts (the
-            :func:`_checking_account_ids` set the historical operand
+            :func:`_checking_accounts` set the recent-expenses operand
             also uses).
         ctx: The render's read pass; its ``user_id`` scopes both queries.
 
@@ -515,8 +470,9 @@ def _compute_avg_monthly_expenses(
 ) -> Decimal:
     """Compute average monthly expenses for emergency fund coverage.
 
-    Uses the higher of: historical settled expenses from the last 6
-    periods, or the committed monthly baseline from active templates.
+    Uses the higher of: what left checking over the last six paychecks
+    (:func:`_recent_expenses_monthly`), or the committed monthly baseline from
+    active templates (:func:`_committed_expense_floor`).
     Both operands are scoped to the user's checking accounts (DH-#29)
     so the ``max()`` compares like with like -- the "outflow from
     checking" universe the committed floor (E-24) defines -- rather than
@@ -553,13 +509,14 @@ def _compute_avg_monthly_expenses(
     Returns:
         The higher of the two monthly figures, as a Decimal.
     """
-    checking_ids = _checking_account_ids(core.accounts)
-    historical = _recent_settled_expenses_monthly(
-        checking_ids, core.balance_ctx.reported_periods(), core.current_period,
-        core.balance_ctx.scenario_id, calendar.cadence,
+    checking = _checking_accounts(core.accounts)
+    recent = _recent_expenses_monthly(
+        checking, core.balance_ctx, core.current_period, calendar.cadence,
     )
-    floor = _committed_expense_floor(checking_ids, core.balance_ctx)
-    return max(historical, floor)
+    floor = _committed_expense_floor(
+        [account.id for account in checking], core.balance_ctx,
+    )
+    return max(recent, floor)
 
 
 def _get_dti_label(dti_pct: Decimal) -> str:

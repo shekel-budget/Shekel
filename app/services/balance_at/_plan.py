@@ -321,9 +321,9 @@ def _planned_from_legs(
     (``._split.split_one_payment`` until plan step X-au-g-2c-3b-2),
     ``loan_posting_service._sync`` (deleted at plan task plan#3133) and
     ``._display`` (``loan_walk_reads`` since that task),
-    ``savings_dashboard_service._metrics``, and the spending report's
-    ``_window`` and ``_breakdown`` -- each loading rows filtered to the settled
-    statuses in SQL.
+    ``savings_dashboard_service._metrics`` (until plan task plan#4940), and
+    the spending report's ``_window`` and ``_breakdown`` -- each loading rows
+    filtered to the settled statuses in SQL.
 
     **What has NOT changed is the DATA, and that is a fact about production
     rather than about the loan.**  ``ck_transactions_amount_ownership`` is a

@@ -220,7 +220,7 @@ class TestEmergencyFundCommittedBaseline:
     ):
         """The historical operand counts only checking-account expenses.
 
-        DH-#29: ``_recent_settled_expenses_monthly`` is scoped to the
+        DH-#29: ``_recent_expenses_monthly`` is scoped to the
         same checking accounts as the committed floor, so a settled
         expense on a NON-checking account (here a Savings account) no
         longer inflates the emergency-fund denominator.  The floor is $0

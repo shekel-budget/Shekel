@@ -8,9 +8,9 @@ It counted the card's payment, at its next row times its repeats, and none of th
 card's bills, so one purchase on the card read as a monthly commitment and a
 paid-up card's bills as none.
 
-**What is read** is ``avg_monthly_expenses``, the higher of the last six
-paychecks' settled checking outflow and the committed floor.  Nothing here
-settles a row on checking, so it is the floor.
+**What is read** is ``avg_monthly_expenses``, the higher of what left checking
+over the last six paychecks and the committed floor.  Nothing here leaves
+checking, so it is the floor.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and
 fortnightly on, 26 a year, so $100 a paycheck is 100 * 26 / 12 = $216.67 a month

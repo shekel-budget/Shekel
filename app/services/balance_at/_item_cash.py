@@ -10,26 +10,36 @@ account its row is filed on.
 
 **One producer, two groupings** (ruling plan#4938, task plan#4808).
 :func:`item_cash` reads each item's figure off the account's assembled fold:
-the movements the account's books hold for it, dated or in flight, plus what
-its plan still holds back there.  The grid's subtotals are its sum by paycheck
-(:func:`~._cash_periods._budget_legs`), and the analytics calendar's day,
-month and year figures are its sum by the day each item is drawn on
-(:func:`cash_moved_by_item`), so the two screens count one set of figures.
-The calendar asked which account the ROW was on instead, and added the row's
-whole worth: $500.00 of groceries with $165.00 on the card read $665.00 for
-January, where checking fell $500.00.
+the movements the account's books hold for it, dated or in flight
+(:func:`_recorded`), plus what its plan still holds back there.  The grid's
+subtotals are its sum by paycheck (:func:`~._cash_periods._budget_legs`), and
+the analytics calendar's day, month and year figures are its sum by the day
+each item is drawn on (:func:`cash_moved_by_item`), so the two screens count
+one set of figures.  The calendar asked which account the ROW was on instead,
+and added the row's whole worth: $500.00 of groceries with $165.00 on the card
+read $665.00 for January, where checking fell $500.00.
+
+**And its recorded half alone, for what has left already** (ruling plan#4939,
+task plan#4940).  :func:`expenses_paid_from` adds the same movements without
+what a plan holds back, which the Savings page's average monthly expenses is
+worked from.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
-:class:`~decimal.Decimal`.  Seam-PRIVATE but for :func:`cash_moved_by_item`.
+:class:`~decimal.Decimal`.  Seam-PRIVATE but for :func:`cash_moved_by_item` and
+:func:`expenses_paid_from`.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from app.services.cash_ledger import InFlightMovement, sum_projected
+from app.services.cash_ledger import (
+    CashSourceFact,
+    InFlightMovement,
+    sum_projected,
+)
 from app.services.transfer_legs import PlanItem, cell_key
 
 from . import _cash_fold
@@ -67,15 +77,49 @@ class ItemCash:
     amount: Decimal
 
 
+def _recorded(
+    folded: "_cash_fold.AssembledCashFold", period_ids: Collection[int],
+) -> "Iterator[tuple[ItemKey, CashSourceFact | InFlightMovement, Decimal]]":
+    """Yield each movement on the fold's account of an item filed in *period_ids*.
+
+    The RECORDED half of :func:`item_cash`: the dated movements the fold
+    replays (:attr:`~app.services.cash_ledger.CashSourceFact.delta`) and the
+    purchases in flight (:attr:`~app.services.cash_ledger.InFlightMovement
+    .delta`), which the plan carries beside its still-projected rows (ruling
+    **R-BAL77**).
+
+    Args:
+        folded: The account's assembled fold.
+        period_ids: The paychecks whose items' movements to yield.
+
+    Yields:
+        ``(item key, movement, figure)``, the figure on the item's own leg
+        (:attr:`ItemCash.amount`): both kinds are signed into the account, so
+        an expense's is negated and a refund comes out negative.
+    """
+    for fact in folded.walk.source_facts:
+        if fact.pay_period_id in period_ids:
+            key = (
+                fact.transaction_id if fact.transfer_id is None
+                else (fact.transfer_id, folded.account_id)
+            )
+            yield key, fact, fact.delta if fact.is_income else -fact.delta
+    for item in folded.plan.rows:
+        if isinstance(item, InFlightMovement) and item.pay_period_id in period_ids:
+            yield (
+                item.transaction_id, item,
+                item.delta if item.is_income else -item.delta,
+            )
+
+
 def item_cash(
     folded: "_cash_fold.AssembledCashFold", period_ids: Collection[int],
 ) -> "dict[ItemKey, ItemCash]":
     """Return what each item filed in *period_ids* moves on the fold's account.
 
-    Every item is valued by what the fold itself replays: a dated movement at
-    its settled fact's leg (:attr:`~app.services.cash_ledger.CashSourceFact
-    .delta`), a movement in flight at its own, and a still-projected row or leg
-    at the shared :func:`~app.services.cash_ledger.sum_projected` reduction,
+    Every item is valued by what the fold itself replays: a movement, dated or
+    in flight, at its own leg (:func:`_recorded`), and a still-projected row or
+    leg at the shared :func:`~app.services.cash_ledger.sum_projected` reduction,
     through the same :class:`~app.services.cash_ledger.AmountBasis`, which is
     why these figures and the balance reconcile to the cent.
 
@@ -100,23 +144,15 @@ def item_cash(
         held = found[key].amount if key in found else _ZERO_MONEY
         found[key] = ItemCash(item.pay_period_id, item.is_income, held + amount)
 
-    for fact in folded.walk.source_facts:
-        if fact.pay_period_id in period_ids:
-            key = (
-                fact.transaction_id if fact.transfer_id is None
-                else (fact.transfer_id, folded.account_id)
-            )
-            # A settled expense's leg is NEGATIVE (money left), so negating it
-            # puts the figure the right way up, a refund coming out negative.
-            add(key, fact, fact.delta if fact.is_income else -fact.delta)
+    for key, movement, figure in _recorded(folded, period_ids):
+        add(key, movement, figure)
     for item in folded.plan.rows:
-        if item.pay_period_id in period_ids:
+        if (
+            item.pay_period_id in period_ids
+            and not isinstance(item, InFlightMovement)
+        ):
             income, expense = sum_projected([item], folded.plan.basis)
-            add(
-                item.transaction_id if isinstance(item, InFlightMovement)
-                else cell_key(item),
-                item, income if item.is_income else expense,
-            )
+            add(cell_key(item), item, income if item.is_income else expense)
     return found
 
 
@@ -156,3 +192,42 @@ def cash_moved_by_item(
         key: moved[key].amount if key in moved else _ZERO_MONEY
         for key in map(cell_key, items)
     }
+
+
+def expenses_paid_from(
+    account: Account, period_ids: Collection[int], ctx: "BalanceContext",
+) -> Decimal:
+    """Return what the expenses filed in *period_ids* have taken from *account* so far.
+
+    The recorded half of the figures the grid's expense subtotals add
+    (:func:`_recorded`), what a plan still holds back left out: bills paid from
+    the account, purchases made from it whether or not their envelope is
+    closed, and transfers out of it.  So money bought on a card counts in the
+    card's payment and nowhere else (ruling plan#4939), and a bill paid from
+    another account does not count here.
+
+    Args:
+        account: The account the money left, session-attached.  Its kind is not
+            consulted.
+        period_ids: The paychecks, by the one each item is FILED in, which can
+            differ from the one its money left in.
+        ctx: The read pass.
+
+    Returns:
+        The total out, UNROUNDED: ``0.00`` when nothing was recorded, and
+        negative where refunds outran what was bought.
+
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario.
+        ForeignAccountError: When *account* belongs to another owner.
+    """
+    _require_scenario(ctx)
+    return sum(
+        (
+            figure for _, movement, figure in _recorded(
+                _cash_fold.assembled_fold(account, ctx), period_ids,
+            )
+            if not movement.is_income
+        ),
+        _ZERO_MONEY,
+    )

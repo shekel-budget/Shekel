@@ -105,7 +105,9 @@ kill.
   fold itself folds.  :func:`cash_moved_by_item` is no balance either: what
   each listed item moves on one account, the figures that same screen's
   totals add and the grid's subtotals add by paycheck (ruling plan#4938).
-  See :mod:`._item_cash`.
+  :func:`expenses_paid_from` adds the recorded half of the same figures, what
+  an account's expenses have taken from it so far, which the Savings page's
+  average monthly expenses reads (ruling plan#4939).  See :mod:`._item_cash`.
 * The ASSERTION REPLAY (:func:`assertion_corrections`, its record
   :class:`CashAnchorCorrection`) is published for the LEDGER, which is not a
   screen: each assertion's balance just before it and the jump it booked, over
@@ -311,7 +313,7 @@ from ._cash_flow import (
     rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDay, card_books_open_on, tick_day_on_a_card
-from ._item_cash import cash_moved_by_item
+from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
 from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
@@ -477,6 +479,7 @@ __all__ = [
     "definition_due_dates",
     "definition_money_accounts",
     "empty_grid_view",
+    "expenses_paid_from",
     "grid_balance_view",
     "interest_by_period_for_account",
     "interest_projection_for_account",

@@ -233,9 +233,8 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             confirmed history, the asset and investment contribution passes
             -- or inside ``valuation_load_options`` for a pass that prices
             too: the fold's loader, the grid's, the companion's); the
-            reconcile panel, the matcher, ``spending_analysis`` and
-            ``savings_dashboard_service._metrics`` spell the same
-            ``selectinload(Transaction.entries)``.
+            reconcile panel, the matcher and ``spending_analysis`` spell the
+            same ``selectinload(Transaction.entries)``.
 
     Returns:
         The recorded figure (:func:`_recorded_figure`) -- for a row the sum of
@@ -365,9 +364,10 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     """Return what a parent that has SETTLED contributes, refusing one that has not.
 
     The cheap accessor for a reader whose rows have ALL settled -- the loan
-    replay and its confirmed history, the settled-spend metric and the
-    spending report (and the loan posting sync, until plan task plan#3133
-    deleted it).  **Each loads its rows with
+    replay and its confirmed history, and the spending report (and the loan
+    posting sync, until plan task plan#3133 deleted it, and the Savings page's
+    average expenses, until plan task plan#4940 read what each moved on
+    checking).  **Each loads its rows with
     ``status_id.in_(settled_status_ids())`` in SQL**, so building an amount
     basis for them would run the paycheck engine to re-derive a figure the
     row already recorded.  A seventh, ``cash_ledger.settled_cash_leg`` -- the

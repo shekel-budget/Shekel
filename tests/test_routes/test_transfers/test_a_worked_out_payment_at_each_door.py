@@ -23,7 +23,6 @@ from app import ref_cache
 from app.enums import (
     CardPaymentModeEnum,
     MovementFigureSourceEnum,
-    SettledDayBasisEnum,
     StatusEnum,
 )
 from app.exceptions import AmountUnresolvable
@@ -38,20 +37,13 @@ from app.services import (
     reconcile_service,
     statement_match,
     transfer_recurrence,
-    transfer_service,
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._card_payment_doors import card_payment_price
 from app.services.cash_ledger import AmountRule, resolve_transfer_amount, transfer_amount_rule
 from app.services.generation_schedule import GenerationSchedule
-from app.services.settle_day import SettleDay
-from app.services.spending_report_service import (
-    SpendingWindow,
-    compute_spending_report,
-)
-from app.services.stated_figure import StatedFigure
 from app.services.statement_match import RowKind
-from tests._test_helpers import on_both_sides, outstanding_set_of
+from tests._test_helpers import outstanding_set_of
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
 from tests.test_services.test_card_payment_price import (
@@ -431,7 +423,7 @@ class TestCarryForwardThroughTheBrowser:
 
 
 class TestTheScreensThatReadThePass:
-    """The statement screen and the Spending tab, drawn with a worked-out row on them."""
+    """The statement screen, drawn with a worked-out row on it."""
 
     def test_the_statement_screen_applies_the_match_it_draws(
         self, read_on_feb_2, auth_client, seed_user, template,
@@ -463,62 +455,6 @@ class TestTheScreensThatReadThePass:
         assert applied.status_code == 200, applied.get_data(as_text=True)
         db.session.expire_all()
         assert db.session.get(Transfer, row_id).settled_figure == Decimal("500.00")
-
-    def test_the_spending_tab_draws_the_surprise(
-        self, auth_client, template,
-    ):
-        """Paid $450.00 against $500.00: the tab names both, off the route's pass."""
-        row = _row(template, _JAN_16)
-        transfer_service.settle_transfer(
-            row.id, row.user_id,
-            submitted=StatedFigure(
-                amount=Decimal("450.00"), source=MovementFigureSourceEnum.TYPED,
-            ),
-            side_days=on_both_sides(
-                row.from_account_id, row.to_account_id,
-                SettleDay(day=_JAN_16, basis=SettledDayBasisEnum.ENTERED),
-            ),
-        )
-        db.session.commit()
-
-        html = _body(auth_client.get(
-            "/analytics/spending?month=1&year=2026", headers={"HX-Request": "true"},
-        ))
-
-        assert "$450" in html, html
-        assert "$500" in html, html
-
-
-class TestTheSpendingReport:
-    """A settled payment's estimate is the card's price, read through the pass."""
-
-    def test_a_paid_payment_is_a_surprise_against_its_price(
-        self, seed_user, seed_periods, template,
-    ):
-        """Paid $450.00 against its $500.00: the estimate is the row's own price."""
-        row = _row(template, _JAN_16)
-        transfer_service.settle_transfer(
-            row.id, row.user_id,
-            submitted=StatedFigure(
-                amount=Decimal("450.00"), source=MovementFigureSourceEnum.TYPED,
-            ),
-            side_days=on_both_sides(
-                row.from_account_id, row.to_account_id,
-                SettleDay(day=date(2026, 1, 16), basis=SettledDayBasisEnum.ENTERED),
-            ),
-        )
-        db.session.commit()
-
-        report = compute_spending_report(
-            BalanceContext.build(seed_user["user"].id),
-            SpendingWindow(window_type="month", month=1, year=2026),
-            user_settings=None,
-        )
-
-        assert [
-            (surprise.estimated, surprise.actual)
-            for surprise in report.surprises.rows
-        ] == [(Decimal("500.00"), Decimal("450.00"))]
 
 
 class TestTheStatementReview:

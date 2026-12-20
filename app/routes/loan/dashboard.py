@@ -758,7 +758,6 @@ def dashboard(account_id):
         return render_loan_setup(account, account_type)
 
     ctx = _load_route_context(account)
-    scenario_id = ctx.balance_ctx.scenario_id
     today = date.today()
     # Every recurring transfer paying INTO the loan, oldest first, loaded ONCE
     # for the payment card's strips (plan step R7d-g-3, ruling R-R83).  R-4:
@@ -825,7 +824,7 @@ def dashboard(account_id):
     # forward-only boundary so each drawer row's edit / delete controls match the
     # HTMX routes' guard.  Same builder the escrow routes re-render on a swap.
     context["escrow_components"] = escrow_calculator.build_escrow_card(
-        ctx.loan.escrow_lines, today, _forward_boundary(account.id, scenario_id),
+        ctx.loan.escrow_lines, today, _forward_boundary(account, ctx.balance_ctx),
     )
     # Merge candidates: every escrow line (incl. hidden removed ones) offered as a
     # source in each drawer, so a rename-split history can be reunified.

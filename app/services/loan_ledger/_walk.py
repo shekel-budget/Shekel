@@ -184,6 +184,33 @@ class LoanLedgerWalk:
             None,
         )
 
+    @property
+    def last_settled_charge_date(self) -> date | None:
+        """The latest installment a RECORDED payment faced the charge of, or ``None``.
+
+        The day the loan's escrow history is settled through (plan step
+        recurrence:R16-f, ruling **plan#3990**, finding **REC-544**).  Each
+        installment's escrow is the one in effect on its own date
+        (:func:`._charges.installment_charge`), and a recorded payment clears
+        only installments charged on or before the one it faced
+        (:attr:`~._replay.PaymentOutcome.charge_date`).  So an escrow version
+        taking effect after this day is read by no recorded payment's split,
+        and one on or before it can be.
+
+        It is the payment's own due date only for a payment due on the loan's
+        contractual day: one due Mar 10 on a loan due the 22nd faced the Feb
+        22 charge.  ``None`` when no recorded payment faced a charge, either
+        because none is recorded or because each was due before the loan's
+        first installment (ruling R-C's early extra).
+        """
+        return max(
+            (
+                outcome.charge_date for outcome in self.settled_splits
+                if outcome.charge_date is not None
+            ),
+            default=None,
+        )
+
 
 def replay_loan_stream(
     stream: LoanEventStream, extra_per_period: Decimal = _ZERO_MONEY,

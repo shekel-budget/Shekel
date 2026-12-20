@@ -42,7 +42,6 @@ from app.services import (
 )
 from app.services.balance_at import LoanFigures, LoanTerms
 from app.services.installment_calendar import installment_dates
-from app.services.loan_loaders import latest_settled_payment_due_date
 from app.services.loan_payment_service import LoanContext, load_loan_context
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import get_or_404
@@ -458,31 +457,44 @@ def _compute_total_payment(account, params, escrow_components):
     return _total_payment_from_seam(account, escrow_components)
 
 
-def _forward_boundary(account_id, scenario_id):
+def _forward_boundary(
+    account: Account, balance_ctx: BalanceContext,
+) -> date | None:
     """Return the escrow forward-only guard boundary for a loan, or ``None``.
 
-    The latest settled payment's DUE date
-    (:func:`~app.services.loan_loaders.latest_settled_payment_due_date`) -- on
-    or after the installment the genesis split resolves each payment's escrow
-    at (ruling D5's contract time, finding N-34, as ruling R-R104 amends it:
-    the installment the payment pays, wider than it needs to be for a payment
-    due off the loan's day, finding REC-544), so a new or edited escrow version strictly
-    after it cannot move any settled payment's split.
-    ``None`` (nothing is frozen) when the user has no baseline scenario or the loan
-    has no settled payment.  Shared by the escrow HTMX routes (which apply the guard
-    and mark each drawer row editable / deletable) and the loan dashboard GET (which
-    builds the same drawer inline), so both derive the boundary one way.
+    The latest installment a recorded payment's split read its escrow on,
+    which the pass's walk of the loan's facts recorded as it charged it
+    (:attr:`~app.services.loan_ledger.LoanLedgerWalk.last_settled_charge_date`,
+    ruling **plan#3990**), so a new or edited escrow version strictly after it
+    cannot move any recorded payment's split.  It was the latest settled
+    payment's DUE date until plan step recurrence:R16-f, which also refused
+    the versions dated between a payment due off the loan's day and the
+    installment it pays, though no split reads them (finding **REC-544**).
+
+    **The facts are the pass's, so an installment SKIPPED ahead of its day
+    does not bound it yet.**  One closed at ``$0.00`` before it falls due
+    counts from that installment (ruling **R-R107**): until then its escrow is
+    what the owner plans to be charged, no cash is frozen against it, and a
+    change the lender has announced for it still applies.
+
+    ``None`` (nothing is frozen) when the user has no baseline scenario, the
+    loan is not configured yet, or no recorded payment has faced an
+    installment.  Shared by the escrow HTMX routes (which apply the guard and
+    mark each drawer row editable / deletable) and the loan dashboard GET
+    (which builds the same drawer inline), so both derive the boundary one
+    way.
 
     Args:
-        account_id: The loan account whose settled payments bound the guard.
-        scenario_id: The baseline scenario id, or ``None``.
+        account: The loan account whose recorded payments bound the guard.
+        balance_ctx: The read pass whose walk to read; the page's own for a
+            GET, a fresh one for a write.
 
     Returns:
-        The boundary date, or ``None`` when nothing is settled.
+        The boundary date, or ``None`` when nothing is frozen.
     """
-    if scenario_id is None:
+    if balance_ctx.scenario is None:
         return None
-    return latest_settled_payment_due_date(account_id, scenario_id)
+    return balance_ctx.loan_walk(account).last_settled_charge_date
 
 
 def band_chart_dates(

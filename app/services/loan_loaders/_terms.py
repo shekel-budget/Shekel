@@ -10,12 +10,12 @@ anchor, and a loan payment's own due date in contract time
 and every other question about a loan's installment grid, is
 :mod:`app.services.installment_calendar`'s.
 
-Sits above :mod:`._legs`, which owns *which rows are this account's payments*:
-:func:`_settled_payment_due_dates` reads that partition and nothing there reads
-back.  The two were one 1,054-line module until plan step **balance:X-bl-2a**
-pushed it past pylint's 1,000-line ceiling, and the cut is the seam that step
-created rather than the line count: a contractual fact about a loan and a query
-for its payment rows are two questions, and only the second grew.
+Sits beside :mod:`._legs`, which owns *which rows are this account's payments*,
+and neither reads the other.  The two were one 1,054-line module until plan step
+**balance:X-bl-2a** pushed it past pylint's 1,000-line ceiling, and the cut is
+the seam that step created rather than the line count: a contractual fact about
+a loan and a query for its payment rows are two questions, and only the second
+grew.
 
 A LEAF: it imports models, the pure engine primitives and the shared balance
 predicates -- never another loan service.  Flask-isolated, reads only, no
@@ -45,8 +45,6 @@ from app.services.installment_calendar import monthly_due_date
 from app.services.rate_period_engine import due_after_anchor
 from app.services.transfer_legs import TransferLeg
 from app.utils.dates import anchor_chronology_key
-
-from ._legs import settled_income_legs
 
 # the ``(anchor_date, created_at, event_id)`` chronology's second term --
 # exactly as the stored origination row (created at loan setup, before any
@@ -871,94 +869,3 @@ def loan_payment_due_date(
     return installment_for(
         shadow.due_date, shadow.pay_period.start_date, payment_day,
     )
-
-
-def _settled_payment_due_dates(
-    account_id: int, scenario_id: int,
-) -> list[date]:
-    """Return the monthly due dates of a loan's SETTLED payments (shared derivation).
-
-    The settled-payment-due-date derivation behind
-    :func:`latest_settled_payment_due_date` (the escrow effective-date guard),
-    built on the same :func:`settled_income_legs` set and the same
-    :func:`loan_payment_due_date` per-payment rule the fold's event stream walks --
-    so the guard, the walk, and the Schedule A interest merge
-    (:func:`app.services.balance_at.loan_interest_in_year`, which derives its
-    settled slots from that same fold walk) provably agree on WHICH payments are
-    settled and on each one's due date.  Each settled payment's leg is dated by
-    :func:`loan_payment_due_date` (its parent's stored ``due_date``, falling
-    back to a derivation from its pay-period start).  It also served
-    ``earliest_settled_payment_due_date``, the tracking-start door's ordering
-    guard, until plan step ``recurrence:R20`` deleted that refusal (ruling
-    **R-R72** part 3) and the loader with it.
-
-    Args:
-        account_id: The loan account whose settled payments to scan.
-        scenario_id: The budget scenario to scope to.
-
-    Returns:
-        The settled payments' due dates (unordered), or ``[]`` for an unconfigured
-        loan (no :class:`LoanParams`, hence no ``payment_day``) or one with no
-        settled payment.
-    """
-    params = load_loan_params(account_id)
-    if params is None:
-        return []
-    return [
-        loan_payment_due_date(leg, params.payment_day)
-        # This reads each leg's parent's stored due date and its pay period,
-        # and the producer loads the period itself.  It paid for the amount
-        # model's five-chain eager set until plan step balance:X-bl-2a made
-        # the load the caller's statement.
-        for leg in settled_income_legs(account_id, scenario_id)
-    ]
-
-
-def latest_settled_payment_due_date(
-    account_id: int, scenario_id: int,
-) -> date | None:
-    """Return the latest settled payment's monthly DUE date, or ``None``.
-
-    The forward-only boundary the escrow effective-date guard validates against: a
-    new or edited escrow version must take effect STRICTLY AFTER this date, or it
-    would retroactively change an already-settled payment's escrow split and desync
-    it from the cash frozen at settlement.  A version at ``effective_date > this``
-    cannot be the greatest ``effective_date <= due date`` for any settled payment,
-    so no settled split moves.
-
-    Keys on the payment's DUE date -- contract time (ruling D5, finding N-34).
-    The fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) and the
-    settle-time cash freeze
-    (:func:`app.services.cash_ledger._loan_installment._installment_cash`)
-    resolve each payment's escrow on the installment whose interval that date
-    falls in (ruling **R-R104**): the due date itself for a payment due on the
-    contractual day, an EARLIER date for one due off it.  So the bound is SAFE
-    -- no version it admits can reach a settled split -- and over-refuses a
-    version effective between an off-day payment's installment and its due
-    date (finding **REC-544**).  It is the SAME
-    :func:`_settled_payment_due_dates` derivation the fold walks, so the escrow
-    guard, the walk, and the tax figure provably agree on each payment's date.
-
-    **A pay-period-start boundary is what this must not be:** a period begins up
-    to ~2 weeks before the installment it pays, so a version effective inside
-    that window clears a period-start guard yet still governs the settled
-    payment's split.
-
-    NOTE: point-in-time -- scans only payments settled at call time.  A payment
-    settled LATER against an earlier installment is not seen by a guard that ran
-    before it; a settled payment's escrow is additionally frozen by
-    capture-on-settle
-    (amount rule 4, via :func:`app.services.cash_ledger.amounts_by_key`).
-
-    Args:
-        account_id: The loan account whose settled payments to scan.
-        scenario_id: The budget scenario to scope to (the baseline, where the
-            recorded payments live).
-
-    Returns:
-        The greatest due date over the loan's settled payments, or ``None``
-        when the loan is unconfigured (no :class:`LoanParams`) or has no settled
-        payment.
-    """
-    due_dates = _settled_payment_due_dates(account_id, scenario_id)
-    return max(due_dates) if due_dates else None

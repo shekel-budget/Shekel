@@ -648,6 +648,9 @@ _FENCED_MODULE_RULINGS = {
             # plan#4004) is another, whether a projection left the loan owing
             # nothing, and ``LoanLedgerWalk.payoff`` hands back that one
             # outcome of the walk's own list: no figure either did not hold.
+            # ``LoanLedgerWalk.last_settled_charge_date`` (the same step, plan
+            # task plan#4007) is the latest ``charge_date`` of that list's
+            # recorded half: a date.
             "balance_after",
             "cash",
             "charge_date",
@@ -657,6 +660,7 @@ _FENCED_MODULE_RULINGS = {
             "excess",
             "interest",
             "is_projected_payoff",
+            "last_settled_charge_date",
             "payoff",
             "principal",
             "projected_splits",

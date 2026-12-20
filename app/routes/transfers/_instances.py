@@ -49,7 +49,7 @@ from app.services.one_off import due_date_for
 from app.services.one_time_transfer import place_one_time_transfer
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
-from app.routes._recurrence_conflict_chooser import flash_retained_notice
+from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import (
     generate_transfers_for_all_periods,
 )

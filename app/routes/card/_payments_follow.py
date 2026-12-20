@@ -75,11 +75,11 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_conflict_chooser import (
     apply_conflict_decisions,
     build_conflict_choices,
-    flash_retained_notice,
     parse_conflict_decisions,
     render_chooser_page,
 )
 from app.routes._redirect_target import RedirectTarget
+from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services import card_terms
 from app.services.balance_at import BalanceContext

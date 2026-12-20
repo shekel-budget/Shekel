@@ -4,7 +4,6 @@ Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL30
 """
 
 import re
-import traceback
 from datetime import date, time
 from decimal import Decimal
 
@@ -36,26 +35,26 @@ from ._helpers import (
 )
 
 
-#: The walk's module: every walk of a loan's facts is assembled in it -- the
-#: read pass's (``load_loan_stream``, behind ``BalanceContext.loan_walk``) and
-#: the ledger's (``_ledger_walks``, behind ``walk_loan_ledger`` and
-#: ``walk_loan_ledgers``).
-_WALK_MODULE = "app/services/loan_ledger/_walk.py"
-#: What each walk's load reads exactly once: the loan's anchor facts.
+#: What each walk of a loan is loaded from, read exactly once for it: the loan's
+#: anchor facts, by the read pass for its one walk (``LoanContract.anchor_facts``,
+#: behind ``BalanceContext.loan_walk``) and by the ledger for each of its own
+#: (``load_loan_records``, behind ``walk_loan_ledger`` and ``walk_loan_ledgers``).
 _ANCHOR_FACTS_READ = "FROM budget.loan_anchor_events"
 
 
 def _walk_loads(fn):
     """Run *fn* and count the loan walks it loaded, by their statements.
 
-    A statement counts when it reads the loan's anchor facts while a frame of
-    the walk's module is on the stack.  Each walk's load reads them once (the
-    pass's through ``load_loan_anchor_facts``, the ledger's through
-    ``load_loan_records``' standing statements), so the count is the number
-    of walks loaded.  The frames are what make it a count of WALKS: the page
-    reads the same table outside any walk too (the seam's resolution and the
-    payoff scenarios' inputs), so a count of the table's reads alone would pin
-    those beside the walks.
+    A statement counts when it reads the loan's anchor facts.  The pass's walk
+    is loaded from the pass's one read of them and the ledger's walk makes its
+    own, so the count is the number of walks loaded.
+
+    *It counted only the reads made under a frame of the walk's module until
+    plan step recurrence:R16-f* (finding **REC-559**), because the page read
+    the same table outside any walk too, for the seam's resolution.  The walk
+    and the resolution take the pass's one read now, whichever asks first, so
+    a read is a walk's without asking who made it, and a second read by
+    anything on the page counts here as well.
 
     Args:
         fn: A zero-argument callable to run under the count.
@@ -66,10 +65,7 @@ def _walk_loads(fn):
     walks = []
 
     def _count(_conn, _cursor, statement, *_args, **_kwargs):
-        if _ANCHOR_FACTS_READ in statement and any(
-            frame.filename.endswith(_WALK_MODULE)
-            for frame in traceback.extract_stack()
-        ):
+        if _ANCHOR_FACTS_READ in statement:
             walks.append(statement)
 
     event.listen(_db.engine, "before_cursor_execute", _count)
@@ -330,6 +326,27 @@ class TestPaymentBreakdown:
         assert "$1,805.17" not in html
         pcts = re.findall(r'data-progress-pct="([0-9.]+)"', html)
         assert sum(Decimal(p) for p in pcts) == Decimal("100.0")
+
+    def test_breakdown_names_an_overdue_month_by_its_own_installment(
+        self, auth_client, seed_user, db, seed_periods,
+    ):
+        """Feb 1 and Mar 1 unpaid on Mar 20: the bar is February's, not the day it lands.
+
+        A $250k / 6.5% / 360-month mortgage from 2026-01-01 with no recurring
+        payment, so its contract bills both installments the day after the
+        read, Mar 21 (ruling plan#3983).  The bar is the first of them alone:
+        interest ``250000 * 0.065 / 12 = $1,354.17`` (HALF_UP) and principal
+        ``$1,580.17 - $1,354.17 = $226.00``, under the name the schedule gives
+        that row, the Feb 1 installment it pays (ruling R-R109).
+        """
+        acct = _create_fresh_mortgage(
+            seed_user, db.session, origination_date=date(2026, 1, 1),
+        )
+        html = auth_client.get(f"/accounts/{acct.id}/loan").data.decode()
+        assert "Feb 2026 payment" in html
+        assert "Mar 2026 payment" not in html
+        card = html[html.index("Feb 2026 payment"):]
+        assert "$1,580.17" in card and "$226.00" in card and "$1,354.17" in card
 
     def test_breakdown_no_inflation_note_when_zero(
         self, auth_client, seed_user, db, seed_periods,

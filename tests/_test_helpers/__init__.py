@@ -30,6 +30,7 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    first_zero_balance_due,
     insert_origination_rate,
     insert_trueup_event,
     insert_tracking_start_event,
@@ -39,6 +40,7 @@ from ._loans import (
     create_loan_with_trueup,
     create_loan_with_a_late_opening_record,
 )
+from ._debts import billed_debt
 from ._accounts import (
     create_savings_account,
     create_hysa_account,
@@ -87,7 +89,7 @@ from ._users_and_eras import (
     registration_spec,
 )
 from ._transfers import (
-    seam_confirmed_view,
+    seam_confirmed_rows,
     contract_forward_references,
     seam_cash_balance_at,
     create_transfer,

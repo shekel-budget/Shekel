@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.loan_ledger import LoanCalendar
+from app.services.loan_ledger import ClosingCash, LoanCalendar
 
 from ._definition_walk import UnwrittenOccurrence
 
@@ -58,15 +58,22 @@ class PlannedPayment:
             happened).  For a normal future installment this is its due date; for
             an overdue-but-still-projected one it is tomorrow.
         cash: The cash this payment moves -- what the amount model resolves for
-            a PLANNED row, or what it would resolve for the row an ESTIMATED
+            a PLANNED row still Projected, the figure it moved for one settled
+            after the read's day (finding **REC-529**), or what the amount
+            model would resolve for the row an ESTIMATED
             occurrence has not written yet
-            (:func:`~app.services.cash_ledger.definition_cash_by_row`), or the
-            contract's own installment for a loan with no definition.
+            (:func:`~app.services.cash_ledger.definition_cash_by_row`), or, for a
+            loan with no definition, the contract's own installment, the
+            term's last a closing payment
+            (:attr:`~app.services.loan_ledger.ClosingCash.WHAT_CLOSES_THE_LOAN`,
+            ruling **plan#3982**) the replay resolves as it walks.
             Escrow-INCLUSIVE as the owner pays it, which is why the charge it
             clears is backed out of principal rather than added to it.
         is_estimated: ``True`` for an occurrence or contractual installment
-            no row answers, ``False`` for a real projected-shadow record --
-            carried for display / debugging; the fold treats both alike.
+            no row answers, ``False`` for a transfer's own row -- what says
+            whether a loan has a plan of its own
+            (:attr:`~app.services.balance_at.LoanFigures.has_own_plan`); the
+            fold treats both alike.
         unwritten: The definition's occurrence an ESTIMATED payment prices
             (:class:`~._definition_walk.UnwrittenOccurrence`: whose it is,
             the occurrence, and the paycheck its row would live in), and
@@ -81,7 +88,7 @@ class PlannedPayment:
 
     due_date: date
     effective_date: date
-    cash: Decimal
+    cash: Decimal | ClosingCash
     is_estimated: bool
     unwritten: UnwrittenOccurrence | None = None
 

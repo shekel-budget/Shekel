@@ -220,16 +220,16 @@ def build_escrow_display(components: list) -> list[EscrowComponentDisplay]:
 def _after_forward_boundary(effective_date: date, boundary: date | None) -> bool:
     """Whether an escrow version at ``effective_date`` clears the forward-only guard.
 
-    ``True`` when the version takes effect strictly after ``boundary`` -- the latest
-    settled payment's DUE date
-    (:func:`app.services.loan_loaders.latest_settled_payment_due_date`) -- so
-    editing or deleting it cannot move an already-settled payment's escrow split.
-    ``boundary is None`` (the loan has no settled payment) means nothing is frozen,
-    so every version clears.
+    ``True`` when the version takes effect strictly after ``boundary`` -- the
+    latest installment a settled payment's split read its escrow on
+    (:attr:`app.services.loan_ledger.LoanLedgerWalk.last_settled_charge_date`)
+    -- so editing or deleting it cannot move an already-settled payment's
+    escrow split.  ``boundary is None`` (no settled payment has faced an
+    installment) means nothing is frozen, so every version clears.
 
     Args:
         effective_date: The version's effective date.
-        boundary: The latest settled payment's due date, or ``None``.
+        boundary: The latest installment a settled payment faced, or ``None``.
 
     Returns:
         ``True`` when the version is safe to edit / delete, ``False`` when frozen.
@@ -279,7 +279,8 @@ def _build_version_rows(
     Args:
         line: The :class:`~app.models.escrow_line.EscrowLine` with ``versions``.
         on_date: Today, for status classification.
-        boundary: The forward-only guard boundary (latest settled due date).
+        boundary: The forward-only guard boundary
+            (:func:`_after_forward_boundary`).
         current_monthly: The summary's cent-allocated monthly for the current row.
 
     Returns:
@@ -386,9 +387,10 @@ def build_escrow_card(
             their ``versions`` loaded (:func:`app.services.loan_loaders.load_escrow_lines`).
         on_date: Today -- the date the summary and the ``current`` / ``scheduled``
             status split resolve against.
-        forward_boundary: The forward-only guard boundary -- the latest settled
-            payment's DUE date, or ``None`` when nothing is settled -- that
-            decides each version row's ``is_editable`` / ``is_deletable``.
+        forward_boundary: The forward-only guard boundary
+            (:func:`_after_forward_boundary`), or ``None`` when nothing is
+            frozen, that decides each version row's ``is_editable`` /
+            ``is_deletable``.
 
     Returns:
         One :class:`EscrowLineDisplay` per visible line, in the loader's name order.

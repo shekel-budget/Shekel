@@ -646,19 +646,15 @@ class _SeamBatches:
             loan for the map but not for the tile" state the sentence here used
             to describe is unreachable rather than degraded.
 
-            **The proof first written here was wrong and is corrected** (plan
-            step X-w6, out of the adversarial design review).  It said
-            ``_data._load_loan_params_and_escrow`` and
-            ``loan_loaders.load_loan_params`` "issue the same filter"; they do
-            not -- the first restricts to accounts of a ``has_amortization``
-            TYPE and then queries ``LoanParams``, the second queries
-            ``LoanParams`` by ``account_id`` with no kind test at all.  The
-            conclusion holds on a different footing:
-            :func:`app.services.balance_at._resolution.configured_loan`
-            CONJOINS ``classify_account(...) is AMORTIZING`` with that same
-            params query, which reproduces the type filter the loader applies --
-            so membership in ``loan_params_map`` is exactly
-            ``configured_loan(...) is not None``.
+            The map (``_data._loan_params_and_escrow``) and the seam's
+            :func:`app.services.balance_at._resolution.configured_loan` ask one
+            question: is the account of an AMORTIZING type, and does the pass's
+            contract hold params for it
+            (:attr:`app.services.loan_ledger.LoanContract.params`).  So
+            membership in ``loan_params_map`` is exactly
+            ``configured_loan(...) is not None``.  *Until plan step
+            recurrence:R16-f each queried the params itself, and this
+            paragraph argued why the two filters agreed.*
     """
 
     balance_maps: dict[int, OrderedDict]

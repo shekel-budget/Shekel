@@ -20,7 +20,7 @@
         <thead>
           <tr>
             <th>Metric</th>
-            <th>No Extra</th>
+            <th>As Billed</th>
             <th>Avalanche</th>
             <th>Snowball</th>
             {% if comparison.custom %}
@@ -32,7 +32,7 @@
           {# Row 1: Debt-free date #}
           <tr>
             <td class="fw-bold">Debt-Free Date</td>
-            <td>{{ comparison.baseline.debt_free_date.strftime('%b %Y') }}</td>
+            <td>{{ comparison.as_billed.debt_free_date.strftime('%b %Y') }}</td>
             <td>{{ comparison.avalanche.debt_free_date.strftime('%b %Y') }}</td>
             <td>{{ comparison.snowball.debt_free_date.strftime('%b %Y') }}</td>
             {% if comparison.custom %}
@@ -43,7 +43,7 @@
           {# Row 2: Total interest #}
           <tr>
             <td class="fw-bold">Total Interest</td>
-            <td class="font-mono">{{ money(comparison.baseline.total_interest) }}</td>
+            <td class="font-mono">{{ money(comparison.as_billed.total_interest) }}</td>
             <td class="font-mono">{{ money(comparison.avalanche.total_interest) }}</td>
             <td class="font-mono">{{ money(comparison.snowball.total_interest) }}</td>
             {% if comparison.custom %}
@@ -54,7 +54,7 @@
           {# Row 3: Total paid #}
           <tr>
             <td class="fw-bold">Total Paid</td>
-            <td class="font-mono">{{ money(comparison.baseline.total_paid) }}</td>
+            <td class="font-mono">{{ money(comparison.as_billed.total_paid) }}</td>
             <td class="font-mono">{{ money(comparison.avalanche.total_paid) }}</td>
             <td class="font-mono">{{ money(comparison.snowball.total_paid) }}</td>
             {% if comparison.custom %}
@@ -65,7 +65,7 @@
           {# Row 4: Total months #}
           <tr>
             <td class="fw-bold">Months to Debt-Free</td>
-            <td>{{ comparison.baseline.total_months }}</td>
+            <td>{{ comparison.as_billed.total_months }}</td>
             <td>{{ comparison.avalanche.total_months }}</td>
             <td>{{ comparison.snowball.total_months }}</td>
             {% if comparison.custom %}
@@ -122,6 +122,12 @@
   </div>
 </div>
 
+{# --- What the reference column is --- #}
+<p class="text-muted small mb-3">
+  As Billed is each loan paid on its own schedule, with no extra and nothing
+  passed on when a loan is paid off. Savings are measured against it.
+</p>
+
 {# --- Strategy explanation --- #}
 <div class="row g-3 mb-4">
   <div class="col-md-6">
@@ -153,13 +159,6 @@
     </h6>
   </div>
   <div class="card-body p-0">
-    {% if selected_result.horizon_reached %}
-    <div class="alert alert-warning m-3 mb-0">
-      <i class="bi bi-exclamation-triangle"></i>
-      Some debts were not fully paid off within the 50-year projection horizon.
-      Consider increasing the extra monthly amount.
-    </div>
-    {% endif %}
     <div class="table-responsive">
       <table class="table table-bordered table-hover table-token mb-0">
         <thead>
@@ -193,8 +192,8 @@
 {% if has_arm %}
 <div class="alert alert-info mb-4">
   <i class="bi bi-info-circle"></i>
-  <strong>Note:</strong> ARM rate adjustments are not reflected in these projections.
-  Current rates are used for all future periods.
+  <strong>Note:</strong> ARM rate adjustments count once you record them.
+  After the last one you have recorded, its rate is used.
 </div>
 {% endif %}
 

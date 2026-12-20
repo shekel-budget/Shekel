@@ -222,9 +222,11 @@ class TestLedgerAgainstHandWorkedFigures:
     ):
         """An ARM rate step: the ledger balance equals a HAND-COMPUTED literal.
 
-        A rate step to 12% effective 2026-03-01 governs P2 (due 2026-03-01, the
-        step's own day) while P1 (due 2026-02-01) keeps the 6% origination
-        rate.  P2 and not a later installment since plan step
+        A rate step to 12% effective 2026-02-02 governs P2 (due 2026-03-01)
+        while P1 (due 2026-02-01, the day before the step) keeps the 6%
+        origination rate.  The step was effective 2026-03-01, P2's own day,
+        until ruling plan#4832: a payment due on the day a rate changes bills
+        the old rate.  P2 and not a later installment since plan step
         recurrence:R16-c-2: every contractual installment is charged now, so a
         payment skipping March would clear March's interest too (the fixture
         is restated so nothing is left unpaid, ruling R-R103).  Each payment
@@ -243,7 +245,7 @@ class TestLedgerAgainstHandWorkedFigures:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user)
-            _add_rate_change(loan, date(2026, 3, 1), Decimal("0.12000"))
+            _add_rate_change(loan, date(2026, 2, 2), Decimal("0.12000"))
             _settle(seed_user, loan, seed_periods[_P1], amount=Decimal("1000.00"))
             _settle(seed_user, loan, seed_periods[_P2], amount=Decimal("1000.00"))
             db.session.commit()

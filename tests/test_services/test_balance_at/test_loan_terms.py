@@ -10,10 +10,21 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
-from app.services import balance_at, liability_sign
+from app.models.loan_features import RateHistory
+from app.services import balance_at, liability_sign, property_equity_chart
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
-from tests._test_helpers import create_loan_account
+from app.services.balance_at._secured_debt import _back_projection_by_month
+from app.services.installment_calendar import final_installment_date
+from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
+    create_settled_transfer,
+    freeze_today,
+    insert_tracking_start_event,
+    insert_trueup_event,
+    loan_params_for,
+)
 
 from ._helpers import (
     PAID_LOAN_LAST_CONFIRMED_REMAINING,
@@ -64,17 +75,16 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             periods = seed_periods
             loan = _paid_then_trued_loan(seed_user, db.session, periods)
             bctx = BalanceContext.build(seed_user["user"].id)
-            # The loan's schedule rows, off the read pass's one resolution: rows
-            # carry no balance.  Every balance below comes from the seam, which
-            # is the architecture this suite exists to defend.  (They were read
+            # The loan's confirmed rows (the seam's own) and the
+            # installments its contract still bills (the contract line): rows
+            # carry no balance the answer below reads.  Every balance below
+            # comes from the seam, which is the architecture this suite exists
+            # to defend.  (They were the read pass's resolution's schedule,
             # through the ``debt_schedule_rows`` accessor until plan step
-            # recurrence:R16-c-2 deleted it with its last caller.)
-            rows = sorted(
-                resolved_loan(loan, bctx).state.schedule,
-                key=lambda row: row.payment_date,
-            )
-            confirmed = [row for row in rows if row.is_confirmed]
-            unconfirmed = [row for row in rows if not row.is_confirmed]
+            # recurrence:R16-c-2 deleted it with its last caller, and off
+            # ``LoanState.schedule`` until plan step recurrence:R16-f.)
+            confirmed = balance_at.loan_confirmed_rows(loan, bctx)
+            unconfirmed = balance_at.loan_contract_installments(loan, bctx)
 
             # The fixture really is the shape this guards (non-vacuity): the
             # ledger booked two payments, and the stale balance their rows carry
@@ -91,7 +101,7 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
             # installment falls due, so the fold has no record to apply in the
             # window and must hold at the confirmed-present seed.
             probe = date(2026, 3, 25)
-            assert bctx.as_of < probe < unconfirmed[0].payment_date
+            assert bctx.as_of < probe < unconfirmed[0].due_date
 
             owed = liability_sign.owed(balance_at.balance_at(loan, bctx, probe))
 
@@ -238,23 +248,12 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
     @pytest.fixture(autouse=True)
     def _frozen_today(self, monkeypatch):
         """Freeze today after the payment (the seed periods run through 2026-05)."""
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import freeze_today
         freeze_today(monkeypatch, date(2026, 3, 20))
 
     def test_an_off_day_first_payment_does_not_move_the_start(
         self, app, db, seed_user, seed_periods,
     ):
         """February stays estimated at $292,068.11 though the first row reads Feb 22."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at._resolution import resolved_loan
-        from app.services.balance_at._secured_debt import _back_projection_by_month
-        from tests._test_helpers import (
-            create_loan_account,
-            create_settled_transfer,
-            insert_tracking_start_event,
-            loan_params_for,
-        )
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session, name="Imported Mortgage",
@@ -273,25 +272,27 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             )
             db.session.commit()
 
-            resolved = resolved_loan(
-                loan, BalanceContext.build(seed_user["user"].id, date(2026, 3, 20)),
-            )
+            ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
+            resolved = resolved_loan(loan, ctx)
             assert resolved.recorded_start == date(2026, 3, 1)
-            assert resolved.state.schedule[0].payment_date == date(2026, 2, 22)
-            estimated = _back_projection_by_month(resolved)
+            # The first confirmed row (``LoanState.schedule[0]`` until plan
+            # step recurrence:R16-f) is dated by the installment it pays.
+            assert balance_at.loan_confirmed_rows(
+                loan, ctx,
+            )[0].payment_date == date(2026, 2, 22)
+            estimated = _back_projection_by_month(
+                ctx.loan_walk(loan).stream, resolved.recorded_start,
+            )
             assert (estimated[(2026, 1)], estimated[(2026, 2)]) == (
                 Decimal("292404.74"), Decimal("292068.11"),
             )
             assert (2026, 3) not in estimated
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_loan_tracked_from_origination_estimates_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, db, seed_user,
+    ):
         """No tracking start: the record starts at origination, so no month is estimated."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at._resolution import resolved_loan
-        from app.services.balance_at._secured_debt import _back_projection_by_month
-        from tests._test_helpers import create_loan_account
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session, name="In-app Mortgage",
@@ -300,11 +301,172 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             )
             db.session.commit()
 
-            resolved = resolved_loan(
-                loan, BalanceContext.build(seed_user["user"].id, date(2026, 3, 20)),
-            )
+            ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
+            resolved = resolved_loan(loan, ctx)
             assert resolved.recorded_start == date(2026, 1, 22)
-            assert _back_projection_by_month(resolved) == {}
+            assert _back_projection_by_month(
+                ctx.loan_walk(loan).stream, resolved.recorded_start,
+            ) == {}
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_start_on_a_due_day_is_not_estimated(self, app, db, seed_user):
+        """Tracking that starts ON an installment's day estimates the months before it alone.
+
+        Made-up figures: ``$3,000.00`` at 5% over three months from
+        2025-10-15, due the 15th, tracked from Dec 15.  Nov 15 leaves
+        ``$2,004.16`` (``12.50`` of interest, ``995.84`` of principal), an
+        estimate.  December's balance is the ``$1,004.17`` stated that day,
+        which is the record's and not an estimate.
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Tracked On Its Due Day",
+                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=3, origination_date=date(2025, 10, 15), payment_day=15,
+                tracked_balance=Decimal("1004.17"),
+                tracked_from=date(2025, 12, 15),
+            )
+
+            ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 2))
+            resolved = resolved_loan(loan, ctx)
+            assert resolved.recorded_start == date(2025, 12, 15)
+            assert _back_projection_by_month(
+                ctx.loan_walk(loan).stream, resolved.recorded_start,
+            ) == {(2025, 11): Decimal("2004.16")}
+
+    @pytest.mark.parametrize(
+        ("tracked_from", "tracked_at", "trued_up_on", "estimated_months"),
+        [
+            # Tracked after the term's last installment (Jan 15).
+            (date(2026, 2, 1), Decimal("1000.00"), None,
+             [(2025, 11), (2025, 12), (2026, 1)]),
+            # Tracked before Dec 15, then trued up after the term's last
+            # installment: the true-up is the latest statement.
+            (date(2025, 12, 1), Decimal("2500.00"), date(2026, 2, 1),
+             [(2025, 11)]),
+        ],
+        ids=["tracked-after-the-term", "trued-up-after-the-term"],
+    )
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_statement_past_the_term_with_no_payment_estimates_the_contract(
+        self, app, db, seed_user,
+        tracked_from, tracked_at, trued_up_on, estimated_months,
+    ):
+        """No payment and a latest statement past the term: the months before tracking are estimated.
+
+        Made-up figures: ``$3,000.00`` at 5% over three months from
+        2025-10-15, due the 15th, level payment ``$1,008.34``.  From
+        origination each installment charges the balance times 0.05 / 12,
+        rounded to the cent: Nov 15 ``12.50`` of interest and ``995.84`` of
+        principal leave ``$2,004.16``; Dec 15 ``8.35`` and ``999.99`` leave
+        ``$1,004.17``; Jan 15 closes it, ``4.18`` of interest, ``$0.00``.
+
+        Until plan step recurrence:R16-f the estimate returned nothing for a
+        loan whose resolved schedule was empty, and this loan's is: no
+        payment, and no installment left after its latest statement.  So
+        those months read the fold's untracked ``$3,000.00`` origination
+        principal, tiered ``confirmed``.
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Matured Loan",
+                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=3, origination_date=date(2025, 10, 15), payment_day=15,
+            )
+            house = create_account_of_type(
+                seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
+                anchor_balance=Decimal("400000.00"),
+            )
+            db.session.flush()
+            loan.collateral_account_id = house.id
+            db.session.commit()
+            params = loan_params_for(db.session, loan.id)
+            insert_tracking_start_event(params, tracked_at, tracked_from)
+            if trued_up_on is not None:
+                insert_trueup_event(params, Decimal("1000.00"), trued_up_on)
+            db.session.commit()
+
+            ctx = BalanceContext.build(seed_user["user"].id)
+            # The state this pins (non-vacuity): no payment is recorded, and
+            # the latest statement is past the term's last installment.
+            assert ctx.loan_walk(loan).settled_splits == []
+            latest = trued_up_on or tracked_from
+            assert latest > final_installment_date(
+                date(2025, 10, 15), 15, 3,
+            ) == date(2026, 1, 15)
+
+            (series,) = balance_at.secured_loan_series(house, ctx)
+            contract = {
+                (2025, 11): Decimal("2004.16"),
+                (2025, 12): Decimal("1004.17"),
+                (2026, 1): Decimal("0.00"),
+            }
+            estimated = property_equity_chart.TIER_ESTIMATED
+            assert {
+                month: entry for month, entry in series.month_balances.items()
+                if entry[1] == estimated
+            } == {month: (contract[month], estimated) for month in estimated_months}
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_contract_that_clears_early_estimates_zero_until_tracking(
+        self, app, db, seed_user,
+    ):
+        """A recast that pays the note off in November estimates $0.00 for December and January.
+
+        Made-up figures: ``$3,000.00`` at 5% over six months from 2025-08-15,
+        due the 15th, level payment ``$507.32``, recast by the lender on Sep
+        15 to a stated ``$1,500.00``.  Each installment charges the balance
+        times 0.05 / 12, rounded to the cent: Sep 15 bills the old payment
+        (the day the terms change), ``12.50`` of interest and ``494.82`` of
+        principal leaving ``$2,505.18``; Oct 15 ``10.44`` and ``1,489.56``
+        leave ``$1,015.62``; Nov 15 owes ``4.23`` and pays it off.  The
+        contract still names Dec 15 and Jan 15, with no loan to pay.
+
+        Tracked from 2026-02-01, so all five months are estimated.  The
+        replay walks no payment past the payoff (finding REC-539), so an
+        estimate read off the payments alone would leave December and January
+        to the fold's flat ``$3,000.00`` origination principal, tiered
+        ``confirmed``.
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Recast Loan",
+                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=6, origination_date=date(2025, 8, 15), payment_day=15,
+            )
+            house = create_account_of_type(
+                seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
+                anchor_balance=Decimal("400000.00"),
+            )
+            db.session.flush()
+            loan.collateral_account_id = house.id
+            db.session.add(RateHistory(
+                account_id=loan.id, effective_date=date(2025, 9, 15),
+                interest_rate=Decimal("0.05000"),
+                monthly_pi=Decimal("1500.00"),
+            ))
+            db.session.commit()
+            insert_tracking_start_event(
+                loan_params_for(db.session, loan.id), Decimal("1000.00"),
+                date(2026, 2, 1),
+            )
+            db.session.commit()
+
+            (series,) = balance_at.secured_loan_series(
+                house, BalanceContext.build(seed_user["user"].id),
+            )
+
+            estimated = property_equity_chart.TIER_ESTIMATED
+            assert {
+                month: entry for month, entry in series.month_balances.items()
+                if (2025, 9) <= month < (2026, 2)
+            } == {
+                (2025, 9): (Decimal("2505.18"), estimated),
+                (2025, 10): (Decimal("1015.62"), estimated),
+                (2025, 11): (Decimal("0.00"), estimated),
+                (2025, 12): (Decimal("0.00"), estimated),
+                (2026, 1): (Decimal("0.00"), estimated),
+            }
 
 
 class TestNoPaymentMovesTheRecordedStart:
@@ -356,15 +518,6 @@ class TestNoPaymentMovesTheRecordedStart:
         period_index, settled_on, due_date, settled_amount,
     ):
         """The record starts Mar 1 and Dec-Feb keep the contract's estimates."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at._secured_debt import _back_projection_by_month
-        from tests._test_helpers import (
-            create_loan_account,
-            create_settled_transfer,
-            freeze_today,
-            insert_tracking_start_event,
-            loan_params_for,
-        )
         freeze_today(monkeypatch, date(2026, 3, 25))
         with app.app_context():
             loan = create_loan_account(
@@ -395,7 +548,9 @@ class TestNoPaymentMovesTheRecordedStart:
                 "precondition: the payment is recorded"
             )
             assert resolved.recorded_start == date(2026, 3, 1)
-            estimated = _back_projection_by_month(resolved)
+            estimated = _back_projection_by_month(
+                ctx.loan_walk(loan).stream, resolved.recorded_start,
+            )
             assert (
                 estimated[(2025, 12)], estimated[(2026, 1)], estimated[(2026, 2)],
             ) == (
@@ -405,13 +560,6 @@ class TestNoPaymentMovesTheRecordedStart:
     @staticmethod
     def _corrected_loan(db, seed_user, seed_periods):
         """Ruling R-R113's loan with its three payments, corrected by a TRUE-UP on Apr 1."""
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import (
-            create_loan_account,
-            create_settled_transfer,
-            insert_trueup_event,
-            loan_params_for,
-        )
         loan = create_loan_account(
             seed_user, db.session, name="Kept in the app",
             principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=24,
@@ -438,16 +586,16 @@ class TestNoPaymentMovesTheRecordedStart:
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The record starts at 2025-12-22; Jan-Mar read the ledger, April the correction."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at._secured_debt import _back_projection_by_month
-        from tests._test_helpers import freeze_today
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             loan = self._corrected_loan(db, seed_user, seed_periods)
             bctx = BalanceContext.build(seed_user["user"].id)
 
-            assert resolved_loan(loan, bctx).recorded_start == date(2025, 12, 22)
-            assert _back_projection_by_month(resolved_loan(loan, bctx)) == {}
+            recorded_start = resolved_loan(loan, bctx).recorded_start
+            assert recorded_start == date(2025, 12, 22)
+            assert _back_projection_by_month(
+                bctx.loan_walk(loan).stream, recorded_start,
+            ) == {}
             assert [
                 liability_sign.owed(balance_at.balance_at(loan, bctx, day))
                 for day in (
@@ -468,9 +616,6 @@ class TestNoPaymentMovesTheRecordedStart:
         the months before Apr 1 would read the contract's estimate:
         ``$19,213.59`` / ``$18,423.25`` / ``$17,628.96``, tiered ``estimated``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services import property_equity_chart
-        from tests._test_helpers import create_account_of_type, freeze_today
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             loan = self._corrected_loan(db, seed_user, seed_periods)

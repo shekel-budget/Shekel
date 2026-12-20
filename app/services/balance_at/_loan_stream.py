@@ -40,6 +40,21 @@ calendar, one pure function, a later last event), and the plan's own charge
 list and the ``seed_slots`` partition that kept it apart from the facts' are
 deleted.
 
+**The CONTRACT line is the same facts with a third cash source** (plan step
+recurrence:R16-f, ruling **R-R53**): every installment the contract still
+bills after the record's last event, at its level P&I and escrow, the term's
+last closing the loan (:func:`~app.services.loan_ledger.contract_projections`),
+in place of the plan's payments (:func:`~app.services.loan_ledger
+.contract_line`).  It was composed here, beside the plan's timeline, until
+plan task plan#4002 moved it into the leaf: a derive-mode payment's last
+installment bills that line's closing payment (ruling plan#3980,
+:func:`~app.services.loan_ledger.closing_cash`), and the amount model that
+prices it sits below this seam.  The contract from ORIGINATION is the same
+line over the opening alone, read on the origination day
+(:func:`origination_contract_line`), and a HYPOTHETICAL loan's, the refinance
+calculator's new one, is that over the opening its terms state
+(:func:`new_loan_contract_line`).
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE -- W9910 refuses an import of it from
 outside :mod:`app.services.balance_at`.
@@ -47,16 +62,25 @@ outside :mod:`app.services.balance_at`.
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
 from app.services.loan_ledger import (
+    LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     LoanLedgerWalk,
+    LoanResetEvent,
+    build_rate_periods,
+    contract_line,
+    money_per_bill,
+    monthly_money,
     replay_loan_stream,
     with_contract_charges,
+    with_money_joined,
 )
+from app.services.rate_period_engine import LoanTerms
 
 from ._context import BalanceContext
 from ._memoize import _memoize_once
@@ -147,6 +171,104 @@ def projection_events(
     ]
 
 
+def origination_contract_line(facts: LoanEventStream) -> LoanLedgerWalk:
+    """Return the loan's contract FROM ORIGINATION: its opening, then every installment as billed.
+
+    The contract the loan's terms state on its origination day, whatever its
+    record says since: :func:`~app.services.loan_ledger.contract_line` over
+    *facts*' opening assertion alone, read as of the origination, so every
+    installment from the first counts on its own due date (none is due before
+    the read) and the term's last closes the loan.  It is what the loan would
+    owe on any date had every installment been paid as billed, for a reader
+    that has no record to go on (a mid-life import's months before tracking).
+
+    Args:
+        facts: The loan's recorded stream; its opening assertion and its
+            calendar are read, and nothing else.
+
+    Returns:
+        The from-origination contract's
+        :class:`~app.services.loan_ledger.LoanLedgerWalk`.
+    """
+    calendar = facts.calendar
+    if calendar is None:
+        return replay_loan_stream(facts)
+    return contract_line(
+        replace(
+            facts,
+            payments=(),
+            resets=[reset for reset in facts.resets if reset.is_opening],
+            projections=(),
+        ),
+        calendar.origination_date,
+    )
+
+
+def new_loan_contract_line(
+    terms: LoanTerms, payment_day: int,
+) -> LoanLedgerWalk:
+    """Return the contract of a loan that is only its terms: its opening, then each installment.
+
+    A HYPOTHETICAL loan, the refinance calculator's new one (plan step
+    recurrence:R16-f): a loan with no record has nothing but its note, so
+    what it bills is its contract from origination
+    (:func:`origination_contract_line`) over a stream holding only its
+    opening assertion, *terms*' amount lent on *terms*' origination day.  Its
+    calendar is the one a stored loan's is built as
+    (:func:`app.services.loan_ledger._calendars.build_loan_calendar`): its rate
+    periods are the one builder's
+    (:func:`~app.services.loan_ledger.build_rate_periods`) over *terms*
+    with no rate history and no recorded recast, so a fixed-rate note is one
+    period whose level P&I the builder derives, and it escrows nothing.  So a
+    hypothetical loan is charged, paid and closed by the one replay, as a
+    stored loan's contract is, and its level payment is the one its period
+    states rather than a second derivation beside it.
+
+    The opening's source is *terms*, the record it is read off.  Nothing
+    folds this walk into a balance at a date, which would read an anchor's
+    date off that source (:func:`app.services.loan_ledger.dated_deltas`); its
+    readers take its projected splits.
+
+    Made-up figures (ruling plan#4029's loan, as a new note): $3,000.00 at 5%
+    over three months, originated Jan 15, due the 15th.  The period's level
+    P&I is $1,008.34; Feb 15 pays $12.50 of interest, Mar 15 $8.35, and Apr
+    15 closes the loan for $1,008.35, $4.18 of it interest.
+
+    Args:
+        terms: The hypothetical note's
+            :class:`~app.services.rate_period_engine.LoanTerms`: its
+            origination, the amount it lends, its rate, its term and how it
+            accrues.
+        payment_day: Its contractual day-of-month due day, 1-31.
+
+    Returns:
+        The hypothetical loan's :class:`~app.services.loan_ledger.LoanLedgerWalk`:
+        no recorded payment, and one projected outcome per installment from
+        the first after origination through the term's last, which closes it.
+    """
+    return origination_contract_line(LoanEventStream(
+        charges=(),
+        payments=(),
+        resets=[LoanResetEvent(
+            on_date=terms.origination_date,
+            balance=terms.original_principal,
+            source=terms,
+            is_opening=True,
+            is_tracking_start=False,
+        )],
+        calendar=LoanCalendar(
+            origination_date=terms.origination_date,
+            payment_day=payment_day,
+            term_months=terms.term_months,
+            periods=build_rate_periods(
+                terms=terms, payment_day=payment_day,
+                rate_changes=None, recorded_period_pi=None,
+            ),
+            escrow_lines=(),
+        ),
+    ))
+
+
 def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:
     """Return *account*'s whole timeline for this read pass, replayed at most once.
 
@@ -158,10 +280,12 @@ def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:
     interest and the loan page all read one replay.
 
     **The facts are replayed twice per pass, once alone and once here, and that
-    is the dependency order rather than waste.**  The plan needs the loan's
-    resolution, the resolution seeds the schedule composer from the confirmed
-    view, and the confirmed view is built from the FACTS walk -- so the facts
-    must be walked before the plan can exist.  The two replays share one stream
+    is the dependency order rather than waste.**  The plan reads the contract
+    terms it charges on, and the record its payments start after, off the
+    FACTS walk (:func:`~._plan.loan_plan`) -- so the facts must be walked
+    before the plan can exist.  *The reason read "the resolution seeds the
+    schedule composer from the confirmed view" until plan step
+    recurrence:R16-f deleted that schedule.*  The two replays share one stream
     prefix and one rule, and the fact outcomes of this walk equal the pass's
     facts walk's by construction
     (:func:`~app.services.loan_ledger.projection_boundary`); what this costs is
@@ -200,26 +324,60 @@ def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:
 
 
 def what_if_timeline(
-    account: Account, ctx: BalanceContext, extra_per_period: Decimal,
+    account: Account, ctx: BalanceContext, extra_monthly: Decimal,
 ) -> LoanLedgerWalk:
-    """Return *account*'s timeline replayed with a hypothetical per-period extra.
+    """Return *account*'s timeline replayed with a hypothetical extra a month.
 
     The pay-off-sooner lever's preview and the target-date search: the SAME
-    stream :func:`loan_timeline` replayed, with *extra_per_period* joining the
-    cash at every charge on or after the projection boundary (the replay's own
-    rule: money not yet paid never reprices a recorded month).  ``0.00`` is the memo
-    itself, so a caller that passes the default replays nothing.
+    stream :func:`loan_timeline` replayed, with *extra_monthly* joining its
+    planned payments from the next one not due yet (:func:`replayed_with`).
+    ``0.00`` is the memo itself, so a caller that passes the default replays
+    nothing.
 
     Args:
         account: The loan account (as for :func:`loan_timeline`).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-        extra_per_period: The hypothetical extra per accrual period.
+        extra_monthly: The hypothetical extra a month.
 
     Returns:
         A :class:`~app.services.loan_ledger.LoanLedgerWalk` -- the pass's memo
         for ``0.00``, a fresh replay of the same stream otherwise.
     """
-    base = loan_timeline(account, ctx)
-    if extra_per_period == _ZERO_MONEY:
-        return base
-    return replay_loan_stream(base.stream, extra_per_period=extra_per_period)
+    return replayed_with(loan_timeline(account, ctx), extra_monthly, ctx.as_of)
+
+
+def replayed_with(
+    walk: LoanLedgerWalk, extra_monthly: Decimal, as_of: date,
+) -> LoanLedgerWalk:
+    """Return *walk*'s stream replayed with a hypothetical extra a month.
+
+    The one what-if over a walk the seam already holds: the plan's timeline
+    (:func:`what_if_timeline`) and the contract line
+    (:func:`~app.services.balance_at.loan_contract_required_extra`) are each
+    searched by replaying their own stream with a candidate extra.  The extra
+    starts with the next bill not due yet and is there once a month from then
+    on (:func:`~app.services.loan_ledger.monthly_money`, ruling **plan#4952**),
+    and each amount joins the first bill due on or after its day
+    (:func:`~app.services.loan_ledger.money_per_bill`), as the debt strategy
+    page's does.  The stream's own charges are the loan's installment days,
+    and they run through its last bill.  ``0.00`` is *walk* itself, so a
+    search's first probe replays nothing.
+
+    Args:
+        walk: A replayed walk: the pass's timeline, or a contract line.
+        extra_monthly: The hypothetical extra a month.
+        as_of: The read's as-of, the day a bill must be due after to take it.
+
+    Returns:
+        *walk* for ``0.00``, a fresh replay of its stream otherwise.
+    """
+    if extra_monthly == _ZERO_MONEY:
+        return walk
+    stream = walk.stream
+    return replay_loan_stream(with_money_joined(stream, money_per_bill(
+        stream.projections,
+        monthly_money(
+            stream, extra_monthly, as_of,
+            [charge.on_date for charge in stream.charges],
+        ),
+    )))

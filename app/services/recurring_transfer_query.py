@@ -33,7 +33,7 @@ definition and ITS extra, bundled) and ``loan_standing_extra`` (that extra
 alone): each answered a loan-level question by picking ONE definition, the
 tie-break ruling **R-R35** wants deleted rather than answered, and the two
 readers that priced money off them (the balance seam's resolver and the loan
-page's payoff composer, ``loan_resolver.compute_payoff_scenarios``) take no
+page's payoff composer, deleted at plan task plan#4006) take no
 extra at all now (ruling **R-R88**, which re-ruled R-R83's seam clause at R7d-g-3): a generated row
 carries its own definition's extra through amount rule 4, and what no row
 covers is priced from every definition's own occurrences by the forward plan.

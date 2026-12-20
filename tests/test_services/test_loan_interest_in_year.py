@@ -308,7 +308,8 @@ class TestLoanInterestInYearMerge:
         **The two-clock trap this test was written for is GONE at its source**
         (ruling R-DH (b), 2026-07-31).  ``payment_visible_on`` derived the UTC
         civil date, so a payment settled in the evening of a UTC-behind zone was
-        visible TOMORROW -- outside ``confirmed_shadows_through(as_of)``, which
+        visible TOMORROW -- outside the pass's visibility bound (then
+        ``confirmed_shadows_through(as_of)``), which
         the plan's ESTIMATED de-dup keys on -- while for TAX it was paid TODAY
         (display).  The plan therefore re-synthesized the installment and the
         deduction doubled unless a merge against the WALK removed it.  Both

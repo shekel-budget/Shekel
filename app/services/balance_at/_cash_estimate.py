@@ -41,7 +41,7 @@ day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
 of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
 function :func:`~._cash_fold._cash_plan` lands the row by
-(:func:`~._landing.landing_day`).
+(:func:`app.utils.plan_landing.landing_day`).
 
 **A loan payment is the one definition this tier does not price.**  The loan's
 forward plan already walks every recurring transfer paying it
@@ -98,10 +98,10 @@ from app.services.cash_ledger import (
 )
 from app.services.recurrence import stop_on_closing_date
 from app.services.recurring_transfer_query import destination_account
+from app.utils.plan_landing import landing_day
 
 from ._context import BalanceContext
 from ._definition_walk import UnwrittenOccurrence
-from ._landing import landing_day
 from ._loan_figures import loan_closing_date
 from ._owner_definitions import (
     DefinitionKey,
@@ -483,7 +483,7 @@ class EstimatedCashTier:
 
         A fold of :meth:`flows_through`, each flow landing on its attribution
         day clamped up to ``as_of + 1`` (ruling R-G,
-        :func:`~._landing.landing_day`), the rule
+        :func:`app.utils.plan_landing.landing_day`), the rule
         :func:`~._cash_fold._cash_plan` applies to a row.  A flow landing by
         *last_day* is attributed by it, since its landing is never earlier.
         Empty, with nothing walked, when *last_day* is at or before the pass's

@@ -35,7 +35,7 @@ Rules implemented:
   fail-closed classification of new public exports in the PUBLIC
   balance-ingredient packages W9910 cannot protect (``loan_ledger``,
   ``loan_walk_reads``, ``cash_ledger``, ``loan_resolver``,
-  ``loan_payment_service``, ``account_projection``, plus
+  ``account_projection``, plus
   the seam-private ``balance_at._context`` and ``balance_at._recurrence_memos``
   (its mixin), whose publicly re-exported ``BalanceContext`` W9910 cannot see
   methods on). Flags a PUBLIC top-level
@@ -106,7 +106,6 @@ from ._fence_rulings import (
     _KIND_CLASSIFIER_MODULES,
     _LEDGER_LINES_MODULES,
     _LOAN_LEDGER_DEFINING_MODULES,
-    _LOAN_PAYMENT_SEAM_MODULES,
     _LOAN_RESOLVER_ENGINE_MODULES,
     _RECURRING_DEFINITION_MODULES,
     _ROW_VALUATION_MODULES,
@@ -130,7 +129,6 @@ __all__ = [
     "_KIND_CLASSIFIER_MODULES",
     "_LEDGER_LINES_MODULES",
     "_LOAN_LEDGER_DEFINING_MODULES",
-    "_LOAN_PAYMENT_SEAM_MODULES",
     "_LOAN_RESOLVER_ENGINE_MODULES",
     "_RECURRING_DEFINITION_MODULES",
     "_ROW_VALUATION_MODULES",

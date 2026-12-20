@@ -19,12 +19,12 @@ from app.exceptions import BaselineMissingError
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
     insert_trueup_event,
     make_investment_account,
+    make_loan_payment_template,
     one_off_row_of,
 )
 
@@ -653,15 +653,18 @@ class TestForwardBalances:
     def test_forward_held_credits_only_future_installments_not_overdue_ones(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """The view's forward point folds the PLAN: overdue unpaid installments pay nothing (B-9).
+        """The view's forward point folds the PLAN, not the contractual schedule (B-9).
 
         A mortgage originated a year ago with NO payment records carries a year of
         overdue unconfirmed installments.  The retired forward walk credited every
         one of them, reporting the loan paid down for installments nobody made
-        (finding B-9); the view now folds the forward PLAN, which synthesizes only
-        installments due AFTER today, so an overdue-unpaid one no longer shrinks a
-        future point.  Pinned by the divergence from the contractual walk (the view
-        owes STRICTLY MORE, by the overdue principal the walk over-credited).
+        (finding B-9); the view now folds the forward PLAN -- here a manual
+        $1,000.00 recurring payment, below the $1,083.33 a month of interest --
+        so its forward point owes STRICTLY MORE than the contractual walk.  Until
+        plan step recurrence:R16-f the loan had no recurring payment and its plan
+        billed no missed installment; such a loan is planned as its contract line
+        now (rulings plan#3982, plan#3983), crediting each installment as the
+        walk does, so it cannot tell the two apart.
 
         **And the skipped year is CHARGED** (plan step R16-b-2, ruling R-R71,
         finding D53): the plan charges every contractual installment after the
@@ -669,12 +672,13 @@ class TestForwardBalances:
         payment lands in it, so the twelve unpaid months' interest stands when
         the first plan payment arrives, that payment clears interest before
         principal, and the shortfall capitalizes.  The forward point therefore
-        owes MORE than today's balance, not less: on the frozen 2026-03-20
-        clock a $200,000 mortgage at 6.5% (P&I $1,264.14) holds -$210,473.33 at
-        the next year's end.  Until R16-b-2 this asserted the opposite ("still
-        amortizes below today's balance"), which was B-9's "an overdue slot
-        with no record holds flat" -- a rule about what an unpaid installment
-        PAYS that had been read as a rule about what an unpaid month CHARGES.
+        owes MORE than today's balance, not less (the months before the
+        owner's schedule opens are charged and paid by nothing, and the
+        payment is below the interest after them).  Until R16-b-2 this asserted
+        the opposite ("still amortizes below today's balance"), which was B-9's
+        "an overdue slot with no record holds flat" -- a rule about what an
+        unpaid installment PAYS that had been read as a rule about what an
+        unpaid month CHARGES.
 
         The caller hands the view the balance the loan HOLDS (ruling R-CC47,
         plan step credit_card:CC-5-5c): ``-200,000.00``, a loan owing
@@ -692,6 +696,11 @@ class TestForwardBalances:
                 all_periods(user_id)[0],
                 Decimal("200000.00"), date.today() - timedelta(days=365),
             )
+            make_loan_payment_template(
+                db.session, seed_user, acct, amount="1000.00",
+                derive_from_loan=False,
+            )
+            db.session.commit()
             today = date.today()
             far_out = date(today.year + 1, 12, 31)
 
@@ -704,24 +713,23 @@ class TestForwardBalances:
             # the sign of the caller's figure.
             assert held[acct.id][0] == Decimal("-200000.00")
 
-            state = resolved_loan(acct, bctx).state
-            forward_rows = sorted(
-                (row for row in state.schedule if not row.is_confirmed),
-                key=lambda row: row.payment_date,
-            )
+            # The contract line's installments, each split as if paid on its
+            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted them).
+            forward_rows = balance_at.loan_contract_installments(acct, bctx)
             # The fixture really is in the hazardous state: a year of overdue
             # unconfirmed installments the retired walk would have credited.
-            overdue = [r for r in forward_rows if r.payment_date <= today]
+            overdue = [r for r in forward_rows if r.due_date <= today]
             assert len(overdue) > 6, "expected a run of overdue unconfirmed rows"
-            due_by = [r for r in forward_rows if r.payment_date <= far_out]
+            due_by = [r for r in forward_rows if r.due_date <= far_out]
             contractual_walk = (
-                due_by[-1].remaining_balance if due_by
+                due_by[-1].balance_after if due_by
                 else _owed_today(acct, bctx)
             )
 
-            # The view credits NONE of the overdue installments, so its forward
-            # point owes strictly more than the contractual walk that credited
-            # them: it holds strictly less than minus that walk's owed figure.
+            # The view pays what the owner pays, below the interest, so its
+            # forward point owes strictly more than the contractual walk: it
+            # holds strictly less than minus that walk's owed figure.
             assert held[acct.id][1] < -contractual_walk
             # And it CHARGES every one of the skipped months (R-R71), so the
             # arrears capitalize at the first plan payment and the forward point
@@ -757,17 +765,16 @@ class TestForwardBalances:
             today = date.today()
             confirmed = Decimal("200000.00")
 
-            state = resolved_loan(acct, bctx).state
-            forward_rows = sorted(
-                (row for row in state.schedule if not row.is_confirmed),
-                key=lambda row: row.payment_date,
-            )
-            overdue = [row for row in forward_rows if row.payment_date <= today]
+            # The contract line's installments, each split as if paid on its
+            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted them).
+            forward_rows = balance_at.loan_contract_installments(acct, bctx)
+            overdue = [row for row in forward_rows if row.due_date <= today]
             # The fixture really is in the hazardous state.
             assert overdue, "expected overdue unconfirmed rows in this fixture"
             # The contractual walk (last unconfirmed row on-or-before today),
             # recomputed inline -- the understating value the seam must NOT follow.
-            walk_at_today = overdue[-1].remaining_balance
+            walk_at_today = overdue[-1].balance_after
             assert walk_at_today < confirmed, (
                 "a schedule walk at today should understate the debt here"
             )

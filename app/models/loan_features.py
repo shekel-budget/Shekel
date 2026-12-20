@@ -110,14 +110,14 @@ class RateHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     # Recast P&I (principal + interest, no escrow) that took effect on
     # ``effective_date`` -- the level payment the lender fixed for the
     # rate period this row begins.  NULL means "derive": the
-    # rate-period engine amortizes the period-start balance over the
+    # rate-period builder amortizes the period-start balance over the
     # remaining term, which is exact only for the origination period or
     # a loan whose full payment history is present.  A mid-life ARM
     # whose period-start balance predates the app's recorded history
     # MUST record this value (it is printed on every statement) so the
     # period's monthly payment is held constant at the lender's figure
     # instead of being re-derived from a balance that may have drifted.
-    # Consumed by ``app/services/rate_period_engine.py``.
+    # Consumed by ``app/services/loan_ledger/_periods.py``.
     monthly_pi = db.Column(db.Numeric(12, 2), nullable=True)
     notes = db.Column(db.Text, nullable=True)
 

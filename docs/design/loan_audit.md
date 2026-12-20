@@ -332,13 +332,14 @@ on every row-covered month (measured 2026-09-14: `$626.46` arrived and the month
   is structural rather than a longest-series choice. A retired loan's grid ends with its history.
 
 - **The pay-off-sooner lever** splits the plan twice (`loan_installments`, as it stands and with the
-  extra on top) and reads each trajectory's payoff off the split (`balance_at.installments_payoff`,
-  the one rule the chip's fold applies) and its interest summed (`_plan_trajectory`); "months saved"
-  and "interest saved" are the calendar months and the interest between the two payoffs, `--` when
-  either never clears the loan (a difference against a trajectory summed to the plan's horizon is
-  not a saving), and "current plan vs. original" compares the plan's payoff with the contract's last
-  installment when the loan has a plan of its own (a definition or a payment row) and the contract
-  still has one. A retired loan gets "This loan is paid off" from both modes.
+  extra on top) and reads each trajectory's payoff off the split (the installment the replay marks
+  as paying the loan off, `PaymentOutcome.is_projected_payoff`, where the walk ends and which the
+  chip reads) and its interest summed (`_plan_trajectory`); "months saved" and "interest saved" are
+  the calendar months and the interest between the two payoffs, `--` when either never clears the
+  loan (a difference against a trajectory summed to the plan's horizon is not a saving), and
+  "current plan vs. original" compares the plan's payoff with the contract's last installment when
+  the loan has a plan of its own (a definition or a payment row) and the contract still has one. A
+  retired loan gets "This loan is paid off" from both modes.
 
 - **This month's allocation bar** reads the fold's splits of the next ACCRUAL PERIOD the plan pays a
   charge in, summed (`_next_period_payments` over `planned_periods`, the schedule page's own
@@ -373,6 +374,7 @@ plus the schedule page and the lever's partial. The route-level locks in
 and `test_payoff_projection.py::TestOneWalkEdges`) pin hand-derived figures and the shapes the
 adversarial review traced (an ARM paying before its first charge, a retired loan, an installment due
 today, a plan that never clears, a loan behind); the seam parity oracles in
-`tests/test_services/test_loan_payoff_date_oracle.py` and
-`tests/test_integration/test_loan_unified_figures.py` grade the fold against `project_forward` run
-directly (`tests/_test_helpers.contract_forward_references`), an independent walk.
+`tests/test_services/test_loan_payoff_date_oracle/test_the_payoff_seam.py` and
+`tests/test_integration/test_loan_unified_figures.py` grade the plan's fold against the loan's
+contract line (`tests/_test_helpers.contract_forward_references`): one replay, whose cash is the
+contract's own and not the recurring payment's.

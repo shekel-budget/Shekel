@@ -37,9 +37,9 @@ a statement account will hold a few hundred recorded days, so there is nothing
 to buy by writing the second walk.
 
 **Two readers, and they mean different things by EVIDENCE.**
-:func:`~._anchor.recorded_opening_before` asks this for the balance before a
+:func:`~._anchor.window_opening` asks this for the balance before a
 file's first line, and what it learns is that TWO STATEMENTS AGREE -- so it
-caps what it returns at
+caps what it returns (:func:`~._anchor._held_at_end_of`) at
 :attr:`~app.enums.StatementBalanceEvidenceEnum.CORROBORATED` and applies its own
 weakest-link rule on top, against the anchor of the run that priced the day
 (:meth:`BankBalances.anchor_for`).  A REPORT asks this to display a figure and
@@ -54,9 +54,9 @@ evidence ladder.
 anchor.  The walk is exact only if every line between the two days is
 recorded; a gap between imports means lines nobody has imported, and summing
 across one yields a confident wrong number.  Such a day is ABSENT from the
-fold's result rather than present with a guess -- the same direction
-:func:`~._anchor.recorded_opening_before` already fails in, and for the same
-reason.
+fold's result rather than present with a guess, and
+:func:`~._anchor.window_opening` says which kind of absence it met: a gap, or
+an account the record prices nowhere.
 
 **The windows it reads are trustworthy only because deletion releases
 anchors** (:func:`~._anchor.release_anchors_from`): an import's window claims
@@ -72,6 +72,7 @@ reason -- the recorded-history half of one subject is not a different subject.
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -230,12 +231,28 @@ class BankBalances:
     runs: "list[RecordedRun]"
     balances: "dict[date, Decimal]"
 
+    @property
+    def prices_any_day(self) -> bool:
+        """Return whether ANY run of the bank's record is anchored, so prices a day.
+
+        What tells a gap in coverage from an account the bank's record prices
+        nowhere (ruling **bank_import:R-BI35**,
+        :func:`~._anchor.window_opening`): an anchored run prices at least its
+        anchor's own day, and an account with none has nothing an import
+        could be checked against.  Read off the runs this fold already holds,
+        so the question costs no second read of the levels -- and it is the
+        RUNS' answer rather than "a standing level exists": a standing level
+        that no run reaches anchors nothing (:func:`_recorded_runs`), so it
+        prices no day and must not count as one.
+        """
+        return any(run.anchor is not None for run in self.runs)
+
     def anchor_for(self, day: date) -> "BankAnchor | None":
         """Return the anchor that prices *day*, or ``None`` when none does.
 
         Non-``None`` exactly when ``balances`` holds *day* (for a day that was
         requested), because both read :meth:`RecordedRun.prices`.  What
-        :func:`~._anchor.recorded_opening_before` caps its evidence against
+        :func:`~._anchor._held_at_end_of` caps an opening's evidence against
         (ruling **R-BAL66**): the strength of the figure the day was actually
         walked from, not of the strongest level the account holds anywhere.
         """
@@ -283,7 +300,7 @@ def standing_bank_levels(account_id: int) -> "list[AccountAnchorHistory]":
 
     The rows the bank walk may anchor on or check against
     (:func:`fold_bank_balances`) and the rows a line change can release
-    (:func:`resting_on`): both questions are about levels that STAND, and
+    (:func:`~._anchor.resting_on`): both questions are about levels that STAND, and
     this is the one narrowing of :func:`bank_levels` that says what standing
     means.
 
@@ -348,6 +365,29 @@ def anchor_evidence(level: AccountAnchorHistory) -> StatementBalanceEvidenceEnum
     return ref_cache.statement_balance_evidence_member(level.evidence_id)
 
 
+def walk_rank(
+    evidence: StatementBalanceEvidenceEnum, day: date,
+) -> "tuple[int, date]":
+    """Return how one bank figure ranks as the one to walk from; the highest wins.
+
+    **Strongest by evidence, then the latest day**: THE rule for which of
+    several bank figures a walk starts from, stated once because two readers
+    ask it -- a run choosing among the levels it reaches
+    (:func:`_strongest_then_latest`, which says why evidence leads), and a
+    file choosing among the runs that begin inside its window
+    (:func:`~._anchor.window_opening`), which its own import is about to
+    merge into one.
+
+    Args:
+        evidence: How strongly the figure is held.
+        day: The day it is the balance for.
+
+    Returns:
+        The sort key.
+    """
+    return (evidence.strength, day)
+
+
 def _strongest_then_latest(
     levels: "list[AccountAnchorHistory]",
 ) -> AccountAnchorHistory:
@@ -383,15 +423,12 @@ def _strongest_then_latest(
     **R-BAL63**); applied once per account before it, which is finding
     **N-343**'s subject.
     """
-    ordered = sorted(
+    return max(
         levels,
-        # The TIE-BREAK, already applied: ``max`` below returns the FIRST
-        # maximal element, so the strongest level with the most recent day
-        # wins without a second sort.
-        key=lambda level: (level.observed_on, level.id),
-        reverse=True,
+        key=lambda level: (
+            *walk_rank(anchor_evidence(level), level.observed_on), level.id,
+        ),
     )
-    return max(ordered, key=lambda level: anchor_evidence(level).strength)
 
 
 def covered_runs(account_id: int) -> "list[tuple[date, date]]":
@@ -411,9 +448,9 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
 
     **Coverage is the window each import DECLARES, for as long as the import
     exists** (ruling **R-BAL71**, amending **R-BAL53**; plan step
-    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, a feed
-    sync the window it requested, so a quiet day inside a sync is covered and
-    a sync that returned no line still covers what it asked for.  **No
+    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, and a
+    source that states its own range declares that, so a quiet day inside it
+    is covered and a file showing no line still covers its range.  **No
     import is excluded for owning no line**, and the gate that excluded one
     was scaffolding around a defect the sighting relation removed.  An
     adversarial review reproduced that defect end to end on 2026-08-24: a
@@ -431,21 +468,128 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
     it), the window stands on what the survivor said, which is what a
     declared window means.
     """
-    spans = (
+    return _merged_runs(
         db.session.query(
             StatementImport.declared_start, StatementImport.declared_end,
         )
         .filter(StatementImport.account_id == account_id)
-        .order_by(StatementImport.declared_start)
         .all()
     )
+
+
+def _merged_runs(
+    windows: "Iterable[tuple[date, date]]",
+) -> "list[tuple[date, date]]":
+    """Return *windows* merged into contiguous runs, ascending and disjoint.
+
+    THE merge rule, for the two readers that differ in WHICH windows they
+    hold: :func:`covered_runs`, every import's as the record stands, and
+    :func:`placements_of`, those that stood when one figure was placed.
+
+    Args:
+        windows: ``(first day, last day)`` pairs, in any order.
+
+    Returns:
+        The runs; overlapping and ADJACENT windows are one.
+    """
     runs: "list[tuple[date, date]]" = []
-    for start, end in spans:
+    for start, end in sorted(windows):
         if runs and start <= runs[-1][1] + _ONE_DAY:
             runs[-1] = (runs[-1][0], max(runs[-1][1], end))
         else:
             runs.append((start, end))
     return runs
+
+
+@dataclass(frozen=True)
+class Placement:
+    """One figure a file stated, placed on a day, and the days it rests on.
+
+    **It rests on the unbroken stretch of days that were imported when it was
+    worked out**, from the first of them through the day it is for (ruling
+    **plan#4890**, amending **plan#4869** and **plan#4873**; Josh
+    2026-12-19).  Days imported later never join it, though they may join the
+    same run of :func:`covered_runs`: nothing about the figure was worked out
+    over them.
+
+    Attributes:
+        level: The placed figure's row in the level relation.
+        rests_from: The stretch's first day.  The day AFTER the level's own
+            for a figure placed on the day before its file's window, which is
+            the balance the stretch starts from and rests on no line of it.
+    """
+
+    level: AccountAnchorHistory
+    rests_from: date
+
+    def rests_on(self, day: date) -> bool:
+        """Return whether the figure was worked out over *day*.
+
+        Args:
+            day: The day asked about.
+
+        Returns:
+            ``True`` from :attr:`rests_from` through the day the figure is
+            the balance for, both included.
+        """
+        return self.rests_from <= day <= self.level.observed_on
+
+
+def placements_of(
+    account_id: int, levels: "list[AccountAnchorHistory]",
+) -> "list[Placement]":
+    """Return each of *levels* with the stretch of days it was worked out over.
+
+    The stretch is read off the windows of the imports up to and including
+    the one that placed the level, in the order they ran
+    (:meth:`~app.models.statement_import.StatementImport.act_order`): the
+    record as it stood when the figure was worked out.
+
+    **An import deleted since is not among them**, so a placement worked out
+    over days that only a deleted import covered reads as resting from the
+    first day a surviving one does.  Where a line on those days went with
+    that import, the delete withdrew the placement then; this is the case
+    where none did, because other imports had shown each of them.
+
+    Args:
+        account_id: The account the levels are on.
+        levels: Bank levels of that account, each naming the import that
+            placed it.
+
+    Returns:
+        One :class:`Placement` per level, in *levels*' order.  One query
+        however many are asked about, and none for an empty list.
+    """
+    if not levels:
+        return []
+    acts = (
+        db.session.query(
+            StatementImport.id,
+            StatementImport.declared_start, StatementImport.declared_end,
+        )
+        .filter(StatementImport.account_id == account_id)
+        .order_by(*StatementImport.act_order())
+        .all()
+    )
+    windows = [(start, end) for _import_id, start, end in acts]
+    through = {
+        import_id: count
+        for count, (import_id, _start, _end) in enumerate(acts, start=1)
+    }
+    placements = []
+    for level in levels:
+        # Exactly one run holds it: ``budget.level_lies_within_file`` keeps a
+        # level on its own file's window or the day before, and two runs are
+        # never closer than a whole day nobody imported.
+        [rests_from] = [
+            first
+            for first, last in _merged_runs(
+                windows[:through[level.statement_import_id]],
+            )
+            if reaches_end_of((first, last), level.observed_on, last)
+        ]
+        placements.append(Placement(level=level, rests_from=rests_from))
+    return placements
 
 
 def reaches_end_of(

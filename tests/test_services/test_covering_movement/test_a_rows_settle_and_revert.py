@@ -18,7 +18,7 @@ from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
-from app.services.transaction_service._settle import settle_from_entries
+from app.services.transaction_service import settle_from_entries
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,

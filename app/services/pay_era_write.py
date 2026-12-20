@@ -268,7 +268,7 @@ def mint_era(user_id: int, era: Era) -> PayEra:
     row would pass through an intermediate state that is not the one the
     request means.  One statement judged against the state the operation
     LEAVES BEHIND has no such hole -- the same principle
-    ``pay_period_write._PaydayChange`` exists for one module over.
+    ``pay_period_change.PaydayChange`` exists for one module over.
 
     **The owner's ``budget.pay_schedule`` row must already exist**
     (``fk_pay_eras_schedule``): ``pay_period_write._apply`` calls
@@ -337,7 +337,7 @@ def mint_era(user_id: int, era: Era) -> PayEra:
 class EarliestRephase:
     """A change's era write when it moves the EARLIEST era's phase in place.
 
-    The other value ``pay_period_write._PaydayChange.era`` can hold beside an
+    The other value ``pay_period_change.PaydayChange.era`` can hold beside an
     :class:`~app.services.pay_rhythm.Era` to MINT, so a batch that does one
     cannot also do the other: the change carries ONE era write or none, and
     the type says which (review 2 of plan step ``pay_calendar:C18-b``).

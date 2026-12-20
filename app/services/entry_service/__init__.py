@@ -57,7 +57,7 @@ from ._doors import (
     resolve_owner_id,
     update_entry,
 )
-from ._refusals import deleted_row_purchase_refusal, removal_refusal
+from ._refusals import closed_purchases_refusal, deleted_row_purchase_refusal
 from ._removals import (
     PurchaseControls,
     PurchaseRemoval,
@@ -80,6 +80,7 @@ __all__ = [
     "EntryDetails",
     "build_entry_lists_dict",
     "build_entry_sums_dict",
+    "closed_purchases_refusal",
     "compute_entry_sums",
     "CHARGE",
     "REFUND",
@@ -95,7 +96,6 @@ __all__ = [
     "PurchaseRemoval",
     "purchase_controls",
     "purchase_removals",
-    "removal_refusal",
     "resolve_owner_id",
     "update_entry",
 ]

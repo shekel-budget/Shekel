@@ -84,7 +84,7 @@ what is already matched (:func:`~._candidates.matched_subjects`).
 ``bank_import:X-gi-5``, finding **N-471**): four arms calling a door per item
 took a pass's line locks in SUBMISSION order, and two presses naming the same
 lines in different arms crossed.  :func:`~._resolve.lock_lines` carries the
-argument, what it closes and what it leaves ``balance:X-bn``.
+argument, and why two presses have not met there since ``balance:X-bn``.
 
 **A parent and its own child are NOT the only pair through which one item can
 move a figure another item names, and saying they were was measured FALSE on

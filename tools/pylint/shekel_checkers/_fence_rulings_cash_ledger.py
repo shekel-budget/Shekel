@@ -142,6 +142,29 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "derived_amount_basis",
     "amount_rule",
     "transfer_amount_rule",
+    # ``_own_amounts`` (plan step balance:X-ax, ruling plan#3973): a row's
+    # amount BEFORE any carry rolled into it, and its per-item form, for a
+    # reader that offers or writes the row's own figure.  Non-producers on the
+    # ground ``amounts_by_key`` below stands on: one figure per item, nothing
+    # folded, dated, summed across items or anchored.
+    "own_amounts_by_key",
+    "own_amounts_by_key_or_none",
+    # The other part of the same row's amount (plan task plan#3992, ruling
+    # plan#3978): what each envelope carries into it, for the edit forms that
+    # name it beside the row's own figure.  Non-producer on the same ground:
+    # the carries of one item, never added across items.
+    "carries_by_key",
+    # The same links read the other way (plan task plan#3993, ruling
+    # plan#3979): what one settled envelope still adds to a later paycheck's
+    # row, for the delete dialog that names it.  Non-producer on the same
+    # ground: one row's part of one other row's amount, never a balance.
+    "carried_on",
+    # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
+    # what it spent floored at zero, one row's figure from its own two inputs.
+    # Which entries are spend is the caller's: a projected envelope's
+    # purchases, everything a settled one recorded.  It reads no anchor, date
+    # or account: what a row's plan holds, never what a balance is.
+    "unspent_budget",
     # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
     # a set since plan#4093, ruling plan#4162), and the classifier it
     # dispatches on: what each row a definition has NOT written yet would

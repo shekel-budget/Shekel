@@ -4,7 +4,7 @@ Shekel Budget App -- Status Seam: the refusals
 The invariants of a settlement stated as GUARDS, so every caller of the seam
 inherits them rather than each door remembering one.  They are gathered here
 because they are one subject -- what a row may and may not assert about its own
-money -- and because :func:`._seam.apply_status_change` runs five of them
+money -- and because :func:`._seam.apply_status_change` runs six of them
 ahead of any mutation, so a refused call leaves the row untouched; the two
 form readings beside it (``figure_for_status``, ``tender_for_status``) run
 the other two for the edit doors, ahead of the seam.
@@ -12,23 +12,26 @@ the other two for the edit doors, ahead of the seam.
 Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 :mod:`._record` for the ground the split was made on.
 
-Five of the seven are this project's answer to a rule that cannot be a CHECK
+Six of the eight are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
 of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`).  One is the
-WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
-:mod:`app.deleted_row_infrastructure` refuses.  (An eighth,
+another table (:func:`reject_stated_figure_over_purchases`), and the spent
+carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
+One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
+:mod:`app.deleted_row_infrastructure` refuses.  (Another,
 ``reject_settle_day_without_a_record``, was the one that MIRRORED a CHECK --
 ``ck_transactions_settle_day_needs_a_record`` said in words -- and went with
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
-Pure but for one read: each reads columns and the settled-status predicate,
-raises or returns.  No mutation, no Flask, and one session read, in the
-deleted-row refusal's words -- whether the row's recurring item is archived
-(:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), asked only of
-a row it is refusing.
+Each reads columns and the settled-status predicate, then raises or returns.
+No mutation and no Flask.  Two of them read the session as well: the
+deleted-row refusal's words ask whether the row's recurring item is archived
+(:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
+it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
+carry landed in, only for a row that has a link, then prices the carried
+envelope and reads that row's paycheck, only where that row is paid.
 """
 
 from datetime import date
@@ -37,6 +40,11 @@ from typing import Optional, Union
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.cash_ledger import (
+    amounts_by_key,
+    derived_amount_basis,
+    unspent_budget,
+)
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import Settlement
 from app.utils.balance_predicates import settled_status_ids
@@ -340,6 +348,76 @@ def reject_settlement_on_a_deleted_row(
     if settlement is None or not row.is_deleted:
         return
     raise ValidationError(deleted_row_payment_refusal(HiddenRow.of(row)))
+
+
+def reject_revert_of_a_spent_carry(
+    row: StatusBearingRow, new_status_id: int,
+) -> None:
+    """Refuse setting a carried envelope back once the row it rolled into is paid.
+
+    Plan step ``balance:X-ax``, ruling **plan#3977**.  Setting a carried
+    envelope back to Projected undoes its carry: the seam clears the link, so
+    the next paycheck's envelope drops by the carried amount and this one holds
+    its whole budget again.  Once that next envelope is settled the money was
+    spent there, and undoing the carry counts it twice.  Worked: `$157.60`
+    carried onto a `$100.00` envelope that was then paid at `$257.60`.  Undone,
+    this envelope holds `$157.60` again, and paying it books `$415.20` out of
+    two budgets worth `$257.60`.
+
+    **The remedy is the order**: set the next envelope back first, and this
+    one's carry can then be undone.  In a chain each envelope is asked only of
+    the row its own budget rolled into, so the owner unwinds from the latest
+    paycheck back.
+
+    **A cancelled or deleted target refuses nothing** (ruling **plan#3979**).
+    The carried money left the plan with it, so nothing was spent there.
+
+    **Nor does an envelope that carried nothing** (plan task plan#4895).  Ruling
+    **plan#3976** links one that was spent whole, so the link alone does not say
+    money was carried; what the envelope left unspent does, and it is asked as
+    it stands now (:func:`app.services.cash_ledger.unspent_budget`).  Worked:
+    `$100.00` spent of `$100.00` leaves nothing for the next envelope to have
+    spent, so undoing the link counts nothing twice.  Remove a `$40.00` purchase
+    from it and the next envelope is worth `$40.00` more: that carry is money,
+    and is refused.
+
+    It reads the target as the request's owner lock left it, like
+    :func:`reject_settlement_on_a_deleted_row`: another tab's Mark Paid on the
+    next envelope either committed before this request read it, or waits.
+
+    Args:
+        row: The row whose status is about to change, not yet changed.  A
+            transfer carries nothing.
+        new_status_id: The ``ref.statuses.id`` it is moving to.
+
+    Raises:
+        ValidationError: When *row* leaves the settled band with budget left
+            unspent while the row that budget rolled into is settled and not
+            deleted.  A 400, reached from the grid's Status dropdown.
+        AmountUnresolvable: When the rule that owns *row*'s amount, or that of
+            an envelope carried into it, cannot answer.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    if isinstance(row, Transfer) or new_status_id in settled_status_ids():
+        return
+    target = row.rolled_into
+    if (
+        target is None
+        or target.is_deleted
+        or target.status_id not in settled_status_ids()
+    ):
+        return
+    budget = amounts_by_key(
+        [row], derived_amount_basis(row.user_id, row.scenario_id),
+    )[row.id]
+    if unspent_budget(budget, row.entries) == 0:
+        return
+    payday = target.pay_period.start_date.strftime("%b %-d, %Y")
+    raise ValidationError(
+        f'What "{row.name}" had left was carried into "{target.name}" in the '
+        f"{payday} paycheck, and that one is already paid. Set that one back "
+        "to Projected first, then set this one back."
+    )
 
 
 def deleted_row_payment_refusal(gone: HiddenRow) -> str:

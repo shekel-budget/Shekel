@@ -168,7 +168,7 @@ class TestARefusedRemovalIsTheListsBanner:
         """A made-up Done $300.00 Groceries close holding one $12.34 purchase.
 
         The close records a fixed figure, so removing the purchase is refused
-        (``entry_service.removal_refusal``).  Before: that ``ValidationError``
+        (``entry_service.closed_purchases_refusal``).  Before: that ``ValidationError``
         had no arm in the route, a 500.
         """
         with app.app_context():
@@ -194,8 +194,8 @@ class TestARefusedRemovalIsTheListsBanner:
             assert response.status_code == 400
             assert response.headers.get("Shekel-Designed-Fragment") == "1"
             assert (
-                "Groceries has settled and records a fixed figure, so a "
-                "purchase cannot be removed from it"
+                "Groceries has settled and records a fixed figure, so no "
+                "purchase can be added to it, changed or removed"
             ) in body
             assert f'id="entry-list-{envelope_id}"' in body
             db.session.expire_all()

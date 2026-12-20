@@ -218,12 +218,13 @@ def _line_on(
     than an answer a screen can render.  Named by adversarial security review
     2026-09-02.
 
-    **IT TAKES A ROW LOCK, and that is what makes ruling R-HP's "exactly one
-    verb" hold under concurrency rather than under luck.**  Both halves of the
-    exclusivity are app-tier reads -- this door asks whether a match answers
-    the line, and :func:`~._resolve.load_lines` asks whether a skip does -- and
-    write transactions run at ``READ COMMITTED``
-    (:mod:`app.db_transaction`), so two tabs interleave like this without a
+    **IT TAKES A ROW LOCK, under the owner's write lock that already keeps two
+    tabs apart** (:func:`~._resolve.locked_for_write` says what is left for
+    this one).  Ruling R-HP's "exactly one verb" needs one of the two.  Both
+    halves of the exclusivity are app-tier reads -- this door asks whether a
+    match answers the line, and :func:`~._resolve.load_lines` asks whether a
+    skip does -- and write transactions run at ``READ COMMITTED``
+    (:mod:`app.db_transaction`), so two writers interleave like this without a
     lock: T1 finds no match and inserts a skip, T2 finds no skip and inserts a
     member, both commit, and the line carries BOTH answers with nothing
     raising.  No key can catch it, because the pair spans two tables.  What

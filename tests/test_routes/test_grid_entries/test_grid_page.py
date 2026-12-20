@@ -8,7 +8,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.routes._render_helpers import fragment_amounts
+from app.routes._render_helpers import fragment_basis
+from app.services.cash_ledger import own_amounts_by_key
 from app.services.settle_day import record_settle_day
 
 from tests._test_helpers import an_entered_day, current_pay_period
@@ -274,10 +275,16 @@ class TestTheAmountFenceIsGone:
         whatever is typed over a figure the user never saw.  It was a scalar
         ``budget`` for one commit, which renders ``value=""`` and says nothing.
 
-        A REAL row rather than a stand-in, so ``budgets`` is the only name the
-        render can be missing -- which is what lets the ``match`` be specific
-        rather than accepting any ``UndefinedError`` the template happens to
-        raise first.
+        The form reads two maps since plan step balance:X-ax (ruling plan#3978):
+        ``own_budgets``, the row's own figure, which the box states, and
+        ``carried_in``, the money said beside it.  Each is missing in turn: a
+        form that lost the second in silence would show an own figure as though
+        it were the whole.
+
+        A REAL row rather than a stand-in, so the map left out is the only name
+        the render can be missing -- which is what lets the ``match`` be
+        specific rather than accepting any ``UndefinedError`` the template
+        happens to raise first.
         """
         import jinja2  # pylint: disable=import-outside-toplevel
 
@@ -287,17 +294,24 @@ class TestTheAmountFenceIsGone:
             template = app.jinja_env.get_template(
                 "grid/_transaction_quick_edit.html",
             )
+            maps = {
+                "own_budgets": own_amounts_by_key([txn], fragment_basis(txn)),
+                "carried_in": {txn.id: ()},
+            }
             with app.test_request_context("/"):
-                with pytest.raises(
-                    jinja2.exceptions.UndefinedError, match="budgets",
-                ):
-                    template.render(txn=txn, locked=False)
-                # And it RENDERS the resolved figure when the map is published,
-                # so the raise above is the missing map rather than the
+                for missing in maps:
+                    published = {
+                        name: value for name, value in maps.items()
+                        if name != missing
+                    }
+                    with pytest.raises(
+                        jinja2.exceptions.UndefinedError, match=missing,
+                    ):
+                        template.render(txn=txn, locked=False, **published)
+                # And it RENDERS the resolved figure when both are published,
+                # so the raises above are the missing map rather than the
                 # template being unrenderable.
-                html = template.render(
-                    txn=txn, locked=False, budgets=fragment_amounts(txn).budgets,
-                )
+                html = template.render(txn=txn, locked=False, **maps)
                 # The row is DERIVED, so the figure the box must carry is the
                 # price its definition states -- its own column is None.
                 assert 'value="500.00"' in html

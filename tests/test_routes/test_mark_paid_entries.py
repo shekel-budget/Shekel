@@ -339,29 +339,22 @@ class TestCreditStatusGuard:
 
 
 class TestPostPaidEntryMutation:
-    """A Paid row's purchases are closed to RE-PRICING and REMOVAL (X-au-c3).
+    """A Paid row closed from its purchases takes any change to them (plan#4901).
 
-    **This class asserted the opposite until plan step X-au-c3** -- deleting or
-    re-pricing a purchase on a Paid envelope re-derived its ``actual_amount``
-    from the new entry sum.  That is withdrawn (developer ruling, 2026-08-17):
-    re-deriving moves money in the OPTIMISTIC direction with no human act, and
-    carry-forward has already rolled the envelope's unspent remainder into the
-    next period's row, so shrinking the source's cost counts the same dollars
-    twice.
-
-    **ADDING one is a separate rule since plan step ``bank_import:X-f6a-3b``**
-    (developer ruling, 2026-08-18), and the two are not the same question.
-    Removing a purchase shrinks a recorded cost on nothing but the owner's
-    second thoughts.  Adding one to a row whose figure IS its purchases raises
-    that cost by exactly the figure a bank statement just showed -- the
-    PESSIMISTIC direction, and the whole of what the statement importer does.
-    A row closed at a STORED figure still refuses, because its gross cannot
-    rise and the purchase's own movement would be counted beside the covering
+    What the row recorded IS the sum of its purchases, so an add, a correction
+    and a removal each move it by exactly what the purchase moved.  A row
+    closed at a STORED figure refuses all three, because its gross cannot
+    follow and the purchase's own movement would be counted beside the covering
     movement that already carries the whole close (ruling **R-BAL80**).
 
+    A correction was refused from plan step X-au-c3 until ruling
+    **plan#4901**, while a carry kept a stored leftover in the next
+    paycheck's row; that leftover is worked out from this record now (ruling
+    **plan#3973**).
+
     The service-level controls live in
-    ``test_entry_service.test_a_settled_rows_purchases_are_closed
-    .TestASettledRowsPurchasesAreClosed`` and
+    ``test_entry_service.test_a_settled_rows_purchases
+    .TestASettledRowsPurchasesFollowItsFigure`` and
     ``test_entry_service.test_a_settled_row_gaining_a_purchase
     .TestASettledRowMayStillGAINAPurchase``; these grade the same rules on a
     row closed through the real ``mark-done`` route, and assert the second half
@@ -503,27 +496,27 @@ class TestPostPaidEntryMutation:
             assert settled_figure(txn) == Decimal("150.00")
             assert db.session.get(TransactionEntry, entry_ids[0]) is None
 
-    def test_entry_updated_after_paid_is_refused(
+    def test_entry_corrected_after_paid_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Re-pricing a purchase on a Paid row is refused and changes nothing."""
+        """One of two `$150.00` purchases corrected to `$250.00`: `$400.00`."""
         with app.app_context():
             txn_id, entry_ids = self._paid_envelope_at_300(
                 auth_client, seed_user, seed_periods,
             )
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.update_entry(
-                    entry_id=entry_ids[0],
-                    user_id=seed_user["user"].id,
-                    figure=typed(Decimal("250.00")),
-                )
+            entry_service.update_entry(
+                entry_id=entry_ids[0],
+                user_id=seed_user["user"].id,
+                figure=typed(Decimal("250.00")),
+            )
+            db.session.flush()
 
             txn = db.session.get(Transaction, txn_id)
-            assert settled_figure(txn) == Decimal("300.00")
+            assert settled_figure(txn) == Decimal("400.00")
             assert db.session.get(
                 TransactionEntry, entry_ids[0],
-            ).amount == Decimal("150.00")
+            ).amount == Decimal("250.00")
 
     def test_projected_entry_mutation_does_not_set_actual(
         self, app, auth_client, seed_user, seed_periods,

@@ -117,9 +117,9 @@ class ParsedStatement:
             for (ruling **R-BAL71**, plan step ``bank_import:X-f6b-1``).
             **What coverage reads, and it is the adapter's to state**: a CSV
             export states no range, so its adapter declares the first..last
-            line day; a feed sync declares the window it requested, so a
-            quiet day inside it is covered and a sync that returned no line
-            still covers what it asked for.  Every recorded line falls inside
+            line day; a source that states its own range declares that, so a
+            quiet day inside it is covered and a file showing no line
+            still covers its range.  Every recorded line falls inside
             it.
         declared_end: The last such day, inclusive.
         stated_balance: The balance the file's own header CLAIMS, or ``None``

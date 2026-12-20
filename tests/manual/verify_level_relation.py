@@ -25,7 +25,7 @@ What it captures, per account:
 * the bank side: ``covered_runs``, ``recorded_span``, the whole
   ``fold_bank_balances`` (every recorded run with its chosen anchor and its
   checkpoints, and every recorded day plus one either side) and
-  ``recorded_opening_before`` the first recorded day;
+  ``window_opening`` for a file on the first recorded day;
 * the cash side: ``resolve_anchor``, ``governing_anchor``,
   ``reconciled_through``, every ``cash_anchor_facts`` row,
   ``earliest_assertion_day``;
@@ -110,8 +110,12 @@ def _bank_side(account_id):
         folded = statement_import.fold_bank_balances(account_id, days)
     opening_before = None
     if span.first_day is not None:
-        opening_before = statement_import.recorded_opening_before(
-            account_id, span.first_day,
+        opening_before = statement_import.window_opening(
+            account_id,
+            statement_import.ParsedStatement(
+                external_account_id="", lines=[],
+                declared_start=span.first_day, declared_end=span.first_day,
+            ),
         )
     return {
         "covered_runs": _plain(runs),

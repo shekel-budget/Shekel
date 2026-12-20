@@ -304,10 +304,9 @@ def resolve_generation_plan(
     # never NAMED by the rule, which since plan step R10-a means RETIRED rather
     # than merely recreated.  ``_recurrence_maintain.rows_this_pass_may_maintain``
     # now selects on a period-id set filtered by the same derived end this line
-    # reads, off the same calendar, so the two halves are one predicate rather
-    # than two that have to agree.  Plan step C4-c dropped the column both used to
-    # read.
-    window = schedule.write_period_ids
+    # reads, off the same calendar.  Plan step C4-c dropped the column both used to
+    # read, and the two halves are one predicate since task plan#4809
+    # (``GenerationSchedule.writes_into``).
     placements = []
     # The composed door over the pass the schedule carries: its calendar is
     # the same memo ``schedule.calendar`` reads, so the schedule the rule is
@@ -324,9 +323,7 @@ def resolve_generation_plan(
             # the next schedule extend places it -- and since plan step C2-b2
             # it is the only way to get a placement with no period.
             continue
-        if period.period_id not in window:
-            continue
-        if effective_from is not None and period.end_date < effective_from:
+        if not schedule.writes_into(period, effective_from):
             continue
         placements.append(PlannedOccurrence(placement.occurrence, period))
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)

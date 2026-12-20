@@ -54,11 +54,13 @@ from app.services._recurrence_common import (
 )
 from app.services._recurrence_maintain import (
     MaintainOutcome,
+    NamedOccurrences,
     classify_maintain_work,
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDating
+from app.services.recurrence import period_of_occurrence
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.utils.log_events import BUSINESS, log_event
 
@@ -167,8 +169,72 @@ class DerivedRows(NamedTuple):
     added: dict
 
 
+def _ended_paycheck_of(rule, row, schedule, effective_from):
+    """Return the paycheck *row* is left over from, or ``None`` where the pass may delete it.
+
+    **Ruling plan#4960**: "editing a bill only removes unpaid ones from paychecks it can
+    still fill, never one left over from a paycheck that has ended."  The question is
+    where the RULE funds the date the row answers, never where the row sits: a bill moved
+    to a later paycheck, or funded from one by the rule before this edit, sits in a
+    paycheck the pass reaches while its own is over.  Measured before it: a $100.00 bill
+    due Feb 5 and funded by Feb 13's paycheck, its "Funded from" changed on Feb 14 to the
+    paycheck covering the date, was hard-deleted, and checking read $1,000.00 for $900.00.
+
+    **A date the saved schedule does not hold is two cases.**  One past its end the pass
+    may delete: the schedule's next extension writes it again.  One before the first
+    payday no pass ever writes, so its row is kept, dated from the paycheck it sits in.
+
+    Args:
+        rule: The definition's recurrence rule, the edit applied.
+        row: A row of the definition that answers an occurrence no placement names.
+        schedule: The pass's
+            :class:`~app.services.generation_schedule.GenerationSchedule`.
+        effective_from: The pass's bound.
+
+    Returns:
+        The :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None``.
+    """
+    calendar = schedule.calendar
+    own = period_of_occurrence(rule, row.occurs_on, calendar)
+    if own is not None:
+        return None if schedule.writes_into(own, effective_from) else own
+    if row.occurs_on < calendar.opening_bound():
+        return calendar.period_by_id(row.pay_period_id)
+    return None
+
+
+def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
+    """Return the occurrences this pass keeps rows for.
+
+    Args:
+        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a CLEARED
+            recurrence: no rule funds anything, so nothing is named or left over and
+            every row is an orphan.
+        existing: The rows the pass may touch.
+        schedule: See :func:`_ended_paycheck_of`.
+        effective_from: The pass's bound.
+
+    Returns:
+        The :class:`~app.services._recurrence_maintain.NamedOccurrences`.
+    """
+    if plan is None:
+        return NamedOccurrences(placements=(), leftovers={})
+    placed = {placement.occurrence for placement in plan.placements}
+    ended = {
+        row.occurs_on: _ended_paycheck_of(plan.rule, row, schedule, effective_from)
+        for row in existing
+        if row.occurs_on is not None and row.occurs_on not in placed
+    }
+    return NamedOccurrences(
+        placements=plan.placements,
+        leftovers={
+            occurrence: own for occurrence, own in ended.items() if own is not None
+        },
+    )
+
+
 def _derived_rows(
-    acts: MaintainActs, template, schedule, plan, work,
+    acts: MaintainActs, template, schedule, named, work,
 ) -> DerivedRows:
     """Return what *template* derives for each row *work* keeps or adds.
 
@@ -178,19 +244,17 @@ def _derived_rows(
         schedule: The pass's
             :class:`~app.services.generation_schedule.GenerationSchedule`, whose
             ``comes_on`` dates what a save adds to a card.
-        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a CLEARED
-            recurrence, which names no occurrence: *work* then keeps and adds nothing.
+        named: The pass's :class:`~app.services._recurrence_maintain.NamedOccurrences`,
+            whose paychecks date the rows.
         work: The classified :class:`~app.services._recurrence_maintain.MaintainWork`.
 
     Returns:
         The :class:`DerivedRows`.
     """
-    if plan is None:
+    funded_in = named.funded_in()
+    if not funded_in:
         return DerivedRows(kept={}, added={})
     dating = RowDating.of(template, comes_on=schedule.comes_on)
-    funded_in = {
-        placement.occurrence: placement.period for placement in plan.placements
-    }
     return DerivedRows(
         kept={
             row.id: acts.derive_for(
@@ -258,7 +322,8 @@ class RegenerationPreview(NamedTuple):
             from (:attr:`DerivedRows.kept`).  A field the class does not carry (the
             row's paycheck, its occurrence) the pass leaves as it is.
         retires: The ids of the rows it deletes: those whose occurrence the
-            rule no longer names and which carry nothing of the owner's.
+            rule no longer names, in a paycheck it could write into, and which
+            carry nothing of the owner's.
     """
 
     rewrites: dict
@@ -288,8 +353,9 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
     (:func:`regenerate_definition`, :func:`preview_regeneration`), so what a
     refusal is told the pass would do and what the pass does are one
     decision.  Three reads, in order: whose scenario it is, what the rule
-    names, which rows sit in the window; then each existing row is
-    classified against the rule, and what the definition derives for every
+    names, which rows sit in the window; then which of those rows are left over
+    from an ended paycheck (:func:`_named_by`), each existing row is
+    classified against both, and what the definition derives for every
     row the pass writes is stated.  Private because it is the pass's first
     act rather than a door -- a caller that wrote from it without the
     conflict raise in :func:`regenerate_definition` would report success
@@ -325,13 +391,13 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
     existing = rows_this_pass_may_maintain(
         row_selector_for(template, scenario_id), schedule, effective_from,
     )
+    named = _named_by(plan, existing, schedule, effective_from)
     work = classify_maintain_work(
-        row_selector_for(template, scenario_id), existing,
-        plan.placements if plan is not None else (),
+        row_selector_for(template, scenario_id), existing, named,
         with_records=acts.owner_records(existing),
         reattributed=acts.reattributed(existing, template),
     )
-    return _Decision(plan, work, _derived_rows(acts, template, schedule, plan, work))
+    return _Decision(plan, work, _derived_rows(acts, template, schedule, named, work))
 
 
 def preview_regeneration(
@@ -382,7 +448,9 @@ def regenerate_definition(
 
     Four outcomes, one per occurrence the pass considers:
 
-      1. the rule names the occurrence and an auto-generated row answers it --
+      1. the rule names the occurrence and an auto-generated row answers it, or
+         the row is left over from a paycheck that has ended
+         (:func:`_ended_paycheck_of`, ruling **plan#4960**) --
          the row is UPDATED in place from the definition's derived fields;
       2. the rule names it and nothing answers it -- a row is created;
       3. the rule NO LONGER names it -- the row is removed if it is empty, and

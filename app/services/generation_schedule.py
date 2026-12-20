@@ -39,10 +39,11 @@ costs is an ORDERING rule the write paths must keep, and the rule is stated at
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app.exceptions import RecurrenceWindowError
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCalendar
+from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.recurrence import RowsComeOn
 
 
@@ -231,6 +232,31 @@ class GenerationSchedule:
                 :meth:`~app.services.balance_at.BalanceContext.calendar`.
         """
         return self.ctx.calendar()
+
+    def writes_into(self, period: DerivedPeriod, effective_from: date | None) -> bool:
+        """Return whether a pass bounded by *effective_from* may write into *period*.
+
+        **The one statement of a pass's reach**, for the three questions asked of
+        it: which occurrences the rule names for this pass
+        (``recurrence_engine.resolve_generation_plan``), which rows the pass may
+        touch (``_recurrence_maintain.rows_this_pass_may_maintain``), and which of
+        those rows it could not write again and so keeps (ruling **plan#4960**,
+        ``recurrence_engine._pass``).  The first two spelled it apart until task
+        plan#4809; a row selected for a paycheck the rule was not read for is a row
+        retired by mistake.
+
+        Args:
+            period: A saved period of :attr:`calendar`.
+            effective_from: The caller's bound; a paycheck that ENDED before it is
+                out of reach, and the one it falls in is not.  ``None`` applies no
+                bound.
+
+        Returns:
+            ``True`` when the pass may write a row into *period*.
+        """
+        return period.period_id in self.write_period_ids and (
+            effective_from is None or period.end_date >= effective_from
+        )
 
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.

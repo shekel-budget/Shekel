@@ -438,7 +438,9 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          created, exactly as :func:`generate_for_template` would;
       3. the rule NO LONGER names the period -- the transfer is removed through
          ``transfer_service.delete_transfer`` if it carries nothing, and
-         RETAINED as a conflict if the owner has records against it;
+         RETAINED as a conflict if the owner has records against it; one left
+         over from a paycheck that ended before *effective_from* is updated as
+         the first kind is (ruling **plan#4960**);
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
@@ -778,8 +780,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     ]
 
     # **This is the ONLY path here that deletes**, and it is reached only when
-    # the rule stopped naming the row's OCCURRENCE (plan step R17) AND the
-    # transfer carries nothing
+    # the rule stopped naming the row's OCCURRENCE (plan step R17) in a paycheck
+    # this pass could write into (ruling plan#4960) AND the transfer carries nothing
     # of the owner's.  Routed through the canonical hard-delete path (Transfer
     # Invariant 4): ``delete_transfer`` takes both sides' records off the
     # books before the transfer goes and emits ``EVT_TRANSFER_HARD_DELETED``

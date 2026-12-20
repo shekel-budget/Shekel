@@ -11,7 +11,9 @@ drop the occurrence it answers: the rule stops naming it, and the maintain
 pass retires a row its rule no longer names (plan step R10-a) whenever a pass
 reaches that row's paycheck -- the save's own regeneration for a paycheck
 ending on or after the edit's effective date (today unless the owner types an
-earlier one), a later pass for an older one.  A row holding the owner's
+earlier one), a later pass for an older one.  (A pass keeps a row left over
+from a paycheck that ended before that pass's own date, ruling **plan#4960**,
+so an edit door asks of one only where it sits.)  A row holding the owner's
 records is retained with a notice instead; a record-free one is deleted and
 the forecast rises by its amount without a word.  The owner decides instead --
 marked paid it becomes a movement, cancelled it holds nothing -- and the doors
@@ -336,18 +338,23 @@ def _stranded_by(
         the definition's own accounts.  At an edit door the second question
         asks each row as the save LEAVES it (the round-7 review's M1): one
         its regeneration rewrites as rewritten, one it deletes not at all
-        (the first question still asks that one: R-PC90's loss).
+        (the first question still asks that one: R-PC90's loss).  The first asks
+        nothing of a row that regeneration KEEPS though its schedule drops it,
+        one left over from an ended paycheck (ruling **plan#4960**): this save
+        does not delete it, and a later one whose typed date reaches its
+        paycheck is graded itself, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)
-    dropped = (
-        {} if walk.resolved is None
-        else _dropped_rows(calendar, walk, model, planned)
-    )
     rewrites, retires = (
         ({}, frozenset()) if walk.save_pass is None
         else (walk.save_pass.rewrites, walk.save_pass.retires)
     )
+    dropped = {} if walk.resolved is None else {
+        row_id: found
+        for row_id, found in _dropped_rows(calendar, walk, model, planned).items()
+        if row_id not in rewrites
+    }
     held = rows_held_where_they_sit(
         walk.definition,
         (

@@ -6,7 +6,9 @@ amount, schedule or fields change, it MAINTAINS the rows the definition already
 generated: a row the rule still names is updated in place, a period the rule
 names with no row gets one, and a row the rule no longer names is retired --
 unless the owner has records against it, in which case the pass leaves it
-exactly as it found it and asks.
+exactly as it found it and asks, or it is left over from a paycheck that has
+ended, in which case it stays and takes the definition's fields (ruling
+**plan#4960**).
 
 **Until plan step R10-a this deleted every auto-generated row in the window and
 generated replacements** (ruling **R-R19**, finding **N-292**).  That was safe
@@ -65,6 +67,8 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          exactly as :func:`generate_for_template` would;
       3. the rule NO LONGER names the period -- the row is removed if it is
          empty, and RETAINED as a conflict if the owner has records against it;
+         a row left over from a paycheck that ended before *effective_from* is
+         updated as the first kind is (ruling **plan#4960**);
       4. the row answers NO occurrence at all (``occurs_on`` is NULL) -- it is
          left exactly as found and RETAINED as a conflict, because the
          definition has moved past a row it cannot place (finding
@@ -95,7 +99,11 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     being the one that keeps its purchases.
 
     **The pass and the rule share ONE bound and ONE domain, and since
-    pay-calendar plan step C2-f3c both are structural rather than upheld.**
+    pay-calendar plan step C2-f3c both are structural rather than upheld**
+    (``GenerationSchedule.writes_into``).  Sharing them is not enough to delete
+    by: a row INSIDE the domain can answer a date whose own paycheck is outside
+    it, which the rule was never asked about (finding plan#3036, the third
+    outcome above).
     They shared the bound before it too -- ``resolve_generation_plan`` resolved
     the ORM row before applying it, so both halves read the same STORED
     ``end_date`` -- and an adversarial review of C2-f3c corrected a draft of
@@ -393,7 +401,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     # **This is now the ONLY path here that deletes**, and it is reached only
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
-    # the row's PERIOD) AND the row carries nothing of the owner's -- no entry
+    # the row's PERIOD) in a paycheck this pass could write into (ruling
+    # plan#4960) AND the row carries nothing of the owner's -- no entry
     # at all (:func:`_rows_holding_owner_records`), so it has no posted leg to
     # reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted

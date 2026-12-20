@@ -158,7 +158,11 @@ class ReconcileFormReader(HTMLParser):
             return
         if tag == "input":
             kind = attributes.get("type", "text")
-            value = attributes.get("value", "")
+            # A ticked box or radio that states no value submits ``on``, which is
+            # what a browser sends; an empty string is what a door reads as unticked.
+            value = attributes.get(
+                "value", "on" if kind in {"checkbox", "radio"} else "",
+            )
             # **What this control COULD send.**  A checkbox or radio sends its
             # own value or nothing, so the pair is what a browser can produce;
             # any other field carries whatever the owner types, so only the

@@ -433,7 +433,8 @@ def rows_held_where_they_sit(
     (:func:`~app.services.balance_at.definition_books`) -- the edited
     object's own at an edit door.  The query loads only rows the books COULD
     hold (:func:`_could_be_held`), so the books-opening card, asking at every
-    render, never loads a schedule's future.
+    render, never loads a schedule's future -- and every row an edit rewrites,
+    whose stored date is not the one asked about.
 
     Args:
         definition: The transaction or transfer template.
@@ -453,12 +454,11 @@ def rows_held_where_they_sit(
     rewrites = {} if rewrites is None else rewrites
     _table_order, model, _template_fk = rows_of(definition)
     is_envelope = definition_books(definition, memo).is_envelope
+    worth_asking = _could_be_held(model, definition.user_id, memo)
+    if rewrites:
+        worth_asking = or_(worth_asking, model.id.in_(sorted(rewrites)))
     held = {}
-    for row in (
-        db.session.query(model)
-        .filter(*criteria, _could_be_held(model, definition.user_id, memo))
-        .all()
-    ):
+    for row in db.session.query(model).filter(*criteria, worth_asking).all():
         own = own_day_held(
             row, calendar, memo, is_envelope=is_envelope,
             rewrite=rewrites.get(row.id),
@@ -476,12 +476,11 @@ def _could_be_held(model, user_id: int, memo: dict):
     on start after the latest day any of the owner's accounts' books start
     and any day *memo* holds (a restatement's candidate).  So a row due after
     that day in a paycheck starting after it is never held -- a bound the
-    query filters by, never a books floor.  **It reads the STORED columns,
-    and a row an edit's regeneration rewrites is still never wrongly
-    dropped**: rewritten, it sits on its definition's accounts on the day its
-    walk names for an occurrence the books did not drop, so as a bill it is
-    never held, and as an envelope its own day is still the last day of the
-    paycheck it keeps, which starts no later.
+    query filters by, never a books floor.  **It reads the STORED columns, so
+    it speaks for no row an edit's regeneration rewrites**: a row left over from
+    an ended paycheck is kept on a day its walk may not name (ruling
+    **plan#4960**), and its stored date can fall after books that hold its new
+    one.  :func:`rows_held_where_they_sit` loads those beside it.
 
     **Each account's start is the database's own statement of it**,
     ``budget.account_books_opened_on`` (plan task plan#3960): a configured

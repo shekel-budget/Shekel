@@ -235,7 +235,8 @@ jobs:
       # runs; rulings plan#2351, plan#2449, plan#2829).  Beside them, the
       # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
       # sealed machines, and the filler that fetches what they need beforehand;
-      # plan#4458).  A job of its own, beside
+      # plan#4458) and ``forge/updates`` (that Renovate watches every version
+      # pinned here; plan#4379).  A job of its own, beside
       # lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in
       # the lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads
       # THIS file with, which is why the step follows the install.
@@ -259,6 +260,8 @@ jobs:
           pytest tools/update -c /dev/null -q
           pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/ci-inputs -c /dev/null -q
+          pylint forge/updates/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/updates -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04

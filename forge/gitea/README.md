@@ -381,7 +381,7 @@ there. It also replaces everything below the header of `secret-check/gitleaks.to
 release's `config/gitleaks.toml`, less the allowlists the header names, and lists in
 `known-findings` each finding the check makes of the file's own new lines, by the commit that adds
 them, as it lists the one 8.30.1's rules make of themselves. Then run the installer as in step 1 of
-the setup. Nothing watches for gitleaks's releases.
+the setup. Renovate proposes each new release (`forge/updates/renovate.yaml`).
 
 ## Backups
 

@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from tools.ci.arcs import REPO
-from tools.ci.plan_door import ALERT, Answer
+from tools.ci.plan_door import ALERT, DOOR, Answer
 from tools.update import alert
 
 _RUN = "https://github.com/owner/shekel/actions/runs/7"
@@ -78,6 +78,7 @@ def test_an_alert_the_plan_took_nothing_of_exits_1_saying_why(capsys, door, why)
 def test_main_with_a_secret_unset_sends_nothing_and_exits_1(monkeypatch, capsys):
     """Sent by the door's own client, with the alerts' key unset: nothing reaches a network,
     the job fails, and its line names the secret."""
+    monkeypatch.delenv(DOOR, raising=False)
     monkeypatch.setenv("PLAN_CI_ACCESS_ID", "the-client-id.access")
     monkeypatch.setenv("PLAN_CI_ACCESS_SECRET", "the-client-secret")
     monkeypatch.delenv(ALERT.key, raising=False)

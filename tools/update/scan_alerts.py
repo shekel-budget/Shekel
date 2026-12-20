@@ -69,7 +69,6 @@ Usage, from the checkout's root, with the installed ``quill`` on the path::
 from __future__ import annotations
 
 import argparse
-import json
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -80,7 +79,7 @@ from typing import TextIO
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
 from tools.quill import door
-from tools.update import scan
+from tools.update import host_teller, scan
 from tools.update.scan_seen import DEB
 from tools.update.teller import FAILED_MARK, block, capped
 
@@ -95,15 +94,9 @@ FAILURE = "the image scan"
 FAILED_TITLE = "The daily scan of production's image failed"
 #: What the refusal of a scan says before why.
 REFUSED = "the scan of production's image was refused: "
-#: ``quill alert`` as this command runs it: its inputs read from its standard input, a pipe
-#: this command writes them to, so they are written to no file.
-ALERT = ("quill", "alert", "--teller", TELLER, "--inputs-file", "/dev/stdin")
-#: The longest one ``quill alert`` may take: the installed client waits up to 60 s for an
-#: answer, and on an answer lost sends again for up to 60 s more, the last send waiting its own
-#: 60 s (the tracker's ``client/door.py`` ``ANSWER_SECONDS`` and ``client/cli.py``
-#: ``RESEND_FOR_SECONDS``, read 2026-12-13 at 2130683), so one still running after this has
-#: hung.
-ALERT_SECONDS = 300
+#: ``quill alert`` as this command runs it, and the longest one may take.
+ALERT = host_teller.command(TELLER)
+ALERT_SECONDS = host_teller.ALERT_SECONDS
 #: The exit statuses, ``quill alert``'s and this command's alike: taken, refused, failed.
 TAKEN, REFUSED_STATUS, FAILED_STATUS = 0, 1, 2
 
@@ -161,8 +154,7 @@ def alerted(inputs: Mapping[str, object]) -> int:
     or :data:`FAILED_STATUS` for any other, and for one that could not be run or did not finish
     within :data:`ALERT_SECONDS`, saying so."""
     try:
-        done = subprocess.run(ALERT, input=json.dumps(inputs).encode("utf-8"),
-                              capture_output=True, timeout=ALERT_SECONDS, check=False)
+        done = host_teller.asked(ALERT, inputs, ALERT_SECONDS)
     except subprocess.TimeoutExpired as error:
         _said(error.stderr, error.stdout)
         _say(f"failed: quill alert did not finish within {ALERT_SECONDS} s", sys.stderr)

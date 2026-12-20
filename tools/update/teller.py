@@ -7,6 +7,8 @@ told, the plan deciding which.
   the door's client (:mod:`tools.ci.plan_door`, ruling plan#4321): the daily queue
   (:mod:`tools.update.queue`) and the alert of a failed run (:mod:`tools.update.alert`), each
   under its teller's name, the writer the plan records (:data:`UPDATE`, :data:`IMAGE_BUILD`).
+- **A tool on this computer** sends through the installed ``quill alert``
+  (:mod:`tools.update.host_teller`).
 - **Each teller's words** are Markdown the plan shows as they are, its own lines after them, so
   a teller closes every construct it opens: what it quotes from elsewhere goes in a code block
   fenced past every run of backticks it holds (:func:`block`).  A card's title is cut to what

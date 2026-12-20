@@ -42,7 +42,8 @@ and only in the files that pin versions (:func:`pins_versions`):
   installs.  A package with a wheel keeps one, and one with none (psycopg-c, which the
   image compiles against its own libpq) gains none (:func:`_judge`).
 - a ``FROM`` line of the ``Dockerfile`` and an ``image:`` line of a compose file
-  (``docker-compose*.yml``), each pinning an image by tag and digest
+  (``docker-compose*.yml`` at the root, and ``forge/updates/docker-compose.yml``, below), each
+  pinning an image by tag and digest
   (``name:<version><variant>@sha256:<digest>``): only the tag's version and the digest
   move, the image's name, the tag's variant (``-alpine``) and the rest of the line as they
   were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, say,
@@ -67,6 +68,11 @@ and only in the files that pin versions (:func:`pins_versions`):
   raised, which the landing check reports as a change it could not judge and the daily
   queue as a pull request it failed on, each failing closed, never as a change needing a
   card.
+
+**Of what ``forge/`` pins, one file alone moves with no card**: the compose file that runs
+Renovate (plan#4379), whose service starts from ``dev``'s tip, so a move landed is a move
+installed.  The rest (Gitea, its database, the CI machines' downloads) is installed by hand, so a
+session takes each.
 
 Every other line of those files is as it was, byte for byte: each file is read as git holds
 it, refused when its bytes decode to no text (:func:`_text`, which every file this module
@@ -230,13 +236,16 @@ _GITHUB = "https://github.com"
 #: so a repository GitHub answers for with a request for credentials (one it does not hold)
 #: is a refusal rather than a wait on a terminal no one watches.
 _NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0"}
+#: An image a compose file runs: its ``image:`` line.
+_SERVICE = _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
+                 "the version in its image's tag and its digest")
 #: How each file that pins versions a line each pins them: the rule of the first pattern its
 #: path matches whole (``PurePath.full_match``, whose ``*`` crosses no ``/``).
 _LINES = (
     (DOCKERFILE, _Pins(re.compile(rf"\s*(?i:FROM)\s+(?:--\S+\s+)*{_IMAGE}(?:\s.*)?"),
                        "the version in its image's tag and its digest")),
-    ("docker-compose*.yml", _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
-                                  "the version in its image's tag and its digest")),
+    ("docker-compose*.yml", _SERVICE),
+    ("forge/updates/docker-compose.yml", _SERVICE),
     (".github/workflows/*.yml", _USES),
     (".github/actions/*/action.yml", _USES),
 )

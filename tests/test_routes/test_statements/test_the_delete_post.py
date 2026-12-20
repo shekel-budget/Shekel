@@ -137,7 +137,8 @@ class TestTheDeletePost:
     ):
         """Plan step ``bank_import:X-gi-4``, finding **N-470**.
 
-        A later import placed its stated balance on a day whose evidence
+        A later import, opening the day after the first ends, placed its
+        stated balance at the end of a stretch of days that
         included the lines this delete removes, so that placement is released
         with them (``release_anchors_from``) and the account holds no checked
         balance from it.  ``ImportRemoval.anchors_released`` said of itself
@@ -151,14 +152,14 @@ class TestTheDeletePost:
         _upload(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
-                (date(2026, 3, 5), "-10.00", "POINT OF SALE DEBIT L340 X"),
+                (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
             ])),
             filename="later.csv",
         )
         later = db.session.query(StatementImport).filter(
             StatementImport.id != first.id,
         ).one()
-        assert _placed_on(seed_user["account"].id, later.id) == date(2026, 3, 5)
+        assert _placed_on(seed_user["account"].id, later.id) == date(2026, 3, 4)
 
         response = self._delete(
             auth_client, seed_user["account"].id, first.id,
@@ -275,7 +276,7 @@ class TestTheDeletePost:
         _upload(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
-                (date(2026, 3, 5), "-10.00", "POINT OF SALE DEBIT L340 X"),
+                (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
             ])),
             filename="later.csv",
         )
@@ -311,7 +312,7 @@ class TestTheDeletePost:
         _upload(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
-                (date(2026, 3, 5), "-10.00", "POINT OF SALE DEBIT L340 X"),
+                (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
             ])),
             filename="later.csv",
         )

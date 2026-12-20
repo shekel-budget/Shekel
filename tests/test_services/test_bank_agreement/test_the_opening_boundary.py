@@ -8,7 +8,7 @@ from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_outstanding_difference import _assert_balance, _opened_on, _settle
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _FILE_CHAIN, _ZERO, _agreement, _day
 

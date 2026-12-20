@@ -196,7 +196,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
     account alone -- the scoping this file exists for.
     """
 
-    def test_lines_by_import_keys_each_imports_COUNT_and_EARLIEST_day(
+    def test_lines_by_import_keys_each_imports_COUNT_and_DAYS(
         self, app, db, seed_user,
     ):
         """Three facts per import: it is keyed, counted and dated from its lines.
@@ -207,20 +207,28 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         removes nothing, and BOTH are absent rather than zero -- which is the
         reading the act gives an absence: nothing removed, so nothing
         released.  *Until that step the first import owned the three and the
-        re-import owned none.*  The later import alone holds its one line.
+        re-import owned none.*  The later import alone holds its three lines,
+        two of them on one day: a day is listed once, earliest first.
         """
         account = seed_user["account"]
         first = _record(seed_user, account, _ENTRIES)
         again = _record(seed_user, account, _ENTRIES, file_name="again.csv")
         later = _record(
             seed_user, account,
-            [(date(2026, 3, 9), "-99.00", "LATER")], file_name="later.csv",
+            [
+                (date(2026, 3, 9), "-99.00", "LATER"),
+                (date(2026, 3, 11), "-1.00", "LATER STILL"),
+                (date(2026, 3, 11), "-2.00", "AND AGAIN"),
+            ],
+            file_name="later.csv",
         )
 
         owned = lines_by_import(account.id)
 
         assert owned == {
-            later.import_id: OwnedLines(count=1, earliest=date(2026, 3, 9)),
+            later.import_id: OwnedLines(
+                count=3, days=(date(2026, 3, 9), date(2026, 3, 11)),
+            ),
         }
         assert first.import_id not in owned
         assert again.import_id not in owned
@@ -345,10 +353,11 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         """The page's row carries what deleting it would release and forget.
 
         Two imports: the first names two merchants and is placed at 03-04;
-        the second adds a line on 03-09 and is placed there.  Deleting the
-        FIRST releases the second's placement (03-09 is at or after 03-02, the
-        earliest day the first's lines post on) and forgets both merchants;
-        deleting the SECOND releases nothing (03-04 is before 03-09) and
+        the second adds a line on 03-05 and is placed there.  Deleting the
+        FIRST releases the second's placement (03-05 ends the one stretch of
+        days that opens on 03-02, the earliest day the first's lines post on)
+        and forgets both merchants;
+        deleting the SECOND releases nothing (03-04 is before 03-05) and
         forgets nothing.  Both directions are asserted because either alone
         is satisfied by a constant.
         """
@@ -356,7 +365,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         first = _record(seed_user, account, _NAMED)
         second = _record(
             seed_user, account,
-            [(date(2026, 3, 9), "-12.00", "POINT OF SALE DEBIT L340 X")],
+            [(date(2026, 3, 5), "-12.00", "POINT OF SALE DEBIT L340 X")],
             file_name="second.csv",
         )
 

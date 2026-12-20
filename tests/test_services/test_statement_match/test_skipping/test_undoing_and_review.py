@@ -13,7 +13,7 @@ from app.services.statement_match import Tab, reconcile_page, review_set, skip_l
 from app.services.statement_match._undisposed import undisposed_lines
 from tests._ledger_reads import account_net
 from tests._test_helpers import open_books_before_the_first_assertion
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

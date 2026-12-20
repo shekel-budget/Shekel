@@ -19,8 +19,8 @@ day} + {the day the window ends, or the day the header names if earlier}``,
 bounded above by the day the header itself names.  **The line days and the
 stated day, NOT every day of the window** (ruling **R-BAL74**, amending
 **R-BAL71**'s candidate clause; developer 2026-09-18 on X-f6b-1's adversarial
-review): a feed sync that returned no line
-since the last one still places the bank's figure on the day the bank stated
+review): a source that declares its own window, and shows no line since
+its last file, still places the bank's figure on the day the bank stated
 it, because that day is a candidate in its own right; a CSV, whose window is
 its own line extremes, keeps exactly the candidates it had.  The build's
 first cut took EVERY day of the window and named the LATEST satisfying one,
@@ -55,13 +55,16 @@ RECORDED history too, and an adversarial review reproduced it rejecting an
 honest export while blaming the file for the app's own stale anchor.
 
 **An anchor is a conclusion drawn from lines, so the doors that CHANGE lines
-release it** (:func:`release_anchors_from`).  Recording a line at or before an
-anchor's day means that anchor was solved without it; deleting an import means
-the lines it was solved against are gone.  Both were reproduced as silently
-wrong openings -- `$150.00` on the delete path -- before the release existed.
-Releasing rather than re-solving is deliberate: the next import re-establishes
-an anchor from evidence that is present, where a re-solve would be the app
-inferring its way around facts that moved underneath it.
+release it** (:func:`release_anchors_from`).  Recording a line inside the
+unbroken stretch of days that were imported when an anchor was worked out
+means that anchor was solved without it; deleting an import means the lines it
+was solved against are gone.  Both were reproduced as silently wrong openings
+-- `$150.00` on the delete path -- before the release existed.  A line outside
+that stretch changes nothing the anchor rests on, and releases nothing
+(:class:`LineChange`, ruling **plan#4890**).  Releasing rather than re-solving
+is deliberate: the next import re-establishes an anchor from evidence that is
+present, where a re-solve would be the app inferring its way around facts that
+moved underneath it.
 
 **A placed anchor is a LEVEL, and a release is an APPENDED withdrawal** (plan
 step ``balance:X-bj-1``, rulings **R-IS** and **R-JN**).  The solved day and
@@ -80,7 +83,7 @@ relation is append-only at the database tier as its siblings are.
 module's, and the split is the walk/fold one the cash side already pays for: a
 FOLD is a balance, a walk is a fact.  This module decides which DAY a claimed
 figure is for; that one turns a settled anchor plus the recorded lines into a
-balance for any day, and :func:`recorded_opening_before` is one of its two
+balance for any day, and :func:`window_opening` is one of its two
 readers.  Keeping the arithmetic there is what stops the report added at plan
 step ``bank_import:X-f6e-2`` becoming a second statement of it.
 
@@ -97,10 +100,16 @@ from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import AnchorRelease
 
-from ._balance import fold_bank_balances, standing_bank_levels
+from ._balance import (
+    BankBalances,
+    Placement,
+    fold_bank_balances,
+    placements_of,
+    standing_bank_levels,
+    walk_rank,
+)
 from ._errors import StatementBalanceUnexplained
 from ._integrity import opening_balance
 from ._line import ParsedStatement
@@ -162,6 +171,10 @@ class ImportedBalance:
     call a proven placement a guess.  So the receipt -- which holds this value
     -- can say it and the imports TABLE, which reads stored rows, cannot.
     Giving it a column is a schema decision this step did not take.
+    :attr:`opening_known` is the same kind of fact for the same reason (plan
+    step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI35**): why an
+    unplaced figure was not placed is known at the resolve, so the receipt
+    names the cause and the table's badge names both.
 
     Attributes:
         stated: The figure the file's header claims, verbatim.
@@ -183,9 +196,20 @@ class ImportedBalance:
             receipt reads an import whose level has just been written and
             can carry no release.  ``None`` with :attr:`effective_on` ``None``
             means the figure was never placed.
+        opening_known: Whether the resolve had an opening to check the claim
+            against -- the file's own chain, the recorded walk, or a
+            recorded balance on one of the file's own days worked back to
+            its first (``True``) -- or none: nothing recorded reached the
+            file (a coverage gap), or the account's record priced no day at
+            all (``False``).  Known only at
+            the resolve, like :attr:`day_is_solved`, so the read model leaves
+            it ``None``.  The receipt reads it to say WHY an unplaced figure
+            was not placed (ruling **bank_import:R-BI35**): "no day
+            reconciles it with what was recorded" and "nothing recorded
+            reaches it" call for different acts of the owner.
         day_is_solved: Whether :attr:`effective_on` was WORKED OUT from a
             balance the app already held, rather than assumed.  ``False`` for
-            an unplaced figure and for the third arm of :func:`resolve_anchor`,
+            an unplaced figure and for the last arm of :func:`resolve_anchor`,
             which has nothing to solve against and takes the file's last line.
 
             **The two are not the same quality of fact, and the evidence ladder
@@ -207,6 +231,7 @@ class ImportedBalance:
     effective_on: date | None
     evidence: StatementBalanceEvidenceEnum | None
     day_is_solved: bool = False
+    opening_known: "bool | None" = None
     release: PlacementRelease | None = None
 
     @property
@@ -240,6 +265,25 @@ class KnownOpening:
 
     amount: Decimal
     evidence: StatementBalanceEvidenceEnum
+
+
+@dataclass(frozen=True)
+class CoverageGap:
+    """Nothing recorded reaches this window, though the record prices other days.
+
+    Ruling **bank_import:R-BI35** (plan step ``bank_import:X-f6b-2``): what
+    :func:`window_opening` answers when no run of the account's recorded
+    lines prices the day before a window's first day or any day inside the
+    window, while some run IS anchored -- a span nobody imported lies between
+    them.  *It answered a window the record reached only from INSIDE the same
+    way until rulings **plan#4859** and **plan#4870***.  A value of its own
+    rather than the ``None`` a first import gets, because the two send
+    :func:`resolve_anchor` to different arms: a first import has nothing to
+    check against and ASSUMES a day, saying so; a window after a gap has a
+    record that could have checked it and did not reach, so its claim is
+    recorded UNSOLVED and places no level.  It carries nothing: the window's
+    own first day is the receipt's to name.
+    """
 
 
 def weaker_of(
@@ -290,7 +334,7 @@ def _candidate_days(parsed: ParsedStatement) -> "list[date]":
     The day before the declared window (a figure that IS the opening states a
     balance no line has moved), every day the file shows a line on, and the
     last day the bank could be stating for -- the window's end, or the day
-    the header names where that is earlier -- so a sync over a quiet window
+    the header names where that is earlier -- so a file over a quiet window
     lands on the day the bank stated.  Deduplicated: for a CSV the window's
     end IS its last line day.
 
@@ -395,82 +439,231 @@ def _refuse_self_contradiction(
     )
 
 
-def recorded_opening_before(
-    account_id: int, day: date,
+def _held_at_end_of(
+    folded: BankBalances, day: date,
 ) -> "KnownOpening | None":
-    """Return what this account's RECORDED statements say it held before *day*.
+    """Return the balance *folded* priced at the end of *day*, as an opening.
 
-    **The balance before any line posted on *day* is the balance at the END of
-    the day before it**, so this asks :func:`~._balance.fold_bank_balances` for
-    that one day rather than restating the walk.  That is not tidiness: this
-    function and the report added at plan step ``bank_import:X-f6e-2`` both
-    answer "what does the bank's own record say this account held", and two
-    spellings of one quantity is the shape that put ``$15.96`` between the cash
-    scalar and the cash series on the real Checking account.
+    The one place a priced day becomes a :class:`KnownOpening`, so every
+    opening carries the same cap.
+
+    **Never stronger than ``corroborated``.**  Reaching an answer here means
+    two statements agree, which is exactly what that level means.  The cap is
+    applied HERE and not in the fold because it states what an opening's
+    reader learned: a report displaying the same figure learns nothing new
+    and carries the anchor's own strength unchanged.
+
+    **And never stronger than the anchor that PRICED the day** (plan step
+    ``balance:X-bj-1b``, ruling **R-BAL66**), so an anchor the app merely
+    assumed yields an assumption rather than laundering itself into a
+    determination.  The walk anchors per run, and
+    :meth:`~._balance.BankBalances.anchor_for` names that anchor off the same
+    membership the price came from: a file continuing an assumed run opens
+    with a SOLVED day held ``uncorroborated``.  A checkpoint in that run that
+    disagrees with the walk changes nothing here: it is reported on the
+    agreement page, and by rank it is the weaker of the two figures.
 
     Args:
-        account_id: The account to walk.
-        day: The day to answer for; the balance returned is the one BEFORE any
-            line posted on it.
+        folded: A fold that sampled *day*.
+        day: The day whose end balance is wanted.
 
     Returns:
-        The :class:`KnownOpening`, or ``None`` when no run of this account's
-        recorded lines holds a standing bank level that reaches the day
-        before *day*.
-
-    **The evidence comes back with the figure, and never stronger than
-    ``corroborated``.**  Reaching an answer here means two statements agree,
-    which is exactly what that level means -- and :func:`weaker_of` caps it at
-    the anchor's own strength, so an anchor the app merely assumed yields an
-    assumption rather than laundering itself into a determination.  **The cap
-    is applied HERE and not in the fold**, because it states what THIS reader
-    learned: a report displaying the same figure learns nothing new and carries
-    the anchor's own strength unchanged.
-
-    **The anchor it is capped against is the one that PRICED the day** (plan
-    step ``balance:X-bj-1b``, ruling **R-BAL66**): the walk anchors per run,
-    so the day before a file's first line is walked from the anchor of the
-    run it sits in, and :meth:`~._balance.BankBalances.anchor_for` names that
-    anchor off the same membership the price came from.  A file continuing an
-    assumed run therefore opens with a SOLVED day held ``uncorroborated``,
-    where the account-wide walk gave it no opening and a guessed day.  A
-    checkpoint in that run that disagrees with the walk changes nothing here:
-    it is reported on the agreement page, and by rank it is the weaker of the
-    two figures.
-
-    **Coverage is why this can answer ``None`` on an account that HAS an
-    anchor**, and the direction it fails in is deliberate.  The walk is only
-    exact if every line between the anchor and *day* is recorded; a gap between
-    two imports means lines nobody has imported, and summing across one yields
-    a confident wrong number.  The fold leaves such a day out of its result, and
-    answering ``None`` here sends the caller to ``uncorroborated``, which the
-    receipt SAYS -- an unchecked anchor the owner is told about beats a checked
-    one that is false.
+        The :class:`KnownOpening`, or ``None`` when no run prices the day.
     """
-    day_before = day - timedelta(days=1)
-    folded = fold_bank_balances(account_id, [day_before])
-    balance = folded.balances.get(day_before)
+    balance = folded.balances.get(day)
     if balance is None:
         return None
     return KnownOpening(
         amount=balance,
         evidence=weaker_of(
             StatementBalanceEvidenceEnum.CORROBORATED,
-            folded.anchor_for(day_before).evidence,
+            folded.anchor_for(day).evidence,
         ),
     )
 
 
+def _opening_worked_back(
+    parsed: ParsedStatement, folded: BankBalances,
+) -> "KnownOpening | None":
+    """Return the file's opening worked back from a balance known INSIDE its window.
+
+    Rulings **plan#4859** and **plan#4870**: a file that starts before an
+    earlier one holds the lines nobody had recorded, so a balance the record
+    already prices on one of the file's days reaches the file's first day
+    through the file's own lines::
+
+        opening = balance at the end of day d - sum(file lines through d)
+
+    File 1 holds 03-05 ``-10.00`` and 03-10 ``-5.00`` and placed ``965.00``
+    on 03-10; file 2 runs 03-01 to 03-12 and adds ``-20.00`` on 03-01.  The
+    record prices 03-04 at ``965.00 + 15.00 = 980.00``, so the account held
+    ``980.00 + 20.00 = 1,000.00`` before 03-01.  Until the rulings that window
+    read as a :class:`CoverageGap`: its claim was placed nowhere while its
+    fresh lines withdrew the ``965.00``.
+
+    **``d`` is the day before a recorded run's first day**, which the run
+    prices and which is inside the window whenever the run reaches the window
+    and not the day before it.  So the recorded days are walked by the one
+    fold, over the lines their balance was worked out with, exactly as they
+    are when the record reaches the day before the window; the file's own
+    lines carry only the days nothing recorded.  Where the file adds a line
+    inside the recorded stretch, the opening is therefore unmoved by it.
+
+    **Two runs may begin inside one window, and the walk's own rule picks**
+    (:func:`~._balance.walk_rank`: the strongest anchor, then the latest),
+    because the import is about to merge them into one run that rule anchors.
+    Where the two disagree the weaker moves nothing (ruling **R-BAL66**); it
+    is the agreement page's checkpoint to report while it stands.
+
+    Args:
+        parsed: The file: its lines and the window it declares.
+        folded: The fold over every day of that window, in which the day
+            before the window is unpriced.
+
+    Returns:
+        The :class:`KnownOpening`, no stronger than the balance it was worked
+        back from, or ``None`` when no anchored run begins inside the window.
+    """
+    begun_inside = [
+        run for run in folded.runs
+        if run.anchor is not None
+        and parsed.declared_start
+        <= run.first_day - _ONE_DAY
+        <= parsed.declared_end
+    ]
+    if not begun_inside:
+        return None
+    run = max(
+        begun_inside,
+        key=lambda run: walk_rank(run.anchor.evidence, run.anchor.day),
+    )
+    known_on = run.first_day - _ONE_DAY
+    held = _held_at_end_of(folded, known_on)
+    return KnownOpening(
+        amount=held.amount - sum(
+            (
+                line.amount for line in parsed.lines
+                if line.posted_on <= known_on
+            ),
+            Decimal("0.00"),
+        ),
+        evidence=held.evidence,
+    )
+
+
+def window_opening(
+    account_id: int, parsed: ParsedStatement,
+) -> "KnownOpening | CoverageGap | None":
+    """Return what this account's RECORDED statements say *parsed* opens on.
+
+    **The balance before the window's first line is the balance at the END of
+    the day before it**, so this asks :func:`~._balance.fold_bank_balances` for
+    that day rather than restating the walk.  That is not tidiness: this
+    function and the report added at plan step ``bank_import:X-f6e-2`` both
+    answer "what does the bank's own record say this account held", and two
+    spellings of one quantity is the shape that put ``$15.96`` between the cash
+    scalar and the cash series on the real Checking account.
+
+    **Three answers, from the ONE fold** (ruling **bank_import:R-BI35**, plan
+    step ``bank_import:X-f6b-2``): the opening, priced -- on the day before
+    the window, or failing that worked back from a day inside it
+    (:func:`_opening_worked_back`, rulings **plan#4859** and **plan#4870**);
+    a :class:`CoverageGap`, when the record prices neither while some run of
+    it is anchored; or ``None``, when no run is anchored at all and so the
+    record prices no day.  The import door resolves a file's claim against
+    this (:func:`resolve_anchor`), and the last two are why: a true first
+    import has nothing to check against, and a window after a gap had a record
+    that did not reach it.  Whether ANY run is anchored is read off the same
+    fold (:attr:`~._balance.BankBalances.prices_any_day`) rather than by
+    asking for the standing levels a second time -- the held cut of this step
+    did that, and also counted a standing level no run reaches, which prices
+    nothing and would have left every later claim unsolved for good.
+
+    Args:
+        account_id: The account to walk.
+        parsed: The file being imported, none of it recorded yet: its window,
+            and the lines a balance inside the window is worked back over.
+
+    Returns:
+        The :class:`KnownOpening`, a :class:`CoverageGap`, or ``None``, as
+        above.
+
+    **It must be read before the file's own lines are recorded**: they extend
+    the runs this reads, and they can withdraw the very level it works back
+    from (:func:`release_anchors_from`).
+    """
+    day_before = parsed.declared_start - _ONE_DAY
+    folded = fold_bank_balances(
+        account_id,
+        [
+            day_before + _ONE_DAY * count
+            for count in range((parsed.declared_end - day_before).days + 1)
+        ],
+    )
+    opening = _held_at_end_of(folded, day_before)
+    if opening is not None:
+        return opening
+    if not folded.prices_any_day:
+        return None
+    worked_back = _opening_worked_back(parsed, folded)
+    return CoverageGap() if worked_back is None else worked_back
+
+
+@dataclass(frozen=True)
+class LineChange:
+    """Which recorded days one act changes lines on.
+
+    **A placement rests on the days that were imported when it was worked
+    out** (:class:`~._balance.Placement`, ruling **plan#4890**), and a change
+    on any other day leaves it exactly as well founded as it was: the day lies
+    after it, before its stretch began, across a span nobody had imported, or
+    in a file imported since.
+
+    A March file added beside an August one is the case: August proves
+    ``1,985.00`` on 08-21 over a stretch opening 08-03, and March's lines are
+    in no part of it.  Until ruling **plan#4869** every placement at or after
+    the earliest changed day went, so the older file withdrew August's proven
+    balance and left August priced by nothing (finding **plan#4871**).  Until
+    **plan#4890** the stretch was read as it stood at the act, so importing
+    03-01..03-12 beside a 03-05..03-10 file and deleting it again withdrew the
+    ``965.00`` the shorter file had proved alone.
+
+    Attributes:
+        days: EVERY day the act records a line on, or removes one from.  One
+            placement may rest on some of them and another on others, so no
+            single day answers for the act.
+        import_id: The import whose lines these are, whose OWN placement is
+            left alone, or ``None`` to leave none out.
+    """
+
+    days: "tuple[date, ...]"
+    import_id: "int | None" = None
+
+    def undercuts_from(self, placement: Placement) -> "date | None":
+        """Return the earliest changed day *placement* rests on.
+
+        Args:
+            placement: The placement asked about.
+
+        Returns:
+            The day, or ``None`` when the act changes nothing it rests on.
+        """
+        return min(
+            (day for day in self.days if placement.rests_on(day)),
+            default=None,
+        )
+
+
 def resting_on(
-    standing: "list[AccountAnchorHistory]", day: date,
-    except_import_id: "int | None" = None,
-) -> "list[AccountAnchorHistory]":
-    """Return which of *standing* rest on lines at or after *day*.
+    standing: "list[Placement]", change: LineChange,
+) -> "list[Placement]":
+    """Return which of *standing* rest on lines *change* changes.
 
     **THE predicate, stated once** (plan step ``bank_import:X-gr``, finding
-    **BI-490**, rule 14).  A placement is a conclusion drawn from the lines at
-    or before its own day, so a placement on or after *day* rests on lines a
-    change at *day* touches.  :func:`release_anchors_from` acts on this list;
+    **BI-490**, rule 14).  A placement is a conclusion drawn from the lines in
+    the stretch of days that were imported when it was worked out
+    (:meth:`LineChange.undercuts_from`, ruling **plan#4890**).
+    :func:`release_anchors_from` acts on this list;
     the delete confirmation counts it BEFORE the rows go
     (:func:`~._reads.import_history`), and the receipt counts it after -- and
     because both reach this one function, the confirmation cannot count
@@ -479,30 +672,29 @@ def resting_on(
     spelling of the same question.
 
     Args:
-        standing: :func:`~._balance.standing_bank_levels`' rows.
-        day: The earliest day whose lines changed.
-        except_import_id: An import whose own level is left alone -- the one
-            whose write this is -- or ``None``.
+        standing: :func:`~._balance.placements_of` over
+            :func:`~._balance.standing_bank_levels`' rows.
+        change: The act's :class:`LineChange`.
 
     Returns:
         The members of *standing* the change undercuts, in *standing*'s order.
     """
     return [
-        level for level in standing
-        if level.observed_on >= day
-        and level.statement_import_id != except_import_id
+        placement for placement in standing
+        if placement.level.statement_import_id != change.import_id
+        and change.undercuts_from(placement) is not None
     ]
 
 
-def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
-    """Withdraw every standing anchor a line change on or after *day* undercut.
+def release_anchors_from(account_id: int, change: LineChange) -> int:
+    """Withdraw every standing anchor *change* undercut.
 
-    **An anchor is a conclusion drawn from the lines recorded at or before its
-    own day, so a write that changes those lines takes the conclusion with
-    it.**  Both doors that change them call this:
-    :func:`~._record.record_statement` with the earliest day it freshly
-    recorded, and :func:`~._undo.delete_import` with the earliest day whose
-    lines it is about to remove.  Which levels go is :func:`resting_on`'s
+    **An anchor is a conclusion drawn from the lines recorded over the days
+    that were imported when it was worked out, so a write that changes those
+    lines takes the conclusion with it.**  Both doors that change them call
+    this: :func:`~._record.record_statement` with every day it freshly
+    recorded a line on, and :func:`~._undo.delete_import` with every day it is
+    about to remove one from.  Which levels go is :func:`resting_on`'s
     answer over :func:`~._balance.standing_bank_levels`; this function only
     writes.
 
@@ -513,10 +705,10 @@ def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
 
     Args:
         account_id: The account whose anchors to examine.
-        day: The earliest day whose lines changed.
-        import_id: The import whose lines changed -- the cause the release
+        change: The act's :class:`LineChange`.  Its ``import_id`` is the
+            import whose lines changed -- the cause the release
             records, and the import whose OWN level is never released by its
-            own lines.  ONE parameter for both roles because they are one
+            own lines.  ONE field for both roles because they are one
             import at both doors: the recording import solved its level
             against its own complete line list, so those lines never undercut
             it; the delete door names the DOOMED import here before deleting
@@ -543,19 +735,24 @@ def release_anchors_from(account_id: int, day: date, import_id: int) -> int:
     next import re-establishes an anchor from evidence that is actually
     present, and until then the account honestly holds none.
     """
-    released = resting_on(standing_bank_levels(account_id), day, import_id)
-    for level in released:
+    released = resting_on(
+        placements_of(account_id, standing_bank_levels(account_id)), change,
+    )
+    for placement in released:
         db.session.add(AnchorRelease(
             account_id=account_id,
-            anchor_id=level.id,
-            released_by_import_id=import_id,
-            lines_changed_from=day,
+            anchor_id=placement.level.id,
+            released_by_import_id=change.import_id,
+            # The day THIS level was undercut from, not the act's earliest: a
+            # long export can add a line before the stretch and another inside
+            # it, and the badge says "a line this was worked out without".
+            lines_changed_from=change.undercuts_from(placement),
         ))
     return len(released)
 
 
 def resolve_anchor(
-    parsed: ParsedStatement, recorded: "KnownOpening | None",
+    parsed: ParsedStatement, recorded: "KnownOpening | CoverageGap | None",
 ) -> "ImportedBalance | None":
     """Return what this file determines about its own stated balance.
 
@@ -565,21 +762,27 @@ def resolve_anchor(
             fields are ``None`` together, which the adapter holds and this
             refuses to depend on: a function whose whole job is to be total
             over its inputs may not rest a guard on another module's
-            invariant.  The lines may be EMPTY (a feed sync over a quiet
-            window states a balance and no line); only the file-chain arm
+            invariant.  The lines may be EMPTY (a source that declares its
+            own window can state a balance over a quiet one); only the
+            file-chain arm
             reads a line, and an empty file carries no chain.
-        recorded: What the account's already-recorded statements say it held
-            before the window's first day, with the strength of that claim,
-            or ``None`` when they do not say.
+        recorded: What the account's already-recorded statements say this
+            window opens on (:func:`window_opening`): the balance held the day
+            before its first day, with the strength of that claim; a
+            :class:`CoverageGap`, when the record prices other days and does
+            not reach this window; or ``None``, when the record prices no day
+            at all -- a true first import.
 
     Returns:
         The :class:`ImportedBalance`, or ``None`` when the file states no
         balance at all.  A file that DOES state one but whose own lines cannot
-        reach the day it claims gets a value with ``effective_on`` and
-        ``evidence`` both ``None`` -- the claim recorded, the anchor
-        undetermined, which is the honest absence rather than a guess.
-        :attr:`~ImportedBalance.day_is_solved` says which of the three arms
-        answered: the first two WORK OUT a day, the third assumes one.
+        reach the day it claims, or whose opening lies in a coverage gap, gets
+        a value with ``effective_on`` and ``evidence`` both ``None`` -- the
+        claim recorded, the anchor undetermined, which is the honest absence
+        rather than a guess.  :attr:`~ImportedBalance.day_is_solved` says
+        which arm answered: the first two WORK OUT a day, the last assumes
+        one; :attr:`~ImportedBalance.opening_known` says whether there was an
+        opening to work it out against.
 
     Raises:
         StatementBalanceUnexplained: When the file carries a per-line running
@@ -587,11 +790,21 @@ def resolve_anchor(
             **Only that**: a mismatch against RECORDED history is not the
             file's fault, and an earlier draft refused honest exports for it.
 
-    **Three arms, and each is named rather than reached by falling out of a
+    **Four arms, and each is named rather than reached by falling out of a
     loop.**  A first draft iterated ``(chain, recorded)`` and returned on the
     first non-``None``, which stated a fallback that did not exist -- a chain
     that failed to solve never tried the recorded opening, correctly, but the
     shape said otherwise.  Found by adversarial review 2026-08-23.
+
+    **The assumed arm is a true first import's alone** (ruling
+    **bank_import:R-BI35**).  Until then it fired whenever the opening was
+    unpriced, a gap included, so a CSV imported after a gap placed an exact
+    figure on a GUESSED day, badged uncorroborated, though the account had a
+    record that could have checked it; the developer's 2026-08-16 lag shape
+    shows the guess can be wrong by the lines it ignores (-1,006.72 there).
+    Recorded unsolved, the claim is on the receipt and the statements page,
+    and it places nothing.  The cost is stated: every later claim of that run
+    stays unsolved until someone imports the missing span.
     """
     if parsed.stated_balance is None or parsed.stated_balance_on is None:
         return None
@@ -612,8 +825,9 @@ def resolve_anchor(
             effective_on=solved,
             evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
             day_is_solved=True,
+            opening_known=True,
         )
-    if recorded is not None:
+    if isinstance(recorded, KnownOpening):
         # What the account already holds decides, and no failure to solve is
         # the file's fault: the movements explaining a date-range export's
         # header are simply not in it.
@@ -623,8 +837,22 @@ def resolve_anchor(
             effective_on=solved,
             evidence=None if solved is None else recorded.evidence,
             day_is_solved=solved is not None,
+            opening_known=True,
         )
-    # Nothing constrains it, which is what a FIRST import is.  The figure is
+    if isinstance(recorded, CoverageGap):
+        # The record prices other days and reaches neither the day before this
+        # window nor any day in it: a span nobody imported.  Assuming a day
+        # here would place the claim as a level with no check (ruling
+        # **R-BI35**); recorded unsolved, it is visible and governs nothing.
+        # Once someone imports the missing span, a later window's opening is
+        # priced and solves its own.
+        return ImportedBalance(
+            **claim, effective_on=None, evidence=None, day_is_solved=False,
+            opening_known=False,
+        )
+    # Nothing constrains it: the record prices no day at all, which is what a
+    # FIRST import is -- or an account whose every level has since been
+    # released, which the next import re-establishes from.  The figure is
     # taken as the balance at the end of the declared window -- what the bank
     # means when nothing is pending; for a CSV that is its last line's day --
     # bounded by the day the header names, because a balance cannot be
@@ -640,4 +868,5 @@ def resolve_anchor(
         effective_on=min(parsed.declared_end, parsed.stated_balance_on),
         evidence=StatementBalanceEvidenceEnum.UNCORROBORATED,
         day_is_solved=False,
+        opening_known=False,
     )

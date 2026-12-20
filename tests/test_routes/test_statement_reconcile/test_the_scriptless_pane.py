@@ -28,6 +28,7 @@ from ._helpers import (
     _page,
     _choosing,
     _post,
+    _line_token,
     _row_tokens,
     _consent_options,
     _TestThePaneOffersWHEREADifferenceGoesMembers,
@@ -712,9 +713,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         """
         pane_of = _TestThePaneOffersWHEREADifferenceGoesMembers()
         line, _, _ = pane_of._a_payroll_deposit(seed_user, db)
-        tokens = _row_tokens(
-            pane_of._pane(auth_client, seed_user, line), line.id,
-        )
+        first = pane_of._pane(auth_client, seed_user, line)
+        tokens = _row_tokens(first, line.id)
         chosen = f"0.05@{tokens[0]}"
         assert chosen in _consent_options(
             pane_of._pane(auth_client, seed_user, line, rows=tokens), line.id,
@@ -723,7 +723,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         pane = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
             data=MultiDict(
-                [("csrf_token", "x"), (f"q-{line.id}", "Data")]
+                [("csrf_token", "x"), (f"q-{line.id}", "Data"),
+                 (f"line-{line.id}", _line_token(first, line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
                 + [(f"consent-{line.id}", chosen)]
             ),

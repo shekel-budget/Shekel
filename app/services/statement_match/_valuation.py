@@ -181,6 +181,7 @@ def purchase_candidate(
         # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
         states_own_figure=True,
         parent_id=entry.transaction_id,
+        envelope_definition_id=entry.transaction.template_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
         # this label already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),
@@ -299,6 +300,7 @@ def transaction_candidate(
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
         states_own_figure=_states_own_figure(txn),
+        is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
         # its two ends, derived.
         period=period,
@@ -411,7 +413,7 @@ def _settlement_label(txn: Transaction, account_id: int) -> str:
     The row's own name, and where the row is budgeted on
     ANOTHER account -- a checking bill paid from the card, offered on the
     card's screen -- the account it is budgeted on, so the reviewer reading
-    the card's feed is told which plan this payment settles.  The same fact
+    the card's statement is told which plan this payment settles.  The same fact
     the grid's account chip states for a cell whose row is elsewhere
     (plan step ``credit_card:CC-4-2``), spoken here in words because the
     review pane has no chip.
@@ -511,6 +513,7 @@ def settlement_candidate(
         # The ROW's answer: the row's door refuses a figure on a row whose
         # figure is not its own to state, and this is that row's record.
         states_own_figure=_states_own_figure(txn),
+        is_envelope=txn.tracks_purchases,
         parent_id=txn.id,
         period=period,
         version_id=entry.version_id + txn.version_id,

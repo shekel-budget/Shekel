@@ -28,8 +28,9 @@ from app.services.statement_import import (
     fold_bank_balances,
     release_anchors_from,
 )
+from app.services.statement_import._anchor import LineChange
 
-from .test_anchor import _seed_import
+from ._placement_builder import _seed_import
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
@@ -163,7 +164,7 @@ class TestTheFoldWalksFromTheAnchor:
 
         A FIRING control, and it is seeded through ``seed_second_user`` rather
         than against an invented account id for the reason its sibling in
-        ``test_anchor`` records: asking about a NON-EXISTENT account makes the
+        ``test_anchor/test_the_recorded_walk.py`` records: asking about a NON-EXISTENT account makes the
         anchor query answer ``None`` and execution never reaches the sums at
         all, so deleting the account filter leaves the test green.
         """
@@ -287,7 +288,8 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
             lines=[(date(2026, 3, 2), "-40.00")], file_name="later.csv",
         )
         release_anchors_from(
-            seed_user["account"].id, date(2026, 3, 2), cause.id,
+            seed_user["account"].id,
+            LineChange(days=(date(2026, 3, 2),), import_id=cause.id),
         )
         db.session.flush()
 
@@ -334,8 +336,8 @@ class TestTheStrongestAnchorIsWalkedFrom:
     ):
         """A report displaying a figure learns nothing, so it caps nothing.
 
-        ``recorded_opening_before`` caps at ``corroborated`` because reaching
-        an answer THERE means two statements agree.  Reading the anchor back
+        ``window_opening`` caps at ``corroborated`` because reaching an answer
+        THERE means two statements agree.  Reading the anchor back
         for a screen is not a second statement, so a ``file_chain`` anchor
         stays ``file_chain`` here -- the distinction the two readers exist to
         keep apart.
@@ -500,9 +502,8 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
 
         **This is the ruled consequence of deleting the owns-a-line gate**,
         graded so the ruling is what the code does rather than what a
-        docstring says: a sync over a window the bank returned no line for
-        (ruling **R-BAL71**, "a zero-line sync with a balance is an
-        observation") covers the days it asked for, so a walk crosses them
+        docstring says: a file whose window holds no line (ruling
+        **R-BAL71**) covers the days it declares, so a walk crosses them
         as quiet days.  *Under **R-BAL53** as first written this import
         contributed no span and the day below was unanswerable.*
         """

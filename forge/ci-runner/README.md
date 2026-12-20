@@ -216,6 +216,14 @@ address, accepts only CI's range, and hands each connection to the same port on 
 the service itself is published (ruling plan#4479). So no service is published for the machines
 through Docker, and nothing a machine sends is forwarded anywhere.
 
+The listed ports, each a constant of `network.sh`:
+
+| Constant | What answers there |
+| --- | --- |
+| `GITEA_PORT` | Gitea (`forge/gitea/`). |
+| `INPUTS_PORT` | The server of CI's inputs (`forge/ci-inputs/`). |
+| `PLAN_PORT` | The plan tracker's CI door, behind an nginx of the tracker's own, which passes the door's two paths, `/ci/landing` and `/ci/alert`, and answers 404 to the rest, so the board and quill's own door are not there (ruling plan#4981). The door admits each path by a key of its own. It is the tracker's repository's, deployed with the tracker. |
+
 Each machine has a tap of its own, `shekel-ci-N` for slot N, so machines cannot reach each other.
 Its address and its default route, through the tap's host end, come from the kernel command line
 (`network.sh machine-config`). It has no name server: a local name a machine needs goes in `hosts`,
@@ -521,6 +529,11 @@ What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and i
 - **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
   refuses the credential from then on (`unregistered runner`).
 
+The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_CI_PLAN_DOOR`
+(`http://ADDRESS:PORT`), so the door's client never guesses which forge runs it (ruling plan#4982).
+The address is `network.sh`'s: `machine-config` puts it on the kernel command line, and `init.sh` in
+the jobs' environment.
+
 A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
 nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
 
@@ -537,17 +550,19 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
 - it succeeds, as `runner`, on the runner that machine registered;
 - it builds a container image from nothing and runs it;
 - the Docker daemon it has is not this host's, and held no container and no image;
-- it reaches Gitea's port on the CI address and no other target of the network's proof, each refusal
-  in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
+- it is told the address of the plan tracker's CI door, where a request with no key is refused (401)
+  on the door's two paths, and the board's paths and quill's own are not there (404);
+- it reaches the listed ports on the CI address and no other target of the network's proof, each
+  refusal in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
 - Gitea takes the machine's credential before the job and refuses it after.
 
 No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
 register no runner, and this test runs one machine. plan#4378 proves it as it enables the slots.
 
-It needs the runner on the host, Gitea running, and the sessions' token in the git of the account
-that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch and its checkout
-when it ends; the run and its log stay in the scratch repository. Both name this host's addresses,
-so the test's record goes to `shekel-audits` (ruling plan#4448).
+It needs the runner on the host, Gitea and the plan tracker running, and the sessions' token in the
+git of the account that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch
+and its checkout when it ends; the run and its log stay in the scratch repository. Both name this
+host's addresses, so the test's record goes to `shekel-audits` (ruling plan#4448).
 
 ## Rebuilding a host
 
@@ -566,8 +581,9 @@ Then each part is made again from this folder, in this order. Each step is its o
 
 1. The prerequisites, 1 to 4.
 2. The network, then the slots: `network.sh apply`, then `slot.sh apply`.
-3. What the proofs and the filler of CI's inputs need running: production's stack and Gitea
-   (`forge/gitea/README.md`, "After losing the host").
+3. What the proofs and the filler of CI's inputs need running: production's stack, Gitea
+   (`forge/gitea/README.md`, "After losing the host") and the plan tracker
+   (`/opt/docker/RESTORE.md`, "Shekel plan tracker").
 4. CI's inputs, up to their install's proof (`forge/ci-inputs/README.md`, "Rebuilding it on a new
    host").
 5. The machine's images.

@@ -300,7 +300,8 @@ class RecurrenceConflictKind:
         preview_fn: The kind's ``preview_regeneration_for_template`` -- what
             *regenerate_fn* would do to the existing rows, over the same
             arguments, decided and not written (plan step
-            ``pay_calendar:C18-a``).  The edit door's stranded-row refusal
+            ``pay_calendar:C18-a``).  A chooser's Apply reads the rows it
+            would hold back, and the edit door's stranded-row refusal
             reads it (``planned_rows_books.SaveRegeneration``) to grade each
             row as the save leaves it; stored beside *regenerate_fn* so the
             pair cannot come to name two engines.

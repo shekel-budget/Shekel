@@ -275,7 +275,9 @@ class RegenerationPreview(NamedTuple):
     :func:`preview_regeneration`'s answer, read twice at an edit door.  The
     conflict chooser's Apply reads the rows the pass would hold back, to take
     the owner's answers for those alone BEFORE the pass runs
-    (``routes._recurrence_conflict_chooser``, finding plan#2849).  Then the
+    (``routes._recurrence_conflict_chooser``, finding plan#2849), and so does
+    the Apply of a card's terms and payment doors
+    (``routes.card._payments_follow``, which refuse no stranded row).  Then the
     refusal to strand a planned row below the books reads the rest (plan step
     ``pay_calendar:C18-a``, ``planned_rows_books.definition_edit_refusal``):
     it grades the state an edit would LEAVE (ruling **R-PC91**), and a row

@@ -154,9 +154,9 @@ def preview_regeneration_for_template(
 
     The pass's own decision, read and not applied
     (:func:`~._pass.preview_regeneration`): the transactions it would bring
-    into line, with the fields it would write onto each, and those it would
-    delete.  Read by the edit door's stranded-row refusal before the save
-    regenerates (plan step ``pay_calendar:C18-a``).
+    into line, with the fields it would write onto each, those it would
+    delete, and those it would hold back for their owner.  Who reads it:
+    :class:`~._pass.RegenerationPreview`.
 
     Args:
         template: The edited TransactionTemplate.

@@ -525,8 +525,8 @@ class TestATypedOverPaymentIsAskedAboutFirst:
     ):
         """The row leaves Feb 27; Feb 20 is the one February payment, at $200.00.
 
-        It takes the second pass: the first ran while the row was typed over,
-        and handing it back alone leaves both Feb 27 and Feb 20 on the grid.
+        The answer goes before the pass, which skips a row while its owner holds
+        it: handed back after it, both Feb 27 and Feb 20 stay on the grid.
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
@@ -553,7 +553,7 @@ class TestATypedOverPaymentIsAskedAboutFirst:
         """A moved row's hold survives "use" only while its rule still names it.
 
         Moved to the next paycheck and typed over, Feb 27 is no due date after this
-        change, so "Move" clears the hold and the second pass retires it: Feb 20 is the
+        change, so "Move" clears the hold and the pass retires it: Feb 20 is the
         one February payment.  Holding it would leave two payments for one statement.
         """
         with app.app_context():

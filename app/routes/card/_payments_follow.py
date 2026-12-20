@@ -37,14 +37,14 @@ earlier "keep" was on no due date before this change, so it is not asked about
 a second time; and a save that moves no date (a new credit limit) runs no pass
 and asks nothing.
 
-**"Move" finishes in a second pass**, because that is the pass that can reach
-the row.  The first pass ran while the row was typed over, so the row was held
-back, and it wrote the new date's payment beside it.  Handing the row back
-(``transfer_recurrence.resolve_conflicts``) only clears the owner's hold, which
-would leave two payments for one statement until some later edit.  Run again,
-the pass finds a row of its own on a date the rule no longer names, and retires
-it.  The new date's row is already there and is not written twice
-(:class:`~app.services._recurrence_common.OccurrenceClaims`).
+**The answers go first, then one pass** (task plan#4963), the order the edit
+pages take (:mod:`app.routes._recurrence_conflict_chooser`, task plan#4809).  The
+pass skips a row while its owner holds it, so a "move" applied after it left two
+payments for one statement, and a second pass had to retire the old one.  On the
+page's Apply the rows a pass would hold back are read off its own decision,
+unwritten (``transfer_recurrence.preview_regeneration_for_template``), each row
+answered "move" is handed back (``transfer_recurrence.resolve_conflicts``), and
+the one pass then treats it as any other row of the payment's.
 
 **"Keep" leaves the row where it is, and the new date still gets a row.**  That
 is what the pass does with a held row at every door, the page says so, and the
@@ -57,7 +57,7 @@ Route-layer module (leading underscore = route-internal) because it consumes
 ``flash``, ``render_template`` and ``request``.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 
@@ -211,12 +211,12 @@ def _maintained(
 
 
 def _rows_on_moved_dates(
-    conflict: RecurrenceConflict, dates: MovedDates,
+    held: Iterable[int], dates: MovedDates,
 ) -> RecurrenceConflict:
-    """Narrow what a pass held back to the rows this change's question is about.
+    """Narrow what a pass holds back to the rows this change's question is about.
 
     Args:
-        conflict: What one definition's pass held back.
+        held: The ids one definition's pass holds back, typed over or deleted.
         dates: The change.
 
     Returns:
@@ -229,7 +229,7 @@ def _rows_on_moved_dates(
     moved = [
         row for row in (
             db.session.get(Transfer, row_id)
-            for row_id in (*conflict.overridden, *conflict.deleted)
+            for row_id in held
         )
         if dates.moved(row)
     ]
@@ -239,33 +239,39 @@ def _rows_on_moved_dates(
     )
 
 
-def _apply_decisions(
-    template: TransferTemplate, asked: RecurrenceConflict,
+def _apply_the_answers(
+    template: TransferTemplate, dates: MovedDates,
     decisions: dict[int, str], ctx: BalanceContext,
-) -> RecurrenceConflict | None:
-    """Apply the owner's answers for one definition, and finish what they moved.
+) -> None:
+    """Apply the owner's answers to the rows one definition's pass would hold back.
+
+    Which rows those are is the pass's own decision, read and not written, then
+    narrowed as the question was (:func:`_rows_on_moved_dates`), so an answer
+    reaches only a row the page could ask about.
 
     Only the typed-over rows are answerable: the allow-list handed down leaves
     a deleted row out, so a crafted form cannot restore one, and no row can be
     left deleted to report.
 
     Args:
-        template: The definition.
-        asked: Its rows on moved dates (:func:`_rows_on_moved_dates`).
+        template: The definition, its pass not yet run.
+        dates: The change.
         decisions: The chooser's ``{row_id: "keep" | "use"}``.
         ctx: The door's read pass.
-
-    Returns:
-        What the second pass held back, the same way :func:`_maintained` does.
     """
+    held = TRANSFER_TEMPLATE_KIND.preview_fn(
+        template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
+        effective_from=display_today(),
+    )
     apply_conflict_decisions(
         kind=TRANSFER_TEMPLATE_KIND,
-        allowed=asked.overridden,
+        allowed=_rows_on_moved_dates(
+            (*held.overridden_ids, *held.deleted_ids), dates,
+        ).overridden,
         decisions=decisions,
         ctx=ctx,
         effective_from=display_today(),
     )
-    return _maintained(template, ctx)
 
 
 @dataclass(frozen=True)
@@ -285,7 +291,10 @@ def _maintain_every_repeat(
     repeats: list[TransferTemplate], change: _Change, door: PaymentsDoor,
     ctx: BalanceContext,
 ) -> str | None:
-    """Run each definition's pass, then ask, or apply the owner's answers.
+    """Apply the owner's answers, run each definition's pass once, then ask.
+
+    An Apply has its answers, so it asks nothing: what its passes still hold
+    back is what the owner kept, or was never asked about.
 
     Args:
         repeats: The definitions whose dates the door's write moved.
@@ -298,22 +307,29 @@ def _maintain_every_repeat(
         caller should commit.
     """
     decisions = parse_conflict_decisions(request.form)
-    held = {template.id: _maintained(template, ctx) for template in repeats}
-    asked = {
-        template_id: _rows_on_moved_dates(conflict, change.dates)
-        for template_id, conflict in held.items()
+    if decisions is not None:
+        for template in repeats:
+            _apply_the_answers(template, change.dates, decisions, ctx)
+    held = [
+        conflict for conflict in (
+            _maintained(template, ctx) for template in repeats
+        )
         if conflict is not None
-    }
-    if decisions is None and any(
-        conflict.overridden or conflict.deleted for conflict in asked.values()
-    ):
+    ]
+    asked = [] if decisions is not None else [
+        _rows_on_moved_dates(
+            (*conflict.overridden, *conflict.deleted), change.dates,
+        )
+        for conflict in held
+    ]
+    if any(conflict.overridden or conflict.deleted for conflict in asked):
         page = render_chooser_page(
             _PAYMENTS_CHOOSER_PAGE,
             request.form,
             choices=sorted(
                 (
                     choice
-                    for conflict in asked.values()
+                    for conflict in asked
                     for choice in build_conflict_choices(
                         conflict, TRANSFER_TEMPLATE_KIND, ctx.calendar(),
                     )
@@ -332,16 +348,8 @@ def _maintain_every_repeat(
         )
         db.session.rollback()
         return page
-    if decisions is not None:
-        for template in repeats:
-            if asked.get(template.id) is not None:
-                held[template.id] = _apply_decisions(
-                    template, asked[template.id], decisions, ctx,
-                )
     flash_retained_notice([
-        row_id
-        for conflict in held.values() if conflict is not None
-        for row_id in conflict.retained
+        row_id for conflict in held for row_id in conflict.retained
     ])
     return None
 

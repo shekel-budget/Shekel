@@ -520,9 +520,9 @@ def preview_regeneration_for_template(
     The pass's own decision, read and not applied
     (:func:`~app.services.recurrence_engine.preview_regeneration`): the
     transfers it would bring into line, with the fields it would send
-    ``transfer_service.update_transfer`` for each, and those it would
-    delete.  Read by the edit door's stranded-row refusal before the save
-    regenerates (plan step ``pay_calendar:C18-a``).
+    ``transfer_service.update_transfer`` for each, those it would delete,
+    and those it would hold back for their owner.  Who reads it:
+    :class:`~app.services.recurrence_engine.RegenerationPreview`.
 
     Args:
         template: The edited TransferTemplate.

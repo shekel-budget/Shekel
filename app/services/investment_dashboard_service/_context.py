@@ -340,7 +340,7 @@ def _load_projection_context(
             account, chart.balance_ctx, chart.current_period,
         ),
         contribution=contributions_per_paycheck(
-            [account], chart.balance_ctx, params_by_account,
+            [account], chart.balance_ctx,
         )[account.id],
         feed=load_payroll_feeds(
             chart.balance_ctx.paychecks(), [account.id], params_by_account,

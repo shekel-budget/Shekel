@@ -22,6 +22,8 @@ the door a page calls.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.services import balance_at, transfer_service
@@ -431,6 +433,77 @@ class TestOneReadServesManyDates:
             assert alone == together[:-1], levers
 
 
+class TestTypingTheAmountSetChangesNothing:
+    """Ruling plan#4842's promise with a yearly cap in force (task plan#4916)."""
+
+    @pytest.mark.parametrize("capped_by", ["the account", "the deduction"])
+    def test_a_typed_amount_meets_the_cap_the_deduction_meets(
+        self, db, seed_user, seed_periods, capped_by,
+    ):
+        """$300.00 a paycheck, $1,400.00 a year, at 7%: one line through 2028.
+
+        Four paydays after the opening day's are behind the read, and the cap
+        is met on the last of them, 02-27.  Typing the $300.00 already set
+        reads the stored plan to the cent on every date, whichever cap it is.
+        Typing $350.00 meets the same cap: at 0% each year still takes
+        $1,400.00, so it reads the same at each year's end.
+        """
+        account = _account(
+            db, seed_user, seed_periods, annual_return="0.07000",
+        )
+        deduction = _salaried_deduction(seed_user, account, "300.00")
+        if capped_by == "the account":
+            _params_for(account).annual_contribution_limit = Decimal("1400.00")
+        else:
+            deduction.annual_cap = Decimal("1400.00")
+        db.session.commit()
+
+        days = [
+            date(2026, 12, 31), date(2027, 1, 20), date(2027, 6, 30),
+            date(2028, 12, 31),
+        ]
+        stored = _read(seed_user, account, days)
+        assert stored == _read(
+            seed_user, account, days,
+            ProjectionLevers(contribution=Decimal("300.00")),
+        )
+
+        _params_for(account).assumed_annual_return = Decimal("0")
+        db.session.commit()
+        year_ends = [date(2026, 12, 31), date(2027, 12, 31)]
+        # $20,000.00 holds the opening day's own $300.00, so 2026 adds the
+        # other 1,100.00 and 2027 the whole 1,400.00.
+        assert _read(
+            seed_user, account, year_ends,
+            ProjectionLevers(contribution=Decimal("350.00")),
+        ) == [Decimal("21100.00"), Decimal("22500.00")]
+
+    def test_a_deductions_cap_leaves_the_typed_transfers_alone(
+        self, db, seed_user, seed_periods,
+    ):
+        """$300.00 off each paycheck up to $1,400.00, and $100.00 moved in.
+
+        The deduction's cap never held the transfers, so typing the $400.00
+        that is set still puts in a year's $100.00 transfers: read 2026-03-01
+        with the cap met, 21 paydays are left in 2026 (03-13 .. 12-18), so
+        both lines add 21 * 100.00 = 2,100.00 by the year's end.  Held to the
+        $1,400.00 alone the typed line would add nothing.
+        """
+        account = _account(db, seed_user, seed_periods)
+        deduction = _salaried_deduction(seed_user, account, "300.00")
+        deduction.annual_cap = Decimal("1400.00")
+        _recurring_transfer(db, seed_user, account, seed_periods, "100.00")
+
+        [now, stored] = _read(
+            seed_user, account, [date(2026, 3, 2), date(2026, 12, 31)],
+        )
+        assert stored - now == Decimal("2100.00")
+        assert _read(
+            seed_user, account, [date(2026, 12, 31)],
+            ProjectionLevers(contribution=Decimal("400.00")),
+        ) == [stored]
+
+
 class TestThePassFoldsOncePerLeverSet:
     """A read pass keeps each account's fold and samples it again (plan#4878).
 
@@ -538,7 +611,7 @@ class TestThePassFoldsOncePerLeverSet:
             balance_at.forward_balances({account: _OPENING}, ctx, [self._FAR])
             current = balance_at.current_paycheck_contributions(
                 [account], ctx,
-            )[account.id]
+            )[account.id].record
 
         assert current.payday == date(2026, 2, 27)
         assert current.employee == Decimal("500.00")

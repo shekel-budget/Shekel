@@ -119,10 +119,28 @@ class AccountPayrollFeed:
             whose funding job is unrecorded models NO money and the surface
             says so.  An ARCHIVED profile is unknown for this purpose too,
             and so is one that is not this owner's.
+        before_caps: ``period -> Decimal`` -- :attr:`employee` before any
+            deduction's own yearly cap, so the two part on exactly the
+            paychecks a cap cut (task plan#4916).  ``None`` when no
+            deduction here has such a cap, and the two are then one figure.
+        amount_set: ``period -> Decimal`` -- what the deductions are set to
+            come to per paycheck at that paycheck's pay, before every yearly
+            cap and spread over the paychecks a deduction skips.  It is what
+            the owner chose, where :attr:`employee` is what one paycheck
+            took.  ``None`` when it is :attr:`before_caps` on every paycheck.
+        yearly_cap: The most the deductions' own caps let payroll put in over
+            a calendar year, or ``None`` when one of them has no cap.  The
+            engine applied each before this fold saw the line, so it binds
+            nothing in the stored plan; a typed amount stands in for those
+            lines and is held to it (:meth:`~app.services.balance_at._levers
+            .LeversInForce.feed`).
     """
 
     employee: Callable[[DerivedPeriod], Decimal] | None
     gross: Callable[[DerivedPeriod], Decimal] | None
+    before_caps: Callable[[DerivedPeriod], Decimal] | None = None
+    amount_set: Callable[[DerivedPeriod], Decimal] | None = None
+    yearly_cap: Decimal | None = None
 
     @classmethod
     def absent(cls) -> "AccountPayrollFeed":
@@ -183,6 +201,35 @@ class AccountPayrollFeed:
             funds.
         """
         return ZERO if self.employee is None else self.employee(period)
+
+    def before_caps_at(self, period: DerivedPeriod) -> Decimal:
+        """Return *period*'s payroll amount before any deduction's own yearly cap.
+
+        Args:
+            period: The pay period whose paycheck to read.
+
+        Returns:
+            :meth:`employee_at` with what those caps kept off added back.
+        """
+        return (
+            self.employee_at(period) if self.before_caps is None
+            else self.before_caps(period)
+        )
+
+    def amount_set_at(self, period: DerivedPeriod) -> Decimal:
+        """Return what the deductions are set to put in per paycheck, at *period*'s pay.
+
+        Args:
+            period: The pay period whose pay to read it at.
+
+        Returns:
+            The figure before every yearly cap, unrounded; ``$0.00`` for an
+            account no deduction funds.
+        """
+        return (
+            self.before_caps_at(period) if self.amount_set is None
+            else self.amount_set(period)
+        )
 
     def gross_at(self, period: DerivedPeriod) -> Decimal | None:
         """Return the funding profile's gross for the paycheck on *period*.

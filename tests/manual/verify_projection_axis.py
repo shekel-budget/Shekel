@@ -214,10 +214,10 @@ def _gap(user_id):
                     "current_balance": _money(proj["current_balance"]),
                     "projected_balance": _money(proj["projected_balance"]),
                     "employee_per_period": _money(
-                        proj["employee_per_period"],
+                        proj["contribution"].amount_set,
                     ),
                     "employer_per_period": _money(
-                        proj["employer_per_period"],
+                        proj["contribution"].employer,
                     ),
                     "rows": len(proj["path"]),
                     # Every tenth period's balance, so a diff localises WHERE

@@ -506,9 +506,7 @@ def load_projection_batch(
                 ctx.balance_ctx.scenario_id, account_ids, period_ids,
             )
         ),
-        per_paycheck=contributions_per_paycheck(
-            ctx.accounts, ctx.balance_ctx, params_by_account,
-        ),
+        per_paycheck=contributions_per_paycheck(ctx.accounts, ctx.balance_ctx),
         params_by_account=params_by_account,
         # The balance at the current period's end, so it agrees with /savings
         # and the /investment dashboard.  It is also the projection's first
@@ -625,15 +623,15 @@ def _projection_of(
         ``projected_balance`` (the last of *path*), ``is_traditional``,
         ``annual_return_rate`` (the return the projection ran at, or ``None``
         when nothing was projected or the account states no return),
-        ``path`` (*path* itself), ``employee_per_period`` /
-        ``employer_per_period`` (the contribution facts for the accounts
-        table), ``none_linked``, and ``annual_contribution_limit`` (the
+        ``path`` (*path* itself), ``contribution`` (the account's
+        :class:`~app.services.paycheck_contributions.PaycheckContribution`,
+        for the accounts table), ``none_linked``, and
+        ``annual_contribution_limit`` (the
         account's stored annual cap, or ``None`` for no-params / uncapped
         accounts -- the P2a headroom input).
     """
     params = batch.params_by_account.get(acct.id)
     balance = batch.balance_map[acct.id]
-    per_paycheck = batch.per_paycheck[acct.id]
     if params is None or not path:
         annual_return = None
     elif ctx.return_rate_override is not None:
@@ -647,8 +645,7 @@ def _projection_of(
         "is_traditional": acct.account_type_id in ctx.traditional_type_ids,
         "annual_return_rate": annual_return,
         "path": path,
-        "employee_per_period": per_paycheck.employee,
-        "employer_per_period": per_paycheck.employer,
+        "contribution": batch.per_paycheck[acct.id],
         "none_linked": acct.id not in batch.linked_account_ids,
         "annual_contribution_limit": (
             params.annual_contribution_limit if params is not None else None

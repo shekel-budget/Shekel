@@ -27,6 +27,10 @@ from app.services.investment_dashboard_service._chart import (
     _assemble_chart_context,
 )
 from app.services.investment_dashboard_service._context import _ChartContext
+from app.services.paycheck_contributions import (
+    LimitReached,
+    PaycheckContribution,
+)
 from app.services.projection_inputs import load_investment_params_for_accounts
 from tests._test_helpers import (
     create_transfer,
@@ -172,6 +176,62 @@ class TestTheTwoLinesDifferByTheTypedAmountAlone:
         # And the lines are lines: the deductions and the growth are in them.
         committed = _extract_data_attr(chart.data, "balances")
         assert Decimal(committed[-1]) > Decimal(committed[0]) + 500 * 50
+
+
+class TestAFullLimitIsNotThePlan:
+    """Ruling plan#4915: the amount set, and what a yearly cap left of one paycheck."""
+
+    def test_both_pages_state_the_amount_set_beside_the_cut_paycheck(
+        self, auth_client, db, seed_user, seed_periods_today,
+    ):
+        """$500.00 set under a $0.00 limit: $500.00, and $0.00 this paycheck.
+
+        A $0.00 limit is met on every paycheck, so the case reads the same on
+        whatever day the suite runs.  The what-if box offered $0.00 until this
+        task, the amount this paycheck took.
+        """
+        account = _create_investment_account(seed_user, db.session)
+        _create_investment_params(
+            db.session, account.id,
+            annual_contribution_limit=Decimal("0.00"),
+        )
+        profile = _create_salary_profile(
+            db.session, seed_user["user"].id, seed_user["scenario"].id,
+        )
+        _create_deduction(db.session, profile.id, account.id, "500.00")
+        db.session.commit()
+        cut = b"$0.00 this paycheck: limit reached"
+
+        page = auth_client.get(f"/accounts/{account.id}/investment")
+        assert cut in page.data
+        assert b"currently $500.00 per period" in page.data
+        assert b'placeholder="500.00"' in page.data
+
+        retirement = auth_client.get("/retirement")
+        assert retirement.status_code == 200
+        assert b"you $500.00 a paycheck" in retirement.data
+        assert cut in retirement.data
+
+    def test_the_note_names_the_day_it_starts_again(self, app):
+        """"$0.00 this paycheck: limit reached, starts again January 1"."""
+        with app.test_request_context():
+            note = app.jinja_env.get_template(
+                "_money_macros.html",
+            ).module.limit_note
+            assert note(PaycheckContribution(
+                amount_set=Decimal("1400.00"), employer=Decimal("0"),
+                year_to_date=Decimal("24500.00"),
+                limit_reached=LimitReached(
+                    this_paycheck=Decimal("0"),
+                    starts_again=date(2027, 1, 1),
+                ),
+            )) == (
+                "$0.00 this paycheck: limit reached, starts again January 1"
+            )
+            assert note(PaycheckContribution(
+                amount_set=Decimal("1400.00"), employer=Decimal("0"),
+                year_to_date=Decimal("0"),
+            )) == ""
 
 
 class TestWhatWasPutIn:

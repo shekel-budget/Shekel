@@ -190,7 +190,7 @@ def _headroom_per_period(
 
     Args:
         projections: The per-account projection dicts (each carrying
-            ``annual_contribution_limit`` and ``employee_per_period``).
+            ``annual_contribution_limit`` and ``contribution``).
         pay_cadence: The owner's
             :class:`~app.services.pay_calendar.PayCadence` -- how many
             contributions a year the annual limit is spread over.
@@ -204,7 +204,7 @@ def _headroom_per_period(
         if limit is None:
             return None
         room = pay_cadence.annual_to_per_paycheck(Decimal(str(limit))) - (
-            proj["employee_per_period"]
+            proj["contribution"].amount_set
         )
         total += max(room, ZERO)
     return round_money(total)

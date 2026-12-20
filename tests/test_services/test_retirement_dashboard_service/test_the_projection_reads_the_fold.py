@@ -335,7 +335,7 @@ class TestOneContributionDay:
 
         picture = _picture(seed_user["user"].id, as_of=_NOW)
         [projection] = picture.projections
-        assert projection["employee_per_period"] == Decimal("300.00")
+        assert projection["contribution"].amount_set == Decimal("300.00")
         needed = _build_needed_path(
             projection["projected_balance"], picture.projections,
             picture.axis, picture.blended_return,

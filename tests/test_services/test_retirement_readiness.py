@@ -375,7 +375,7 @@ class TestComputeReadinessData:
                 if f["account"].id == acct.id
             )
             # It contributes NOTHING ...
-            assert fact["employee_per_period"] == Decimal("0")
+            assert fact["contribution"].amount_set == Decimal("0")
             # ... but something is linked, so the prompt stays off.
             assert fact["none_linked"] is False
 
@@ -411,7 +411,7 @@ class TestComputeReadinessData:
                 seed_user["user"].id,
             )["account_contributions"]
             assert fact["account"].id == acct.id
-            assert fact["employee_per_period"] == Decimal("200.00")
+            assert fact["contribution"].amount_set == Decimal("200.00")
             assert fact["none_linked"] is False
 
     def test_tax_rate_applied_reduces_pension_and_traditional(

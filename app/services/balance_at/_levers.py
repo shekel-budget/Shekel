@@ -22,6 +22,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -154,7 +155,9 @@ class LeversInForce:
         paid: that what-if varies what the OWNER puts in.
 
         The typed amount is taken in whole cents, which is all the fold
-        credits (ruling R-X).
+        credits (ruling R-X).  It stands in for the deductions, so the yearly
+        cap they carry between them stays on the feed and the walk holds the
+        typed amount to it (:func:`._asset_contributions._walk_paydays`).
 
         Args:
             stored: The account's payroll feed under its stored raises.
@@ -171,10 +174,14 @@ class LeversInForce:
             else round_money(self.levers.contribution)
         )
 
-        def _employee(period: DerivedPeriod) -> Decimal:
-            if not self.governs(period.start_date):
-                return stored.employee_at(period)
-            return ahead.employee_at(period) if typed is None else typed
+        def _owners(
+            read: Callable[[AccountPayrollFeed, DerivedPeriod], Decimal],
+        ) -> Callable[[DerivedPeriod], Decimal]:
+            def _resolver(period: DerivedPeriod) -> Decimal:
+                if not self.governs(period.start_date):
+                    return read(stored, period)
+                return read(ahead, period) if typed is None else typed
+            return _resolver
 
         def _gross(period: DerivedPeriod) -> Decimal | None:
             governing = ahead if self.governs(period.start_date) else stored
@@ -186,12 +193,17 @@ class LeversInForce:
             typed is not None or ahead.is_payroll_linked
             or stored.is_payroll_linked
         )
+        gross = (
+            _gross if ahead.funds_employer or stored.funds_employer else None
+        )
+        if not is_linked:
+            return AccountPayrollFeed(employee=None, gross=gross)
         return AccountPayrollFeed(
-            employee=_employee if is_linked else None,
-            gross=(
-                _gross if ahead.funds_employer or stored.funds_employer
-                else None
-            ),
+            employee=_owners(AccountPayrollFeed.employee_at),
+            gross=gross,
+            before_caps=_owners(AccountPayrollFeed.before_caps_at),
+            amount_set=_owners(AccountPayrollFeed.amount_set_at),
+            yearly_cap=ahead.yearly_cap,
         )
 
     def replaced_cash(

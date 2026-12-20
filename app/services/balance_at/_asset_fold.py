@@ -124,7 +124,6 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from bisect import bisect_right
 from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -141,7 +140,6 @@ from . import _asset_contributions, _cash_fold
 from ._asset_contributions import (
     ContributionInputs,
     ContributionTier,
-    PaydayContribution,
 )
 from ._asset_return import AccrualWindow, modelled_return
 from ._context import BalanceContext
@@ -683,35 +681,6 @@ def fold_with_accrual(
             _ZERO_MONEY, sorted(folded.accrual_by_day.items()), dates,
         ),
     )
-
-
-def payday_contribution_on(
-    account: Account,
-    ctx: BalanceContext,
-    as_of: date,
-    inputs: ContributionInputs,
-) -> PaydayContribution | None:
-    """Return what the paycheck *as_of* falls in puts into *account*.
-
-    The contribution tier's own record of one payday, read off the resolution
-    the balance comes from, so a page stating "what this paycheck puts in"
-    states the figure the fold credits.
-
-    Args:
-        account: The account to read.
-        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-        as_of: The day whose paycheck is asked about.
-        inputs: The account's
-            :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
-
-    Returns:
-        The record of the latest payday on or before *as_of*, or ``None`` when
-        the account models no contribution and has no yearly limit, or *as_of*
-        precedes the owner's first payday.
-    """
-    paydays = modelled_fold(account, ctx, as_of, inputs).tier.paydays
-    reached = bisect_right(paydays, as_of, key=lambda entry: entry.payday)
-    return paydays[reached - 1] if reached else None
 
 
 def asset_period_view(

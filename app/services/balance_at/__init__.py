@@ -134,8 +134,10 @@ kill.
   (plan task plan#4846).  See :mod:`._forward`.
 * The PAYCHECK entry (:func:`current_paycheck_contributions`) is not a balance:
   it is the contribution walk's own record of the paycheck the pass falls in
-  (:class:`PaydayContribution`), for a page that states what a paycheck puts in
-  beside the balance it built (plan task plan#4844).  See :mod:`._paycheck`.
+  (:class:`PaydayContribution`) beside what the deductions are set to
+  (:class:`CurrentPaycheck`), for a page that states what a paycheck puts in
+  beside the balance it built (plan tasks plan#4844 and plan#4916).  See
+  :mod:`._paycheck`.
 * The LOAN-FIGURES entry (:func:`loan_figures`) answers everything a loan tile
   wants BESIDE its balance -- the payment, the rate, the payoff date, whether it
   is retired -- and deliberately carries NO balance, so a consumer holding it
@@ -359,7 +361,7 @@ from ._outstanding import (
     CashOutstandingDifference,
     cash_outstanding_difference,
 )
-from ._paycheck import current_paycheck_contributions
+from ._paycheck import CurrentPaycheck, current_paycheck_contributions
 from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
     loan_installments,
@@ -419,6 +421,7 @@ __all__ = [
     "CashOutstandingDifference",
     "CashDayFacts",
     "CashDaySeries",
+    "CurrentPaycheck",
     "EstimatedFlow",
     "GridBalanceView",
     "GridColumn",

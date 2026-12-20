@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import limit_note, money %}
 {% from "_acct_macros.html" import acct_glyph %}
 {% from "_nav_macros.html" import back_link %}
 {% block title %}{{ account.name }} -- Account Detail -- Shekel{% endblock title %}
@@ -62,7 +62,7 @@
     <div class="pulse-statrow nw-statrow">
       <div class="pulse-chip">
         <div class="pulse-chip__label">Contribution</div>
-        <div class="pulse-chip__value font-mono">{{ money(periodic_contribution) }}</div>
+        <div class="pulse-chip__value font-mono">{{ money(contribution.amount_set) }}</div>
         {# contribution_funding is a computed domain discriminator from the
            dashboard service (CONTRIBUTION_FUNDING_*), not a reference-table
            .name column, so literal comparison is the sanctioned pattern
@@ -72,6 +72,9 @@
           {%- elif contribution_funding == 'transfer' %}per period &middot; recurring transfer
           {%- else %}per period &middot; no funding linked{% endif -%}
         </div>
+        {% if contribution.limit_reached is not none %}
+        <div class="invd-chip__cap">{{ limit_note(contribution) }}</div>
+        {% endif %}
       </div>
       {# The chip's CAPTION is the configuration and reads the params row; its
          VALUE is the modelled dollar, which there is only when a known job
@@ -82,7 +85,7 @@
       <div class="pulse-chip">
         <div class="pulse-chip__label">Employer</div>
         <div class="pulse-chip__value font-mono">
-          {%- if employer_funded %}+{{ money(employer_contribution_per_period) }}
+          {%- if employer_funded %}+{{ money(contribution.employer) }}
           {%- else %}--{% endif -%}
         </div>
         <div class="invd-chip__cap">
@@ -90,8 +93,8 @@
               draft replaced the caption with the reason, which lost the one
               thing the chip is for: an owner who set a 50% match and sees
               only "funding job not set" cannot tell the chip is theirs. -#}
-          {%- if params.employer_contribution_type_id == EMPLOYER_TYPE_FLAT_PERCENTAGE %}per period &middot; {{ "%.2f"|format(params.employer_flat_percentage|to_percent) }}% of gross
-          {%- elif params.employer_contribution_type_id == EMPLOYER_TYPE_MATCH %}per period &middot; {{ "%.0f"|format(params.employer_match_percentage|to_percent) }}% match to {{ "%.2f"|format(params.employer_match_cap_percentage|to_percent) }}%
+          {%- if params.employer_contribution_type_id == EMPLOYER_TYPE_FLAT_PERCENTAGE %}this paycheck &middot; {{ "%.2f"|format(params.employer_flat_percentage|to_percent) }}% of gross
+          {%- elif params.employer_contribution_type_id == EMPLOYER_TYPE_MATCH %}this paycheck &middot; {{ "%.0f"|format(params.employer_match_percentage|to_percent) }}% match to {{ "%.2f"|format(params.employer_match_cap_percentage|to_percent) }}%
           {%- endif -%}
           {%- if employer_funding_unset %} &middot; funding job not set{% endif -%}
         </div>
@@ -251,10 +254,10 @@
           <span class="input-group-text">$</span>
           <input type="number" class="form-control" id="what_if_contribution"
                  name="what_if_contribution" min="0" step="0.01"
-                 placeholder="{{ "{:.2f}".format(periodic_contribution) }}">
+                 placeholder="{{ "{:.2f}".format(contribution.amount_set) }}">
         </div>
         <div class="invd-lever-cap mt-2">
-          currently {{ money(periodic_contribution) }} per period &middot;
+          currently {{ money(contribution.amount_set) }} per period &middot;
           clear to return to the committed plan
         </div>
       </div>

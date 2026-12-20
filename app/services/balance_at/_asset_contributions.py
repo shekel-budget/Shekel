@@ -37,7 +37,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -180,6 +180,27 @@ class _ContributionPlan:
     transferred_by_payday: dict[date, Decimal]
     replaced_cash: "tuple[tuple[date, Decimal], ...]" = ()
 
+    def payroll_cap_in(self, year: int) -> Decimal | None:
+        """Return the most the deductions' own yearly caps let in over *year*.
+
+        A typed contribution stands in for the recurring transfers as well,
+        which no deduction's cap reaches, so the year's share of those is
+        added: typing the amount already set then meets the cap where the
+        stored plan does.
+
+        Args:
+            year: A calendar year.
+
+        Returns:
+            The cap, or ``None`` when one of the deductions has none.
+        """
+        if self.feed.yearly_cap is None:
+            return None
+        return self.feed.yearly_cap - sum(
+            (delta for day, delta in self.replaced_cash if day.year == year),
+            _ZERO,
+        )
+
 
 @dataclass(frozen=True)
 class PaydayContribution:
@@ -191,10 +212,15 @@ class PaydayContribution:
 
     Attributes:
         payday: The paycheck's payday, the day the money lands.
-        employee: The payroll deduction (or the typed amount) after the year's
-            limit caps it.  Never a transfer: those are the cash fold's.
-        employer: The employer contribution, sized on the employee total with
-            the paycheck's transfers in it.
+        transferred: The transfers into the account filed under this paycheck,
+            one-time ones included.  The cash fold moves them, so the tier
+            never credits them.
+        employee: The payroll deduction (or the typed amount) after every
+            yearly cap.  Never a transfer: those are :attr:`transferred`.
+        before_caps: :attr:`employee` before every yearly cap, the account's
+            limit and the deduction's own alike (task plan#4916), so the two
+            part on exactly the paychecks a cap cut (:attr:`is_cut`).
+        employer: The employer contribution, sized on :attr:`owners`.
         year_to_date: How much of the calendar year's contribution limit is
             used THROUGH this payday: every transfer in and every employee
             amount since the year's first payday on the calendar, this one's
@@ -203,16 +229,25 @@ class PaydayContribution:
         is_asserted: Whether the account's latest balance entry already
             contains this payday's money (ruling R-Z), so the fold credits
             none of it.
-        gross: The paycheck's gross the employer percentage is taken of, or
-            ``None`` when no job is recorded as funding the employer's half.
     """
 
     payday: date
+    transferred: Decimal
     employee: Decimal
+    before_caps: Decimal
     employer: Decimal
     year_to_date: Decimal
     is_asserted: bool
-    gross: Decimal | None
+
+    @property
+    def owners(self) -> Decimal:
+        """What the owner puts in on this paycheck: payroll and transfers."""
+        return self.transferred + self.employee
+
+    @property
+    def is_cut(self) -> bool:
+        """Whether a yearly cap kept some of this paycheck's payroll money out."""
+        return self.employee < self.before_caps
 
     @property
     def credited(self) -> Decimal:
@@ -445,9 +480,19 @@ def _less_settled_early(
     """
     if not settled_early:
         return feed
-    return replace(feed, employee=lambda period: (
-        feed.employee_at(period) - settled_early.get(period.start_date, _ZERO)
-    ))
+
+    def _rest_of(
+        read: Callable[[DerivedPeriod], Decimal],
+    ) -> Callable[[DerivedPeriod], Decimal]:
+        return lambda period: (
+            read(period) - settled_early.get(period.start_date, _ZERO)
+        )
+
+    return replace(
+        feed,
+        employee=_rest_of(feed.employee_at),
+        before_caps=_rest_of(feed.before_caps_at),
+    )
 
 
 def contribution_tier(
@@ -605,6 +650,12 @@ def _walk_paydays(
     entered June 30 after ``$6,500.00`` was paid in, projected ``$6,500.00``
     more where ``$3,500.00`` was left.
 
+    **A deduction's own yearly cap is the other cap, and it counts payroll
+    alone** (:meth:`_ContributionPlan.payroll_cap_in`, task plan#4916).  The
+    paycheck engine has already applied it to every stored deduction, so it
+    cuts nothing there; a typed amount never met the engine, and is held to it
+    here.
+
     **Both figures are now the PERIOD's own** (plan step **salary:R14-b**,
     ruling **R-SAL2**).  The employee amount was one scalar repeated across
     every period and the employer gross was another, so this walk applied one
@@ -663,30 +714,36 @@ def _walk_paydays(
         One :class:`PaydayContribution` per period, in period order.
     """
     paydays: "list[PaydayContribution]" = []
-    ytd = _ZERO
+    ytd = payroll_ytd = _ZERO
+    payroll_cap: Decimal | None = None
     prev_year: int | None = None
     for period in periods:
         period_year = period.start_date.year
-        if prev_year is not None and period_year != prev_year:
-            ytd = _ZERO
+        if period_year != prev_year:
+            ytd = payroll_ytd = _ZERO
+            payroll_cap = plan.payroll_cap_in(period_year)
         prev_year = period_year
 
         transferred = plan.transferred_by_payday.get(period.start_date, _ZERO)
         ytd += transferred
         employee = growth_engine.cap_contribution_at_limit(
-            plan.feed.employee_at(period), plan.annual_limit, ytd,
-        )
-        gross = plan.feed.gross_at(period)
-        employer = growth_engine.calculate_employer_contribution(
-            plan.employer_params, transferred + employee, gross,
+            growth_engine.cap_contribution_at_limit(
+                plan.feed.employee_at(period), payroll_cap, payroll_ytd,
+            ),
+            plan.annual_limit, ytd,
         )
         ytd += employee
+        payroll_ytd += employee
         paydays.append(PaydayContribution(
             payday=period.start_date,
+            transferred=transferred,
             employee=employee,
-            employer=employer,
+            before_caps=max(plan.feed.before_caps_at(period), _ZERO),
+            employer=growth_engine.calculate_employer_contribution(
+                plan.employer_params, transferred + employee,
+                plan.feed.gross_at(period),
+            ),
             year_to_date=ytd,
             is_asserted=reconciled_through.covers(period.start_date),
-            gross=gross,
         ))
     return tuple(paydays)

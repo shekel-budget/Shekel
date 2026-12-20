@@ -39,6 +39,7 @@ from app.services.account_projection import (
 from app.services.income_service import PaycheckPricing, ProfilePaychecks
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.pay_calendar import DerivedPeriod
+from app.services.paycheck_calculator import PricedLine
 from app.utils.money import ZERO
 
 logger = logging.getLogger(__name__)
@@ -552,17 +553,56 @@ def build_payroll_feeds(
             f"silently read as unfunded."
         )
     return {
-        account_id: AccountPayrollFeed(
-            employee=_employee_resolver(
-                account_id, wiring.deductions_by_account.get(account_id, []),
-                pricers,
-            ),
-            gross=_gross_resolver(
-                wiring.params_by_account.get(account_id), pricers,
-            ),
+        account_id: _account_feed(
+            account_id, wiring.deductions_by_account.get(account_id, []),
+            _gross_resolver(wiring.params_by_account.get(account_id), pricers),
+            pricers,
         )
         for account_id in wiring.account_ids
     }
+
+
+def _account_feed(
+    account_id: int,
+    deductions: list[PaycheckLine],
+    gross: Callable[[DerivedPeriod], Decimal] | None,
+    pricers: dict[int, ProfilePaychecks],
+) -> AccountPayrollFeed:
+    """Build ONE account's feed from its deductions and its employer's gross.
+
+    Args:
+        account_id: The account.
+        deductions: Its active deductions; empty when none names it.
+        gross: Its :func:`_gross_resolver`.
+        pricers: ``{profile_id: ProfilePaychecks}`` for every funding profile.
+
+    Returns:
+        The :class:`AccountPayrollFeed`.
+    """
+    if not deductions:
+        return AccountPayrollFeed(employee=None, gross=gross)
+
+    def _amount_set(period: DerivedPeriod) -> Decimal:
+        return sum((
+            pricers[deduction.salary_profile_id].line_per_paycheck(
+                deduction, period,
+            )
+            for deduction in deductions
+        ), ZERO)
+
+    caps = [deduction.annual_cap for deduction in deductions]
+    return AccountPayrollFeed(
+        employee=_lines_resolver(
+            account_id, deductions, pricers, lambda line: line.amount,
+        ),
+        gross=gross,
+        before_caps=_lines_resolver(
+            account_id, deductions, pricers,
+            lambda line: line.amount + line.over_cap,
+        ),
+        amount_set=_amount_set,
+        yearly_cap=None if None in caps else sum(caps, ZERO),
+    )
 
 
 def _load_funding_profiles(
@@ -607,14 +647,15 @@ def _load_funding_profiles(
     return {profile.id: profile for profile in rows}
 
 
-def _employee_resolver(
+def _lines_resolver(
     account_id: int,
     deductions: list[PaycheckLine],
     pricers: dict[int, ProfilePaychecks],
-) -> Callable[[DerivedPeriod], Decimal] | None:
-    """Build ONE account's ``period -> employee amount`` resolver, or ``None``.
+    read: Callable[[PricedLine], Decimal],
+) -> Callable[[DerivedPeriod], Decimal]:
+    """Build ONE account's ``period -> what payroll puts in`` resolver.
 
-    The resolver reads the amount off the
+    The resolver reads *read* off the
     :class:`~app.services.paycheck_calculator.PricedLine`\\ s of the
     paycheck the engine prices for the period it is asked about -- raise-aware,
     inflation-escalated, cadence-placed and clamped to the line's own
@@ -624,16 +665,18 @@ def _employee_resolver(
 
     Args:
         account_id: The account whose lines to keep.
-        deductions: The account's active deductions, read only for WHICH
-            profiles fund it; the amounts come off the paychecks.
+        deductions: The account's active deductions, at least one, read only
+            for WHICH profiles fund it; the amounts come off the paychecks.
+            An account with none has no resolver at all (:func:`_account_feed`),
+            which is what makes :attr:`~app.services.investment_projection
+            .AccountPayrollFeed.is_payroll_linked` ``False`` there.
         pricers: ``{profile_id: ProfilePaychecks}`` for every profile that
             funds any account in the batch.
+        read: What to take from each priced line: what it took, or that with
+            what its own yearly cap kept off.
 
     Returns:
-        The resolver, or ``None`` when no active profile of this owner's
-        funds the account -- which is what makes
-        :attr:`~app.services.investment_projection.AccountPayrollFeed
-        .is_payroll_linked` ``False`` there.
+        The resolver.
     """
     # DISTINCT profiles, keyed by id: an account funded by three of one
     # profile's deductions must read that profile's paycheck ONCE, or every
@@ -647,21 +690,20 @@ def _employee_resolver(
     # SUPERSET of these ids -- so a deduction whose profile is missing from
     # the map is not a state either query can produce.  A guard here would be
     # one that cannot fire, which ``CLAUDE.md`` rule 1 forbids shipping.
-    funding_ids = {ded.salary_profile_id for ded in deductions}
-    if not funding_ids:
-        return None
-    funding = [pricers[pid] for pid in funding_ids]
+    funding = [
+        pricers[pid] for pid in {ded.salary_profile_id for ded in deductions}
+    ]
 
-    def _employee(period: DerivedPeriod) -> Decimal:
+    def _total(period: DerivedPeriod) -> Decimal:
         total = ZERO
         for pricer in funding:
             deductions_priced = pricer.at(period).deductions
             for line in deductions_priced.pre_tax + deductions_priced.post_tax:
                 if line.target_account_id == account_id:
-                    total += line.amount
+                    total += read(line)
         return total
 
-    return _employee
+    return _total
 
 
 def _gross_resolver(

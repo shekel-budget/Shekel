@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import limit_note, money %}
 {# Partial: the direction-D retirement accounts table.  Desktop renders
    the table (token-styled thead -- never table-light, audit V3);
    mobile (< md) gets a card-per-account list mirroring the same
@@ -22,7 +22,7 @@
           <th>Account</th>
           <th>Type</th>
           <th class="text-end">Today</th>
-          <th class="text-end">Contributions/period</th>
+          <th class="text-end">Contributions</th>
           <th class="text-end">Return</th>
           <th class="text-end">At retirement</th>
         </tr>
@@ -52,14 +52,17 @@
         <span class="font-mono">{{ money(proj.current_balance) }}</span>
       </div>
       <div class="d-flex justify-content-between">
-        <small class="text-muted">Contributions/period</small>
-        {% if proj.none_linked and proj.employer_per_period <= 0 %}
+        <small class="text-muted">Contributions</small>
+        {% if proj.none_linked and proj.contribution.employer <= 0 %}
         <a class="retire-flag" href="{{ url_for('investment.dashboard', account_id=proj.account.id) }}">none linked</a>
         {% else %}
-        <span class="retire-contrib">you {{ money(proj.employee_per_period) }} /
-          employer {{ money(proj.employer_per_period) }}</span>
+        <span class="retire-contrib">you {{ money(proj.contribution.amount_set) }} a paycheck /
+          employer {{ money(proj.contribution.employer) }} this paycheck</span>
         {% endif %}
       </div>
+      {% if proj.contribution.limit_reached is not none %}
+      <div class="retire-contrib text-end">{{ limit_note(proj.contribution) }}</div>
+      {% endif %}
       <div class="d-flex justify-content-between">
         <small class="text-muted">Return</small>
         <span class="font-mono text-muted">

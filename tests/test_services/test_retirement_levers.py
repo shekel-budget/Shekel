@@ -26,6 +26,7 @@ from app.services import account_service, retirement_levers, retirement_readines
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, PeriodWindow
 from app.services.pay_rhythm import FixedDays
+from app.services.paycheck_contributions import PaycheckContribution
 from app.services.retirement_gap_calculator import RetirementGapAnalysis
 from app.services.retirement_levers import (
     _annuity_factor,
@@ -99,7 +100,10 @@ class _FakeLimitedProjection(dict):
     def __init__(self, limit, employee_per_period):
         super().__init__(
             annual_contribution_limit=limit,
-            employee_per_period=employee_per_period,
+            contribution=PaycheckContribution(
+                amount_set=employee_per_period, employer=Decimal("0"),
+                year_to_date=Decimal("0"),
+            ),
         )
 
 

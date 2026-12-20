@@ -79,7 +79,7 @@ def _cards_context(*, limit, ytd, paydays, current_index, as_of, cadence=14,
         params=InvestmentParams(annual_contribution_limit=limit),
         current_balance=Decimal("0"),
         contribution=PaycheckContribution(
-            employee=Decimal("0"), employer=Decimal("0"), year_to_date=ytd,
+            amount_set=Decimal("0"), employer=Decimal("0"), year_to_date=ytd,
         ),
         feed=AccountPayrollFeed.absent(),
         deductions=[],

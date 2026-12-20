@@ -126,8 +126,7 @@ def readiness_from_picture(picture: RetirementPicture) -> dict:
         "account_contributions": [
             {
                 "account": proj["account"],
-                "employee_per_period": proj["employee_per_period"],
-                "employer_per_period": proj["employer_per_period"],
+                "contribution": proj["contribution"],
                 "none_linked": proj["none_linked"],
             }
             for proj in projections
@@ -511,7 +510,7 @@ def _build_needed_path(
     if required_target <= Decimal("0"):
         return [Decimal("0")] * count
     aggregate_contribution = sum(
-        (proj["employee_per_period"] + proj["employer_per_period"]
+        (proj["contribution"].amount_set + proj["contribution"].employer
          for proj in projections),
         Decimal("0"),
     )

@@ -802,7 +802,9 @@ class TestTheSettledWalkChargesOncePerInstallment:
             # installments, so re-resolving on P2's own due date would answer 12%.
             periods = loan_ledger.resolve_periods(
                 loan_loaders.load_loan_params(loan.id),
-                loan_loaders.load_rate_changes(loan.id),
+                loan_loaders.rate_change_records(
+                    loan_loaders.load_rate_history(loan.id),
+                ),
             )
             assert period_for_date(
                 periods, date(2026, 2, 20),

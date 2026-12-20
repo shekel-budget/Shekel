@@ -803,7 +803,6 @@ _LOAN_SINGLE_SOURCE_FILES = (
     # package; the grep below runs with -r --include=*.py so every sub-module
     # is scanned.
     "routes/loan",
-    "services/loan_payment_service.py",
 )
 
 

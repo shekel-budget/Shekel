@@ -2,10 +2,11 @@
 Shekel Budget App -- the balance seam's two read-pass PRIMITIVES.
 
 The store-once rule behind every account-keyed derivation a read pass holds
-(:func:`_memoize_once`) and the fail-loud no-baseline guard at every seam
-entry's door (:func:`require_scenario`).  Both take the pass
+(:func:`_memoize_once`, over the owner binding :func:`require_own_account`
+states) and the fail-loud no-baseline guard at every seam entry's door
+(:func:`require_scenario`).  Each takes the pass
 (:class:`~app.services.balance_at._context.BalanceContext`) as an argument
-and neither is a method of it, which is what let them move here whole.
+and none is a method of it, which is what let them move here whole.
 
 **They lived at the bottom of ``_context.py`` until plan step
 recurrence:R7d-f-2** (ruling **R-R75**, developer 2026-09-12).  That module
@@ -87,10 +88,10 @@ def _memoize_once(
     did not remove -- taking the ``Account`` narrowed the primitive, so those
     two can no longer adopt it.  Neither is per-account, so neither is a
     pairing a caller can state at all.  **One per-loan memo is not created
-    here**: the loan calendars the pass's walk and its amount basis share
-    (plan step recurrence:R25), keyed by a bare loan id as the pricer's own
-    memo was before it, holding contract terms and no balance; the context's
-    docstring says how each of its two readers is bound.
+    here**: the loans' contracts and records
+    (:class:`~app.services.loan_ledger.LoanCalendars`, plan step
+    recurrence:R25), keyed by a bare loan id as the amount basis's loan pricer
+    asks; the context's docstring says how each of its readers is bound.
 
     **Membership, never truthiness.**  The check is ``account.id not in cache``, not a
     truthiness test on the value, because a derivation may have a legitimately
@@ -143,6 +144,27 @@ def _memoize_once(
     Raises:
         ForeignAccountError: When *account* does not belong to ``ctx.user_id``.
     """
+    require_own_account(ctx, account)
+    if account.id not in cache:
+        cache[account.id] = build()
+    return cache[account.id]
+
+
+def require_own_account(ctx: "BalanceContext", account: Account) -> None:
+    """Raise :class:`~app.exceptions.ForeignAccountError` unless *ctx*'s owner holds *account*.
+
+    The binding :func:`_memoize_once` states, for it and for the one per-loan
+    derivation that is not memoized through it: a loan's contract
+    (:meth:`~._context.BalanceContext.loan_contract`), which the pass already
+    holds in the memo its loan pricer shares, keyed by a bare loan id.
+
+    Args:
+        ctx: The read pass.
+        account: The account the pass was handed.
+
+    Raises:
+        ForeignAccountError: When *account* does not belong to ``ctx.user_id``.
+    """
     if account.user_id != ctx.user_id:
         raise ForeignAccountError(
             f"read pass for user {ctx.user_id} was handed account "
@@ -155,9 +177,6 @@ def _memoize_once(
             f"owner, or resolve the account through this owner's resolver "
             f"(app.services.account_resolver)"
         )
-    if account.id not in cache:
-        cache[account.id] = build()
-    return cache[account.id]
 
 
 def require_scenario(ctx: "BalanceContext") -> None:

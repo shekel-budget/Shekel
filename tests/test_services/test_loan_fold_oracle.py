@@ -211,7 +211,9 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # after the change and 6% before it.
             rate_periods = loan_ledger.resolve_periods(
                 loan_loaders.load_loan_params(loan.id),
-                loan_loaders.load_rate_changes(loan.id),
+                loan_loaders.rate_change_records(
+                    loan_loaders.load_rate_history(loan.id),
+                ),
             )
             assert period_for_date(
                 rate_periods, date(2026, 2, 15),

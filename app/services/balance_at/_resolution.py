@@ -57,13 +57,7 @@ from datetime import date
 from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import loan_resolver
-from app.services.loan_ledger import resolve_periods
-from app.services.loan_loaders import (
-    load_loan_anchor_facts,
-    load_loan_params,
-    when_configured_loan,
-)
-from app.services.loan_payment_service import LoanContext, load_loan_context
+from app.services.loan_loaders import LoanAnchorFact, when_configured_loan
 from app.services.recurrence import RecurrenceOwner
 from app.models.transfer_template import TransferTemplate
 from app.services import recurring_transfer_query
@@ -95,22 +89,14 @@ class ResolvedLoan:
     (``docs/audits/balance_architecture/followup_redundant_loan_resolution.md``).
 
     Attributes:
-        params: The loan's :class:`~app.models.loan_params.LoanParams`.
+        params: The loan's :class:`~app.models.loan_params.LoanParams`, the
+            pass's own
+            (:attr:`app.services.loan_ledger.LoanContract.params`).
         anchor_facts: The loan's anchor facts (the synthesized origination
-            anchor plus any balance true-ups), from
-            :func:`~app.services.loan_loaders.load_loan_anchor_facts`.
-        context: The loan's loaded :class:`~app.services.loan_payment_service.LoanContext`
-            (its rate changes and escrow).  Carried so a reader of the loan's
-            rate-change feed -- the forward plan
-            (:func:`app.services.balance_at._plan.loan_plan`) -- reads this
-            resolution's load rather than its own, re-loading it having been
-            one of the redundant resolutions.  It carried the loan's PAYMENT
-            LIST too until plan task plan#3388 deleted it (ruling **R-R93**),
-            and that list answered "has this loan ever had a confirmed
-            payment?" until plan task plan#3387 moved the question onto the
-            loan's record.
+            anchor plus any balance true-ups), the pass's own
+            (:attr:`app.services.loan_ledger.LoanContract.anchor_facts`).
         state: The resolved :class:`~app.services.loan_resolver.LoanState` as of
-            the context's ``as_of``: the payment and the rate.  No balance and no
+            the pass's ``as_of``: the payment and the rate.  No balance and no
             payoff -- the ``balance_at`` seam derives both from the fold (plan
             steps C8d / D2a) -- and no schedule since plan step recurrence:R16-f.
         standing: (A property, not a field.)  The loan's STANDING recurring
@@ -158,8 +144,7 @@ class ResolvedLoan:
     """
 
     params: LoanParams
-    anchor_facts: list
-    context: LoanContext
+    anchor_facts: list[LoanAnchorFact]
     state: loan_resolver.LoanState
     definitions: list[TransferTemplate]
 
@@ -320,14 +305,22 @@ def configured_loan(
 def resolve_loan_bundle(
     account: Account, ctx: BalanceContext,
 ) -> ResolvedLoan | None:
-    """Load a loan's inputs ONCE and resolve it -- the whole-loan read.
+    """Resolve a loan off the pass's one load of its contract -- the whole-loan read.
 
-    The single db-facing loan read the whole app resolves through: it loads the
-    loan's params, anchor facts, contract context and every definition paying
-    into it, resolves the loan's payment and rate, and returns all of it
-    bundled as a :class:`ResolvedLoan`.  :func:`resolved_loan` memoizes
-    it per pass, so a read pass resolves each loan exactly once no matter how many
-    surfaces ask.
+    The single db-facing loan read the whole app resolves through: it takes the
+    loan's params, stated balances and rate periods from the pass
+    (:meth:`~app.services.balance_at.BalanceContext.loan_contract`), loads
+    every definition paying into it, resolves the loan's payment and rate, and
+    returns all of it bundled as a :class:`ResolvedLoan`.
+    :func:`resolved_loan` memoizes it per pass, so a read pass resolves each
+    loan exactly once no matter how many surfaces ask.
+
+    **It loads no term of its own since plan step recurrence:R16-f** (finding
+    **REC-559**).  It loaded the params, the anchors, the rate history and the
+    escrow lines here and built the rate periods from them, beside the same
+    load the pass's walk and pricer share, so every pass that read a loan's
+    payment and its balance did both twice.  The payment it resolves and the
+    charges the walk makes now read one period set, so they cannot part.
 
     *A view of the loan's recorded rows was threaded into every resolve until
     plan step recurrence:R16-f* (ruling **R-R53**): its balance seeded the
@@ -346,20 +339,13 @@ def resolve_loan_bundle(
       Nothing off a definition is threaded into the resolve since plan step
       R7d-g-3 -- see that attribute for the extra that was, and why it went.
 
-    Returning the loaded ``context`` alongside the ``state`` is what removes the
-    last reason for a consumer to re-load: the loan tile previously called
-    :func:`load_loan_context` and :func:`load_loan_anchor_facts` itself (to run a
-    second ``date.max`` resolver probe), which is precisely the duplication this
-    bundle exists to make unnecessary.
-
     Returns ``None`` when the account has no ``LoanParams`` row (it is not a
     configured loan); the caller skips it.  A configured loan is always
     resolvable -- its origination anchor fact is synthesized from the immutable
     params -- so there is no anchor-based short-circuit here.
 
     Args:
-        account: The loan account to resolve.  The caller owns the ownership
-            check (the loaders trust it).
+        account: The loan account to resolve, bound to the pass's owner.
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
             Its ``as_of`` is the date the loan is resolved AT: the rate
             period governing it names the payment and the rate.  Its
@@ -369,20 +355,16 @@ def resolve_loan_bundle(
     Returns:
         The :class:`ResolvedLoan`, or ``None`` if the account has no
         ``LoanParams``.
+
+    Raises:
+        ForeignAccountError: When *account* belongs to another owner.
     """
-    params = load_loan_params(account.id)
-    if params is None:
+    # No scenario reaches the contract, so a loan resolves the same with or
+    # without a baseline (plan step C8e's rule, and what keeps escrow and rate
+    # editing working for a user whose baseline is missing).
+    contract = ctx.loan_contract(account)
+    if contract.params is None:
         return None
-    anchor_facts = load_loan_anchor_facts(params)
-    # No scenario reaches the load: the loan's params, anchors, rate history
-    # and escrow are contract facts, so they resolve the same with or without
-    # a baseline (plan step C8e's rule, and what keeps escrow and rate editing
-    # working for a user whose baseline is missing).  The payment list was the
-    # one scenario-scoped input, priced through the pass's ``amounts_or_none``
-    # basis, until plan task plan#3388 deleted it (ruling R-R93), and the
-    # confirmed seed, scoped by the pass itself, went at plan step
-    # recurrence:R16-f.
-    context = load_loan_context(account.id)
     # ONE query for every definition into the loan (plan step R16-b-2); the
     # standing payment is its oldest member, read off the same list rather
     # than fetched again through the singular query (finding N-511's shape).
@@ -392,14 +374,10 @@ def resolve_loan_bundle(
     definitions = recurring_transfer_query.active_recurring_transfer_templates(
         account.id, account.user_id,
     )
-    state = loan_resolver.resolve_loan(
-        resolve_periods(params, context.rate_changes), ctx.as_of,
-    )
     return ResolvedLoan(
-        params=params,
-        anchor_facts=anchor_facts,
-        context=context,
-        state=state,
+        params=contract.params,
+        anchor_facts=contract.anchor_facts,
+        state=loan_resolver.resolve_loan(contract.calendar.periods, ctx.as_of),
         definitions=definitions,
     )
 

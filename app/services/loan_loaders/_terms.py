@@ -398,31 +398,33 @@ def synthesize_origination_anchor(params: LoanParams) -> LoanAnchorFact:
     )
 
 
-def _rate_change_records_from(
-    rate_history_records: list,
+def rate_change_records(
+    rate_history: list[RateHistory],
 ) -> list[RateChangeRecord] | None:
-    """Convert loaded RateHistory rows to the engine's RateChangeRecord feed.
+    """Return the rate-change feed a loan's :class:`RateHistory` rows state.
 
-    The pure (no-DB) half of rate-change loading, shared by
-    :func:`app.services.loan_payment_service.load_loan_context` (which also
-    keeps the raw ORM rows for its ``rate_history`` display field) and
-    :func:`load_rate_changes` (which needs only the feed), so the two cannot
-    drift on how a :class:`RateHistory` row maps to a
-    :class:`RateChangeRecord`.  Returns ``None`` -- not an empty list -- for no
-    rows: the resolver treats ``None`` and an empty feed identically (an
-    origination-row-less loan is unresolvable), and the explicit ``None``
-    keeps the established contract a loan with no RateHistory has no feed at
-    all.
+    THE one mapping of a stored rate row onto the record a loan's rate periods
+    are built from (:func:`app.services.loan_ledger.resolve_periods`).  It
+    takes the rows and loads none, so whoever holds them
+    (:attr:`app.services.loan_ledger.LoanContract.rate_history`, and the
+    owner's one load of every loan's records,
+    :func:`app.services.loan_loaders.load_loan_records`) maps the very rows it
+    shows.  *A loader of the feed alone stood beside it
+    (``load_rate_changes``), which read the rows a second time in a pass that
+    held them, until plan step recurrence:R16-f (finding **REC-559**).*
+
+    Returns ``None`` -- not an empty list -- for no rows: a loan with no rate
+    history has no feed at all, and the period builder refuses it.
 
     Args:
-        rate_history_records: The loan's :class:`RateHistory` ORM rows (any
-            order; each exposes ``effective_date`` / ``interest_rate`` /
-            optional ``monthly_pi``).
+        rate_history: The loan's :class:`RateHistory` rows, in any order
+            (:func:`load_rate_history`).
 
     Returns:
-        The :class:`RateChangeRecord` list, or ``None`` when there are no rows.
+        The :class:`RateChangeRecord` list in the rows' order, or ``None``
+        when there are no rows.
     """
-    if not rate_history_records:
+    if not rate_history:
         return None
     return [
         RateChangeRecord(
@@ -433,22 +435,21 @@ def _rate_change_records_from(
                 if rh.monthly_pi is not None else None
             ),
         )
-        for rh in rate_history_records
+        for rh in rate_history
     ]
 
 
-def load_rate_history(account_id: int) -> list:
+def load_rate_history(account_id: int) -> list[RateHistory]:
     """Load an account's raw :class:`RateHistory` rows, newest first.
 
-    The one query definition behind EVERY rate-history consumer: the
-    feed-only loader (:func:`load_rate_changes`),
-    :func:`app.services.loan_payment_service.load_loan_context`, which keeps
-    the raw ORM rows for its ``rate_history`` display field alongside the
-    mapped feed -- so the two cannot drift on how a loan's rate history is
-    read (ordering, soft-delete handling) -- and, since plan step
-    credit_card:CC-3, the card's :func:`app.services.card_apr.load_card_aprs`,
-    which maps the same rows to the card's own record instead of the loan
-    engine's feed.  The table is account-scoped, not loan-scoped
+    The one query definition behind EVERY rate-history consumer: a read pass's
+    one load of a loan's contract
+    (:attr:`app.services.loan_ledger.LoanContract.rate_history`), which the
+    loan page shows as it stands and the loan's rate periods are built from
+    (:func:`rate_change_records`), and the card's
+    :func:`app.services.card_apr.load_card_aprs`, which maps the same rows to
+    the card's own record instead of the loan engine's feed (plan step
+    credit_card:CC-3).  The table is account-scoped, not loan-scoped
     (:mod:`app.models.loan_features`), and so is this read; which KIND of
     account the rows belong to is the caller's question.
 
@@ -492,31 +493,6 @@ def _rate_history_by_account(
     ):
         rows.setdefault(row.account_id, []).append(row)
     return rows
-
-
-def load_rate_changes(account_id: int) -> list[RateChangeRecord] | None:
-    """Load a loan's rate-change feed (origination row plus any ARM adjustments).
-
-    Queries the account's :class:`RateHistory` rows (newest first, the same
-    order :func:`app.services.loan_payment_service.load_loan_context` uses)
-    and maps them to the engine's :class:`RateChangeRecord` feed via
-    :func:`_rate_change_records_from`.  The standalone loader for callers that
-    need ONLY the feed -- the Build-Order Step 4 split walk
-    (:func:`app.services.loan_ledger.compute_loan_payment_splits`)
-    builds the loan's rate periods from it via
-    :func:`app.services.loan_ledger.resolve_periods` -- without paying for
-    the rest of ``load_loan_context``'s escrow work (its payment list and
-    contractual P&I went at plan task plan#3388).
-
-    Args:
-        account_id: The loan account whose rate history to load.
-
-    Returns:
-        The :class:`RateChangeRecord` list (newest first), or ``None`` when the
-        loan carries no :class:`RateHistory` row (an origination-row-less,
-        unresolvable loan -- the resolver raises on such a feed).
-    """
-    return _rate_change_records_from(load_rate_history(account_id))
 
 
 def load_loan_params(account_id: int) -> LoanParams | None:

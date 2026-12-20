@@ -32,13 +32,12 @@ it is a PACKAGE rather than a second module so every
 ``app.services.loan_loaders.<name>`` path a caller or a docstring already spells
 stays true.
 
-Extracted from :mod:`app.services.loan_payment_service` (the read switch's
-final arc) so the loan POSTING package and the loan PAYMENT service both
-depend on one leaf instead of on each other: the posting package's
-walk and reader need these loaders, while ``loan_payment_service`` hosts the
-read-switch seam that imports the posting package's reader -- loading through
-a shared leaf is what keeps that dependency one-directional (no import
-cycle), rather than a lazy-import workaround.
+Extracted from ``loan_payment_service`` (the read switch's final arc) so it
+and the loan POSTING package both depended on one leaf instead of on each
+other.  Both are gone: the posting package at plan task plan#3133, and the
+service at plan step recurrence:R16-f, when a read pass's one load of a loan's
+contract (:class:`app.services.loan_ledger.LoanContract`) replaced the second
+load it held (finding **REC-559**).
 
 This package is a LEAF: it imports models, the pure engine primitives
 (:class:`~app.services.amortization_engine.RateChangeRecord`,
@@ -72,7 +71,6 @@ from ._legs import (
 from ._records import LoanRecords, load_loan_records
 from ._terms import (
     LoanAnchorFact,
-    _rate_change_records_from,
     installment_for,
     precedes_origination,
     load_escrow_lines,
@@ -80,10 +78,10 @@ from ._terms import (
     load_loan_anchor_facts,
     load_loan_params,
     load_loans_params,
-    load_rate_changes,
     load_rate_history,
     load_standing_loan_assertions,
     loan_payment_due_date,
+    rate_change_records,
     synthesize_origination_anchor,
 )
 
@@ -100,12 +98,12 @@ __all__ = [
     "load_loan_params",
     "load_loan_records",
     "load_loans_params",
-    "load_rate_changes",
     "load_rate_history",
     "load_standing_loan_assertions",
     "loan_dispatch",
     "loan_payment_due_date",
     "projected_income_legs",
+    "rate_change_records",
     "scenarios_with_loan_payments",
     "settled_income_legs",
     "synthesize_origination_anchor",

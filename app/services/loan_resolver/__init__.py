@@ -95,10 +95,9 @@ the true-up corrects the balance only
 
 ## What the resolver is NOT
 
-* Not a query layer.  Callers load the ``LoanParams`` row and its
-  ``RateChangeRecord`` feed themselves (typically via
-  ``loan_payment_service.load_loan_context`` for the rate-change feed) and
-  build the periods from them.  *Callers loaded the anchor facts too
+* Not a query layer.  Its one app caller hands it the rate periods of the
+  read pass's contract
+  (:attr:`app.services.loan_ledger.LoanContract.calendar`).  *Callers loaded the anchor facts too
   (``loan_loaders.load_loan_anchor_facts``) until plan task plan#4165.*
 * Not a payment reader.  It took the loan's prepared payment feed
   (``loan_payment_service.prepare_payments_for_engine``) until plan step

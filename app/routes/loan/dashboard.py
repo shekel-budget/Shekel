@@ -37,17 +37,16 @@ from app.services.recurring_transfer_query import (
 from app.services.recurring_view import described, next_placement
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
+    _escrow_now,
     _forward_boundary,
     _load_loan_account,
     _load_route_context,
-    band_chart_dates,
-    build_band_chart,
+    build_loan_band_chart,
     render_loan_setup,
 )
 from app.services import (
     balance_at,
     escrow_calculator,
-    loan_loaders,
     loan_recurrence_sync,
 )
 from app.services.loan_walk_reads import (
@@ -288,7 +287,7 @@ def _build_payment_summary(
 def _build_band_context(ctx, params):
     """Build the dashboard's band-chart template context.
 
-    Wraps :func:`._helpers.build_band_chart` (the seam's balance at every
+    Wraps :func:`._helpers.build_loan_band_chart` (the seam's balance at every
     date of the contractual x-axis, :func:`._helpers.band_chart_dates`,
     which the client splits at the confirmed / projected boundary) and
     derives ``has_chart`` -- the band renders the chart when the line has
@@ -306,22 +305,14 @@ def _build_band_context(ctx, params):
     Returns:
         dict of template vars: band_chart (the serializable dict), has_chart.
     """
-    band_chart = build_band_chart(
-        ctx.account, ctx.balance_ctx,
-        band_chart_dates(
-            balance_at.loan_confirmed_rows(ctx.account, ctx.balance_ctx),
-            balance_at.loan_contract_installments(ctx.account, ctx.balance_ctx),
-            balance_at.loan_installments(ctx.account, ctx.balance_ctx),
-            params, ctx.figures.terms.recorded_start,
-        ),
-    )
+    band_chart = build_loan_band_chart(ctx.account, params, ctx.balance_ctx)
     return {
         "band_chart": band_chart,
         "has_chart": bool(band_chart["balance"]),
     }
 
 
-def _transfer_prompt_context(account):
+def _transfer_prompt_context(account, params):
     """Resolve the set-up-a-recurring-payment prompt: the payment card's empty state.
 
     Rendered inside the payment card when NO active recurring transfer pays
@@ -333,6 +324,8 @@ def _transfer_prompt_context(account):
 
     Args:
         account: The loan account (scopes the source-account picker).
+        params: Its :class:`~app.models.loan_params.LoanParams`, whose
+            origination and due day date the first payment.
 
     Returns:
         A dict of template vars: source_accounts, default_source_id,
@@ -364,19 +357,12 @@ def _transfer_prompt_context(account):
     # it starts only by opening the template afterwards.  Reading
     # ``loan_cadence_start`` rather than restating ``origination_date +
     # payment_day`` is what keeps the promise and the write one statement.
-    #
-    # ``None`` for an unconfigured loan, which is also the state
-    # ``create_payment_transfer`` refuses: the prompt renders without a date
-    # rather than inventing one.
-    params = loan_loaders.load_loan_params(account.id)
     return {
         "source_accounts": source_accounts,
         "default_source_id": default_source_id,
-        "first_payment_on": None if params is None else (
-            loan_recurrence_sync.loan_cadence_start(
-                RecurrenceUnitEnum.MONTH, params,
-            ).starts_on
-        ),
+        "first_payment_on": loan_recurrence_sync.loan_cadence_start(
+            RecurrenceUnitEnum.MONTH, params,
+        ).starts_on,
     }
 
 
@@ -758,7 +744,10 @@ def dashboard(account_id):
         return render_loan_setup(account, account_type)
 
     ctx = _load_route_context(account)
-    today = date.today()
+    # The pass's one load of the loan's stored terms, which every figure below
+    # is resolved from, and its escrow in effect today.
+    contract = ctx.balance_ctx.loan_contract(account)
+    escrow_now = _escrow_now(account, ctx.balance_ctx)
     # Every recurring transfer paying INTO the loan, oldest first, loaded ONCE
     # for the payment card's strips (plan step R7d-g-3, ruling R-R83).  R-4:
     # the recurring transfer's opening bound is NOT written here (that would
@@ -781,7 +770,7 @@ def dashboard(account_id):
         # is what separates the two ``None`` states.
         "payoff_date": ctx.payoff_date,
         "loan_is_retired": ctx.is_retired,
-        "rate_history": ctx.loan.rate_history,
+        "rate_history": contract.rate_history,
         # DH-#56: the rate columns the dashboard displays/edits, derived
         # from the resolver / RateHistory (the retired
         # ``LoanParams.interest_rate`` is gone).  ``current_rate`` is the
@@ -793,8 +782,8 @@ def dashboard(account_id):
         # non-empty here because the seam resolved the loan (raising if no
         # origination row exists).
         "current_rate": ctx.current_rate,
-        "origination_rate": ctx.loan.rate_history[-1].interest_rate,
-        "monthly_escrow": ctx.loan.monthly_escrow,
+        "origination_rate": contract.rate_history[-1].interest_rate,
+        "monthly_escrow": escrow_calculator.calculate_monthly_escrow(escrow_now),
         # E-18 / Commit 16: today's ISO date pre-fills the "Record Loan
         # Balance" form's as-of date and caps its ``max``.  Computed here
         # (not via a Jinja global) so a test that freezes ``date.today()``
@@ -808,7 +797,7 @@ def dashboard(account_id):
     context.update(_build_payment_summary(
         ctx.current_owed, ctx.monthly_payment,
         balance_at.loan_planned_periods(account, ctx.balance_ctx),
-        ctx.loan.escrow_components,
+        escrow_now,
     ))
     # The payment card: one strip per definition, each with its figure, its
     # mode and its C7 (D3) underpayment drift against the loan card's
@@ -818,18 +807,19 @@ def dashboard(account_id):
         definitions, context["total_payment"], ctx.balance_ctx,
     )
     if not definitions:
-        context.update(_transfer_prompt_context(account))
-    # Escrow card: the version-drawer model, built off the raw lines
-    # (``ctx.loan.escrow_lines``, loaded with the same context) and keyed by the
-    # forward-only boundary so each drawer row's edit / delete controls match the
-    # HTMX routes' guard.  Same builder the escrow routes re-render on a swap.
+        context.update(_transfer_prompt_context(account, params))
+    # Escrow card: the version-drawer model, built off the contract's raw lines
+    # and keyed by the forward-only boundary so each drawer row's edit / delete
+    # controls match the HTMX routes' guard.  Same builder the escrow routes
+    # re-render on a swap.
     context["escrow_components"] = escrow_calculator.build_escrow_card(
-        ctx.loan.escrow_lines, today, _forward_boundary(account, ctx.balance_ctx),
+        contract.escrow_lines, ctx.balance_ctx.as_of,
+        _forward_boundary(account, ctx.balance_ctx),
     )
     # Merge candidates: every escrow line (incl. hidden removed ones) offered as a
     # source in each drawer, so a rename-split history can be reunified.
     context["merge_candidates"] = escrow_calculator.build_merge_candidates(
-        ctx.loan.escrow_lines,
+        contract.escrow_lines,
     )
     context.update(_build_band_context(ctx, params))
     # YTD chips sum by the user's display-tz civil year (matching the Taxes tab

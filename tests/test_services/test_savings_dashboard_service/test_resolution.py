@@ -410,7 +410,7 @@ class TestTypeDriftedLoanParamsRow:
     payoff flag on a debt line that never retires.
 
     They do NOT disagree, and this test is the evidence the follow-up said did not
-    exist.  ``_data._load_loan_params_and_escrow`` builds ``loan_params_map`` from
+    exist.  ``_data._loan_params_and_escrow`` builds ``loan_params_map`` from
     the accounts whose TYPE carries ``has_amortization`` -- the SAME flag
     ``classify_account`` branches on -- so a drifted account never enters the map,
     never gets ``loan_params`` in its projection dict, and is therefore skipped by

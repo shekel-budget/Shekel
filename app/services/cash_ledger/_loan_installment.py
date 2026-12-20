@@ -94,11 +94,11 @@ price, and none reads itself, since the record it is read on holds nothing
 dated on or after the installment priced.  Every other installment reads the
 terms alone, as it always has, and its record is never loaded.  The terms
 used to be resolved through
-:func:`app.services.loan_payment_service.load_loan_context` -- and therefore
+``loan_payment_service.load_loan_context`` -- and therefore
 the loan's own payment history -- only to read
 ``resolve_loan(...).monthly_payment`` back out, a cycle plan step X-au-g-1
 deleted; the terms' one loader since plan step recurrence:R25 is the pass's
-memo, :meth:`app.services.loan_ledger.LoanCalendars.loan_calendar_of`, which
+memo, :attr:`app.services.loan_ledger.LoanContract.calendar`, which
 loads the rate history and escrow lines and builds the calendar from them
 (``loan_ledger._calendars.build_loan_calendar``, pure since plan task
 plan#2649), and ``test_a_loans_price_reads_its_terms

@@ -67,6 +67,7 @@ from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.income_service import PaycheckPricing, paycheck_pricing
 from app.services.loan_ledger import (
     LoanCalendars,
+    LoanContract,
     LoanLedgerWalk,
     LoanRecordAsOf,
     load_loan_record_as_of,
@@ -81,7 +82,7 @@ from app.services.recurrence import (
 from app.services.scenario_resolver import get_baseline_scenario
 
 from ._definition_books import DefinitionBooks
-from ._memoize import _memoize_once, require_scenario
+from ._memoize import _memoize_once, require_own_account, require_scenario
 from ._recurrence_memos import RecurrenceMemosMixin
 
 if TYPE_CHECKING:
@@ -186,11 +187,12 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     :class:`~app.exceptions.ForeignAccountError` for why no upstream gate can
     answer this question at all.  **One per-loan memo is not filled through
     it**: ``_loan_calendars`` (plan step recurrence:R25), the
-    :class:`~app.services.loan_ledger.LoanCalendars` the walk and the amount
-    basis's loan pricer share, keyed by a bare loan id as the pricer's own memo
-    was before it.  It holds contract terms and no balance, it has no public
-    accessor, the walk reaches it only after
-    :func:`~._memoize._memoize_once` has bound the account, and the pricer
+    :class:`~app.services.loan_ledger.LoanCalendars` every reader of a loan's
+    contract shares, keyed by a bare loan id as the amount basis's loan pricer
+    asks.  It holds contract terms and records and no balance.  No accessor
+    hands it out: :meth:`loan_contract` hands out ONE loan's contract, once
+    :func:`~._memoize.require_own_account` has bound the account; the walk
+    reaches it only after :func:`~._memoize._memoize_once` has; and the pricer
     reaches it for a row the amount model has already checked against this
     pass's scenario (``cash_ledger._amount_source``).
 
@@ -301,21 +303,19 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             sibling's.
         _amount_bases: The pass's amount-model memo, keyed by ``scenario_id``
             and filled by :meth:`amounts`.  Private for the same reason.
-        _loan_calendars: The loan calendars the pass's walk and its pricer
-            share (:class:`~app.services.loan_ledger.LoanCalendars`, plan step
-            recurrence:R25): each loan's params and contract calendar, loaded
-            at most once and read by BOTH :meth:`loan_walk` and the loan
-            pricer inside :meth:`amounts`, so a loan's charges and its
-            payments' price read one calendar (ruling **R-R105**).  Since
-            plan step recurrence:R16-f it holds each loan's RECORD too,
-            loaded once for both: the walk takes the part this pass has seen,
-            and the pricer bills a term's last installment what closes the
-            loan on the whole of it (ruling plan#3980).  It is not
-            the pass's only home for a loan's terms: the loan resolver's
-            bundle loads them again (finding **REC-559**, owned by plan step
-            recurrence:R16-f).  Private, with no accessor, for the binding
-            reason the paragraph on :func:`~._memoize._memoize_once` above
-            gives.
+        _loan_calendars: The pass's ONE home for its loans' contracts
+            (:class:`~app.services.loan_ledger.LoanCalendars`, plan step
+            recurrence:R25): each loan's params, rate history, escrow lines,
+            stated balances and calendar, loaded at most once.  Read by
+            :meth:`loan_walk`, by the loan pricer inside :meth:`amounts`, so a
+            loan's charges and its payments' price read one calendar (ruling
+            **R-R105**), and by everything else through :meth:`loan_contract`
+            (finding **REC-559**).  Since plan step recurrence:R16-f it holds
+            each loan's RECORD too, loaded once for both: the walk takes the
+            part this pass has seen, and the pricer bills a term's last
+            installment what closes the loan on the whole of it (ruling
+            plan#3980).  Private for the binding reason the paragraph on
+            :func:`~._memoize._memoize_once` above gives.
         _paycheck_pricing: The pass's PAYCHECK PRICER, keyed by ``user_id``
             and filled by :meth:`paychecks` (plan step **salary:S3-d**).
 
@@ -602,6 +602,31 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             The baseline scenario's id, or ``None`` with no baseline.
         """
         return self.scenario.id if self.scenario is not None else None
+
+    def loan_contract(self, account: Account) -> LoanContract:
+        """Return *account*'s contract, each of its rows loaded at most once per pass.
+
+        The one way in to a loan's stored terms for a reader holding a pass
+        (plan step recurrence:R16-f, finding **REC-559**): the loan's
+        resolution (:func:`~app.services.balance_at._resolution
+        .resolve_loan_bundle`), the loan page's rate history and escrow card,
+        and the savings page's loan tiles.  It is the very instance the pass's
+        walk charges from and its pricer prices from, so a figure read off it
+        cannot disagree with theirs.  It needs no baseline scenario: a
+        contract is not scoped to one (plan step C8e's rule).
+
+        Args:
+            account: The loan account.  One that is not a configured loan has
+                a contract too, whose ``params`` and ``calendar`` are ``None``.
+
+        Returns:
+            The pass's :class:`~app.services.loan_ledger.LoanContract`.
+
+        Raises:
+            ForeignAccountError: When *account* belongs to another owner.
+        """
+        require_own_account(self, account)
+        return self._loan_calendars.contract_of(account.id)
 
     def loan_record(self, account: Account) -> LoanRecordAsOf:
         """Return *account*'s record parted by this pass's ``as_of``, loading it once.

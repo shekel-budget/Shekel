@@ -47,7 +47,7 @@ class TestAMidLifeImportKeepsItsNotesLastInstallment:
                 tracked_from=date(2026, 6, 15),
             )
 
-            calendar = LoanCalendars().loan_calendar_of(loan.id)
+            calendar = LoanCalendars().contract_of(loan.id).calendar
 
             assert (calendar.term_months, calendar.original_principal) == (
                 27, Decimal("12000.00"),

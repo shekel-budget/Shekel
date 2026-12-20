@@ -494,7 +494,10 @@ class TestTheOneAnchorChronology:
                         term_months=params.term_months,
                         original_principal=params.original_principal,
                         periods=loan_ledger.resolve_periods(
-                            params, loan_loaders.load_rate_changes(loan.id),
+                            params,
+                            loan_loaders.rate_change_records(
+                                loan_loaders.load_rate_history(loan.id),
+                            ),
                         ),
                         escrow_lines=[],
                     ),

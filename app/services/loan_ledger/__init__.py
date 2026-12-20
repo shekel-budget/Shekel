@@ -143,7 +143,7 @@ from ._walk import (
     walk_loan_ledgers,
 )
 from ._charges import AccrualCharge, LoanCalendar
-from ._calendars import LoanCalendars
+from ._calendars import LoanCalendars, LoanContract
 from ._contract import closing_cash, contract_line, contract_projections
 from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
@@ -173,6 +173,7 @@ __all__ = [
     "LoanCalendar",
     "LoanCalendars",
     "LoanCashEvent",
+    "LoanContract",
     "LoanEventStream",
     "LoanLedgerWalk",
     "LoanRecordAsOf",

@@ -161,7 +161,7 @@ the ``pay_calendar`` leaf every "which paycheck" answer comes off -- **this
 SEAM read ``pay_period_service`` until plan step C2-f2a, whose end state is
 that no module here imports it** -- and the ``cash_ledger`` leaf the cash producers fold
 over, the LOAN leaves it composes the loan shapes from (``loan_resolver`` /
-``loan_ledger`` / ``loan_loaders`` / ``loan_payment_service`` /
+``loan_ledger`` / ``loan_loaders`` /
 ``amortization_engine``), and the models -- never a consumer package.  **Plan
 step D1d moved ALL of the balance PRODUCERS INSIDE this package as private
 submodules**, so the fence is one package boundary.  **Plan steps X-c2b2 and

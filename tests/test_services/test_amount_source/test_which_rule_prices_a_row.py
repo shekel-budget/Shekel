@@ -576,27 +576,28 @@ class TestTheAmountModelReadsNoClock:
 
         Without this the assertion below is satisfied by a walker that parses
         nothing: an empty list is what "no clock" and "measured nothing" both
-        look like.  ``loan_payment_service.load_loan_context`` resolves the
-        loan CARD's escrow at ``date.today()`` -- legitimately: the card answers
-        what the owner pays THIS month -- a stable positive, read as the module
-        file alone, since its parent ``app/services`` holds other clock calls.
+        look like.  ``BalanceContext.build`` defaults a read pass's day to
+        ``date.today()`` -- legitimately: it is the one place a pass takes its
+        clock -- a stable positive, read as the module file alone.  *It was
+        ``loan_payment_service``, which resolved the loan card's escrow at
+        today, until plan step recurrence:R16-f deleted that module.*
         """
         # Pylint: import-outside-toplevel -- the file-wide test convention.
         import pathlib  # pylint: disable=import-outside-toplevel
 
         # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import app.services.loan_payment_service as module  # pylint: disable=import-outside-toplevel
+        import app.services.balance_at._context as module  # pylint: disable=import-outside-toplevel
 
         found = _clock_calls_in(pathlib.Path(module.__file__))
         assert found, (
-            "no clock call found in loan_payment_service.py, where the card's "
-            "escrow is resolved at date.today(): the walker measures nothing"
+            "no clock call found in balance_at/_context.py, where a read "
+            "pass's day defaults to date.today(): the walker measures nothing"
         )
 
     def test_the_scan_reaches_this_package(self):
         """The cash_ledger scan reads real files, and enough of them.
 
-        The positive control above reads ``loan_payment_service.py`` -- one
+        The positive control above reads ``balance_at/_context.py`` -- one
         module OUTSIDE this package -- so it cannot tell whether the scan of
         THIS one read anything.  Without this, "no clock in the amount model" and
         "resolved a path with no ``.py`` in it" are the same empty list.

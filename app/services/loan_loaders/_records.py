@@ -35,9 +35,9 @@ from ._terms import (
     LoanAnchorFact,
     _escrow_lines_by_account,
     _merged_anchor_facts,
-    _rate_change_records_from,
     _rate_history_by_account,
     _standing_assertions_by_account,
+    rate_change_records,
 )
 
 
@@ -49,7 +49,7 @@ class LoanRecords:
         anchor_facts: Its opening and standing statements, in the loan's
             chronology (:func:`._terms.load_loan_anchor_facts`' list).
         rate_changes: Its rate-change feed, or ``None`` for a loan carrying
-            no rate history (:func:`._terms.load_rate_changes`' answer).
+            no rate history (:func:`._terms.rate_change_records`' answer).
         escrow_lines: Its escrow lines with every version
             (:func:`._terms.load_escrow_lines`' list).
         settled: Its settled payments' legs, each record held
@@ -98,7 +98,7 @@ def load_loan_records(
             anchor_facts=_merged_anchor_facts(
                 params, standing.get(params.account_id, []),
             ),
-            rate_changes=_rate_change_records_from(
+            rate_changes=rate_change_records(
                 rates.get(params.account_id, []),
             ),
             escrow_lines=escrow.get(params.account_id, []),

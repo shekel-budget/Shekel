@@ -214,7 +214,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 )
             db.session.commit()
 
-            before = LoanCalendars().loan_calendar_of(loan.id)
+            before = LoanCalendars().contract_of(loan.id).calendar
             last_before = _last_installment_price(seed_user, loan)
             assert before is not None
             assert _transfers_into(loan) == 3, (
@@ -229,7 +229,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 "a transfer into the loan survived the delete"
             )
 
-            after = LoanCalendars().loan_calendar_of(loan.id)
+            after = LoanCalendars().contract_of(loan.id).calendar
             assert after is not None
             # The whole TERM SET, period by period -- not one resolved figure.
             # A producer that read the rows could agree on the period governing
@@ -272,7 +272,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             db.session.expire_all()
 
             with _statements_issued() as seen:
-                basis = LoanCalendars().loan_calendar_of(loan.id)
+                basis = LoanCalendars().contract_of(loan.id).calendar
                 cash = BalanceContext.build(
                     seed_user["user"].id,
                 ).amounts().loans.derive_cash(

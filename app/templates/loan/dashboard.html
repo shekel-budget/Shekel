@@ -383,11 +383,9 @@
              loan_recurrence_sync.loan_cadence_start -- the SAME producer the
              create route authors the rule with -- so the promise made here
              and the row written cannot disagree. #}
-          {% if first_payment_on %}
           The first payment is due
           <strong>{{ first_payment_on.strftime('%b %-d, %Y') }}</strong>,
           one month after the loan originates.
-          {% endif %}
         </p>
         <form method="POST" action="{{ url_for('loan.create_payment_transfer', account_id=account.id) }}" class="row g-2 align-items-end">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

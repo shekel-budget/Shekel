@@ -93,11 +93,8 @@ class LoanPricing:
     **R-R105**, finding **REC-545**): each loan's terms are the read pass's
     :class:`~app.services.loan_ledger.LoanCalendars` -- the memo the pass's
     loan walk builds its charges from -- so the price and the charges read
-    one calendar, loaded once for both.  (The loan resolver's bundle and the
-    payoff calculator still load the terms on their own paths in the same
-    pass: finding **REC-559**, owned by plan step recurrence:R16-f.)  It
-    memoized a second bundle per loan here (``_LoanCashBasis`` and the escrow
-    lines) until then.
+    one calendar, loaded once for both.  It memoized a second bundle per loan
+    here (``_LoanCashBasis`` and the escrow lines) until then.
 
     **IT READS NO CLOCK, and plan step X-au-g-2b is what deleted the one it
     used to read.**  It took an ``as_of`` and resolved each loan's rate-period
@@ -172,7 +169,7 @@ class LoanPricing:
             last installment is what closes the loan on its record
             (:func:`._loan_installment._installment_cash`).
         """
-        calendar = self._terms.loan_calendar_of(loan_account_id)
+        calendar = self._terms.contract_of(loan_account_id).calendar
         if calendar is None:
             return None
         return _installment_cash(

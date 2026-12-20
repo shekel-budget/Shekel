@@ -164,7 +164,7 @@ class TestBuildMaps:
             # Assemble the inputs the way the balance_at seam does, so the
             # per-account kernel dispatch below is fed the same inputs
             # build_maps feeds the kernel internally.
-            params = _load_account_params(accounts)
+            params = _load_account_params(accounts, bctx)
             loan_ids = {
                 a.id for a in accounts if a.id in params.loan_params_map
             }

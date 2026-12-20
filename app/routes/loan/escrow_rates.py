@@ -2,10 +2,15 @@
 Shekel Budget App -- Loan route package: escrow + rate-history management.
 
 The HTMX partial routes that add a rate-history entry and add / remove escrow
-lines.  Both escrow routes rebuild the escrow list through the shared
+lines.  Every escrow route rebuilds the escrow list through the shared
 :func:`_render_escrow_list` tail (resolve today's active lines, recompute monthly
 escrow + total payment, emit the OOB payment-summary swap), so that parallel
 render lives in exactly one place.
+
+**A write here holds two read passes at most** (plan step recurrence:R16-f,
+finding **REC-559**): one it is judged on, built before it, and one its card is
+rendered from, built after its commit.  Each loads the loan's terms once and
+hands them to every reader, where the render alone built two.
 """
 
 import logging
@@ -16,7 +21,6 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.account import Account
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.models.loan_features import (
     RATE_HISTORY_UNIQUE_CONSTRAINT,
@@ -24,15 +28,16 @@ from app.models.loan_features import (
 )
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
-    _compute_total_payment,
     _escrow_merge_schema,
+    _escrow_now,
     _escrow_rename_schema,
     _escrow_schema,
     _escrow_version_schema,
     _forward_boundary,
     _load_loan_account,
-    _loan_terms_now,
     _rate_schema,
+    _require_terms,
+    _total_payment_from_seam,
     build_loan_band_chart,
 )
 from app.services import (
@@ -47,17 +52,20 @@ from app.utils.money import ZERO
 logger = logging.getLogger(__name__)
 
 
-def _render_rate_history(account, params, band_chart=None):
-    """Re-query and render the rate-history partial for a loan account.
+def _render_rate_history(account, params, balance_ctx, band_chart=None):
+    """Render the rate-history partial for a loan account from *balance_ctx*'s read.
 
-    The shared reload + render used by both the duplicate-submit
-    (IntegrityError) and the success paths of :func:`add_rate_change`, so
-    the descending-effective-date ordering and the template kwargs live in
-    exactly one place.
+    The shared render used by both the duplicate-submit (IntegrityError) and
+    the success paths of :func:`add_rate_change`, so the template kwargs live
+    in exactly one place.  The rows are the pass's contract's
+    (:attr:`~app.services.loan_ledger.LoanContract.rate_history`, newest
+    first), the very rows the current rate beside them is resolved from.
 
     Args:
         account: ORM :class:`Account` instance for the loan.
         params: ORM :class:`LoanParams` instance.
+        balance_ctx: The read pass to render, built after the write ended (its
+            commit, or the duplicate's rollback).
         band_chart: The freshly recomputed band-chart dict
             (:func:`._helpers.build_loan_band_chart`) on the SUCCESS path only,
             so the partial can emit the hidden refresh carrier ``loan_detail.js``
@@ -69,12 +77,6 @@ def _render_rate_history(account, params, band_chart=None):
     Returns:
         The rendered ``loan/_rate_history.html`` partial.
     """
-    rate_history = (
-        db.session.query(RateHistory)
-        .filter_by(account_id=account.id)
-        .order_by(RateHistory.effective_date.desc())
-        .all()
-    )
     # DH-#56: the OOB swap shows the seam's current rate (the rate in effect
     # today after the just-committed rate history), not the retired
     # ``LoanParams.interest_rate`` column.  Read the seam figure here so the
@@ -83,8 +85,8 @@ def _render_rate_history(account, params, band_chart=None):
         "loan/_rate_history.html",
         account=account,
         params=params,
-        rate_history=rate_history,
-        current_rate=_loan_terms_now(account).current_rate,
+        rate_history=balance_ctx.loan_contract(account).rate_history,
+        current_rate=_require_terms(account, balance_ctx).current_rate,
         band_chart=band_chart,
         oob_swaps=True,
     )
@@ -173,7 +175,9 @@ def add_rate_change(account_id):
             "Edit the existing entry to correct it.",
             "warning",
         )
-        return _render_rate_history(account, params)
+        return _render_rate_history(
+            account, params, BalanceContext.build(current_user.id),
+        )
 
     # A rate change re-amortizes the loan and moves the projected payoff; the
     # recurring payment's closing bound is derived from it on every read
@@ -185,30 +189,33 @@ def add_rate_change(account_id):
     # visible balance band would otherwise show the pre-change line until a full
     # reload.  Recompute the band and hand it to the partial's refresh carrier so
     # ``loan_detail.js`` rebuilds ``#loan-balance-chart`` from it on this swap.
+    # One pass, built on what the commit left, for the band and the card both.
+    balance_ctx = BalanceContext.build(current_user.id)
     return _render_rate_history(
-        account, params, build_loan_band_chart(account, params),
+        account, params, balance_ctx,
+        build_loan_band_chart(account, params, balance_ctx),
     )
 
 
-def _active_line_with_name(account_id, name):
-    """Return the account's ACTIVE escrow line with ``name``, or None.
+def _active_line_with_name(escrow_lines, name):
+    """Return the ACTIVE line of *escrow_lines* with ``name``, or None.
 
     Decision C (route-enforced active-name uniqueness): a line is active iff its
     latest version -- greatest ``effective_date`` -- is not a removal tombstone.
     That predicate depends on a line's child versions, so it cannot be a raw
-    partial unique index; the ``ix_escrow_lines_account_name`` index serves this
-    lookup.  A line whose latest version is a tombstone is removed, so its name
-    is free to reuse under a new line.
+    partial unique index.  A line whose latest version is a tombstone is removed,
+    so its name is free to reuse under a new line.
 
     Args:
-        account_id: The loan account to search.
+        escrow_lines: The loan's escrow lines, every version loaded
+            (:attr:`~app.services.loan_ledger.LoanContract.escrow_lines`).
         name: The candidate escrow line name.
 
     Returns:
         The matching active :class:`~app.models.escrow_line.EscrowLine`, or
         ``None`` when no active line carries that name.
     """
-    for line in loan_loaders.load_escrow_lines(account_id):
+    for line in escrow_lines:
         if line.name != name:
             continue
         latest = max(
@@ -217,19 +224,6 @@ def _active_line_with_name(account_id, name):
         if latest is not None and not latest.is_removed:
             return line
     return None
-
-
-def _boundary_now(account: Account) -> date | None:
-    """Return the loan's forward-only boundary (:func:`_forward_boundary`) as of now.
-
-    Read on a pass of its own, so a write is judged on the loan's records as
-    they stand when it is asked for, and the card re-rendered after the write
-    on what it left.  ``None`` when nothing is frozen.
-
-    Args:
-        account: The loan account (ownership already verified by the caller).
-    """
-    return _forward_boundary(account, BalanceContext.build(current_user.id))
 
 
 def _reject_effective_date(effective_date, params, boundary):
@@ -335,9 +329,9 @@ def _tombstone_line_today(line):
 def _render_escrow_list(account, params):
     """Reload the escrow lines and render the card partial with the OOB tail.
 
-    The shared reload every escrow mutation ends on: load the account's lines,
-    resolve them to today's active set for the monthly-escrow badge + total
-    payment, build the version-drawer card model
+    The shared reload every escrow mutation ends on, from ONE read pass built
+    after the write's commit: resolve the loan's lines to today's active set for
+    the monthly-escrow badge + total payment, build the version-drawer card model
     (:func:`~app.services.escrow_calculator.build_escrow_card`, keyed by the
     forward-only boundary so each version row's edit / delete controls reflect the
     guard), and emit the out-of-band payment-summary swap -- so that render logic
@@ -350,22 +344,25 @@ def _render_escrow_list(account, params):
     Returns:
         The rendered ``loan/_escrow_list.html`` partial.
     """
-    today = date.today()
-    boundary = _boundary_now(account)
-    escrow_lines = loan_loaders.load_escrow_lines(account.id)
-    resolved = escrow_calculator.resolve_active_lines(escrow_lines, today)
-    monthly_escrow = escrow_calculator.calculate_monthly_escrow(resolved)
-    total_payment = _compute_total_payment(account, params, resolved)
+    balance_ctx = BalanceContext.build(current_user.id)
+    escrow_lines = balance_ctx.loan_contract(account).escrow_lines
     return render_template(
         "loan/_escrow_list.html",
         account=account,
         escrow_components=escrow_calculator.build_escrow_card(
-            escrow_lines, today, boundary,
+            escrow_lines, balance_ctx.as_of,
+            _forward_boundary(account, balance_ctx),
         ),
         merge_candidates=escrow_calculator.build_merge_candidates(escrow_lines),
-        monthly_escrow=monthly_escrow,
-        total_payment=total_payment,
-        today_iso=today.isoformat(),
+        monthly_escrow=escrow_calculator.calculate_monthly_escrow(
+            _escrow_now(account, balance_ctx),
+        ),
+        # No loan is configured yet without params, so there is no P&I to add.
+        total_payment=(
+            None if params is None
+            else _total_payment_from_seam(account, balance_ctx)
+        ),
+        today_iso=balance_ctx.as_of.isoformat(),
         oob_swaps=True,
     )
 
@@ -390,7 +387,10 @@ def add_escrow(account_id):
 
     # Reject a duplicate ACTIVE line name (decision C); a removed line's name is
     # reusable, so only an active collision blocks the add.
-    if _active_line_with_name(account.id, data["name"]) is not None:
+    balance_ctx = BalanceContext.build(current_user.id)
+    if _active_line_with_name(
+        balance_ctx.loan_contract(account).escrow_lines, data["name"],
+    ) is not None:
         return "An escrow component with that name already exists.", 400
 
     # Effective date defaults to today (the common case unchanged); a supplied
@@ -399,7 +399,7 @@ def add_escrow(account_id):
     # reads the escrow in effect on the installment it pays), so the
     # forward-only guard applies to a NEW line too, not only to an amend.
     effective_date = data.get("effective_date") or date.today()
-    boundary = _boundary_now(account)
+    boundary = _forward_boundary(account, balance_ctx)
     guard_error = _reject_effective_date(effective_date, params, boundary)
     if guard_error is not None:
         return guard_error, 400
@@ -443,7 +443,9 @@ def delete_escrow(account_id, line_id):
     if line is None:
         return "Component not found", 404
 
-    boundary = _boundary_now(account)
+    boundary = _forward_boundary(
+        account, BalanceContext.build(current_user.id),
+    )
     guard_error = _reject_effective_date(date.today(), params, boundary)
     if guard_error is not None:
         return guard_error, 400
@@ -508,7 +510,9 @@ def add_escrow_version(account_id, line_id):
     data = _escrow_version_schema.load(request.form)
 
     effective_date = data.get("effective_date") or date.today()
-    boundary = _boundary_now(account)
+    boundary = _forward_boundary(
+        account, BalanceContext.build(current_user.id),
+    )
     guard_error = _reject_effective_date(effective_date, params, boundary)
     if guard_error is not None:
         return guard_error, 400
@@ -595,7 +599,9 @@ def edit_escrow_version(account_id, version_id):
         return "Please correct the highlighted errors and try again.", 400
     data = _escrow_version_schema.load(request.form)
     new_date = data.get("effective_date") or version.effective_date
-    boundary = _boundary_now(account)
+    boundary = _forward_boundary(
+        account, BalanceContext.build(current_user.id),
+    )
 
     reject = _reject_version_edit(version, params, boundary, new_date)
     if reject is not None:
@@ -646,7 +652,9 @@ def delete_escrow_version(account_id, version_id):
     if version is None:
         return "Component not found", 404
 
-    boundary = _boundary_now(account)
+    boundary = _forward_boundary(
+        account, BalanceContext.build(current_user.id),
+    )
     if boundary is not None and version.effective_date <= boundary:
         return (
             "This escrow version affects a settled payment and can't be deleted."
@@ -696,7 +704,9 @@ def rename_escrow_line(account_id, line_id):
         return "Please correct the highlighted errors and try again.", 400
     data = _escrow_rename_schema.load(request.form)
 
-    existing = _active_line_with_name(account.id, data["name"])
+    existing = _active_line_with_name(
+        loan_loaders.load_escrow_lines(account.id), data["name"],
+    )
     if existing is not None and existing.id != line.id:
         return "An escrow component with that name already exists.", 400
 

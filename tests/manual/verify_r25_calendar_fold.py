@@ -43,8 +43,8 @@ diff from line 2.
 Lines starting ``METRIC`` are EXPECTED to differ: they count, at the engine,
 the statements one read pass issues against a loan's terms tables, and in a
 derive-mode pass the step removes the pricer's load (the walk and the pricer
-share one memo); the loan resolver's bundle still loads the terms on its own
-(finding REC-559).
+share one memo), and plan step recurrence:R16-f the loan resolver's (finding
+REC-559).
 
 Usage::
 
@@ -468,7 +468,10 @@ def production_copy():
     for params in loans:
         account = db.session.get(Account, params.account_id)
         periods = resolve_periods(
-            params, loan_loaders.load_rate_changes(params.account_id),
+            params,
+            loan_loaders.rate_change_records(
+                loan_loaders.load_rate_history(params.account_id),
+            ),
         )
         print(f"LOAN {account.name} periods={[
             (p.start_date, p.annual_rate, p.period_pi) for p in periods]}")

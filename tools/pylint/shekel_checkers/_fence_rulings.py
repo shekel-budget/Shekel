@@ -108,23 +108,6 @@ _LOAN_LEDGER_DEFINING_MODULES = frozenset({
     # was scoped here until that task deleted it.
     "app.services.loan_walk_reads",
 })
-# The loan-payment LOADER module (plan step D3, from its adversarial review).
-# Its PRIVILEGE is gone -- plan step E1d-b took it off the reader allowlist above
-# with ``confirmed_loan_view`` -- but the scope STAYS, because privilege was never
-# the only reason: this is a public module holding ingredients of a loan
-# balance (the loaded ``LoanContext``: the rate-change feed and the escrow
-# lines) OUTSIDE W9910's protection, exactly like ``loan_ledger`` and the
-# ``loan_resolver`` tier beside it.  It held the payment feed, the
-# escrow-netted amounts and the contractual P&I too until plan task plan#3388
-# deleted them (ruling R-R93), and it is one module rather than a package since
-# that task; the key is exact either way.  The measured shape
-# that put it here: a documented public wrapper ``loan_balance_for_tile()``
-# returning ``confirmed_loan_balance_at(...)`` rated 10.00/10 under the full
-# fail-on set (the N-28 shape).  Dropping the scope now would be a LOOSENING
-# bundled with E1d-b's tightening, which is the D1b lesson.
-_LOAN_PAYMENT_SEAM_MODULES = frozenset({
-    "app.services.loan_payment_service",
-})
 # The PURE loan-resolver package (plan step D3, closing finding B-12): the
 # schedule composer (gone at plan task plan#4006), the rate-period machinery,
 # and the anchor replay -- the "wholly unfenced producer tier below the fence"
@@ -457,18 +440,27 @@ _FENCED_MODULE_RULINGS = {
             # R-R105): ``build_loan_calendar`` returns the loan's
             # ``LoanCalendar`` -- its origination, due day, term, amount lent,
             # rate periods and escrow lines, built from the rows its caller
-            # loaded since plan task plan#2649 -- and ``LoanCalendars`` is the
-            # read pass's memo of it, whose ``loan_params_of`` /
-            # ``loan_calendar_of`` methods hand back the loan's ``LoanParams``
-            # row and that same calendar.  Terms, not a balance: the amount
-            # lent (plan step recurrence:R16-f) is the note's face figure off
-            # the ``LoanParams`` column, the same row these doors already hand
-            # back whole, and what stands on any date is the walk's, whose
-            # opening assertion is synthesized from that column; the charges
-            # built from the terms are ``contract_charges``' ruling below.
+            # loaded since plan task plan#2649.  ``LoanContract`` (plan step
+            # recurrence:R16-f, finding REC-559) is what a read pass holds of
+            # one loan: its ``params`` row, its ``rate_history`` rows, its
+            # ``escrow_lines``, its ``anchor_facts`` (the stated balances the
+            # public loader ``loan_loaders.load_loan_anchor_facts`` answers)
+            # and that ``calendar``, each loaded once; ``contract_of`` is the
+            # pass's memo handing it out.  Terms and statements, not a
+            # balance: the amount lent is the note's face figure off the
+            # ``LoanParams`` column, a stated balance is what the owner typed
+            # for ITS day, and what stands on any date is the walk's; the
+            # charges built from the terms are ``contract_charges``' ruling
+            # below.  ``loan_params_of`` and ``loan_calendar_of`` were ruled
+            # here until that step, and ``loan_payment_service``, the second
+            # holder it deleted, was a scope of its own.
             "build_loan_calendar",
-            "loan_calendar_of",
-            "loan_params_of",
+            "contract_of",
+            "params",
+            "rate_history",
+            "escrow_lines",
+            "anchor_facts",
+            "calendar",
             # ``LoanCalendars.recorded_stream_of`` (plan step recurrence:R16-f,
             # ruling plan#3980) is the pass's one load of a loan's RECORD --
             # its opening, later assertions and settled payments mapped onto
@@ -757,6 +749,10 @@ _FENCED_MODULE_RULINGS = {
         # D-ctx-b / E1d-a), which is where a public balance producer would have
         # to be born to be reachable, and W9910 owns that.
         "loan_walk",
+        # One loan's stored contract off the pass's memo, the account bound to
+        # the pass's owner first (plan step recurrence:R16-f, finding REC-559):
+        # ``contract_of``'s ruling above.  Rows and terms, no balance.
+        "loan_contract",
         # The record that walk replays, parted by the pass's day (plan step
         # recurrence:R16-f): the leaf's public ``load_loan_record_as_of``,
         # memoized, on ``loan_walk``'s ground.  Events before any replay.
@@ -839,38 +835,6 @@ _FENCED_MODULE_RULINGS = {
         # a public leaf below this seam that answers the identical value for
         # the same inputs.
         "placements_of",
-    })),
-    # The loan-payment LOADER module (:data:`_LOAN_PAYMENT_SEAM_MODULES`).  It
-    # was "the one reader-allowlisted module outside the defining package" until
-    # plan step E1d-b took it off that allowlist with ``confirmed_loan_view``; the
-    # scope stays on the surviving ground (see the constant's comment): a PUBLIC
-    # module holding ingredients of a loan balance -- the whole loaded
-    # ``LoanContext`` -- outside W9910's protection, so a public balance wrapper
-    # born here would still be the N-28 shape.
-    "app.services.loan_payment_service": (frozenset(), frozenset({
-        # The loan-context loader: rate changes and escrow lines -- inputs a
-        # resolution is built FROM, no balance.
-        "load_loan_context",
-        # ``get_payment_history`` (the payment ROWS, priced), ``compute_contractual_pi``
-        # (the contractual P&I sizing rule) and ``prepare_payments_for_engine``
-        # (the escrow-subtraction floor and the slot assignment) were ruled here
-        # as non-producers until plan task plan#3388 DELETED all three with the
-        # payment list (ruling R-R93).  Their entries go in the same edit: a
-        # ruling for a name its module no longer defines would silently un-fence
-        # whatever name later takes it (findings N-28 / N-31), which is what
-        # ``test_classification_sets_match_the_real_fenced_modules`` catches.
-        # ``live_cash`` / ``derive_cash`` / ``config_by_transfer`` /
-        # ``loan_pricing`` were ruled HERE until plan step X-au-g-2a moved
-        # amount rule 4's producer down into ``cash_ledger`` -- and X-au-g-2c-2
-        # then DELETED two of the four, so only ``derive_cash`` and
-        # ``loan_pricing`` still have entries anywhere.  Their rulings
-        # moved with them to the ``app.services.cash_ledger`` entry above --
-        # the names did not change STANDING, only address, and the one wording
-        # change is named there rather than passed off as a copy.  Said out
-        # loud because a name silently leaving a fenced module's ruled set is
-        # the failure mode this registry exists to prevent (findings N-28 /
-        # N-31), and a reader who remembers them here needs to be told where
-        # they went rather than concluding they were dropped.
     })),
     # The recurring DEFINITION reader (:data:`_RECURRING_DEFINITION_MODULES`).
     # An EMPTY producer set, and it is a strong claim rather than a weak one:

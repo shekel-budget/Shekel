@@ -52,13 +52,13 @@ def accrual_convention(loan_params: LoanParams) -> InterestAccrualConventionEnum
     :class:`~app.enums.InterestAccrualConventionEnum` member the one interest
     producer (:func:`app.utils.money.installment_interest`) takes.  A stored
     loan's rate periods read it here
-    (:func:`app.services.loan_ledger.resolve_periods`), and so do the
-    two readers that hold a loan's params outside those periods --
-    the payoff strategy's terms
-    (:func:`app.services.balance_at.loan_terms`) and the refinance
+    (:func:`app.services.loan_ledger.resolve_periods`), and so does the one
+    reader that holds a loan's params outside those periods, the refinance
     calculator's hypothetical loan
-    (:func:`app.services.balance_at.loan_refinance_installments`) -- so the
-    conversion is spelled once.
+    (:func:`app.services.balance_at.loan_refinance_installments`), so the
+    conversion is spelled once.  *The payoff strategy read it too, through
+    the balance seam's terms, until plan step recurrence:R16-f put that page
+    on each loan's own contract line.*
 
     **An id that names no member is refused HERE**, where it is read: a
     ``LoanParams`` built in memory without the column reads ``None``, and

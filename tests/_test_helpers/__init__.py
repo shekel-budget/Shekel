@@ -40,6 +40,7 @@ from ._loans import (
     create_loan_with_trueup,
     create_loan_with_a_late_opening_record,
 )
+from ._debts import billed_debt
 from ._accounts import (
     create_savings_account,
     create_hysa_account,

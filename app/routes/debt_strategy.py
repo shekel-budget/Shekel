@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- Debt Strategy Routes
 
-Cross-account debt payoff strategy calculator.  Loads all active debt
-accounts with loan parameters, computes current real principal and
-minimum payments, then calls the debt_strategy_service to simulate
-snowball, avalanche, and custom payoff strategies.
+Cross-account debt payoff strategy calculator.  Loads every active debt
+account's balance, rate and contract line, then calls the
+debt_strategy_service to run the snowball, avalanche, and custom payoff
+strategies over them.
 
 The GET endpoint renders the strategy form.  The POST endpoint
 (HTMX) returns a comparison partial with aggregate metrics and
@@ -32,6 +32,7 @@ from app.services.debt_strategy_service import (
     STRATEGY_SNOWBALL,
     StrategyRequest,
     StrategyResult,
+    as_billed_result,
     calculate_strategy,
 )
 from app.services import account_service, balance_at, liability_sign
@@ -60,7 +61,7 @@ class _ResultsError(Exception):
     ``_results.html`` with an ``error`` message and HTTP 200 so the
     HTMX form shows an inline banner.  Every user-input failure -- a
     schema rejection, a malformed custom order, no debt accounts, or a
-    simulation that raises ``ValueError`` -- raises this so the
+    strategy that raises ``ValueError`` -- raises this so the
     failures funnel through one handler in :func:`calculate` instead of
     a separate early return per failure mode.  The exception's string
     value is the user-facing message.
@@ -68,22 +69,44 @@ class _ResultsError(Exception):
 
 
 @dataclass(frozen=True)
+class _LoadedDebts:
+    """The owner's debts as one read pass sees them.
+
+    Attributes:
+        debts: The debts a strategy can pay, ready for
+            :func:`~app.services.debt_strategy_service.calculate_strategy`.
+        has_arm: Whether any of them is an adjustable-rate loan.
+        past_term: The names of the loans still owing whose record already
+            reaches past their term.  Their contract bills nothing more, so
+            there is no payment to project; the page names them rather than
+            leaving them out unsaid.
+        as_of: The day of the read, which every figure counts from.
+    """
+
+    debts: list[DebtAccount]
+    has_arm: bool
+    past_term: list[str]
+    as_of: date
+
+
+@dataclass(frozen=True)
 class _StrategyResults:
-    """The strategy simulations computed for one calculate request.
+    """The results computed for one calculate request.
 
     Bundled so :func:`calculate` and its render helpers pass one named
     value instead of four positional results.
 
     Attributes:
-        baseline: The no-extra-payment avalanche run, used as the
-            comparison reference point for interest/months saved.
+        as_billed: Every loan paid only as its lender bills it, with nothing
+            passed on, the reference interest/months saved are measured
+            against (ruling plan#4932).
         avalanche: Avalanche run with the user's extra payment.
         snowball: Snowball run with the user's extra payment.
         custom: Custom-order run, or ``None`` when the user did not
             select the custom strategy.
     """
 
-    baseline: StrategyResult
+    as_billed: StrategyResult
     avalanche: StrategyResult
     snowball: StrategyResult
     custom: StrategyResult | None
@@ -93,30 +116,26 @@ class _StrategyResults:
 # Shared data loading
 # ---------------------------------------------------------------------------
 
-def _load_debt_accounts(user_id):
+def _load_debt_accounts(user_id: int) -> _LoadedDebts:
     """Load all active debt accounts with loan parameters for a user.
 
-    Queries accounts where the account type has ``has_amortization=True``,
-    reads each loan's terms and its seam-folded balance through ONE
-    ``BalanceContext`` pass, and builds :class:`DebtAccount` instances from
-    them.  The same balance / ``monthly_payment`` figures appear on the
-    loan card, /savings debt card, and net-worth liability, so the
-    strategy comparison cannot diverge from the per-loan displays
-    (E-18 / Commit 15).
+    Queries accounts where the account type has ``has_amortization=True``, and
+    reads each loan's terms, its seam-folded balance and its contract line
+    through ONE ``BalanceContext`` pass.  The balance is the one the loan
+    card, /savings debt card, and net-worth liability show, and the contract
+    line the one the loan page lists, so the strategy comparison cannot
+    diverge from the per-loan displays (E-18 / Commit 15).
 
     Accounts without saved :class:`LoanParams` are silently skipped --
     a user created a debt account but has not yet filled in the loan
-    details.  Accounts with zero resolver-derived balance OR zero
-    resolver-derived monthly payment are also skipped (paid-off or
-    degenerate).
+    details -- and so is one that owes nothing: paid off, or not borrowed
+    yet.
 
     Args:
         user_id: The authenticated user's ID.
 
     Returns:
-        Tuple of (debt_accounts, has_arm) where:
-            debt_accounts: list[DebtAccount] ready for calculate_strategy().
-            has_arm: bool indicating whether any loaded account is ARM.
+        The :class:`_LoadedDebts`.
     """
     accounts = (
         account_service.active_accounts_query(user_id, amortizing=True)
@@ -129,8 +148,8 @@ def _load_debt_accounts(user_id):
     # than off a ``LoanState`` -- this page renders that figure, so it is a
     # balance-at-T consumer like any other.
     ctx = BalanceContext.build(user_id)
-
-    debt_accounts = []
+    debts: list[DebtAccount] = []
+    past_term: list[str] = []
     has_arm = False
 
     for account in accounts:
@@ -144,38 +163,28 @@ def _load_debt_accounts(user_id):
         current_owed = liability_sign.owed(
             balance_at.balance_at(account, ctx, ctx.as_of),
         )
-
-        if terms.is_arm:
-            has_arm = True
-
-        # Skip debts with zero principal or zero payment (fully paid
-        # off or degenerate loan parameters).  Seam-derived values: a
-        # settled-to-zero loan disappears here.
-        if (
-            current_owed <= Decimal("0")
-            or terms.monthly_payment <= Decimal("0")
-        ):
+        if current_owed <= Decimal("0"):
             continue
 
-        # DH-#56: DebtAccount.interest_rate is the loan's CURRENT rate
-        # (``state.current_rate`` -- the rate in effect today, from the
-        # resolver's rate periods), replacing the retired
-        # ``LoanParams.interest_rate`` column.  For a fixed-rate loan this
-        # is the origination rate; for an ARM it is the rate currently in
-        # effect, which is the correct rate to accrue a payoff projection
-        # at.  ``debt_strategy_service`` still treats the rate as fixed
-        # for the projection (R-5: it does not re-apply future ARM
-        # adjustments) -- the documented, in-scope limitation.
-        debt_accounts.append(DebtAccount(
+        contract = balance_at.loan_contract_line(account, ctx)
+        if contract.payoff is None:
+            past_term.append(account.name)
+            continue
+
+        debts.append(DebtAccount(
             account_id=account.id,
             name=account.name,
             current_principal=current_owed,
+            # The rate in effect today, which ORDERS the debts; what each is
+            # charged is its contract line's, rate changes included.
             interest_rate=terms.current_rate,
-            minimum_payment=terms.monthly_payment,
-            convention=terms.convention,
+            contract=contract,
         ))
+        has_arm = has_arm or terms.is_arm
 
-    return debt_accounts, has_arm
+    return _LoadedDebts(
+        debts=debts, has_arm=has_arm, past_term=past_term, as_of=ctx.as_of,
+    )
 
 
 def _schema_first_validation_message(exc):
@@ -262,17 +271,16 @@ def _flatten_message(value):
 def dashboard():
     """Render the debt strategy comparison page.
 
-    Loads all active debt accounts with loan parameters, computes
-    current real principal and minimum payment for each, and renders
-    the strategy form.  An empty-state message is shown when no debt
-    accounts exist.
+    Loads every active debt account's balance, rate and contract, and
+    renders the strategy form.  An empty-state message is shown when there
+    is no debt to project, and a note names each loan past its term.
     """
-    debt_accounts, has_arm = _load_debt_accounts(current_user.id)
+    loaded = _load_debt_accounts(current_user.id)
 
     return render_template(
         "debt_strategy/dashboard.html",
-        debt_accounts=debt_accounts,
-        has_arm=has_arm,
+        debt_accounts=loaded.debts,
+        past_term=loaded.past_term,
     )
 
 
@@ -283,15 +291,15 @@ def calculate():
 
     HTMX endpoint.  Returns a partial template with the comparison
     table and per-account payoff timeline.  Always computes three
-    scenarios (no-extra baseline, avalanche, snowball).  When the
-    user selects custom, a fourth scenario is added.
+    scenarios (as billed, avalanche, snowball).  When the user selects
+    custom, a fourth scenario is added.
 
     Input validation runs through ``DebtStrategyCalculateSchema``
     (commit C-27 / F-040): ``extra_monthly`` is range-bounded,
     ``strategy`` is restricted to the three known constants, and
     the cross-field rule rejects ``custom`` without a
     ``custom_order``.  Every user-input failure -- a schema error, a
-    malformed custom order, no debt accounts, or a simulation that
+    malformed custom order, no debt accounts, or a strategy that
     raises ``ValueError`` -- is signalled as a :class:`_ResultsError`
     and rendered into the legacy ``_results.html`` partial's error
     banner, preserving the existing HTMX UX (HTTP 200, inline error
@@ -299,36 +307,34 @@ def calculate():
     account the user does not own returns 404 (the IDOR response
     rule).
     """
-    today = date.today()
-
     try:
         extra_monthly, strategy, custom_order = _parse_calculate_form(
             request.form,
         )
         # Re-load debt accounts each request (safe, no stale data).
-        debt_accounts, has_arm = _load_debt_accounts(current_user.id)
-        if not debt_accounts:
+        loaded = _load_debt_accounts(current_user.id)
+        if not loaded.debts:
             raise _ResultsError("No active debt accounts found.")
         if custom_order is not None and _custom_order_has_unknown_account(
-            custom_order, debt_accounts,
+            custom_order, loaded.debts,
         ):
             return "Not found", 404
         results = _compute_strategies(
-            debt_accounts, extra_monthly, strategy, custom_order, today,
+            loaded, extra_monthly, strategy, custom_order,
         )
     except _ResultsError as exc:
         return render_template("debt_strategy/_results.html", error=str(exc))
 
     comparison = _build_comparison(results)
     selected_result = _select_result(results, strategy)
-    chart_data_json = _prepare_chart_data(selected_result, today)
+    chart_data_json = _prepare_chart_data(selected_result, loaded.as_of)
 
     return render_template(
         "debt_strategy/_results.html",
         comparison=comparison,
         selected_result=selected_result,
         selected_strategy=strategy,
-        has_arm=has_arm,
+        has_arm=loaded.has_arm,
         chart_data_json=chart_data_json,
     )
 
@@ -393,61 +399,50 @@ def _custom_order_has_unknown_account(custom_order, debt_accounts):
     return any(aid not in valid_ids for aid in custom_order)
 
 
-def _compute_strategies(debt_accounts, extra_monthly, strategy, custom_order,
-                        today):
-    """Run the baseline/avalanche/snowball (and optional custom) simulations.
+def _compute_strategies(
+    loaded: _LoadedDebts, extra_monthly: Decimal, strategy: str,
+    custom_order: list[int] | None,
+) -> _StrategyResults:
+    """Run the as-billed reference and the avalanche/snowball (and custom) strategies.
 
     Always computes the three standard scenarios; adds the custom
-    scenario only when the user selected it.  A simulation that raises
-    ``ValueError`` is logged with its scenario label and re-raised as a
-    :class:`_ResultsError` so :func:`calculate` renders the message in
-    the ``_results.html`` error banner.
+    scenario only when the user selected it.  A strategy that raises
+    ``ValueError`` is logged and re-raised as a :class:`_ResultsError` so
+    :func:`calculate` renders the message in the ``_results.html`` error
+    banner.
 
     Args:
-        debt_accounts: The user's loaded :class:`DebtAccount` list.
-        extra_monthly: The extra monthly payment to apply (the baseline
-            run forces this to zero).
+        loaded: The user's loaded debts and the day they were read.
+        extra_monthly: The extra monthly payment to apply; the as-billed
+            reference takes none.
         strategy: The selected strategy constant.
         custom_order: User-supplied account-ID priority order, or None.
-        today: The first month of every projection.
 
     Returns:
         A :class:`_StrategyResults` bundle; ``custom`` is None unless
-        the user selected and the run produced a custom result.
+        the user selected the custom strategy.
 
     Raises:
-        _ResultsError: When any simulation raises ``ValueError`` (the
+        _ResultsError: When any strategy raises ``ValueError`` (the
             exception message is preserved for the error banner).
     """
+    def run(name: str) -> StrategyResult:
+        """One strategy over the loaded debts with the user's extra."""
+        return calculate_strategy(StrategyRequest(
+            debts=loaded.debts, extra_monthly=extra_monthly, strategy=name,
+            as_of=loaded.as_of, custom_order=custom_order,
+        ))
+
     try:
-        baseline = calculate_strategy(StrategyRequest(
-            debt_accounts, Decimal("0"), STRATEGY_AVALANCHE,
-            start_date=today,
-        ))
-        avalanche = calculate_strategy(StrategyRequest(
-            debt_accounts, extra_monthly, STRATEGY_AVALANCHE,
-            start_date=today,
-        ))
-        snowball = calculate_strategy(StrategyRequest(
-            debt_accounts, extra_monthly, STRATEGY_SNOWBALL,
-            start_date=today,
-        ))
+        return _StrategyResults(
+            as_billed=as_billed_result(loaded.debts, loaded.as_of),
+            avalanche=run(STRATEGY_AVALANCHE),
+            snowball=run(STRATEGY_SNOWBALL),
+            custom=run(STRATEGY_CUSTOM) if strategy == STRATEGY_CUSTOM else None,
+        )
     except ValueError as exc:
         logger.warning("Strategy calculation failed: %s", exc)
         raise _ResultsError(str(exc)) from exc
-
-    custom_result = None
-    if strategy == STRATEGY_CUSTOM and custom_order is not None:
-        try:
-            custom_result = calculate_strategy(StrategyRequest(
-                debt_accounts, extra_monthly, STRATEGY_CUSTOM,
-                custom_order=custom_order, start_date=today,
-            ))
-        except ValueError as exc:
-            logger.warning("Custom strategy calculation failed: %s", exc)
-            raise _ResultsError(str(exc)) from exc
-
-    return _StrategyResults(baseline, avalanche, snowball, custom_result)
 
 
 def _select_result(results, strategy):
@@ -470,56 +465,37 @@ def _select_result(results, strategy):
     return results.avalanche
 
 
-def _build_comparison(results):
+def _build_comparison(results: _StrategyResults) -> dict[str, dict | None]:
     """Build the comparison metrics dict for the template.
 
-    Computes interest saved and months saved relative to the no-extra
-    baseline for each strategy.
+    Computes interest saved and months saved relative to every loan paid
+    only as billed (ruling plan#4932), for each strategy.
 
     Args:
-        results: The computed :class:`_StrategyResults` bundle
-            (baseline + avalanche + snowball + optional custom).
+        results: The computed :class:`_StrategyResults` bundle.
 
     Returns:
-        Dict with keys for each column in the comparison table.
+        Dict with keys for each column in the comparison table; ``custom``
+        is None when the user did not select that strategy.
     """
-    baseline = results.baseline
-    avalanche = results.avalanche
-    snowball = results.snowball
-    custom_result = results.custom
+    reference = results.as_billed
+
+    def column(result: StrategyResult) -> dict:
+        """One column's metrics, its savings measured against the reference."""
+        return {
+            "debt_free_date": result.debt_free_date,
+            "total_interest": result.total_interest,
+            "total_paid": result.total_paid,
+            "total_months": result.total_months,
+            "interest_saved": reference.total_interest - result.total_interest,
+            "months_saved": reference.total_months - result.total_months,
+        }
+
     return {
-        "baseline": {
-            "debt_free_date": baseline.debt_free_date,
-            "total_interest": baseline.total_interest,
-            "total_paid": baseline.total_paid,
-            "total_months": baseline.total_months,
-            "interest_saved": Decimal("0.00"),
-            "months_saved": 0,
-        },
-        "avalanche": {
-            "debt_free_date": avalanche.debt_free_date,
-            "total_interest": avalanche.total_interest,
-            "total_paid": avalanche.total_paid,
-            "total_months": avalanche.total_months,
-            "interest_saved": baseline.total_interest - avalanche.total_interest,
-            "months_saved": baseline.total_months - avalanche.total_months,
-        },
-        "snowball": {
-            "debt_free_date": snowball.debt_free_date,
-            "total_interest": snowball.total_interest,
-            "total_paid": snowball.total_paid,
-            "total_months": snowball.total_months,
-            "interest_saved": baseline.total_interest - snowball.total_interest,
-            "months_saved": baseline.total_months - snowball.total_months,
-        },
-        "custom": {
-            "debt_free_date": custom_result.debt_free_date,
-            "total_interest": custom_result.total_interest,
-            "total_paid": custom_result.total_paid,
-            "total_months": custom_result.total_months,
-            "interest_saved": baseline.total_interest - custom_result.total_interest,
-            "months_saved": baseline.total_months - custom_result.total_months,
-        } if custom_result is not None else None,
+        "as_billed": column(reference),
+        "avalanche": column(results.avalanche),
+        "snowball": column(results.snowball),
+        "custom": None if results.custom is None else column(results.custom),
     }
 
 
@@ -534,7 +510,7 @@ def _prepare_chart_data(result, start_date):
 
     Args:
         result: The StrategyResult for the selected strategy.
-        start_date: The first month of the projection.
+        start_date: The day of the read, whose month the timeline starts in.
 
     Returns:
         JSON string for embedding in a data-* attribute, or None.
@@ -543,7 +519,7 @@ def _prepare_chart_data(result, start_date):
         return None
 
     # Generate "Mon YYYY" labels for each month in the timeline.
-    # Index 0 = start_date (starting balance), index N = month N.
+    # Index 0 = start_date (the balance that day), index N = the end of month N.
     labels = []
     for i in range(result.total_months + 1):
         total = start_date.month - 1 + i

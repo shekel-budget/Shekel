@@ -67,7 +67,11 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 
 from app.services import loan_resolver, rate_period_engine
-from app.services.loan_ledger import PaymentOutcome, contract_line
+from app.services.loan_ledger import (
+    LoanLedgerWalk,
+    PaymentOutcome,
+    contract_line,
+)
 
 from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
@@ -543,6 +547,44 @@ def loan_installments(
     return what_if_timeline(account, ctx, extra_monthly).projected_splits
 
 
+def loan_contract_line(
+    account: Account, ctx: BalanceContext,
+) -> LoanLedgerWalk:
+    """Return *account*'s CONTRACT line as the read pass sees it.
+
+    :func:`~app.services.loan_ledger.contract_line` over the pass's recorded
+    facts, read on the pass's own as-of: the seam's ONE composition of it, so
+    the installments the loan page lists (:func:`loan_contract_installments`),
+    the raw target-date search (:func:`loan_contract_required_extra`) and the
+    debt strategies, which replay it with money added to its bills
+    (:mod:`app.services.debt_strategy_service`), start from one line.  The
+    last takes the WALK rather than its outcomes because a replay needs the
+    stream.
+
+    Not memoized: each reader asks once per request, and the facts walk it
+    extends is the pass's memo
+    (:meth:`~app.services.balance_at.BalanceContext.loan_walk`).
+
+    Args:
+        account: The amortizing loan account (the caller owns the ownership
+            check).
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its scenario scopes the facts, and its ``as_of`` is the read an
+            installment due before it counts the day after.
+
+    Returns:
+        The contract line's :class:`~app.services.loan_ledger.LoanLedgerWalk`.
+        Its ``payoff`` is ``None`` when the contract bills nothing more: the
+        loan owes nothing, or its record already reaches past its term.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    _configured_params(account, ctx, "loan_contract_line")
+    return contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+
+
 def loan_contract_installments(
     account: Account, ctx: BalanceContext,
 ) -> list[PaymentOutcome]:
@@ -550,7 +592,7 @@ def loan_contract_installments(
 
     The loan page's contractual reference (plan step recurrence:R16-f, ruling
     **R-R53**): the projected outcomes of the loan's contract line
-    (:func:`~app.services.loan_ledger.contract_line`), the pass's recorded facts with
+    (:func:`loan_contract_line`), the pass's recorded facts with
     every installment after the record's last event paid at its level P&I and
     escrow and the term's last closing the loan.  The pay-off-sooner lever's
     "current plan vs. original" line, the band chart's contract end and the
@@ -559,10 +601,6 @@ def loan_contract_installments(
     fold over the same facts.  Until that step they read
     ``loan_resolver.compute_payoff_scenarios``' ``original_forward``, a walk
     of its own seeded from the confirmed view's balance.
-
-    Not memoized: each reader asks once per request, and the facts walk it
-    extends is the pass's memo
-    (:meth:`~app.services.balance_at.BalanceContext.loan_walk`).
 
     Args:
         account: The amortizing loan account (the caller owns the ownership
@@ -585,10 +623,7 @@ def loan_contract_installments(
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    _configured_params(account, ctx, "loan_contract_installments")
-    return contract_line(
-        ctx.loan_walk(account).stream, ctx.as_of,
-    ).projected_splits
+    return loan_contract_line(account, ctx).projected_splits
 
 
 def loan_refinance_installments(
@@ -751,7 +786,7 @@ def loan_contract_required_extra(
     to add each month to the payments the contract bills, for a loan with no
     plan of its own or beside the plan-aware :func:`loan_required_extra`.  It
     is the same search (:func:`~app.services.balance_at._plan_fold.required_extra`)
-    over the loan's contract line (:func:`~app.services.loan_ledger.contract_line`, the
+    over the loan's contract line (:func:`loan_contract_line`, the
     pass's recorded facts, then every installment the contract still bills at
     its level P&I and escrow, the term's last closing the loan), each probe
     replaying that line's own stream with the candidate extra
@@ -798,7 +833,7 @@ def loan_contract_required_extra(
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    contract = contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+    contract = loan_contract_line(account, ctx)
     return required_extra(
         contract,
         _owed_from(account, ctx, "loan_contract_required_extra"),

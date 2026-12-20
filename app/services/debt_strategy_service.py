@@ -16,23 +16,50 @@ StrategyResult with per-account payoff timelines and aggregate metrics.
 No database access, no Flask imports -- this is a pure function service
 that the route layer calls with pre-fetched data.
 
-ARM limitation (R-5): This service uses a fixed interest rate per debt.
-ARM rate adjustments during the payoff period are not incorporated into
-the strategy projection.  The current rate from LoanParams is used as-is.
+**Every figure is the one loan replay's** (plan step recurrence:R16-f, ruling
+plan#3986).  A debt is its loan's CONTRACT line
+(:func:`app.services.loan_ledger.contract_line`): its recorded facts, then
+every installment its lender still bills, on its own due day, at the rate and
+level payment recorded for that day, the term's last closing it.  A strategy
+only adds money to those bills and replays them
+(:func:`app.services.loan_ledger.replay_loan_stream`), so this page and the
+loan pages charge, allocate and close a loan by one rule.  *Until that step
+this module amortized with a loop of its own: months counted from the day the
+page was opened, the current rate for every future month, no closing payment,
+and a 600-month horizon to stop a debt its payment never cleared.  The
+contract's last installment closes every loan, so there is nothing for a
+horizon to stop.*
+
+**One whole loan at a time, in payoff order** (ruling plan#4930).  Money
+reaches a loan only once every loan ahead of it is paid off, so until then
+that loan's walk IS its contract line, and what the loans behind the first
+free is known before the first is walked.  Each loan is therefore replayed
+at most once, over its own bills plus the money the others free
+(:func:`_cascade`), and the replay needs no form that steps.
+
+**Money waits for the next bill** (ruling plan#4931).  What a paid-off loan's
+last payment did not need, and each later payment it would have taken, is
+there on that payment's own day and joins the first bill due on or after it.
+It is never counted toward a bill already past, and never sent as a payment
+of its own between two bills.
 """
 
-from dataclasses import dataclass
+from bisect import bisect_left
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from app.enums import InterestAccrualConventionEnum
-from app.services.installment_calendar import accrual_window
-from app.utils.dates import add_months
-from app.utils.money import installment_interest, round_money
+from app.services.installment_calendar import installment_dates
+from app.services.loan_ledger import (
+    LoanLedgerWalk,
+    PaymentOutcome,
+    replay_loan_stream,
+)
+from app.services.rate_period_engine import period_billing
+from app.utils.dates import month_ordinal
 
-# Constants for Decimal arithmetic -- avoids constructing these per call.
 ZERO = Decimal("0.00")
-DEFAULT_MAX_HORIZON_MONTHS = 600
 
 # Strategy name constants -- used by the route layer for form values.
 STRATEGY_AVALANCHE = "avalanche"
@@ -42,43 +69,46 @@ _VALID_STRATEGIES = frozenset(
     {STRATEGY_AVALANCHE, STRATEGY_SNOWBALL, STRATEGY_CUSTOM}
 )
 
+# The reference the strategies are compared with: no strategy at all.  Not a
+# form value, so not one of the valid strategies.
+AS_BILLED = "as_billed"
+
 
 @dataclass(frozen=True)
 class DebtAccount:
-    """A single debt account's parameters for strategy calculation.
+    """A single debt account, as a strategy orders it and pays it.
 
     Represents one installment loan (mortgage, auto, student, personal,
-    HELOC) with its current balance and payment terms.  The interest_rate
-    follows the LoanParams convention: a decimal where 0.065 means 6.5%.
+    HELOC).  The balance and the rate are what the strategies ORDER debts by
+    and what the page lists; everything a debt is charged and pays comes off
+    its contract line.
 
     Attributes:
         account_id: Unique identifier for the account.
         name: Display name (e.g., "Mortgage", "Auto Loan").
-        current_principal: Current outstanding balance.  Must be >= 0.
-        interest_rate: Annual interest rate as a decimal (0.065 = 6.5%).
-            Must be >= 0.  Matches LoanParams.interest_rate storage
-            convention (Numeric(7,5)).
-        minimum_payment: Standard monthly P&I payment.  Must be >= 0.
-            Active debts (principal > 0) require minimum_payment > 0,
-            enforced by _validate_inputs before the algorithm runs.
-        convention: How the debt's interest accrues
-            (:class:`~app.enums.InterestAccrualConventionEnum`), the loan's own
-            (:attr:`app.services.balance_at.LoanTerms.convention`, plan step
-            recurrence:R16-d).  No default.
+        current_principal: Balance owed on the day of the read.  Must be
+            >= 0.
+        interest_rate: Annual interest rate in effect on the day of the
+            read, as a decimal (0.065 = 6.5%).  Must be >= 0.
+        contract: The loan's contract line
+            (:func:`app.services.balance_at.loan_contract_line`).  It names a
+            payoff unless the loan owes nothing or its record already reaches
+            past its term, which leaves the contract nothing to bill; a
+            strategy refuses an active debt of the second kind
+            (:func:`_validate_inputs`).
     """
 
     account_id: int
     name: str
     current_principal: Decimal
     interest_rate: Decimal
-    minimum_payment: Decimal
-    convention: InterestAccrualConventionEnum
+    contract: LoanLedgerWalk
 
     def __post_init__(self):
         """Validate field types and constraints at construction time.
 
         Catches invalid data immediately rather than producing wrong
-        results deep in the strategy loop.
+        results deep in the cascade.
 
         Raises:
             TypeError: If a field has the wrong type.
@@ -104,16 +134,6 @@ class DebtAccount:
                 f"interest_rate must be a Decimal, "
                 f"got {type(self.interest_rate).__name__}"
             )
-        if not isinstance(self.minimum_payment, Decimal):
-            raise TypeError(
-                f"minimum_payment must be a Decimal, "
-                f"got {type(self.minimum_payment).__name__}"
-            )
-        if not isinstance(self.convention, InterestAccrualConventionEnum):
-            raise TypeError(
-                f"convention must be an InterestAccrualConventionEnum member, "
-                f"got {self.convention!r}"
-            )
         if self.current_principal < 0:
             raise ValueError(
                 f"current_principal must be >= 0, "
@@ -124,11 +144,6 @@ class DebtAccount:
                 f"interest_rate must be >= 0, "
                 f"got {self.interest_rate}"
             )
-        if self.minimum_payment < 0:
-            raise ValueError(
-                f"minimum_payment must be >= 0, "
-                f"got {self.minimum_payment}"
-            )
 
 
 @dataclass(frozen=True)
@@ -138,19 +153,20 @@ class AccountPayoff:
     Attributes:
         account_id: Account identifier.
         name: Display name.
-        payoff_month: Month number (1-indexed) when this debt reaches
-            zero.  Set to max_horizon_months if the debt is not paid
-            off within the simulation horizon.
-        payoff_date: Calendar date of payoff.
-        total_interest: Total interest paid on this debt during the
-            strategy period.
+        payoff_month: How many calendar months after the read's month the
+            debt is paid off: 0 in the read's own month, 1 in the next.
+        payoff_date: The day the paying-off payment is made: its
+            installment's due date, or the day after the read for one
+            already due.
+        total_interest: Total interest paid on this debt from the read to
+            its payoff.
         total_paid: Total amount paid (principal + interest) on this
-            debt.  Useful for the comparison table in 5.11-2.
-        balance_timeline: Monthly ending balance for charting.  Index 0
-            is the starting balance, index 1 is the balance after
-            month 1, etc.  Padded with zero entries through the end
-            of the strategy period so all accounts share the same
-            timeline length.
+            debt, escrow excluded.
+        balance_timeline: Month-end balances for charting.  Index 0 is the
+            balance owed on the day of the read, index 1 the balance at the
+            end of the month after the read's, etc.  Zero from the payoff
+            month through the end of the strategy period, so all accounts
+            share the same timeline length.
     """
 
     account_id: int
@@ -170,15 +186,10 @@ class StrategyResult:
         per_account: Per-account results in strategy priority order.
         total_interest: Sum of all per-account total_interest.
         total_paid: Sum of all per-account total_paid.
-        debt_free_date: Date when the last debt reaches zero.  When
-            horizon_reached is True, this is start_date plus the
-            horizon -- the user is NOT actually debt-free.
-        total_months: Number of months until all debts are paid off,
-            or the horizon value if not all debts are paid off.
-        strategy_name: 'avalanche', 'snowball', or 'custom'.
-        horizon_reached: True if the max horizon was reached before all
-            debts were paid off.  Flags the result as potentially
-            incomplete.
+        debt_free_date: The latest per-account payoff_date.
+        total_months: The latest per-account payoff_month.
+        strategy_name: 'avalanche', 'snowball' or 'custom', or
+            :data:`AS_BILLED` for the reference no strategy made.
     """
 
     per_account: list[AccountPayoff]
@@ -187,41 +198,60 @@ class StrategyResult:
     debt_free_date: date
     total_months: int
     strategy_name: str
-    horizon_reached: bool
 
 
 @dataclass(frozen=True)
 class StrategyRequest:
     """Input parameters for a single debt payoff strategy calculation.
 
-    Bundles the inputs to :func:`calculate_strategy` into one cohesive
-    object.  Field order matches the natural call order: the required
-    debt data and algorithm selection first, then the optional
-    configuration (custom order and the simulation envelope).
-
     Attributes:
         debts: List of DebtAccount instances.  Debts with
             current_principal <= 0 are filtered out automatically.
         extra_monthly: Additional monthly payment toward debt reduction.
-            Must be >= 0.  Zero means minimum payments only (freed
-            minimums still cascade as debts are paid off).
+            Must be >= 0.  Zero means scheduled payments only (a paid-off
+            debt's payments still go to the next).
         strategy: One of 'avalanche', 'snowball', 'custom'.
+        as_of: The day of the read every debt's contract line was built on.
         custom_order: For custom strategy, account_ids in priority
             order.  Must contain exactly the same IDs as the active
             debts.  Ignored for avalanche and snowball.
-        start_date: The date from which payoff dates are calculated.
-            Resolved to date.today() by calculate_strategy when None.
-            Pass a fixed date in tests for determinism.
-        max_horizon_months: Maximum months to simulate before stopping.
-            Default 600 (50 years).  Configurable for testing.
     """
 
     debts: list[DebtAccount]
     extra_monthly: Decimal
     strategy: str
+    as_of: date
     custom_order: list[int] | None = None
-    start_date: date | None = None
-    max_horizon_months: int = DEFAULT_MAX_HORIZON_MONTHS
+
+
+def _active_debts(debts: Iterable[DebtAccount]) -> list[DebtAccount]:
+    """Return the debts that still owe something, refusing one nothing bills.
+
+    Args:
+        debts: The caller's debts, in any order.
+
+    Returns:
+        Those with current_principal > 0, in the caller's order.
+
+    Raises:
+        ValueError: When none is left, or when one's contract line names no
+            payoff: its record reaches past its term, so no installment is
+            left to bill and no strategy has a payment to add money to.
+    """
+    active = [debt for debt in debts if debt.current_principal > ZERO]
+    if not active:
+        raise ValueError(
+            "No active debts to process -- all debts have zero or "
+            "negative principal, or the debts list is empty."
+        )
+    for debt in active:
+        if debt.contract.payoff is None:
+            raise ValueError(
+                f"the contract of active debt {debt.name!r} "
+                f"(account_id={debt.account_id}) bills no payment after its "
+                f"record, so it has no payoff to project"
+            )
+    return active
 
 
 def _validate_inputs(
@@ -236,7 +266,8 @@ def _validate_inputs(
     constraints, custom order validity, and extra_monthly sign.
 
     Args:
-        active_debts: Debts with current_principal > 0 (already filtered).
+        active_debts: Debts with current_principal > 0
+            (:func:`_active_debts`).
         extra_monthly: Additional monthly payment toward debt reduction.
         strategy: One of 'avalanche', 'snowball', 'custom'.
         custom_order: For custom strategy, account_ids in priority order.
@@ -246,12 +277,6 @@ def _validate_inputs(
         ValueError: With a specific, descriptive message for each
             business rule violation.
     """
-    if not active_debts:
-        raise ValueError(
-            "No active debts to process -- all debts have zero or "
-            "negative principal, or the debts list is empty."
-        )
-
     if not isinstance(extra_monthly, Decimal):
         raise TypeError(
             f"extra_monthly must be a Decimal, "
@@ -268,16 +293,6 @@ def _validate_inputs(
             f"strategy must be one of {sorted(_VALID_STRATEGIES)}, "
             f"got {strategy!r}"
         )
-
-    # Active debts must have a positive minimum payment -- otherwise
-    # the debt can never be paid off (except via extra allocation).
-    for debt in active_debts:
-        if debt.minimum_payment <= ZERO:
-            raise ValueError(
-                f"minimum_payment must be > 0 for active debt "
-                f"(account_id={debt.account_id}, name={debt.name!r}), "
-                f"got {debt.minimum_payment}"
-            )
 
     if strategy == STRATEGY_CUSTOM:
         _validate_custom_order(active_debts, custom_order)
@@ -391,319 +406,229 @@ def _sort_debts(
     return sorted(debts, key=lambda d: position[d.account_id])
 
 
-def _snap_to_zero(balance: Decimal) -> Decimal:
-    """Round a balance to cents and clamp negatives to zero.
+@dataclass(frozen=True)
+class _Money:
+    """Cash for whichever debt is being paid off, and the first day it is there.
 
-    Rounding can produce sub-penny negative values (e.g. -0.004 from
-    a quantize step in the calling math).  These must not propagate
-    as negative balances.
-
-    Routed through :func:`app.utils.money.round_money` so the
-    boundary mode is the project default ROUND_HALF_UP -- the
-    rounding convention every hand-computed debt-strategy assertion
-    in this project assumes (E-26, HIGH-04 / F-017..F-023).
-
-    Args:
-        balance: The balance after a payment subtraction.
-
-    Returns:
-        ``balance`` rounded to two decimal places via
-        :func:`round_money`, clamped to ZERO minimum.
+    Attributes:
+        available_on: The day from which a bill can take it.
+        amount: How much, ``>= 0``.
     """
-    result = round_money(balance)
-    if result < ZERO:
-        return ZERO
-    return result
+
+    available_on: date
+    amount: Decimal
 
 
 @dataclass(frozen=True)
-class _SimulationState:
-    """Mutable per-debt working arrays for the month-by-month simulation.
-
-    All lists are parallel, indexed by position in ``sorted_debts``, so
-    the simulation loop and its step helpers share one cohesive state
-    object instead of five parallel locals threaded by hand.
-
-    The dataclass is frozen to fix the array identities: the simulation
-    evolves the list *contents* in place (balances shrink, totals
-    accumulate, timelines grow), never the bindings themselves.
+class _PaidDebt:
+    """One debt walked to its payoff.
 
     Attributes:
-        sorted_debts: Active debts in strategy priority order (read-only).
-        balances: Current working balance per debt.
-        interest_totals: Accumulated interest paid per debt.
-        paid_totals: Accumulated total paid (principal + interest) per
-            debt.
-        payoff_months: Month each debt reached zero, or 0 while still
-            unpaid (the not-yet-paid-off sentinel the step helpers test).
-        timelines: Per-debt month-end balance history; index 0 is the
-            starting balance, with one entry appended per simulated month.
+        debt: The debt.
+        walk: Its contract line, with whatever money joined its bills.
+        left_over: What the payment that paid it off did not need.
     """
 
-    sorted_debts: list[DebtAccount]
-    balances: list[Decimal]
-    interest_totals: list[Decimal]
-    paid_totals: list[Decimal]
-    payoff_months: list[int]
-    timelines: list[list[Decimal]]
+    debt: DebtAccount
+    walk: LoanLedgerWalk
+    left_over: Decimal
 
-    @classmethod
-    def initialize(
-        cls,
-        sorted_debts: list[DebtAccount],
-    ) -> "_SimulationState":
-        """Build zero-initialized working arrays for ``sorted_debts``.
-
-        Each array is parallel to ``sorted_debts``: balances and
-        timelines start at the current principal, the accumulators start
-        at zero, and payoff_months start at 0 (the unpaid sentinel).
-
-        Args:
-            sorted_debts: Active debts already ordered by strategy
-                priority.
-
-        Returns:
-            A fresh _SimulationState ready for the simulation loop.
-        """
-        num_debts = len(sorted_debts)
-        return cls(
-            sorted_debts=sorted_debts,
-            balances=[d.current_principal for d in sorted_debts],
-            interest_totals=[ZERO] * num_debts,
-            paid_totals=[ZERO] * num_debts,
-            payoff_months=[0] * num_debts,
-            timelines=[[d.current_principal] for d in sorted_debts],
-        )
+    @property
+    def payoff(self) -> PaymentOutcome:
+        """The payment that pays the debt off; a contract line always has one."""
+        return self.walk.payoff
 
 
-def _accrue_interest(state: _SimulationState, window: tuple[date, date]) -> None:
-    """Accrue one month of interest on all active debts.
+def _walked(
+    debt: DebtAccount, walk: LoanLedgerWalk, joined: Mapping[date, Decimal],
+) -> _PaidDebt:
+    """Return *debt* as *walk* pays it off, with what its last payment did not need.
 
-    Modifies state.balances and state.interest_totals in place.
-
-    Charges through :func:`~app.utils.money.installment_interest`, the ONE
-    interest producer, under each debt's own convention -- the same call
-    ``rate_period_engine`` and the loan replay make, so this simulation and
-    the loan surfaces accrue byte-identically by construction (plan step
-    recurrence:R16-d moved all five onto it from ``accrue_monthly_interest``,
-    which it deleted).  *The contract's forward projection,
-    ``amortization_engine._projection``, made it too until plan step
-    recurrence:R16-f deleted that walk.*
-
-    **It was a FIFTH inline spelling until this step, and the two were not the
-    same function.**  It computed ``round_money(balance * rate / 12)``, which
-    associates as ``(balance * rate) / 12``, against the primitive's
-    ``balance * (rate / 12)``: measured over 500,000 randomised draws they
-    differ on one, ``$271,375.20`` at ``0.025`` giving ``$565.37`` against
-    ``$565.36`` (2026-09-02).  Finding **D52** recorded the duplicate with the
-    evidence *"the two orderings agree on 200,000 randomised draws"*, and that
-    sentence is what this refutes -- an agreement measured at one sample size
-    and quoted as a reason.
-
-    **Its docstring also claimed "Matches the amortization engine's interest
-    calculation convention", and that was FALSE about a named component**: that
-    engine called the primitive (``_projection.py`` imported and called
-    ``accrue_monthly_interest``), so the copy asserted conformance to a
-    convention it did not implement.  A misstated formula is caught by reading
-    the code beside it; a false conformance claim tells the reader the question
-    is already settled, which is why five spellings of one rule survived review.
-
-    Moves ``$0.00`` on production: walked over both live debts' full
-    amortization at their own rates (Mortgage 6.875%, Van Loan 5.668%) the two
-    spellings never part, so lifetime interest is identical to the cent.
+    A payment stating its cash reports that: the replay's ``excess``, the cash
+    beyond what closes the loan.  A CLOSING payment states none and pays
+    exactly what is owed (:class:`~app.services.loan_ledger.ClosingCash`), so
+    what was ready for it is the installment's level payment and the money
+    that joined it, and the rest of that is left over -- nothing, where it
+    pays more than was ready.  Escrow is in neither figure: a paid-off loan's
+    taxes and insurance are still owed, so they are never freed.
 
     Args:
-        state: The simulation working state; balances and interest_totals
-            are updated in place.
-        window: The ``(start, end)`` month this step charges for: the
-            simulation's month ending ``month`` months after its start
-            (:func:`_simulate_month`).
-    """
-    window_start, window_end = window
-    for i, debt in enumerate(state.sorted_debts):
-        if state.balances[i] <= ZERO:
-            continue
-        interest = installment_interest(
-            state.balances[i], debt.interest_rate, window_start, window_end,
-            debt.convention,
-        )
-        state.balances[i] += interest
-        state.interest_totals[i] += interest
-
-
-def _apply_minimum_payments(
-    state: _SimulationState,
-    month: int,
-) -> tuple[Decimal, Decimal]:
-    """Apply minimum payments to all active debts.
-
-    When a minimum payment exceeds the remaining balance, the payment
-    is capped at the balance.  The unused portion becomes surplus that
-    is available for same-month redistribution.  The full minimum is
-    freed for future months when the debt is paid off.
-
-    Modifies state.balances, state.paid_totals, and state.payoff_months
-    in place.
-
-    Args:
-        state: The simulation working state; balances, paid_totals, and
-            payoff_months are updated in place.
-        month: Current month number (1-indexed).
+        debt: An active debt.
+        walk: Its contract line, with *joined* in its bills.
+        joined: The money that joined each bill, by due date.
 
     Returns:
-        (minimum_surplus, newly_freed) where:
-            minimum_surplus: Unused portion of capped minimums,
-                available for same-month extra redistribution.
-            newly_freed: Sum of minimums from debts paid off this
-                step, to be added to extra_pool for future months.
+        The debt walked to its payoff.
     """
-    minimum_surplus = ZERO
-    newly_freed = ZERO
-
-    for i, debt in enumerate(state.sorted_debts):
-        if state.balances[i] <= ZERO:
-            continue
-
-        min_pay = min(debt.minimum_payment, state.balances[i])
-        state.balances[i] = _snap_to_zero(state.balances[i] - min_pay)
-        state.paid_totals[i] += min_pay
-
-        if state.balances[i] <= ZERO and state.payoff_months[i] == 0:
-            state.payoff_months[i] = month
-            # Unused portion of capped minimum -- available THIS month.
-            minimum_surplus += debt.minimum_payment - min_pay
-            # Full minimum freed for FUTURE months.
-            newly_freed += debt.minimum_payment
-
-    return minimum_surplus, newly_freed
-
-
-def _cascade_extra_payments(
-    state: _SimulationState,
-    month: int,
-    available_extra: Decimal,
-) -> Decimal:
-    """Cascade extra payment through target debts in priority order.
-
-    Applies the available extra to the first unpaid debt.  If the extra
-    exceeds that debt's remaining balance, the surplus cascades to the
-    next debt in the same month.  This within-month redistribution is
-    what makes snowball/avalanche effective -- money does not sit idle
-    for a month after a payoff.
-
-    Modifies state.balances, state.paid_totals, and state.payoff_months
-    in place.
-
-    Args:
-        state: The simulation working state; balances, paid_totals, and
-            payoff_months are updated in place.
-        month: Current month number (1-indexed).
-        available_extra: Total extra available this month (extra_pool
-            plus any minimum surplus from capped payments).
-
-    Returns:
-        Sum of minimums freed by debts paid off during this step,
-        to be added to extra_pool for future months.
-    """
-    newly_freed = ZERO
-    remaining = available_extra
-
-    for i, debt in enumerate(state.sorted_debts):
-        if remaining <= ZERO:
-            break
-        if state.balances[i] <= ZERO:
-            continue
-
-        extra_pay = min(remaining, state.balances[i])
-        state.balances[i] = _snap_to_zero(state.balances[i] - extra_pay)
-        state.paid_totals[i] += extra_pay
-        remaining -= extra_pay
-
-        if state.balances[i] <= ZERO and state.payoff_months[i] == 0:
-            state.payoff_months[i] = month
-            newly_freed += debt.minimum_payment
-
-    return newly_freed
-
-
-def _simulate_month(
-    state: _SimulationState,
-    month: int,
-    extra_pool: Decimal,
-    start_date: date,
-) -> Decimal:
-    """Run one month of the simulation against ``state``.
-
-    Performs the three payment steps in order -- accrue interest, apply
-    minimum payments, cascade the extra pool -- then records each debt's
-    month-end balance on its timeline.  All mutations land on ``state``
-    in place.
-
-    **Month ``m`` charges for the calendar month ending ``m`` months after
-    the start** (plan step recurrence:R16-d): the window
-    ``[add_months(start, m - 1), add_months(start, m))``, through the one
-    window helper (:func:`~app.services.installment_calendar.accrual_window`)
-    with the start's day as the meant day -- the same months the payoff
-    dates are counted in (:func:`_build_result`).  A debt carries no payment
-    day, so the months are the simulation's own; under ``MONTHLY_1_12``,
-    which counts months, any one-month window charges the same.
-
-    Args:
-        state: The simulation working state, updated in place.
-        month: Current month number (1-indexed).
-        extra_pool: The standing extra pool carried into this month (the
-            user's extra_monthly plus minimums freed by prior payoffs).
-            Capped-minimum surplus from this month is added on top before
-            the cascade.
-        start_date: The simulation's start, whose months the steps count.
-
-    Returns:
-        Total minimum payments freed by debts paid off this month (from
-        both the minimum-payment and extra-cascade steps), to be added to
-        the caller's extra_pool for subsequent months.
-    """
-    # Step 1: Accrue one month of interest on all active debts.
-    _accrue_interest(
-        state, accrual_window(add_months(start_date, month), start_date.day),
+    payoff = walk.payoff
+    if not payoff.event.closes:
+        return _PaidDebt(debt, walk, payoff.excess)
+    ready = payoff.period.period_pi + joined.get(payoff.due_date, ZERO)
+    return _PaidDebt(
+        debt, walk, max(ready - payoff.interest - payoff.principal, ZERO),
     )
 
-    # Step 2: Apply minimum payments.  Track surplus from capped
-    # minimums (available this month) and freed minimums (available
-    # starting next month).
-    minimum_surplus, freed_from_min = _apply_minimum_payments(state, month)
 
-    # Step 3: Cascade extra through target debts in priority order.
-    # Available extra = standing pool + surplus from capped minimums.
-    available_extra = extra_pool + minimum_surplus
-    freed_from_extra = _cascade_extra_payments(state, month, available_extra)
+def _as_billed(debt: DebtAccount) -> _PaidDebt:
+    """Return *debt* paid only as its lender bills it: its contract line as it stands."""
+    return _walked(debt, debt.contract, {})
 
-    # Step 4: Record month-end balances for all debts (including those
-    # already paid off, which append $0).
-    for i, balance in enumerate(state.balances):
-        state.timelines[i].append(balance)
 
-    return freed_from_min + freed_from_extra
+def _pay(debt: DebtAccount, money: Iterable[_Money]) -> _PaidDebt:
+    """Replay *debt*'s contract line with *money* joined to its bills.
+
+    Each amount joins the first bill due on or after the day it is there
+    (ruling plan#4931), and the whole line is replayed once.  Money no bill is
+    left to take joins nothing, and the closing bill, which pays what is owed
+    whatever is ready, takes its money through what it leaves over
+    (:func:`_walked`).
+
+    Args:
+        debt: An active debt, whose contract line names a payoff.
+        money: What may join its bills, in any order.
+
+    Returns:
+        The debt walked to its payoff.
+    """
+    bills = debt.contract.stream.projections
+    due_dates = [bill.on_date for bill in bills]
+    joined: dict[date, Decimal] = {}
+    for cash in money:
+        position = bisect_left(due_dates, cash.available_on)
+        if position < len(due_dates):
+            due = due_dates[position]
+            joined[due] = joined.get(due, ZERO) + cash.amount
+    walk = replay_loan_stream(replace(debt.contract.stream, projections=[
+        bill if bill.closes
+        else replace(bill, cash=bill.cash + joined.get(bill.on_date, ZERO))
+        for bill in bills
+    ]))
+    return _walked(debt, walk, joined)
+
+
+def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[_Money]:
+    """Return the money *paid* leaves for the next debt once it is paid off.
+
+    What its last payment did not need, then its level payment (principal and
+    interest) on each of its later due dates, past its own term too: the owner
+    goes on paying the same amount, to another loan.  Only dates after the
+    read: a debt one missed payment clears never billed the missed ones behind
+    it, and money of a month already gone is not there to pass on, as no extra
+    is (:func:`_extra_money`).
+
+    Args:
+        paid: The paid-off debt.
+        as_of: The day of the read.
+        through: The last day any debt is billed; money after it pays nothing.
+
+    Returns:
+        One amount per payment, ascending by day.
+    """
+    calendar = paid.walk.stream.calendar
+    return [_Money(paid.payoff.visible_on, paid.left_over)] + [
+        _Money(due, period_billing(calendar.periods, due).period_pi)
+        for due in installment_dates(
+            calendar.origination_date, calendar.payment_day, through,
+        )
+        if due > max(paid.payoff.due_date, as_of)
+    ]
+
+
+def _extra_money(
+    first: DebtAccount, extra_monthly: Decimal, as_of: date, through: date,
+) -> list[_Money]:
+    """Return the owner's monthly extra, one amount per month, as dated money.
+
+    It goes with the FIRST debt's payment, from the first bill still ahead of
+    the read, and keeps that day once that debt is paid off, as the debt's own
+    payment does.  So each month has one, whichever debt it reaches.  None
+    joins a bill already due: that month's extra was never planned.
+
+    Args:
+        first: The debt the strategy pays off first.
+        extra_monthly: The amount a month.
+        as_of: The day of the read.
+        through: The last day any debt is billed.
+
+    Returns:
+        One amount per month, ascending by day.
+    """
+    calendar = first.contract.stream.calendar
+    first_bill = first.contract.stream.projections[0].on_date
+    return [
+        _Money(due, extra_monthly)
+        for due in installment_dates(
+            calendar.origination_date, calendar.payment_day, through,
+        )
+        if due > as_of and due >= first_bill
+    ]
+
+
+def _cascade(
+    ordered: list[DebtAccount], extra_monthly: Decimal, as_of: date,
+) -> list[_PaidDebt]:
+    """Walk every debt to its payoff, in priority order, one whole debt at a time.
+
+    The debt being paid off takes all the money there is: the extra, what the
+    debts already paid off free, and what a debt BEHIND it frees by clearing
+    on its own bills first.  Nothing else can reach a debt behind it, so each
+    of those is still its contract line and what it frees is known.  Money
+    there by the payoff day is spent by then -- every bill up to the payoff
+    has taken it, and the payoff's own ``left_over`` is the rest -- so only
+    later money goes on, with what this debt frees.
+
+    Made-up figures, 0% interest, every bill on one day, $100.00 extra:
+    $500.00 paying $200.00 a month, then $1,000.00 paying $100.00.  The first
+    takes $300.00 and then $200.00, leaving $100.00 that joins the second's
+    bill that day; from the next month the second takes $100.00 + $200.00 +
+    $100.00, and clears in month 4.
+
+    Args:
+        ordered: Active debts in priority order.
+        extra_monthly: The owner's extra a month.
+        as_of: The day of the read.
+
+    Returns:
+        One walk per debt, in *ordered*'s order.
+    """
+    through = max(debt.contract.payoff.due_date for debt in ordered)
+    as_billed = {debt.account_id: _as_billed(debt) for debt in ordered}
+    paid: dict[int, _PaidDebt] = {}
+    money = _extra_money(ordered[0], extra_monthly, as_of, through)
+    for debt in ordered:
+        if debt.account_id in paid:
+            continue
+        freed_behind = {
+            other.account_id: _freed_by(
+                as_billed[other.account_id], as_of, through,
+            )
+            for other in ordered
+            if other is not debt and other.account_id not in paid
+        }
+        current = _pay(debt, [
+            *money, *(cash for freed in freed_behind.values() for cash in freed),
+        ])
+        paid[debt.account_id] = current
+        paid_off_on = current.payoff.due_date
+        for account_id, freed in freed_behind.items():
+            if as_billed[account_id].payoff.visible_on <= paid_off_on:
+                paid[account_id] = as_billed[account_id]
+                money += freed
+        money = [cash for cash in money if cash.available_on > paid_off_on]
+        money += _freed_by(current, as_of, through)
+    return [paid[debt.account_id] for debt in ordered]
 
 
 def calculate_strategy(request: StrategyRequest) -> StrategyResult:
     """Calculate a debt payoff strategy across multiple accounts.
 
-    Simulates month-by-month debt reduction under the selected strategy.
-    Each month: (1) interest accrues on all active debts, (2) minimum
-    payments are applied to all active debts, (3) extra payment is
-    cascaded through target debts in priority order.  When a debt is
-    paid off, its freed minimum payment increases the extra pool for
-    subsequent months.  Surplus from overpayment cascades to the next
-    target within the same month.
-
-    ARM limitation (R-5): Each debt uses a fixed interest rate.  ARM
-    rate adjustments during the payoff period are not modeled.
+    Every debt is paid as its lender bills it, and the extra goes to one debt
+    at a time in the strategy's order.  When a debt is paid off, what its last
+    payment did not need and each payment it would have taken after that go to
+    the next debt, with that debt's next bill.
 
     Args:
-        request: The strategy inputs -- debts, extra_monthly, strategy,
-            and the optional custom_order / start_date /
-            max_horizon_months.  See :class:`StrategyRequest` for the
-            per-field semantics and defaults.
+        request: The strategy inputs.  See :class:`StrategyRequest`.
 
     Returns:
         StrategyResult with per-account payoff timelines and aggregate
@@ -711,104 +636,118 @@ def calculate_strategy(request: StrategyRequest) -> StrategyResult:
 
     Raises:
         TypeError: If request.extra_monthly is not a Decimal.
-        ValueError: If inputs fail validation (empty debts, negative
-            extra, invalid strategy, mismatched custom_order, zero
-            minimum payment on active debt).
+        ValueError: If inputs fail validation (empty debts, a debt whose
+            contract bills nothing, negative extra, invalid strategy,
+            mismatched custom_order).
     """
-    # Filter out zero/negative principal debts before validation.
-    active_debts = [d for d in request.debts if d.current_principal > ZERO]
-
+    active_debts = _active_debts(request.debts)
     _validate_inputs(
         active_debts, request.extra_monthly, request.strategy,
         request.custom_order,
     )
-    sorted_debts = _sort_debts(
+    ordered = _sort_debts(
         active_debts, request.strategy, request.custom_order,
     )
-
-    start_date = (
-        request.start_date if request.start_date is not None
-        else date.today()
-    )
-    max_horizon = request.max_horizon_months
-    state = _SimulationState.initialize(sorted_debts)
-
-    # Extra pool starts at the user's extra_monthly contribution.
-    # It grows as debts are paid off and their minimums are freed.
-    extra_pool = request.extra_monthly
-
-    final_month = max_horizon
-    horizon_reached = False
-
-    for month in range(1, max_horizon + 1):
-        # Stop once all debts were paid off in the previous month.
-        if all(b <= ZERO for b in state.balances):
-            final_month = month - 1
-            break
-        extra_pool += _simulate_month(state, month, extra_pool, start_date)
-    else:
-        # for-loop exhausted without break -- horizon reached if any
-        # debts still have a positive balance.
-        horizon_reached = any(b > ZERO for b in state.balances)
-
-    # Debts not paid off within the horizon report the horizon month.
-    for i, paid_month in enumerate(state.payoff_months):
-        if paid_month == 0:
-            state.payoff_months[i] = max_horizon
-
     return _build_result(
-        state, start_date, final_month, request.strategy, horizon_reached,
+        _cascade(ordered, request.extra_monthly, request.as_of),
+        request.as_of, request.strategy,
+    )
+
+
+def as_billed_result(
+    debts: list[DebtAccount], as_of: date,
+) -> StrategyResult:
+    """Return what happens with no strategy: each debt paid as its lender bills it.
+
+    The reference every strategy is compared with (ruling plan#4932): the
+    contract lines themselves, with no extra and nothing a paid-off debt frees
+    passed on, so it says what the loan pages' own contract figures say.  The
+    strategies at $0.00 extra still pass a paid-off debt's payments on, so
+    against this reference they show what that alone saves.
+
+    Args:
+        debts: The debts, in the order to list them; those owing nothing are
+            filtered out.
+        as_of: The day of the read their contract lines were built on.
+
+    Returns:
+        The StrategyResult, named :data:`AS_BILLED`.
+
+    Raises:
+        ValueError: For no active debt, or one whose contract bills nothing
+            (:func:`_active_debts`).
+    """
+    return _build_result(
+        [_as_billed(debt) for debt in _active_debts(debts)], as_of, AS_BILLED,
     )
 
 
 def _build_result(
-    state: _SimulationState,
-    start_date: date,
-    final_month: int,
-    strategy: str,
-    horizon_reached: bool,
+    paid_debts: list[_PaidDebt], as_of: date, strategy: str,
 ) -> StrategyResult:
-    """Assemble the final StrategyResult from the simulation state.
-
-    Quantizes monetary totals to 2 decimal places and computes
-    payoff dates from start_date and payoff month numbers.
+    """Assemble a StrategyResult from every debt's walk.
 
     Args:
-        state: The completed simulation working state (the per-debt
-            payoff_months, interest_totals, paid_totals, and timelines).
-        start_date: Strategy start date for date arithmetic.
-        final_month: Month when the last debt is paid off.
+        paid_debts: Each debt walked to its payoff, in the order to list them.
+        as_of: The day of the read, whose month the months are counted from.
         strategy: Strategy name string.
-        horizon_reached: Whether the horizon was reached.
 
     Returns:
         A fully populated StrategyResult.
     """
-    per_account = []
-    for i, debt in enumerate(state.sorted_debts):
-        per_account.append(AccountPayoff(
-            account_id=debt.account_id,
-            name=debt.name,
-            payoff_month=state.payoff_months[i],
-            payoff_date=add_months(start_date, state.payoff_months[i]),
-            total_interest=round_money(state.interest_totals[i]),
-            total_paid=round_money(state.paid_totals[i]),
-            balance_timeline=state.timelines[i],
-        ))
-
-    result_interest = sum(
-        (a.total_interest for a in per_account), ZERO,
+    total_months = max(
+        _months_after(as_of, paid.payoff.visible_on) for paid in paid_debts
     )
-    result_paid = sum(
-        (a.total_paid for a in per_account), ZERO,
-    )
-
+    per_account = [
+        _account_payoff(paid, as_of, total_months) for paid in paid_debts
+    ]
     return StrategyResult(
         per_account=per_account,
-        total_interest=result_interest,
-        total_paid=result_paid,
-        debt_free_date=add_months(start_date, final_month),
-        total_months=final_month,
+        total_interest=sum((a.total_interest for a in per_account), ZERO),
+        total_paid=sum((a.total_paid for a in per_account), ZERO),
+        debt_free_date=max(a.payoff_date for a in per_account),
+        total_months=total_months,
         strategy_name=strategy,
-        horizon_reached=horizon_reached,
     )
+
+
+def _account_payoff(
+    paid: _PaidDebt, as_of: date, total_months: int,
+) -> AccountPayoff:
+    """Return one debt's figures, read off its walk's payments still to come.
+
+    Args:
+        paid: The debt walked to its payoff.
+        as_of: The day of the read.
+        total_months: How many months the timeline runs.
+
+    Returns:
+        The debt's :class:`AccountPayoff`.
+    """
+    payments = paid.walk.projected_splits
+    # The last payment of a month stands for it: payments are in order.
+    month_end: Mapping[int, Decimal] = {
+        _months_after(as_of, payment.visible_on): payment.balance_after
+        for payment in payments
+    }
+    timeline = [paid.debt.current_principal]
+    balance = month_end.get(0, paid.debt.current_principal)
+    for month in range(1, total_months + 1):
+        balance = month_end.get(month, balance)
+        timeline.append(balance)
+    interest = sum((payment.interest for payment in payments), ZERO)
+    principal = sum((payment.principal for payment in payments), ZERO)
+    return AccountPayoff(
+        account_id=paid.debt.account_id,
+        name=paid.debt.name,
+        payoff_month=_months_after(as_of, paid.payoff.visible_on),
+        payoff_date=paid.payoff.visible_on,
+        total_interest=interest,
+        total_paid=interest + principal,
+        balance_timeline=timeline,
+    )
+
+
+def _months_after(as_of: date, day: date) -> int:
+    """Return how many calendar months *day*'s month is after *as_of*'s."""
+    return month_ordinal(day) - month_ordinal(as_of)

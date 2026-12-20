@@ -354,6 +354,7 @@ from ._outstanding import (
 )
 from ._positions import (
     loan_contract_installments,
+    loan_contract_line,
     loan_contract_required_extra,
     loan_installments,
     loan_payoff_date,
@@ -455,6 +456,7 @@ __all__ = [
     "loan_closing_date",
     "loan_confirmed_rows",
     "loan_contract_installments",
+    "loan_contract_line",
     "loan_contract_required_extra",
     "loan_figures",
     "loan_terms",

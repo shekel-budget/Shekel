@@ -235,8 +235,9 @@ class TestCIHandsEveryShardItsOwnShare:
         A ``services:`` block is a second cluster configuration -- ci.yml's ran
         with ``lock_timeout`` off, the sweep's with durability on -- and ruling
         R-BI40 retired both.  So no line may invoke pytest itself on the app
-        suite -- only the ``tools/`` packages, which take no database, are run
-        bare -- and some step must run the suite through the wrapper.
+        suite -- only the ``tools/`` packages and ``forge/ci-inputs``, which
+        take no database, are run bare -- and some step must run the suite
+        through the wrapper.
         """
         through_wrapper = 0
         for name, job in _workflow(workflow)["jobs"].items():
@@ -244,7 +245,7 @@ class TestCIHandsEveryShardItsOwnShare:
             for step in job["steps"]:
                 for line in step.get("run", "").splitlines():
                     if re.search(r"(^|[\s;&|(])(python3? -m )?pytest\b", line):
-                        assert "tools/" in line, (
+                        assert "tools/" in line or "pytest forge/ci-inputs " in line, (
                             f"{workflow}: {step['name']!r} runs {line.strip()!r}"
                         )
                     through_wrapper += line.lstrip().startswith("./scripts/test.sh ")

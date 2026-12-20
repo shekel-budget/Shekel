@@ -75,8 +75,8 @@ readonly CPU_WEIGHT=10
 readonly MEMORY_MAX=17179869184
 readonly TASKS_MAX=256
 # On the disk the scratch disks live on, per second: 1 GiB read and 512 MiB
-# written.  This is CI's one disk limit: no machine has a rate limit of its own,
-# and plan#4458 sets the network's (ruling plan#4646).
+# written.  This is CI's one disk limit: no machine has one of its own (ruling
+# plan#4646).  Each has its network limits (network.sh, MACHINE_RATE).
 readonly IO_READ_MAX=1073741824
 readonly IO_WRITE_MAX=536870912
 

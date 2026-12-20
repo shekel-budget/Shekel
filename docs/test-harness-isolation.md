@@ -94,7 +94,7 @@ correct; they just have nowhere isolated to run locally.
 | Containers driven via the **`docker` CLI** (`subprocess.run(["docker", *args])`) | `test_proxy_trust_and_headers/test_shared_nginx_runtime.py:133` (`_docker()` helper) |
 | PID-namespaced names → 12 workers × their own stack | `test_proxy_trust_and_headers/test_shared_nginx_runtime.py:119` (`suffix = f"c33-{os.getpid()}"`) |
 | Creates network + stub + nginx, `class`-scoped fixture | `test_proxy_trust_and_headers/test_shared_nginx_runtime.py:105` (`running_stack`) |
-| Images pulled onto the daemon | `NGINX_TEST_IMAGE` = the compose's bundled nginx tag, read by `tests/test_deploy/_compose.py`; stub `python:3.14-alpine` (:175) |
+| Images pulled onto the daemon | `NGINX_TEST_IMAGE` = the compose's bundled nginx tag, read by `tests/test_deploy/_compose.py`; the stub upstream runs the Dockerfile's Python base image (`tests/test_deploy/_dockerfile.py`) |
 | Publishes port, curls host loopback | `-p 0:443` (:193) → `docker port` (:209) → `curl https://localhost:<port>` (:231, :265) |
 | Teardown = `docker rm -f` (→ exit 137) | `test_proxy_trust_and_headers/test_shared_nginx_runtime.py:250-252` (`finally`) |
 | Skips when docker absent (`docker info`) | `_docker_available()` (`test_proxy_trust_and_headers/_helpers.py:106`, and `test_container_hardening.py:60`) |

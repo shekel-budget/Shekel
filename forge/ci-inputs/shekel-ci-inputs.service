@@ -1,0 +1,61 @@
+# Shekel CI: answers CI's job machines in the place of the publishers of CI's inputs
+# (forge/ci-inputs/server.py; task plan#4716).
+#
+# It can open no connection, so nothing a job asks of it reaches the internet, this host's other
+# services or the LAN (ruling plan#4715): PrivateNetwork gives it a network of its own holding
+# nothing, and RestrictAddressFamilies refuses it any socket, so it cannot ask a program of this
+# host's to look something up for it either.  The one it answers on is systemd's, made outside and
+# handed over.
+[Unit]
+Description=Shekel CI: answers for the publishers of CI's inputs
+Requires=shekel-ci-inputs.socket
+After=shekel-ci-inputs.socket
+RequiresMountsFor=/var/lib/shekel-ci/inputs
+OnFailure=notify-failure@%n.service
+# Alerts once, when it has failed five times in ten minutes and stays down.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/server.py /var/lib/shekel-ci/inputs %d/server.pem
+Restart=on-failure
+RestartMode=direct
+# CI's six machines may hold 600 connections here at once, 100 each (forge/ci-runner/network.sh,
+# MACHINE_CONNECTIONS).  600 that each asked for the most it may, and then read nothing, took at most
+# 322 MB and 623 tasks, and 600 reading a file slowly 1,204 open files (measured 2026-12-19).  With
+# the usual 1,024 files, some were refused a file that is stored.
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=1024
+LimitNOFILE=4096
+# Jobs drive it, so it yields the CPUs to production as they do (forge/ci-runner/slot.sh,
+# CPU_WEIGHT): their git fetches alone can keep eight busy.
+CPUWeight=10
+# An account that exists while it runs.  systemd reads the key for it.
+DynamicUser=yes
+# All it may write: git's answers, in a /var/tmp of its own, gone when it stops.  Said outright, or
+# DynamicUser makes that one in memory.
+PrivateTmp=yes
+LoadCredential=server.pem:/etc/shekel-ci-inputs/certificate/server.pem
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+# Jobs choose the addresses it logs, so its log is CI's own journal and not this host's
+# (forge/ci-runner/slot.sh, LOG_NAMESPACE).
+LogNamespace=shekel-ci

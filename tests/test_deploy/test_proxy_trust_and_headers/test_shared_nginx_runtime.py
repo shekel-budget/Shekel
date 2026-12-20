@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_deploy._compose import NGINX_TEST_IMAGE
+from tests.test_deploy._dockerfile import python_base_image
 
 from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
@@ -94,8 +95,8 @@ class TestSharedNginxRuntimeHeaders:
     network for the run, attaches both the stub upstream container
     (named ``shekel-prod-app`` so Docker DNS hands out the right
     address) and the Nginx container.  The stub upstream is a
-    python:3.14-alpine container that backgrounds ``python -m
-    http.server 8000`` and hands PID 1 to ``tail -f /dev/null`` so
+    container of the app's own Python base image that backgrounds
+    ``_echo_upstream.py`` and hands PID 1 to ``tail -f /dev/null`` so
     the container -- and its ``shekel-prod-app`` network alias --
     outlives the server.  headers_502 forces the 5xx by killing only
     the recorded server PID in place: nginx then connects to a
@@ -180,7 +181,7 @@ class TestSharedNginxRuntimeHeaders:
                 "--network", net_name,
                 "--network-alias", stub_alias,
                 "-v", f"{_ECHO_UPSTREAM}:/upstream.py:ro",
-                "python:3.14-alpine",
+                python_base_image(),
                 "sh", "-c",
                 "python /upstream.py & "
                 "echo $! > /tmp/srv.pid; "

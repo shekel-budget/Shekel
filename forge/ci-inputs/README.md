@@ -45,6 +45,7 @@ to settle).
 | `server.py`, `store.py` | The server, and how it reads the store, whose layout `store.py` describes. |
 | `filler.py`, `pins.py`, `inputs.py`, `stock.py`, `web.py` | The filler: the branches, what a commit pins, how each kind of input is fetched, writing the store, and its one way to the internet. |
 | `debian.py` | Debian's packages, and the daily look at how old they are. |
+| `sandbox.py` | How the filler runs a program out of an image, uv or `apt`: with no network, and none of this host's files but its programs. |
 | `publishers.py` | The one list of the sites the server answers for and the filler may ask. |
 | `certificate.sh` | Makes the authority the machines trust, and the server's certificate. |
 | `tools.txt`, `install-tools.sh` | The tools CI runs as downloaded binaries, each with its sha256, and what installs them. |
@@ -140,12 +141,18 @@ journalctl -u shekel-ci-filler.service --since -1h
 | `nothing is fetched for BRANCH (COMMIT): ...` | The commit pins something by no fingerprint, or in a form `pins.py` does not read. The line names the file. Nothing is fetched for that commit until that is put right. |
 | `not stored, and tried again in 600 s: ...` | The publisher did not answer, or its file is not the one pinned. |
 | `Debian's packages not fetched anew, ...` | The last day's stay in use. Builds stop once Debian's security list expires, 7 days after its date. |
+| `Debian's packages left out those of a step apt refuses: ...` | A branch's `apt-get` step names a package Debian does not have, say. That branch's image cannot be built; the others' can. |
 | `the repository does not answer: ...` | Gitea is down, or refused the filler's token. |
 | Nothing about the input | No file `pins.py` reads names it. A test that runs an image by its tag alone is one way to get here: take the image from a file that pins it, as `tests/test_deploy/_dockerfile.py` does. |
 
-**What tells Josh:** the filler failing five times in ten minutes, and Debian's packages being over
-two days old, which a timer looks at each day at 9:00 AM. Both go through `notify-failure@.service`,
-as this host's other units do.
+The server's log may also say
+`a connection ended early: the client left while ADDRESS was waited for`. The client lost patience
+(uv does after 30 seconds) before the filler had looked, and asks again.
+
+**What tells Josh:** the filler or the server failing five times in ten minutes, after which it
+stays down until `install.sh apply`, and Debian's packages being over two days old, which a timer
+looks at each day at 9:00 AM. All go through `notify-failure@.service`, as this host's other units
+do.
 
 ## Changing what is covered
 

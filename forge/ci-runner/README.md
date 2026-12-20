@@ -273,6 +273,10 @@ plan#4721). Each limit is a constant in `network.sh`, and was measured on 2026-1
   100 for every slot there can be, so no machine finds it full of another's. At its usual 256 it
   refused 95 connections of two ordinary CI starts, whose jobs passed because their clients asked
   again.
+- **What each connection holds** is limited by the server of CI's inputs itself. 600 that each asked
+  for the most it may, and then read nothing, took 322 MB of its 1 GB. One whose client hangs up is
+  let go within a second, so those a machine has closed, which the table no longer counts, add
+  nothing.
 - **The connections opened** are limited because this host tracks each for up to two minutes after
   it closes, in one table of 262,144 that production's connections are in too. One client opening
   and closing them through a relay left 33,410 there in 4 seconds.

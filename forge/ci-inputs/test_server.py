@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
-from server import _GITS_AT_ONCE, InputsServer
+from server import _GITS_AT_ONCE, _MAX_HEADERS, InputsServer
 from store import GIT_ENVIRONMENT, Store, pinned_ref
 
 HERE = Path(__file__).resolve().parent
@@ -79,6 +79,12 @@ class Inputs:
         trust = ssl.create_default_context(cafile=str(self.authority))
         connection = http.client.HTTPSConnection("127.0.0.1", self.port, context=trust, timeout=20)
         connection.set_tunnel(host, 443)
+        return connection
+
+    def say(self, sent: bytes) -> socket.socket:
+        """A plain connection on which ``sent`` was sent, byte for byte."""
+        connection = socket.create_connection(("127.0.0.1", self.port), timeout=20)
+        connection.sendall(sent)
         return connection
 
     def get(self, host: str, path: str, method: str = "GET") -> tuple[int, dict[str, str], bytes]:
@@ -186,6 +192,32 @@ class TestAddresses:
             connection.close()
         assert list(found.values()) == [200, 403, 403, 403], found
 
+    def test_an_address_that_is_none_is_refused_and_logged(
+        self, inputs: Inputs, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Python's own reader of addresses raises over it."""
+        with inputs.say(b"GET http://[x HTTP/1.1\r\n\r\n") as connection:
+            assert connection.recv(100).startswith(b"HTTP/1.1 403 ")
+        assert capsys.readouterr().out.startswith("refused (not a publisher of CI's inputs) GET ")
+
+    def test_a_refusal_ends_the_connection(self, inputs: Inputs) -> None:
+        """A refused request's body is left unread, and is never taken for the next request."""
+        with inputs.say(b"POST http://deb.debian.org/a HTTP/1.1\r\nContent-Length: 40\r\n\r\n"
+                        b"GET http://deb.debian.org/b HTTP/1.1\r\n\r\n") as connection:
+            answer = connection.makefile("rb").read()
+        assert answer.count(b"HTTP/1.1 ") == 1 and b"\r\nConnection: close\r\n" in answer
+
+    @pytest.mark.parametrize("over, status", [(0, b"404"), (1, b"431")])
+    def test_headers_longer_than_their_limit_are_refused(
+        self, inputs: Inputs, over: int, status: bytes,
+    ) -> None:
+        """Two, neither of them as long as one alone may be; at the limit they are read."""
+        first = b"A: " + b"x" * 40_000 + b"\r\n"
+        last = b"B: " + b"x" * (_MAX_HEADERS + over - len(first) - 7) + b"\r\n\r\n"
+        assert len(first + last) == _MAX_HEADERS + over
+        with inputs.say(b"GET http://deb.debian.org/a HTTP/1.1\r\n" + first + last) as connection:
+            assert connection.recv(100).startswith(b"HTTP/1.1 " + status)
+
     def test_an_image_is_told_its_digest(self, inputs: Inputs) -> None:
         """A registry's clients read a manifest's digest from a header, by HEAD and by GET."""
         path = "/v2/astral-sh/uv/manifests/sha256:0"
@@ -255,6 +287,24 @@ class TestMaps:
         with pytest.raises(NotADirectoryError):
             Store(tmp_path).file_for("https://pypi.org/a")
 
+    def test_a_map_deleted_while_the_maps_are_read_costs_no_other(
+        self, inputs: Inputs, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The filler deletes one between the server's listing of them and its reading of them."""
+        inputs.add(f"{INDEX_ADDRESS}kept", b"kept", "text/plain", "kept")
+        inputs.add(f"{INDEX_ADDRESS}gone", b"gone", "text/plain", "gone")
+        listed = vars(Store)["_maps_on_disk"]
+
+        def then_one_goes(store: Store) -> dict[str, tuple[int, int]]:
+            """The maps listed, one of them deleted since."""
+            found = listed(store)
+            (inputs.store / "maps" / "gone.json").unlink(missing_ok=True)
+            return found
+
+        monkeypatch.setattr("store.Store._maps_on_disk", then_one_goes)
+        assert inputs.get("pypi.org", "/simple/demo/kept")[::2] == (200, b"kept")
+        assert inputs.get("pypi.org", "/simple/demo/gone")[0] == 404
+
     def test_a_map_cannot_name_a_path(self, tmp_path: Path) -> None:
         """What a map names becomes a path only when it is a sha256."""
         (tmp_path / "maps").mkdir()
@@ -296,6 +346,29 @@ class TestWaiting:
         monkeypatch.setattr("server._WAIT_SECONDS", 1)
         (inputs.store / "passed").unlink()
         assert inputs.get("pypi.org", "/late")[0] == 404
+
+    @pytest.mark.parametrize("host", ["deb.debian.org", "pypi.org"], ids=["plain", "TLS"])
+    def test_a_client_that_hangs_up_is_waited_for_no_longer(
+        self, inputs: Inputs, capsys: pytest.CaptureFixture[str], host: str,
+    ) -> None:
+        """Its thread ends in a moment, and not with the wait: the network counts it no more."""
+        inputs.pass_began(-3600)
+        before = threading.active_count()
+        if host == "pypi.org":
+            connection = inputs.site(host)
+            connection.request("GET", "/late")
+        else:
+            connection = inputs.say(b"GET http://deb.debian.org/late HTTP/1.1\r\n\r\n")
+        time.sleep(1.5)
+        assert threading.active_count() == before + 1, "it waits while its client does"
+        connection.close()
+        latest = time.monotonic() + 5
+        while threading.active_count() > before and time.monotonic() < latest:
+            time.sleep(0.05)
+        assert threading.active_count() == before
+        said = capsys.readouterr().out
+        assert f"the client left while http{'s' * (host == 'pypi.org')}://{host}/late " in said
+        assert "refused" not in said
 
     def test_an_actions_archive_is_not_waited_for(self, inputs: Inputs) -> None:
         """None is ever stored, and the runner asks for one before each action's git fetch."""

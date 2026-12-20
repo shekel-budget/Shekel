@@ -158,7 +158,7 @@ EOF
 } >"${work}/try.sh"
 bash "${work}/try.sh" >"${work}/tried-here"
 read_results host <"${work}/tried-here"
-sed -e '/^\(Requires\|After\)=/d' -e 's/^Restart=.*/Type=oneshot/' \
+sed -e '/^\(Requires\|After\|OnFailure\)=/d' -e 's/^Restart=.*/Type=oneshot/' \
     -e "s|^ExecStart=.*|ExecStart=/usr/bin/bash ${work}/try.sh\nStandardOutput=file:${work}/tried-sealed|" \
     "${UNIT_DIR}/${SERVER_UNIT}" >"/run/systemd/system/${SEALED_UNIT}"
 systemctl daemon-reload

@@ -11,13 +11,19 @@ Description=Shekel CI: answers for the publishers of CI's inputs
 Requires=shekel-ci-inputs.socket
 After=shekel-ci-inputs.socket
 RequiresMountsFor=/var/lib/shekel-ci/inputs
+OnFailure=notify-failure@%n.service
+# Alerts once, when it has failed five times in ten minutes and stays down.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
 
 [Service]
 ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/server.py /var/lib/shekel-ci/inputs %d/server.pem
 Restart=on-failure
+RestartMode=direct
 # CI's six machines may hold 600 connections here at once, 100 each (forge/ci-runner/network.sh,
-# MACHINE_CONNECTIONS).  600 took at most 461 MB, 629 tasks and 1,204 open files, whatever was asked
-# (measured 2026-12-19).  With the usual 1,024 files, some were refused a file that is stored.
+# MACHINE_CONNECTIONS).  600 that each asked for the most it may, and then read nothing, took at most
+# 322 MB and 623 tasks, and 600 reading a file slowly 1,204 open files (measured 2026-12-19).  With
+# the usual 1,024 files, some were refused a file that is stored.
 MemoryMax=1G
 MemorySwapMax=0
 TasksMax=1024
@@ -25,8 +31,11 @@ LimitNOFILE=4096
 # Jobs drive it, so it yields the CPUs to production as they do (forge/ci-runner/slot.sh,
 # CPU_WEIGHT): their git fetches alone can keep eight busy.
 CPUWeight=10
-# An account that exists while it runs, and may write nothing.  systemd reads the key for it.
+# An account that exists while it runs.  systemd reads the key for it.
 DynamicUser=yes
+# All it may write: git's answers, in a /var/tmp of its own, gone when it stops.  Said outright, or
+# DynamicUser makes that one in memory.
+PrivateTmp=yes
 LoadCredential=server.pem:/etc/shekel-ci-inputs/certificate/server.pem
 PrivateNetwork=yes
 RestrictAddressFamilies=none

@@ -17,27 +17,38 @@ That no request leaves does not rest on this code.  Its unit (``shekel-ci-inputs
 it no network, and it is handed the socket it listens on.
 
 Nothing here says a file is the right one: the job's client checks each against its own pin, the
-lock's sha256, an image's digest or an action's commit (ruling plan#2471).  An action's archive is
-checked by no one, so none is stored and the runner fetches the action by git (plan#4710).
+lock's sha256, an image's digest or an action's commit, or by Debian's signature (ruling
+plan#2471).  Two have neither, and say only where to look or that there is nothing: PyPI's page of
+a build tool, whose file uv then checks, and the list of an image's signatures (``inputs.py``).  An
+action's archive is checked by no one, so none is stored and the runner fetches the action by git
+(plan#4710).
+
+Jobs share it, so what one connection can make it hold is limited, and a wait ends when its client
+hangs up: the network limits the connections a machine holds, and not those it has closed.
 
 Usage, from its unit: server.py STORE CERTIFICATE, with its listening socket as systemd passes it.
 """
 
 import os
 import re
+import select
 import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
 from collections.abc import Callable
 from http import HTTPStatus
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import BaseServer, ThreadingMixIn
+from types import SimpleNamespace
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 from publishers import ARCHIVES, PLAIN_PUBLISHERS, TLS_PUBLISHERS
@@ -56,6 +67,11 @@ _LOOK_SECONDS = 0.5
 # With no such limit, 256 fetches at once took 2.5 GB and more files than a process may open
 # (measured 2026-12-16).
 _GITS_AT_ONCE = 8
+# Where git's answer waits for its client to read it: on the disk, since one that reads slowly
+# keeps it for as long as it likes, and 600 of them kept 802 MB in memory (measured 2026-12-19).
+_ANSWERS = "/var/tmp"
+# The most a request's headers may take together, which http.server lets one of them take alone.
+_MAX_HEADERS = 64 * 1024
 # The most a git fetch may ask with.  A fetch of one pinned commit asks with under a kilobyte.
 _MAX_GIT_REQUEST = 64 * 1024
 # The two halves of a fetch, as git's smart HTTP protocol names them.
@@ -71,6 +87,11 @@ class _BadRequest(Exception):
     """A request body that cannot be read: what is wrong with it, for the answer and the log."""
 
 
+def _escaped(text: str) -> str:
+    """``text`` for a line of the log, its odd characters escaped: a job may have chosen them."""
+    return text.encode("unicode_escape").decode("ascii")
+
+
 class InputsHandler(BaseHTTPRequestHandler):
     """One client's connection: proxy requests, then, after a CONNECT, requests to one site."""
 
@@ -82,6 +103,28 @@ class InputsHandler(BaseHTTPRequestHandler):
     _site: str | None = None
 
     # -- the requests ----------------------------------------------------------
+
+    def parse_request(self) -> bool:
+        """Read the request's headers as http.server does, and refuse more than ``_MAX_HEADERS``.
+
+        It limits one header and how many there are, which together let a connection send 6 MB.
+        """
+        whole, left = self.rfile, _MAX_HEADERS
+
+        def readline(limit: int) -> bytes:
+            """One header, or the empty line that ends them."""
+            nonlocal left
+            line = whole.readline(min(limit, left + 1))
+            left -= len(line)
+            if left < 0:
+                raise HTTPException(f"more than {_MAX_HEADERS} bytes of headers")
+            return line
+
+        self.rfile = SimpleNamespace(readline=readline)
+        try:
+            return super().parse_request()
+        finally:
+            self.rfile = whole
 
     def do_CONNECT(self) -> None:  # pylint: disable=invalid-name
         """Take the connection over as the TLS site it names, when that is a publisher.
@@ -152,7 +195,10 @@ class InputsHandler(BaseHTTPRequestHandler):
         """The public address asked for, spelled as the client spells it; None when refused."""
         if self._site is not None:
             return f"{self._site}{self.path}" if self.path.startswith("/") else None
-        asked = urlsplit(self.path)
+        try:
+            asked = urlsplit(self.path)
+        except ValueError:
+            return None  # No address at all: "http://[", say.
         if asked.scheme == "http" and asked.netloc in PLAIN_PUBLISHERS:
             return self.path
         return None
@@ -165,20 +211,22 @@ class InputsHandler(BaseHTTPRequestHandler):
             self._refuse(HTTPStatus.NOT_FOUND, address, "no such repository or commit stored")
             return
         advertise = half == _GIT_REFS
-        answer = self._upload_pack(repository, advertise, asked)
-        if answer.returncode != 0:
-            said = answer.stderr.decode(errors="replace").strip()
-            self._refuse(HTTPStatus.INTERNAL_SERVER_ERROR, address, f"git: {said}")
-            return
-        content = answer.stdout
-        if advertise:
-            content = b"001e# service=git-upload-pack\n0000" + content
-        kind = "advertisement" if advertise else "result"
-        self.send_response_only(HTTPStatus.OK)
-        self.send_header("Content-Type", f"application/x-{_GIT_FETCH}-{kind}")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        self.wfile.write(content)
+        with tempfile.TemporaryFile(dir=_ANSWERS) as answer:
+            if advertise:
+                answer.write(b"001e# service=git-upload-pack\n0000")
+                answer.flush()
+            ran = self._upload_pack(repository, advertise, asked, answer)
+            if ran.returncode != 0:
+                said = ran.stderr.decode(errors="replace").strip()
+                self._refuse(HTTPStatus.INTERNAL_SERVER_ERROR, address, f"git: {said}")
+                return
+            kind = "advertisement" if advertise else "result"
+            self.send_response_only(HTTPStatus.OK)
+            self.send_header("Content-Type", f"application/x-{_GIT_FETCH}-{kind}")
+            self.send_header("Content-Length", str(os.fstat(answer.fileno()).st_size))
+            self.end_headers()
+            answer.seek(0)
+            shutil.copyfileobj(answer, self.wfile)
         self._say("served", address)
 
     def _once_filled[Found: (StoredFile, Path)](
@@ -187,7 +235,8 @@ class InputsHandler(BaseHTTPRequestHandler):
         """What ``look`` finds stored for ``address``, waiting for the filler to have looked too.
 
         None once the filler has finished a pass that began after this was asked, or after the
-        longest wait; at once for an archive, of which none is ever stored.
+        longest wait; at once for an archive, of which none is ever stored.  Raises
+        ConnectionAbortedError when the client has hung up.
         """
         asked = time.time_ns()
         latest = time.monotonic() + _WAIT_SECONDS
@@ -198,7 +247,15 @@ class InputsHandler(BaseHTTPRequestHandler):
             found = look()
             if found is not None or over:
                 return found
+            if self._client_left():
+                raise ConnectionAbortedError(f"the client left while {address} was waited for")
             time.sleep(_LOOK_SECONDS)
+
+    def _client_left(self) -> bool:
+        """Whether the client has closed its side of the connection."""
+        watched = select.poll()
+        watched.register(self.connection, select.POLLRDHUP)
+        return bool(watched.poll(0))
 
     def _repository(self, address: str, half: str, commits: list[str]) -> Path | None:
         """The stored repository of ``https://HOST/OWNER/NAME/HALF``; None unless it is stored
@@ -217,15 +274,17 @@ class InputsHandler(BaseHTTPRequestHandler):
         return repository if held else None
 
     def _upload_pack(
-        self, repository: Path, advertise: bool, asked: bytes,
+        self, repository: Path, advertise: bool, asked: bytes, answer: BinaryIO,
     ) -> subprocess.CompletedProcess[bytes]:
-        """Run git's own ``upload-pack``, which can only answer a fetch, over ``asked``."""
+        """Run git's own ``upload-pack``, which can only answer a fetch, over ``asked``, and add
+        what it says to the file ``answer``.
+        """
         protocol = "version=2" if self.headers.get("Git-Protocol") == "version=2" else ""
         with self.server.git_turns:
             return subprocess.run(
                 ["git", "upload-pack", "--stateless-rpc",
                  *(["--advertise-refs"] if advertise else []), str(repository)],
-                input=asked, capture_output=True, check=False,
+                input=asked, stdout=answer, stderr=subprocess.PIPE, check=False,
                 env={"PATH": "/usr/bin", "GIT_PROTOCOL": protocol},
             )
 
@@ -298,16 +357,14 @@ class InputsHandler(BaseHTTPRequestHandler):
             self.wfile.write(content)
 
     def _say(self, what: str, address: str) -> None:
-        """Log what was done with an address, its odd characters escaped: a job chose them."""
-        shown = address.encode("unicode_escape").decode("ascii")
-        print(f"{what} {self.command} {shown}", flush=True)
+        """Log what was done with an address."""
+        print(f"{what} {self.command} {_escaped(address)}", flush=True)
 
     # -- http.server's own -----------------------------------------------------
 
     def log_message(self, format: str, *args: object) -> None:
         """Log what http.server itself says: a malformed request, a connection gone quiet."""
-        shown = (format % args).encode("unicode_escape").decode("ascii")
-        print(f"http: {shown}", flush=True)
+        print(f"http: {_escaped(format % args)}", flush=True)
 
     def finish(self) -> None:
         """Close the TLS connection a CONNECT opened: http.server closes only the plain one."""
@@ -355,7 +412,7 @@ class InputsServer(ThreadingMixIn, BaseServer):
         """Log a connection that ended early in a line, and any other fault with its trace."""
         error = sys.exception()
         if isinstance(error, OSError):
-            print(f"http: a connection ended early: {error}", flush=True)
+            print(f"http: a connection ended early: {_escaped(str(error))}", flush=True)
             return
         super().handle_error(request, client_address)
 

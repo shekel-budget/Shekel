@@ -144,7 +144,10 @@ class Store:
         """Every address the maps ``names`` hold, with its file."""
         files = {}
         for name in sorted(names, key=lambda name: names[name][1]):
-            entries = json.loads((self._root / "maps" / name).read_text(encoding="utf-8"))
+            try:
+                entries = json.loads((self._root / "maps" / name).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue  # Deleted since it was listed, which the next question finds.
             for address, entry in entries.items():
                 files[address] = StoredFile(file_path(self._root, entry["sha256"]),
                                             entry["sha256"], entry["type"])

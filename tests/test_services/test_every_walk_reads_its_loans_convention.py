@@ -233,7 +233,6 @@ class TestEachChargeCarriesItsWindow:
             origination_date=origination,
             payment_day=payment_day,
             term_months=note.term_months,
-            original_principal=note.original_principal,
             periods=[rate_period(Decimal("0.06"), start_date=origination)],
             escrow_lines=[],
         )
@@ -254,7 +253,6 @@ class TestEachChargeCarriesItsWindow:
             origination_date=_ORIGINATION,
             payment_day=1,
             term_months=note.term_months,
-            original_principal=note.original_principal,
             periods=[rate_period(Decimal("0.06"), start_date=_ORIGINATION)],
             escrow_lines=[],
         )
@@ -284,7 +282,6 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
             origination_date=params.origination_date,
             payment_day=params.payment_day,
             term_months=params.term_months,
-            original_principal=params.original_principal,
             periods=resolve_periods(params, _origination_rate()),
             escrow_lines=[],
         )

@@ -539,10 +539,13 @@ def _extra_money(
 ) -> list[_Money]:
     """Return the owner's monthly extra, one amount per month, as dated money.
 
-    It goes with the FIRST debt's payment, from the first bill still ahead of
-    the read, and keeps that day once that debt is paid off, as the debt's own
-    payment does.  So each month has one, whichever debt it reaches.  None
-    joins a bill already due: that month's extra was never planned.
+    It goes with the FIRST debt's payment, from that debt's first bill still
+    ahead of the read, and keeps that day once the debt is paid off, as the
+    debt's own payment does.  So each month from that bill on has one,
+    whichever debt it reaches.  The months before it have none: a debt whose
+    record is paid ahead has no bill in them for an extra to go with, and a
+    bill already due is not joined, its month's extra never having been
+    planned.
 
     Args:
         first: The debt the strategy pays off first.
@@ -551,7 +554,7 @@ def _extra_money(
         through: The last day any debt is billed.
 
     Returns:
-        One amount per month, ascending by day.
+        One amount per month from that bill on, ascending by day.
     """
     calendar = first.contract.stream.calendar
     first_bill = first.contract.stream.projections[0].on_date

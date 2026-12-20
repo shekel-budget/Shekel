@@ -62,7 +62,6 @@ def _calendar(
         origination_date=origination,
         payment_day=payment_day,
         term_months=_TERM_MONTHS,
-        original_principal=_PRINCIPAL,
         periods=periods if periods is not None else [
             rate_period(_RATE, start_date=origination),
         ],
@@ -644,7 +643,6 @@ class TestAPaymentIsPricedOnItsInterval:
             origination_date=self._ORIGINATION,
             payment_day=22,
             term_months=_TERM_MONTHS,
-            original_principal=_PRINCIPAL,
             periods=periods if periods is not None else [
                 rate_period(_RATE, start_date=self._ORIGINATION,
                             period_pi=Decimal("200.00")),

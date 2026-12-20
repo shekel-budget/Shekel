@@ -1,8 +1,8 @@
 """A loan's terms name the contract's LAST installment: the term-th from origination.
 
 Plan step recurrence:R16-f (the root-cause check on plan#1249).  The loan's
-:class:`~app.services.loan_ledger.LoanCalendar` carries the note's term and
-the amount it lent, built from ``LoanParams`` by the one builder
+:class:`~app.services.loan_ledger.LoanCalendar` carries the note's term,
+built from ``LoanParams`` by the one builder
 (``loan_ledger._calendars.build_loan_calendar``), so the contract's last
 installment is
 :func:`~app.services.installment_calendar.final_installment_date` over the
@@ -49,9 +49,7 @@ class TestAMidLifeImportKeepsItsNotesLastInstallment:
 
             calendar = LoanCalendars().contract_of(loan.id).calendar
 
-            assert (calendar.term_months, calendar.original_principal) == (
-                27, Decimal("12000.00"),
-            )
+            assert calendar.term_months == 27
             assert final_installment_date(
                 calendar.origination_date, calendar.payment_day,
                 calendar.term_months,

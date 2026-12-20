@@ -308,6 +308,32 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
                 ctx.loan_walk(loan).stream, resolved.recorded_start,
             ) == {}
 
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_start_on_a_due_day_is_not_estimated(self, app, db, seed_user):
+        """Tracking that starts ON an installment's day estimates the months before it alone.
+
+        Made-up figures: ``$3,000.00`` at 5% over three months from
+        2025-10-15, due the 15th, tracked from Dec 15.  Nov 15 leaves
+        ``$2,004.16`` (``12.50`` of interest, ``995.84`` of principal), an
+        estimate.  December's balance is the ``$1,004.17`` stated that day,
+        which is the record's and not an estimate.
+        """
+        with app.app_context():
+            loan = create_loan_account(
+                seed_user, db.session, name="Tracked On Its Due Day",
+                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                term=3, origination_date=date(2025, 10, 15), payment_day=15,
+                tracked_balance=Decimal("1004.17"),
+                tracked_from=date(2025, 12, 15),
+            )
+
+            ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 2))
+            resolved = resolved_loan(loan, ctx)
+            assert resolved.recorded_start == date(2025, 12, 15)
+            assert _back_projection_by_month(
+                ctx.loan_walk(loan).stream, resolved.recorded_start,
+            ) == {(2025, 11): Decimal("2004.16")}
+
     @pytest.mark.parametrize(
         ("tracked_from", "tracked_at", "trued_up_on", "estimated_months"),
         [

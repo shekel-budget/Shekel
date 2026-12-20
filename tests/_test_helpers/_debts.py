@@ -58,15 +58,14 @@ class BilledTerms:
     )
 
     def calendar(
-        self, principal: Decimal, rate: Decimal, level: Decimal,
+        self, rate: Decimal, level: Decimal,
     ) -> LoanCalendar:
-        """The loan's contract terms, lending *principal* at *rate* for *level* a month."""
+        """The loan's contract terms, charging *rate* for *level* a month."""
         stated = [(self.originated, rate, level), *self.reprices]
         return LoanCalendar(
             origination_date=self.originated,
             payment_day=self.payment_day or self.originated.day,
             term_months=self.term,
-            original_principal=principal,
             periods=[
                 RatePeriod(
                     index=index, start_date=start, annual_rate=annual_rate,
@@ -108,7 +107,7 @@ def billed_debt(
         terms.
     """
     stated = BilledTerms(**terms)
-    calendar = stated.calendar(principal, rate, level)
+    calendar = stated.calendar(rate, level)
     resets = [_assertion(stated.originated, principal, is_opening=True)]
     if stated.asserted_on is not None:
         resets.append(

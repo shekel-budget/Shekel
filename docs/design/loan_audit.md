@@ -375,5 +375,6 @@ and `test_payoff_projection.py::TestOneWalkEdges`) pin hand-derived figures and 
 adversarial review traced (an ARM paying before its first charge, a retired loan, an installment due
 today, a plan that never clears, a loan behind); the seam parity oracles in
 `tests/test_services/test_loan_payoff_date_oracle/test_the_payoff_seam.py` and
-`tests/test_integration/test_loan_unified_figures.py` grade the fold against `project_forward` run
-directly (`tests/_test_helpers.contract_forward_references`), an independent walk.
+`tests/test_integration/test_loan_unified_figures.py` grade the plan's fold against the loan's
+contract line (`tests/_test_helpers.contract_forward_references`): one replay, whose cash is the
+contract's own and not the recurring payment's.

@@ -282,7 +282,6 @@ def build_rate_periods(
                     origination_date=terms.origination_date,
                     payment_day=payment_day,
                     term_months=terms.term_months,
-                    original_principal=terms.original_principal,
                     periods=periods,
                     escrow_lines=(),
                 ),

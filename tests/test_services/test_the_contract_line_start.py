@@ -126,7 +126,6 @@ def _facts(params, *, payments=(), true_ups=()):
         origination_date=params.origination_date,
         payment_day=params.payment_day,
         term_months=params.term_months,
-        original_principal=params.original_principal,
         periods=resolve_periods(params, [RateChangeRecord(
             effective_date=params.origination_date,
             interest_rate=_RATE,

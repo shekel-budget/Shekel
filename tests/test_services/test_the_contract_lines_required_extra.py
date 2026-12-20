@@ -86,20 +86,19 @@ def _calendar(terms: _Terms, origination: date) -> LoanCalendar:
         origination_date=origination,
         payment_day=terms.payment_day,
         term_months=terms.term,
-        original_principal=terms.principal,
         periods=[rate_period(terms.rate, period_pi=terms.level)],
         escrow_lines=(),
     )
 
 
-def _line(calendar: LoanCalendar, as_of: date) -> LoanLedgerWalk:
-    """The contract line of a loan whose record is its opening alone, read *as_of*."""
+def _line(
+    calendar: LoanCalendar, lent: Decimal, as_of: date,
+) -> LoanLedgerWalk:
+    """The contract line of a loan whose record is *lent* opening it, read *as_of*."""
     facts = with_contract_charges(
         LoanEventStream(
             charges=(), payments=[],
-            resets=[
-                _opening(calendar.origination_date, calendar.original_principal),
-            ],
+            resets=[_opening(calendar.origination_date, lent)],
         ),
         calendar,
     )
@@ -123,10 +122,11 @@ def _payoff_with(line: LoanLedgerWalk, extra: Decimal) -> date | None:
 
 #: The $200,000 / 6.5% / 360 loan the engine's locks shared, from Jan 1, 2026,
 #: due the 1st: level P&I M(200000, 0.065/12, 360) = $1,264.14.
+_THIRTY_YEARS_LENT = Decimal("200000")
 _THIRTY_YEARS = _calendar(
     _Terms(
-        Decimal("200000"), Decimal("0.065"), 360, 1,
-        calculate_monthly_payment(Decimal("200000"), Decimal("0.065"), 360),
+        _THIRTY_YEARS_LENT, Decimal("0.065"), 360, 1,
+        calculate_monthly_payment(_THIRTY_YEARS_LENT, Decimal("0.065"), 360),
     ),
     date(2026, 1, 1),
 )
@@ -191,7 +191,7 @@ class TestTheSearchOverTheContract:
         least cent that reaches the target, and on these five they agree.
         """
         calendar = _calendar(terms, date(2026, 1, 1))
-        line = _line(calendar, calendar.origination_date)
+        line = _line(calendar, terms.principal, calendar.origination_date)
 
         assert _search(
             line, calendar, calendar.origination_date, target,
@@ -204,7 +204,9 @@ class TestTheSearchOverTheContract:
         on the contract line: the answer reaches the target, and one cent less
         lands on the next installment, Feb 1, 2041.
         """
-        line = _line(_THIRTY_YEARS, _THIRTY_YEARS.origination_date)
+        line = _line(
+            _THIRTY_YEARS, _THIRTY_YEARS_LENT, _THIRTY_YEARS.origination_date,
+        )
 
         extra = _search(
             line, _THIRTY_YEARS, _THIRTY_YEARS.origination_date, date(2041, 1, 1),
@@ -227,7 +229,9 @@ class TestTheSearchOverTheContract:
             _Terms(Decimal("250000.00"), Decimal("0.065"), 360, 1, Decimal("1580.17")),
             date(2024, 1, 1),
         )
-        line = _line(calendar, calendar.origination_date)
+        line = _line(
+            calendar, Decimal("250000.00"), calendar.origination_date,
+        )
 
         extra = _search(
             line, calendar, calendar.origination_date, date(2044, 1, 1),
@@ -246,7 +250,9 @@ class TestTheSearchOverTheContract:
         The engine's ``None`` for a target in the past (``test_target_too_soon``,
         C7-1): nothing the contract bills counts by then.
         """
-        line = _line(_THIRTY_YEARS, _THIRTY_YEARS.origination_date)
+        line = _line(
+            _THIRTY_YEARS, _THIRTY_YEARS_LENT, _THIRTY_YEARS.origination_date,
+        )
 
         assert _search(
             line, _THIRTY_YEARS, _THIRTY_YEARS.origination_date, target,
@@ -266,7 +272,7 @@ class TestTheSearchOverTheContract:
             date(2026, 1, 1),
         )
         read = date(2026, 2, 15)
-        line = _line(calendar, read)
+        line = _line(calendar, Decimal("5000.00"), read)
 
         assert line.payoff.due_date == date(2026, 2, 1)
         assert _search(line, calendar, read, date(2026, 2, 10)) is None
@@ -279,7 +285,9 @@ class TestTheSearchOverTheContract:
         the term's last installment closes the loan, and nothing need be
         added to be clear by any date after it.
         """
-        line = _line(_THIRTY_YEARS, _THIRTY_YEARS.origination_date)
+        line = _line(
+            _THIRTY_YEARS, _THIRTY_YEARS_LENT, _THIRTY_YEARS.origination_date,
+        )
 
         assert first_zero_balance_due(line.projected_splits) == date(2056, 1, 1)
         assert _search(
@@ -299,7 +307,7 @@ class TestTheSearchOverTheContract:
                 resets=[
                     _opening(
                         _THIRTY_YEARS.origination_date,
-                        _THIRTY_YEARS.original_principal,
+                        _THIRTY_YEARS_LENT,
                     ),
                     LoanResetEvent(
                         on_date=date(2026, 3, 1), balance=_ZERO,
@@ -351,7 +359,7 @@ class TestTheSearchStartsWhereTheRecordStands:
             LoanEventStream(
                 charges=(), payments=[],
                 resets=[
-                    _opening(calendar.origination_date, calendar.original_principal),
+                    _opening(calendar.origination_date, Decimal("3000.00")),
                     LoanResetEvent(
                         on_date=date(2026, 2, 22), balance=Decimal("2004.16"),
                         source=LoanAnchorFact(
@@ -391,6 +399,7 @@ class TestTheSearchCountsAMissedInstallment:
         _Terms(Decimal("3000.00"), Decimal("0.05"), 3, 15, Decimal("1008.34")),
         date(2026, 1, 15),
     )
+    LENT = Decimal("3000.00")
     AS_OF = date(2026, 3, 20)
 
     def test_the_extra_joins_both_missed_installments(self):
@@ -402,7 +411,7 @@ class TestTheSearchCountsAMissedInstallment:
         leaving $1,503.12.  Mar 15: $6.26 of interest (1,503.12 x 0.05 / 12
         = 6.263), so its $1,509.38 is exactly the $1,503.12 and its interest.
         """
-        line = _line(self.THREE_MONTHS, self.AS_OF)
+        line = _line(self.THREE_MONTHS, self.LENT, self.AS_OF)
 
         extra = _search(line, self.THREE_MONTHS, self.AS_OF, date(2026, 3, 21))
 
@@ -424,13 +433,13 @@ class TestTheSearchCountsAMissedInstallment:
 
     def test_nothing_counts_on_the_read_day(self):
         """A target of Mar 20, the read day itself, is ``None``: the first count is Mar 21."""
-        line = _line(self.THREE_MONTHS, self.AS_OF)
+        line = _line(self.THREE_MONTHS, self.LENT, self.AS_OF)
 
         assert _search(line, self.THREE_MONTHS, self.AS_OF, self.AS_OF) is None
 
     def test_the_closing_installment_needs_nothing(self):
         """A target of Apr 15, the term's last installment, is $0.00: it closes the loan."""
-        line = _line(self.THREE_MONTHS, self.AS_OF)
+        line = _line(self.THREE_MONTHS, self.LENT, self.AS_OF)
 
         assert _search(
             line, self.THREE_MONTHS, self.AS_OF, date(2026, 4, 15),

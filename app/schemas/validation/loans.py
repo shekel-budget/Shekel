@@ -255,8 +255,8 @@ class EscrowComponentSchema(BaseSchema):
     when absent (spec Sec. 4.1: "defaulting to today, so the common case
     is unchanged"); a supplied date lets the operator schedule a change
     on a future date.  The route enforces the forward-only guard (the
-    date must fall strictly after the latest settled payment's pay-period
-    start), which the schema cannot -- it has no access to the loan.
+    date must fall strictly after the installment the latest settled payment
+    pays), which the schema cannot -- it has no access to the loan.
     """
 
     _PERCENT_FIELDS = ("inflation_rate",)

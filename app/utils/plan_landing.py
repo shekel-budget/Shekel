@@ -20,7 +20,8 @@ and its definitions' estimate (``balance_at._plan_definitions``).
 ``_cash_fold`` said the loan's rule and the cash rule were "meant to read as
 one"; this is that one.  Plan step recurrence:R16-f added the contract line's
 remaining installments (:func:`app.services.loan_ledger.contract_projections`)
-and deleted the contract-only estimate.  What each site passes is its own day:
+and made the contract-only estimate read them, so those two are one site.  What
+each site passes is its own day:
 a row's attribution day, a payment's due date, an installment's due date, a
 purchase's day.
 

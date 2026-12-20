@@ -256,7 +256,6 @@ def new_loan_contract_line(
             origination_date=terms.origination_date,
             payment_day=payment_day,
             term_months=terms.term_months,
-            original_principal=terms.original_principal,
             periods=build_rate_periods(
                 terms=terms, payment_day=payment_day,
                 rate_changes=None, recorded_period_pi=None,

@@ -48,6 +48,7 @@ Every interest figure is the balance x rate / 12, rounded once to the cent
 
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from app.services.amortization_engine import calculate_monthly_payment
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
@@ -71,15 +72,23 @@ from tests.oracles.loan_monthly_composition import rate_period
 _ZERO = Decimal("0.00")
 
 
+class _Note(NamedTuple):
+    """A hand-stated loan: what it lent, and its contract terms."""
+
+    lent: Decimal
+    calendar: LoanCalendar
+
+
 def _line(
-    calendar: LoanCalendar, *, true_up: tuple[date, str] | None = None,
+    note: _Note, *, true_up: tuple[date, str] | None = None,
 ) -> LoanLedgerWalk:
     """The contract line of a note whose record is its opening, and *true_up* if given.
 
     Read on the record's last day: the origination, or the true-up's date.
     """
+    calendar = note.calendar
     resets = [LoanResetEvent(
-        on_date=calendar.origination_date, balance=calendar.original_principal,
+        on_date=calendar.origination_date, balance=note.lent,
         source=None, is_opening=True, is_tracking_start=False,
     )]
     as_of = calendar.origination_date
@@ -95,10 +104,10 @@ def _line(
     return contract_line(facts, as_of)
 
 
-def _calendar(
+def _note(
     principal: str, rate: str, term: int, origination: date, level: Decimal,
     *, payment_day: int = 1, recast: tuple[date, str, Decimal] | None = None,
-) -> LoanCalendar:
+) -> _Note:
     """A note at *rate* paying *level*, and from *recast*'s date its rate and P&I."""
     periods = [rate_period(Decimal(rate), period_pi=level)]
     if recast is not None:
@@ -106,14 +115,13 @@ def _calendar(
         periods.append(rate_period(
             Decimal(recast_rate), start_date=recast_on, period_pi=recast_pi,
         ))
-    return LoanCalendar(
+    return _Note(Decimal(principal), LoanCalendar(
         origination_date=origination,
         payment_day=payment_day,
         term_months=term,
-        original_principal=Decimal(principal),
         periods=periods,
         escrow_lines=(),
-    )
+    ))
 
 
 def _split(outcome) -> tuple:
@@ -127,11 +135,11 @@ def _split(outcome) -> tuple:
 #: $300,000.00 at 6% over 360 months from Jan 1, 2026, due the 1st.
 #: M = P * [r(1+r)^n] / [(1+r)^n - 1], r = 0.005, n = 360: $1,798.65.
 _LEVEL_300K = Decimal("1798.65")
-_THREE_HUNDRED_K = _calendar("300000.00", "0.06", 360, date(2026, 1, 1), _LEVEL_300K)
+_THREE_HUNDRED_K = _note("300000.00", "0.06", 360, date(2026, 1, 1), _LEVEL_300K)
 
 #: $250,000.00 at 6.5% over 360 months from Jan 1, 2024, due the 1st: $1,580.17.
 _LEVEL_250K = Decimal("1580.17")
-_TWO_FIFTY_K = _calendar("250000.00", "0.065", 360, date(2024, 1, 1), _LEVEL_250K)
+_TWO_FIFTY_K = _note("250000.00", "0.065", 360, date(2024, 1, 1), _LEVEL_250K)
 
 
 class TestTheContractAmortizesTheNote:
@@ -194,7 +202,7 @@ class TestTheContractAmortizesTheNote:
         pays the $5,000.00 and closes the loan.  *The engine's
         ``test_one_remaining_month_schedule``; the figures are unchanged.*
         """
-        line = _line(_calendar(
+        line = _line(_note(
             "5000.00", "0.065", 1, date(2024, 1, 1),
             calculate_monthly_payment(Decimal("5000.00"), Decimal("0.065"), 1),
         )).projected_splits
@@ -230,7 +238,7 @@ class TestARecastPaysItsPeriodsPayment:
 
     def _recast_line(self, recast_pi: Decimal):
         """The $300,000.00 note recast on Jan 1, 2027 to 7.5% and *recast_pi*."""
-        return _line(_calendar(
+        return _line(_note(
             "300000.00", "0.06", 360, date(2026, 1, 1), _LEVEL_300K,
             recast=(self._RECAST_ON, "0.075", recast_pi),
         )).projected_splits
@@ -337,7 +345,7 @@ class TestAWhatIfExtraIsPrincipal:
         """
         level = calculate_monthly_payment(Decimal("279985.00"), Decimal("0.06"), 336)
         assert level == Decimal("1722.25")
-        line = replayed_with(_line(_calendar(
+        line = replayed_with(_line(_note(
             "279985.00", "0.06", 336, date(2026, 4, 30), level, payment_day=30,
         )), Decimal("200.00")).projected_splits
 

@@ -52,11 +52,12 @@ _CLOSES = ClosingCash.WHAT_CLOSES_THE_LOAN
 
 def _facts(
     calendar: LoanCalendar,
+    lent: str,
     *,
     payments: tuple[tuple[date, str], ...] = (),
     true_ups: tuple[tuple[date, str], ...] = (),
 ) -> LoanEventStream:
-    """A hand-stated recorded stream: the opening, *payments* and *true_ups*, charged."""
+    """A hand-stated recorded stream: *lent* opening it, *payments* and *true_ups*, charged."""
     return with_contract_charges(
         LoanEventStream(
             charges=(),
@@ -70,7 +71,7 @@ def _facts(
             resets=[
                 LoanResetEvent(
                     on_date=calendar.origination_date,
-                    balance=calendar.original_principal, source=None,
+                    balance=Decimal(lent), source=None,
                     is_opening=True, is_tracking_start=False,
                 ),
                 *(
@@ -87,14 +88,13 @@ def _facts(
 
 
 def _calendar(
-    principal: str, rate: str, term: int, origination: date, level: str,
+    rate: str, term: int, origination: date, level: str,
 ) -> LoanCalendar:
     """A loan's terms due on its origination's day, at one rate, escrowing nothing."""
     return LoanCalendar(
         origination_date=origination,
         payment_day=origination.day,
         term_months=term,
-        original_principal=Decimal(principal),
         periods=[rate_period(Decimal(rate), period_pi=Decimal(level))],
         escrow_lines=(),
     )
@@ -102,7 +102,8 @@ def _calendar(
 
 #: Ruling plan#4029's example: $3,000.00 at 5% over three months from Jan 15,
 #: whose level payment is $1,008.34 (amortization_engine's formula).
-_THREE_MONTHS = _calendar("3000.00", "0.05", 3, date(2026, 1, 15), "1008.34")
+_THREE_MONTHS = _calendar("0.05", 3, date(2026, 1, 15), "1008.34")
+_THREE_MONTHS_LENT = "3000.00"
 
 
 def _split(outcome) -> tuple:
@@ -125,7 +126,7 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
         $1,008.35.  Interest $25.03 in all, ruling plan#4029's option A,
         where walking the two on Mar 21 (option B) would charge $29.20.
         """
-        facts = _facts(_THREE_MONTHS)
+        facts = _facts(_THREE_MONTHS, _THREE_MONTHS_LENT)
         as_of = date(2026, 3, 20)
 
         projections = contract_projections(facts, _THREE_MONTHS, as_of)
@@ -162,10 +163,10 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
         the on-schedule last payment.  The recorded payment splits exactly as
         the facts alone split it.
         """
-        calendar = _calendar(
-            "12000.00", "0.06", 12, date(2026, 1, 1), "1032.80",
+        calendar = _calendar("0.06", 12, date(2026, 1, 1), "1032.80")
+        facts = _facts(
+            calendar, "12000.00", payments=((date(2026, 2, 1), "532.80"),),
         )
-        facts = _facts(calendar, payments=((date(2026, 2, 1), "532.80"),))
 
         walk = contract_line(facts, date(2026, 2, 10))
         projected = walk.projected_splits
@@ -191,7 +192,8 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
         facts alone: the $1,500.00 the owner stated stands with no payoff.
         """
         facts = _facts(
-            _THREE_MONTHS, true_ups=((date(2026, 4, 20), "1500.00"),),
+            _THREE_MONTHS, _THREE_MONTHS_LENT,
+            true_ups=((date(2026, 4, 20), "1500.00"),),
         )
 
         assert contract_projections(
@@ -213,7 +215,7 @@ class TestTheContractFromOrigination:
         above.
         """
         facts = _facts(
-            _THREE_MONTHS,
+            _THREE_MONTHS, _THREE_MONTHS_LENT,
             payments=((date(2026, 2, 15), "500.00"),),
             true_ups=((date(2026, 3, 1), "2600.00"),),
         )
@@ -262,7 +264,7 @@ class TestTheContractFromOrigination:
         recurrence:R16-f deleted both; the figures are unchanged.*
         """
         walk = origination_contract_line(_facts(
-            _calendar("10000.00", "0.06", 12, date(2026, 1, 1), "860.66"),
+            _calendar("0.06", 12, date(2026, 1, 1), "860.66"), "10000.00",
         ))
         line = walk.projected_splits
 

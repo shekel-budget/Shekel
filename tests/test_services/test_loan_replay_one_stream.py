@@ -841,7 +841,6 @@ class TestTheOutcomeIsTheRecord:
             calendar=LoanCalendar(
                 origination_date=date(2026, 1, 1), payment_day=1,
                 term_months=period.term_months_at_start,
-                original_principal=_PRINCIPAL,
                 periods=[period], escrow_lines=[],
             ),
         )
@@ -872,7 +871,6 @@ class TestTheOutcomeIsTheRecord:
             calendar=LoanCalendar(
                 origination_date=date(2026, 1, 1), payment_day=1,
                 term_months=old.term_months_at_start,
-                original_principal=_PRINCIPAL,
                 periods=[old, new], escrow_lines=[],
             ),
         )

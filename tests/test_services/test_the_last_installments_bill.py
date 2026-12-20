@@ -22,6 +22,8 @@ bills 1,004.17 + 1,004.17 x 0.05 / 12 = 1,004.17 + 4.18 = $1,008.35.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.loan_ledger import (
@@ -54,7 +56,6 @@ def _calendar() -> LoanCalendar:
         origination_date=_ORIGINATION,
         payment_day=15,
         term_months=3,
-        original_principal=Decimal("3000.00"),
         periods=[rate_period(Decimal("0.05"), period_pi=Decimal("1008.34"))],
         escrow_lines=(),
     )
@@ -140,6 +141,24 @@ class TestTheClosingPaymentOnTheRecord:
         assert closing_cash(
             _record(payments=(*paid, (_LAST, "50.00"))),
             _NO_EXTRA,
+        ) == Decimal("1008.35")
+
+    @pytest.mark.parametrize("stated_on", [
+        pytest.param(_LAST, id="on_the_last_installment"),
+        pytest.param(date(2026, 4, 20), id="after_it"),
+    ])
+    def test_a_balance_stated_on_the_last_installment_or_after_is_not_read(
+        self, stated_on,
+    ):
+        """$900.00 stated on Apr 15, or on Apr 20: Apr 15 still bills $1,008.35.
+
+        What the lender states once the bill is due is in the bill's own
+        future, so it does not move what was billed.  Read, it would put the
+        record's last event at or past the term, leaving the contract no
+        closing payment and the bill $0.00.
+        """
+        assert closing_cash(
+            _record(true_ups=((stated_on, "900.00"),)), _NO_EXTRA,
         ) == Decimal("1008.35")
 
     def test_a_loan_the_record_paid_off_bills_nothing(self):

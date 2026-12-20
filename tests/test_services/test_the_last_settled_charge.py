@@ -53,7 +53,6 @@ def _walk(
         ),
         LoanCalendar(
             origination_date=_OPENED, payment_day=22, term_months=360,
-            original_principal=Decimal("10000.00"),
             periods=[rate_period(Decimal("0.06"), start_date=_OPENED)],
             escrow_lines=[],
         ),

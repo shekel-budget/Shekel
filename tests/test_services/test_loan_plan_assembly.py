@@ -649,8 +649,7 @@ def test_the_window_ends_on_the_due_day_after_a_short_month():
     """
     calendar = LoanCalendar(
         origination_date=date(2026, 1, 31), payment_day=31,
-        term_months=13, original_principal=_PRINCIPAL,
-        periods=[], escrow_lines=[],
+        term_months=13, periods=[], escrow_lines=[],
     )
 
     assert _window_end(calendar) == date(2032, 2, 29)

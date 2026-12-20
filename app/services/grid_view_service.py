@@ -50,8 +50,6 @@ from datetime import date
 from decimal import Decimal
 
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -66,7 +64,7 @@ from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
 )
-from app.utils.balance_predicates import is_cancelled
+from app.utils.balance_predicates import is_cancelled, is_projected
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
@@ -283,7 +281,7 @@ def draws_blank(
     """
     return (
         isinstance(item, TransferLeg)
-        and item.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        and is_projected(item.transfer)
         and shown == Decimal("0.00")
         and will_book is None
         and is_card_payment_definition(item.transfer.template)

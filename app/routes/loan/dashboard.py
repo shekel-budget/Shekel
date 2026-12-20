@@ -42,6 +42,7 @@ from app.routes.loan._helpers import (
     _load_loan_account,
     _load_route_context,
     build_loan_band_chart,
+    nothing_projected_context,
     render_loan_setup,
 )
 from app.services import (
@@ -291,7 +292,8 @@ def _build_band_context(ctx, params):
     date of the contractual x-axis, :func:`._helpers.band_chart_dates`,
     which the client splits at the confirmed / projected boundary) and
     derives ``has_chart`` -- the band renders the chart when the line has
-    points, otherwise a "paid off" note.  The client (``loan_detail.js``)
+    points, otherwise a note saying why it has none
+    (:func:`._helpers.nothing_projected_context`).  The client (``loan_detail.js``)
     reads the serialized ``band_chart`` dict from ``data-chart`` and
     overlays the payoff lever's accelerated preview onto it.
 
@@ -303,12 +305,15 @@ def _build_band_context(ctx, params):
             extends the grid past the contract.
 
     Returns:
-        dict of template vars: band_chart (the serializable dict), has_chart.
+        dict of template vars: band_chart (the serializable dict), has_chart,
+        and nothing_projected when there is no chart.
     """
     band_chart = build_loan_band_chart(ctx.account, params, ctx.balance_ctx)
+    has_chart = bool(band_chart["balance"])
     return {
         "band_chart": band_chart,
-        "has_chart": bool(band_chart["balance"]),
+        "has_chart": has_chart,
+        **({} if has_chart else nothing_projected_context(ctx)),
     }
 
 

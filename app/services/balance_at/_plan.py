@@ -41,8 +41,9 @@ The PAYMENTS come in two tiers:
   arm (:func:`app.services.cash_ledger.definition_cash_by_row`).  A loan with no
   definition at all is planned as its CONTRACT line (ruling **plan#3982**):
   every installment the contract still bills after the record's last event
-  that no planned record covers, at its level P&I and escrow, the term's last
-  closing the loan (:func:`_estimated_from_contract`, over the contract's own
+  that no planned record covers, at its level P&I and escrow, and the term's
+  last, which closes the loan on whatever is left of it
+  (:func:`_estimated_from_contract`, over the contract's own
   cash source, :func:`~app.services.loan_ledger.contract_projections`), so
   its plan and its contract line are one projection and close at maturity.
 
@@ -433,7 +434,8 @@ def _planned_from_record(
     **R-BAL139**).  It is planned as a payment of nothing, so the installment
     is charged, unpaid, and its interest joins the debt on its day, as the
     walk books it once the day arrives; and for a loan planned as its
-    contract line, the contract bills no payment beside it.
+    contract line, the contract bills no payment beside it, save on the
+    term's last installment, whose closing payment no planned one covers.
 
     Args:
         unseen: The loan's settled payments the read has not seen
@@ -495,10 +497,20 @@ def _estimated_from_contract(
     record's last event, and every such payment is at or before it (ruling
     plan#3382's start), so a month skipped behind a later settled payment is a
     recorded month that payment clears.  One settled after the pass's day is
-    a planned record, and covers its installment as one.  A planned record on
-    the term's last
-    installment replaces its closing payment, and what it leaves owing the
-    plan pays no further: nothing says how the owner will pay it.
+    a planned record, and covers its installment as one.
+
+    **The closing payment is never covered** (ruling plan#3982, "paid off on
+    the contract's date with the balloon").  Its cash is what is LEFT of the
+    loan rather than the installment's bill, so a payment planned on the
+    term's last installment is not paid twice beside it: the planned one is
+    listed first and pays first (:func:`loan_plan`), the closing one pays the
+    rest, and it is not walked at all when nothing is left (the replay stops
+    at a loan that owes nothing, finding **REC-539**).  Made-up figures:
+    $1,023.10 closes a loan on Jul 1, and $500.00 planned that day leaves the
+    closing payment $523.10.  A payment planned for a later day than that
+    installment meets a loan already closed.  *Until plan task plan#4953 the
+    planned record replaced the closing payment, and what it left owing the
+    plan never paid: that loan read as having no payoff.*
 
     Args:
         facts: The pass's recorded stream for the loan
@@ -513,8 +525,9 @@ def _estimated_from_contract(
 
     Returns:
         One :class:`PlannedPayment` per installment the contract still bills
-        that no planned record covers (``is_estimated=True``), in installment
-        order; empty for a record already past the term.
+        that no planned record covers, and the term's last whatever covers it
+        (``is_estimated=True``), in installment order; empty for a record
+        already past the term.
     """
     calendar = fwd.calendar
     covered = {
@@ -531,7 +544,7 @@ def _estimated_from_contract(
             is_estimated=True,
         )
         for event in contract_projections(facts, calendar, fwd.as_of)
-        if event.on_date not in covered
+        if event.closes or event.on_date not in covered
     ]
 
 
@@ -577,8 +590,8 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     plus what every definition paying into the loan would generate that no row
     answers yet, out to payoff and its window past the contract -- or, for a
     loan with no definition, every installment its contract still bills that
-    no planned payment covers, the term's last closing it (ruling
-    **plan#3982**) -- LESS
+    no planned payment covers, and the term's last closing whatever is left
+    (ruling **plan#3982**) -- LESS
     every payment due at or before the loan's latest balance assertion (the
     assertion subsumes it, ruling R-R72); and, beside them, the loan's contract
     terms (:class:`~app.services.loan_ledger.LoanCalendar`), from which the
@@ -658,7 +671,9 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
         )
     else:
         # No definition at all: the plan is the contract line (ruling
-        # plan#3982), less what a planned payment pays.
+        # plan#3982), less what a planned payment pays.  Listed AFTER the
+        # planned payments below, whose sort is stable, so one planned on the
+        # term's last installment pays before the closing payment sweeps up.
         estimated = _estimated_from_contract(facts, planned, fwd)
 
     # An installment due at or before the loan's latest assertion is INSIDE

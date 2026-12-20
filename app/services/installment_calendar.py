@@ -281,7 +281,8 @@ def installment_of(
     and escrow
     (:func:`app.services.cash_ledger._loan_installment._installment_cash`),
     and the forward plan's contract-only estimate counts an installment
-    covered when a record falls in its interval
+    covered when a record falls in its interval, all but the term's last,
+    which closes the loan on whatever is left
     (``app.services.balance_at._plan._estimated_from_contract``).
 
     **The rule inverted, not searched.**  The installment in *day*'s own

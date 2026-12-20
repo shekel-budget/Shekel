@@ -38,7 +38,9 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    insert_trueup_event,
     last_covered_day,
+    loan_params_for,
 )
 from app.models.amount_ownership import AmountOwnership
 from app.services.loan_ledger import ClosingCash, LoanCalendar
@@ -197,6 +199,107 @@ def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
         Decimal("1560.98"), Decimal("0.00"),
     )
     assert balance_at.loan_payoff_date(account, ctx) == date(2027, 1, 1)
+
+
+def _loan_on_its_last_four_bills(seed_user, db):
+    """A loan with $4,070.57 stated owed and four installments left, nothing recurring.
+
+    $12,000.00 at 6% over 12 months from Jul 1, 2025, its level payment
+    $1,032.80; the balance is stated on Mar 18, 2026.  Paid as billed it owes,
+    each month's interest the balance x 0.06 / 12 rounded once:
+
+      Apr 1: 20.35 interest, 1,012.45 principal -> 3,058.12
+      May 1: 15.29 interest, 1,017.51 principal -> 2,040.61
+      Jun 1: 10.20 interest, 1,022.60 principal -> 1,018.01
+      Jul 1: 5.09 interest, so 1,023.10 closes it.
+    """
+    account = create_loan_account(
+        seed_user, db.session,
+        principal=_PRINCIPAL, rate=_RATE, term=12,
+        origination_date=date(2025, 7, 1), payment_day=1,
+    )
+    insert_trueup_event(
+        loan_params_for(db.session, account.id),
+        Decimal("4070.57"), date(2026, 3, 18),
+    )
+    db.session.commit()
+    return account
+
+
+@pytest.mark.parametrize("read_day", [
+    pytest.param(date(2026, 3, 20), id="read_before_the_last_installment"),
+    # Every bill is overdue, so all five payments count from Jul 21 and the
+    # order between the two due Jul 1 is the plan's own.
+    pytest.param(date(2026, 7, 20), id="read_after_it_with_nothing_paid"),
+])
+@pytest.mark.parametrize("planned, closing", [
+    # 5.09 of the 500.00 is interest: 1,018.01 - 494.91 = 523.10 is left.
+    pytest.param("500.00", "523.10", id="part_of_it"),
+    pytest.param("1023.09", "0.01", id="all_but_a_cent"),
+    pytest.param("1023.10", None, id="all_of_it"),
+    pytest.param("1100.00", None, id="more_than_it"),
+])
+def test_a_payment_planned_on_the_last_installment_leaves_the_closing_payment_the_rest(
+    seed_user, db, seed_periods, planned, closing, read_day,
+):
+    """The closing payment pays what a one-off planned on the same installment leaves.
+
+    Ruling **plan#3982**: a loan with no recurring payment is paid off on the
+    contract's date.  $1,023.10 closes this one on Jul 1; a payment planned
+    that day pays first, and the closing payment pays the rest, or is not made
+    at all once nothing is left.  Until plan task plan#4953 the planned
+    payment REPLACED the closing one, as it replaces any other installment's
+    bill, so $500.00 planned there left $523.10 owing and the loan with no
+    payoff.
+    """
+    account = _loan_on_its_last_four_bills(seed_user, db)
+    _project_loan_payment(
+        seed_user, db, account, seed_periods[9],
+        amount=Decimal(planned), due_date=date(2026, 7, 1),
+    )
+    ctx = BalanceContext.build(seed_user["user"].id, read_day)
+
+    paid = balance_at.loan_installments(account, ctx)
+
+    assert [outcome.due_date for outcome in paid[:3]] == [
+        date(2026, 4, 1), date(2026, 5, 1), date(2026, 6, 1),
+    ]
+    assert paid[2].balance_after == Decimal("1018.01")
+    assert [
+        (outcome.due_date, outcome.cash) for outcome in paid[3:]
+    ] == [(date(2026, 7, 1), Decimal(planned))] + (
+        [] if closing is None else [(date(2026, 7, 1), Decimal(closing))]
+    )
+    assert paid[-1].balance_after == Decimal("0.00")
+    assert balance_at.loan_payoff_date(account, ctx) == date(2026, 7, 1)
+
+
+def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_closed(
+    seed_user, db, seed_periods,
+):
+    """The contract's date is when the loan closes, whatever is planned after it.
+
+    The lender's last bill is due Jul 1 for the whole $1,023.10, so a payment
+    planned for Jul 15 finds nothing owing and the plan ends before it
+    (finding **REC-539**).  Until plan task plan#4953 it took the Jul 1
+    closing payment's place, being due inside that installment's interval,
+    and $1,018.01 grew for two weeks with nothing to close it.
+    """
+    account = _loan_on_its_last_four_bills(seed_user, db)
+    _project_loan_payment(
+        seed_user, db, account, seed_periods[9],
+        amount=Decimal("500.00"), due_date=date(2026, 7, 15),
+    )
+    ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
+
+    paid = balance_at.loan_installments(account, ctx)
+
+    assert [outcome.due_date for outcome in paid] == [
+        date(2026, month, 1) for month in (4, 5, 6, 7)
+    ]
+    assert (paid[-1].cash, paid[-1].balance_after) == (
+        Decimal("1023.10"), Decimal("0.00"),
+    )
 
 
 def _project_loan_payment(seed_user, db, loan, period, amount, due_date):

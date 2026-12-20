@@ -293,6 +293,42 @@ class _RouteLoanContext:
         return self.figures.is_retired
 
 
+def nothing_projected_context(ctx: _RouteLoanContext) -> dict[str, object]:
+    """Return the template vars saying why a loan has nothing to project.
+
+    What ``loan/_nothing_projected.html`` words, for each surface that finds
+    the loan's plan, its schedule or its chart empty: the loan is paid off; or
+    it is past its last scheduled payment and still owes, for which the app
+    invents no payment; or it owes and nothing is planned for it (a recurring
+    payment that has ended).  Until plan task plan#4953 the schedule and the
+    chart said "paid off" of all three, and the target-date answer blamed the
+    date.
+
+    Read only where something IS empty: it replays the contract line.  A loan
+    that owes and whose contract bills nothing more is past its term, the line
+    the strategy page names such a loan off too.
+
+    Args:
+        ctx: The route's read pass over the loan.
+
+    Returns:
+        ``{"nothing_projected": {...}}``: ``is_retired``, whether the loan is
+        paid off; ``contract_bills_more``, whether its contract still has an
+        installment ahead of its record; and ``owed``, what it owes today.
+    """
+    return {
+        "nothing_projected": {
+            "is_retired": ctx.is_retired,
+            "contract_bills_more": bool(
+                balance_at.loan_contract_installments(
+                    ctx.account, ctx.balance_ctx,
+                ),
+            ),
+            "owed": ctx.current_owed,
+        },
+    }
+
+
 def _require_figures(account, balance_ctx: BalanceContext) -> LoanFigures:
     """Return a configured loan's seam :class:`LoanFigures`, or fail loud.
 

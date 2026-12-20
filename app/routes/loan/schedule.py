@@ -11,12 +11,13 @@ payoff fold, so the table cannot diverge from the card.
 """
 
 from flask import render_template
-from flask_login import current_user
 
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
+    _load_route_context,
     _require_configured_loan,
     build_schedule_context,
+    nothing_projected_context,
 )
 from app.services import balance_at
 from app.utils.auth_helpers import require_owner
@@ -31,7 +32,9 @@ def schedule(account_id):
     seam's forward plan (ruling **R-R88**), every row and every figure on it
     the seam's (:func:`~app.services.balance_at.loan_schedule_rows`).  Guards via
     :func:`._require_configured_loan`: a cross-owner / non-loan account 404s,
-    an un-configured loan redirects to its detail page (the setup surface).
+    an un-configured loan redirects to its detail page (the setup surface).  A
+    loan with no row at all says why instead
+    (:func:`._helpers.nothing_projected_context`).
 
     **It reads no clock of its own, and plan step X-au-g-2b is what removed the
     two reads it had** (ruling **R-IJ**): a rate for an ARM row without one, a
@@ -42,12 +45,12 @@ def schedule(account_id):
     now.
     """
     account, params, account_type = _require_configured_loan(account_id)
-    rows = balance_at.loan_schedule_rows(
-        account, balance_at.BalanceContext.build(current_user.id),
-    )
+    ctx = _load_route_context(account)
+    rows = balance_at.loan_schedule_rows(account, ctx.balance_ctx)
     return render_template(
         "loan/schedule.html",
         account=account,
         account_type=account_type,
         **build_schedule_context(rows, params),
+        **({} if rows else nothing_projected_context(ctx)),
     )

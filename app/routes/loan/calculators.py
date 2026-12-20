@@ -26,6 +26,7 @@ from app.routes.loan._helpers import (
     _refinance_schema,
     accelerated_overlay,
     band_chart_dates,
+    nothing_projected_context,
 )
 from app.services import balance_at
 from app.services.amortization_engine import AmortizationSummary
@@ -306,13 +307,17 @@ def payoff_calculate(account_id):
     # rendered on the loan card (the seam's fold, plan C4).
     ctx = _load_route_context(account)
 
-    # A retired loan has no plan to accelerate: the seam's plan is empty for
-    # it and its payoff ``None``, and a "Never" beside a "Paid off" chip
-    # would be the fold's answer to a question the page should not ask.
-    if ctx.is_retired:
+    # With no payment planned there is none for an extra to join or a target
+    # date to be met by, so neither mode has an answer and the page says why:
+    # a retired loan, whose plan the seam leaves empty (a "Never" beside its
+    # "Paid off" chip would answer a question nobody asked), one past its
+    # term, or one nothing pays.  The plan is the pass's memo: the modes below
+    # read the same one.
+    if not balance_at.loan_installments(account, ctx.balance_ctx):
         return render_template(
             "loan/_payoff_results.html",
-            error="This loan is paid off. No payoff scenario available.",
+            mode="nothing_projected",
+            **nothing_projected_context(ctx),
         )
 
     # Whether the loan has a plan of ITS OWN to compare with the contract --

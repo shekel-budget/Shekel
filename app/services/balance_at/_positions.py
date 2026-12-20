@@ -426,8 +426,7 @@ def loan_payoff_date(
     ``None`` for a loan already retired (owing nothing at ``ctx.as_of`` -- no
     forward crossing), negative amortization, an underpayment too severe to clear
     within the window, or a loan with no recurring payment that its contract no
-    longer closes (its record past the term's last installment, or a projected
-    transfer on that installment leaving it owing).  The caller reads
+    longer closes (its record past the term's last installment).  The caller reads
     :attr:`~app.services.balance_at.LoanFigures.is_retired` to tell the paid-off
     state (badge it) from the not-yet-cleared ones (recurrence stays indefinite).
 

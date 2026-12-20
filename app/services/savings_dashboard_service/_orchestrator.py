@@ -545,9 +545,8 @@ def _compute_net_worth_section(
     ones it wants back out by id); the per-category composition split reads each
     account's band off the category the projection itself carries, the same
     field the grid grouping buckets by (plan step X-z7, ruling R-CT), so a
-    trend band and its grid group cannot disagree.  The Horizon range reuses
-    the /retirement engine, so it re-projects the retirement / investment
-    accounts -- the accepted cost of the single-engine invariant.
+    trend band and its grid group cannot disagree.  The Horizon range reads the
+    same seam forward, past the owner's saved schedule.
 
     Degrades gracefully with no current period: the today figures still come
     from ``account_data``, the series is empty (``current_index`` 0), the

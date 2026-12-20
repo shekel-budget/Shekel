@@ -7,7 +7,9 @@
 # runner for one job: the slot hands it the runner's registration on a
 # read-only drive and names that drive on the kernel command line,
 # shekel.runner=/dev/vdX (slot.sh).  A machine booted without one, by hand or
-# by a test, gives the serial console a shell instead.  When the runner or the
+# by a test, gives the serial console a shell instead.  The command line also
+# names the server of CI's inputs, shekel.inputs=http://ADDRESS:PORT (network.sh
+# machine-config), through which every download goes.  When the runner or the
 # shell ends, or any step fails, it powers the machine off, and the host
 # deletes the scratch disk, so nothing a job writes outlives its machine
 # (ruling plan#4430).
@@ -23,6 +25,12 @@ export HOME=/root
 # Firecracker attaches the root disk first, as vda, and the other disks in the
 # order the machine's config lists them: the scratch disk comes next.
 readonly scratch_disk=/dev/vdb
+# What this machine's boot adds to a job's environment, one NAME=VALUE a line,
+# which shekel-as-runner reads (as-runner.sh).
+readonly job_env=/run/shekel-ci/job.env
+# The settings an image build's steps take as BuildKit secrets, each file the
+# secret of its name (the Dockerfile's RUN mounts; .github/actions/build-image).
+readonly build_secrets=/run/shekel-ci/build-secrets
 
 # reboot=k on the kernel command line makes a reboot end Firecracker.  The
 # reset drops whatever the serial console has yet to send, so the console's
@@ -73,19 +81,46 @@ mount --bind /scratch/var-tmp /var/tmp
 mount --bind /scratch/root /root
 mount --bind /scratch/runner /home/runner
 
-# dockerd runs its own containerd, under /var/lib/docker, and logs warnings
-# and errors to the console (daemon.json).
-dockerd &
-timeout 60 bash -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'
-
 runner_drive=''
+inputs=''
 read -r -a boot_args </proc/cmdline
 for arg in "${boot_args[@]}"; do
     case ${arg} in
         shekel.runner=*) runner_drive=${arg#*=} ;;
+        shekel.inputs=*) inputs=${arg#*=} ;;
         *) ;;
     esac
 done
+
+# The server of CI's inputs answers in the place of every site a job's inputs
+# come from, which a machine cannot reach (ruling plan#4457), and its TLS ends
+# with an authority the root disk trusts (the Dockerfile).  Docker pulls
+# through it.  A job's tools are given it as Gitea's runner gives a job its
+# own proxy, in both spellings (its internal/app/run/proxy.go, read at v6.2.0):
+# every other address a machine reaches is on the server's own, the CI
+# address, and is reached directly, Gitea's for a checkout among them.  An
+# image build's steps get it as a secret, whose whole content a step's
+# variable takes, so its file has no line end.  uv's settings and the trust
+# bundle are the machine's own, so a build's uv trusts what a job's does.
+docker_proxy=()
+if [[ -n ${inputs} ]]; then
+    ci_address=${inputs#http://}
+    ci_address=${ci_address%:*}
+    direct="localhost,127.0.0.1,::1,${ci_address}"
+    install -d -m 0755 "${build_secrets}"
+    printf '%s\n' "HTTPS_PROXY=${inputs}" "https_proxy=${inputs}" \
+        "NO_PROXY=${direct}" "no_proxy=${direct}" \
+        "SHEKEL_CI_BUILD_SECRETS=${build_secrets}" >"${job_env}"
+    printf '%s' "${inputs}" >"${build_secrets}/inputs-proxy"
+    ln -s /etc/uv/uv.toml "${build_secrets}/uv-settings"
+    ln -s /etc/ssl/certs/ca-certificates.crt "${build_secrets}/certificates"
+    docker_proxy=(--https-proxy "${inputs}")
+fi
+
+# dockerd runs its own containerd, under /var/lib/docker, and logs warnings
+# and errors to the console (daemon.json).
+dockerd "${docker_proxy[@]}" &
+timeout 60 bash -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'
 
 # The runner account is in docker, as GitHub's is, and its home, which holds
 # its registration and every job's workspace, is on the scratch disk.  The

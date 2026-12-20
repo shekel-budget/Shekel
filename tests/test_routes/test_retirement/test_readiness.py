@@ -200,7 +200,7 @@ class TestReadinessFragment:
         (M2): the readiness fragment is now the ONE rendering path for
         _lever_outcomes.html.  contribution=100.00 renders the displayed
         amount via the money macro WITHOUT the over-headroom flag ($100 is
-        under the 23500 / 26 = $903.85 per-period limit headroom -- the
+        under the 23500 / 27 = $870.37 per-period limit headroom -- the
         flag applies to the DISPLAYED amount, the documented P2 contract);
         with no months override the retire-later line reports the
         not-within-180-months degenerate state (a $10k account at 7%
@@ -226,9 +226,15 @@ class TestReadinessFragment:
         (M2): a months-only request computes the levers with the
         contribution stepper at its solved default (~$1,200+/period for
         _seed_underfunded's ~$1.3M shortfall over an AF of ~1,100), which
-        exceeds the 23500 / 26 = $903.85 per-period limit headroom -- the
+        exceeds the 23500 / 27 = $870.37 per-period limit headroom -- the
         honest over-headroom flag renders with the headroom figure, and
         the solved line reports 100.0% funded.
+
+        Nothing goes into the account, so the tightest year is one of 27
+        paydays (ruling plan#4915, plan#4918).  A biweekly owner has one every
+        eleven or twelve years, and the plan runs twenty, so every day this
+        runs on reaches one.  The figure was the 26 of a typical year until
+        then, $903.85.
         """
         _seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
@@ -239,7 +245,7 @@ class TestReadinessFragment:
         html = resp.data.decode()
         assert "100.0% funded" in html
         assert 'data-lever-flag="headroom"' in html
-        assert "$903.85" in html
+        assert "$870.37" in html
 
     def test_funded_baseline_with_months_override_renders_its_outcome(
         self, auth_client, seed_user, db, seed_periods_today,

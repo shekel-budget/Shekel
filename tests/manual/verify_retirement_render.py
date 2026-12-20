@@ -536,7 +536,8 @@ def _savings(user_id):
 
     ``compute_dashboard_data`` carries the Horizon range, which is where the
     second read pass on this page came from: its retirement / investment bands
-    reuse the /retirement engine and that engine built its own context.  The two
+    reused the /retirement engine until plan task plan#4845, and that engine
+    built its own context.  The two
     narrow producers are captured beside it because they share the loader whose
     calendar read this leaf routes through the pass.
     """

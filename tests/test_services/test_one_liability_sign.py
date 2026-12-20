@@ -102,8 +102,7 @@ class TestAConfiguredLoanReportsTheHeldSign:
             owed_by_date = balance_at.positions(loan, ctx, [ctx.as_of, later])
 
             held = balance_at.forward_balances(
-                [loan], ctx, [ctx.as_of, later],
-                {loan.id: -owed_by_date[ctx.as_of]},
+                {loan: -owed_by_date[ctx.as_of]}, ctx, [ctx.as_of, later],
             )[loan.id]
 
             assert held == [-owed_by_date[ctx.as_of], -owed_by_date[later]]

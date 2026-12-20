@@ -11,7 +11,6 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine
 from app.services.balance_at import BalanceContext
-from app.utils.money import round_money
 from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
 from tests._test_helpers import open_books_before_the_first_assertion
 from app.models.amount_ownership import AmountOwnership
@@ -20,8 +19,10 @@ from ._helpers import (
     _create_investment_account,
     _create_investment_params,
     _create_deduction,
+    _create_salary_profile,
     _extract_data_attr,
     _add_envelope_expense_with_cleared_entries_inv,
+    _make_projected_shadow_income,
 )
 
 
@@ -217,7 +218,9 @@ class TestInvestmentEntryAwareRouting:
                 Decimal("0.07000"), axis_head.start_date, axis_head.end_date,
             )
             first_point = Decimal(balances[0])
-            assert first_point == seed + round_money(seed * rate), (
+            # Within a cent: the balance carries fractions of one from the
+            # balance entry on, and *seed* is already rounded.
+            assert abs(first_point - seed * (1 + rate)) <= Decimal("0.01"), (
                 f"First chart point {first_point} is not the seed {seed} "
                 "compounded one period; the chart and its seed have "
                 "separated (ruling R-AF)."
@@ -248,8 +251,7 @@ class TestEmployerMatchCapped:
         Uses the canonical ``transfer_service.create_transfer`` -- the
         only sanctioned path for budget.transfers rows -- and leaves it in
         a ``Received`` status whose ``excludes_from_balance = False`` so
-        the route's YTD aggregation (``calculate_investment_inputs``
-        Step 4) counts the resulting transfer contribution.
+        the year-to-date counts the resulting transfer contribution.
 
         **Created Projected, settled through the settle verb, then laid
         Received on BARE**: the create makes no settled transfer (ruling
@@ -288,44 +290,29 @@ class TestEmployerMatchCapped:
         db_session.commit()
         return xfer
 
-    def test_card_uses_capped_contribution_at_binding_limit(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
-        """C25-1: card per-period employer match equals the chart/year-end
-        capped value when the annual limit binds.
+    def _matched_account(self, seed_user, db_session, limit):
+        """Build the $8,000.00-a-paycheck 401(k) both binding-limit cases read.
 
-        Setup (F-043 worked example, scaled to fit a deduction):
+        $1,500.00 off each paycheck, and a match of 50% up to 6% of pay, so at
+        most 8,000.00 * 0.06 = 480.00 of a paycheck's money is matched.
 
-          annual_contribution_limit = $23,500
-          YTD transfer contribution in a past period of current year
-            = $23,300  -> remaining = $200
-          gross_biweekly                                 = $8,000
-          (annual_salary = 8000 * 26 = $208,000)
-          match: 50% up to 6% of gross
-            matchable_salary = 8000 * 0.06           = $480.00
-          deduction (employee contribution per period) = $1,500
+        Args:
+            seed_user: The ``seed_user`` fixture dict.
+            db_session: The session.
+            limit: The account's annual contribution limit.
 
-        Pre-fix card (UNCAPPED $1,500 fed to the matcher):
-          matched  = min(1500, 480)                  = 480
-          employer = 480 * 0.50                      = $240.00
-
-        Post-fix card (CAPPED at remaining limit before matcher):
-          capped   = min(1500, max(23500 - 23300, 0)) = 200
-          matched  = min(200, 480)                   = 200
-          employer = 200 * 0.50                      = $100.00
-
-        The card now reads $100.00; the pre-fix string $240.00 must
-        not appear in the response.
+        Returns:
+            The account.
         """
         # 401(k) account; create_account anchors at the current period.
         acct = _create_investment_account(
-            seed_user, db.session, type_name="401(k)",
+            seed_user, db_session, type_name="401(k)",
             name="HIGH-07 401k", balance="10000.00",
         )
         _create_investment_params(
-            db.session, acct.id,
+            db_session, acct.id,
             assumed_annual_return=Decimal("0.00000"),
-            annual_contribution_limit=Decimal("23500.00"),
+            annual_contribution_limit=limit,
             contribution_limit_year=2026,
             employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
             employer_match_percentage=Decimal("0.5000"),
@@ -333,7 +320,7 @@ class TestEmployerMatchCapped:
         )
 
         # Salary profile: annual 208000 -> gross_biweekly 8000.
-        filing = db.session.query(FilingStatus).filter_by(name="single").one()
+        filing = db_session.query(FilingStatus).filter_by(name="single").one()
         profile = SalaryProfile(
             period_end_days_before_payday=6,
             user_id=seed_user["user"].id,
@@ -343,21 +330,59 @@ class TestEmployerMatchCapped:
             state_code="NC",
             is_active=True,
         )
-        db.session.add(profile)
+        db_session.add(profile)
         start_test_pay_list(profile, Decimal("8000.00"))  # $208,000.00 a year / 26
-        db.session.flush()
+        db_session.flush()
 
-        # Deduction $1500/period -> uncapped periodic_contribution = 1500.
-        _create_deduction(db.session, profile.id, acct.id, "1500.00")
-        db.session.commit()
+        _create_deduction(db_session, profile.id, acct.id, "1500.00")
+        db_session.commit()
+        return acct
 
-        # YTD seed: $23,300 settled transfer contribution in a past period
-        # within the current year.  seed_periods_today[0] is ~56 days
-        # before today (period 4 = current), so for any test date this
-        # year it lands in the same calendar year as today.
-        self._make_settled_shadow_income(
-            seed_user, acct, seed_periods_today[0],
-            Decimal("23300.00"), db.session,
+    @staticmethod
+    def _deducted_before(current, periods):
+        """Return what the $1,500.00 deduction took earlier in *current*'s year.
+
+        Every earlier payday of the calendar year counts (ruling plan#4868),
+        however many the day the suite runs leaves behind it.
+        """
+        return Decimal("1500.00") * sum(
+            1 for period in periods
+            if period.start_date < current.start_date
+            and period.start_date.year == current.start_date.year
+        )
+
+    def test_card_uses_capped_contribution_at_binding_limit(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """C25-1: card per-period employer match equals the chart/year-end
+        capped value when the annual limit binds.
+
+        Setup (F-043 worked example, scaled to fit a deduction): the year's
+        limit is what the earlier paydays' $1,500.00 deductions used plus
+        $200.00, so $200.00 of this paycheck's $1,500.00 goes in.
+
+        Pre-fix card (UNCAPPED $1,500 fed to the matcher):
+          matched  = min(1500, 480)                  = 480
+          employer = 480 * 0.50                      = $240.00
+
+        Post-fix card (CAPPED at remaining limit before matcher):
+          capped   = min(1500, 200)                  = 200
+          matched  = min(200, 480)                   = 200
+          employer = 200 * 0.50                      = $100.00
+
+        The card now reads $100.00; the pre-fix string $240.00 must
+        not appear in the response.
+
+        A transfer into this same paycheck used the limit up until ruling
+        plan#4928, whose question approved this setup with the expected answer
+        unchanged: the balance matches that transfer too, which
+        :meth:`test_card_matches_a_transfer_in_as_the_balance_does` states.
+        """
+        current = current_pay_period(seed_user["user"].id)
+        acct = self._matched_account(
+            seed_user, db.session,
+            self._deducted_before(current, seed_periods_today)
+            + Decimal("200.00"),
         )
 
         resp = auth_client.get(f"/accounts/{acct.id}/investment")
@@ -378,6 +403,38 @@ class TestEmployerMatchCapped:
             "Pre-fix uncapped employer match $240.00 detected; the "
             "cap_contribution_at_limit fix has regressed."
         )
+
+    def test_card_matches_a_transfer_in_as_the_balance_does(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """The same $200.00 of room, left by a transfer into this paycheck: $240.00.
+
+        $23,500.00 is the year's limit and $23,300.00 of it is used before
+        this paycheck's deduction: $1,500.00 on each earlier payday of the
+        year and one transfer in, filed under this paycheck, for the rest.
+        The owner's money in this paycheck is that transfer and $200.00, and
+        an employer matches what goes in, transfers too (ruling R-R), so
+        min(transfer + 200, 480) * 0.50 = $240.00.  That is what the balance
+        credits, and the card left the transfer out until ruling plan#4928:
+        $100.00.
+        """
+        current = current_pay_period(seed_user["user"].id)
+        acct = self._matched_account(
+            seed_user, db.session, Decimal("23500.00"),
+        )
+        # Filed under the current paycheck, so it is this calendar year's on
+        # whatever day the suite runs.
+        self._make_settled_shadow_income(
+            seed_user, acct, current,
+            Decimal("23300.00")
+            - self._deducted_before(current, seed_periods_today),
+            db.session,
+        )
+
+        resp = auth_client.get(f"/accounts/{acct.id}/investment")
+        assert resp.status_code == 200
+        assert b"+$240.00" in resp.data
+        assert b"+$100.00" not in resp.data
 
     def test_card_unchanged_when_well_below_limit(
         self, auth_client, seed_user, db, seed_periods_today,
@@ -433,3 +490,44 @@ class TestEmployerMatchCapped:
             "period.  cap_contribution_at_limit may be incorrectly "
             "clamping below the limit."
         )
+
+
+class TestTheLimitCardCountsPayroll:
+    """The card's year-to-date is the year's deductions and transfers (plan#4205)."""
+
+    def test_it_counts_every_payday_of_the_year_so_far(
+        self, auth_client, seed_user, db, seed_periods_today,
+    ):
+        """$500.00 a paycheck and one $250.00 transfer, against $23,500.00.
+
+        The account's balance was entered today, so every deduction before it
+        is inside that balance and still counts: one for each payday of this
+        calendar year through the current one.  The card read $250.00, the
+        transfer alone, until plan task plan#4846.
+        """
+        acct = _create_investment_account(seed_user, db.session)
+        _create_investment_params(
+            db.session, acct.id,
+            annual_contribution_limit=Decimal("23500.00"),
+        )
+        profile = _create_salary_profile(
+            db.session, seed_user["user"].id, seed_user["scenario"].id,
+        )
+        _create_deduction(db.session, profile.id, acct.id, "500.00")
+        current = current_pay_period(seed_user["user"].id)
+        _make_projected_shadow_income(
+            seed_user, acct, current, Decimal("250.00"), db.session,
+        )
+        paydays = [
+            period.start_date for period in seed_periods_today
+            if period.start_date <= current.start_date
+            and period.start_date.year == current.start_date.year
+        ]
+        used = 500 * len(paydays) + 250
+
+        resp = auth_client.get(f"/accounts/{acct.id}/investment")
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        assert (
+            f'${used:,}.00 <span class="invd-limit-chip__of">/ $23,500.00'
+        ) in html

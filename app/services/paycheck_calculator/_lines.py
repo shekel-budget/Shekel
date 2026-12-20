@@ -219,7 +219,7 @@ def _priced_lines(ctx, kind_id):
         if not ctx.basis.line_applies_on(line, ctx.payday):
             continue
 
-        amount = _raw_line_amount(
+        before_cap = amount = _raw_line_amount(
             line, ctx.base_biweekly, ctx.payday, profile, pct_id
         )
 
@@ -244,10 +244,36 @@ def _priced_lines(ctx, kind_id):
             name=line.name, amount=amount,
             target_account_id=getattr(line, "target_account_id", None),
             paycheck_line_id=getattr(line, "id", None),
+            over_cap=before_cap - amount,
             paycheck_line_kind_id=kind_id,
         ))
 
     return priced
+
+
+def line_per_paycheck(basis: PayrollBasis, line, payday: date) -> Decimal:
+    """Return what *line* is set to come to per paycheck, before its yearly cap.
+
+    The amount a page states as "what you put in each paycheck" (task
+    plan#4916, ruling plan#4915), so it does not fall to nothing on the
+    paychecks after the year's cap is reached, nor on one the line skips: the
+    line's amount at *payday*'s pay, spread over the paychecks its rule skips
+    (:meth:`~app.services.payroll_basis.PayrollBasis.line_per_paycheck`).
+
+    Args:
+        basis: The profile's :class:`~app.services.payroll_basis.PayrollBasis`.
+        line: One of its payroll lines.
+        payday: The payday whose pay it is read at.
+
+    Returns:
+        The per-paycheck figure, at full precision where a rule spreads it;
+        the caller rounds.
+    """
+    amount = _raw_line_amount(
+        line, basis.base_pay_on(payday).per_paycheck, payday, basis.profile,
+        ref_cache.calc_method_id(CalcMethodEnum.PERCENTAGE),
+    )
+    return basis.line_per_paycheck(line, amount, payday)
 
 
 def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):

@@ -2,6 +2,8 @@
 basis and its pricing, windows of pay periods, and the dashboard's section context.
 """
 
+from decimal import ROUND_HALF_UP, Decimal
+
 from ._users_and_eras import eras_of
 
 
@@ -423,30 +425,43 @@ def biweekly_window(first_payday, count):
     )
 
 
-def window_head(window, count):
-    """Return the first *count* periods of *window* as a window of their own.
+def balances_grown_by_period(
+    opening, annual_return, periods, contribution=Decimal("0"),
+):
+    """Grow a balance one pay period at a time, each contribution on its PAYDAY.
 
-    The test-side stand-in for slicing, which
-    :meth:`~app.services.pay_calendar.PeriodWindow.__getitem__` REFUSES (plan
-    step C2-e): no consumer in ``app/`` slices a window, and the branch that
-    once allowed it returned ``window[::-1]`` silently re-sorted into payday
-    order rather than reversed.  A leading run of a tiling tiles, so this
-    cannot build a window the type would refuse -- the constructor still
-    checks.
+    An oracle independent of the app: nothing in it calls the code it grades.
+    For each period, rounded half up to the cent::
+
+        balance = (balance + contribution) * (1 + annual) ** (days / 365)
+
+    *days* counting both of the period's ends.  The balance seam compounds the
+    same curve a DAY at a time and rounds each day, so the two differ only by
+    where cents are rounded.
+
+    It was ``growth_engine.project_balance`` until plan task plan#4847 deleted
+    that, and it added a contribution after the period's growth, so money paid
+    in earned nothing in its own period.
 
     Args:
-        window: The :class:`~app.services.pay_calendar.PeriodWindow` to take
-            from.
-        count: How many periods to keep, from the window's own start.
+        opening: The balance before the first period's payday.
+        annual_return: The annual return fraction.
+        periods: The periods, in payday order.
+        contribution: What goes in on every payday.
 
     Returns:
-        The leading :class:`~app.services.pay_calendar.PeriodWindow`.
+        The balance at the end of each period, in order.
     """
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        PeriodWindow,
-    )
-
-    return PeriodWindow(periods=window.periods[:count])
+    balances = []
+    balance = opening
+    for period in periods:
+        days = (period.end_date - period.start_date).days + 1
+        grown = (balance + contribution) * (
+            (1 + annual_return) ** (Decimal(days) / Decimal("365"))
+        )
+        balance = grown.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        balances.append(balance)
+    return balances
 
 
 def period_window(periods):

@@ -337,7 +337,7 @@ class TestDockerfileInstallsTheLock:
             f"``{' '.join(exact)}``; the image would not be held to "
             "uv.lock's versions and hashes (ruling balance:R-BAL294)."
         )
-        sync = "RUN uv sync --locked"
+        sync = "    uv sync --locked"
         assert text.count(sync) == 1
         assert not syncs(text.replace(sync, "# " + sync).replace(
             "\n        --no-default-groups --group server\n", "\n"))
@@ -380,9 +380,12 @@ class TestDockerfileInstallsTheLock:
         "copy --from=uv /uv /usr/local/bin/uv",
         "RUN --mount=type=bind,from=uv,source=/uv,target=/mnt/uv cp /mnt/uv /usr/local/bin/",
         "RUN --mount=type=cache,id=uvx,target=/c cp /c/uv /usr/local/bin/uv",
+        "RUN --mount=type=secret,id=uv,target=/mnt/uv cp /mnt/uv /usr/local/bin/uv",
+        "RUN --mount=type=secret,id=uv,env=UV --mount type=cache,id=uvx,target=/c true",
         "ADD https://example.com/uv /usr/local/bin/uv",
     ], ids=["the uv stage", "the uv image", "the builder's uv", "a stage by its index",
-            "lowercase", "a RUN mount", "a cache mount shared by its id", "an ADD"])
+            "lowercase", "a RUN mount", "a cache mount shared by its id", "a secret's file",
+            "a mount beside a variable's", "an ADD"])
     def test_the_runtime_check_refuses_each_way_it_reads_of_taking_uv(
             self, text: str, line: str) -> None:
         """Each line added to the real runtime stage after its venv copy is refused."""

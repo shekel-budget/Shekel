@@ -83,8 +83,7 @@ class TestForwardBalances:
             # credit_card:CC-5-5c): -200,000.00 is what a loan owing $200,000
             # holds, and the view returns what it holds at every date.
             held = balance_at.forward_balances(
-                [acct], bctx, samples,
-                {acct.id: Decimal("-200000.00")},
+                {acct: Decimal("-200000.00")}, bctx, samples,
             )
 
             series = held[acct.id]
@@ -99,7 +98,7 @@ class TestForwardBalances:
     def test_today_point_is_the_callers_confirmed_balance(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """The today point comes from *current_balances*, never a schedule walk.
+        """The today point comes from *held_today*, never a schedule walk.
 
         Load-bearing: the caller's current balance is the ledger-confirmed figure
         the net-worth hero renders, so a band built on this reconciles with the
@@ -123,7 +122,7 @@ class TestForwardBalances:
             sentinel = Decimal("123456.78")
 
             held = balance_at.forward_balances(
-                [acct], bctx, [date.today()], {acct.id: -sentinel},
+                {acct: -sentinel}, bctx, [date.today()],
             )
 
             assert held[acct.id] == [-sentinel]
@@ -156,7 +155,7 @@ class TestForwardBalances:
                        date(today.year + 5, 12, 31)]
 
             held = balance_at.forward_balances(
-                [card], bctx, samples, {card.id: Decimal("-500.00")},
+                {card: Decimal("-500.00")}, bctx, samples,
             )
 
             # -500.00 at every sample: today from the caller, the future from
@@ -230,7 +229,7 @@ class TestForwardBalances:
             samples = [today, between, year_end]
 
             held = balance_at.forward_balances(
-                [card], bctx, samples, {card.id: Decimal("-500.00")},
+                {card: Decimal("-500.00")}, bctx, samples,
             )
 
             assert held[card.id] == [
@@ -281,8 +280,7 @@ class TestForwardBalances:
             assert between > today
 
             held = balance_at.forward_balances(
-                [checking], bctx, [today, between],
-                {checking.id: Decimal("1000.00")},
+                {checking: Decimal("1000.00")}, bctx, [today, between],
             )
 
             assert held[checking.id] == [Decimal("1000.00"), Decimal("880.00")]
@@ -326,7 +324,7 @@ class TestForwardBalances:
 
             with pytest.raises(BaselineMissingError):
                 balance_at.forward_balances(
-                    [card], no_baseline, samples, {card.id: Decimal("-500.00")},
+                    {card: Decimal("-500.00")}, no_baseline, samples,
                 )
 
     def test_each_account_is_folded_once_per_pass(
@@ -391,8 +389,8 @@ class TestForwardBalances:
             # Both current balances are HELD (R-CC47): the loan owing $200,000
             # holds -200,000.00, the card owing $500 holds -500.00.
             held = balance_at.forward_balances(
-                [mortgage, card], bctx, samples,
-                {mortgage.id: Decimal("-200000.00"), card.id: Decimal("-500.00")},
+                {mortgage: Decimal("-200000.00"), card: Decimal("-500.00")},
+                bctx, samples,
             )
 
             assert positions_calls == [future], positions_calls
@@ -444,7 +442,7 @@ class TestForwardBalances:
             today = bctx.as_of
             future = [date(today.year + 1, 12, 31), date(today.year + 2, 12, 31)]
             current = {
-                account.id: balance_at.balance_at(account, bctx, today)
+                account: balance_at.balance_at(account, bctx, today)
                 for account in accounts
             }
 
@@ -463,8 +461,11 @@ class TestForwardBalances:
             monkeypatch.setattr(
                 _inputs, "load_investment_params_for_accounts", counting_loader,
             )
+            # A pass of its own: the one above has read every account already,
+            # and a pass keeps what it read (plan task plan#4844).
             held = balance_at.forward_balances(
-                accounts, bctx, [today, *future], current,
+                current, BalanceContext.build(user_id, as_of=today),
+                [today, *future],
             )
             monkeypatch.undo()
 
@@ -473,7 +474,7 @@ class TestForwardBalances:
             )
             for account in (first, second):
                 series = held[account.id]
-                assert series[0] == current[account.id]
+                assert series[0] == current[account]
                 assert series[0] < series[1] < series[2], series
                 for sample, held_on in zip(future, series[1:]):
                     assert held_on == balance_at.balance_at(
@@ -505,8 +506,8 @@ class TestForwardBalances:
             # Passed HELD (R-CC47): a loan owing $200,000 holds -200,000.00.
             with pytest.raises(BaselineMissingError):
                 balance_at.forward_balances(
-                    [acct], _no_baseline(user_id), samples,
-                    {acct.id: Decimal("-200000.00")},
+                    {acct: Decimal("-200000.00")}, _no_baseline(user_id),
+                    samples,
                 )
 
     def test_no_baseline_refuses_even_a_read_with_nothing_ahead(
@@ -532,28 +533,9 @@ class TestForwardBalances:
 
             with pytest.raises(BaselineMissingError):
                 balance_at.forward_balances(
-                    [card], no_baseline, [no_baseline.as_of],
-                    {card.id: Decimal("-500.00")},
+                    {card: Decimal("-500.00")}, no_baseline,
+                    [no_baseline.as_of],
                 )
-
-    def test_an_account_missing_from_current_balances_is_zero(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """An account absent from *current_balances* reads 0, not a KeyError."""
-        with app.app_context():
-            user_id = seed_user["user"].id
-            bctx = BalanceContext.build(user_id)
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            db.session.commit()
-
-            held = balance_at.forward_balances(
-                [card], bctx, [date.today()], {},
-            )
-
-            assert held[card.id] == [Decimal("0")]
 
     def test_past_sample_date_raises(
         self, app, db, seed_user, seed_periods_today,
@@ -579,8 +561,8 @@ class TestForwardBalances:
             # loan owing $200,000 holds -200,000.00.
             with pytest.raises(ValueError, match="FORWARD"):
                 balance_at.forward_balances(
-                    [acct], bctx, [yesterday, date.today()],
-                    {acct.id: Decimal("-200000.00")},
+                    {acct: Decimal("-200000.00")}, bctx,
+                    [yesterday, date.today()],
                 )
 
     def test_projection_is_joined_by_date_not_by_position(
@@ -613,8 +595,8 @@ class TestForwardBalances:
             # Deliberately unsorted: today, +2y, +1y.  The current balance is
             # passed HELD (R-CC47): a loan owing $200,000 holds -200,000.00.
             held = balance_at.forward_balances(
-                [acct], bctx, [today, plus_two, plus_one],
-                {acct.id: Decimal("-200000.00")},
+                {acct: Decimal("-200000.00")}, bctx,
+                [today, plus_two, plus_one],
             )
 
             series = held[acct.id]
@@ -657,8 +639,8 @@ class TestForwardBalances:
             # Both current balances are HELD (R-CC47): the loan owing $200,000
             # holds -200,000.00, the card owing $500 holds -500.00.
             held = balance_at.forward_balances(
-                [acct, card], bctx, samples,
-                {acct.id: Decimal("-200000.00"), card.id: Decimal("-500.00")},
+                {acct: Decimal("-200000.00"), card: Decimal("-500.00")},
+                bctx, samples,
             )
 
             assert set(held) == {acct.id, card.id}
@@ -724,8 +706,7 @@ class TestForwardBalances:
 
             # Passed HELD (R-CC47): a loan owing $200,000 holds -200,000.00.
             held = balance_at.forward_balances(
-                [acct], bctx, [today, far_out],
-                {acct.id: Decimal("-200000.00")},
+                {acct: Decimal("-200000.00")}, bctx, [today, far_out],
             )
             # Non-vacuity: today's point is the -$200,000 the loan holds, so the
             # comparison with the forward point below measures arrears and not
@@ -801,7 +782,7 @@ class TestForwardBalances:
             # ``confirmed`` is what the loan OWES; the caller hands the view the
             # balance it HOLDS (R-CC47), which is its negation.
             held = balance_at.forward_balances(
-                [acct], bctx, [today], {acct.id: -confirmed},
+                {acct: -confirmed}, bctx, [today],
             )
 
             # The seam reports the confirmed held balance, not what the

@@ -36,20 +36,28 @@ page's other balance reads refuse first.
 Two rules are left here: the SPLICE (today reads the caller's figure, the future
 reads the dispatch, joined by date) and the FORWARD-ONLY domain (a past date is
 a ledger read, and is refused).
+
+**Its second entry, :func:`growth_line`, reads ONE investment account** (plan
+task plan#4846): the same replay at the same levers, with the return inside
+each balance beside it, for the page that draws what was put in under what it
+grew to.
 """
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
-from ._context import BalanceContext
 
+from ._asset_fold import fold_with_accrual
+from ._context import BalanceContext
 from ._inputs import (
-    ZERO,
     _contribution_inputs_for_accounts,
     _require_scenario,
 )
 from ._kind_correct import _account_balances_at_dates
+from ._levers import ProjectionLevers
 
 
 def _spliced_series(
@@ -96,10 +104,10 @@ def _spliced_series(
 
 
 def forward_balances(
-    accounts: list[Account],
+    held_today: Mapping[Account, Decimal],
     ctx: BalanceContext,
     sample_dates: list[date],
-    current_balances: dict[int, Decimal],
+    levers: Mapping[int, ProjectionLevers] | None = None,
 ) -> dict[int, list[Decimal]]:
     """Return what every account HOLDS at each FORWARD sample date.
 
@@ -139,20 +147,37 @@ def forward_balances(
     for the period map.  Read through the single-account
     :func:`._kind_correct.balance_at_dates`, each account would load its own.
 
+    **It reads the stored plan, or the one a page asks about** (plan task
+    plan#4843, ruling plan#4198).  *levers* names, per account, the annual
+    return, the payroll raise set and the typed contribution to project on in
+    place of what is stored; the replay and everything else it reads are the
+    same.  **One call answers one lever set at every date asked**, so a search
+    over many dates at one set asks for them together: a sample does not move
+    when the read runs further (:func:`._asset_fold.resolve`).  Today's point
+    is the caller's current balance whatever is set, since no lever reaches
+    back to it.
+
     **Sign-blind**: the result is what each account HOLDS (ruling R-CC47),
     negative when it owes.  A consumer that wants what a debt OWES crosses the
     figure through :func:`app.services.liability_sign.owed` itself (ruling
     plan#4141); this view crossed it for its debts-only callers until plan task
     plan#4146.
 
-    The today point comes from *current_balances*, NOT from a fresh read, and
+    **Each account arrives WITH its today figure, as one argument** (plan task
+    plan#4845, finding plan#4267).  The accounts and an
+    ``{account_id: balance}`` map were two until then, and an account the map
+    lacked read ``$0.00`` today beside a real future.  A caller cannot name an
+    account here without saying what it holds, so there is no missing figure to
+    default or to refuse.
+
+    The today point comes from *held_today*, NOT from a fresh read, and
     that is load-bearing: the caller's current balance is the ledger-confirmed
     figure the net-worth hero renders, so a band built on this reconciles with
     the hero at index 0 by construction.  A schedule walk at ``today`` would
     instead report a loan's balance net of any OVERDUE unconfirmed payment
     (understating the debt), which is why only STRICTLY-future dates are
-    forwarded to the dispatch; ``today`` itself reads *current_balances*
-    through the splice, never the projection.
+    forwarded to the dispatch; ``today`` itself reads *held_today* through the
+    splice, never the projection.
 
     *today* is the CALLER'S as-of date, not a fresh :func:`datetime.date.today`
     read here, and that is deliberate.  The caller already built *sample_dates*
@@ -167,8 +192,10 @@ def forward_balances(
     this projection boundary.)
 
     Args:
-        accounts: The accounts to value (every one appears in the result), the
-            pass owner's.  ``account_type`` must be loaded -- the dispatch
+        held_today: ``{account: Decimal}`` the accounts to value, the pass
+            owner's, each with its current HELD balance as the caller already
+            resolved it (the balance its hero figure sums).  Every one appears
+            in the result.  ``account_type`` must be loaded -- the dispatch
             classifies it through :func:`._resolution.configured_loan` and the
             feed loader through the canonical classifier.
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
@@ -178,13 +205,14 @@ def forward_balances(
         sample_dates: The calendar dates to value each account at, in the
             desired output order (any order; the projection is joined BY DATE,
             not by position).  Every date must be on or after ``ctx.as_of``.
-        current_balances: ``{account_id: Decimal}`` each account's current
-            HELD balance as the caller already resolved it (the balance its
-            hero figure sums).  A missing account is treated as ``0``.
+        levers: ``{account_id: ProjectionLevers}`` for the accounts to project
+            on something other than their stored plan; an account absent from
+            it, and every account under ``None``, reads what is stored.  A
+            configured loan has no lever and reads none.
 
     Returns:
         ``{account_id: [Decimal held at each sample date]}`` -- one list per
-        account in *accounts*, aligned with *sample_dates*.
+        account in *held_today*, aligned with *sample_dates*.
 
     Raises:
         BaselineMissingError: When ``ctx.scenario`` is None (ruling
@@ -198,7 +226,7 @@ def forward_balances(
             only complete record -- it books the true-ups that have no schedule
             row).
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            the replay arm reaches through :func:`._asset_fold._assemble`; see
+            the replay arm reaches through :func:`._asset_fold.modelled_fold`; see
             :func:`._kind_correct.balance_at_dates`.
     """
     _require_scenario(ctx)
@@ -217,17 +245,96 @@ def forward_balances(
     # order and cardinality are its own business, not an implicit contract.
     future_dates = sorted({d for d in sample_dates if d > today})
     # ONE feed load for the whole set, indexed per account below: the map is
-    # TOTAL over *accounts*, so a missing key is a loader defect, never an
+    # TOTAL over the accounts, so a missing key is a loader defect, never an
     # account read as unfunded.
-    feeds = _contribution_inputs_for_accounts(accounts, ctx)
+    feeds = _contribution_inputs_for_accounts(list(held_today), ctx, levers)
     return {
         account.id: _spliced_series(
             sample_dates,
             today,
-            current_balances.get(account.id, ZERO),
+            current,
             _account_balances_at_dates(
                 account, ctx, future_dates, feeds[account.id],
             ),
         )
-        for account in accounts
+        for account, current in held_today.items()
     }
+
+
+@dataclass(frozen=True)
+class GrowthPoint:
+    """One date on an investment account's line.
+
+    Attributes:
+        balance: What the account holds at the end of the date.
+        growth: The part of it that is modelled return credited since the line
+            opened.  Negative when the return is.
+    """
+
+    balance: Decimal
+    growth: Decimal
+
+    @property
+    def invested(self) -> Decimal:
+        """What the account would hold had it earned nothing since the line opened.
+
+        The balance it opened on, plus everything paid in since (the owner's
+        money, the employer's, and transfers in), less everything taken out.
+        """
+        return self.balance - self.growth
+
+
+def growth_line(
+    account: Account,
+    ctx: BalanceContext,
+    opens_on: date,
+    sample_dates: list[date],
+    levers: ProjectionLevers | None = None,
+) -> list[GrowthPoint]:
+    """Return an investment account's balance at each date, and its growth since *opens_on*.
+
+    The balance is the one every page reads at that date, so a planned
+    withdrawal, a transfer overdue or estimated, the year's limit and the
+    employer match are in it by the replay's own rules (ruling plan#4198).
+    Two calls that differ only in *levers* draw two lines that differ only by
+    the lever (ruling plan#4842).
+
+    Args:
+        account: The account, the pass owner's, holding an
+            :class:`~app.models.investment_params.InvestmentParams` row.
+        ctx: The read pass.
+        opens_on: The day the line opens at the end of: growth counts from the
+            day after it.
+        sample_dates: The dates to read, each on or after *opens_on*, in the
+            order the points are wanted.
+        levers: What to assume after the pass's now in place of the stored
+            plan; ``None`` is the stored plan.
+
+    Returns:
+        One :class:`GrowthPoint` per sample date, in their order.
+
+    Raises:
+        BaselineMissingError: When ``ctx.scenario`` is ``None``.
+        ValueError: When the account has no investment parameters, so nothing
+            says what it earns.
+        AmountUnresolvable: When a transfer the account is on has no price.
+    """
+    _require_scenario(ctx)
+    inputs = _contribution_inputs_for_accounts(
+        [account], ctx, None if levers is None else {account.id: levers},
+    )[account.id]
+    if inputs.investment_params is None:
+        raise ValueError(
+            f"growth_line: account id={account.id} has no investment "
+            "parameters, so there is no assumed return to draw a line at; "
+            "ask balance_at.forward_balances for its balance."
+        )
+    balances, accrued = fold_with_accrual(
+        account, ctx, [opens_on, *sample_dates], inputs,
+    )
+    return [
+        GrowthPoint(
+            balance=balances[on], growth=accrued[on] - accrued[opens_on],
+        )
+        for on in sample_dates
+    ]

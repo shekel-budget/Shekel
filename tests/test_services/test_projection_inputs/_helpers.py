@@ -2,7 +2,6 @@
 ``tests/test_services/test_projection_inputs.py``, moved verbatim by ``tools/split``.
 """
 
-from dataclasses import dataclass
 from decimal import Decimal
 
 from app import ref_cache
@@ -10,16 +9,6 @@ from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import start_test_pay_list
-
-
-@dataclass
-class _FakeInvestmentParams:
-    assumed_annual_return: Decimal
-    annual_contribution_limit: Decimal
-    employer_contribution_type_id: int
-    employer_flat_percentage: Decimal = Decimal("0")
-    employer_match_percentage: Decimal = Decimal("0")
-    employer_match_cap_percentage: Decimal = Decimal("0")
 
 
 def _seed_deductions_fixture(app, db, seed_user, seed_second_user):

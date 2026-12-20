@@ -19,7 +19,6 @@ from ._cards import (
     _compute_contribution_prompt,
     _compute_default_horizon,
     _compute_employer_funding,
-    _compute_employer_per_period,
     _compute_limit_info,
 )
 from ._chart import _assemble_chart_context, _empty_chart_context
@@ -49,7 +48,7 @@ def compute_dashboard_data(user_id: int, account: Account) -> dict:
     Returns:
         The template context plus the two route-side URL hints.
     """
-    params = _load_investment_params(account.id)
+    params = _load_investment_params(account)
     ctx = _load_projection_context(user_id, account, params)
     default_horizon = _compute_default_horizon(ctx)
     # C2: initial chart at the default horizon on the fragment's own basis.
@@ -72,19 +71,19 @@ def compute_dashboard_data(user_id: int, account: Account) -> dict:
         "params": params,
         "current_balance": ctx.current_balance,
         "anchor_as_of": ctx.anchor_as_of,
-        "periodic_contribution": ctx.inputs.periodic_contribution,
-        "employer_contribution_per_period": _compute_employer_per_period(
-            ctx.inputs, ctx.feed, ctx.current_period,
+        # "you $X / employer $Y" per paycheck, and the year's limit used so
+        # far: one answer, the one /retirement shows (plan task plan#4846).
+        "contribution": ctx.contribution,
+        "limit_info": _compute_limit_info(
+            params, ctx.contribution.year_to_date,
         ),
-        "employer_params": ctx.inputs.employer_params,
-        "limit_info": _compute_limit_info(params, ctx.inputs.ytd_contributions),
         "default_horizon": default_horizon,
         "growth_since_anchor": growth[0] if growth else None,
         "growth_since_anchor_contributed": growth[1] if growth else None,
         **chart_context,  # projection + history + Today/retirement markers (C2)
         **_compute_contribution_prompt(user_id, account, ctx),  # + funding, hints
-        # R-SAL5's selector options, and the notice for a configured employer
-        # contribution whose funding job is not set (salary:R14-b).
+        # R-SAL5's selector options, and whether a configured employer
+        # contribution has a job to pay it (salary:R14-b).
         **_compute_employer_funding(ctx),
     }
 

@@ -97,13 +97,18 @@ class TestTheContributionTierPastTheHorizon:
 
         A ``$5,500.00`` annual limit against the $500 deduction, hand-computed
         with :func:`~app.services.growth_engine.cap_contribution_at_limit`'s
-        rule (pay ``min(amount, limit - ytd)``, never below zero).  The nine
-        saved paydays consume ``$4,500.00``; the first two projected ones
-        (05-22, 06-05) take it to ``$5,500.00``; every later 2026 payday,
-        06-19 through 12-18, is capped at ``$0.00``.  So through 2026-12-31 the
-        year holds exactly ``$5,500.00``.  2027-01-01 is a projected payday in
-        a NEW calendar year, the year-to-date total resets, and it pays its
-        full ``$500.00``: ``$6,000.00`` through that day.
+        rule (pay ``min(amount, limit - ytd)``, never below zero).  All ten
+        saved paydays use the limit, ``10 * $500.00 = $5,000.00``: 01-02 is
+        inside the balance entry, so it is not contributed again, and the
+        $500.00 it paid still counts against the year (ruling plan#4868; this
+        case read $5,500.00 and $6,000.00 while the walk left it out, finding
+        plan#4840).  The other nine contribute
+        ``$4,500.00``; the first projected payday, 05-22, takes the year to
+        ``$5,500.00``; every later 2026 payday, 06-05 through 12-18, is capped
+        at ``$0.00``.  So ``4,500 + 500 = $5,000.00`` is contributed through
+        2026-12-31.  2027-01-01 is a projected payday in a NEW calendar year,
+        the year-to-date total resets, and it pays its full ``$500.00``:
+        ``$5,500.00`` through that day.
 
         The saved-only walk read ``$4,500.00`` at both dates.  A walk that
         projected but restarted its year-to-date total at the horizon, which
@@ -123,10 +128,10 @@ class TestTheContributionTierPastTheHorizon:
 
         assert _contributed_through(
             account, ctx, date(2026, 12, 31), params, feed,
-        ) == Decimal("5500.00")
+        ) == Decimal("5000.00")
         assert _contributed_through(
             account, ctx, date(2027, 1, 1), params, feed,
-        ) == Decimal("6000.00")
+        ) == Decimal("5500.00")
 
     def test_an_employer_contribution_is_sized_on_each_projected_paycheck(
         self, db, seed_user, seed_periods,
@@ -230,23 +235,25 @@ class TestTheBaseCountsTheEstimatedTransfers:
         """$500 deducted and $300 transferred each payday against a $9,700.00 limit.
 
         Hand-computed with the cap rule ``min(amount, limit - ytd)``, never
-        below zero.  The transfer consumes the limit on every payday,
-        01-02 included (it is cash, not modelled, so the assertion's cover
-        does not drop it); the deduction is modelled from 01-16.  Through
-        the horizon: ``ytd = 300 + 9 * (300 + 500) = $7,500.00``, and the
-        nine saved deductions contribute ``9 * $500.00 = $4,500.00``, the
-        control that nothing inside the saved schedule moved.  Past it:
-        05-22 ``7,800 -> 500``, 06-05 ``8,600 -> 500``, 06-19
-        ``9,400 -> min(500, 300) = 300``, and from 07-03 (``ytd`` at
-        $10,000.00) every 2026 payday pays $0.00.  Through 2026-12-31 that
-        is ``4,500 + 500 + 500 + 300 = $5,800.00``.  2027-01-01 opens a new
-        year: ``ytd = 300``, so the deduction pays $500.00 and the total is
-        $6,300.00.
+        below zero.  The transfer and the deduction both use the limit on
+        every payday, 01-02 included; that day's deduction is inside the
+        balance entry, so it is not contributed again, and it still counts
+        against the year (ruling plan#4868; this case read $5,800.00 and
+        $6,300.00 while the walk left it out, finding plan#4840).  Through the
+        horizon: ``ytd = 10 * (300 + 500) =
+        $8,000.00``, and the nine later saved deductions contribute
+        ``9 * $500.00 = $4,500.00``, the control that nothing inside the saved
+        schedule moved.  Past it, with the payday's transfer counted first:
+        05-22 ``8,300 -> 500``, 06-05 ``9,100 -> 500``, and from 06-19
+        (``9,900``, past the limit) every 2026 payday pays $0.00.  Through
+        2026-12-31 that is ``4,500 + 500 + 500 = $5,500.00``.  2027-01-01
+        opens a new year: ``ytd = 300``, so the deduction pays $500.00 and the
+        total is $6,000.00.
 
-        A base blind to the estimated transfers reads ``7,500`` growing by
-        $500.00 alone: 05-22 through 07-03 pay $500.00 each and 07-17 pays
-        ``min(500, 200) = 200``, so $6,700.00 through 2026-12-31 and
-        $7,200.00 through 2027-01-01.
+        A base blind to the estimated transfers reads ``8,000`` growing by
+        $500.00 alone: 05-22, 06-05 and 06-19 pay $500.00 each and 07-03 pays
+        ``min(500, 200) = 200``, so $6,200.00 through 2026-12-31 and
+        $6,700.00 through 2027-01-01.
         """
         account = _401k(
             seed_user, seed_periods[0], Decimal("20000.00"),
@@ -267,10 +274,10 @@ class TestTheBaseCountsTheEstimatedTransfers:
         ) == Decimal("4500.00")
         assert _contributed_through(
             account, ctx, date(2026, 12, 31), params, feed,
-        ) == Decimal("5800.00")
+        ) == Decimal("5500.00")
         assert _contributed_through(
             account, ctx, date(2027, 1, 1), params, feed,
-        ) == Decimal("6300.00")
+        ) == Decimal("6000.00")
 
     def test_the_match_sizes_off_the_deduction_and_the_transfer_from_one_walk(
         self, db, seed_user, seed_periods, monkeypatch,

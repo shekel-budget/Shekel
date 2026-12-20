@@ -43,9 +43,11 @@ if TYPE_CHECKING:
     # names).
     from ._context import BalanceContext
 
-# What a memo cache's derivation yields.  The five account-keyed caches
+# What a memo cache's derivation yields.  The account-keyed caches
 # (:attr:`~._context.BalanceContext.loans` / :attr:`~._context.BalanceContext.plans` /
-# :attr:`~._context.BalanceContext.payoffs`, and the private ``_walks`` / ``_cash_folds``)
+# :attr:`~._context.BalanceContext.payoffs` /
+# :attr:`~._context.BalanceContext.contribution_inputs`, and the private
+# ``_records`` / ``_walks`` / ``_timelines`` / ``_cash_folds``)
 # differ only in this type, so :func:`_memoize_once` is generic over it and
 # there is ONE store-once mechanism rather than a copy per cache.
 _Derived = TypeVar("_Derived")
@@ -66,6 +68,8 @@ def _memoize_once(
     :attr:`~._context.BalanceContext.plans`;
     :func:`~app.services.balance_at._positions.memoized_payoff` fills
     :attr:`~._context.BalanceContext.payoffs`;
+    ``_inputs._contribution_inputs_for_accounts`` fills
+    :attr:`~._context.BalanceContext.contribution_inputs`;
     :func:`~app.services.balance_at._cash_fold.assembled_fold` fills
     the private ``_cash_folds``; and :meth:`~._context.BalanceContext.loan_walk`
     fills its own private ``_walks``).  They share this rather than each carrying

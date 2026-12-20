@@ -59,7 +59,7 @@ secrets, and a new `SECRET_KEY` loses every second factor.
    The secret check's `gitleaks`, which the compose file mounts read-only into Gitea:
 
    ```bash
-   /opt/docker/gitea/shekel/forge/gitea/secret-check/install-gitleaks.sh /opt/docker/gitea/gitleaks
+   /opt/docker/gitea/shekel/forge/ci-inputs/install-tools.sh /opt/docker/gitea/gitleaks gitleaks
    ```
 
 2. Josh, with `sudo`: the folders Gitea owns, and the marker that keeps the live folder out of the
@@ -104,12 +104,12 @@ secrets, and a new `SECRET_KEY` loses every second factor.
    curl -sS -m 5 "http://$lan:3000/"; echo "exit $?"   # refused: exit 7
    ```
 
-6. The two accounts (below).
+6. The accounts (below).
 
 7. Each repository: the secret check, the sessions' account and the tag rule go in before its first
    push (below).
 
-## The two accounts
+## The accounts
 
 **Josh's administrator.** Josh makes it himself, in a terminal of his own: never through a session,
 and never with a session's `!`, which puts the output in its transcript. The command prints a
@@ -178,6 +178,30 @@ docker exec gitea-db psql -U gitea -d gitea -c \
 docker restart gitea
 ```
 
+**The filler's account, `shekel-ci-filler`.** The program that fetches CI's inputs beforehand
+(`forge/ci-inputs/filler.py`) reads each pushed commit as this one, so it holds no token that can
+write: another restricted Bot account, whose token has the scope `read:repository` alone. Josh runs
+this in a terminal of his own, before `forge/ci-inputs/install.sh apply`, which asks for both files:
+
+```bash
+docker exec gitea gitea admin user create --username shekel-ci-filler \
+    --email shekel-ci-filler@forge.invalid --fullname "Shekel CI filler" --user-type Bot --restricted
+sudo install -d -m 0755 /etc/shekel-ci-inputs
+tok=$(docker exec gitea gitea admin user generate-access-token --username shekel-ci-filler \
+    --token-name filler --scopes read:repository --raw) &&
+    printf 'username=shekel-ci-filler\npassword=%s\n' "$tok" |
+    sudo install -m 0600 /dev/stdin /etc/shekel-ci-inputs/gitea; unset tok
+echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
+    sudo install -m 0644 /dev/stdin /etc/shekel-ci-inputs/filler.env
+```
+
+`OWNER/NAME` is the repository CI runs on, where Josh adds the account as a collaborator with
+**Read** (Settings, Collaborators). Gitea adds one with Write, so add it first, then set Read on its
+own row: the row already there is `shekel-session`'s, which stays at **Write**. The two were swapped
+from 2026-12-17 to 2026-12-19, and Gitea refused the sessions' pushes. To follow another repository,
+or after replacing the token as above, write the file again and run `install.sh apply`, which starts
+the filler on it.
+
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
@@ -191,9 +215,24 @@ decide.
 ## The secret check
 
 A push whose new commits or tags hold a secret is refused, and so is one whose ref names or push
-options hold one (rulings plan#4437, plan#4461, plan#4621). `secret-check/pre-receive.sh` says how
-in its header; in short:
+options hold one (rulings plan#4437, plan#4461, plan#4621). So is every push a CI job makes (ruling
+plan#4773). `secret-check/pre-receive.sh` says how in its header; in short:
 
+- **Who may push:** an account, and nothing else. This computer fetches from the internet what the
+  branches here name (`forge/ci-inputs/`), so a CI job that could push could make it fetch, and a
+  workflow's `permissions` alone would be one edit from allowing it. Gitea names each push's pusher
+  to the check by an id: above 0 for an account, below it for Gitea's own users, a CI job's `-2`
+  among them. Any other answer, or none, refuses the push. A job that must push one day needs an
+  account of its own, by Josh's decision.
+- **What a job was refused,** measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings
+  (on SQLite) and the pinned runner, the job's workflow giving it `contents: write`: a push to a new
+  branch, to an existing one, for review and to delete one; a file and a patch through the API; a
+  branch made or moved through it; and a pull request's update and merge. Each went through before
+  the rule, and still does for the sessions' account. Gitea answers the branch made and the update
+  with a bare 500, its log holding the reason. A merge the job told to wait for its checks was not
+  made; one the sessions' account told to was, as that account, though a job's status set it off. A
+  job can still rename a branch and delete one through the API, which run no push and bring no
+  commit.
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
   changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
   itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
@@ -265,13 +304,14 @@ rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone
 2026-12-14).
 
 **The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
-under Collaborators, `shekel-session` with Write; under Tags, a protected tag `*` with `josh` alone
-allowed (ruling plan#4468). The rule refuses the sessions' account a tag at every door: the tag API,
-a push, deleting a tag and a release that makes one (measured 2026-12-14 on a throwaway Gitea
-28.4.0: each 422, or the push refused with `Tag NAME is protected`). A site administrator the rule
-does not name is refused too (measured 2026-12-15). Gitea refuses the rule with no one allowed. The
-weekly restore test and the checks after an upgrade require, in each repository, the tag API and a
-tag push both refused by the rule (`backup/check-gitea.sh`).
+under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
+under Tags, a protected tag `*` with `josh` alone allowed (ruling plan#4468). The rule refuses the
+sessions' account a tag at every door: the tag API, a push, deleting a tag and a release that makes
+one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refused with
+`Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
+2026-12-15). Gitea refuses the rule with no one allowed. The weekly restore test and the checks
+after an upgrade require, in each repository, the tag API and a tag push both refused by the rule
+(`backup/check-gitea.sh`).
 
 Shekel's own repository takes the rule only after the move's first push, which brings its seven
 existing tags: once the rule is on, only Josh's administrator makes a tag, and it pushes nothing.
@@ -307,7 +347,7 @@ out=$(mktemp)
 docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec \
     --security-opt no-new-privileges:true --cap-drop ALL --user "$(id -u):$(id -g)" \
     --volume "$repo:/repo:ro" --volume "$clone:/srv/shekel:ro" \
-    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro \
+    --volume /opt/docker/gitea/gitleaks:/srv/gitleaks:ro --env GITEA_PUSHER_ID=1 \
     --entrypoint bash "$(docker inspect --format '{{.Config.Image}}' gitea)" -c '
         mkdir -p "$TMPDIR"
         git init -q --bare /tmp/server.git
@@ -321,10 +361,11 @@ sed -n -e 's/[[:space:]]*$//' -e 's/^remote: Fingerprint: *//p' "$out" | sort -u
 ```
 
 The image's `TMPDIR`, `/tmp/gitea`, is a folder Gitea makes as it starts, and without it the check
-refuses the push before reading anything (measured 2026-12-15). `^refs/heads/HEAD` keeps out
-`origin/HEAD`, which names `main`'s commit: git matches a push's `^` against the name pushed to, and
-`^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15, git 2.54 in Gitea's image and
-2.56 on this host).
+refuses the push before reading anything (measured 2026-12-15). `GITEA_PUSHER_ID=1` names an account
+as the pusher, as Gitea would: without it the check refuses every ref (measured 2026-12-16).
+`^refs/heads/HEAD` keeps out `origin/HEAD`, which names `main`'s commit: git matches a push's `^`
+against the name pushed to, and `^refs/remotes/origin/HEAD` kept out nothing (measured 2026-12-15,
+git 2.54 in Gitea's image and 2.56 on this host).
 
 `exit 0` is a push the check passed: the list holds every finding (so it did on 2026-12-16, once the
 check read ref names too). Otherwise each line printed is a finding the list lacks, and `$out` holds
@@ -334,13 +375,13 @@ with a note by a pull request into `dev`; once this clone takes it (below), the 
 until it exits 0. It reads `origin`'s branches and tags alone: a branch that never reached GitHub is
 checked when it is pushed into Gitea, as every push is.
 
-**gitleaks's version** is pinned in `secret-check/install-gitleaks.sh`, with the sha256 its release
-publishes, and CI installs the same build. A new one is a pull request moving both. It also replaces
-everything below the header of `secret-check/gitleaks.toml` with that release's
-`config/gitleaks.toml`, less the allowlists the header names, and lists in `known-findings` each
-finding the check makes of the file's own new lines, by the commit that adds them, as it lists the
-one 8.30.1's rules make of themselves. Then run the installer as in step 1 of the setup. Nothing
-watches for gitleaks's releases.
+**gitleaks's version** is pinned in `forge/ci-inputs/tools.txt`, by its address and the sha256 its
+release publishes, and CI installs the same build. A new one is a pull request moving its line
+there. It also replaces everything below the header of `secret-check/gitleaks.toml` with that
+release's `config/gitleaks.toml`, less the allowlists the header names, and lists in
+`known-findings` each finding the check makes of the file's own new lines, by the commit that adds
+them, as it lists the one 8.30.1's rules make of themselves. Then run the installer as in step 1 of
+the setup. Nothing watches for gitleaks's releases.
 
 ## Backups
 
@@ -451,7 +492,9 @@ applies one (its `EXTERNAL` list).
 
 **The pull request** moves one image's pin, its tag and its digest, and reads the release notes from
 the running version on: a setting a release renames or drops is changed in `config/app.ini` in the
-same pull request.
+same pull request. For Gitea it also reads `models/user/user_system.go` at the new version:
+`ActionsUserID` must still be below 0, or the secret check takes a CI job for an account, and no
+check here runs a job to show it.
 
 **On the host**, once it has landed in `dev`, as `josh`. The `sudo` lines are Josh's; the rest needs
 Docker alone. Gitea is down from step 2 to step 4, a minute or two.

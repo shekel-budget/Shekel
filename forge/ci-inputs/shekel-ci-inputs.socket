@@ -1,0 +1,12 @@
+# Shekel CI: the socket the server of CI's inputs answers on (shekel-ci-inputs.service).
+#
+# On 127.0.0.1 alone, as every service CI's machines reach is: they come by the relay on the CI
+# address (forge/ci-runner/network.sh, CI_PORTS).
+[Unit]
+Description=Shekel CI: the address CI's inputs are answered on
+
+[Socket]
+ListenStream=127.0.0.1:3128
+
+[Install]
+WantedBy=sockets.target

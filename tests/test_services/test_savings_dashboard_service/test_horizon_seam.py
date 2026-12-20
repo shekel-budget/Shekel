@@ -1,12 +1,14 @@
-"""Savings dashboard service tests: the Horizon reads every account the engine does not project
-through the balance seam's forward view.
+"""Savings dashboard service tests: the Horizon reads every account through the balance seam's
+forward view.
 
-Plan task plan#4147 (rulings plan#4134 and plan#4135), which closes finding BAL-520 (plan#1522).
-Until then the Horizon valued checking, interest savings and a Property with a growth model of its
-own (today's balance compounded at the account's rate, plain cash flat) and read only a DEBT
-through the seam, so a planned move between two accounts counted one leg.  Each case below plants
-such a move, or a modelled tier, and grades the Horizon against hand-computed dollars or the seam's
-own scalar for the same date, the figure the account page shows.
+Plan task plan#4147 (rulings plan#4134 and plan#4135), which closes finding BAL-520 (plan#1522),
+and plan task plan#4845 (ruling plan#4198).  Until the first the Horizon valued checking, interest
+savings and a Property with a growth model of its own (today's balance compounded at the account's
+rate, plain cash flat) and read only a DEBT through the seam; until the second a retirement or
+investment account came from the /retirement engine.  So a planned move between two accounts could
+count one leg.  Each case below plants such a move, or a modelled tier, and grades the Horizon
+against hand-computed dollars or the seam's own scalar for the same date, the figure the account
+page shows.
 
 Every later sample is labelled with its year end and valued at the end of the pay period holding
 it (plan task plan#4149, ruling plan#4139), so a case grading a band against the seam reads the
@@ -33,8 +35,10 @@ from tests._test_helpers import (
     create_hysa_account,
     create_transfer,
     derived_span,
+    generate_transfer_of,
     make_appreciating_account,
     make_investment_account,
+    make_transfer_template,
     one_off_row_of,
 )
 
@@ -50,7 +54,7 @@ def _valued_on(bctx: BalanceContext, sample: date) -> date:
 
 
 class TestTheHorizonReadsTheSeam:
-    """Every account outside the /retirement engine follows its planned rows on the Horizon.
+    """Cash, savings, a Property and a card follow their planned rows on the Horizon.
 
     The seeded owner's checking account holds ``1,000.00`` with nothing planned on it, and the
     service suite's clock is 2026-03-20, so the first sample after today is 2026-12-31.  Every
@@ -236,23 +240,23 @@ class TestTheHorizonReadsTheSeam:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_every_band_carries_its_own_accounts_today(self, app, db, seed_user):
-        """Each composition band at today is its accounts' money, engine bands included.
+        """Each composition band at today is its accounts' money.
 
         The behavioural half of what ``test_net_worth_band_vocabulary``'s
         ``test_the_horizon_projects_every_band_it_publishes`` held statically until plan task
         plan#4147: that the Horizon's band producers left no band a permanent zero while the
-        ``2 years`` range beside it reported the money.  The producers route ACCOUNTS now, and
-        both ranges sum through one reduction, so this plants one account in each category and
+        ``2 years`` range beside it reported the money.  One producer values every ACCOUNT now,
+        and both ranges sum through one reduction, so this plants one account in each category and
         reads every band at today against the grid's own subtotal for it and against the
         ``2 years`` range's current point::
 
             asset        checking            1,000.00
             liability    a card owing          500.00
-            retirement   a 401(k)           10,000.00   (the /retirement engine's)
-            investment   a brokerage        25,000.00   (the /retirement engine's)
+            retirement   a 401(k)           10,000.00
+            investment   a brokerage        25,000.00
             other        nothing                 0.00
 
-        Neither engine account carries investment parameters, so neither grows between its
+        Neither of those two carries investment parameters, so neither grows between its
         opening and the end of the current pay period, the day the today figures read.
         """
         with app.app_context():
@@ -299,9 +303,8 @@ class TestTheHorizonReadsTheSeam:
 class TestEveryBandValuesASampleOnOneDay:
     """Every Horizon band values a later sample at the end of the pay period holding its year end.
 
-    Ruling plan#4139.  The /retirement engine's rows are per pay period, so it reads each sample
-    at the end of the period holding the year end; until plan task plan#4149 the seam read the
-    year end itself, a few days earlier.
+    Ruling plan#4139.  Until plan task plan#4149 cash and debts were read on the year end itself,
+    a few days before the end of the period holding it, where the 401(k) was read.
     """
 
     def test_a_transfer_into_a_401k_due_just_after_a_year_end_moves_no_net(
@@ -313,7 +316,7 @@ class TestEveryBandValuesASampleOnOneDay:
         a transfer can be filed in it, and the read pass pinned to Dec 30, inside that period:
         the year end is in the CURRENT period, so the sample is valued at that period's end, as
         today's point is for every account but a loan.  The 401(k) holds ``10,000.00`` and earns
-        0%, with no employer money, so the engine moves it by the transfer alone.  ``250.00``
+        0%, with no employer money, so the transfer alone moves it.  ``250.00``
         moves from checking (``1,000.00``, nothing else planned) into it, due Jan 1, inside that
         period.  Hand-computed, both bands read at the period's end::
 
@@ -325,11 +328,11 @@ class TestEveryBandValuesASampleOnOneDay:
         the 401(k) was read at the period's end, after it: net ``11,250.00``, the transfer as a
         ``250.00`` gain at that one sample.
 
-        **Why the pass is pinned to the year end's own period.**  Read from the service suite's
-        clock in March, the engine also credits the transfer's AVERAGE to every earlier period
-        that has none (finding plan#3923, owned by plan#4143), so the 401(k) would hold
-        ``15,250.00`` there and no fixture with one transfer could read net worth flat.  In the
-        current period no earlier engine period is left to take it.
+        **Why the pass is pinned to the year end's own period.**  The gap this grades is inside
+        one pay period, and only a saved one can hold the transfer.  Until plan task plan#4845 it
+        was also the only place one transfer could read net worth flat: from a March clock the
+        engine credited the transfer's AVERAGE to every earlier period too (finding plan#3923).
+        :class:`TestAMoveIntoOrOutOfRetirementMovesNoNet` reads from March.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -364,14 +367,218 @@ class TestEveryBandValuesASampleOnOneDay:
             horizon = data["net_worth"].horizon
             composition = horizon["composition"]
 
-            # The premise: the 401(k) is the engine's, on the retirement band.
+            # The premise: the 401(k) is on the retirement band.
             assert next(
                 ad.category for ad in data["account_data"]
                 if ad.account.id == k401.id
             ) is AcctCategoryEnum.RETIREMENT
             assert horizon["dates"][:2] == [as_of, year_end]
             assert composition["asset"][:2] == [Decimal("750.00")] * 2
-            # The firing control: the engine credits the transfer by that
+            # The firing control: the 401(k) holds the transfer by that
             # sample, so the flat net below is checking paying it.
             assert composition["retirement"][:2] == [Decimal("10250.00")] * 2
             assert horizon["net"][:2] == [Decimal("11000.00")] * 2
+
+
+# Inside the fifth of ``seed_periods``' ten saved paychecks, 02-27 .. 03-12.
+_MARCH = date(2026, 3, 1)
+
+# The first three year ends' valuation days on that calendar, whose paydays are
+# every fourteenth day from 2026-01-02: the paychecks holding them open on
+# 2026-12-18, 2027-12-31 and 2028-12-29.
+_VALUED_ON = (date(2026, 12, 31), date(2028, 1, 13), date(2029, 1, 11))
+
+
+class TestAMoveIntoOrOutOfRetirementMovesNoNet:
+    """Money between checking and a retirement account is one row, read on both (plan#4143).
+
+    Checking holds ``1,000.00`` and the 401(k) ``10,000.00``, net ``11,000.00``, read on
+    2026-03-01 over the ``seed_periods`` calendar.  The 401(k) earns 0% and has no employer money
+    unless a case says otherwise, so the planted move is the only thing that can part the two.
+    """
+
+    @staticmethod
+    def _401k(db, seed_user, seed_periods, *, annual_return="0", limit=None):
+        """Build the ``10,000.00`` 401(k), opened on the first payday."""
+        k401 = make_investment_account(
+            seed_user, db.session, seed_periods[0], Decimal("10000.00"),
+        )
+        params = db.session.query(InvestmentParams).filter_by(
+            account_id=k401.id,
+        ).one()
+        params.assumed_annual_return = Decimal(annual_return)
+        if limit is not None:
+            params.annual_contribution_limit = Decimal(limit)
+        db.session.commit()
+        return k401
+
+    @staticmethod
+    def _horizon(seed_user):
+        """Return the Horizon of a fresh pass on 2026-03-01."""
+        return savings_dashboard_service.compute_dashboard_data(
+            BalanceContext.build(seed_user["user"].id, as_of=_MARCH),
+        )["net_worth"].horizon
+
+    @pytest.mark.parametrize(
+        ("direction", "filed_in", "due", "amount", "limit", "today_moved"),
+        [
+            pytest.param(
+                1, 6, date(2026, 4, 1), "250.00", None, "0.00",
+                id="planned-in",
+            ),
+            pytest.param(
+                -1, 6, date(2026, 4, 1), "250.00", None, "0.00",
+                id="planned-out",
+            ),
+            pytest.param(
+                1, 3, date(2026, 2, 20), "250.00", None, "250.00",
+                id="overdue-in",
+            ),
+            pytest.param(
+                -1, 3, date(2026, 2, 20), "250.00", None, "-250.00",
+                id="overdue-out",
+            ),
+            pytest.param(
+                1, 6, date(2026, 4, 1), "800.00", "500.00", "0.00",
+                id="over-the-years-limit-in",
+            ),
+        ],
+    )
+    def test_one_transfer(  # pylint: disable=too-many-arguments
+        self, app, db, seed_user, seed_periods,
+        *, direction, filed_in, due, amount, limit, today_moved,
+    ):
+        """Net worth holds ``11,000.00`` at every sample, whichever way the transfer goes.
+
+        Each account moves by the transfer, whole, and by nothing else::
+
+            planned      250.00 due Apr 1, in the paycheck of Mar 27
+            overdue      250.00 due Feb 20 and still planned, so it lands the day after today
+                         (Mar 2) on both sides, inside the current paycheck: today's point, which
+                         is that paycheck's end, already holds it
+            over limit   800.00 into an account whose year allows 500.00: a planned transfer is
+                         the owner's own instruction, so the limit does not shorten it (it caps
+                         the modelled payroll deduction)
+
+        Until plan task plan#4844 the /retirement engine read no transfer out, dropped an overdue
+        one and stopped the third at ``500.00``, so each read as a gain or a loss: ``+250.00`` for
+        a withdrawal, ``-300.00`` for the third.
+
+        Pylint: ``too-many-arguments`` (10/5) -- four fixtures and the six columns of the
+        parametrized table; a bundle would hide the table's headings.
+        """
+        with app.app_context():
+            checking = seed_user["account"]
+            k401 = self._401k(db, seed_user, seed_periods, limit=limit)
+            source, target = (
+                (checking, k401) if direction == 1 else (k401, checking)
+            )
+            create_transfer(
+                seed_user, source, target, seed_periods[filed_in],
+                Decimal(amount), due_date=due, name="The move",
+            )
+            db.session.commit()
+
+            horizon = self._horizon(seed_user)
+            composition = horizon["composition"]
+            later = len(horizon["dates"]) - 1
+            moved = direction * Decimal(amount)
+
+            assert later > 1, "a decade of samples, not a single point"
+            # The firing control: both accounts really do move, by the whole
+            # transfer, so the flat net below is not two flat lines.
+            assert composition["retirement"] == [
+                Decimal("10000.00") + Decimal(today_moved),
+                *[Decimal("10000.00") + moved] * later,
+            ]
+            assert composition["asset"] == [
+                Decimal("1000.00") - Decimal(today_moved),
+                *[Decimal("1000.00") - moved] * later,
+            ]
+            assert horizon["net"] == [Decimal("11000.00")] * (later + 1)
+
+    def test_a_recurring_transfer_inside_the_saved_calendar_and_past_it(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """``50.00`` every paycheck, saved or estimated, leaves net at ``11,000.00`` for a decade.
+
+        The five saved paychecks after today, Mar 13 .. May 8, hold a row each.  Every one after
+        that is estimated from the definition.  Hand-counted, the paydays from Mar 13 through each
+        valuation day, at 50.00::
+
+            2026-12-31   21 paydays (Mar 13 .. Dec 18)    401(k) 11,050.00   checking    -50.00
+            2028-01-13   27 more    (Jan 1 .. Dec 31)            12,400.00            -1,400.00
+            2029-01-11   26 more    (Jan 14 .. Dec 29)           13,700.00            -2,700.00
+
+        Until plan task plan#4844 the /retirement engine credited the AVERAGE of the account's
+        transfers past the saved calendar, where checking pays the recurring amount itself.
+        """
+        with app.app_context():
+            k401 = self._401k(db, seed_user, seed_periods)
+            template = make_transfer_template(
+                db.session, seed_user, k401, amount="50.00",
+            )
+            for period in seed_periods[5:]:
+                generate_transfer_of(template, period)
+            db.session.commit()
+
+            horizon = self._horizon(seed_user)
+            composition = horizon["composition"]
+            bctx = BalanceContext.build(seed_user["user"].id, as_of=_MARCH)
+
+            # The premise: the samples are valued on the days counted above.
+            assert tuple(
+                _valued_on(bctx, sample) for sample in horizon["dates"][1:4]
+            ) == _VALUED_ON
+            assert composition["retirement"][:4] == [
+                Decimal("10000.00"), Decimal("11050.00"),
+                Decimal("12400.00"), Decimal("13700.00"),
+            ]
+            assert composition["asset"][:4] == [
+                Decimal("1000.00"), Decimal("-50.00"),
+                Decimal("-1400.00"), Decimal("-2700.00"),
+            ]
+            assert horizon["net"] == (
+                [Decimal("11000.00")] * len(horizon["dates"])
+            )
+
+    def test_a_withdrawal_costs_net_worth_the_growth_it_would_have_earned(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """``1,000.00`` out on Mar 26 at 7% a year: the band loses it and its growth, net the growth.
+
+        The money would have grown on its own day and every day after, through the valuation day::
+
+            2026-12-31   281 days   1,000.00 * 1.07 ** (281 / 365) = 1,053.47
+            2028-01-13   659 days   1,000.00 * 1.07 ** (659 / 365) = 1,129.93
+            2029-01-11  1023 days   1,000.00 * 1.07 ** (1023 / 365) = 1,208.80
+
+        Checking keeps the ``1,000.00``, so net worth falls by the rest.  Each band is rounded to
+        the cent once, with the withdrawal and without it, so each difference is within a cent.
+        """
+        with app.app_context():
+            k401 = self._401k(
+                db, seed_user, seed_periods, annual_return="0.07000",
+            )
+            before = self._horizon(seed_user)
+            create_transfer(
+                seed_user, k401, seed_user["account"], seed_periods[5],
+                Decimal("1000.00"), due_date=date(2026, 3, 26),
+                name="Withdrawal",
+            )
+            db.session.commit()
+            after = self._horizon(seed_user)
+
+            assert after["net"][0] == before["net"][0]
+            for index, forgone in enumerate(
+                (Decimal("1053.47"), Decimal("1129.93"), Decimal("1208.80")),
+                start=1,
+            ):
+                band_fell = (
+                    before["composition"]["retirement"][index]
+                    - after["composition"]["retirement"][index]
+                )
+                net_fell = before["net"][index] - after["net"][index]
+                assert abs(band_fell - forgone) <= Decimal("0.01"), index
+                # Checking took the money in whole, and holds it flat.
+                assert band_fell - net_fell == Decimal("1000.00"), index

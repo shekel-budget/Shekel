@@ -75,6 +75,8 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
 
         assert "No employer money is modelled" in html
         assert "funding job not set" in html
+        # The chip shows no figure, never a $0.00 that reads as a priced one.
+        assert '<div class="pulse-chip__value font-mono">--</div>' in html
         # The CONFIGURATION still renders: the owner set a 5% contribution and
         # the app saying so is how they recognise the notice as being about
         # their own setup rather than a missing one.
@@ -106,7 +108,9 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         assert "No employer money is modelled" not in html
         assert "funding job not set" not in html
         # $100,000 / 26 = $3,846.15 a paycheck; 5% of it is $192.31.
-        assert "$192.31" in html
+        assert (
+            '<div class="pulse-chip__value font-mono">+$192.31</div>' in html
+        )
 
     def test_the_write_door_REFUSES_another_owners_profile(
         self, auth_client, seed_user, second_user, db, seed_periods_today,
@@ -219,13 +223,7 @@ class TestContributionAwareDashboard:
     def test_growth_chart_with_deduction(
         self, auth_client, seed_user, db, seed_periods_today,
     ):
-        """Growth chart HTMX fragment renders with deduction contributions.
-
-        Verifies the growth chart route processes contribution data without
-        error.  The chart uses synthetic periods, so deduction dates
-        mostly fall back to periodic_contribution -- but the route must
-        still call build_contribution_timeline without crashing.
-        """
+        """Growth chart HTMX fragment renders with deduction contributions."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
 

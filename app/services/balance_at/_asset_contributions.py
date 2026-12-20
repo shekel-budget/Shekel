@@ -12,36 +12,40 @@ modelled half of that partition.  A recorded transfer is already an ACTUAL /
 PLANNED event in the cash fold underneath the replay, through its legs, which
 are read off the transfer itself since plan step balance:X-bi-6-4d-2 deleted
 the transaction rows it had; a payroll deduction never is one, so it is the
-modelled CONTRIBUTION event :func:`contribution_events` dates.  The two feeds
-are therefore disjoint BY
-CONSTRUCTION and there is no de-dup rule to get wrong -- which is why nothing
-here reads ``investment_projection._inputs._average_transfer_contribution``,
-the scalar
-that folds both feeds into one number and so makes them indistinguishable.  The
-recorded feed IS read here, for the two things a cash delta cannot say: how much
+modelled CONTRIBUTION event :func:`contribution_tier` dates.  The two feeds
+are therefore disjoint BY CONSTRUCTION and there is no de-dup rule to get
+wrong.  The recorded feed IS read here, for the two things a cash delta cannot say: how much
 of the calendar year's contribution limit is already consumed, and what employee
 total the employer match sizes off (ruling R-R consequence (a)).  Past the last
 saved paycheck no transfer has a row, so the same two read the cash fold's
 ESTIMATED transfers into the account (plan step ``pay_calendar:C9``, task
 plan#3943), which the fold credits as cash exactly as it does a recorded one.
 
+**One walk owns the calendar year's limit** (plan task plan#4843, finding
+plan#4840).  :func:`_walk_paydays` answers EVERY payday, one the latest balance
+entry already contains included: what the employee and the employer put in on
+it, and how much of the year's limit is used through it.  Only the paydays
+after that entry are credited; the rest use the limit, because the money they
+paid counts toward it wherever the balance came from.
+
+**A typed contribution or another raise set is an input of that walk**
+(rulings plan#4842 and plan#4198, :class:`~._levers.LeversInForce`): it
+replaces what the walk reads for the paychecks it governs, and the walk caps
+it and sizes the match off it by the same rules as the plan's own.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
-from collections.abc import Iterable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
 from app.services import growth_engine
-from app.services.cash_ledger import (
-    AmountBasis,
-    ReconciledThrough,
-    amounts_by_key,
-)
+from app.services.cash_ledger import ReconciledThrough
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
@@ -50,15 +54,11 @@ from app.services.investment_projection import (
     AccountPayrollFeed,
     employer_contribution_params,
 )
-from app.services.loan_loaders import (
-    projected_income_legs,
-    settled_income_legs,
-)
 from app.services.pay_calendar import DerivedPeriod
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import cell_key, parent_of
 
 from ._cash_fold import AssembledCashFold
+from ._levers import LeversInForce, ProjectionLevers
+from ._recorded_transfers import RecordedTransferIn
 
 _ZERO = Decimal("0")
 
@@ -104,10 +104,15 @@ class ContributionInputs:
             period's employer contribution at today's gross.  Both were one
             figure standing in for a series; a paycheck is what makes either
             fact true, so both are answered per period now.
+        levers: What a page asked to assume after the read's now in place of
+            the two above (plan task plan#4843,
+            :class:`~._levers.ProjectionLevers`).  The default sets none, and
+            reads the stored plan.
     """
 
     investment_params: InvestmentParams | None = None
     feed: AccountPayrollFeed = field(default_factory=AccountPayrollFeed.absent)
+    levers: ProjectionLevers = ProjectionLevers()
 
     @classmethod
     def absent(cls) -> "ContributionInputs":
@@ -162,104 +167,173 @@ class _ContributionPlan:
             saved paycheck, the cash fold's estimate on a projected one.
             **Keyed by payday since task plan#3943**, because a projected
             paycheck has no ``pay_period_id``; it was ``recorded_by_period``,
-            keyed by that id and holding the rows alone, until then.
+            keyed by that id and holding the rows alone, until then.  Under a
+            typed contribution it leaves out the transfers that replaces.
+        replaced_cash: The cash steps that take those same transfers back out
+            of the fold (:meth:`~._levers.LeversInForce.replaced_cash`);
+            empty with no typed contribution.
     """
 
     feed: AccountPayrollFeed
     employer_params: dict | None
     annual_limit: Decimal | None
     transferred_by_payday: dict[date, Decimal]
+    replaced_cash: "tuple[tuple[date, Decimal], ...]" = ()
+
+    def payroll_cap_in(self, year: int) -> Decimal | None:
+        """Return the most the deductions' own yearly caps let in over *year*.
+
+        A typed contribution stands in for the recurring transfers as well,
+        which no deduction's cap reaches, so the year's share of those is
+        added: typing the amount already set then meets the cap where the
+        stored plan does.
+
+        Args:
+            year: A calendar year.
+
+        Returns:
+            The cap, or ``None`` when one of the deductions has none.
+        """
+        if self.feed.yearly_cap is None:
+            return None
+        return self.feed.yearly_cap - sum(
+            (delta for day, delta in self.replaced_cash if day.year == year),
+            _ZERO,
+        )
+
+
+@dataclass(frozen=True)
+class PaydayContribution:
+    """What one payday puts into an investment account, and the limit it leaves used.
+
+    One per payday the walk covers (:func:`_walk_paydays`), zeros included, so
+    a reader asking about a paycheck finds it rather than inferring a zero
+    from its absence.
+
+    Attributes:
+        payday: The paycheck's payday, the day the money lands.
+        transferred: The transfers into the account filed under this paycheck,
+            one-time ones included.  The cash fold moves them, so the tier
+            never credits them.
+        employee: The payroll deduction (or the typed amount) after every
+            yearly cap.  Never a transfer: those are :attr:`transferred`.
+        before_caps: :attr:`employee` before every yearly cap, the account's
+            limit and the deduction's own alike (task plan#4916), so the two
+            part on exactly the paychecks a cap cut (:attr:`is_cut`).
+        employer: The employer contribution, sized on :attr:`owners`.
+        year_to_date: How much of the calendar year's contribution limit is
+            used THROUGH this payday: every transfer in and every employee
+            amount since the year's first payday on the calendar, this one's
+            included.  The employer's money never uses it, and a withdrawal
+            never gives it back (ruling plan#4200).
+        is_asserted: Whether the account's latest balance entry already
+            contains this payday's money (ruling R-Z), so the fold credits
+            none of it.
+    """
+
+    payday: date
+    transferred: Decimal
+    employee: Decimal
+    before_caps: Decimal
+    employer: Decimal
+    year_to_date: Decimal
+    is_asserted: bool
+
+    @property
+    def owners(self) -> Decimal:
+        """What the owner puts in on this paycheck: payroll and transfers."""
+        return self.transferred + self.employee
+
+    @property
+    def is_cut(self) -> bool:
+        """Whether a yearly cap kept some of this paycheck's payroll money out."""
+        return self.employee < self.before_caps
+
+    @property
+    def credited(self) -> Decimal:
+        """What the fold adds to the balance on this payday.
+
+        ``0`` for a payday the latest balance entry contains: modelling it
+        again would count the same money twice.
+        """
+        return _ZERO if self.is_asserted else self.employee + self.employer
+
+
+@dataclass(frozen=True)
+class ContributionTier:
+    """One account's whole contribution tier, as the fold resolves it.
+
+    Attributes:
+        paydays: One :class:`PaydayContribution` per payday from the owner's
+            first through the read's end, in payday order.  Empty for an
+            account that has no contribution to model and no limit to count
+            against (:func:`_plan_for`).
+        replaced_cash: The dated cash steps a typed contribution takes back
+            out of the fold underneath; empty without one.
+    """
+
+    paydays: "tuple[PaydayContribution, ...]" = ()
+    replaced_cash: "tuple[tuple[date, Decimal], ...]" = ()
+
+    @property
+    def credited_by_day(self) -> "dict[date, Decimal]":
+        """Return ``{payday: what the fold credits on it}``, zeros left out.
+
+        A reading of :attr:`paydays`, so the balance, a tier total and the
+        per-payday figures beside them are one set of figures.
+        """
+        return {
+            entry.payday: entry.credited
+            for entry in self.paydays if entry.credited != _ZERO
+        }
 
 
 def _recorded_contributions(
-    basis: AmountBasis, account_id: int,
-) -> dict[date, Decimal]:
+    recorded: Iterable[RecordedTransferIn], levers: LeversInForce,
+) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
     """Return the transfer-linked contributions recorded per payday.
 
-    The RECORDED half of ruling R-R's partition, loaded through the loan
-    loaders' ONE settled/projected partition -- the app's one definition of "a
-    contribution into this account" (a transfer INTO it, excluding soft-deleted
-    and balance-excluded ones), which the YTD and limit accounting already
-    read.  **Both halves are legs of their transfers since plan step
-    balance:X-bi-6-4b**, divided by one test (ruling **R-BAL140**): a
-    contribution that has SETTLED is read by
-    :func:`~app.services.loan_loaders.settled_income_legs` and worth the
-    figure its transfer stores
-    (:func:`~app.services.row_valuation.settled_contribution` of its
-    parent, ruling **plan#1983**); one still
-    PROJECTED is read by
-    :func:`~app.services.loan_loaders.projected_income_legs` and worth what
-    the amount model prices the parent at
-    (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
-    projected legs asked as one set).  The settled
-    half was the income-shadow row, read from ``budget.transactions``, from
-    plan step balance:X-bi-6a until then.  Both file under their transfer's
-    period, the one the fold lands them in, by its PAYDAY (the eager-loaded
-    ``pay_period.start_date`` both loaders sort by): the key a projected
-    paycheck's estimate files under too (:func:`_transferred_contributions`,
-    task plan#3943).  It was the period's id until then, which a projected
-    paycheck does not have.
-
     These rows are NOT contributed by this module: they are ordinary ACTUAL /
-    PLANNED events in the cash fold underneath it, which is exactly why the
-    partition needs no de-dup rule.  They are read here for the two things the
-    fold cannot know from a cash delta alone -- how much of the year's
-    contribution limit is already consumed, and what employee total the employer
-    match sizes off (ruling R-R consequence (a)).
-
-    Unwindowed by pay period, deliberately: the limit is a CALENDAR-YEAR
-    recurrence, so a windowed feed would under-count the year a projection
-    starts in.  It is windowed by account and scenario, which is the whole
-    domain.
-
-    **Neither half adds a load to its producer's.**  A settled leg is worth
-    the figure its transfer stores, a column of the parent the producer
-    loads, and is dated by its record, the covering movement the producer's
-    one join attaches, so
-    that path loads nothing it does not already carry (it took
-    ``amount_relationships.settlement_load_options`` for the shadow's ENTRIES
-    until plan step balance:X-bi-6-4b).  A projected leg's
-    parent is priced through its definition, and the amount model's door
-    loads what that reads before it prices (plan step plan#4093, ruling
-    plan#4121), so the projected path took
-    ``amount_relationships.transfer_pricing_load_options`` only until then;
-    the payday each leg files under is its parent's period, which the
-    producer loads to sort on.
-    *It passed ``pricing_load_options()`` over ONE mixed row set until plan
-    step balance:X-bi-6a, because the projected shadows in it walked to their
-    parents.*
+    PLANNED events in the cash fold underneath it, which is exactly why ruling
+    R-R's partition needs no de-dup rule.  They are read here for the two
+    things the fold cannot know from a cash delta alone -- how much of the
+    year's contribution limit is already consumed, and what employee total the
+    employer match sizes off (ruling R-R consequence (a)).
 
     Args:
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`, carrying the owner
-            and the scenario the rows live in.
-        account_id: The account receiving the contributions.
+        recorded: The account's recorded transfers in, off its cash fold
+            (:attr:`~._cash_fold.AssembledCashFold.recorded_transfers_in`),
+            which is where they are loaded and priced.
+        levers: The account's levers.  A still-projected transfer a typed
+            contribution replaces is left out; a settled one is cash that
+            moved, so it stays and is reported beside.
 
     Returns:
-        ``{payday: total}`` over what each contribution is WORTH -- the
-        realized actual for a settled leg, the parent's resolved amount for
-        a projected one.  ``{}`` for an account with none.
+        ``(totals, settled_early)``, each ``{payday: total}`` over what each
+        contribution is WORTH.  *settled_early* is the part of *totals* a typed
+        contribution counts toward itself: the recurring transfers already
+        settled under a paycheck it governs, ``{}`` without one.  Both ``{}``
+        for an account with none.
     """
     totals: dict[date, Decimal] = {}
-    for leg in settled_income_legs(account_id, basis.scenario_id):
-        payday = leg.pay_period.start_date
-        totals[payday] = (
-            totals.get(payday, _ZERO) + settled_contribution(parent_of(leg))
-        )
-    # The projected legs priced as ONE set (plan step plan#4093, ruling
-    # plan#4123: pricing one parent is private to the amount model).
-    projected = projected_income_legs(account_id, basis.scenario_id)
-    planned = amounts_by_key(projected, basis)
-    for leg in projected:
-        payday = leg.pay_period.start_date
-        totals[payday] = totals.get(payday, _ZERO) + planned[cell_key(leg)]
-    return totals
+    settled_early: dict[date, Decimal] = {}
+    for entry in recorded:
+        if levers.replaces(entry.transfer, entry.payday):
+            if not entry.is_settled:
+                continue
+            settled_early[entry.payday] = (
+                settled_early.get(entry.payday, _ZERO) + entry.amount
+            )
+        totals[entry.payday] = totals.get(entry.payday, _ZERO) + entry.amount
+    return totals, settled_early
 
 
 def _transferred_contributions(
-    account: Account, cash: AssembledCashFold, horizon_end: date,
-) -> dict[date, Decimal]:
-    """Return every transfer into *account* per payday, recorded and estimated.
+    cash: AssembledCashFold,
+    horizon_end: date,
+    levers: LeversInForce,
+) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
+    """Return every transfer into an account per payday, recorded and estimated.
 
     The base ruling R-R consequence (a) reads: the rows recorded on a saved
     paycheck (:func:`_recorded_contributions`) and, past the last saved
@@ -272,40 +346,49 @@ def _transferred_contributions(
     no payday holds both.
 
     Args:
-        account: The investment account.
-        cash: Its assembled cash fold, carrying the pass's amount basis and
-            the estimated tier.
+        cash: The investment account's assembled cash fold, carrying its
+            recorded transfers in and the estimated tier.
         horizon_end: The last day the read samples, as far as the estimate
             is read.
+        levers: The account's levers.  Every estimated transfer is a
+            recurring template's, so one on a paycheck a typed contribution
+            governs is left out.
 
     Returns:
-        ``{payday: total}``; ``{}`` for an account no transfer pays into.
+        ``(totals, settled_early)`` as :func:`_recorded_contributions` returns
+        them, the estimate added to the first; both ``{}`` for an account no
+        transfer pays into.
 
     Raises:
         AmountUnresolvable: When a definition states no price for an
             occurrence the estimate reaches -- exactly where its written row
             would refuse.
     """
-    totals = _recorded_contributions(cash.plan.basis, account.id)
+    totals, settled_early = _recorded_contributions(
+        cash.recorded_transfers_in, levers,
+    )
     for payday, amount in cash.estimate.transfers_in_by_payday(
         horizon_end,
     ).items():
-        totals[payday] = totals.get(payday, _ZERO) + amount
-    return totals
+        if not levers.replaces_transfers_on(payday):
+            totals[payday] = totals.get(payday, _ZERO) + amount
+    return totals, settled_early
 
 
 def _plan_for(
-    account: Account,
     cash: AssembledCashFold,
     inputs: ContributionInputs,
     horizon_end: date,
 ) -> "_ContributionPlan | None":
-    """Assemble *account*'s modelled contribution plan, or ``None`` if it has none.
+    """Assemble an account's modelled contribution plan, or ``None`` if it has none.
 
-    ``None`` when nothing is modelled at all -- no active deduction NAMES
-    this account AND no employer contribution can be sized -- which is what
-    keeps a plain IRA from paying for a period-calendar load it has no use
-    for.  The employee half was *no deduction PAYS this account on any
+    ``None`` when the walk could answer nothing: no active deduction NAMES
+    this account, no amount is typed for it, no employer contribution can be
+    sized, AND it has no annual limit to count against.  **The limit joined
+    that test at plan task plan#4843**: a plain IRA models no payroll and its
+    transfers still use its year's limit, which the walk is the one answer to,
+    so an account with a limit is walked whether or not payroll funds it.  The
+    employee half was *no deduction PAYS this account on any
     priced payday* until plan step **salary:S3-e-1**, which is a question
     about a window; the comment on the test below says what happened to
     the window and why the answer is unmoved.  Note that an employer FLAT
@@ -313,7 +396,7 @@ def _plan_for(
     401(k) shape: 5% of a paycheck's own
     gross, `$181.59` rising to `$202.40` across the paydays this walk actually
     reaches -- the earlier `$176.30` paydays fall at or before the account's
-    assertion and ruling **R-Z** excludes them; see :func:`_dated_events`),
+    assertion and ruling **R-Z** excludes them; see :func:`_walk_paydays`),
     so the test is on both halves, not on the employee amount alone.
 
     **The employer half's test gained a second conjunct at plan step
@@ -326,12 +409,11 @@ def _plan_for(
     explanation of it.
 
     Args:
-        account: The investment account.
-        cash: Its assembled cash fold, carrying the pass's amount basis (the
-            scenario the recorded contributions live in and the derivations
-            pricing them) and the estimated tier past the last saved paycheck.
+        cash: The investment account's assembled cash fold, carrying its
+            recorded transfers in and the estimated tier past the last saved
+            paycheck.
         inputs: The account's :class:`ContributionInputs`.  Its
-            ``investment_params`` is not ``None`` -- :func:`contribution_events`
+            ``investment_params`` is not ``None`` -- :func:`contribution_tier`
             guards that.
         horizon_end: The last day the read samples, as far as the estimated
             transfers into the account are read.
@@ -340,45 +422,87 @@ def _plan_for(
         The :class:`_ContributionPlan`, or ``None``.
     """
     employer_params = employer_contribution_params(inputs.investment_params)
+    levers = LeversInForce.over(inputs.levers, cash)
+    feed = levers.feed(inputs.feed)
     models_employer = (
-        employer_params is not None and inputs.feed.funds_employer
+        employer_params is not None and feed.funds_employer
     )
-    # PRESENCE, the same question :func:`build_contribution_timeline` asks,
-    # and plan step **salary:S3-e-1** made the two one.  This asked a PRICE
+    # PRESENCE, since plan step **salary:S3-e-1**.  This asked a PRICE
     # question -- *did any priced payday pay this account* -- on the argument
     # that a linked deduction pricing $0.00 on every payday of the window
     # models nothing.  It survived only while there WAS a window: since plan
     # step **salary:S3-e-2** a feed answers whatever period it is asked, so
     # "priced" would mean "whatever this caller asked for" and the gate would
     # answer differently for two readers of one account.  Deleting it moved
-    # no figure -- :func:`contribution_events` emits an event only for a
-    # NON-ZERO amount, and every payday of such an account contributes
-    # ``employee = 0`` (:func:`~app.services.growth_engine
+    # no figure -- the fold credits only a NON-ZERO amount, and every payday of
+    # such an account contributes ``employee = 0`` (:func:`~app.services.growth_engine
     # .cap_contribution_at_limit` of zero is zero) plus ``employer = 0``
     # (:func:`~app.services.growth_engine.calculate_employer_contribution`
     # returns ``ZERO`` for the ``None`` params ``models_employer`` False
     # supplies below) -- and it costs the recorded-contribution queries for an
     # account that models nothing.
-    if not inputs.feed.is_payroll_linked and not models_employer:
+    annual_limit = inputs.investment_params.annual_contribution_limit
+    if (not feed.is_payroll_linked and not models_employer
+            and annual_limit is None):
         return None
+    transferred, settled_early = _transferred_contributions(
+        cash, horizon_end, levers,
+    )
     return _ContributionPlan(
-        feed=inputs.feed,
+        feed=_less_settled_early(feed, settled_early),
         employer_params=employer_params if models_employer else None,
-        annual_limit=inputs.investment_params.annual_contribution_limit,
-        transferred_by_payday=_transferred_contributions(
-            account, cash, horizon_end,
-        ),
+        annual_limit=annual_limit,
+        transferred_by_payday=transferred,
+        replaced_cash=tuple(levers.replaced_cash(cash, horizon_end)),
     )
 
 
-def contribution_events(
+def _less_settled_early(
+    feed: AccountPayrollFeed, settled_early: dict[date, Decimal],
+) -> AccountPayrollFeed:
+    """Return *feed* with what was already paid toward a typed amount taken off.
+
+    A recurring transfer settled BEFORE the paycheck it belongs to is cash the
+    fold holds, on a paycheck the typed contribution governs.  The typed amount
+    is everything the owner puts in on that paycheck, so what is left to put in
+    is the rest of it; without this the paycheck would count the transfer and
+    the whole typed amount beside it.  One already past the typed amount leaves
+    a negative here, which the walk's cap holds at zero
+    (:func:`~app.services.growth_engine.cap_contribution_at_limit`).
+
+    Args:
+        feed: The feed the levers put in force.
+        settled_early: ``{payday: total}`` from :func:`_transferred_contributions`.
+
+    Returns:
+        The reduced feed; *feed* itself when nothing settled early, which is
+        every read with no typed contribution.
+    """
+    if not settled_early:
+        return feed
+
+    def _rest_of(
+        read: Callable[[DerivedPeriod], Decimal],
+    ) -> Callable[[DerivedPeriod], Decimal]:
+        return lambda period: (
+            read(period) - settled_early.get(period.start_date, _ZERO)
+        )
+
+    return replace(
+        feed,
+        employee=_rest_of(feed.employee_at),
+        before_caps=_rest_of(feed.before_caps_at),
+    )
+
+
+def contribution_tier(
     account: Account,
     cash: AssembledCashFold,
     inputs: ContributionInputs,
     reconciled_through: ReconciledThrough,
     horizon_end: date,
-) -> "list[tuple[date, Decimal]]":
-    """Return *account*'s modelled CONTRIBUTION events, dated.
+) -> ContributionTier:
+    """Return *account*'s modelled CONTRIBUTION tier, payday by payday.
 
     The tier's ONE entry, so the replay asks "what does this account's payroll
     put in, and when" and never has to know that answering it needs the
@@ -412,7 +536,7 @@ def contribution_events(
     parting company with date order on 800 of 872 probed days.  A
     :class:`~app.services.pay_calendar.PeriodWindow` sorts at construction and
     is frozen, so payday order is a property of the value rather than a step
-    at this door that a second door could forget.  :func:`_dated_events` stays
+    at this door that a second door could forget.  :func:`_walk_paydays` stays
     ORDER-SENSITIVE by design -- a calendar-year limit is an accumulation --
     which is why it takes the looser sequence type and this entry derives the
     window.
@@ -434,7 +558,7 @@ def contribution_events(
             that the base reads (task plan#3943).
         inputs: The account's :class:`ContributionInputs`.
         reconciled_through: The account's coverage boundary -- the assertion
-            :func:`_dated_events` admits an event strictly after (ruling R-Z).
+            :func:`_walk_paydays` credits a payday strictly after (ruling R-Z).
         horizon_end: The last day the read samples.  The tier walks the
             owner's paychecks from the FIRST payday through it, saved and
             projected past the horizon, as
@@ -444,13 +568,14 @@ def contribution_events(
             which stopped this tier at the horizon while the accrual beside it
             ran on (ledger row **P7**).  Never a slice that opens later than
             the first payday: the year-boundary reset and the limit accounting
-            are wrong over one (see :func:`_dated_events`).  That is a
+            are wrong over one (see :func:`_walk_paydays`).  That is a
             precondition no window type can carry, which is why this tier
             takes the day and derives the window rather than accepting one.
 
     Returns:
-        ``[(payday, amount), ...]`` in payday order, one entry per period that
-        contributes a non-zero amount.  ``[]`` when the account models none.
+        The :class:`ContributionTier`: one record per payday, and the cash a
+        typed contribution takes back out.  The empty tier when the account
+        has nothing to model and no limit to count against.
 
     Raises:
         AmountUnresolvable: When a definition states no price for an
@@ -459,40 +584,40 @@ def contribution_events(
     """
     if (classify_account(account) is not AccountProjectionKind.INVESTMENT
             or inputs.investment_params is None):
-        return []
-    plan = _plan_for(account, cash, inputs, horizon_end)
+        return ContributionTier()
+    plan = _plan_for(cash, inputs, horizon_end)
     if plan is None:
-        return []
-    return _dated_events(
-        plan,
-        # ``projection_axis`` raises ``date.min`` to the first payday, the
-        # opening the calendar-year limit needs.
-        cash.calendar.projection_axis(date.min, horizon_end),
-        reconciled_through,
+        return ContributionTier()
+    return ContributionTier(
+        paydays=_walk_paydays(
+            plan,
+            # ``projection_axis`` raises ``date.min`` to the first payday, the
+            # opening the calendar-year limit needs.
+            cash.calendar.projection_axis(date.min, horizon_end),
+            reconciled_through,
+        ),
+        replaced_cash=plan.replaced_cash,
     )
 
 
-def _dated_events(
+def _walk_paydays(
     plan: _ContributionPlan,
     periods: "Iterable[DerivedPeriod]",
     reconciled_through: ReconciledThrough,
-) -> "list[tuple[date, Decimal]]":
-    """Resolve the plan into dated events, one per paying period.
+) -> "tuple[PaydayContribution, ...]":
+    """Resolve the plan payday by payday: what each puts in, and the limit used.
 
     **A contribution lands on its pay period's ``start_date``, because that is
     the payday** -- the :class:`~app.models.pay_period.PayPeriod` model says so
-    in its own docstring ("start_date (payday)"), and it is already the date
-    ``investment_projection.build_contribution_timeline`` stamps on every
-    ``ContributionRecord``.  So the money is in the account from the payday and
-    earns a full period of return, where the growth engine adds a period's
-    contribution AFTER its growth and so earns none in its own period.
+    in its own docstring ("start_date (payday)").  So the money is in the
+    account from the payday and earns a full period of return.
 
-    **It stops at the latest assertion, and the boundary is STRICT** (ruling
-    R-Z): an event exists only when the assertion does NOT already reconcile
-    the payday.  A contribution on a payday at or before the assertion is money
-    the asserted balance already contains, and modelling it again double counts
-    -- an over-count that looks exactly like real growth and so cannot be
-    detected later.
+    **It credits nothing the latest assertion contains, and the boundary is
+    STRICT** (ruling R-Z): a payday is credited only when the assertion does
+    NOT already reconcile it.  A contribution on a payday at or before the
+    assertion is money the asserted balance already contains, and crediting it
+    again double counts -- an over-count that looks exactly like real growth
+    and so cannot be detected later.
 
     **That is ruling R-DH's question, so it is ruling R-DH's implementation**
     (:meth:`app.services.cash_ledger.ReconciledThrough.covers`).  It was a bare
@@ -507,19 +632,29 @@ def _dated_events(
     tile the calendar with no gap, while a contribution is a discrete event
     that either is or is not inside the assertion.
 
-    **The annual limit is a calendar-year recurrence over BOTH feeds.**  Every
-    period's TRANSFERRED contributions consume the year's limit whether or not
-    the period is modelled -- they are cash the fold already moves, so they are
-    never capped or dropped -- and the modelled amount is then capped against
-    what is left, through the same
-    :func:`~app.services.growth_engine.cap_contribution_at_limit` the growth
-    engine applies.  The employer amount is sized off the RESOLVED employee
-    total for the period, transferred plus modelled (ruling R-R consequence
-    (a)), and is not itself charged against the employee limit -- the growth
-    engine's own rule.  A transferred contribution is a recorded row on a
-    saved paycheck and the cash fold's estimate on a projected one (task
-    plan#3943), so a projected year's limit and match count every
-    contribution the projection makes.
+    **The annual limit is a calendar-year recurrence over BOTH feeds, and over
+    every payday of the year.**  A period's TRANSFERRED contributions consume
+    the year's limit and are never capped or dropped -- they are cash the fold
+    already moves -- and the payroll amount is then capped against what is
+    left (:func:`~app.services.growth_engine.cap_contribution_at_limit`).
+    The employer amount is sized off the RESOLVED employee total for the
+    period, transferred plus modelled (ruling R-R consequence (a)), and is not
+    itself charged against the employee limit.  A transferred contribution is
+    a recorded row on a saved paycheck and the cash fold's estimate on a
+    projected one (task plan#3943), so a projected year's limit and match count every
+    contribution the projection makes.  **A payday the latest assertion
+    contains uses the limit as any other does** (ruling plan#4868): its
+    deduction was paid this year, so it leaves less room for the rest.  The
+    walk skipped one before counting it until plan task plan#4843, so 26
+    paydays of ``$500.00`` against a ``$10,000.00`` limit, with a balance
+    entered June 30 after ``$6,500.00`` was paid in, projected ``$6,500.00``
+    more where ``$3,500.00`` was left.
+
+    **A deduction's own yearly cap is the other cap, and it counts payroll
+    alone** (:meth:`_ContributionPlan.payroll_cap_in`, task plan#4916).  The
+    paycheck engine has already applied it to every stored deduction, so it
+    cuts nothing there; a typed amount never met the engine, and is held to it
+    here.
 
     **Both figures are now the PERIOD's own** (plan step **salary:R14-b**,
     ruling **R-SAL2**).  The employee amount was one scalar repeated across
@@ -539,14 +674,13 @@ def _dated_events(
     this paragraph said `+$415.39` with early periods at `$176.30`.**  That
     figure summed the employer events over ALL 63 paydays with no
     ``reconciled_through``, so it included the seven at or before the
-    account's balance assertion -- which ruling **R-Z**, three paragraphs up,
-    excludes from this walk entirely.  Those seven are the only ones where
+    account's balance assertion -- which ruling **R-Z**, above, credits
+    nothing for.  Those seven are the only ones where
     R14-b models LESS than the old feed did (`$176.30` against `$181.59`), so
     counting them netted a real understatement against periods the app never
     reaches.  The window this walk covers is the owner's schedule from its
     first payday through the read's end, saved and projected (plan step
-    **C9**), minus what the assertion already contains; it was the SAVED
-    schedule alone until then.  *Until plan step salary:S3-e-2 the saved
+    **C9**); it was the SAVED schedule alone until then.  *Until plan step salary:S3-e-2 the saved
     schedule was also exactly the domain the feed had priced up front, so its
     hold rule never engaged here; the feed prices any period on demand now,
     a projected one included, and there is no hold rule to engage.*  A
@@ -564,7 +698,7 @@ def _dated_events(
             ``PayCalendar.filing_period`` measures parting company with date
             order on 800 of 872 probed days; C2-c made the caller sort, and
             plan step **C2-f2a** replaced the sort with the ordered type --
-            :func:`contribution_events` hands this a
+            :func:`contribution_tier` hands this a
             :class:`~app.services.pay_calendar.PeriodWindow`, which sorts at
             construction.  **This parameter stays the looser sequence, and
             that is deliberate**: the walk below is order-SENSITIVE, and a
@@ -577,32 +711,39 @@ def _dated_events(
             assertion, as the rule that decides what it already contains.
 
     Returns:
-        ``[(payday, amount), ...]`` in period order, one entry per period that
-        contributes a non-zero amount.
+        One :class:`PaydayContribution` per period, in period order.
     """
-    events: "list[tuple[date, Decimal]]" = []
-    ytd = _ZERO
+    paydays: "list[PaydayContribution]" = []
+    ytd = payroll_ytd = _ZERO
+    payroll_cap: Decimal | None = None
     prev_year: int | None = None
     for period in periods:
         period_year = period.start_date.year
-        if prev_year is not None and period_year != prev_year:
-            ytd = _ZERO
+        if period_year != prev_year:
+            ytd = payroll_ytd = _ZERO
+            payroll_cap = plan.payroll_cap_in(period_year)
         prev_year = period_year
 
         transferred = plan.transferred_by_payday.get(period.start_date, _ZERO)
         ytd += transferred
-        if reconciled_through.covers(period.start_date):
-            continue
-
         employee = growth_engine.cap_contribution_at_limit(
-            plan.feed.employee_at(period), plan.annual_limit, ytd,
-        )
-        employer = growth_engine.calculate_employer_contribution(
-            plan.employer_params, transferred + employee,
-            plan.feed.gross_at(period),
+            growth_engine.cap_contribution_at_limit(
+                plan.feed.employee_at(period), payroll_cap, payroll_ytd,
+            ),
+            plan.annual_limit, ytd,
         )
         ytd += employee
-        amount = employee + employer
-        if amount != _ZERO:
-            events.append((period.start_date, amount))
-    return events
+        payroll_ytd += employee
+        paydays.append(PaydayContribution(
+            payday=period.start_date,
+            transferred=transferred,
+            employee=employee,
+            before_caps=max(plan.feed.before_caps_at(period), _ZERO),
+            employer=growth_engine.calculate_employer_contribution(
+                plan.employer_params, transferred + employee,
+                plan.feed.gross_at(period),
+            ),
+            year_to_date=ytd,
+            is_asserted=reconciled_through.covers(period.start_date),
+        ))
+    return tuple(paydays)

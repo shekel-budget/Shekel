@@ -5,11 +5,9 @@ as a job machine would: as an HTTP proxy, trusting only the certificate ``certif
 No test reaches the internet, and the proxy is each client's only way out.
 """
 
-import base64
 import gzip
 import hashlib
 import http.client
-import io
 import json
 import os
 import shutil
@@ -19,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-import zipfile
+import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -29,7 +27,18 @@ import pytest
 
 from publishers import PLAIN_PUBLISHERS, TLS_PUBLISHERS
 from server import _GITS_AT_ONCE, _MAX_HEADERS, InputsServer
+from stand_in import (
+    WHEEL,
+    WHEEL_PAGE,
+    Filling,
+    layer_of,
+    metadata_of,
+    sha256_of,
+    tool_of,
+    wheel_of,
+)
 from store import GIT_ENVIRONMENT, Store, pinned_ref
+from test_pins import PYPI, ROOT
 
 HERE = Path(__file__).resolve().parent
 WHEEL_NAME = "demo-1.0-py3-none-any.whl"
@@ -113,7 +122,7 @@ def _inputs(tmp_path: Path, authority: Path) -> Iterator[Inputs]:
     The filler's last pass began an hour from now, so nothing asked for here is waited for.
     """
     store = tmp_path / "store"
-    (store / "maps").mkdir(parents=True)
+    (store / "maps").mkdir(parents=True, exist_ok=True)
     listening = socket.create_server(("127.0.0.1", 0))
     server = InputsServer(listening, Store(store), authority / "server.pem")
     thread = threading.Thread(target=server.serve_forever, args=[0.01])
@@ -128,22 +137,7 @@ def _inputs(tmp_path: Path, authority: Path) -> Iterator[Inputs]:
 
 def _wheel(greeting: str = "hello") -> bytes:
     """A valid wheel of the package ``demo`` 1.0, whose one module holds ``greeting``."""
-    files = {
-        "demo.py": f"GREETING = {greeting!r}\n",
-        "demo-1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: demo\nVersion: 1.0\n",
-        "demo-1.0.dist-info/WHEEL":
-            "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-    }
-    record = ""
-    for name, text in files.items():
-        digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest())
-        record += f"{name},sha256={digest.rstrip(b'=').decode()},{len(text)}\n"
-    files["demo-1.0.dist-info/RECORD"] = record + "demo-1.0.dist-info/RECORD,,\n"
-    packed = io.BytesIO()
-    with zipfile.ZipFile(packed, "w") as archive:
-        for name, text in files.items():
-            archive.writestr(zipfile.ZipInfo(name), text)
-    return packed.getvalue()
+    return wheel_of("demo", "1.0", {"demo.py": f"GREETING = {greeting!r}\n"})
 
 
 class TestAddresses:
@@ -434,6 +428,71 @@ class TestUv:
         synced = self._uv(inputs, project, "sync", "--locked")
         assert synced.returncode != 0
         assert "Hash mismatch" in synced.stderr
+
+    def _project_of_a_source(self, inputs: Inputs, filling: Filling, tmp_path: Path) -> Path:
+        """A project under this repository's own rules for uv, whose one package uv must build by
+        the tool ``wheel``, and a store the filler filled for its lock.
+        """
+        rules = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / "pyproject.toml").write_text(
+            '[project]\nname = "app"\nversion = "1"\nrequires-python = ">=3.14"\n'
+            'dependencies = ["demo"]\n[tool.uv]\npackage = false\n'
+            f'exclude-newer = {json.dumps(rules["exclude-newer"])}\n'
+            f'require-build-hashes = {json.dumps(rules["require-build-hashes"])}\n'
+            '[[tool.uv.build-constraint-dependencies]]\nrequirement = "wheel==1"\n'
+            f'hashes = ["sha256:{filling.site.digests["1"]}"]\n', encoding="utf-8",
+        )
+        source = layer_of({f"demo-1.0/{name}": content for name, content in {
+            "PKG-INFO": metadata_of("demo", "1.0").encode(), WHEEL_NAME: _wheel(),
+            "pyproject.toml": b'[project]\nname = "demo"\nversion = "1.0"\n[build-system]\n'
+                              b'requires = ["wheel"]\nbuild-backend = "wheel_backend"\n',
+        }.items()})
+        address = f"{PYPI}/demo-1.0.tar.gz"
+        filling.site.serve(address, source)
+        inputs.add(address, source, "application/octet-stream")
+        inputs.add(INDEX_ADDRESS, json.dumps({
+            "meta": {"api-version": "1.0"}, "name": "demo", "files": [
+                {"filename": "demo-1.0.tar.gz", "url": address,
+                 "hashes": {"sha256": sha256_of(source)}, "upload-time": "2026-01-01T00:00:00Z"}],
+        }).encode(), "application/vnd.pypi.simple.v1+json")
+        locked = self._uv(inputs, project, "lock")
+        assert locked.returncode == 0, locked.stderr
+        shutil.rmtree(tmp_path / "home")
+        (inputs.store / "maps" / "test.json").unlink()
+        filling.push({"uv.lock": (project / "uv.lock").read_text(encoding="utf-8")})
+        filling.filler.run_pass()
+        return project
+
+    def test_a_source_is_built_by_the_tool_on_the_fillers_page(
+        self, inputs: Inputs, filling: Filling, tmp_path: Path,
+    ) -> None:
+        """The filler's own page, metadata and all, is one uv takes a build tool from."""
+        project = self._project_of_a_source(inputs, filling, tmp_path)
+        synced = self._uv(inputs, project, "sync", "--locked")
+        assert synced.returncode == 0, synced.stderr
+        assert len(list(project.glob(".venv/lib/python*/site-packages/demo.py"))) == 1
+
+    @pytest.mark.parametrize("altered", ["the wheel", "the wheel and the page", "the metadata"])
+    def test_uv_refuses_an_altered_build_tool(
+        self, inputs: Inputs, filling: Filling, tmp_path: Path, altered: str,
+    ) -> None:
+        """By the pin it is held by, whatever the page says, and the metadata by the page."""
+        project = self._project_of_a_source(inputs, filling, tmp_path)
+        page = Store(inputs.store).file_for(WHEEL_PAGE).path.read_bytes()
+        kind = "application/octet-stream"
+        if altered == "the metadata":
+            inputs.add(f"{WHEEL}.metadata", metadata_of("wheel", "1").encode() + b"\n", kind)
+        else:
+            another = inputs.add(WHEEL, tool_of("1") + b"\0", kind)
+            if altered != "the wheel":
+                inputs.add(WHEEL_PAGE, page.replace(filling.site.digests["1"].encode(),
+                                                    another.encode()),
+                           "application/vnd.pypi.simple.v1+json")
+        synced = self._uv(inputs, project, "sync", "--locked")
+        assert synced.returncode != 0
+        assert "Hash mismatch" in synced.stderr, synced.stderr
 
 
 class TestGit:

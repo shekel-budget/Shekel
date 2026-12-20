@@ -88,7 +88,8 @@ class Pin:
     """One input: its kind, its public address and the fingerprint the commit pins it by.
 
     - ``file``: the address's own bytes, by their sha256;
-    - ``index``: a package's page on PyPI, which lists the one file wanted, by that file's sha256;
+    - ``index``: a build tool's wheel, by its sha256.  Only the tool's page on PyPI gives the
+      wheel's address, so the address here is the page's;
     - ``image``: an image's manifest at its registry, by its digest;
     - ``git``: a repository, by the commit wanted of it;
     - ``python``: the Python a job's uv installs.  Only that uv knows its address and its sha256,

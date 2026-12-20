@@ -14,7 +14,7 @@ ARCHIVES = "codeload.github.com"
 # Reached over TLS, on port 443.
 TLS_PUBLISHERS = frozenset({
     "files.pythonhosted.org",  # the lock's packages
-    "pypi.org",                # the index pages of the build tools a source build asks for
+    "pypi.org",                # the pages of the build tools a source build asks for
     "releases.astral.sh",      # uv's Python
     "registry-1.docker.io",    # Docker Hub's images
     "ghcr.io",                 # uv's image

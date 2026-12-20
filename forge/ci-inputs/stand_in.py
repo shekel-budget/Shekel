@@ -5,12 +5,14 @@ trust, so the filler's own program asks for the publishers' real addresses and n
 internet.  The commit is ``test_pins.py``'s, its made-up digests changed for what is served's.
 """
 
+import base64
 import gzip
 import hashlib
 import io
 import json
 import subprocess
 import tarfile
+import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +26,7 @@ from test_pins import COMPILED, HUB, PYPI, SMALL, SMALL_PINS, commit_all
 
 TOOL = "https://github.com/acme/tool/releases/download/@1/tool"
 WHEEL = f"{PYPI}/wheel-1-py3-none-any.whl"
+WHEEL_PAGE = "https://pypi.org/simple/wheel/"
 PYTHON = ("https://releases.astral.sh/github/python-build-standalone/releases/download/2026/"
           "cpython-3.14.1%2B2026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz")
 OCI = "application/vnd.oci.image"
@@ -52,6 +55,41 @@ def layer_of(files: dict[str, bytes]) -> bytes:
             member.mode = 0o755
             layer.addfile(member, io.BytesIO(content))
     return gzip.compress(packed.getvalue(), 1, mtime=0)
+
+
+def wheel_of(name: str, version: str, files: dict[str, str]) -> bytes:
+    """A wheel of the package ``name``, for any Python, that installs ``files``."""
+    about = f"{name}-{version}.dist-info"
+    files = files | {
+        f"{about}/METADATA": metadata_of(name, version),
+        f"{about}/WHEEL":
+            "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = ""
+    for path, text in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest())
+        record += f"{path},sha256={digest.rstrip(b'=').decode()},{len(text)}\n"
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        for path, text in (files | {f"{about}/RECORD": f"{record}{about}/RECORD,,\n"}).items():
+            archive.writestr(zipfile.ZipInfo(path), text)
+    return packed.getvalue()
+
+
+def metadata_of(name: str, version: str) -> str:
+    """The metadata in ``wheel_of``'s wheel."""
+    return f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+
+
+def tool_of(version: str) -> bytes:
+    """The wheel of the build tool ``wheel``, which builds a source by copying out the one wheel
+    that the source carries.
+    """
+    return wheel_of("wheel", version, {"wheel_backend.py": """import pathlib, shutil
+def build_wheel(folder, config_settings=None, metadata_directory=None):
+    built, = pathlib.Path().glob("*.whl")
+    return pathlib.Path(shutil.copy(built, folder)).name
+"""})
 
 
 def _stub_uv(python: bytes) -> bytes:
@@ -148,7 +186,7 @@ class Site:
         server.asked, server.served = self.asked, self.served
         python = b"a whole Python"
         self.digests = {
-            "1": self._tool_page(), "2": self.serve(COMPILED, b"compiled"),
+            "1": self.tool_page({"1": WHEEL})["1"], "2": self.serve(COMPILED, b"compiled"),
             "3": self.serve(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl", b"pure"),
             "4": self.serve(f"{PYPI}/source_only.tar.gz", b"source"),
             "5": self._released(TOOL, b"tool"),
@@ -177,15 +215,17 @@ class Site:
         self.redirect(address, stored)
         return self.serve(stored, body)
 
-    def _tool_page(self) -> str:
-        """Serve the page of the build tool ``wheel``, and of its two files the one pinned."""
-        sha256 = self.serve(WHEEL, b"the tool")
-        metadata = self.serve(f"{WHEEL}.metadata", b"its metadata")
-        files = [{"url": f"{PYPI}/wheel-0-py3-none-any.whl", "hashes": {"sha256": "0" * 64}},
-                 {"url": WHEEL, "hashes": {"sha256": sha256},
-                  "core-metadata": {"sha256": metadata}}]
-        self.serve("https://pypi.org/simple/wheel/", json.dumps({"files": files}).encode())
-        return sha256
+    def tool_page(self, versions: dict[str, str]) -> dict[str, str]:
+        """Serve each version of the build tool ``wheel`` at its address, and the tool's page,
+        which lists one more that is not served; the sha256 of each version's wheel.
+        """
+        served = {version: self.serve(address, tool_of(version))
+                  for version, address in versions.items()}
+        files = [{"url": f"{PYPI}/wheel-0-py3-none-any.whl", "hashes": {"sha256": "0" * 64}}]
+        files += [{"url": versions[version], "hashes": {"sha256": sha256},
+                   "core-metadata": {"sha256": "0" * 64}} for version, sha256 in served.items()]
+        self.serve(WHEEL_PAGE, json.dumps({"files": files}).encode())
+        return served
 
     def debian(self, versions: dict[str, str], signed: str = "signed") -> dict[str, str]:
         """Serve a Debian of one suite holding each package of ``versions``, as STUB_APT reads it;

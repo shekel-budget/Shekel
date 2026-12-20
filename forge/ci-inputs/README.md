@@ -14,8 +14,9 @@ Two programs share one folder, the store, and nothing else:
 - **The filler** (`filler.py`) reaches the internet. Every 10 seconds it looks at each branch of the
   repository in Gitea, reads what the branch's commit pins (`pins.py`, which runs none of the
   commit's code), and fetches what is not stored yet. It keeps a file only if its fingerprint is the
-  one pinned. Debian's packages have no pin, so it fetches them anew each day, and `apt` checks
-  Debian's signature (ruling plan#4714).
+  one pinned. Nothing pins PyPI's page of a build tool, so it takes only the tool's address from
+  that and makes the page a job is served itself (ruling plan#4933). Debian's packages have no pin
+  either, so it fetches them anew each day, and `apt` checks Debian's signature (ruling plan#4714).
 - **The server** (`server.py`) answers the machines, as their HTTP proxy. It reads the store and can
   open no connection, so nothing a job asks makes this host fetch anything (ruling plan#4715). What
   is not stored it refuses. It ends the publishers' TLS with a certificate of its own, which only a

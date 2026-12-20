@@ -61,6 +61,11 @@ class Stock:
             raise FetchError(f"{pin.address}@{pin.fingerprint} is not in the store")
         return self._read_map(self._map(pin))
 
+    def answering(self, address: str) -> list[dict[str, StoredFile]]:
+        """The stored files of each input that answers for ``address``, by address."""
+        inputs = map(self._read_map, (self._root / "maps").glob("*.json"))
+        return [answers for answers in inputs if address in answers]
+
     def debian(self) -> dict[str, StoredFile]:
         """The stored files of Debian's packages and their lists, by address; none at first."""
         return self._read_map(self._debian) if self._debian.exists() else {}

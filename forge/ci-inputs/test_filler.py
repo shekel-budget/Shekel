@@ -24,10 +24,14 @@ from stand_in import (
     RELEASE,
     TOOL,
     WHEEL,
+    WHEEL_PAGE,
     Filling,
     Said,
     layer_of,
+    metadata_of,
     sha256_of,
+    tool_of,
+    wheel_of,
 )
 from stock import Stock
 from store import Store
@@ -47,12 +51,9 @@ class TestAPass:
         assert before <= store.passed() < first, "when the pass began, not when it ended"
         stored = {path.name: path.read_bytes() for path in filling.store.glob("files/*/*")}
         assert all(sha256_of(content) == name for name, content in stored.items())
-        for address, content in ((COMPILED, b"compiled"), (TOOL, b"tool"), (WHEEL, b"the tool"),
-                                 (f"{WHEEL}.metadata", b"its metadata"),
+        for address, content in ((COMPILED, b"compiled"), (TOOL, b"tool"), (WHEEL, tool_of("1")),
                                  (PYTHON, b"a whole Python")):
             assert store.file_for(address).path.read_bytes() == content
-        page = store.file_for("https://pypi.org/simple/wheel/")
-        assert page.content_type == "application/vnd.pypi.simple.v1+json"
         for name, commit in (("first", "1"), ("second", "2")):
             repository = store.repository_for("github.com", "acme", name)
             assert store.holds_commits(repository, [filling.site.commits[commit]])
@@ -77,6 +78,60 @@ class TestAPass:
         assert kind == f"{OCI}.manifest.v1+json"
         for other in (arm, arm_record):
             assert store.file_for(f"{HUB}/valkey/valkey/manifests/{other}") is None
+
+    def test_a_build_tools_page_and_metadata_are_the_fillers_own(self, filling: Filling) -> None:
+        """The page names the pinned wheel alone, the metadata is the wheel's, and nothing PyPI
+        says of either is asked for or kept.
+        """
+        filling.filler.run_pass()
+        store = Store(filling.store)
+        page = store.file_for(WHEEL_PAGE)
+        assert page.content_type == "application/vnd.pypi.simple.v1+json"
+        metadata = metadata_of("wheel", "1").encode()
+        assert json.loads(page.path.read_bytes()) == {
+            "meta": {"api-version": "1.0"}, "name": "wheel", "files": [{
+                "filename": "wheel-1-py3-none-any.whl", "url": WHEEL,
+                "hashes": {"sha256": filling.site.digests["1"]},
+                "core-metadata": {"sha256": sha256_of(metadata)},
+                "upload-time": "1970-01-01T00:00:00Z"}]}
+        assert store.file_for(f"{WHEEL}.metadata").path.read_bytes() == metadata
+        assert f"{WHEEL}.metadata" not in [address for address, _ in filling.site.asked]
+        pypis = sha256_of(filling.site.served[WHEEL_PAGE]("")[2])
+        assert not list(filling.store.glob(f"files/*/{pypis}"))
+
+    @pytest.mark.parametrize("first", ["1", "2"])
+    def test_two_branches_may_pin_two_versions_of_a_build_tool(
+        self, filling: Filling, first: str,
+    ) -> None:
+        """The page that answers names both, whichever came first, and the one that stays once no
+        branch has named the other for a month.
+        """
+        newer = f"{PYPI}/wheel-2%2Bb-py3-none-any.whl"
+        pinned = filling.site.tool_page({"1": WHEEL, "2": newer})
+        lock = "# Pushed anew.\n" + filling.site.real(SMALL["uv.lock"])
+        second = "2" if first == "1" else "1"
+        filling.push({"uv.lock": lock.replace(pinned["1"], pinned[first])})
+        filling.filler.run_pass()
+        filling.git("switch", "--quiet", "--create", "update")
+        filling.push({"uv.lock": lock.replace(pinned["1"], pinned[second])})
+        filling.filler.run_pass()
+
+        def named() -> dict[str, str]:
+            """Each wheel the page names, by its file's name, with its sha256."""
+            page = Store(filling.store).file_for(WHEEL_PAGE).path.read_bytes()
+            return {file["filename"]: file["hashes"]["sha256"]
+                    for file in json.loads(page)["files"]}
+
+        both = {"wheel-1-py3-none-any.whl": pinned["1"], "wheel-2+b-py3-none-any.whl": pinned["2"]}
+        assert named() == both
+        for address, version in ((WHEEL, "1"), (newer, "2")):
+            assert Store(filling.store).file_for(address).path.read_bytes() == tool_of(version)
+        filling.age(Pin("index", WHEEL_PAGE, f"sha256:{pinned[second]}"), 31)
+        filling.age(filling.site.pin_at(COMPILED), 1)
+        filling.git("switch", "--quiet", "-")
+        filling.git("branch", "--quiet", "--delete", "--force", "update")
+        filling.started().run_pass()
+        assert pinned[first] in named().values() and pinned[second] not in named().values()
 
     def test_a_token_goes_to_its_own_registry_alone(self, filling: Filling) -> None:
         """Not to the site it sends a layer's reader on to."""
@@ -111,6 +166,14 @@ class TestAPass:
         assert Store(filling.store).file_for(newer).path.read_bytes() == b"newer"
 
 
+def _relisted(offset: int, value: bytes) -> bytes:
+    """A wheel whose list of its files says ``value``, that far in, of the first: its metadata."""
+    wheel = bytearray(wheel_of("wheel", "1", {}))
+    place = wheel.index(b"PK\x01\x02") + offset
+    wheel[place:place + len(value)] = value
+    return bytes(wheel)
+
+
 class TestWhatIsRefused:
     """An input that is not the one pinned, or not where the filler may look."""
 
@@ -126,7 +189,6 @@ class TestWhatIsRefused:
     @pytest.mark.parametrize("spoiled, pinned, why", [
         (COMPILED, COMPILED, "is not the file pinned"),
         (WHEEL, "https://pypi.org", "is not the file pinned"),
-        (f"{WHEEL}.metadata", "https://pypi.org", "is not the file pinned"),
         (PYTHON, "3.14", "did NOT match"),
     ])
     def test_another_file_at_the_address_is_not_stored(
@@ -139,6 +201,44 @@ class TestWhatIsRefused:
         assert left_out == [filling.site.pin_at(pinned)]
         assert why in said and said.count("\n") == 1
         assert not list(filling.store.glob(f"files/*/{sha256_of(b'another')}"))
+
+    def test_a_build_tool_is_asked_for_where_its_page_says_though_it_is_here(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The lock names the tool as a package too, and its page names another address: nothing
+        but that address's own answer says that the wheel is there.
+        """
+        pinned = filling.site.tool_page({"1": COMPILED})["1"]
+        moved = filling.site.served[WHEEL_PAGE]("")[2].replace(
+            COMPILED.encode(), f"{PYPI}/moved-1-py3-none-any.whl".encode())
+        filling.site.serve(WHEEL_PAGE, moved)
+        filling.site.serve(f"{PYPI}/moved-1-py3-none-any.whl", b"another")
+        filling.site.digests["2"] = pinned
+        filling.push({"uv.lock": filling.site.real(SMALL["uv.lock"])})
+        left_out, said = self._left_out(filling, capsys)
+        assert left_out == [filling.site.pin_at("https://pypi.org")]
+        assert "moved-1-py3-none-any.whl is not the file pinned" in said
+
+    @pytest.mark.parametrize("wheel, why", [
+        (b"a source, say", "BadZipFile"),
+        (tool_of("1").replace(b"METADATA", b"METADATE"), "StopIteration"),
+        (_relisted(8, b"\x01"), "RuntimeError"),
+        (_relisted(10, b"\x0c"), "packed as no wheel's is"),
+        (_relisted(10, b"\x08"), "invalid"),
+    ], ids=["no zip", "no metadata", "a password", "another packing", "not as packed"])
+    def test_a_build_tool_whose_metadata_cannot_be_read_stops_no_other_input(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str], wheel: bytes, why: str,
+    ) -> None:
+        """It is the file pinned, all the same."""
+        sha256 = filling.site.serve(WHEEL, wheel)
+        page = filling.site.served[WHEEL_PAGE]("")[2]
+        filling.site.serve(WHEEL_PAGE,
+                           page.replace(filling.site.digests["1"].encode(), sha256.encode()))
+        filling.site.digests["1"] = sha256
+        filling.push({"uv.lock": filling.site.real(SMALL["uv.lock"])})
+        left_out, said = self._left_out(filling, capsys)
+        assert left_out == [filling.site.pin_at("https://pypi.org")]
+        assert "not in the form its publisher gives it" in said and why in said
 
     @pytest.mark.parametrize("part", ["manifests", "blobs"])
     def test_an_image_is_stored_whole_or_not_at_all(

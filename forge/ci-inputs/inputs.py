@@ -2,15 +2,18 @@
 
 Each kind is checked by the commit's own pin before the store has it: a file by its sha256, an
 image's manifest by its digest and its layers by the manifest, an action's commit by git, and
-Python by the uv the commit pins, which carries the sha256 of every Python it installs.  PyPI's
-page of a build tool is the one thing here that no pin covers.  It only tells uv where the tool's
-file is, and uv checks that file against the lock.
+Python by the uv the commit pins, which carries the sha256 of every Python it installs.  What no
+pin covers is not stored as its publisher gave it, but made here out of what was checked (ruling
+plan#4933): a build tool's page and its metadata, and the list of an image's signatures.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tarfile
+import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -23,6 +26,16 @@ from web import FetchError
 
 # How PyPI serves a package's page to uv, which asks for this form before any other.
 _INDEX = "application/vnd.pypi.simple.v1+json"
+# When a build tool's page says each wheel was uploaded: long ago.  uv passes over a file younger
+# than pyproject.toml's ``exclude-newer``, and one of no date (measured 2026-12-19, uv 0.14.0).
+# That age is for choosing a version, and a build tool is chosen by its pin (ruling plan#2494).
+_UPLOADED = "1970-01-01T00:00:00Z"
+# A wheel's metadata, by its name in it, and the two ways a wheel's files are packed.
+_METADATA = re.compile(r"[^/]+\.dist-info/METADATA")
+_PACKED = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# What reading an input raises when it is not in the form it should be: a wheel that is no sound
+# zip raises the last three.
+_MISSHAPEN = (*MALFORMED, StopIteration, zipfile.BadZipFile, zlib.error, RuntimeError)
 # A list of images, or of anything else that has a manifest.
 _LIST = "application/vnd.oci.image.index.v1+json"
 # What an image's manifest may be: a list of one image for each platform, or one image, each in
@@ -42,7 +55,7 @@ _BUILT = "vnd.docker.reference.digest"
 # for each such record and, told there is no such list, for a tag named for it (the same
 # measurement).
 # No job here checks a record's signature, and one that did would refuse a record with none.
-_NOTHING_REFERS = json.dumps({"schemaVersion": 2, "mediaType": _LIST, "manifests": []})
+_NOTHING_REFERS = json.dumps({"schemaVersion": 2, "mediaType": _LIST, "manifests": []}).encode()
 # What every release of uv's Pythons has in its address, between its site and the release's name.
 _RELEASES = "/releases/download/"
 # What of this host uv is shown, to read: by its programs and libraries uv tells that it runs on
@@ -60,7 +73,7 @@ def fetch_input(stock: Stock, pin: Pin) -> None:
     makers = {"file": _file, "image": _image, "index": _index, "python": _python}
     try:
         answers = makers[pin.kind](stock, pin)
-    except (*MALFORMED, StopIteration) as error:
+    except _MISSHAPEN as error:
         raise FetchError(f"{pin.address}: not in the form its publisher gives it: "
                          f"{type(error).__name__}: {error}") from error
     stock.add(pin, answers)
@@ -71,26 +84,48 @@ def _sha256(fingerprint: str) -> str:
     return fingerprint.removeprefix("sha256:")
 
 
+def _made(stock: Stock, content: bytes, content_type: str) -> StoredFile:
+    """A file of the filler's own, which holds ``content``."""
+    part = stock.parts / "made"
+    part.write_bytes(content)
+    return stock.take(part, content_type)
+
+
 def _file(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
     """The one file at the pin's address."""
     return {pin.address: stock.fetch(pin.address, _sha256(pin.fingerprint))}
 
 
 def _index(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
-    """PyPI's page, the file on it that the pin names, and that file's metadata.
+    """The wheel of a build tool that the pin names, the metadata in it, which uv reads beside it,
+    and the tool's page.
 
-    uv reads a wheel's metadata beside it, from the address the page offers it at.
+    PyPI's page says only where the wheel is, so that address is asked though the wheel be here.
+    The page served is made here.  The last one made of a tool answers for it, and branches may pin
+    different versions, so it names the wheel of every pin of the tool that the store holds.
     """
-    part = stock.download(pin.address, _INDEX)
     wanted = _sha256(pin.fingerprint)
-    page = json.loads(part.read_bytes())
-    listed = next(file for file in page["files"] if file["hashes"].get("sha256") == wanted)
-    answers = {pin.address: stock.take(part, _INDEX),
-               listed["url"]: stock.fetch(listed["url"], wanted)}
-    if metadata := listed.get("core-metadata"):
-        address = f"{listed['url']}.metadata"
-        answers[address] = stock.fetch(address, metadata["sha256"])
-    return answers
+    page = json.loads(stock.download(pin.address, _INDEX).read_bytes())
+    address = next(file["url"] for file in page["files"] if file["hashes"].get("sha256") == wanted)
+    wheel = stock.fetch_anew(address, wanted)
+    answers = {address: wheel, f"{address}.metadata": _made(stock, _metadata(wheel.path), BYTES)}
+    files = [{"filename": unquote(urlsplit(at).path.rpartition("/")[2]), "url": at,
+              "hashes": {"sha256": file.sha256}, "core-metadata": {"sha256": metadata.sha256},
+              "upload-time": _UPLOADED}
+             for held in (answers, *stock.answering(pin.address)) for at, file in held.items()
+             if (metadata := held.get(f"{at}.metadata"))]
+    tool = pin.address.removesuffix("/").rpartition("/")[2]
+    made = {"meta": {"api-version": "1.0"}, "name": tool, "files": files}
+    return answers | {pin.address: _made(stock, json.dumps(made).encode(), _INDEX)}
+
+
+def _metadata(wheel: Path) -> bytes:
+    """The metadata in ``wheel``."""
+    with zipfile.ZipFile(wheel) as files:
+        packed = next(file for file in files.infolist() if _METADATA.fullmatch(file.filename))
+        if packed.compress_type not in _PACKED:
+            raise ValueError(f"{packed.filename} is packed as no wheel's is")
+        return files.read(packed)
 
 
 def _image(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
@@ -120,9 +155,7 @@ def _image(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
                    if one.get("annotations", {}).get(_BUILT) == ours]
         images = [manifest(digest) for digest in (ours, *records)]
         for digest in records:
-            part = stock.parts / "nothing"
-            part.write_text(_NOTHING_REFERS, encoding="utf-8")
-            answers[f"{repository}/referrers/{digest}"] = stock.take(part, _LIST)
+            answers[f"{repository}/referrers/{digest}"] = _made(stock, _NOTHING_REFERS, _LIST)
     for image in images:
         for blob in (image["config"], *image["layers"]):
             address = f"{repository}/blobs/{blob['digest']}"

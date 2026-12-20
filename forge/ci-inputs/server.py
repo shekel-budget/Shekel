@@ -18,10 +18,9 @@ it no network, and it is handed the socket it listens on.
 
 Nothing here says a file is the right one: the job's client checks each against its own pin, the
 lock's sha256, an image's digest or an action's commit, or by Debian's signature (ruling
-plan#2471).  Two have neither, and say only where to look or that there is nothing: PyPI's page of
-a build tool, whose file uv then checks, and the list of an image's signatures (``inputs.py``).  An
-action's archive is checked by no one, so none is stored and the runner fetches the action by git
-(plan#4710).
+plan#2471).  What has neither the filler made itself, out of what it had checked (``inputs.py``): a
+build tool's page and metadata, and the list of an image's signatures.  An action's archive is
+checked by no one, so none is stored and the runner fetches the action by git (plan#4710).
 
 Jobs share it, so what one connection can make it hold is limited, and a wait ends when its client
 hangs up: the network limits the connections a machine holds, and not those it has closed.

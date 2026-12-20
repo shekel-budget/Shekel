@@ -6,7 +6,7 @@ A folder, written by the filler and only ever read here:
 - ``maps/NAME.json``: the public addresses that files answer for, as ``{address: {"sha256": ...,
   "type": ...}}``, the type its Content-Type.  A map is replaced whole, by a rename, so a reader
   sees the old one or the new one and never half of each.  Where two name one address, the one
-  written last answers: PyPI's newest page of a tool lists every file an older one did;
+  written last answers: a build tool's newest page names every wheel of it stored (``inputs.py``);
 - ``maps/debian.json``: the map of Debian's packages, made anew each day (``debian.py``), and
   ``maps/debian-before.json``, the one it replaced.  A build that began on the older lists still
   finds the packages they name;

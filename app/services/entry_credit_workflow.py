@@ -336,10 +336,10 @@ def sync_entry_payback(
         # ``estimated_amount`` moved to ``$150.00`` while every balance went on
         # reading ``$100.00``.
         #
-        # It is the sibling of the rule the developer ruled for the SOURCE row
-        # (``entry_service._doors._reject_settled_parent``, 2026-08-17): money
-        # that has moved is a record, and a record is changed by reverting the
-        # row and settling it again, never by re-deriving it underneath.  The
+        # It is the sibling of the rule for a row that settled at a fixed figure
+        # (``entry_service.closed_purchases_refusal``): money that has moved is
+        # a record, and a record stated as one figure is changed by reverting
+        # the row and settling it again, never by re-deriving it underneath.  The
         # comparison is against what the payback RECORDED rather than against
         # its plan, so a sync that changes nothing still passes.
         #
@@ -435,9 +435,7 @@ def sync_entry_payback(
         # that the payback carries a settlement RECORD for the delete to throw
         # away, and that the developer's 2026-08-17 ruling states the rule it
         # breaks: money that has moved is a record, and a record is undone by
-        # reverting the row, never underneath it.  The remedy named here is the
-        # one the source row's own refusal names
-        # (``entry_service._doors._reject_settled_parent``).  The sentence is
+        # reverting the row, never underneath it.  The sentence is
         # :func:`_settled_teardown_refusal`'s, which the screen's read
         # (:func:`payback_deleted_by`) asks too.
         refusal = _settled_teardown_refusal(existing_payback)

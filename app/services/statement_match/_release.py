@@ -52,7 +52,7 @@ row's own close booked, and a container this act created can be put beyond
 that afterwards.  Measured on this step's own first build: the panel offered
 *"Undo removes 1 row"* over an archived container and the release then raised
 with the act already deleted from the session.  :func:`_subject_removal` asks
-that door's question (``entry_service.removal_refusal``) rather than
+that door's question (``entry_service.closed_purchases_refusal``) rather than
 discovering the answer halfway through, which is what keeps this module's
 promise a property rather than a hope.
 
@@ -478,7 +478,7 @@ def _subject_removal(
             f"Nothing was changed."
         )
     blocked = (
-        entry_service.removal_refusal(subject.transaction)
+        entry_service.closed_purchases_refusal(subject.transaction)
         if is_purchase else None
     )
     if blocked is not None:
@@ -648,7 +648,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     * a created SUBJECT row -- a group's residual -- cannot take a purchase
       while it stands as created: its definition tracks none, and settled
       over its covering movement it is refused
-      (``entry_service._refusals._reject_settled_addition``).  A purchase
+      (``entry_service.closed_purchases_refusal``).  A purchase
       reaches it only after a revert, and the revert moves its revision, so
       the undo refuses it as edited since.  That refusal is what holds this
       case now: nothing stops a second act naming that purchase since plan

@@ -16,7 +16,8 @@ by these functions, so the two cannot drift.
 It reads rows and writes none: each engine's own applier is the only thing that
 writes (``recurrence_engine._maintain``, ``transfer_recurrence``), and the pass that
 performs both is ``recurrence_engine._pass``.  What a template's rows CLAIM, which the
-create half asks, stays in ``_recurrence_common`` with the generate path that shares it.
+create half asks, is :mod:`app.services._occurrence_claims`', with the generate path
+that shares it (plan#4524 moved it there from ``_recurrence_common``).
 
 **``partition_regeneration_rows`` is gone** (plan step R10-b).  It classified a
 row for the DELETE-and-recreate regenerate machine -- conflict, immutable, or
@@ -44,7 +45,7 @@ from datetime import date
 from typing import NamedTuple
 
 from app.extensions import db
-from app.services._recurrence_common import OccurrenceClaims, rows_claiming
+from app.services._occurrence_claims import OccurrenceClaims, rows_claiming
 
 
 # What the owner can own about a generated row, and therefore the three ways a

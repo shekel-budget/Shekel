@@ -520,19 +520,19 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     purchase at all, and the state is planted as the old tick wrote it
     (``tests._legacy_credit.flag_old_purchase``) for the lines production
     may hold (finding CC-380's Undo half).  An envelope the act minted is
-    settled and refuses the tick until it is set back to Projected, another
-    edit on the way.  So the default press is a fence that does not fire
-    here, and these cases are what hold that: with the revision test
-    deleted, each Undo instead reaches the teardown and is refused as out of
-    date.
+    settled from that purchase and takes a purchase change as an open one
+    does (ruling **plan#4901**), so the state is planted on it as it stands.
+    So the default press is a fence that does not fire here, and these cases
+    are what hold that: with the revision test deleted, each Undo instead
+    reaches the teardown and is refused as out of date.
     """
 
     @staticmethod
     def _its_payback_matched_and_reverted(seed_user, created):
         """Make the act's purchase the envelope's last card purchase, its payback matched.
 
-        On a Projected envelope: the purchase flagged CC as the old edit tick
-        flagged it (its payback created in the next period), the
+        Whatever the envelope's status: the purchase flagged CC as the old
+        edit tick flagged it (its payback created in the next period), the
         payback's payment matched to a CARD PAYMENT line by a SECOND act, and
         the payback set back to Projected, which keeps that payment un-dated
         and the second act on it -- the one shape in which deleting the last
@@ -541,14 +541,12 @@ class TestTheUndoFreesNoLineAnotherActHolds:
 
         Args:
             seed_user: The seeded user bundle.
-            created: The create arm's result, its envelope Projected.
+            created: The create arm's result.
 
         Returns:
             ``(payback_id, payment_line_id)``.
         """
-        projected = ref_cache.status_id(StatusEnum.PROJECTED)
         envelope = db.session.get(Transaction, created.transaction_id)
-        assert envelope.status_id == projected
         a_later_period(seed_user)
         db.session.flush()
         flag_old_purchase(db.session.get(TransactionEntry, created.entry_id))
@@ -568,7 +566,9 @@ class TestTheUndoFreesNoLineAnotherActHolds:
             ),
             a_scope(seed_user),
         )
-        transaction_service.apply_requested_status(payback, projected)
+        transaction_service.apply_requested_status(
+            payback, ref_cache.status_id(StatusEnum.PROJECTED),
+        )
         db.session.commit()
         return payback.id, payment_line.id
 
@@ -618,26 +618,18 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     ):
         """Route 2: the line recorded into a new envelope the act created.
 
-        The act closes the envelope it mints on the bank's day, and a settled
-        envelope refuses the CC tick (it moves its purchase's money between
-        accounts, so it is cost-bearing), so the owner sets the envelope back
-        to Projected first.
+        The act closes the envelope it mints on the bank's day, from the
+        purchase it records, so its purchase is flagged CC while it stands
+        paid (ruling plan#4901).
         """
         created = _record(
             seed_user, _a_swipe(seed_user),
             new_envelope=_a_new_envelope(seed_user),
         )
         db.session.commit()
-        with pytest.raises(ValidationError, match="has settled"):
-            entry_service.update_entry(
-                created.entry_id, seed_user["user"].id, on_card=True,
-            )
-        db.session.rollback()
-        transaction_service.apply_requested_status(
-            db.session.get(Transaction, created.transaction_id),
-            ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
+        assert db.session.get(
+            Transaction, created.transaction_id,
+        ).status.is_settled
         payback_id, payment_line_id = self._its_payback_matched_and_reverted(
             seed_user, created,
         )

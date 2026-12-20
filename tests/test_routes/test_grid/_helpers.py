@@ -118,7 +118,7 @@ def _summary_columns(
     producer cannot reach every arm of the render at every step: plan step
     X-c2b1 could not put a figure in "Timing & true-ups" at all, and X-g3a
     cannot put one in "Contributions" for ANY fixture -- the grid's kind gate
-    admits only INTEREST accounts and ``contribution_events`` returns ``[]``
+    admits only INTEREST accounts and ``contribution_tier`` is empty
     for every kind but INVESTMENT.  A row whose template nobody ever executed
     would arrive at the cutover unproven, and the cutover is the commit where
     money moves.

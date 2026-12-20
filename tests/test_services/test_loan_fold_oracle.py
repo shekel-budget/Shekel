@@ -52,7 +52,7 @@ import pytest
 from app.models.loan_features import RateHistory
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
-from app.services import loan_ledger, loan_loaders, loan_resolver
+from app.services import loan_ledger, loan_loaders
 from app.services.balance_at._fold import fold_loan_balances
 from app.services.rate_period_engine import period_for_date
 from tests import _ledger_reads
@@ -209,9 +209,11 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # Prove the ARM step is LIVE (not a no-op both producers share): the
             # resolver both the fold and the posted split read accrues at 9%
             # after the change and 6% before it.
-            rate_periods = loan_resolver.resolve_periods(
+            rate_periods = loan_ledger.resolve_periods(
                 loan_loaders.load_loan_params(loan.id),
-                loan_loaders.load_rate_changes(loan.id),
+                loan_loaders.rate_change_records(
+                    loan_loaders.load_rate_history(loan.id),
+                ),
             )
             assert period_for_date(
                 rate_periods, date(2026, 2, 15),
@@ -327,7 +329,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # precedes the 2026-03-15 true-up, the boundary this shape names.
             params = loan_loaders.load_loan_params(loan.id)
             shadows = loan_loaders.settled_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )
             assert loan_loaders.loan_payment_due_date(
                 shadows[0], params.payment_day,
@@ -359,7 +361,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             db.session.commit()
             params = loan_loaders.load_loan_params(loan.id)
             shadows = loan_loaders.settled_income_legs(
-                loan.id, seed_user["scenario"].id, options=(),
+                loan.id, seed_user["scenario"].id,
             )
             due = loan_loaders.loan_payment_due_date(
                 shadows[0], params.payment_day,

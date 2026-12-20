@@ -49,7 +49,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     MovementFigureSourceEnum,
-    PostingSourceEnum,
     SettledDayBasisEnum,
     StatusEnum,
 )
@@ -75,8 +74,9 @@ from app.utils.log_events import (
 from tests._cards import add_savings, move_definition_to_checking
 from tests._ledger_reads import (
     ledger_net,
+    lines_net,
     linked_key_of,
-    source_lines,
+    unbudgeted_lines,
 )
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -828,13 +828,11 @@ class TestTheGapClosesByThePayment:
         posted correction -- its true-up legs dated 1/10, not the pay period's
         net -- is the books-vs-bank difference: 880 - 1,000 = -$120.00 before
         the tick, $0.00 after.  Savings' cash facts and posted ledger do not
-        move -- the money was never Savings'.  (The per-day read is inline, as
-        ``test_anchor_settle_partition`` reads one: ``_ledger_reads`` has the
-        per-PERIOD one only, and ``linked_net_by_date`` would net the
-        payment's own leg in.)  Re-expressed by ruling plan#3104 (module
-        docstring): the statement is Checking's and the row's account
-        Savings, where they were the card's (asserted -$500 on 1/5 and -$620
-        on 1/10) and Checking.
+        move -- the money was never Savings'.  (The per-day read is inline:
+        ``linked_net_by_date`` would net the payment's own leg in.)
+        Re-expressed by ruling plan#3104 (module docstring): the statement is
+        Checking's and the row's account Savings, where they were the card's
+        (asserted -$500 on 1/5 and -$620 on 1/10) and Checking.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -855,15 +853,11 @@ class TestTheGapClosesByThePayment:
 
             def correction():
                 """The 1/10 assertion's OWN correction: its true-up lines dated 1/10."""
-                return sum(
-                    (
-                        line.amount for line in source_lines(
-                            db.session, checking_key, scenario_id,
-                            PostingSourceEnum.ACCOUNT_TRUEUP,
-                        )
-                        if line.entry_date == _OBSERVED_ON
-                    ),
-                    Decimal("0.00"),
+                return lines_net(
+                    line for line in unbudgeted_lines(
+                        db.session, checking_key, scenario_id,
+                    )
+                    if line.entry_date == _OBSERVED_ON
                 )
 
             savings_facts = settled_cash_facts(savings_id, scenario_id)

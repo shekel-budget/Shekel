@@ -744,7 +744,7 @@ def outstanding_rows(
 
     **The one consumer it was KEPT for is GONE, and the option is not**
     (plan step ``pay_calendar:C13-b``).  It was kept for a single line --
-    ``transaction_service._settle.settle_from_entries`` logging
+    ``transaction_service._envelope_close.settle_from_entries`` logging
     ``txn.pay_period.user_id`` -- and that line reads ``txn.user_id`` now, so
     no code this loader feeds names the relationship any more.  Three reads in
     ``loan_posting_service._payments`` moved the same way in the same step.

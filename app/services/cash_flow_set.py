@@ -121,7 +121,6 @@ from app.services.transfer_legs import (
     grid_transfer_legs,
     preload_side_records,
 )
-from app.utils.amount_relationships import transfer_pricing_load_options
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -619,7 +618,10 @@ class PlanScope:
 
 
 def load_plan_items(
-    scope: PlanScope, row_loads: tuple[LoaderOption, ...], *,
+    scope: PlanScope,
+    row_loads: tuple[LoaderOption, ...],
+    transfer_loads: tuple[LoaderOption, ...],
+    *,
     side_records: bool = False,
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
@@ -636,6 +638,16 @@ def load_plan_items(
     each screen's *row_loads*, the one argument a screen passes that is a
     row's alone; no screen's :class:`PlanScope` would change.
 
+    **Each table's loads are the screen's, and only for a read of its own**
+    (task plan#4569, rulings plan#4121 and plan#4123).  What pricing reads is
+    the amount model's to load: each of its set doors re-selects what the
+    parents it is handed miss, so a load a screen applied for pricing's
+    sake would be a second home of the door's.  Until that task this loader
+    applied ``transfer_pricing_load_options`` to every screen's transfers, the
+    grid's, the dashboard's, the calendar's and the Spending report's alike;
+    the dashboard's bills were the one screen reading a transfer's period of
+    their own, so it is the one whose *transfer_loads* names it.
+
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
     :func:`~app.services.transfer_legs.key_order` (finding **plan#2186**).
@@ -644,18 +656,17 @@ def load_plan_items(
     one state showed reversed (the X-bi-6-5 kit, 2026-10-29).
 
     One statement for the rows and one for the transfers, each with what its
-    loader options select in (a transfer's pricing chain reads its period);
-    none at all for a window that :attr:`~Paychecks.selects_nothing`; one
-    more for *side_records*.
+    loader options select in; none at all for a window that
+    :attr:`~Paychecks.selects_nothing`; one more for *side_records*.
 
     Args:
         scope: The screen's :class:`PlanScope`.
         row_loads: The loader options for what the screen's readers read off
-            a ROW (each screen keeps its own).  A transfer carries
-            :func:`~app.utils.amount_relationships
-            .transfer_pricing_load_options` for every screen: the chain a
-            side's price walks, and the period a bill reads; its endpoints,
-            status and category are ``lazy="joined"`` on the model.
+            a ROW (each screen keeps its own).
+        transfer_loads: The loader options for what the screen's readers read
+            off a TRANSFER, ``()`` for a screen reading none: a transfer's
+            endpoints, status and category are ``lazy="joined"`` on the
+            model, and what its price reads the amount model loads.
         side_records: ``True`` for a screen whose readers read a side's
             RECORD (the Spending report's timeliness): every side's record is
             pre-loaded in one statement
@@ -682,7 +693,7 @@ def load_plan_items(
         )
     transfers = (
         _scoped(scope, Transfer)
-        .options(*transfer_pricing_load_options())
+        .options(*transfer_loads)
         .filter(touched_transfers_clause(scope.cash_flow))
     )
     loaded_rows = rows.order_by(Transaction.id).all()

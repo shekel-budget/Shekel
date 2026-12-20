@@ -358,9 +358,8 @@ class FiledRow:
     of settle checkboxes belongs to, on a screen whose instruction is "tick
     everything your statement shows" -- a mislabelled block is a wrong input to
     a money decision, not a wrong figure.  And the crossing becomes
-    unconstructible for the NEXT caller: ``budget.journal_entries`` carries a
-    ``pay_period_id`` too and plan step ``pay_calendar:C7`` opens it, and a
-    caller that holds ids rather than a row is exactly where this shape
+    unconstructible for the NEXT caller: a caller that holds ids rather than a
+    row is exactly where this shape
     reappears -- next time possibly at a site that computes.
 
     **The fields are KEYWORD-ONLY, and that is the guarantee rather than a
@@ -370,8 +369,8 @@ class FiledRow:
     object and cannot cross it.
 
     **It carries the TABLE because more than one names a pay period.**
-    ``budget.transactions``, ``budget.transfers`` and ``budget.journal_entries``
-    all hold a ``pay_period_id``, and the refusal below has to say which row it
+    ``budget.transactions`` and ``budget.transfers`` both hold a
+    ``pay_period_id``, and the refusal below has to say which row it
     is talking about: the id spaces overlap, so "id=5" without a table sends a
     reader to the wrong row.  The message said ``transaction`` outright until
     C4-a-5 gave the recurrence conflict chooser -- which builds rows for

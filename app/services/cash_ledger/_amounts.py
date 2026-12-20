@@ -30,7 +30,7 @@ transfer is and the leg twins this module carried (``leg_contribution_of``,
 *The cheap accessor had a budget twin too -- ``owned_amount`` -- and plan step
 X-bu DELETED it: a public accessor answering "what is this row's plan" from the
 ``estimated_amount`` column is a second spelling of what
-:func:`._amount_source.resolve_transaction_amount` answers, and the two parted
+:func:`._amount_source._resolve_transaction_amount` answers, and the two parted
 on a row a cutover had declared DERIVED (finding **BAL-462**).  Its body is now
 rule 1's own arm.  The accessor was ``owned_contribution`` and carried the SAME
 shape at its fall-through; plan step **X-bx** deleted that too (finding
@@ -71,17 +71,17 @@ wrote nothing back (finding **N-224**).  Plan step X-au-g-2c-2 deleted its LOAN
 half by declaring every transfer shadow DERIVED; plan step **X-au-d** deleted
 the SALARY half the same way.  With no stored figure left to supersede,
 ``display_amounts_by_id`` was ``amounts_by_id`` and ``income_amount`` was
-``contribution_of`` -- two spellings of one walk, which ``CLAUDE.md`` rule 14
+``_contribution_of`` -- two spellings of one walk, which ``CLAUDE.md`` rule 14
 resolves by deleting a spelling rather than keeping them in step.  What the
 callers ask now is the resolver directly.
 
 Two rule families live here, split by the question they answer.
 
 What a parent is worth while it is still PROJECTED -- a reservation, money not
-yet gone -- is :func:`contribution_of` for an ordinary row or a transfer and
+yet gone -- is :func:`_contribution_of` for an ordinary row or a transfer and
 :func:`_entry_aware_amount` for a row carrying purchases, the second being the
 envelope reservation rather than a second amount rule.  A still-projected
-TRANSFER is worth to each of its two accounts what :func:`contribution_of` of
+TRANSFER is worth to each of its two accounts what :func:`_contribution_of` of
 the transfer answers, its resolved amount (plan step **X-bi-6a**, ruling
 **R-BAL13**: the same figure the TRANSFER rule answered for the shadow row a leg
 replaced, read from the parent without the shadow in between).
@@ -112,10 +112,13 @@ the fence had ruled all four explicit non-producers.  (The override map itself
 is gone as of plan step X-au-d, above; the reason the valuations live together
 is not.)  A producer module holding
 the valuation rules is what stranded them (finding N-30) -- and
-:func:`_entry_checking_impact` is the formula behind the grid-vs-savings
-divergence (F-002 Pair C / E-25), which a sibling module documented itself as
+the reservation formula was the one behind the grid-vs-savings divergence
+(F-002 Pair C / E-25), which a sibling module documented itself as
 "mirroring".  One home is what stops two producers agreeing by coincidence;
-D1c deleted that mirror, so the formula now has a single caller and is private.
+D1c deleted that mirror.  *The formula left this module at plan step
+balance:X-ax*: an envelope's unspent budget is also what a settled one carries
+forward, so it is :func:`._carry.unspent_budget`, one producer read by the
+reservation here and by the carry.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data
 in, ``Decimal`` out; no Flask import, no writes.
@@ -141,18 +144,16 @@ from app.services.row_valuation import (  # pylint: disable=unused-import
 )
 from app.utils.balance_predicates import is_projected
 
-from app.services.transfer_legs import (
-    PlanItem,
-    PlanParent,
-    cell_key,
-    parent_of,
-)
+from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._amount_source import (
     AmountBasis,
-    resolve_amount,
-    resolve_transaction_amount,
+    _resolve_amount,
+    _resolve_transaction_amount,
 )
+from ._carry import unspent_budget
+from ._input_graph import VALUATION
+from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 
 @dataclass(frozen=True)
@@ -310,7 +311,7 @@ def contributed_amount(txn, resolved: Decimal) -> Decimal:
     Args:
         txn: The row being valued.
         resolved: What its amount resolves to
-            (:func:`~._amount_source.resolve_transaction_amount`).
+            (:func:`~._amount_source._resolve_transaction_amount`).
 
     Returns:
         ``0`` for a row that contributes nothing, what the row RECORDED as
@@ -333,7 +334,7 @@ def contributions_by_key(
     index holds rows and legs side by side.  ``contributions_by_id`` and its
     leg twin ``leg_contributions_by_key`` (leaf ``X-bi-6-1b``) were the two
     halves of it until that ruling.  It values each parent through
-    :func:`contribution_of`, resolving only the parents that reach the amount
+    :func:`_contribution_of`, resolving only the parents that reach the amount
     model at all -- so the paycheck engine runs once per read pass rather than
     once per row (finding **N-228**).
 
@@ -351,13 +352,18 @@ def contributions_by_key(
     read.  There is deliberately no ``.get(key, default)`` shape: a default
     here is a fabricated figure in a money path.
 
+    **It loads what it values before it values** (plan step plan#4093,
+    ruling plan#4121), as :func:`~._amount_source.amounts_by_key` does, over
+    :data:`~._input_graph.VALUATION`: the pricing graph
+    plus a settled row's entries, the record it is worth.  The load and the
+    walk are the set door's one body (:func:`._inputs._priced_each`), which
+    :func:`contributions_by_key_or_none` reads too.
+
     Args:
-        items: The loaded rows and transfer legs to value, the legs' parents
-            loaded with
-            :func:`~app.utils.amount_relationships.transfer_pricing_load_options`.
-            They may span accounts -- the basis is keyed on the owner, not on
-            one account -- but every one must belong to *basis*'s owner and
-            scenario.
+        items: The rows and transfer legs to value, loaded in whatever shape
+            the caller's own reads needed.  They may span accounts -- the
+            basis is keyed on the owner, not on one account -- but every one
+            must belong to *basis*'s owner and scenario.
         basis: The read pass's :class:`~._amount_source.AmountBasis`.
 
     Returns:
@@ -366,17 +372,51 @@ def contributions_by_key(
         moves the account.
 
     Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.  A refusal is never a fallback (see
-            :mod:`app.services.cash_ledger._amount_source`).
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole and the
+            items after it are not valued.  A refusal is never a fallback
+            (see :mod:`app.services.cash_ledger._amount_source`).
         UnsupportedStateError: From the resolver, for a salary-linked row
             whose profile is in a state the tax law does not list (plan step
             salary:X-at-3).
     """
-    return {
-        cell_key(item): contribution_of(parent_of(item), basis)
-        for item in items
-    }
+    return _first_refusal_raised(
+        _priced_each(items, basis, VALUATION, _contribution_of),
+    )
+
+
+def contributions_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal | None]":
+    """Return :func:`contributions_by_key`'s map, ``None`` for an item it cannot value.
+
+    **Its per-item form** (ruling plan#4557), as
+    :func:`~._amount_source.amounts_by_key_or_none` is the amounts door's:
+    the same body (:func:`._inputs._priced_each`), one load for the whole
+    set, and a refused item answers ``None`` alone where
+    :func:`contributions_by_key` refuses the set.  For the settle
+    composition's per-item form (``transaction_service
+    .settle_amounts_by_key_or_none``), which the statement matcher prices
+    its offer list through, counting an item it cannot price rather than
+    hiding it or refusing the screen (finding **N-302**'s shape).  ``None``
+    is never a figure: the caller says what an unvalued item means.
+
+    Args:
+        items: The rows and transfer legs to value, as
+            :func:`contributions_by_key` takes them.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        ``{cell_key: Decimal | None}`` covering every item.
+
+    Raises:
+        UnsupportedStateError: From the resolver, as
+            :func:`contributions_by_key` raises it: no caller answers it
+            per item.
+    """
+    return _refusals_as_none(
+        _priced_each(items, basis, VALUATION, _contribution_of),
+    )
 
 
 def whole_amounts_by_key(
@@ -397,7 +437,8 @@ def whole_amounts_by_key(
     Args:
         items: The loaded rows and transfer legs, as
             :func:`contributions_by_key` takes them, a row with its
-            ``entries`` loaded or loadable.
+            ``entries`` loaded or loadable.  One load for the whole set, as
+            every set door's (:func:`._inputs._priced_each`).
         basis: The read pass's :class:`~._amount_source.AmountBasis`.
 
     Returns:
@@ -406,21 +447,21 @@ def whole_amounts_by_key(
         zero (ruling **bank_import:R-II**).
 
     Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole.
         UnsupportedStateError: From the resolver, as
             :func:`contributions_by_key` raises it.
     """
-    return {
-        cell_key(item): _whole_amount(parent_of(item), basis) for item in items
-    }
+    return _first_refusal_raised(
+        _priced_each(items, basis, VALUATION, _whole_amount),
+    )
 
 
 def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Return what one parent comes to in all: its purchases and its unspent budget.
 
     Only a still-Projected row holding purchases has both halves; every other
-    parent, a settled envelope included, is worth :func:`contribution_of`.
+    parent, a settled envelope included, is worth :func:`_contribution_of`.
 
     Args:
         parent: The plan row or transfer.
@@ -435,7 +476,7 @@ def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     return held + purchases_total(parent.purchases)
 
 
-def contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
+def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Value one parent against *basis*, resolving it only if it must.
 
     The per-parent body of :func:`contributions_by_key`, and the ONE
@@ -443,7 +484,7 @@ def contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     parent is worth WITHOUT a producer -- ``0`` for one that does not
     contribute, the figure it RECORDED once it has settled
     (:func:`~app.services.row_valuation.fixed_contribution`) -- else its
-    resolved amount (:func:`~._amount_source.resolve_amount`).
+    resolved amount (:func:`~._amount_source._resolve_amount`).
 
     That ordering is the point rather than an optimisation: an excluded row is
     worth ``$0.00`` and its derived amount has no producer to answer it, so a
@@ -453,6 +494,12 @@ def contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     these two steps over a leg's parent (leaf ``X-bi-6-1b``) until that
     ruling, and ``planned_leg_contribution`` restated the second alone for
     the cash fold's legs, which are never settled (plan step **X-bi-6a**).
+
+    **Private since plan#4093** (ruling plan#4123): it reads what it is
+    handed and loads nothing, so a caller values a SET through
+    :func:`contributions_by_key` (or the plan door,
+    :func:`._flows.planned_deltas`), whose load runs first, one parent being
+    a set of one.
 
     Args:
         parent: The plan row or transfer being valued
@@ -469,107 +516,23 @@ def contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     fixed = fixed_contribution(parent)
     if fixed is not None:
         return fixed
-    return resolve_amount(parent, basis)
-
-
-def _entry_checking_impact(entries, estimated_amount: Decimal) -> Decimal:
-    """An envelope's UNSPENT BUDGET: what its plan still holds back.
-
-    The core of the entry-aware reduction, with exactly ONE caller:
-    :func:`_entry_aware_amount` below, which owns the empty-entries
-    short-circuit.
-
-    **It is private, and D1c is what made that the honest answer.**  It was
-    public for one documented reason -- ``balance_resolver`` held a second copy
-    of the reduction (``_entry_aware_amount_dated``) and reached in here for the
-    shared bucketing so the two paths "could not drift between the two balance
-    paths".  D1c deleted that copy, so there is no second path to keep in step,
-    and a public name justified by a caller that no longer exists is the
-    stale-rationale shape finding N-30 is about.  Being private also retires its
-    W9909 ruling -- structure doing what a fence entry was doing, which is the
-    whole point of Phase D.
-
-    One expression::
-
-        impact = max(estimated_amount - sum(entries), 0)
-
-    -- the budget less EVERY purchase recorded against it, debit or card,
-    posted or not, floored at zero.  A purchase already recorded is not
-    budget still to spend, whichever account its money leaves through and
-    whether or not the bank has been seen to take it.
-
-    **This was a three-bucket reservation through plan step ``X-bi-3e``, and
-    ruling R-BAL77 is what reduced it** (plan step ``balance:X-bi-4a``).  It
-    read ``max(E - P - C, U)`` -- the budget less the POSTED debits (already
-    cash movements of their own, ruling **R-FM**) and the card purchases
-    (which leave through a CC Payback sibling), floored at the UNPOSTED
-    debits, so an envelope could never reserve less than the purchases nobody
-    had yet seen leave.  That floor was the projection's only home for an
-    un-dated purchase, and it lived inside the PROJECTED row's valuation --
-    which is why a purchase under a CLOSED envelope had to be booked by the
-    row's own leg on the close day instead, a second home for the same
-    dollars.  The identity this docstring already carried is what split
-    them::
-
-        max(E - P - C, U)  ==  U + max(E - P - C - U, 0)
-                           ==  U + max(E - sum(entries), 0)
-
-    -- exact for EVERY sign of ``U`` (a refund is a negative purchase, ruling
-    **bank_import:R-II**), checked exhaustively over the four terms.  The
-    first term, ``U``, is now the account's movements IN FLIGHT
-    (:func:`~._events.in_flight_movements`), one plan item per un-dated
-    purchase whatever its parent's status; the second is this function.  So
-    an envelope budgeting `$100.00` with a `$120.00` posted purchase and a
-    `$40.00` refund not yet posted holds back ``max(100 - 80, 0) = 20.00``
-    here and ``-40.00`` in flight: the refund arrives (`+40.00`) and `$20.00`
-    of the budget is still expected to leave -- the same ``-20.00`` the
-    three-bucket form answered, in two items that each say what they are.
-
-    **What this does NOT ask, and why**: whether a purchase has POSTED.  That
-    question moved out of here twice before it left entirely -- a stored
-    ``is_cleared`` boolean written by a bulk UPDATE at every true-up, then a
-    derivation against the account's latest asserted day (ruling R-DH (d)),
-    then the RECORDED statement (ruling R-FL) -- and ruling R-FM made a
-    posted purchase a cash movement of its own in the walk, on its own day,
-    where :class:`~._clearing.StatementCoverage` asks which statement cleared
-    it.  A purchase not yet posted is a movement in flight, held by the plan
-    beside this.  So this reduction asks one fact about the row in front of
-    it -- what has been recorded against its budget -- and no fact about the
-    account or the bank.
-
-    This function sees whatever entry set it is handed and applies the
-    reduction to all of it.  Short-circuiting an empty set belongs to the
-    caller, and there is exactly one, so that decision is made once rather than
-    kept in step across two paths.
-
-    Args:
-        entries: An iterable of entry rows, each exposing ``amount``
-            (Decimal).  The caller is responsible for short-circuiting an
-            empty sequence before calling.
-        estimated_amount: Decimal -- the transaction's budgeted amount,
-            the ceiling the recorded purchases reduce.
-
-    Returns:
-        Decimal -- the budget this envelope still holds back from the account,
-        never negative.
-    """
-    spent = sum((entry.amount for entry in entries), Decimal("0"))
-    return max(estimated_amount - spent, Decimal("0"))
+    return _resolve_amount(parent, basis)
 
 
 def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     """Compute the checking-balance impact of one still-planned expense parent.
 
     The parent is a row, or the transfer a cash-fold expense leg is priced as
-    (ruling **plan#1983**, ``sum_projected``).  The reservation below is a
+    (ruling **plan#1983**, ``_flows.planned_deltas``).  The reservation below is a
     row's: a transfer holds no purchase (``Transfer.purchases``), so it takes
-    the empty-purchases arm and is worth :func:`contribution_of`, its resolved
+    the empty-purchases arm and is worth :func:`_contribution_of`, its resolved
     amount.
 
     For projected expenses with entries (loaded eagerly or lazy-loaded on
     demand), the row is worth its UNSPENT BUDGET -- the plan less every
     purchase recorded against it, floored at zero
-    (:func:`_entry_checking_impact`)::
+    (:func:`._carry.unspent_budget`, which a settled envelope's carry reads
+    too)::
 
         checking_impact = max(estimated_amount - sum(purchases), 0)
 
@@ -620,13 +583,14 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     production: the grid eager-loaded entries and computed the
     reduction; /savings did not and got back ``estimated_amount``
     unchanged.  E-25's correction put the eager load inside the
-    LOADER rather than leaving it to each consumer, and plan step X-g4b
-    left that property where the fold reads: every row this rule is
-    handed comes from
-    :func:`app.services.cash_ledger._facts._unwindowed_contributing_rows`,
-    which issues ``selectinload(Transaction.entries)`` for both halves
-    of the event stream, so this function never sees an unloaded
-    relationship from a routed caller.  A TRANSFER answers ``purchases``
+    LOADER rather than leaving it to each consumer, and plan step
+    plan#4541 put it inside the amount model: every row this rule is
+    handed comes through the plan door
+    (:func:`app.services.cash_ledger._flows.planned_deltas`), which loads
+    a still-Projected expense's entries over
+    :data:`~._input_graph.PROJECTION` before it prices,
+    so this function never sees an unloaded relationship from a routed
+    caller.  A TRANSFER answers ``purchases``
     itself, with ``()``, as a row answers it.  The remaining
     ``getattr(txn, "purchases", ())`` access below covers two safe cases:
 
@@ -700,7 +664,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     read from until the amount model made it NULL for a derived row, and an
     envelope generated by a recurring definition is exactly such a row once the
     template cutover (X-au-e) lands -- so the ceiling the three buckets reduce is
-    :func:`~._amount_source.resolve_transaction_amount`'s answer, which for a row
+    :func:`~._amount_source._resolve_transaction_amount`'s answer, which for a row
     that owns its figure IS that column.  It is the same figure
     :func:`contributed_amount` would return for the row absent entries, so the
     two arms of this function cannot come to price one row two ways.
@@ -712,14 +676,14 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
             or absent (test fake); or a still-projected transfer, the parent
             of a cash-fold leg, whose ``purchases`` are ``()``
             (``Transfer.purchases``: a side's movement is a record, never a
-            purchase), so it is worth :func:`contribution_of`, its resolved
+            purchase), so it is worth :func:`_contribution_of`, its resolved
             amount.
         basis: The account's :class:`~._amount_source.AmountBasis` -- the amount
             basis every arm prices through.  It carried the account's
             :class:`~._clearing.StatementCoverage` beside it until plan step
             X-f3b, in a ``ProjectedBasis`` wrapper; the reservation is the
             fact that needed it, and it no longer asks (see
-            :func:`_entry_checking_impact`), so the wrapper went with it.
+            :func:`._carry.unspent_budget`), so the wrapper went with it.
 
     Returns:
         Decimal -- the amount this transaction contributes to checking
@@ -745,7 +709,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     # attribute, and that spy still fails when the two guards are swapped --
     # verified by making the swap.
     if not entries:
-        return contribution_of(txn, basis)
+        return _contribution_of(txn, basis)
 
     # Only apply the entry formula to projected transactions.
     # Settled, cancelled, and credit statuses are already handled
@@ -756,10 +720,9 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     # Projected-only filters in this package and in the balance
     # resolver.
     if not is_projected(txn):
-        return contribution_of(txn, basis)
+        return _contribution_of(txn, basis)
 
     # Hold back what is unspent.  The reservation formula lives once, in
-    # ``_entry_checking_impact`` (E-27).
-    return _entry_checking_impact(
-        entries, resolve_transaction_amount(txn, basis),
-    )
+    # ``_carry.unspent_budget`` (E-27), the same figure a settled envelope's
+    # carry rolls forward.
+    return unspent_budget(_resolve_transaction_amount(txn, basis), entries)

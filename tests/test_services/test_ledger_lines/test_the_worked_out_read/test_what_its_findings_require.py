@@ -14,8 +14,6 @@ from app.enums import (
     InterestAccrualConventionEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
     StatusEnum,
 )
 from app.exceptions import ValidationError
@@ -24,7 +22,7 @@ from app.models.account import AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service, transfer_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services.cash_ledger import account_opening_fact, settled_cash_facts
 from app.services.ledger_lines import (
     LedgerLine,
     category_key,
@@ -45,16 +43,21 @@ from tests._test_helpers import (
     typed,
 )
 
-from ._helpers import _TODAY, _read, _lines_of, _source, _kind
+from ._helpers import _TODAY, _budgeted, _read
 from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
 
 
 def _true_ups_of(lines, account):
-    """Return the amounts of *account*'s own true-up lines, in the read's order."""
+    """Return the amounts of *account*'s own true-up lines, in the read's order.
+
+    The lines no paycheck budgets, but the opening's, which is the one on the
+    day the account's books opened: no case here checks a balance on that day.
+    """
+    opened_on = account_opening_fact(account.id).opened_on
     return [
         line.amount for line in lines
         if line.key == linked_key(account)
-        and line.source_kind_id == _source(PostingSourceEnum.ACCOUNT_TRUEUP)
+        and line.budgeted_period_id is None and line.entry_date != opened_on
     ]
 
 
@@ -203,10 +206,9 @@ class TestASourceThatLeftHasNoLine:
                 txn, settle_day=an_entered_day(_TODAY - timedelta(days=1)),
             )
             _db.session.flush()
-            (movement,) = txn.covering_movements
             settled = _read(seed_user)
             assert sorted(
-                line.amount for line in _lines_of(settled, movement.id)
+                line.amount for line in _budgeted(settled)
             ) == [Decimal("-148.32"), Decimal("148.32")]
             assert _true_ups_of(settled, checking) == [Decimal("4148.32")]
 
@@ -239,9 +241,7 @@ class TestASourceThatLeftHasNoLine:
                 seed_user, _db.session, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
-            assert len([
-                line for line in _read(seed_user) if line.movement_id
-            ]) == 4
+            assert len(_budgeted(_read(seed_user))) == 4
 
             leave(xfer)
             _db.session.flush()
@@ -277,7 +277,7 @@ class TestASourceThatLeftHasNoLine:
             )
             posted = _read(seed_user)
             assert sorted(
-                line.amount for line in _lines_of(posted, purchase.id)
+                line.amount for line in _budgeted(posted)
             ) == [Decimal("-40.00"), Decimal("40.00")]
             assert _true_ups_of(posted, checking) == [Decimal("4040.00")]
 
@@ -333,10 +333,9 @@ class TestAMovedSettleDayIsReadWhereItLands:
                     txn, txn.status_id, settle_day=an_entered_day(moved_to),
                 )
                 _db.session.flush()
-                (movement,) = txn.covering_movements
                 lines = _read(seed_user)
                 assert {
-                    line.entry_date for line in _lines_of(lines, movement.id)
+                    line.entry_date for line in _budgeted(lines)
                 } == {moved_to}, f"moved to {moved_to}"
                 assert _true_ups_of(lines, checking) == [true_up]
 
@@ -367,8 +366,7 @@ class TestATransferHasOneRule:
         """$250.00 Checking -> Savings: two movements, four lines, one rule.
 
         From-side ``{Checking -250.00, Transit +250.00}``, to-side
-        ``{Savings +250.00, Transit -250.00}``, each under the
-        ``transfer_movement`` source and the ``transfer`` leg kind, in the
+        ``{Savings +250.00, Transit -250.00}``, each in the
         transfer's paycheck on its own record's day; the transit line nets
         to zero.  No other line comes from a movement.  Each side's cash line
         is the cash fold's fact for the same movement (``settled_cash_facts``,
@@ -387,26 +385,24 @@ class TestATransferHasOneRule:
             out, back = (leg.record for leg in transfer_sides(xfer))
             assert (out.account_id, back.account_id) == (checking.id, savings.id)
 
-            lines = [line for line in _read(seed_user) if line.movement_id]
+            lines = _budgeted(_read(seed_user))
 
-            moved = _source(PostingSourceEnum.TRANSFER_MOVEMENT)
-            transfer = _kind(PostingKindEnum.TRANSFER)
             assert lines == [
                 LedgerLine(
                     linked_key(checking), xfer.pay_period_id, out.settled_on,
-                    Decimal("-250.00"), moved, transfer, out.id,
+                    Decimal("-250.00"),
                 ),
                 LedgerLine(
                     transit_key(), xfer.pay_period_id, out.settled_on,
-                    Decimal("250.00"), moved, transfer, out.id,
+                    Decimal("250.00"),
                 ),
                 LedgerLine(
                     linked_key(savings), xfer.pay_period_id, back.settled_on,
-                    Decimal("250.00"), moved, transfer, back.id,
+                    Decimal("250.00"),
                 ),
                 LedgerLine(
                     transit_key(), xfer.pay_period_id, back.settled_on,
-                    Decimal("-250.00"), moved, transfer, back.id,
+                    Decimal("-250.00"),
                 ),
             ]
             assert (lines[0].amount, lines[2].amount) == (
@@ -429,9 +425,9 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         """
         with app.app_context():
             envelope = _envelope(seed_user, seed_periods[0], "200.00")
-            refund = _purchase(seed_user, envelope, "-28.29")
+            _purchase(seed_user, envelope, "-28.29")
 
-            lines = _lines_of(_read(seed_user), refund.id)
+            lines = _budgeted(_read(seed_user))
 
             groceries = seed_user["categories"]["Groceries"].id
             assert [(line.key, line.amount) for line in lines] == [
@@ -454,14 +450,11 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         """
         with app.app_context():
             envelope = _envelope(seed_user, seed_periods[0], "200.00")
-            card = _purchase(seed_user, envelope, "60.00", is_credit=True)
-            debit = _purchase(seed_user, envelope, "15.00")
+            _purchase(seed_user, envelope, "60.00", is_credit=True)
+            _purchase(seed_user, envelope, "15.00")
 
-            lines = _read(seed_user)
-
-            assert _lines_of(lines, card.id) == []
             assert sorted(
-                line.amount for line in _lines_of(lines, debit.id)
+                line.amount for line in _budgeted(_read(seed_user))
             ) == [Decimal("-15.00"), Decimal("15.00")]
 
     def test_a_purchase_past_its_envelopes_figure_books_its_whole_figure_out(
@@ -480,26 +473,16 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         """
         with app.app_context():
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
-            purchase = _purchase(seed_user, envelope, "367.62")
+            _purchase(seed_user, envelope, "367.62")
             transaction_service.settle_transaction(envelope)
             _db.session.flush()
 
-            purchase_source = _source(PostingSourceEnum.PURCHASE)
-            lines = [
-                line for line in _read(seed_user)
-                if line.source_kind_id == purchase_source
-            ]
+            lines = _budgeted(_read(seed_user))
 
             groceries = seed_user["categories"]["Groceries"].id
-            assert [
-                (line.movement_id, line.key, line.amount) for line in lines
-            ] == [
+            assert [(line.key, line.amount) for line in lines] == [
+                (linked_key(seed_user["account"]), Decimal("-367.62")),
                 (
-                    purchase.id, linked_key(seed_user["account"]),
-                    Decimal("-367.62"),
-                ),
-                (
-                    purchase.id,
                     category_key(groceries, LedgerAccountClassEnum.EXPENSE),
                     Decimal("367.62"),
                 ),
@@ -516,15 +499,15 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         A $163.95 Groceries envelope closed with nothing spent settles at its
         stated figure, so its close is ONE covering movement of $163.95.  The
         purchase door refuses a $367.62 purchase on it (the control,
-        ``entry_service._reject_settled_addition``: the pair records the
+        ``entry_service.closed_purchases_refusal``: the pair records the
         close twice, ruling R-BAL80), so the case writes it past the door,
         posted today.  Through ``X-bi-3e`` a settled row's own leg netted
         its posted purchases against its recorded figure and negated the
         result, ``-(163.95 - 367.62) = +203.67`` on Checking: an expense row
         publishing an inflow.  Worked out from the records each movement
-        books its own figure in its parent's direction, so Checking's
-        ``purchase`` lines are exactly ``-163.95`` and ``-367.62``, each
-        against Groceries, and none is ``+203.67``.
+        books its own figure in its parent's direction, so the lines a
+        paycheck budgets are exactly Checking's ``-163.95`` and ``-367.62``,
+        each against Groceries, and none is ``+203.67``.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -546,24 +529,18 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             _db.session.add(past_the_door)
             _db.session.flush()
 
-            lines = _read(seed_user)
-
             groceries = category_key(
                 seed_user["categories"]["Groceries"].id,
                 LedgerAccountClassEnum.EXPENSE,
             )
-            for movement, figure in (
-                (close, Decimal("163.95")), (past_the_door, Decimal("367.62")),
-            ):
-                assert [
-                    (line.key, line.amount)
-                    for line in _lines_of(lines, movement.id)
-                ] == [(linked_key(checking), -figure), (groceries, figure)]
-            assert sorted(
-                line.amount for line in lines
-                if line.key == linked_key(checking)
-                and line.source_kind_id == _source(PostingSourceEnum.PURCHASE)
-            ) == [Decimal("-367.62"), Decimal("-163.95")]
+            assert [
+                (line.key, line.amount) for line in _budgeted(_read(seed_user))
+            ] == [
+                (linked_key(checking), Decimal("-163.95")),
+                (groceries, Decimal("163.95")),
+                (linked_key(checking), Decimal("-367.62")),
+                (groceries, Decimal("367.62")),
+            ]
 
 
 class TestALoansTermsAreReadAsTheyStand:
@@ -612,7 +589,7 @@ class TestALoansTermsAreReadAsTheyStand:
             assert in_the_session == fresh
             opening = [
                 (line.key, line.amount) for line in fresh
-                if line.source_kind_id == _source(PostingSourceEnum.LOAN_OPENING)
+                if line.key.record_id == loan.id
             ]
             assert opening == [
                 (linked_key(loan), Decimal("-20000.00")),

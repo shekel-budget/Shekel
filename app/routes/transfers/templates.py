@@ -58,7 +58,7 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.services.balance_at import BalanceContext
-from app.routes._recurrence_conflict_chooser import PreEditTemplateState
+from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
     resolve_recurrence_rule_for_update,
@@ -810,10 +810,10 @@ def _regenerate_and_commit_template(
         template: The TransferTemplate whose field changes are already staged
             in the session.
         before: The template's pre-edit state
-            (:class:`~app.routes._recurrence_conflict_chooser.PreEditTemplateState`)
+            (:class:`~app.routes._recurrence_regenerate.PreEditTemplateState`)
             -- its price history gates the chooser and its
             ``had_recurrence_rule`` gates the sweep; see
-            :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`.
+            :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
         effective_from: Date from which regeneration applies.
         template_id: The template's id, used for redirect kwargs and logging.
         stranding: The route's

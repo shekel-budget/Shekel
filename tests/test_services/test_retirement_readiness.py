@@ -16,8 +16,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import EmployerContributionTypeEnum, RaiseTypeEnum
+from app.enums import (
+    CalcMethodEnum,
+    EmployerContributionTypeEnum,
+    PaycheckLineKindEnum,
+    RaiseTypeEnum,
+)
 from app.models.investment_params import InvestmentParams
+from app.models.paycheck_line import PaycheckLine
 from app.models.pension_profile import PensionProfile
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -369,8 +375,43 @@ class TestComputeReadinessData:
                 if f["account"].id == acct.id
             )
             # It contributes NOTHING ...
-            assert fact["employee_per_period"] == Decimal("0")
+            assert fact["contribution"].amount_set == Decimal("0")
             # ... but something is linked, so the prompt stays off.
+            assert fact["none_linked"] is False
+
+    def test_a_payroll_deduction_alone_reads_as_LINKED(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """$200.00 off each paycheck and no transfer: linked, and $200.00 a check.
+
+        The other half of the presence question the cancelled case above asks.
+        Either link alone keeps the "link a contribution" prompt off, and an
+        account a paycheck funds usually has no transfer at all.
+        """
+        with app.app_context():
+            acct = _build_scenario(db, seed_user)
+            profile = (
+                db.session.query(SalaryProfile)
+                .filter_by(user_id=seed_user["user"].id)
+                .one()
+            )
+            db.session.add(PaycheckLine(
+                salary_profile_id=profile.id,
+                paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(
+                    PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
+                ),
+                calc_method_id=ref_cache.calc_method_id(CalcMethodEnum.FLAT),
+                name="401k",
+                amount=Decimal("200.00"),
+                target_account_id=acct.id,
+            ))
+            db.session.commit()
+
+            [fact] = _readiness(
+                seed_user["user"].id,
+            )["account_contributions"]
+            assert fact["account"].id == acct.id
+            assert fact["contribution"].amount_set == Decimal("200.00")
             assert fact["none_linked"] is False
 
     def test_tax_rate_applied_reduces_pension_and_traditional(

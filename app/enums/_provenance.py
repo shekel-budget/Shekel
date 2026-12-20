@@ -113,7 +113,7 @@ class StatementSourceEnum(enum.Enum):
     disagreed, over 342 shared lines.  So an external id is stored as a
     CORROBORATING fact (``budget.line_source_ids``) rather than as the
     thing identity rests on, and the importer has ONE identity rule instead of
-    one per format -- which is what lets ``X-f6b``'s automated source join
+    one per format -- which is what lets a second source join
     without re-opening the question.
 
     Application code resolves these via ``ref_cache.statement_source_id`` and

@@ -52,7 +52,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     stride reads it (``recurrence._months.months_per_step``).
 
     **``None`` rather than a ``KeyError`` for a value no row names**, unlike
-    :func:`ledger_class_is_debit_normal`, and that is the code table this
+    :func:`recurrence_unit_id`, and that is the code table this
     replaced keeping its answer (``_MONTHS_PER_UNIT.get``): the stride refuses
     a unit with no span (``MonthStepError``), so an unmodelled value is
     refused INSIDE the recurrence package's error hierarchy, not by the cache.

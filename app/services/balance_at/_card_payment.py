@@ -111,8 +111,9 @@ pass's day on, the three amounts a payment dated that day would ask, by the rule
 above and nothing else, so a warning and a scheduled payment read one figure.
 That payment is no row (:class:`_Payment`): it repeats on no payday, has no money
 of its own, and lands where ruling R-G lands a row dated that day
-(:func:`~._landing.landing_day`), so on a due date that is the pass's own day it
-lands the next day and sees a true-up dated that day, as a scheduled row does.
+(:func:`app.utils.plan_landing.landing_day`), so on a due date that is the
+pass's own day it lands the next day and sees a true-up dated that day, as a
+scheduled row does.
 **The saved horizon bounds them**
 (:meth:`~app.services.pay_calendar.PayCalendar.horizon`), because each is a
 warning offering a payment to plan (ruling plan#4116), and a payment can be
@@ -205,6 +206,7 @@ from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, transfer_side_leg
 from app.utils.money import ZERO
+from app.utils.plan_landing import landing_day
 
 from ._assertions import CashAnchorCorrection
 from ._card_credits import (
@@ -229,13 +231,11 @@ from ._card_payment_rule import (
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
-    _item_net,
     _stated_through,
     _WorkedOutRow,
     dated_on_a_card,
 )
 from ._fold import sample_cumulative
-from ._landing import landing_day
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
@@ -714,7 +714,7 @@ class CardPayments:
 
         The payment the card's page plans (``card_statement_payment``) as the
         fold would read it: a transfer into the card dated *asked*'s due date,
-        landing where *asked* does (ruling R-G, :func:`~._landing.landing_day`),
+        landing where *asked* does (ruling R-G, :func:`app.utils.plan_landing.landing_day`),
         and dated after the card's last true-up, which the caller has asked
         (:func:`~._cash_plan._held_by_a_true_up`), so it is no part of that
         figure.  Every worked-out row dated by that day is priced again around
@@ -870,4 +870,4 @@ class CardPayments:
         transfer_id = leg.transfer.id
         if transfer_id in self._priced:
             return self._priced[transfer_id].amount
-        return _item_net(leg, self.plan.basis)
+        return self.plan.deltas[leg]

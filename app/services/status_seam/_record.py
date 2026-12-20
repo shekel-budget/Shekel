@@ -29,6 +29,10 @@ second home, written by the seam from this value until plan step
 a write-side field of :class:`Settlement` and, on a read, the movement's own
 ``account_id`` (:func:`tender_account_id_of`, the seam's one default).
 
+**Its fourth is the CARRY since plan step ``balance:X-ax``** (ruling
+**plan#3973**): the row an envelope's unspent budget rolled into, a write-side
+field the seam puts on the row as its link (``Transaction.rolled_into``).
+
 **The record is read off a PARENT** (ruling **plan#1983**, "price the
 parent, draw the side"): a plan row's off its covering movement, a
 transfer's off its own stored figure, both through :func:`recorded_settlement`,
@@ -61,7 +65,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Settlement:
-    """WHAT a settle records: the figure that moved, who wrote it, and the tender.
+    """WHAT a settle records: the figure that moved, who wrote it, the tender, the carry.
 
     The value a settle door hands the seam (:func:`apply_status_change` for a
     row, the Transfer arm's ``_side.sync_side_records`` for a transfer) so the
@@ -73,7 +77,7 @@ class Settlement:
     **The constructor is where the record's invariants are enforced**, and
     that placement is the point: a rule that cannot be a constraint should be
     a CONSTRUCTOR invariant rather than prose -- a settle door cannot build a
-    malformed record to hand over, so no door can write one.  Three rules
+    malformed record to hand over, so no door can write one.  Four rules
     live here.  A figure names its writer and a writer names a figure (the
     pairing ``ck_transactions_settled_amount_needs_basis`` backstopped while
     the row carried the columns).  A record with no figure is the one whose
@@ -116,6 +120,18 @@ class Settlement:
     door names a tender: each side's record books on its side's endpoint
     (:mod:`._side`).
 
+    **The CARRY is the record's fourth fact** (plan step ``balance:X-ax``,
+    rulings **plan#3973** and **plan#3976**): the row Carry Forward Unpaid
+    rolled this envelope's unspent budget into.  It is stated in the act that
+    closes the envelope because that act is what divides the budget, and the
+    seam writes it beside the settle day it depends on
+    (``ck_transactions_carry_needs_settle_day``).  Only a record whose entries
+    state the figure may carry one, which is the fourth rule the constructor
+    holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
+    and clears none, and a record READ back leaves it ``None``.  What clears
+    the link is the REVERT, which carries no record: the seam drops it with
+    the settle day (ruling **plan#3977**).
+
     Attributes:
         amount: What moved.  ``None`` exactly when the row's own entries
             state the figure -- an envelope closed from its purchases, or a
@@ -131,24 +147,33 @@ class Settlement:
             Credit (``movement_account.the_card``); ``None``
             for the seam's default.  Never set on a ``purchases`` record,
             which writes no movement to book anywhere.
+        rolled_into: The ROW this envelope's unspent budget rolled into, or
+            ``None`` when the settle carried nothing.  The row rather than its
+            id, because a carry may have created it moments ago and not
+            flushed it, and because only the relationship puts the link on
+            the target's loaded ``carried_from``.  Set only on a
+            ``purchases`` record.
     """
 
     amount: Optional[Decimal]
     source: Optional[MovementFigureSourceEnum]
     account_id: Optional[int] = None
+    rolled_into: Optional[Transaction] = None
 
     def __post_init__(self) -> None:
-        """Refuse a record whose figure, source and tender contradict each other.
+        """Refuse a record whose figure, source, tender and carry contradict each other.
 
         Raises:
             ValueError: When a figure arrives with no source, a source with
-                no figure, a figure below zero, or a tender on a record that
-                writes no movement.  A programming error at the call site
+                no figure, a figure below zero, a tender on a record that
+                writes no movement, or a carry on a record that states a
+                figure.  A programming error at the call site
                 rather than a user error, so it is not a ``ValidationError``:
-                no form can express any of the four (every ``settled_amount``
+                no form can express any of the five (every ``settled_amount``
                 field validates non-negative; the settle verb's entries
                 branch ignores a tender as it ignores a figure, and the
-                edit door refuses one on such a row).
+                edit door refuses one on such a row; only carry-forward
+                names a row to roll into).
         """
         if self.amount is not None and self.amount < 0:
             raise ValueError(
@@ -177,6 +202,14 @@ class Settlement:
                 "A 'purchases' settlement writes no covering movement, so it "
                 f"names no tender: account {self.account_id} here would have "
                 "nothing to book on. Each purchase carries its own account."
+            )
+        if self.amount is not None and self.rolled_into is not None:
+            raise ValueError(
+                f"A settlement stating the figure {self.amount} carries "
+                "nothing forward: a carry divides an envelope's budget at what "
+                "its purchases came to, so only a 'purchases' record (amount "
+                "and source both None) names a row its unspent budget rolled "
+                "into."
             )
 
     @property
@@ -651,13 +684,13 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     """Return the figure a RETAINED correction still states, or ``None``.
 
     **The ONE statement of "a human's figure outlives the settle that recorded
-    it"**, asked by :func:`settle_amount` -- what the reconcile panel OFFERS --
-    and by :func:`settle_transaction` -- what a tick BOOKS -- so the two cannot
-    answer differently (plan step X-au-c3, developer 2026-08-17).  It is
-    asked of a PARENT (ruling **plan#1983**): a row, or a transfer, whose
-    :func:`settle_amount` both settle verbs book and the offers show a leg
-    at, and which ``transaction_service.retained_amounts_by_key`` draws on a
-    leg's cell.
+    it"**, asked by ``transaction_service.settle_amounts_by_key`` -- what the
+    reconcile panel OFFERS -- and by :func:`settle_transaction` -- what a tick
+    BOOKS -- so the two cannot answer differently (plan step X-au-c3,
+    developer 2026-08-17).  It is asked of a PARENT (ruling **plan#1983**): a
+    row, or a transfer, whose ``settle_amounts_by_key`` answer both settle
+    verbs book and the offers show a leg at, and which
+    ``transaction_service.retained_amounts_by_key`` draws on a leg's cell.
 
     A revert releases the ASSERTION and keeps what moved
     (``status_seam.apply_status_change``), so a row the user reverted in order
@@ -667,9 +700,10 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
 
     **Both halves are load-bearing, and the first draft had only the second.**
     ``Settlement.from_settle`` honoured a retained correction while
-    :func:`settle_amount` went on pricing the PLAN, so a reverted ``$500.00``
-    bill that had been corrected to ``$245.32`` was OFFERED at ``$500.00`` and
-    BOOKED at ``$245.32`` -- measured end to end through the panel.  Two
+    the settle composition (``settle_amount`` then) went on pricing the PLAN,
+    so a reverted ``$500.00`` bill that had been corrected to ``$245.32`` was
+    OFFERED at ``$500.00`` and BOOKED at ``$245.32`` -- measured end to end
+    through the panel.  Two
     consequences, and the second is worse than the drift: the figure a tick
     booked was one the screen never showed, and because a submitted figure
     counts as a correction only when it DIFFERS from the offer
@@ -683,16 +717,16 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     that has passed, and re-resolving it is strictly better -- the plan may
     legitimately have been re-priced meanwhile.  A ``purchases`` record
     stores no figure, and this is not reached for such a row:
-    :func:`settle_amount` takes the entries branch above it.
+    ``transaction_service.settle_amounts_by_key`` takes the entries branch
+    above it.
 
     **It is :func:`recorded_settlement`'s one-line projection** (plan step
     ``balance:X-bi-4b-1``), so for a row it reads the covering movement -- it
     read the row's two columns through ``X-bi-4a`` "so a whole grid costs no
     ``entries`` load", and the grid loads them
-    (``routes/grid/_items.load_grid_items`` through
-    ``valuation_load_options``; ``companion_service`` likewise), as every
-    batch reader of :func:`~app.services.row_valuation.settled_figure` does
-    since the same step -- and for a transfer its own stored figure.  A
+    (``routes/grid/_items.load_grid_items``; ``companion_service`` likewise),
+    as every batch reader of :func:`~app.services.row_valuation.settled_figure`
+    does since the same step -- and for a transfer its own stored figure.  A
     whole grid asks it per unsettled parent (``retained_amounts_by_key``).
 
     Args:

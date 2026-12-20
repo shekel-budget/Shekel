@@ -216,8 +216,11 @@ EVIDENCE_COPY = {
     #
     # **What replaces it states the RULE and diagnoses nothing**, because the
     # cause is per-import and this map is per-LEVEL: an import lands here
-    # either because the record cannot reach back to its own first day (a
-    # COVERAGE gap) or because the chain behind it is itself unconfirmed.  A
+    # either because the record prices no day at all (a FIRST import, whose
+    # day is assumed) or because the chain behind it is itself unconfirmed.
+    # *A COVERAGE gap was the first of the two until ruling
+    # **bank_import:R-BI35**, since when such a file places no figure and
+    # reaches no rung.*  A
     # first draft said *nothing can confirm it until a self-proving statement
     # is recorded for this account*, which was measured FALSE twice over on
     # 2026-08-25 -- the developer HAS a chained 2026-07-19 export on disk, it
@@ -262,6 +265,25 @@ def _balance_sentence(outcome):
     if outcome.balance is None:
         return "It states no balance, so there was none to check."
     if not outcome.balance.is_anchored:
+        if outcome.balance.opening_known is False:
+            # Nothing recorded PRICES the day before this file or any day in
+            # it, while the record prices other days (ruling
+            # **bank_import:R-BI35**): a coverage gap lies between them, a
+            # span nobody imported.  The remedy is that span, which is what
+            # the sentence points at; the sentence below names a figure the
+            # record REACHED and could not reconcile, which calls for a
+            # different act.
+            # **"Give no balance for", and not "cover"**: a second file
+            # after the gap follows on from the first, whose lines DO cover
+            # the day before it and whose own figure was placed nowhere.
+            return (
+                f"It states {outcome.balance.stated} as of "
+                f"{outcome.balance.stated_on}, but the statements already "
+                f"recorded for this account give no balance for the day before "
+                f"{outcome.declared_start}, so the figure could not be "
+                f"checked and no balance was recorded from it.  Importing "
+                f"the span that is missing lets a later import place one."
+            )
         # **It asserts no cause** (plan step ``bank_import:X-gr``, finding
         # **BI-489**, developer ruling 2026-09-12).  This arm is
         # :func:`~app.services.statement_import.resolve_anchor` finding no
@@ -271,11 +293,15 @@ def _balance_sentence(outcome):
         # short of, and an ordinary export whose lines reach fine while the
         # RECORDED opening is what does not agree.  It read "which its own
         # lines do not reach", the first cause, on files in the second state.
+        # **"Before it was imported" and not "before it"**: the record checked
+        # against may lie INSIDE the file's own days, its opening worked back
+        # from there (rulings **plan#4859** and **plan#4870**).
         return (
             f"It states {outcome.balance.stated} as of "
             f"{outcome.balance.stated_on}, which no day it covers reconciles "
-            f"with what was already recorded before it, so nothing here could "
-            f"place that figure and no balance was recorded from it."
+            f"with what was already recorded before it was imported, so "
+            f"nothing here could place that figure and no balance was recorded "
+            f"from it."
         )
     copy = EVIDENCE_COPY[outcome.balance.evidence]
     placement = (
@@ -307,10 +333,12 @@ def _import_flash(outcome):
     """Return the flash text and category for a successful import.
 
     **A file whose figure the app could not CHECK gets a warning, not a green
-    tick**, and there are three such states.  Two are absences: a file stating
-    no balance at all, and one stating a balance its own lines cannot reach.
-    The third is the one this step added, on the developer's ruling **R-GN**
-    (2026-08-25) -- a placement the app GUESSED.
+    tick**, and there are four such states.  Three are absences: a file
+    stating no balance at all, one stating a balance no day it covers
+    reconciles with what was already recorded, and one the record could not
+    check because a span nobody imported lies between them (ruling
+    **bank_import:R-BI35**).  The fourth is a placement the app GUESSED
+    (ruling **R-GN**, 2026-08-25).
 
     **The evidence level cannot tell a guess from a proof, and reading it alone
     was measured wrong.**  ``uncorroborated`` is minted by two different arms of
@@ -332,8 +360,10 @@ def _import_flash(outcome):
     column had made the developer's permanent normal state -- the badge still
     reads ``uncorroborated`` and the sentence still says nothing has confirmed
     the figure.  It did not remove the warning on a guessed day, which is
-    ACTIONABLE where the other was not: it clears by importing the span that is
-    missing, and it does not depend on that column returning.  Measured on the
+    ACTIONABLE where the other was not: a guess is made only where the record
+    prices no day at all, so the next import that continues this one has a
+    balance to solve against, and that does not depend on that column
+    returning.  Measured on the
     developer's real books 2026-08-25 -- one contiguous recorded run,
     2026-01-02 to 2026-08-21, so his next import's day is SOLVED and reports
     green.
@@ -350,9 +380,10 @@ def _import_flash(outcome):
     **It says which OTHER imports' placements this one released** (plan step
     ``bank_import:X-gr``, finding **BI-488**), the way :func:`_removal_flash`
     has said it for the delete door since ``aa31bedf``.  A fresh line recorded
-    at or before another import's placed day means that placement was worked
-    out without it, so :func:`~app.services.statement_import.record_statement`
-    releases it -- and until this clause the receipt said nothing, leaving the
+    on a day another import's placement was worked out over means that
+    placement was worked out without it, so
+    :func:`~app.services.statement_import.record_statement` releases it --
+    and until this clause the receipt said nothing, leaving the
     owner to learn that an import had taken a checked balance away from an
     earlier one from the imports table's badge, if they looked.  The clause
     renders only when the count is non-zero, and only on the branch that
@@ -388,8 +419,8 @@ def _import_flash(outcome):
     )
     released = (
         f"  {outcome.anchors_released} other import(s) had placed a stated "
-        f"balance at or after the earliest day this file adds a line on, so "
-        f"those placements were released: they were worked out without these "
+        f"balance worked out from days this file adds a line to, so those "
+        f"placements were released: they were worked out without these "
         f"lines, and the account holds no checked balance from them."
         if outcome.anchors_released else ""
     )
@@ -817,9 +848,10 @@ def _removal_flash(account_id: int, removal) -> tuple:
     )
     # **A checked balance that rested on these lines no longer stands**
     # (:func:`~app.services.statement_import._anchor.release_anchors_from`).
-    # A stated balance is placed on a day by the lines at or before it, so a
-    # LATER import whose placement reached back over the lines just removed
-    # has lost its evidence, and the imports table now shows it "not placed".
+    # A stated balance is placed on a day by the lines on the days that were
+    # imported when it was worked out, so another import whose placement was
+    # worked out over a day just emptied of a line has lost its evidence, and
+    # the imports table now shows it "not placed".
     # An account that had a checked bank balance and now has none is a change
     # the owner should see stated here, not discover later.
     unplaced = (

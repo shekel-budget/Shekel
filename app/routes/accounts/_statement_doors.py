@@ -22,7 +22,10 @@ along.
 * the act runs and the request commits, so the unit of work is the request and
   a refusal leaves nothing behind -- which is what makes "nothing was changed",
   the phrase every refusal message here ends with, true rather than reassuring;
-* a DOMAIN refusal is the user's own sentence, flashed as it was written;
+* a DOMAIN refusal is the user's own sentence, flashed as it was written --
+  and LOGGED at WARNING with its class through :func:`log_refusal` (finding
+  plan#1464), so an operator reading the log after the fact has the trail a
+  screen alone never left;
 * a DATABASE error is not, so it goes to
   :func:`~app.routes._commit_helpers.handle_db_error`, which logs the detail
   and shows the user a sentence that does not name a table;
@@ -52,6 +55,7 @@ from app.schemas.validation import form_payload
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_BATCH_APPLIED,
+    EVT_STATEMENT_DOOR_REFUSED,
     log_event,
 )
 from app.services.balance_at import BalanceContext
@@ -121,6 +125,7 @@ def run_statement_door(
         db.session.commit()
     except ctx.refusal as exc:
         db.session.rollback()
+        log_refusal(ctx.logger, exc)
         flash(str(exc), "danger")
         return redirect(ctx.target)
     except SQLAlchemyError:
@@ -134,6 +139,41 @@ def run_statement_door(
     message, category = on_success(result)
     flash(message, category)
     return redirect(ctx.target)
+
+
+def log_refusal(logger: logging.Logger, exc: Exception) -> None:
+    """Log a designed refusal at WARNING with its class (finding plan#1464).
+
+    A refusal used to be flashed and never logged, so an operator reading the
+    app log after the fact had no trail of it.  Both door helpers
+    (:func:`run_statement_door`, :func:`run_statement_fragment_door`) call
+    this from their refusal arm, so what it logs is a refusal that stopped a
+    whole request there.  **That is not every refusal a statement page can
+    show.**  A form its schema refuses never reaches a door's act; an item a
+    pass refused in its own savepoint is counted on the pass's event
+    (:data:`~app.utils.log_events.EVT_STATEMENT_BATCH_APPLIED`); and a
+    merchant-rule form's refusal is answered by :mod:`._statement_rules`.
+
+    **The CLASS, not the sentence**: a refusal sentence is written for the
+    OWNER's screen and can carry what the screen may show them
+    (``StatementAccountMismatch`` names the source's account identifier,
+    ``StatementLineConflict`` quotes bank line wording), which is data the
+    app log has never held.  A database error is NOT this event: that path
+    keeps its traceback under
+    :func:`~app.routes._commit_helpers.handle_db_error`.
+
+    Args:
+        logger: The calling module's logger, so the line is filed under the
+            module that owns the door.
+        exc: The designed refusal.
+    """
+    log_event(
+        logger, logging.WARNING, EVT_STATEMENT_DOOR_REFUSED, BUSINESS,
+        "A statement door refused the request.",
+        user_id=current_user.id,
+        path=request.path,
+        refusal_class=type(exc).__name__,
+    )
 
 
 def run_one_id_door(
@@ -389,6 +429,7 @@ def run_statement_fragment_door(
         # control -- ``test_a_refusal_raised_OUTSIDE_an_item_still_answers
         # _with_the_screen``.
         db.session.rollback()
+        log_refusal(ctx.logger, exc)
         return ctx.render(ctx.scope, error=str(exc))
     except SQLAlchemyError:
         db.session.rollback()
@@ -425,7 +466,7 @@ def submitted_match(submitted) -> MatchSubmission:
         The :class:`~app.services.statement_match.MatchSubmission`.
     """
     return MatchSubmission(
-        line_ids=frozenset(submitted["line_ids"]),
+        lines=frozenset(submitted["lines"]),
         rows=frozenset(submitted["rows"]),
         # The difference the owner agreed to AND the member it lands on, as
         # ONE value (plan step ``bank_import:X-gp``).  ``None`` where the body
@@ -648,7 +689,8 @@ def _messages(errors, path=()):
     """Yield every message in a Marshmallow error structure, WITH its path.
 
     **A LIST field's errors are keyed by INDEX, not flat**, so
-    ``{"matches": {0: {"line_ids": {0: ["Not a valid id."]}}}}`` is the
+    ``{"matches": {0: {"lines": {0: ["That is not a bank line this page could
+    have shown you."]}}}}`` is the
     ordinary shape here rather than an exotic one -- and a flattener assuming
     ``{field: [str]}`` raises ``TypeError`` inside the handler that exists to
     render a refusal.  It is also why ``error_fragments.flatten_schema_errors``

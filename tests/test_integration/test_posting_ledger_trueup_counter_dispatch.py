@@ -33,15 +33,14 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    PostingSourceEnum,
 )
 from app.extensions import db as _db
 from app.models.account import Account
 from app.services import ledger_report_service
+from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_report_service import StatementWindow
 from app.utils.dates import display_today
 from app.services.pay_calendar import calendar_for
@@ -73,20 +72,22 @@ _TRUE_UP_COUNTER_BY_TYPE = [
 ]
 
 
-def _correction_legs(account_id, source_kind):
-    """Return ``{(kind name, class name): net}`` of one correction kind on an account.
+def _correction_legs(account_id, booked_on):
+    """Return ``{(kind name, class name): net}`` of an account's corrections of one day.
 
-    Off the worked-out read, over every key whose record is the account: its own
-    line and its correction counters, because a re-typed true-up moves only the
-    counter side.  A cell netting ``$0.00`` is left out.  Named by the enums' string
-    values so a case states the row it means.
+    Off the worked-out read's lines budgeted in no paycheck, over every key whose
+    record is the account: its own line and its correction counters, because a
+    re-typed true-up moves only the counter side.  The fixtures' books open before
+    any balance check (:func:`_opening_day`), and every true-up is checked on
+    :func:`_true_up_day`, so a day is one correction.  A cell netting ``$0.00`` is
+    left out.  Named by the enums' string values so a case states the row it means.
     """
-    source_kind_id = ref_cache.posting_source_id(source_kind)
     owner_id = _db.session.get(Account, account_id).user_id
     nets = {}
     for _scenario_id, line in owner_worked_out_lines(_db.session, owner_id):
         if (
-            line.source_kind_id == source_kind_id
+            line.budgeted_period_id is None
+            and line.entry_date == booked_on
             and chart_record_type(line.key) is Account
             and line.key.record_id == account_id
         ):
@@ -96,6 +97,11 @@ def _correction_legs(account_id, source_kind):
 
 
 _TRUE_UP_DAYS_AFTER_OPENING = 1
+
+
+def _opening_day(account) -> date:
+    """Return the civil day *account*'s books opened on, where its opening is booked."""
+    return account_opening_fact(account.id).opened_on
 
 
 def _true_up_day() -> date:
@@ -241,7 +247,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "1150.00")
 
             true_up_legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             )
             assert true_up_legs == {
                 ("linked", account_asset_class_name(account)):
@@ -271,7 +277,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "1150.00")
 
             opening_legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_OPENING,
+                account.id, _opening_day(account),
             )
             assert opening_legs == {
                 ("linked", account_asset_class_name(account)):
@@ -329,7 +335,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             # "the opening books nothing" and the reason no delta-keyed rule
             # can re-elect it.
             assert _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_OPENING,
+                account.id, _opening_day(account),
             ) == {
                 ("linked", "Asset"): Decimal("1000.00"),
                 ("anchor_equity", "Equity"): Decimal("-1000.00"),
@@ -378,7 +384,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             _true_up(account, "22909.02")
 
             assert _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             ) == {
                 ("linked", account_asset_class_name(account)):
                     Decimal("22909.02"),
@@ -659,24 +665,10 @@ class TestTheDispatchIsNotVacuous:
             _true_up(account, "1150.00")
 
             legs = _correction_legs(
-                account.id, PostingSourceEnum.ACCOUNT_TRUEUP,
+                account.id, _true_up_day(),
             )
             assert ("unrealized_change", "Unrealized") not in legs, (
                 "the planted regression did not take effect, so the dispatch "
                 "cases above are not testing the dispatch"
             )
             assert legs[("anchor_equity", "Equity")] == Decimal("-150.00")
-
-    def test_the_unrealized_class_is_credit_normal(self, app, db):
-        """A gain presents POSITIVE, which only holds if the seed is right.
-
-        ``is_debit_normal`` has no server default and is set by the seed alone;
-        seeding it TRUE would invert every unrealized figure on both statements
-        while leaving the trial balance closed, so it is pinned where the
-        reader actually consults it.
-        """
-        with app.app_context():
-            class_id = ref_cache.ledger_account_class_id(
-                LedgerAccountClassEnum.UNREALIZED,
-            )
-            assert ref_cache.ledger_class_is_debit_normal(class_id) is False

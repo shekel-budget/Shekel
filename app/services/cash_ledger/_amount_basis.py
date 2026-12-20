@@ -54,7 +54,7 @@ class AmountBasis:
     """One read pass's live DERIVATIONS, pinned to an owner and a scenario.
 
     Built by :func:`amount_basis` and consumed by
-    :func:`resolve_transaction_amount`.  The two derivations stay APART rather
+    :func:`_resolve_transaction_amount`.  The two derivations stay APART rather
     than merged, and that is the whole reason this type exists: a merged map
     makes "which rule applies" a question about map membership, which is the
     link-derived discriminator ruling R-FI refuted, and it hides which producer
@@ -123,7 +123,7 @@ class AmountBasis:
             running total, a fold this package never imports
             (``balance_at._card_payment``), so the pass hands the amount model a
             function and the arrow stays one way.  ``None`` REFUSES such a row
-            rather than guessing (:func:`._amount_source._card_payment_answer`).
+            rather than guessing (:func:`._rule_answers._card_payment_answer`).
     """
 
     user_id: int
@@ -181,11 +181,15 @@ def amount_basis(
     calendar, the spending report, a dashboard -- to group its rows by account
     and pay for one basis per group; the owner now arrives on the pricer.
 
-    **The loan derivation takes NEITHER a clock nor a scenario**, and the
-    second went at plan step X-au-g-2c-2 with the config map it scoped: a
-    loan's terms are not scenario-scoped, so the argument only ever expressed a
-    mistake.  Pricing a row against another scenario's basis is refused by
-    :func:`._amount_source.resolve_transaction_amount`, from the row's own
+    **The loan derivation takes the basis's scenario for ONE installment, and
+    no clock.**  The scenario went at plan step X-au-g-2c-2 with the config map
+    it scoped, since a loan's terms are not scenario-scoped, and came back at
+    plan step recurrence:R16-f: a term's LAST installment bills what closes
+    the loan on its record (ruling plan#3980), and the record's settled
+    payments live in a scenario, so that installment's price reads the record
+    under this basis's own (see :class:`._loan_pricing.LoanPricing`).  Pricing
+    a row against another scenario's basis is refused by
+    :func:`._amount_source._resolve_transaction_amount`, from the row's own
     column.  **Neither derivation reads a clock, and plan step X-au-g-2b is
     what made that true of the loan half.**  It was built as
     ``loan_pricing(scenario_id, date.today())`` and resolved every loan-payment
@@ -234,7 +238,7 @@ def amount_basis(
         user_id=paychecks.user_id,
         scenario_id=scenario_id,
         salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
-        loans=loan_pricing(loan_calendars),
+        loans=loan_pricing(loan_calendars, scenario_id),
         card_payments=card_payments,
     )
 
@@ -243,21 +247,25 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Five call sites reach here, re-counted at plan#2859, which
-    moved every door that can price a card's worked-out payment onto a pass
-    (a basis from here refuses one): the row settle door, the transaction
-    template chooser, the credit workflow, the profile archive, and the
-    companion through :func:`baseline_amount_basis`.  Each prices a
-    :class:`~app.models.transaction.Transaction`, never a transfer.  The
-    pricer it is built over derives the owner's calendar on the first paycheck
-    priced
+    is that census.**  Five call sites reach here, re-counted at the merge that
+    met plan#4093, after plan#2859 moved every door that can price a card's
+    worked-out payment onto a pass (a basis from here refuses one) and plan#4093
+    priced the conflict choosers against their pass: the row settle door, the
+    status seam's refusal of a spent carry's revert, the credit workflow, the
+    profile archive, and the companion through :func:`baseline_amount_basis`.
+    Each prices a :class:`~app.models.transaction.Transaction`, never a
+    transfer.  The pricer it is built over derives the owner's calendar on the
+    first paycheck priced
     (:func:`~app.services.income_service.derived_paycheck_pricing`), which is
     exactly what :func:`amount_basis` itself did for every caller until plan
     step salary:C12.  So this costs what that cost and refuses what that
     refused: a non-salary row derives nothing.  Their ledger row is
     **BAL-491**, owned by plan step balance:X-i6; a caller holding a pass
     reads ``ctx.amounts()`` instead, each site moved deletes one call here,
-    and this constructor goes with the last.
+    and this constructor goes with the last.  The two template-conflict
+    choosers were twelfth and eleventh, building one basis per conflicted
+    row while the edit's pass stood beside them, until plan step plan#4093
+    priced their rows as one set against that pass.
 
     Args:
         user_id: The owner whose rows are being priced.
@@ -286,7 +294,7 @@ def baseline_amount_basis(user_id: int) -> AmountBasis:
     reconcile panel and the statement-match review pass made the same pin
     here until plan#2859 moved each onto its read pass, which holds the same
     baseline, so two surfaces still cannot price under DIFFERENT scenarios,
-    which is exactly what :func:`resolve_transaction_amount` refuses a row for.
+    which is exactly what :func:`_resolve_transaction_amount` refuses a row for.
 
     Phase 1 is baseline-only: the only two scenario writers
     (``registration_service.register_user``, ``baseline_service``) both write a

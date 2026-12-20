@@ -22,8 +22,8 @@ from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
 from app.services import card_payoff
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import resolve_transfer_amount
-from tests._test_helpers import create_account_of_type
+from app.services.cash_ledger import amounts_by_key
+from tests._test_helpers import create_account_of_type, priced_alone
 
 
 def _post_account(auth_client, type_name, name, owed="500.00"):
@@ -107,7 +107,7 @@ class TestACardIsMadeWithItsPayment:
             assert [row.pay_period_id for row in rows] == ahead
             assert all(row.amount is None for row in rows)
             basis = ctx.amounts()
-            assert [resolve_transfer_amount(row, basis) for row in rows[:2]] == [
+            assert [priced_alone(amounts_by_key, row, basis) for row in rows[:2]] == [
                 Decimal("500.00"), Decimal("0.00"),
             ]
 
@@ -240,7 +240,7 @@ class TestARetypeIntoACardMakesItsPayment:
             assert rows[0].due_date <= ctx.as_of
             assert all(row.amount is None for row in rows)
             basis = ctx.amounts()
-            assert [resolve_transfer_amount(row, basis) for row in rows[:2]] == [
+            assert [priced_alone(amounts_by_key, row, basis) for row in rows[:2]] == [
                 Decimal("500.00"), Decimal("0.00"),
             ]
 

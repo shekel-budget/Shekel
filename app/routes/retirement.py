@@ -134,7 +134,8 @@ def dashboard():
     year N and the lever card's from N+1.  Both survivors take the pass's day
     now.  The gates are
     ``tests/test_arch/test_one_read_pass_per_render/`` for the pass and
-    ``test_retirement_dashboard_service.TestTheRenderDayOpensTheSalaryPath``
+    ``tests/test_services/test_retirement_dashboard_service/``'s
+    ``TestTheRenderDayOpensTheSalaryPath``
     for the day.
     """
     inputs = retirement_plan.load_retirement_inputs(

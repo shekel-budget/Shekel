@@ -44,7 +44,6 @@ from app.services.cash_ledger import (
     amounts_by_key,
     contributions_by_key,
     derived_amount_basis,
-    resolve_transfer_amount,
     transfer_amount_rule,
 )
 from app.services.generation_schedule import GenerationSchedule
@@ -58,6 +57,7 @@ from tests._test_helpers import (
     create_account_of_type,
     make_every_period_rule,
     on_both_sides,
+    priced_alone,
 )
 from tests.test_services.test_due_date_repeat_read_pass import (
     _TERMS_FROM,
@@ -156,7 +156,7 @@ def _row(template, due):
 def _price(template, due, as_of=_JAN_1):
     """What a fresh pass held at *as_of* prices the row dated *due* at."""
     ctx = BalanceContext.build(template.user_id, as_of=as_of)
-    return resolve_transfer_amount(_row(template, due), ctx.amounts())
+    return priced_alone(amounts_by_key, _row(template, due), ctx.amounts())
 
 
 def _spend(seed_user, card, period, amount, on):
@@ -348,8 +348,8 @@ class TestEverythingOnTheCard:
         ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
 
         assert first.id < second.id
-        assert resolve_transfer_amount(first, ctx.amounts()) == Decimal("500.00")
-        assert resolve_transfer_amount(second, ctx.amounts()) == _ZERO
+        assert priced_alone(amounts_by_key, first, ctx.amounts()) == Decimal("500.00")
+        assert priced_alone(amounts_by_key, second, ctx.amounts()) == _ZERO
 
 
 class TestTheStatementBalance:
@@ -580,8 +580,8 @@ class TestTheRefusals:
         row = _row(template, date(2026, 1, 16))
 
         with pytest.raises(AmountUnresolvable, match="no read pass"):
-            resolve_transfer_amount(
-                row, derived_amount_basis(row.user_id, row.scenario_id),
+            priced_alone(
+                amounts_by_key, row, derived_amount_basis(row.user_id, row.scenario_id),
             )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -595,7 +595,7 @@ class TestTheRefusals:
         foreign = replace(ctx.amounts(), scenario_id=row.scenario_id + 1)
 
         with pytest.raises(AmountUnresolvable, match="another"):
-            resolve_transfer_amount(row, foreign)
+            priced_alone(amounts_by_key, row, foreign)
 
 
 class TestTheDefinitionStatesNoPrice:
@@ -636,7 +636,7 @@ class TestTheDefinitionStatesNoPrice:
         )
         ctx = BalanceContext.build(template.user_id, as_of=date(2026, 1, 20))
 
-        assert todays_price(template, ctx).amount == Decimal("700.00")
+        assert todays_price([template], ctx)[template].amount == Decimal("700.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_todays_price_is_zero_with_no_row_left(self, seed_user):
@@ -649,7 +649,7 @@ class TestTheDefinitionStatesNoPrice:
         db.session.commit()
         ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
 
-        assert todays_price(template, ctx).amount == _ZERO
+        assert todays_price([template], ctx)[template].amount == _ZERO
 
 
 class TestTheNextRowIsTheOneItsNextDateNames:
@@ -682,8 +682,8 @@ class TestTheNextRowIsTheOneItsNextDateNames:
 
         assert _price(template, date(2026, 1, 2), jan_5) == _ZERO
         assert _price(template, date(2026, 1, 16), jan_5) == Decimal("800.00")
-        assert todays_price(template, ctx).amount == Decimal("800.00")
-        assert template_monthly_or_none(template, ctx) is None
+        assert todays_price([template], ctx)[template].amount == Decimal("800.00")
+        assert template_monthly_or_none([template], ctx)[template] is None
 
     def test_a_row_dated_on_the_day_is_next(self, seed_user, seed_periods):
         """Read Jan 16 itself: Jan 16's $800, as the page's Next column names Jan 16.
@@ -697,7 +697,7 @@ class TestTheNextRowIsTheOneItsNextDateNames:
         ctx = BalanceContext.build(template.user_id, as_of=jan_16)
 
         assert _price(template, date(2026, 1, 30), jan_16) == _ZERO
-        assert todays_price(template, ctx).amount == Decimal("800.00")
+        assert todays_price([template], ctx)[template].amount == Decimal("800.00")
 
     def test_a_row_typed_over_is_next_at_its_own_figure(
         self, seed_user, seed_periods,
@@ -714,7 +714,7 @@ class TestTheNextRowIsTheOneItsNextDateNames:
         ctx = BalanceContext.build(template.user_id, as_of=jan_5)
 
         assert _price(template, date(2026, 1, 30), jan_5) == Decimal("500.00")
-        assert todays_price(template, ctx).amount == Decimal("300.00")
+        assert todays_price([template], ctx)[template].amount == Decimal("300.00")
 
     def test_after_an_unmarked_row_it_is_the_row_after(self, seed_user, seed_periods):
         """Read Jan 20, Jan 16's $800 unmarked and $50 more Jan 18: Jan 30's $50.00.
@@ -730,4 +730,4 @@ class TestTheNextRowIsTheOneItsNextDateNames:
         ctx = BalanceContext.build(template.user_id, as_of=jan_20)
 
         assert _price(template, date(2026, 1, 16), jan_20) == Decimal("800.00")
-        assert todays_price(template, ctx).amount == Decimal("50.00")
+        assert todays_price([template], ctx)[template].amount == Decimal("50.00")

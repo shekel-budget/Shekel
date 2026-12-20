@@ -414,8 +414,10 @@ def outstanding_set(
     """
     blocks = _purchases.outstanding_purchases(statement)
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
-    # **N-295**).  Both source-row arms price every offered row through their
-    # own ``settle_amount``, and each of those built its own basis -- so K
+    # **N-295**).  Both source-row arms price their offered rows through the
+    # settle composition (``transaction_service.settle_amounts_by_key``, one
+    # set per arm since plan step plan#4093; ``settle_amount`` per row
+    # before), and each of those asks built its own basis -- so K
     # offered paychecks ran the paycheck engine K times over the owner's whole
     # pay-period set, and K offered shadows each paid the scenario-wide
     # loan-config join plus a full loan resolve.  That is finding **N-228** one
@@ -428,8 +430,10 @@ def outstanding_set(
     # on ``scenario_id``.
     #
     # **A foreign-scenario row would RAISE out of this panel**, where the
-    # review pass one package over reports it instead (``_settle_price.settle_price``
-    # catches ``AmountUnresolvable`` and drops the row into ``unpriceable``).
+    # review pass one package over reports it instead
+    # (``_settle_price.settle_prices`` asks the settle composition's per-item
+    # form, which answers ``None`` for it, and the row goes to
+    # ``unpriceable``).
     # The two passes answer it differently on purpose and neither is reachable
     # today; stated so the next reader does not assume symmetry.
     basis = ctx.amounts()

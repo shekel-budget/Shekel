@@ -232,8 +232,10 @@ jobs:
       # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
       # dependency update: the Monday lock refresh, its publish, the daily
       # queue and the daily issue saying a release is due, which updates.yml
-      # runs; rulings plan#2351, plan#2449, plan#2829).  A job
-      # of its own, beside
+      # runs; rulings plan#2351, plan#2449, plan#2829).  Beside them, the
+      # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
+      # sealed machines, and the filler that fetches what they need beforehand;
+      # plan#4458).  A job of its own, beside
       # lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in
       # the lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads
       # THIS file with, which is why the step follows the install.
@@ -255,6 +257,8 @@ jobs:
           pytest tools/rehearsal -c /dev/null -q -m "not cluster"
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest tools/update -c /dev/null -q
+          pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/ci-inputs -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04
@@ -311,7 +315,7 @@ jobs:
 
       # ── 5. Run pylint ────────────────────────────────────────────
       # Layered pylint gate:
-      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
+      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import:
       #     always fail on errors (E), fatals (F), and the project's custom
       #     checkers (tools/pylint/shekel_checkers/, loaded via .pylintrc) --
       #     the financial-correctness rules (decimal-from-float, refname-compare,
@@ -319,9 +323,8 @@ jobs:
       #     (every `# pylint: disable=` must carry a standard `Pylint:`
       #     why-comment),
       #     transaction-status-bypass (every Transaction.status_id change must go
-      #     through the transaction_service.apply_status_change seam),
-      #     ledger-model-bypass (every posted-ledger model import must stay
-      #     inside the posting-ledger services), and private-module-import
+      #     through the status_seam.apply_status_change seam), and
+      #     private-module-import
       #     (a package's private modules are private: no module may import
       #     another package's _module, nor any name from it -- the balance
       #     arc's D-gate) -- even if
@@ -333,7 +336,7 @@ jobs:
       #     that drops the score fails the build.  Enforced locally by the Stop
       #     hook via the scripts/hooks/ENFORCE_PYLINT_FLOOR sentinel.
       - name: Lint with pylint
-        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a. Lint scripts/ ────────────────────────────────────────
       # Same layered gate for the operational CLI scripts.  scripts/
@@ -345,7 +348,7 @@ jobs:
       # gate cross-tree duplicate-code is a separate open decision in
       # docs/audits/pylint-cleanup/deep-quality-hunt.md.
       - name: Lint scripts with pylint
-        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a2. Lint the pylint checker package ─────────────────────
       # The custom checkers ARE the enforcement machinery, so they hold the
@@ -356,7 +359,7 @@ jobs:
       # package only -- the tests/ subtree is out of general pylint scope
       # (ratified decision #1) and is covered by the pytest run in step 5b.
       - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-ledger-model-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
       # ── 5a3. Lint the manual verification harnesses (E/F only) ───
       # `tests/manual/` holds the proof instruments every cutover in the
@@ -438,11 +441,11 @@ jobs:
       # tests/test_forge pushes into throwaway repositories holding the
       # forge's secret check, which runs gitleaks (plan#4444).  Any shard
       # may draw those tests, so every shard installs it: the build the
-      # forge runs, pinned by version and sha256.  Without it the tests
-      # fail rather than skip.
+      # forge runs, pinned by sha256 (forge/ci-inputs/tools.txt).  Without it
+      # the tests fail rather than skip.
       - name: Install the forge's gitleaks
         run: |
-          forge/gitea/secret-check/install-gitleaks.sh "${HOME}/.local/bin"
+          forge/ci-inputs/install-tools.sh "${HOME}/.local/bin" gitleaks
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
       # ── 5d. Record the runner's capacity ─────────────────────────
@@ -775,8 +778,8 @@ jobs:
   # Non-Python lint floors adopted in docs/audits/polyglot-cleanup
   # (shell, JS/CSS, Jinja templates, workflows, Dockerfile, YAML,
   # secrets, spelling). Mirrors the local .pre-commit-config.yaml hooks.
-  # Binary tools are pinned by version and downloaded (no extra
-  # third-party actions to SHA-pin); the Python tools (yamllint,
+  # Binary tools are downloaded, each checked against its sha256 (no
+  # extra third-party actions to SHA-pin); the Python tools (yamllint,
   # jactionlint, zizmor, djlint, rumdl) come from the lock. Each tool reads
   # its own in-repo config file. The dev and main rulesets require it beside
   # lint-and-test, so the floor blocks merges.
@@ -796,33 +799,18 @@ jobs:
         with:
           install: all
 
-      # Version-pinned standalone binaries, extracted to ~/.local/bin via
-      # `find` so a change in an archive's internal layout cannot break the
-      # step. shellcheck is pinned rather than the runner's own, whose version
-      # moves with the runner image; the optional masked-errexit groups
-      # .shellcheckrc enables need 0.8 or later (both are in v0.8.0's source
-      # and in neither of v0.7.2's, read 2026-11-01).  gitleaks comes from the
-      # forge's own installer, which pins it by version and sha256, so this
-      # scan, the test job and the forge's secret check run one build.
+      # Standalone binaries, each pinned by sha256 in
+      # forge/ci-inputs/tools.txt (plan#4456), which this step, the test job
+      # and the forge's secret check all install from, so the three run one
+      # gitleaks.  shellcheck is pinned rather than the runner's own, whose
+      # version moves with the runner image; the optional masked-errexit
+      # groups .shellcheckrc enables need 0.8 or later (both are in v0.8.0's
+      # source and in neither of v0.7.2's, read 2026-11-01).
       - name: Install pinned binary linters
         run: |
-          set -euo pipefail
-          bin="${HOME}/.local/bin"
-          mkdir -p "${bin}"
-          echo "${bin}" >> "${GITHUB_PATH}"
-          tmp="$(mktemp -d)"
-          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJf - -C "${tmp}"
-          curl -fsSL https://github.com/crate-ci/typos/releases/download/v1.50.2/typos-v1.50.2-x86_64-unknown-linux-musl.tar.gz | tar -xzf - -C "${tmp}"
-          curl -fsSL -o "${tmp}/shfmt" https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64
-          curl -fsSL -o "${tmp}/biome" "https://github.com/biomejs/biome/releases/download/@biomejs/biome@2.5.14/biome-linux-x64"
-          curl -fsSL -o "${tmp}/hadolint" https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
-          for t in shellcheck typos; do
-              install -m 0755 "$(find "${tmp}" -type f -name "${t}" | head -1)" "${bin}/${t}"
-          done
-          forge/gitea/secret-check/install-gitleaks.sh "${bin}"
-          install -m 0755 "${tmp}/shfmt" "${bin}/shfmt"
-          install -m 0755 "${tmp}/biome" "${bin}/biome"
-          install -m 0755 "${tmp}/hadolint" "${bin}/hadolint"
+          forge/ci-inputs/install-tools.sh "${HOME}/.local/bin" \
+              shellcheck typos shfmt biome hadolint gitleaks
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
       - name: shellcheck (shell)
         run: git ls-files -z '*.sh' 'entrypoint.sh' | xargs -0 -r shellcheck

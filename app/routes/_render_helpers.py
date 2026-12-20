@@ -24,11 +24,12 @@ from werkzeug.datastructures import MultiDict
 from app.enums import SettledDayBasisEnum
 from app.exceptions import NotFoundError
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
+    AmountBasis,
     amounts_by_key,
-    resolve_transfer_amount,
     settled_amounts_by_key,
 )
 from app.services.account_resolver import resolve_cash_flow_set
@@ -42,7 +43,13 @@ from app.services.transaction_service import (
     retained_amount,
     retained_amounts_by_key,
 )
-from app.services.transfer_legs import PlanItem, parent_of, side_legs
+from app.services.transfer_legs import (
+    PlanItem,
+    cell_key,
+    item_of,
+    parent_of,
+    side_legs,
+)
 from app.utils.digit_strings import integer_arg
 
 
@@ -171,6 +178,31 @@ def fragment_amounts(
             row is not in (``resolve_transaction_amount``; measured for a row
             at plan task plan#3095).
     """
+    return amounts_against(item, fragment_basis(item, ctx=ctx))
+
+
+def fragment_basis(
+    item: PlanItem, *, ctx: BalanceContext | None = None,
+) -> AmountBasis:
+    """Return the basis ONE fragment's item is priced against.
+
+    The read pass's, opened for the item's parent's owner where the caller
+    hands none (:func:`fragment_amounts` says why).  Asked on its own by a
+    fragment that prices its item under more than one question (the edit card:
+    what the row is worth, and what its own figure is), so one request derives
+    one basis.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+        ctx: The read pass the caller already opened for the item's owner
+            (:func:`fragment_amounts`); ``None`` opens one here.
+
+    Returns:
+        The pass's :class:`AmountBasis`, pricing the owner's baseline scenario.
+
+    Raises:
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
+    """
     # **A SETTLED salary row now costs a projection here, and it did not
     # before** (plan step balance:X-au-d, named by that step's adversarial
     # review rather than found later).  Such a row used to resolve through
@@ -193,7 +225,23 @@ def fragment_amounts(
     parent = parent_of(item)
     if ctx is None:
         ctx = BalanceContext.build(parent.user_id)
-    basis = ctx.amounts()
+    return ctx.amounts()
+
+
+def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
+    """Return :func:`fragment_amounts`' three maps, priced against *basis*.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+        basis: The item's own (:func:`fragment_basis`).
+
+    Returns:
+        A :class:`RenderAmounts`, one entry per map.
+
+    Raises:
+        AmountUnresolvable: From the resolver, for a parent whose rule cannot
+            answer.
+    """
     return RenderAmounts(
         budgets=amounts_by_key([item], basis),
         settled=settled_amounts_by_key([item]),
@@ -242,8 +290,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     over a figure just corrected, because it was handed neither map).  *A
     first draft of this paragraph cited finding N-296 for that load's cost and an
     adversarial review opened the row: N-296 is a per-DEFINITION eager load in
-    BATCH callers, whose remedy is `pricing_load_options` and whose step is
-    `X-bm`.  It says nothing about this.  The argument above needs no
+    BATCH callers, whose remedy was then `pricing_load_options` and whose step
+    was `X-bm`.  It says nothing about this.  The argument above needs no
     citation.*
 
     **SINGLE-ROW reads only.**  Plan step X-au-f-2 gave a loan payment's PARENT
@@ -255,9 +303,17 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     payment folds the card.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
     draws a transfer's LEGS off the parent -- prices them through
     :func:`~app.services.cash_ledger.amounts_by_key` with the page's
-    own basis (``routes/grid/_items.build_amount_maps``), the same resolver
-    this calls; every parent-transfer render site here is a one-row HTMX
+    own basis (``routes/grid/_items.build_amount_maps``), the same door
+    this asks; every parent-transfer render site here is a one-row HTMX
     swap.
+
+    **It asks that door with a set of one** (plan step plan#4093, ruling
+    plan#4123): pricing one transfer is private to the amount model, so the
+    transfer is handed in as its plan item
+    (:func:`~app.services.transfer_legs.item_of`, its from-side leg, which
+    the door values as the transfer) and read back at that item's key, and
+    the door loads what pricing it reads first.  The map this returns stays
+    keyed by the TRANSFER's id, which is what the fragments index.
 
     **The read pass is OPENED here rather than threaded, exactly as the
     transaction twin opens one** (:func:`fragment_amounts`, whose comment
@@ -291,11 +347,9 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
             :mod:`app.services.cash_ledger._amount_source`).
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    return {
-        xfer.id: resolve_transfer_amount(
-            xfer, BalanceContext.build(xfer.user_id).amounts(),
-        ),
-    }
+    item = item_of(xfer)
+    budgets = amounts_by_key([item], BalanceContext.build(xfer.user_id).amounts())
+    return {xfer.id: budgets[cell_key(item)]}
 
 
 @dataclass(frozen=True)
@@ -404,9 +458,9 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
     contract :class:`RenderAmounts` states: ``retained`` is what a re-settle
     would RE-BOOK, ``None`` where the plan on screen is what it books -- the
     two arms of the settle verb's figure, a retained correction outranking
-    the resolved plan (``transaction_service.settle_amount``).  For a row
-    that settles from its PURCHASES neither map is what it books; the popover
-    asks that arm first (``amount_correctable``).
+    the resolved plan (``transaction_service.settle_amounts_by_key``).  For a
+    row that settles from its PURCHASES neither map is what it books; the
+    popover asks that arm first (``amount_correctable``).
 
     **Why the popover asks it** (plan step ``credit_card:CC-5-4a-5``): a
     ``$0.00`` record moves nothing, so the status seam takes the kept
@@ -866,3 +920,64 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         ),
         **extra,
     )
+
+
+def render_carried_into_cells(target: Transaction | None) -> str:
+    """Render *target*'s cell and every cell its own budget was carried on to, out of band.
+
+    An envelope Carry Forward Unpaid settled is linked to the next paycheck's
+    row, *target*, whose figure is worked out from what the envelope recorded
+    (plan step ``balance:X-ax``, ruling **plan#3973**).  So a door that changes
+    that record moves a figure in ANOTHER paycheck's column, which neither its
+    own cell nor the ``balanceChanged`` refreshes (the balance row, the
+    subtotals) redraw.
+    After a ``$30.00`` purchase the projected balance was ``$30.00`` lower over
+    a cell still showing the old total, until the page reloaded.
+
+    The whole chain is drawn: a row carried into and then carried on passes the
+    change along, and a settled one shows its plan beside what it recorded.
+
+    **The doors that owe it are the grid's doors onto a settled row's record**:
+    the purchase list's add, edit and delete
+    (``entries._entry_mutation_response``) and the edit card's Save
+    (``transactions.mutations._apply_regular_update``), whose Actual box states
+    what an envelope with no purchases cost and whose Status sets one back,
+    undoing its carry (ruling **plan#3977**).  Mark Paid on a row
+    already paid changes nothing, a delete or a cancel reloads the page, and
+    the bank-statement screens draw no grid cell.
+
+    **It does not ask whether the page shows those paychecks.**  htmx drops a
+    fragment whose element is not on the page and logs
+    ``htmx:oobErrorNoTarget``; nothing else happens.  Working the window out
+    again here could answer for other columns than the ones drawn (a page left
+    open across a payday), and a cell withheld on that answer is the stale
+    figure this exists to prevent.
+
+    Owner's desktop surface only, as the row's own out-of-band cell is: the
+    markup carries the row's notes, so the caller holds the gate.
+
+    **It takes the row the carry landed in, not the envelope it came from**,
+    because undoing a carry clears the link: asked of the envelope afterwards,
+    the one save that moves the next paycheck by the whole carried amount would
+    find nothing to draw.  A door that can clear it reads the link before it
+    writes.
+
+    Args:
+        target: The row the changed envelope's budget was carried into
+            (``Transaction.rolled_into``), read before the write where the
+            write may clear it and rendered after the commit; ``None`` for an
+            envelope that carried nothing forward.
+
+    Returns:
+        The rendered cells, nearest paycheck first; ``""`` for ``None``.
+
+    Raises:
+        AmountUnresolvable: From :func:`render_transaction_cell`.
+    """
+    cells = []
+    while target is not None:
+        cells.append(
+            render_transaction_cell(target, wrap_div=True, wrap_oob=True),
+        )
+        target = target.rolled_into
+    return "".join(cells)

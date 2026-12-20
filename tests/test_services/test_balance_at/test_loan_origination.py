@@ -29,9 +29,10 @@ class TestLoanNotYetOriginated:
 
     Before the origination-event fix the app reported the loan's FULL PRINCIPAL as
     owed at every pay period, for months before it closed.  The cause was not in
-    the seam: ``select_latest_anchor`` picks the latest anchor BY DATE with no
+    the seam: ``select_latest_anchor`` picked the latest anchor BY DATE with no
     ``as_of`` filter, so the resolver seeded ``current_balance`` from an anchor
-    dated in the FUTURE.  Six surfaces outside the seam read that field.
+    dated in the FUTURE.  Six surfaces outside the seam read that field.  (The
+    field went at plan step D2a, and the pick at plan task plan#4165.)
 
     The loan here originates 2026-04-15 -- AFTER the suite's frozen today
     (2026-03-20) and INSIDE the seeded period range -- so all four regions of its
@@ -195,22 +196,25 @@ class TestLoanNotYetOriginated:
             assert unclamped[last_covered_day(current)] == self.OPENING
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_liability_band_owes_nothing_before_origination(
+    def test_the_forward_view_holds_nothing_before_origination(
         self, app, db, seed_user,
     ):
-        """The long-horizon liability band walks the same trajectory."""
+        """The long-horizon forward view walks the same trajectory.
+
+        It reports what the loan HOLDS, negative when owed (ruling plan#4141,
+        plan task plan#4146), so the figures below are minus what it owes.
+        """
         with app.app_context():
             acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
             current = balance_at.balance_at(acct, bctx, bctx.as_of)
 
-            owed = balance_at.liability_owed_at_dates(
-                [acct], bctx,
+            held = balance_at.forward_balances(
+                {acct: current}, bctx,
                 [date(2026, 4, 14), date(2026, 4, 20), date(2026, 5, 7)],
-                {acct.id: current},
             )
-            assert owed[acct.id] == [
-                self.ZERO, self.OPENING, self.AFTER_FIRST_PAYMENT,
+            assert held[acct.id] == [
+                self.ZERO, -self.OPENING, -self.AFTER_FIRST_PAYMENT,
             ]
 
     @pytest.mark.usefixtures("seed_periods")
@@ -228,22 +232,23 @@ class TestLoanNotYetOriginated:
         that had not closed; the fold needs no guard, since a future-dated
         origination event simply has not happened yet.
 
-        The SCHEDULE must survive: it is what the projection walks once
-        the loan closes, and filtering the anchor out of the old anchor replay
+        The CONTRACT must survive: it is what the loan is billed once it
+        closes, and filtering the anchor out of the old anchor replay
         (``_replay_from_anchor``, deleted with walk 3 at plan step recurrence:R16-e; rather than the
         balance following the events) would have collapsed it to nothing.
+        It was the resolver's schedule until plan step recurrence:R16-f
+        deleted it; it is the contract line the loan page reads since.
         """
         with app.app_context():
             acct = self._upcoming_mortgage(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
-            resolved = resolved_loan(acct, bctx)
 
             assert balance_at.balance_at(acct, bctx, bctx.as_of) == self.ZERO
-            # The schedule is intact: 360 contractual rows from the first payment.
-            assert len(resolved.state.schedule) == 360
-            assert resolved.state.schedule[0].payment_date == date(2026, 5, 1)
-            assert (resolved.state.schedule[0].remaining_balance
-                    == self.AFTER_FIRST_PAYMENT)
+            # The contract is intact: 360 installments from the first payment.
+            contract = balance_at.loan_contract_installments(acct, bctx)
+            assert len(contract) == 360
+            assert contract[0].due_date == date(2026, 5, 1)
+            assert contract[0].balance_after == self.AFTER_FIRST_PAYMENT
 
     def test_the_day_it_closes_the_seam_answers_with_no_write_between(
         self, app, db, seed_user, seed_periods, monkeypatch,
@@ -272,15 +277,17 @@ class TestLoanNotYetOriginated:
         step X-au-g-2c-3b-2 split the mapping from the ordering) -- and both
         asserts below raise.
 
-        $200,000.00 owed, not $199,759.69: with the clock at 2026-05-07 the loan
-        has originated, so the 2026-05-01 installment is now a PAST due date -- and
-        with NO payment record behind it, an installment nobody paid pays nothing
-        down (finding B-9 / plan D1).  The map's last period is future, but its
-        window holds no future installment WITH a record, so the balance holds at
-        the opening rather than amortizing a payment that never happened.  (In the
-        sibling tests the clock stays at 2026-03-20, where the whole schedule is
-        still ahead, so every installment is a projected ESTIMATED slot and the
-        05-01 one DOES pay down -- hence ``AFTER_FIRST_PAYMENT`` there.)
+        $200,000.00 owed TODAY, and $199,759.69 at the map's last (future)
+        period: with the clock at 2026-05-07 the loan has originated, so the
+        2026-05-01 installment is now a PAST due date with NO payment record
+        behind it.  The loan has no recurring payment, so its plan is its
+        contract line (ruling plan#3982), which bills that missed installment
+        the day after the read and splits it as if paid on its due date
+        (rulings plan#3983, plan#4029): nothing has paid it by today, and by
+        the future period it has, to the sibling tests' ``AFTER_FIRST_PAYMENT``
+        (where the clock stays at 2026-03-20 and the 05-01 installment is still
+        ahead).  Until plan step recurrence:R16-f the plan billed no missed
+        installment (finding B-9 / plan D1), and the map held at the opening.
 
         Both entries report what the loan HOLDS, negative when owed (ruling
         R-CC47, plan step credit_card:CC-5-5c), so each is read through
@@ -302,7 +309,7 @@ class TestLoanNotYetOriginated:
             ) == self.OPENING
             assert liability_sign.owed(balance_at.balance_map(acct, bctx)[
                 periods[-1].id
-            ]) == self.OPENING
+            ]) == self.AFTER_FIRST_PAYMENT
 
 
 class TestUpcomingLoanDoesNotCorruptTheSurfaces:

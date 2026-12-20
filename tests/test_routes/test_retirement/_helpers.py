@@ -177,7 +177,7 @@ def _seed_underfunded(seed_user, db_session):
     with zero contributions projects to only ~$40k by +240 months --
     the contribution lever solves (and its solution, roughly
     shortfall / AF ~ $1.3M / ~1100 ~ $1,200+/period, exceeds the
-    23500 / 26 = $903.85 per-period limit headroom), and retiring
+    23500 / 27 = $870.37 per-period limit headroom), and retiring
     later alone cannot close the gap even at +180 months
     ($10k * 1.07^35 < $110k).  Shared by the lever-fragment (P2c) and
     readiness-fragment (P3a) route tests.

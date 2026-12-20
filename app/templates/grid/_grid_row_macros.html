@@ -578,8 +578,8 @@
          on the route, passed via ``render_template`` context) carries
          ``entries`` / ``remaining`` / ``out_of_period_ids`` /
          ``posted_ids`` / ``accounts`` / ``tick_cards`` / ``cards_on`` /
-         ``on_a_card`` / ``removals`` / ``owner_viewing`` for every
-         envelope txn; the include uses those plus ``today`` (also from
+         ``on_a_card`` / ``removals`` / ``owner_viewing`` / ``purchases_closed``
+         for every envelope txn; the include uses those plus ``today`` (also from
          context) and the default ``editing_id=None`` to mirror what
          ``_render_entry_list`` in ``app/routes/entries.py`` produces per
          HTMX request.
@@ -638,6 +638,10 @@
              while the HTMX refresh drew them. #}
           {% set removals = _entry_data.removals %}
           {% set owner_viewing = _entry_data.owner_viewing %}
+          {# Why the row takes no purchase change, or none (ruling plan#4901).
+             The same trap: an Undefined is False SILENTLY, which would draw an
+             add form the door refuses. #}
+          {% set purchases_closed = _entry_data.purchases_closed %}
           {% set editing_id = none %}
           {% set entry_list_host = id_prefix %}
           {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}
@@ -682,7 +686,7 @@
 
     Carry-forward preservation: if `matched_by_row_period[(rk, period)]`
     contains more than one transaction (the carry-forward case where
-    a leftover envelope amount is split into a sibling row), the
+    a leftover envelope amount has a row of its own beside a closed one), the
     macro emits one static `<li>` per match -- same shape as
     `render_row_card` -- so the Plan view does not silently flatten
     the multi-row reality.

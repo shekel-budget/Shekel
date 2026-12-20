@@ -33,7 +33,7 @@ relation that declared it.
 :func:`transfer_definition_rule` says which of the card's rule, rule 4 or
 rule 3 prices a definition's rows, and every reader that prices a transfer
 definition asks it.  The transfer classifier asks it of a row's template, the
-estimate's pricer (:func:`._definition_cash.definition_cash`) of an
+estimate's pricer (:func:`._definition_cash.definition_cash_by_row`) of an
 occurrence no row answers yet, and the Recurring and savings pages' pricer
 (``obligations_aggregator.todays_price``) of the definition on the read
 pass's day.  Until that ruling each of the three decided it its own way, and
@@ -52,7 +52,7 @@ from enum import Enum
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
-from app.services import template_amount_service
+from app.services import amount_ownership, template_amount_service
 
 
 class AmountRule(Enum):
@@ -97,7 +97,10 @@ def amount_rule(txn) -> AmountRule:
     """Return which of R-FI's rules owns *txn*'s amount.
 
     **One question to the COLUMN, then one to the DEFINITION.**  A row that
-    carries no ``amount_source_id`` owns its figure and is priced by rule 1; a
+    carries no ``amount_source_id`` owns its figure and is priced by rule 1
+    (:func:`app.services.amount_ownership.owns_its_amount`, the NULL test the
+    ownership CHECK is written over, which the amount model's price-input
+    check asks too: ``_input_graph._names_its_pricing_relation``); a
     row that carries one names the RELATION that prices it, and the refinement
     inside a definition -- SALARY or TEMPLATE -- is read live off the
     definition itself.  The refinement order is the rule: SALARY is tested
@@ -148,7 +151,7 @@ def amount_rule(txn) -> AmountRule:
             ADDED without a rule beside it fails loudly instead of falling
             through to whichever branch happened to be last.
     """
-    if txn.amount_source_id is None:
+    if amount_ownership.owns_its_amount(txn):
         return AmountRule.OWN
     return _RELATION_RULES[_declared_relation(txn.amount_source_id)](txn)
 
@@ -220,8 +223,8 @@ def is_paycheck_definition(template) -> bool:
     plan#3940), the twin of :func:`is_loan_payment_definition`: the row
     classifier asks it of its template, and the balance seam's estimate asks
     it of a definition whose row does not exist yet
-    (:func:`._definition_cash.transaction_definition_cash`), so the two
-    decide rule 2 the same way by construction.
+    (:func:`._definition_cash.transaction_definition_cash_by_row`), so the
+    two decide rule 2 the same way by construction.
 
     Args:
         template: A transaction template, or ``None`` for a row whose
@@ -265,7 +268,7 @@ def transfer_definition_rule(template) -> AmountRule:
     settings-row tests are composed: the transfer classifier asks it of a
     row's template (:func:`_rule_within_transfer_definition`), the estimate's
     pricer of an occurrence no row answers yet
-    (:func:`._definition_cash.definition_cash`), and the Recurring and
+    (:func:`._definition_cash.definition_cash_by_row`), and the Recurring and
     savings pages' pricer of the definition on the read pass's day
     (``obligations_aggregator.todays_price``), so a definition's rows, its
     estimate and its figure on those pages cannot be priced by two rules.
@@ -361,7 +364,7 @@ def transfer_amount_rule(xfer) -> AmountRule:
         KeyError: When the row names a relation this dispatch has no rule for,
             exactly as :func:`amount_rule` does and for the same reason.
     """
-    if xfer.amount_source_id is None:
+    if amount_ownership.owns_its_amount(xfer):
         return AmountRule.OWN
     return _TRANSFER_RELATION_RULES[
         _declared_relation(xfer.amount_source_id)

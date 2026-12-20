@@ -3,11 +3,12 @@ which consent reaches it, and the per-line safeguard against recording what the 
 hold.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.utils.dates import display_today
 from app.models.statement_match import StatementMatchMember
@@ -17,6 +18,7 @@ from app.services.statement_match import (
     IncomeCreation,
     MatchSubmission,
     ReviewedBatch,
+    ReviewedLine,
     record_income_from_line,
     review_set,
 )
@@ -229,7 +231,12 @@ class TestWhichConsentReachesThisDoor:
                 # about the act CLASS a rule may consent to, and it fires in
                 # ``__post_init__`` before anything reads the item.
                 matches=(
-                    MatchSubmission(line_ids=frozenset({1}), rows=frozenset()),
+                    MatchSubmission(
+                        lines=frozenset({ReviewedLine(
+                            line_id=1, happened_on=date(2024, 1, 5),
+                        )}),
+                        rows=frozenset(),
+                    ),
                 ),
                 creations=(), incomes=(),
             )
@@ -306,8 +313,8 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
         every-row shape this arc measures money going through.
 
         **A SECOND line is recorded in the later period, and it is what makes
-        this case fire.**  ``unmatched_rows`` only offers a row whose period
-        overlaps the span the account's statements COVER
+        this case fire.**  ``unmatched_rows`` only offers a PLANNED row whose
+        period overlaps the span the account's statements COVER
         (``_could_have_been_shown``), so with one line in the bootstrap period
         the later-period row is absent from the set entirely -- and the case
         passed while measuring that absence rather than the period test.
@@ -380,6 +387,28 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
 
         assert held is not None
         assert held.total == Decimal("2512.92")
+
+    def test_a_deposit_marked_RECEIVED_after_the_newest_line_warns(
+        self, app, db, seed_user,
+    ):
+        """Ruling **plan#4889**, on the side of money arriving.
+
+        The salary is marked received two days after the only recorded line,
+        in the same paycheck.  Its window is the day it settled, which the
+        statements do not reach, so it was left out of the rows this asks.
+        """
+        day = seed_user["bootstrap_period"].start_date + timedelta(days=5)
+        salary = a_transaction(
+            seed_user, name="Salary", amount="2473.38", income=True,
+            status=StatusEnum.RECEIVED, settled_on=day + timedelta(days=2),
+        )
+        line = _a_deposit(seed_user, amount="2600.00", posted_on=day)
+
+        held = review_set(a_scope(seed_user)).arrivals_already_held_in(line)
+
+        assert held is not None
+        assert [row.label for row in held.rows] == [salary.name]
+        assert held.total == Decimal("2473.38")
 
     def test_an_EXPENSE_row_is_not_income_the_books_hold(
         self, app, db, seed_user,

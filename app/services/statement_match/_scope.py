@@ -456,9 +456,10 @@ class ReviewScope:
         # filtering the candidate scan on ``scenario_id``.
         #
         # A foreign-scenario row is REPORTED rather than raised in this
-        # package: ``_settle_price.settle_price`` catches ``AmountUnresolvable`` and
-        # the row leaves the candidate set into ``unpriceable``, which the
-        # screen counts.  Unreachable today, and NOT the same answer the
+        # package: ``_settle_price.settle_prices`` answers ``None`` for it
+        # (the settle composition's per-item form, ruling plan#4557) and the
+        # row leaves the candidate set into ``unpriceable``, which the screen
+        # counts.  Unreachable today, and NOT the same answer the
         # reconcile panel gives -- said here because a first draft of this
         # comment claimed both passes "fail loud" and only one does.
         basis = ctx.amounts()

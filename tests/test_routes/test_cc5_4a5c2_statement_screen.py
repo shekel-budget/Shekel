@@ -467,24 +467,26 @@ class TestAHeldRowNothingCanPriceOrWorthNothing:
     ):
         """No amount model, no figure: among the unpriceable, as any row here is.
 
-        Unreachable from today's data (every production row still owns its
-        figure; ``AmountUnresolvable`` is live from the first per-kind
-        cutover), so the pricer is replaced for the one payment -- the way
-        ``test_batch`` reaches its own unreachable arms -- rather than
-        leaving the arm ungraded.  Re-expressed by ruling plan#3104 (module
-        docstring): Savings' screen, where it was Checking's.
+        A held row's plan refuses only on a definition whose series states
+        no price on its day, a state no door writes, so the pricer answers
+        ``None`` for the one payment -- the way ``test_batch`` reaches its
+        own unreachable arms -- rather than leaving the arm ungraded.  The
+        arm prices its held payments as one set (ruling plan#4557), so the
+        set's answer is the one replaced.  Re-expressed by ruling plan#3104
+        (module docstring): Savings' screen, where it was Checking's.
         """
         with app.app_context():
             hotel, savings = _reverted_hotel_paid_elsewhere(
                 seed_user, seed_periods_today[0],
             )
             (payment,) = hotel.covering_movements
-            priced = _candidates.settlement_price
+            priced = _candidates.settlement_prices
             monkeypatch.setattr(
-                _candidates, "settlement_price",
-                lambda entry, basis: (
-                    None if entry.id == payment.id else priced(entry, basis)
-                ),
+                _candidates, "settlement_prices",
+                lambda entries, basis: {
+                    entry_id: None if entry_id == payment.id else price
+                    for entry_id, price in priced(entries, basis).items()
+                },
             )
 
             candidates = a_scope(seed_user, savings).candidates

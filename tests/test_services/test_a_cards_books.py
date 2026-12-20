@@ -215,13 +215,13 @@ class TestAnItemIsPricedOnce:
         card, _bill, extra, _envelope_row = example
         _payoff(seed_user, card)
         valued = []
-        value = _flows.contribution_of
+        value = _flows._contribution_of
 
         def counted(parent, basis):
             valued.append(parent)
             return value(parent, basis)
 
-        monkeypatch.setattr(_flows, "contribution_of", counted)
+        monkeypatch.setattr(_flows, "_contribution_of", counted)
         ctx = _pass(seed_user, _JAN_11)
 
         assert cash_balance_at(card, ctx, _JAN_30) == _ZERO

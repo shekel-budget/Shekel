@@ -243,16 +243,16 @@ class TestBalanceMapLoan:
             )
             db.session.commit()
 
-            state = resolved_loan(mortgage, bctx).state
-
             seam = balance_at.balance_map(mortgage, bctx)
 
             assert seam is not None
 
             anchor_date = date.today()
-            first_payment = min(
-                row.payment_date for row in state.schedule
-            )
+            # The contract's first installment after the true-up (the
+            # resolver schedule's first row until plan step recurrence:R16-f).
+            first_payment = balance_at.loan_contract_installments(
+                mortgage, bctx,
+            )[0].due_date
 
             # A period still open when the balance was asserted, and before the
             # first scheduled payment: the trued-up balance, held flat.
@@ -282,13 +282,15 @@ class TestBalanceMapLoan:
     def test_paid_off_empty_schedule_uses_current_balance(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """A paid-off loan (empty schedule) holds its current_balance flat.
+        """A paid-off loan (no contract left) holds its current_balance flat.
 
-        A balance trueup to $0 leaves the resolver with an empty schedule and a
-        $0 current balance.  The seam's map dispatch routes the loan to the fold
-        on ``_resolution.configured_loan`` -- an empty schedule is still a
-        CONFIGURED loan, not a fall-through to cash -- and it reports $0 at
-        every period.
+        A balance trueup to $0 leaves the loan no contract to bill and a $0
+        current balance.  The seam's map dispatch routes the loan to the fold
+        on ``_resolution.configured_loan`` -- a loan with nothing left to bill
+        is still a CONFIGURED loan, not a fall-through to cash -- and it
+        reports $0 at every period.  *The empty rows were the resolver's
+        schedule until plan step recurrence:R16-f deleted it; they are the
+        contract line's since.*
 
         This is one half of the pair that makes plan step X-g3b-0's gate change
         safe (the other is
@@ -310,13 +312,11 @@ class TestBalanceMapLoan:
             insert_trueup_event(params, Decimal("0.00"))
             db.session.commit()
 
-            state = resolved_loan(loan, bctx).state
-
             seam = balance_at.balance_map(loan, bctx)
 
             assert seam is not None
-            # Paid off -> empty schedule -> $0 current balance everywhere.
-            assert state.schedule == []
+            # Paid off -> no contract left -> $0 current balance everywhere.
+            assert balance_at.loan_contract_installments(loan, bctx) == []
             assert _owed_today(loan, bctx) == Decimal("0.00")
             assert seam[periods[0].id] == Decimal("0.00")
             assert seam[periods[-1].id] == Decimal("0.00")
@@ -354,13 +354,12 @@ class TestBalanceMapLoan:
             )
             db.session.commit()
 
-            state = resolved_loan(loan, bctx).state
             seam = balance_at.balance_map(loan, bctx)
 
-            first_payment = min(
-                row.payment_date for row in state.schedule
-                if not row.is_confirmed
-            )
+            # The contract line's installments (the resolver schedule's
+            # unconfirmed rows until plan step recurrence:R16-f deleted it).
+            contract = balance_at.loan_contract_installments(loan, bctx)
+            first_payment = contract[0].due_date
             future = [
                 p for p in periods
                 if p.start_date > bctx.as_of and last_covered_day(p) > first_payment
@@ -370,13 +369,13 @@ class TestBalanceMapLoan:
             # The last unconfirmed installment due by the period's end -- what the
             # forward walk reduces the balance to -- recomputed independently.
             due_by_end = [
-                row for row in state.schedule
-                if not row.is_confirmed and row.payment_date <= last_covered_day(fp)
+                row for row in contract
+                if row.due_date <= last_covered_day(fp)
             ]
             assert due_by_end, "expected an installment due by the future period"
             expected = max(
-                due_by_end, key=lambda row: row.payment_date,
-            ).remaining_balance
+                due_by_end, key=lambda row: row.due_date,
+            ).balance_after
             assert liability_sign.owed(seam[fp.id]) == expected
             # A real reduction: strictly below the $200,000 seed, still owing.
             assert Decimal("0.00") < expected < _owed_today(loan, bctx)
@@ -453,13 +452,15 @@ class TestTheLoanGateIsOneQuestion:
     def test_a_paid_off_loan_with_an_empty_schedule_is_still_a_loan(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """The discriminating shape: configured, but its schedule is EMPTY.
+        """The discriminating shape: configured, but its contract bills NOTHING.
 
-        A trueup to $0 leaves the resolver with no amortization rows at all.
-        Both spellings must still say "loan" -- a gate that tested the SCHEDULE
-        rather than the RESOLUTION would drop this account onto the cash
-        producer, where its balance would become the sum of its payment
-        transfers read as income (finding B-3's shape).
+        A trueup to $0 leaves the loan no installment to bill at all.  Both
+        spellings must still say "loan" -- a gate that tested the ROWS rather
+        than the RESOLUTION would drop this account onto the cash producer,
+        where its balance would become the sum of its payment transfers read
+        as income (finding B-3's shape).  *The rows were the resolver's
+        schedule until plan step recurrence:R16-f deleted it; they are the
+        contract line's since.*
         """
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -476,7 +477,7 @@ class TestTheLoanGateIsOneQuestion:
 
             # The shape really is the discriminating one.
             assert resolved is not None
-            assert resolved.state.schedule == []
+            assert balance_at.loan_contract_installments(loan, bctx) == []
             assert retired is True
             assert shipped is True
             assert retired == shipped
@@ -570,8 +571,10 @@ class TestTheLoanGateIsOneQuestion:
 
         Every case above asserts the pair AGREES, and a pair of expressions that
         could never disagree would pass all four vacuously.  This one PATCHES
-        the retired spelling's resolution to drop a loan whose schedule is empty
-        -- the exact filter a careless reimplementation would add -- and asserts
+        the retired spelling's resolution to drop a loan whose contract bills
+        nothing -- the exact filter a careless reimplementation would add (it
+        read the resolver's schedule until plan step recurrence:R16-f deleted
+        it) -- and asserts
         ``_both_spellings`` then reports a DISAGREEMENT on the same fixture the
         case above found agreement on.  So the helper can return an unequal
         pair, and ``retired == shipped`` is a real assertion rather than a
@@ -596,7 +599,9 @@ class TestTheLoanGateIsOneQuestion:
             def _schedule_rows_only(account, ctx):
                 """The careless filter: a loan with no rows is dropped."""
                 resolved = real(account, ctx)
-                return resolved if resolved and resolved.state.schedule else None
+                return resolved if resolved and (
+                    balance_at.loan_contract_installments(account, ctx)
+                ) else None
 
             # The retired spelling reads this MODULE's ``resolved_loan`` name;
             # ``configured_loan`` resolves through its own module's, so only

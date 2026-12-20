@@ -342,6 +342,25 @@ class TestPurchasesIffNoStoredFigure:
                 with pytest.raises(ValueError, match="stores no figure"):
                     Settlement(amount=None, source=source)
 
+    def test_a_stored_figure_may_not_be_carried(self, app):
+        """A record storing a figure of its own cannot name a row it rolled into.
+
+        A carry is an envelope's close, which stores no figure: what it spent
+        is its purchases (plan step balance:X-ax).  A bill paid at a stated
+        figure has no unspent budget to roll.
+        """
+        with app.app_context():
+            with pytest.raises(ValueError, match="carries nothing forward"):
+                Settlement(
+                    amount=Decimal("48.98"),
+                    source=MovementFigureSourceEnum.TYPED,
+                    rolled_into=Transaction(),
+                )
+            # The envelope's own close beside it constructs.
+            assert Settlement(
+                amount=None, source=None, rolled_into=Transaction(),
+            ).rolled_into is not None
+
     def test_both_legitimate_shapes_construct(self, app):
         """The accepting cases, without which the two refusals prove nothing."""
         with app.app_context():

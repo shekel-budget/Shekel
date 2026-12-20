@@ -552,7 +552,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         with auth_client.session_transaction() as sess:
             flashes = sess.get("_flashes", [])
         assert any(
-            f"1 upcoming instance was {LEFT_IN_PLACE} it." in text for _, text in flashes
+            f"1 upcoming instance was {LEFT_IN_PLACE}." in text for _, text in flashes
         )
 
     def test_the_saved_raises_own_profile_is_regenerated_and_no_other(

@@ -157,16 +157,13 @@ class DerivedPeriod:
         The fact is already carried: :attr:`period_id` is ``None`` exactly
         for a period :func:`~._views.axis_window` built from
         :func:`~._views.projected_paychecks`, which opens at ``horizon + 1``
-        and stamps no row id because there is no row.  The consumer that
-        must know -- :func:`~app.services.investment_projection
-        .build_contribution_timeline`, which adds an account's average
-        recurring transfer only where the schedule has not reached -- used
-        to be HANDED that boundary as a ``saved_through`` date read off a
-        calendar that had to be the one the axis came from, a pairing an AST
-        census fenced.  Asking the period deletes the parameter, the wiring
-        and the census.  **A NAMED accessor and not a raw ``period_id``
-        read**, because pay-calendar plan step C2-f2c deliberately stopped
-        that consumer knowing how a period spells its primary key.
+        and stamps no row id because there is no row.  A consumer that must
+        know used to be HANDED that boundary as a ``saved_through`` date read
+        off a calendar that had to be the one the axis came from, a pairing an
+        AST census fenced.  Asking the period deletes the parameter, the
+        wiring and the census.  **A NAMED accessor and not a raw
+        ``period_id`` read**, so a consumer need not know how a period spells
+        its primary key (pay-calendar plan step C2-f2c).
 
         Returns:
             ``True`` for a projection past the saved schedule, ``False`` for

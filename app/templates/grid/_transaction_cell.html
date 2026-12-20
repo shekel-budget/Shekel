@@ -48,6 +48,9 @@
                  routes: an envelope purchase changes the cell's
                  "spent / budget" progress display, but the primary
                  swap only replaces the entry list inside the popover.
+                 Also by every door that changes what a carried envelope
+                 recorded, for the cells its budget rolled into
+                 (`_render_helpers.render_carried_into_cells`).
                  The wrapper is a plain <div>, so it parses safely at
                  the top level of an htmx fragment (unlike bare
                  table-section elements; see grid/_balance_row.html).

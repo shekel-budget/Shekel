@@ -25,7 +25,7 @@ from app.services import (
 )
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
@@ -34,6 +34,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     one_off_row_of,
     override_anchor,
+    priced_alone,
     resolved_amount,
     settle_instant_on,
     state_template_price,
@@ -269,7 +270,7 @@ def _payoff_rows_in(db, card, period, *, as_of):
     ).one()
     basis = BalanceContext.build(card.user_id, as_of=as_of).amounts()
     return sorted(
-        (row.due_date, resolve_transfer_amount(row, basis), is_projected(row))
+        (row.due_date, priced_alone(amounts_by_key, row, basis), is_projected(row))
         for row in db.session.query(Transfer).filter_by(
             transfer_template_id=template.id, pay_period_id=period.id,
         )

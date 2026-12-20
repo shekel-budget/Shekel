@@ -165,6 +165,10 @@ class TestTemplateUpdate:
             assert resp.status_code == 200
             assert b"hand-edited" in resp.data
             assert b"Keep" in resp.data and b"Use" in resp.data
+            # The "Keep" side names what the hand-edited row IS: its own
+            # $1,500.00, priced by the amount model's set door against the
+            # edit's read pass (plan step plan#4093), never the new $1,400.00.
+            assert b'Keep <span class="font-mono">$1,500.00</span>' in resp.data
             # Rolled back: the template keeps its pre-edit amount.
             db.session.expire_all()
             assert newest_price(db.session.get(

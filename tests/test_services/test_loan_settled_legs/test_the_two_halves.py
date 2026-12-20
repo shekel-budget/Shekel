@@ -15,10 +15,10 @@ from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import loan_loaders, transfer_service
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
-from app.services.recorded_contributions import load_transfer_contributions_for_account
-from tests._ledger_reads import movement_nets_by_date
+from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
     basis_for,
     create_savings_account,
@@ -238,7 +238,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.rollback()
 
             halves = loan_loaders.income_legs(
-                loan.id, seed_user["scenario"].id, options=(), leg_options=(),
+                loan.id, seed_user["scenario"].id,
             )
             settled = sorted(leg.transfer.id for leg in halves.settled)
             planned = sorted(leg.transfer.id for leg in halves.projected)
@@ -324,7 +324,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 for account in (checking, loan)
             ] == [None, None], "the guard: a $0.00 close holds no side record"
             before = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in before.settled] == [transfer_id]
             assert [
@@ -345,7 +345,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
 
             after = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in after.settled] == []
             assert [leg.transfer.id for leg in after.projected] == []
@@ -430,12 +430,11 @@ class TestTheContributionFeedCountsADriftOnce:
             )
             db.session.commit()
 
-            feed = load_transfer_contributions_for_account(
-                basis_for(savings, seed_user["scenario"]), savings.id,
-                [period.id for period in seed_periods],
+            recorded = recorded_transfers_in(
+                savings.id, basis_for(savings, seed_user["scenario"]),
             )
             assert [
-                (record.amount, record.is_confirmed) for record in feed.records
+                (entry.amount, entry.is_settled) for entry in recorded
             ] == [(Decimal("250.00"), False)]
 
     def test_a_twin_settled_with_its_money_moved_is_one_confirmed_contribution(
@@ -506,7 +505,7 @@ class TestTheLoanSidesMovementIsItsRecord:
         write by ``ck_transactions_names_no_transfer``, so neither the
         re-parenting nor the hide has a row to act on, and the sync's answer
         on a stale movement under a dead shadow -- the posted cash leg
-        reversed, ``_movement_nets_by_date`` reading ``{}`` -- is not
+        reversed, the read by day answering ``{}`` -- is not
         asserted.  The case asserted that refusal until plan step
         balance:X-bi-6-5 dropped the column the twin named its transfer by,
         after which no statement can write one (ruling plan#1850).  What
@@ -522,11 +521,13 @@ class TestTheLoanSidesMovementIsItsRecord:
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
-            transfer_id = transfer.id
-            scenario_id = seed_user["scenario"].id
-            movement_id = transfer_side_record(
-                db.session, transfer_id, loan.id,
-            ).id
-            assert movement_nets_by_date(
-                db.session, [movement_id], linked_key(loan), scenario_id,
-            ) == {_CLOSED_ON: Decimal("1000.00")}
+            assert transfer_side_record(
+                db.session, transfer.id, loan.id,
+            ).settled_on == _CLOSED_ON
+            # The cash arrives as a debit; the payment's split books its
+            # interest off the same line as a credit, and is not this case's.
+            assert [
+                (line.entry_date, line.amount)
+                for line in budgeted_lines(db.session, seed_user["scenario"].id)
+                if line.key == linked_key(loan) and line.amount > 0
+            ] == [(_CLOSED_ON, Decimal("1000.00"))]

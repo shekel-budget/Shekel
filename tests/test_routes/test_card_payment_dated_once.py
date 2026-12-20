@@ -27,8 +27,9 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, statements_to_fall_due
-from app.services.cash_ledger import resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.payoff_row import repeats_on_paydays
+from tests._test_helpers import priced_alone
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -105,7 +106,7 @@ def _read(seed_user, card, *rows):
     return (
         _balances(seed_user, card, _FEB_1, _FEB_2)[0],
         statement.balance,
-        *(resolve_transfer_amount(row, ctx.amounts()) for row in rows),
+        *(priced_alone(amounts_by_key, row, ctx.amounts()) for row in rows),
     )
 
 
@@ -277,7 +278,7 @@ def _statement_and_row(seed_user, card, payment, case):
     row = db.session.query(Transfer).filter_by(
         transfer_template_id=payment.id, due_date=case["row_on"], is_deleted=False,
     ).one()
-    return statement.balance, resolve_transfer_amount(row, ctx.amounts())
+    return statement.balance, priced_alone(amounts_by_key, row, ctx.amounts())
 
 
 class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
@@ -400,7 +401,7 @@ class TestAPayoffRowDatedAfterItsPaycheck:
             _true_up(card, "900.00", _FEB_2)
             db.session.expire_all()
             ctx = BalanceContext.build(seed_user["user"].id, as_of=_FEB_3)
-            price = resolve_transfer_amount(kept, ctx.amounts())
+            price = priced_alone(amounts_by_key, kept, ctx.amounts())
 
         assert price == Decimal("700.00")
 

@@ -23,8 +23,8 @@ from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.services import recurring_view, transfer_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import resolve_transfer_amount
-from tests._test_helpers import freeze_today
+from app.services.cash_ledger import amounts_by_key
+from tests._test_helpers import freeze_today, priced_alone
 from tests.test_services.test_card_payment_price import (
     _card,
     _price,
@@ -160,5 +160,5 @@ def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatc
 
     assert (first.due_date, second.due_date) == (_FEB_13, _FEB_13)
     basis = BalanceContext.build(seed_user["user"].id, as_of=_JAN_5).amounts()
-    assert resolve_transfer_amount(second, basis) == Decimal("500.00")
+    assert priced_alone(amounts_by_key, second, basis) == Decimal("500.00")
     assert _shown(seed_user, payment, _JAN_5) == (_FEB_13, _EIGHT_HUNDRED, None)

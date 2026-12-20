@@ -75,7 +75,17 @@ door's own precondition, asked before the sequence starts.
    is ``ON DELETE RESTRICT`` since plan step ``balance:X-bi-7d-2`` (finding
    **CC-352**).  Step 2 has already taken the chain's movements off, so that
    helper takes down rows holding none.
-4. **Remove the row**, soft or hard by whether its definition RECURS.
+4. **Remove the row**, soft or hard by whether its definition RECURS, and its
+   CARRY with it (plan step ``balance:X-ax``, ruling **plan#3979**).  A
+   settled envelope's unspent budget may have rolled into the next paycheck's
+   row (``Transaction.rolled_into``); deleting the envelope clears that link on
+   either arm, so the next row drops to what is its own, and
+   ``ck_transactions_carry_not_from_a_deleted_row`` refuses a hidden row that
+   kept one.  A row other envelopes rolled INTO keeps their links on the soft
+   arm, where it contributes nothing and an un-archive brings the money back,
+   and lets them go on the hard one
+   (:func:`~app.services.carry_link.release_carries_into`).  The envelopes
+   stay paid at what they spent either way.
 5. **Dispose of the definition the row was the LAST of** (plan step
    ``balance:X-bi-7b``, rulings **R-BAL23** / **R-BAL27**): a one-off is a
    rule-less definition plus its placed row, and a rule-less definition with
@@ -92,7 +102,7 @@ door's own precondition, asked before the sequence starts.
 row of a recurring definition is one instance of a rule that keeps generating:
 deleting it hard would let the next regeneration put it straight back, so the
 row stays as a tombstone the engine reads (``recurrence_engine`` skips the
-OCCURRENCE a ``is_deleted`` row answers -- ``_recurrence_common.OccurrenceClaims``
+OCCURRENCE a ``is_deleted`` row answers -- ``_occurrence_claims.OccurrenceClaims``
 counts every state -- and both generation indexes exclude it so a replacement
 can be created only where the owner has not said no).  A row nothing
 regenerates -- a link-less one, or one whose definition has no rule -- answers
@@ -116,6 +126,7 @@ from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
+    carry_link,
     credit_workflow,
     definition_delete,
     match_withdrawal,
@@ -438,9 +449,11 @@ def delete_transaction(
     )
     credit_workflow.delete_payback_on_source_delete(txn, owner_id)
 
+    txn.rolled_into = None
     if soft:
         txn.is_deleted = True
     else:
+        carry_link.release_carries_into(Transaction.id == txn.id)
         db.session.delete(txn)
     if definition is not None:
         # Step 5.  The act's own read autoflushes the row's DELETE first, so

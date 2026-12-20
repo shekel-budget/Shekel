@@ -5,7 +5,7 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -23,9 +23,12 @@ class TestNetWorthHorizon:
 
     ``build_horizon`` builds an annual net-worth composition +
     net-trajectory series to the horizon domain (last loan payoff + 1 year, or
-    a fixed decade for a loan-free user), reusing the /retirement engine for
-    the retirement / investment bands, per-account growth params for the asset
-    band, and the loan resolver schedules for the liability band.
+    a fixed decade for a loan-free user), reading every account through the
+    balance seam's forward view (plan tasks plan#4147 and plan#4845, rulings
+    plan#4134 and plan#4198).  The cases that plant a planned move or a
+    modelled tier are in ``test_horizon_seam.py``; the
+    Property case there replaces ``test_the_asset_band_compounds_to_the_EXACT_
+    sample_date``, which pinned the growth model that task deleted.
 
     **Read through ``compute_dashboard_data``, the only path production has**
     (plan step X-q2, finding N-100).  These tests called
@@ -33,10 +36,12 @@ class TestNetWorthHorizon:
     -- an AST census found its 10 call sites were all in this file -- so the
     suite was grading a second producer no screen reached while the page read
     the horizon out of the full build.  The narrow producer is deleted; the
-    horizon is read where the route reads it.  The one exception is the
-    no-pay-periods test below, which calls ``build_horizon`` directly because
-    the state it needs -- a user with no pay periods -- is upstream of
-    the build rather than inside it.
+    horizon is read where the route reads it.  Two exceptions: the
+    no-pay-periods test below calls ``build_horizon`` directly because the
+    state it needs -- a user with no pay periods -- is upstream of the build
+    rather than inside it, and the valuation-day test reads the frame
+    (``_build_frame``) because the day a sample is valued on is in no
+    published key.
     """
 
     def test_none_without_periods(self, app, db, bare_user_with_cadence):
@@ -177,9 +182,10 @@ class TestNetWorthHorizon:
         Checking ($1,000) + Savings ($4,000) + a 401(k) as assets and a
         $240,000 mortgage: the horizon starts at the same net worth, total
         assets, and total liabilities the cockpit hero shows.  The 401(k)
-        pins that the /retirement-engine today balance the horizon reads for
-        the retirement band agrees with the account_data balance the hero
-        sums (both the model-from-anchor balance_at figure).
+        pins that the retirement band starts at the account_data balance the
+        hero sums (plan#1112's adversarial review, finding L3).  It read the
+        /retirement engine's own today balance until then, equal to the hero's
+        by reading alone.
         """
         with app.app_context():
             # pylint: disable=import-outside-toplevel
@@ -208,106 +214,21 @@ class TestNetWorthHorizon:
                 hero.today.total_liabilities
             )
 
-    def test_the_asset_band_compounds_to_the_EXACT_sample_date(
+    def test_every_sample_past_the_saved_schedule_is_its_own_paycheck(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """Plan step **C2-e**: the asset band left the paycheck axis.
+        """Ledger row **P21**: the projected tail must not read as one paycheck.
 
-        This band carries NO contributions -- it calls the growth engine with
-        ``periodic_contribution`` at its zero default -- so an axis was only
-        ever chopping the horizon into pieces the compound formula is
-        indifferent to.  Once the pieces are the owner's REAL paychecks that
-        indifference ends: the period covering today OPENED on their last
-        payday, up to a cadence in the past, while the band's seed is valued
-        TODAY, so every sample would have carried growth for days that had
-        already happened.
+        Every pay period past the owner's saved schedule is a PROJECTION whose
+        ``period_id`` is ``None``.  The retirement band once sampled a balance
+        map keyed on that id, so over a ten-year domain the whole projected
+        tail collapsed onto one entry and every sample after the schedule ran
+        out read the same figure.  The map went with the engine half of the
+        Horizon (plan task plan#4845); the property is the band's, so it stays
+        pinned.
 
-        So each sample is now compounded straight from today, through the one
-        growth formula, and this asserts that identity to the cent at every
-        point.  A $400,000 Property at 4% is the shape that makes the
-        difference visible: a per-period walk from the last payday would run
-        the clock up to 13 days early AND round to the cent once per period.
-        """
-        with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_appreciating_account
-            from app.services import balance_at, growth_engine
-            from app.utils.money import round_money
-            periods = seed_periods_today
-            prop = make_appreciating_account(
-                seed_user, db.session, periods[0],
-                Decimal("400000.00"), Decimal("0.04000"),
-            )
-            uid = seed_user["user"].id
-
-            data = savings_dashboard_service.compute_dashboard_data(
-                BalanceContext.build(uid),
-            )
-            horizon = data["net_worth"].horizon
-            band = horizon["composition"]["asset"]
-            dates = horizon["dates"]
-            today = dates[0]
-
-            # The band SUMS every asset-band account, and the seeded owner also
-            # holds flat cash there.  A flat account contributes the identical
-            # figure at every sample (its rate is zero), so the Property's own
-            # today value plus that constant reproduces the whole band.
-            by_account = {
-                ad.account.id: ad.current_balance
-                for ad in data["account_data"]
-            }
-            property_today = by_account[prop.id]
-            flat = band[0] - property_today
-
-            # **The BALANCE SEAM is the oracle for the day count**, not this
-            # test's own arithmetic.  A first cut recomputed the band's formula
-            # and asserted equality, which pinned the implementation rather than
-            # grading it -- and the implementation was one day out (an
-            # adversarial code review, 2026-08-14).  The seam accrues a modelled
-            # asset one day at a time, so the growth it gives from today to
-            # ``today + n`` is n days, and the band must agree.
-            bctx = BalanceContext.build(uid)
-            seam_today = balance_at.balance_at(prop, bctx, today)
-
-            assert len(dates) > 2, "a decade of samples, not a single point"
-            for index in range(1, len(dates)):
-                elapsed = (dates[index] - today).days
-                factor = 1 + growth_engine.growth_rate_for_days(
-                    Decimal("0.04000"), elapsed,
-                )
-                # The seam's own answer for the same span, on the same balance:
-                # this is what makes the day count independent of the band.
-                assert balance_at.balance_at(
-                    prop, bctx, dates[index],
-                ) == round_money(seam_today * factor), (
-                    f"the seam does not grow {elapsed} days to {dates[index]}"
-                )
-                assert band[index] == round_money(
-                    property_today * factor,
-                ) + flat, (
-                    f"sample {dates[index]} is not today's value compounded "
-                    f"over the {elapsed} days the seam counts"
-                )
-
-            # The firing control: the identity above is not vacuous.  The
-            # Property really does grow, by far more than a rounding error.
-            assert band[-1] - flat > property_today * Decimal("1.4")
-
-    def test_the_engine_band_keys_on_the_ORDINAL_not_the_period_id(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """Ledger row **P21**: the projected tail shares one ``period_id``.
-
-        The horizon's retirement band samples a per-account balance map at each
-        annual sample date.  That map was keyed on ``ProjectedBalance.period_id``
-        -- and every period past the owner's saved horizon is a PROJECTION
-        whose id is ``None``, so over a ten-year axis the whole projected tail
-        collapsed onto one entry and every sample after the schedule ran out
-        read the same figure.
-
-        A seeded calendar covers months, so essentially the entire axis here is
-        projected: if the map still collapsed, every post-horizon sample would
-        be identical.  They are strictly increasing instead.
+        A seeded calendar covers months, so essentially every sample here is
+        projected, and an account growing at 7% must rise at each.
         """
         with app.app_context():
             # pylint: disable=import-outside-toplevel
@@ -333,6 +254,42 @@ class TestNetWorthHorizon:
                     "which is the P21 collapse"
                 )
             assert len(set(band)) == len(band)
+
+    def test_a_year_end_before_the_first_payday_is_valued_on_itself(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """A year end no pay period holds is valued on its own date.
+
+        Every later sample is valued at the end of the pay period holding its
+        year end (ruling plan#4139; the case that pins it is in
+        ``test_horizon_seam.py``).  A new owner whose first paycheck is still
+        ahead can have a Dec 31 under no pay period, and the seam answers that
+        Dec 31 itself.  The pass is pinned to the day before the Dec 31 that
+        precedes the seeded first payday.
+        """
+        # Pylint: import-outside-toplevel -- deferred import is the file-wide
+        # test convention.
+        from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
+            _build_frame,
+        )
+        with app.app_context():
+            first_payday = derived_span(seed_periods_today[0]).start_date
+            orphan_year_end = date(first_payday.year - 1, 12, 31)
+            as_of = orphan_year_end - timedelta(days=1)
+            bctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
+
+            frame = _build_frame(bctx, date(as_of.year + 10, 12, 31))
+
+            # The premise: that Dec 31 really precedes every pay period.
+            assert bctx.calendar().span_containing(orphan_year_end) is None
+            assert frame.sample_dates[:2] == [as_of, orphan_year_end]
+            assert frame.valuation_dates[:2] == [as_of, orphan_year_end]
+            # The next year end is held by a period, and valued at its end.
+            next_year_end = frame.sample_dates[2]
+            assert frame.valuation_dates[2] == (
+                bctx.calendar().span_containing(next_year_end).end_date
+            )
+            assert frame.valuation_dates[2] >= next_year_end
 
     def test_group_subtotal_equals_horizon_band_at_today(
         self, app, db, seed_user, seed_periods_today,
@@ -456,17 +413,20 @@ class TestNetWorthHorizon:
                 )
                 assert horizon["net"][k] == asset_side - comp["liability"][k]
 
-    def test_retirement_band_equals_retirement_engine_at_horizon(
+    def test_retirement_band_equals_the_retirement_page_at_horizon(
         self, app, db, seed_user, seed_periods_today,
     ):
         """The final retirement band equals the /retirement projection (oracle).
 
-        The P-AC1 ruling's "the cockpit band equals /retirement by
-        construction": re-running the SAME engine
-        (``build_projection_context`` + ``load_projection_batch`` +
-        ``project_accounts_with_batch`` over the context's own axis) at the
-        horizon end and summing the projected balances must equal the horizon
-        retirement band's final sample.  The three are spelled out because the
+        The P-AC1 ruling's "the cockpit band equals /retirement": running that
+        page's own projection (``build_projection_context`` +
+        ``load_projection_batch`` + ``project_accounts_with_batch`` over the
+        context's own axis) at the horizon end and summing the projected
+        balances must equal the horizon retirement band's final sample.  The
+        Horizon ran those three itself until plan task plan#4845; the two pages
+        are two readers of one balance fold now, so this compares two pages
+        rather than one producer with itself.  The three are spelled out
+        because the
         convenience entry that wrapped them had no ``app/`` caller left once
         the retirement picture became the one producer (plan step C2-f2d-2),
         and this oracle wants a DIFFERENT horizon from the picture's own.
@@ -503,6 +463,50 @@ class TestNetWorthHorizon:
             # 50k at 7% over a decade grows well past 50k.
             assert expected > Decimal("50000.00")
             assert horizon["composition"]["retirement"][-1] == expected
+
+    def test_investment_band_equals_the_retirement_page_at_horizon(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """An Investment-category account reads /retirement's projection as well.
+
+        The twin of the retirement case above, for the other category that
+        page projects (plan#1112's adversarial review, finding M1: no case
+        planted an Investment-category account that GROWS).  A brokerage with
+        a 7% assumed return does, so a band that held it flat, or grew it by
+        another rule, parts from that page's projection at the domain end.
+        """
+        with app.app_context():
+            # Pylint: ``import-outside-toplevel`` -- deferred import is the
+            # file-wide test convention.
+            # pylint: disable=import-outside-toplevel
+            from tests._test_helpers import make_investment_account
+            from app.services import retirement_projection
+            make_investment_account(
+                seed_user, db.session, seed_periods_today[0],
+                Decimal("50000.00"), name="Brokerage", type_name="Brokerage",
+            )
+            uid = seed_user["user"].id
+
+            horizon = savings_dashboard_service.compute_dashboard_data(
+                BalanceContext.build(uid),
+            )["net_worth"].horizon
+
+            ctx = retirement_projection.build_projection_context(
+                BalanceContext.build(uid), horizon["dates"][-1], None,
+            )
+            projections = retirement_projection.project_accounts_with_batch(
+                ctx,
+                retirement_projection.load_projection_batch(ctx),
+                retirement_projection.resolve_projection_axis(ctx),
+            )
+            # The premise: the engine projects the brokerage, and it alone.
+            assert [p["account"].name for p in projections] == ["Brokerage"]
+            expected = projections[0]["projected_balance"]
+            # 50k at 7% over a decade grows well past 50k.
+            assert expected > Decimal("50000.00")
+            assert horizon["composition"]["investment"][-1] == expected
+            # The money is in the Investment band and nowhere else.
+            assert horizon["composition"]["retirement"][-1] == Decimal("0.00")
 
     def test_liability_amortizes_toward_zero_and_sets_domain(
         self, app, db, seed_user, seed_periods_today,

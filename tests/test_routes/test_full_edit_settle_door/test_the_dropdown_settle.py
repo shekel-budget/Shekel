@@ -10,7 +10,7 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, status_seam, transaction_service
-from app.services.cash_ledger import resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.services.state_machine import allowed_transitions
 from app.utils.dates import display_today
@@ -19,6 +19,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_envelope_txn,
     generate_row_of,
+    priced_alone,
 )
 
 from ._helpers import _plan_worth, _gas_envelope, _full_edit_save, _cash_leg
@@ -42,6 +43,9 @@ class TestTheDropdownBooksWhatTheRowCost:
         in flight, and the close books nothing of its own); dating the
         purchase books its own -48.98.  The $31.02 difference is budget that
         was never spent and must not be booked either way.
+
+        The plan is asked of ``amounts_by_key`` with the row a set of one
+        since plan step plan#4093 (ruling plan#4123: callers price a set).
         """
         with app.app_context():
             txn = _gas_envelope(seed_user, seed_periods_today[3])
@@ -61,8 +65,8 @@ class TestTheDropdownBooksWhatTheRowCost:
             # $80.00, resolved the way every reader resolves it (the row is
             # generated, so the raw column is ``None`` and says nothing).
             assert settled_figure(reloaded) == Decimal("48.98")
-            assert resolve_transaction_amount(
-                reloaded, amount_basis_for(reloaded),
+            assert priced_alone(
+                amounts_by_key, reloaded, amount_basis_for(reloaded),
             ) == Decimal("80.00")
             assert settled_contribution(reloaded) == Decimal("48.98")
             assert reloaded.settled_on == display_today()

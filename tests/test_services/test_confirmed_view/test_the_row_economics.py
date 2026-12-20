@@ -8,7 +8,9 @@ from app.enums import StatusEnum
 from app.services import transfer_service
 from tests._test_helpers import create_settled_transfer, insert_trueup_event
 
-from ._helpers import _P1, _P2, _P3, _loan_params, _make_loan, _settle, _view, _economics
+from ._helpers import (
+    _P1, _P2, _P3, _balance, _loan_params, _make_loan, _settle, _rows, _economics,
+)
 
 
 # The loan's contractual P&I (see the module docstring's arithmetic): the
@@ -46,20 +48,20 @@ class TestConfirmedViewRowEconomics:
                 _settle(seed_user, loan, period, _CONTRACTUAL_PI)
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("998.88"), Decimal("99001.12")),
                 (date(2026, 3, 1), Decimal("495.01"),
                  Decimal("1003.87"), Decimal("97997.25")),
             ]
             assert [
-                (row.payment, row.extra_payment) for row in view.history_rows
+                (row.payment, row.extra_payment) for row in rows
             ] == [
                 (_CONTRACTUAL_PI, Decimal("0.00")),
                 (_CONTRACTUAL_PI, Decimal("0.00")),
             ]
-            assert all(row.is_confirmed for row in view.history_rows)
+            assert all(row.is_confirmed for row in rows)
             # *A compatibility pin compared these rows, field by field, with the
             # resolver's contractual replay on this on-schedule shape.  It went
             # with the replay at plan step recurrence:R16-e (ruling plan#3382);
@@ -85,7 +87,7 @@ class TestConfirmedViewRowEconomics:
             _settle(seed_user, loan, seed_periods[_P1], Decimal("2000.00"))
             db.session.commit()
 
-            (row,) = _view(loan, seed_user).history_rows
+            (row,) = _rows(loan, seed_user)
             assert row.interest == Decimal("500.00")
             assert row.principal == Decimal("1500.00")
             assert row.extra_payment == Decimal("501.12")
@@ -108,7 +110,7 @@ class TestConfirmedViewRowEconomics:
             _settle(seed_user, loan, seed_periods[_P1], Decimal("400.00"))
             db.session.commit()
 
-            (row,) = _view(loan, seed_user).history_rows
+            (row,) = _rows(loan, seed_user)
             assert row.interest == Decimal("500.00")
             assert row.principal == Decimal("-100.00")
             assert row.extra_payment == Decimal("0.00")
@@ -133,15 +135,15 @@ class TestConfirmedViewRowEconomics:
             _settle(seed_user, loan, seed_periods[_P1], Decimal("150000.00"))
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            (row,) = view.history_rows
+            rows = _rows(loan, seed_user)
+            (row,) = rows
             assert row.interest == Decimal("500.00")
             assert row.principal == Decimal("100000.00")
             assert row.extra_payment == Decimal("99001.12")
             assert row.payment == Decimal("1498.88")
             assert row.remaining_balance == Decimal("0.00")
             assert not row.remaining_balance.is_signed()
-            assert view.balance == Decimal("0.00")
+            assert _balance(loan, seed_user) == Decimal("0.00")
 
     def test_trueup_between_payments_moves_the_next_row_balance(
         self, app, db, seed_user, seed_periods,
@@ -166,14 +168,14 @@ class TestConfirmedViewRowEconomics:
             _settle(seed_user, loan, seed_periods[_P2])
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
                 (date(2026, 3, 1), Decimal("475.00"),
                  Decimal("525.00"), Decimal("94475.00")),
             ]
-            assert view.balance == Decimal("94475.00")
+            assert _balance(loan, seed_user) == Decimal("94475.00")
 
     def test_trueup_dated_on_a_due_date_applies_after_that_days_payment(
         self, app, db, seed_user, seed_periods,
@@ -185,7 +187,7 @@ class TestConfirmedViewRowEconomics:
         balance.  P1 leaves 99,500.00; a true-up asserts $95,000 dated exactly on
         P2's 03-01 due date; P2 is walked FIRST -- interest round(99500 x 0.005)
         = 497.50, principal 502.50, row balance 98,997.50 -- and the reset applies
-        after it, so the VIEW's balance is the asserted 95,000.00.
+        after it, so the walk folds to the asserted 95,000.00.
 
         NEGATIVE CONTROL: an anchor-first order would show 475.00 interest on the
         already-reset balance, which is the mutation this kills.
@@ -200,14 +202,14 @@ class TestConfirmedViewRowEconomics:
             _settle(seed_user, loan, seed_periods[_P2])
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("500.00"), Decimal("99500.00")),
                 (date(2026, 3, 1), Decimal("497.50"),
                  Decimal("502.50"), Decimal("98997.50")),
             ]
-            assert view.balance == Decimal("95000.00")
+            assert _balance(loan, seed_user) == Decimal("95000.00")
 
     def test_a_reverted_payment_leaves_no_trace_in_the_rows(
         self, app, db, seed_user, seed_periods,
@@ -236,14 +238,14 @@ class TestConfirmedViewRowEconomics:
             )
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert _economics(view) == [
+            rows = _rows(loan, seed_user)
+            assert _economics(rows) == [
                 (date(2026, 2, 1), Decimal("500.00"),
                  Decimal("600.00"), Decimal("99400.00")),
             ]
-            assert view.balance == Decimal("99400.00")
+            assert _balance(loan, seed_user) == Decimal("99400.00")
 
-    def test_the_last_row_balance_is_the_views_balance(
+    def test_the_last_row_balance_is_the_folds_balance(
         self, app, db, seed_user, seed_periods,
     ):
         """The rows and the balance are two derivations that must agree.
@@ -256,7 +258,8 @@ class TestConfirmedViewRowEconomics:
           due 04-01: interest round(98997.50 x 0.005) = round(494.9875)
             = 494.99, principal 505.01 -> 98,492.49
 
-        The view's ``balance`` is the PREFIX SUM of the walk's dated deltas, keyed
+        The fold's balance (the confirmed view's ``balance`` until plan task
+        plan#4165) is the PREFIX SUM of the walk's dated deltas, keyed
         by VISIBLE date and rounded once at the end; each row's
         ``remaining_balance`` is a separate re-accumulation in CONTRACT order,
         in the opposite sign convention, rounded per payment.  They are not
@@ -273,11 +276,13 @@ class TestConfirmedViewRowEconomics:
                 _settle(seed_user, loan, period)
             db.session.commit()
 
-            view = _view(loan, seed_user)
-            assert [row.remaining_balance for row in view.history_rows] == [
+            rows = _rows(loan, seed_user)
+            assert [row.remaining_balance for row in rows] == [
                 Decimal("99500.00"),
                 Decimal("98997.50"),
                 Decimal("98492.49"),
             ]
-            assert view.balance == Decimal("98492.49")
-            assert view.history_rows[-1].remaining_balance == view.balance
+            assert _balance(loan, seed_user) == Decimal("98492.49")
+            assert rows[-1].remaining_balance == _balance(
+                loan, seed_user,
+            )

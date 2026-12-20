@@ -128,7 +128,7 @@ def account_question(
 
     **The one statement of which rows the account question is asked of**,
     read by the page and by the Apply alike
-    (``_recurrence_conflict_chooser.regenerate_or_conflict_chooser``), so the
+    (``_recurrence_regenerate.regenerate_or_conflict_chooser``), so the
     rows offered and the rows moved cannot come to differ.  Asked when the
     edit moved a TRANSACTION definition's account (*account_before* names
     one, and it is not the account the edit leaves), of every row the

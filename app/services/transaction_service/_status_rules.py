@@ -72,7 +72,7 @@ def settled_status_id(txn: Transaction) -> int:
 
     **Both spellings were live and they agreed by reading.**
     ``app/routes/transactions/mutations.py:mark_done`` picked the id and
-    handed it down, and :func:`._settle.settle_from_entries` re-derived the same id
+    handed it down, and :func:`._envelope_close.settle_from_entries` re-derived the same id
     from the same predicate, its own comment naming the route as the thing it
     "mirrors" -- Section 8's "two spellings that agree by reading are two
     answers until one is deleted", on a money-adjacent rule.  Ruling **R-FA**

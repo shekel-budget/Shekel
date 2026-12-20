@@ -44,7 +44,8 @@ answer, and the plan half reads the status alone.
 figure, no period and no date of its own: :attr:`~TransferLeg.due_date`
 and :attr:`~TransferLeg.pay_period_id` read the parent's columns, and
 what the leg is WORTH is
-:func:`app.services.cash_ledger.resolve_transfer_amount` over the parent --
+the amount model's answer for the parent
+(:func:`app.services.cash_ledger._amount_source._resolve_transfer_amount`) --
 the ONE producer ruling **R-BAL10** put a transfer's amount on.  A leg that
 held a copy of any of those would be a shadow row in memory, the very shape
 this step exists to stop reading.
@@ -205,7 +206,8 @@ and moved without a byte changed in any definition.  :mod:`._leg` is the value,
 built from its parent -- :class:`TransferLeg`, its label
 (:func:`leg_label`), its identity (:func:`cell_key`, :func:`key_order`,
 :func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
-row prices it, ruling **plan#1983**), its construction
+row prices it, ruling **plan#1983**, and :func:`item_of`, the item a parent
+is priced as, ruling plan#4123), its construction
 (:func:`transfer_side_leg`, :func:`leg_of`, :func:`side_legs`) and, since
 ruling **plan#1984**,
 which of the transfer's lists holds a side's record
@@ -243,6 +245,7 @@ from app.services.transfer_legs._leg import (
     expense_legs,
     held_records,
     is_leg_key,
+    item_of,
     key_order,
     leg_label,
     leg_of,
@@ -279,6 +282,7 @@ __all__ = [
     "held_records",
     "held_transfer_entries",
     "is_leg_key",
+    "item_of",
     "key_order",
     "leg_label",
     "leg_of",

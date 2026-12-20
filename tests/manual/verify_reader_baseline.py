@@ -76,7 +76,7 @@ from app.services import (
 from app.services.cash_ledger import derived_amount_basis
 from app.services.balance_at import BalanceContext
 from app.services.investment_dashboard_service import compute_dashboard_data
-from app.services.transfer_legs import leg_of, parent_of
+from app.services.transfer_legs import leg_of
 from app.utils.balance_predicates import is_projected_clause
 from tests._test_helpers import all_periods
 
@@ -391,8 +391,9 @@ def _loans(user_id, accounts):
 def _transfer_settle(scenario_id):
     """What a settle would BOOK on both legs of every projected transfer.
 
-    ``transaction_service.settle_amount`` of the leg's transfer is a pure read
-    and the reconcile panel calls it per offered leg, so both legs of every
+    What settling the leg's transfer books
+    (``transaction_service.settle_amounts_by_key``) is a pure read and the
+    reconcile panel asks it of every offered leg, so both legs of every
     live projected transfer are asked, keyed ``<transfer id>:<account id>`` (the leg's
     ``cell_key``) -- which is also the widest possible exercise of the one-row
     basis plan step X-au-c2 gave it.
@@ -407,11 +408,19 @@ def _transfer_settle(scenario_id):
     leaf it is the re-bodied one: the arm compares the two, it does not ask
     one producer twice.
 
-    **It asks ``transaction_service.settle_amount(parent_of(leg), basis)``
-    since ruling plan#1983's settle fold** deleted ``leg_settle_amount``, the
+    **It asked ``transaction_service.settle_amount(parent_of(leg), basis)``
+    from ruling plan#1983's settle fold** until plan step plan#4093; that fold
+    deleted ``leg_settle_amount``, the
     same three rules spelled over a leg; on a base before that fold the base's
     copy of this harness asks the deleted function, so the arm again compares
     the two.
+
+    **It asks the settle's set door, ``transaction_service
+    .settle_amounts_by_key([leg], basis)``, since plan step plan#4093**
+    (ruling plan#4123: callers price a set), the leg a set of one, so one
+    leg's refusal is still that leg's record; the door values a leg as its
+    parent.  On a base before that step the base's copy of this harness asks
+    ``settle_amount(parent_of(leg), basis)``, so the arm compares the two.
     """
     transfers = (
         db.session.query(Transfer)
@@ -437,9 +446,9 @@ def _transfer_settle(scenario_id):
 def _leg_settle_amount(transfer, account_id):
     """What settling *transfer* would book on its leg on *account_id*."""
     leg = leg_of(transfer, account_id)
-    return _money(transaction_service.settle_amount(
-        parent_of(leg), derived_amount_basis(leg.user_id, leg.scenario_id),
-    ))
+    return _money(transaction_service.settle_amounts_by_key(
+        [leg], derived_amount_basis(leg.user_id, leg.scenario_id),
+    )[leg.cell_key])
 
 
 def _dump_user(user_id):

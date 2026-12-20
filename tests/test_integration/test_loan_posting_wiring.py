@@ -35,7 +35,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.scenario import Scenario
 from app.services import (
@@ -46,9 +46,9 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.ledger_lines import loan_key
 from tests._ledger_reads import (
     account_net,
+    budgeted_lines,
     ledger_net,
     loan_correction_lines,
-    scenario_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -516,10 +516,10 @@ class TestNonLoanTransferIgnored:
     def test_savings_transfer_posts_no_loan_correction(
         self, app, db, seed_user, seed_periods,
     ):
-        """Settling a Checking -> Savings transfer books no loan_payment line.
+        """Settling a Checking -> Savings transfer books no payment split.
 
         classify_account(Savings) is not AMORTIZING, so the read books no
-        loan-payment line at the transfer's to-side.
+        split line at the transfer's to-side.
 
         **Read at the savings side's key and over the owner's entries since
         plan step ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 1):
@@ -548,15 +548,12 @@ class TestNonLoanTransferIgnored:
             assert loan_correction_lines(
                 db.session, xfer.id, savings.id,
             ) == []
-            # The owner's loan_payment lines are all the loan's own.
-            loan_payment_source = ref_cache.posting_source_id(
-                PostingSourceEnum.LOAN_PAYMENT,
-            )
+            # The owner's interest lines are all the loan's own.
             assert {
-                line.key.record_id
-                for line in scenario_lines(db.session, scenario_id)
-                if line.source_kind_id == loan_payment_source
-            } == {loan.id}
+                line.key
+                for line in budgeted_lines(db.session, scenario_id)
+                if line.key.kind is LedgerAccountKindEnum.LOAN_INTEREST
+            } == {_interest_key(loan)}
 
 
 class TestRouteChokepoints:
@@ -569,9 +566,11 @@ class TestRouteChokepoints:
 
         P1 (due 02-01, 6% origination rate) and P2 (due 03-01) settle:
         interest 500.00 + round(99500*0.005)=497.50 = 997.50.  A rate change to
-        12% effective 2026-03-01 governs P2's installment: interest
-        round(99500 * 0.12 / 12) = 995.00.  So the interest ledger holds
-        500.00 + 995.00 = 1495.00 after the POST.  P2
+        12% effective 2026-02-02 governs P2's installment and not P1's, due
+        the day before it: interest round(99500 * 0.12 / 12) = 995.00.  So
+        the interest ledger holds 500.00 + 995.00 = 1495.00 after the POST.
+        The change was effective 2026-03-01, P2's own day, until ruling
+        plan#4832: a payment due that day bills the old rate.  P2
         and not a later installment since plan step recurrence:R16-c-2: every
         contractual installment is charged now, so a payment skipping March
         would clear March's interest too (the fixture is restated so nothing
@@ -594,7 +593,7 @@ class TestRouteChokepoints:
 
             resp = auth_client.post(
                 f"/accounts/{loan.id}/loan/rate",
-                data={"effective_date": "2026-03-01", "interest_rate": "12.000"},
+                data={"effective_date": "2026-02-02", "interest_rate": "12.000"},
             )
             assert resp.status_code == 200
 

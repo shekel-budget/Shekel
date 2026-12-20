@@ -10,10 +10,6 @@ block that does not actually touch the model belongs here, in one
 place, where the two cannot drift:
 
   - the cross-user ownership defense (:func:`check_scenario_ownership`),
-  - what a template's rows already CLAIM (:class:`OccurrenceClaims`), the one
-    query that reads it (:func:`rows_claiming`) and the generate decision
-    both engines and the read-only predictor share
-    (:func:`occurrences_to_write`),
   - the cross-user audit ``log_event(...)`` blocks (the ``log_*`` helpers
     below).
 
@@ -22,6 +18,12 @@ rule's to rewrite, which it retires, which it holds back -- is
 :mod:`app.services._recurrence_maintain`'s, which both engines share as they share
 this module.  It was here until task plan#4809 split a file at pylint's 1,000-line
 ceiling (ruling plan#3544).
+
+What a template's rows already CLAIM -- ``OccurrenceClaims``, the one query that
+reads it and the generate decision every reader shares -- is
+:mod:`app.services._occurrence_claims`, a module of its own since plan#4524 added
+its batch form with this one at pylint's 1,000-line ceiling.  The maintain pass's
+create arm reads its claims from there.
 
 What both engines TAKE rather than share -- the owner's pay calendar
 and the window one pass writes into -- is
@@ -192,93 +194,6 @@ def check_scenario_ownership(
     return True
 
 
-class OccurrenceClaims(NamedTuple):
-    """WHICH of a template's occurrences its existing rows already answer.
-
-    **The one statement of what blocks a write, for all three readers**, and
-    the whole of plan step **R17**'s second leaf.  Both engines' generate loops
-    and the maintain pass's create arm ask the identical question -- "is this
-    occurrence already answered?" -- and until this type they each asked a
-    DIFFERENT one, about the pay PERIOD.  That is ledger row **D57**: a
-    generated row the owner moves to a neighbouring paycheck vacates the period
-    its occurrence names, so the next whole-schedule pass writes a second row
-    for an occurrence that is already answered.  Measured on a production clone
-    (2026-08-28): 8 rows, ``$1,482.93``, six of them duplicating a due date a
-    ``Paid`` row already covered.
-
-    **A row claims the occurrence in its ``occurs_on``, and a row whose
-    ``occurs_on`` is NULL claims its PAY PERIOD instead.**  The second half is
-    not a fallback or a fence -- it is the honest reading of a column whose NULL
-    means "this row answers no occurrence" (see ``Transaction.occurs_on``).
-    Such a row cannot be compared against an occurrence at all, so the only
-    claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    Two live writers create them -- ``carry_forward_service._execute`` rolls an
-    unspent envelope forward, and the one-time branch of
-    ``routes/transfers/_instances.py`` materialises a transfer whose template
-    has no rule -- and the backfill deliberately leaves NULL every row no
-    occurrence claims.
-
-    **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
-    unarchive door restores a template's soft-deleted rows and then generates.
-    On the developer's own archived ``Emergency Fund`` transfer template (51
-    soft-deleted rows, all NULL because the backfill does not walk archived
-    templates), a NULL-claims-nothing rule creates **52 rows / ``$26,000``**
-    where today's period rule creates 11 / ``$5,500`` -- 41 phantom transfers
-    worth ``$20,500``, every one of them beside a row the owner had deleted.
-    Claiming the period creates exactly the 11, which is today's answer.
-
-    Attributes:
-        answered: The ``occurs_on`` values this template's rows already hold.
-        held_undated: The ``budget.pay_periods.id`` values held by rows that
-            answer no occurrence, which therefore claim their paycheck whole.
-    """
-
-    answered: frozenset
-    held_undated: frozenset
-
-    @classmethod
-    def over(cls, rows) -> "OccurrenceClaims":
-        """Read what *rows* claim, in one pass over them.
-
-        Args:
-            rows: The (Transaction|Transfer) rows to read.  EVERY state counts
-                -- immutable, overridden and soft-deleted alike -- which is the
-                long-standing rule ``_recurrence_maintain.owner_hold_on`` states for the
-                maintain pass and which this predicate has always applied on
-                the generate path: a row the owner removed must not be
-                resurrected, and a row they overrode must not be written beside.
-
-        Returns:
-            The claims those rows make.
-        """
-        return cls(
-            answered=frozenset(
-                row.occurs_on for row in rows if row.occurs_on is not None
-            ),
-            held_undated=frozenset(
-                row.pay_period_id for row in rows if row.occurs_on is None
-            ),
-        )
-
-    def blocks(self, placement) -> bool:
-        """Return True when *placement* is already answered and must be skipped.
-
-        Args:
-            placement: A ``recurrence_engine.PlannedOccurrence`` -- duck-typed
-                on ``.occurrence`` and ``.period.period_id`` exactly as the rest
-                of this module does, because importing that type here would
-                close a cycle (``_plan`` imports this module).
-
-        Returns:
-            True when some existing row already answers this occurrence, or
-            holds its paycheck without answering any occurrence.
-        """
-        return (
-            placement.occurrence in self.answered
-            or placement.period.period_id in self.held_undated
-        )
-
-
 class TemplateRowSelector(NamedTuple):
     """WHICH rows a recurrence pass is asking about.
 
@@ -310,116 +225,3 @@ class TemplateRowSelector(NamedTuple):
     template_fk_col: object
     template: object
     scenario_id: int
-
-
-def rows_claiming(selector, placements) -> list:
-    """Read what already answers this pass's occurrences, in ONE query.
-
-    The generate path's whole read, shared by both engines.  It replaced
-    the generate path's two period-scoped fetches at plan step **R17**'s
-    second leaf, and the change is not a reshaping of the same
-    fetch: those selected on the PLAN's pay periods, and the row that answers
-    an occurrence is not necessarily in the period the plan names for it.  That
-    is ledger row **D57** in one sentence -- the owner MOVES a generated row to
-    a neighbouring paycheck, so the row that already answers the occurrence
-    sits in a period this pass may never look at.  Measured on the developer's
-    own data (2026-08-28): row 2447 answers ``2026-04-21`` and sits in period
-    3, while the plan names period 2 for that occurrence.  A period-scoped
-    fetch cannot see it, so no predicate built on top of one could have closed
-    D57 however it was keyed.
-
-    **The query IS the claim rule** (:class:`OccurrenceClaims`), rather than a
-    wider fetch the caller then filters: a row counts when it answers one of
-    these occurrences, or when it answers NO occurrence and holds one of the
-    paychecks this pass would write into.  Pushing both arms into SQL is what
-    keeps this a bounded read on the carry-forward hot path, where
-    ``rows_to_generate_in_period`` runs once per envelope row being rolled forward
-    -- an unfiltered "every row of this template" fetch would grow with the
-    owner's whole schedule at every one of those calls.
-
-    Args:
-        selector: This pass's :class:`TemplateRowSelector`.
-        placements: This pass's ``recurrence_engine.PlannedOccurrence`` values,
-            one per occurrence, whose ``period`` may repeat.  Empty
-            short-circuits without a query.
-
-    Returns:
-        Every row that claims one of these occurrences -- to be read through
-        :meth:`OccurrenceClaims.over`, which is the one statement of what a
-        claim IS.  **Rows rather than the claims themselves**, because the
-        maintain pass subtracts what it is about to retire before reading them,
-        and subtracting a claim is not well defined where two rows could make
-        the same one.  Since finding **REC-516** that subtraction removes
-        nothing -- an undated row is retained rather than retired, so the two
-        sets are disjoint -- and the return type is now shaped by the forward
-        guard rather than by a live need;
-        ``_recurrence_maintain.classify_maintain_work`` states
-        why the guard is kept.
-    """
-    occurrences = {placement.occurrence for placement in placements}
-    period_ids = {placement.period.period_id for placement in placements}
-    if not occurrences:
-        return []
-    model = selector.model
-    rows = (
-        db.session.query(model)
-        .filter(
-            selector.template_fk_col == selector.template.id,
-            model.scenario_id == selector.scenario_id,
-            db.or_(
-                model.occurs_on.in_(occurrences),
-                db.and_(
-                    model.occurs_on.is_(None),
-                    model.pay_period_id.in_(period_ids),
-                ),
-            ),
-        )
-        .all()
-    )
-    return rows
-
-
-def occurrences_to_write(selector, placements) -> list:
-    """The occurrences this pass must CREATE a row for, in walk order.
-
-    **The generate path's whole decision, for both engines and for the
-    read-only predictor.**  What is left at each call site is the part that is
-    genuinely about one table: constructing a ``Transaction`` versus routing a
-    ``Transfer`` through ``transfer_service`` for shadow atomicity.
-
-    **Sharing it is what makes ``rows_to_generate_in_period`` an exact mirror
-    rather than a second opinion**, which plan step R4b paid for once already:
-    its predecessor hand-copied the engine's gating until then and it
-    DISAGREED -- on a production clone it said the engine would generate in 32
-    of 61 periods where the real answer was each month's first paycheck only,
-    and because the carry-forward executor acts on the prediction and then
-    calls generation, the two agreed with each other and wrote a spurious row.
-    A prediction that calls this function cannot drift from what the write
-    does, because it is the same answer.
-
-    A row is created for an occurrence NOTHING already answers
-    (:class:`OccurrenceClaims`): not a live row, not an overridden one, not a
-    soft-deleted tombstone, and in whatever paycheck that row now sits in.  A
-    row that answers no occurrence at all holds its whole paycheck instead.
-
-    **A pay period may appear more than once in the answer.**  At a pay cadence
-    of 30 days or more a monthly bill legitimately falls inside one paycheck
-    several times, and since plan step **R17** re-keyed the unique index onto
-    ``(template, scenario, occurs_on)`` both rows STORE.  Until then the pass
-    was REFUSED outright (plan ledger row D19,
-    ``RecurrenceCadenceUnsupported``), because the index held one row per
-    paycheck; the refusal and its error handler went with the re-key.
-
-    Args:
-        selector: This pass's :class:`TemplateRowSelector`.
-        placements: The occurrences the rule names inside this pass's window --
-            ``recurrence_engine.PlannedOccurrence`` values.
-
-    Returns:
-        The subset to write, in the order the walk produced them.
-    """
-    claims = OccurrenceClaims.over(rows_claiming(selector, placements))
-    return [
-        placement for placement in placements
-        if not claims.blocks(placement)
-    ]

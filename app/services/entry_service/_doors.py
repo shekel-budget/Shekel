@@ -41,15 +41,12 @@ from app.services.entry_service._details import (
 )
 from app.services.entry_service._sums import credit_total_moves
 from app.services.entry_service._refusals import (
+    _reject_closed_purchases,
     _reject_future_posting_day,
     _reject_future_purchase_date,
     _reject_zero_amount,
-    _reject_settled_addition,
     _reject_settled_before_purchase,
-    _reject_settled_parent,
-    _reject_settled_removal,
     _reject_settlement_record,
-    cost_fields_changing,
     deleted_row_purchase_refusal,
 )
 from app.utils.balance_predicates import is_cancelled
@@ -156,7 +153,7 @@ def create_entry(
         ValidationError: Transaction deleted, not entry-capable, is a
             transfer, is income, or has a blocked status (Cancelled, Credit, the archive, or
             a settled row whose figure is not its purchases -- see
-            :func:`_reject_settled_addition`); the account is archived or a
+            :func:`~._refusals.closed_purchases_refusal`); the account is archived or a
             loan, the tick names no card or sits beside an account other than
             the row's (:func:`~._details.purchase_account_id`); or a purchase day in the
             future, a posting day in the future, or a posting day before the
@@ -246,14 +243,9 @@ def create_entry(
         details.settle_day.day if details.settle_day is not None else None
     )
 
-    # A SETTLED parent is the third refusal, and it is finding **N-229**: an
-    # entry on such a row used to be accepted, persisted, and silently inert --
-    # the actual was not recomputed (that half graded ``is_done``) while the
-    # postings were reconciled anyway (that half graded the settled BAND).
-    # **Its own rule since plan step X-f6a-3b**: a new purchase against a row
-    # whose figure IS its purchases is what a bank statement evidences, where a
-    # row storing a fixed figure cannot record one at all.
-    _reject_settled_addition(txn)
+    # A settled row that records one fixed figure takes no purchase; a paid
+    # envelope whose purchases are its figure does (ruling **plan#4901**).
+    _reject_closed_purchases(txn)
 
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
     # (plan step ``credit_card:CC-5-2``; the CC tick's card since plan task
@@ -463,14 +455,10 @@ def update_entry(
         ValidationError: If no valid fields provided, unknown fields are
             passed, the entry is a row's or a transfer's payment record
             rather than a purchase (:func:`~._refusals._reject_settlement_record`,
-            asked first), or the parent row has SETTLED and this update touches
-            anything that changes what the row cost
-            (:func:`_reject_settled_parent`).  An update touching only
-            ``settle_day`` is admitted on a settled parent: it records when
-            the bank took the purchase, not how much of it moved; the tick
-            is cost-bearing.  The tick's own refusals
-            (``_details.tick_edit``), and a moved day the new account's books
-            do not reach.
+            asked first), or the parent row has settled at a fixed figure
+            (:func:`~._refusals.closed_purchases_refusal`), the CC tick's
+            move included.  The tick's own refusals (``_details.tick_edit``),
+            and a moved day the new account's books do not reach.
         PageOutOfDate: When the save frees other bank lines than *press*'s
             page named.
     """
@@ -509,28 +497,18 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
-    # A settled row's purchases are closed to RE-PRICING (finding **N-229**),
-    # and this is the door that passes what it was actually asked to write:
-    # a submission touching only ``settle_day`` records when the bank took the
-    # purchase and is admitted, where anything cost-bearing is refused.
-    # Checked after ownership so a non-owner still gets the 404 rather than a
-    # message confirming the row exists, exactly as the create door orders its
-    # guards.  Only a PURCHASE reaches it, and the one door that writes a
+    # The rule the other two doors ask (ruling **plan#4901**), after ownership
+    # so a non-owner still gets the 404 rather than a message confirming the
+    # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
-    # **Ruling R-GE**: a statement's evidence may re-cost a settled
-    # purchase, and what bounds the permission is the FIGURE's own stated
-    # source rather than a flag (it was the settle day's basis beside the
-    # figure until plan step X-bi-3e-1) -- stated once, beside the constant
-    # it narrows (:func:`cost_fields_changing`).
-    _reject_settled_parent(
-        entry.transaction, cost_fields_changing(valid_updates),
-    )
+    _reject_closed_purchases(entry.transaction)
     # **What the CC tick asks of this purchase** (plan task plan#3142, ruling
     # plan#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
     # the row's account or to another card, an old flagged line's flag coming
-    # off, or nothing.  After the settled refusal, which closes the tick on a
-    # settled row's purchases, and before the content guards, because a card
-    # that is not the row owner's is a bad REFERENCE (404), as at the add door.
+    # off, or nothing.  After the closed-purchases refusal, which closes the
+    # tick on a row settled at a fixed figure, as every purchase edit there
+    # (ruling plan#4901), and before the content guards, because a card that
+    # is not the row owner's is a bad REFERENCE (404), as at the add door.
     # The flag is never written ON: no door has written it since plan task
     # plan#2930, and the refusal of a flag beside another account that stood
     # here guarded the one act that created that pair.
@@ -731,11 +709,9 @@ def delete_entry(
 
     Raises:
         NotFoundError: Entry not found or not accessible.
-        ValidationError: If removing this purchase would change what a settled
-            parent's own close BOOKED (:func:`_reject_settled_removal`) -- an
-            undated debit under a settled row, a row recording a stored figure,
-            or an archived one -- or a companion's press would free a line
-            (ruling **R-CC132**).
+        ValidationError: If the parent row has settled at a fixed figure
+            (:func:`~._refusals.closed_purchases_refusal`), or a companion's
+            press would free a line (ruling **R-CC132**).
         PageOutOfDate: When the press would free other bank lines than
             *press*'s page named.
     """
@@ -749,19 +725,10 @@ def delete_entry(
     if entry.owner_id != owner_id:
         raise NotFoundError(f"Entry {entry_id} not found.")
 
-    # **A settled row's close may not be re-priced by a removal, and whether
-    # this removal would re-price it is arithmetic** (plan step
-    # ``bank_import:X-f6f``, ruling **R-GG**).  This passed
-    # ``_COST_BEARING_FIELDS`` to ``_reject_settled_parent`` until then, which
-    # refused EVERY removal from a settled row -- the exact inverse of an
-    # addition ruling **R-FX** admits on the same row, and the reason 103
-    # purchases a statement pass created in error had no door that removes
-    # one (finding **N-333**).  ``_reject_settled_removal`` weighs what the
-    # close actually booked instead.
     # The row's own payment record is withdrawn by a REVERT, never here (plan
     # step **X-bi-3a**); named first, so the refusal says which act owns it.
     _reject_settlement_record(entry)
-    _reject_settled_removal(entry.transaction)
+    _reject_closed_purchases(entry.transaction)
 
     txn = entry.transaction
     transaction_id = entry.transaction_id

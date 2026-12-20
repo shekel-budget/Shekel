@@ -49,7 +49,7 @@ from tests.test_services.test_outstanding_difference import (
     _opened_on,
     _settle,
 )
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _AGREES = StretchKind.AGREES
 _DISAGREES = StretchKind.DISAGREES

@@ -25,12 +25,13 @@ from app.enums import (
     MovementFigureSourceEnum,
     StatusEnum,
 )
-from app.exceptions import AmountUnresolvable
+from app.exceptions import AmountUnresolvable, RecurrenceConflict
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.routes._recurrence_conflict_chooser import build_conflict_choices
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services import (
     carry_forward_service,
@@ -40,10 +41,10 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._card_payment_doors import card_payment_price
-from app.services.cash_ledger import AmountRule, resolve_transfer_amount, transfer_amount_rule
+from app.services.cash_ledger import AmountRule, amounts_by_key, transfer_amount_rule
 from app.services.generation_schedule import GenerationSchedule
 from app.services.statement_match import RowKind
-from tests._test_helpers import outstanding_set_of
+from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
 from tests.test_services.test_card_payment_price import (
@@ -101,8 +102,9 @@ def _template(seed_user, seed_periods):
 def _price(template, due):
     """What a fresh pass prices the row dated *due* at."""
     db.session.expire_all()
-    return resolve_transfer_amount(
-        _row(template, due), BalanceContext.build(template.user_id).amounts(),
+    return priced_alone(
+        amounts_by_key, _row(template, due),
+        BalanceContext.build(template.user_id).amounts(),
     )
 
 
@@ -219,13 +221,23 @@ class TestTheTransferDoors:
 
 @pytest.mark.usefixtures("read_on_jan_10")
 class TestTheChooser:
-    """The conflict chooser's one-argument amount, its interface kept."""
+    """The conflict chooser prices a worked-out row on the edit's read pass."""
 
-    def test_the_kind_prices_the_row(self, template):
-        """It opens a pass per row and answers the worked-out $500.00."""
-        assert TRANSFER_TEMPLATE_KIND.resolve_amount(
-            _row(template, _JAN_16),
-        ) == Decimal("500.00")
+    def test_the_chooser_prices_the_row(self, template):
+        """It answers the worked-out $500.00 off the pass it is handed.
+
+        Each kind supplied a one-row resolver (``resolve_amount``), opening a
+        pass per row, until plan step plan#4093 (ruling plan#4123) priced every
+        conflicted row through the set door on the edit's own read pass.
+        """
+        row = _row(template, _JAN_16)
+
+        [choice] = build_conflict_choices(
+            RecurrenceConflict(overridden=[row.id]), TRANSFER_TEMPLATE_KIND,
+            BalanceContext.build(template.user_id),
+        )
+
+        assert choice.your_amount == Decimal("500.00")
 
 
 class TestTheReconcilePanel:

@@ -3,8 +3,9 @@
 Plan step ``pay_calendar:C9``, task plan#3940 (ruling plan#3930: past the last
 saved paycheck, money comes from the recurring items, priced the way their
 real rows would be).
-:func:`app.services.cash_ledger.transaction_definition_cash` prices an
-occurrence no row answers yet by the arms a written transaction takes: rule 2,
+:func:`app.services.cash_ledger.transaction_definition_cash_by_row` prices
+each occurrence no row answers yet by the arms a written transaction takes
+(a set door since plan#4093, ruling plan#4162): rule 2,
 a paycheck, through the salary profile on the paycheck the row would live in,
 saved or projected; rule 3, any other definition, through its price series on
 the row's due date.  Each case grades two things: the figure an occurrence
@@ -15,9 +16,10 @@ equals what its written row resolves to, so the two cannot part.
 biweekly paychecks from 2026-01-02 (01-02 .. 05-08), so the saved horizon is
 2026-05-21, and the projected paydays through :data:`_THROUGH` are 05-22,
 06-05 and 06-19.  The occurrences are the seam's own walk's
-(:func:`app.services.balance_at._definition_walk.unwritten_occurrences`, the
-walk the cash tier will price them from), on projected paychecks only (ruling
-plan#3932).  An every-paycheck definition's row is due on its payday.
+(:func:`app.services.balance_at._definition_walk.unwritten_occurrences_each`
+over the one definition, the walk the cash tier prices them from), on
+projected paychecks only (ruling plan#3932).  An every-paycheck definition's
+row is due on its payday.
 """
 
 from datetime import date
@@ -30,17 +32,18 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._definition_walk import (
     WalkedPaychecks,
-    unwritten_occurrences,
+    unwritten_occurrences_each,
 )
 from app.services.cash_ledger import (
     TransactionDefinitionRow,
-    resolve_transaction_amount,
-    transaction_definition_cash,
+    amounts_by_key,
+    transaction_definition_cash_by_row,
 )
 from tests._test_helpers import (
     NO_TAX_LAW,
     generate_row_of,
     make_expense_template,
+    priced_alone,
     state_template_price,
 )
 from tests.test_services.test_income_service._helpers import (
@@ -64,28 +67,22 @@ def _priced_projected_occurrences(template):
     """Return ``[(due date, price)]`` for *template*'s projected occurrences.
 
     Each occurrence the walk names on a projected paycheck through
-    :data:`_THROUGH`, priced by the function under test over the read pass's
-    own amount basis.
+    :data:`_THROUGH`, priced by the door under test in one ask, as the cash
+    tier asks it, over the read pass's own amount basis.
     """
     ctx = BalanceContext.build(template.user_id, _AS_OF)
-    basis = ctx.amounts()
-    return [
-        (
-            unwritten.due_date,
-            transaction_definition_cash(
-                TransactionDefinitionRow(
-                    template=template,
-                    due_date=unwritten.due_date,
-                    period=unwritten.period,
-                ),
-                basis,
-                subject=f"occurrence {unwritten.occurrence.isoformat()}",
-            ),
-        )
-        for unwritten in unwritten_occurrences(
-            template, ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
-        )
-    ]
+    rows = {
+        TransactionDefinitionRow(
+            template=template,
+            due_date=unwritten.due_date,
+            period=unwritten.period,
+        ): f"occurrence {unwritten.occurrence.isoformat()}"
+        for unwritten in unwritten_occurrences_each(
+            [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
+        )[0]
+    }
+    prices = transaction_definition_cash_by_row(rows, ctx.amounts)
+    return [(row.due_date, prices[row]) for row in rows]
 
 
 def _estimate_and_row(template, saved_period):
@@ -94,22 +91,21 @@ def _estimate_and_row(template, saved_period):
     The row is the engine's own (:func:`generate_row_of`), so its due date
     and its declaration are what generation writes; the estimate is priced on
     that due date and on the saved paycheck the row lives in, as the read
-    pass's calendar derives it.
+    pass's calendar derives it.  The row is asked of the amounts door as a set
+    of one (ruling plan#4123), against the same pass's basis.
     """
     row = generate_row_of(template, saved_period)
     db.session.commit()
     ctx = BalanceContext.build(template.user_id, _AS_OF)
-    basis = ctx.amounts()
-    estimate = transaction_definition_cash(
-        TransactionDefinitionRow(
-            template=template,
-            due_date=row.due_date,
-            period=ctx.calendar().period_by_id(saved_period.id),
-        ),
-        basis,
-        subject="the saved occurrence",
+    occurrence = TransactionDefinitionRow(
+        template=template,
+        due_date=row.due_date,
+        period=ctx.calendar().period_by_id(saved_period.id),
     )
-    return estimate, resolve_transaction_amount(row, basis)
+    estimate = transaction_definition_cash_by_row(
+        {occurrence: "the saved occurrence"}, ctx.amounts,
+    )[occurrence]
+    return estimate, priced_alone(amounts_by_key, row, ctx.amounts())
 
 
 class TestAStatedDefinitionIsPricedOnItsDueDate:
@@ -232,8 +228,9 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         db.session.commit()
 
         with pytest.raises(AmountUnresolvable):
-            resolve_transaction_amount(
-                row, BalanceContext.build(template.user_id, _AS_OF).amounts(),
+            priced_alone(
+                amounts_by_key, row,
+                BalanceContext.build(template.user_id, _AS_OF).amounts(),
             )
         with pytest.raises(AmountUnresolvable, match="not an income definition"):
             _priced_projected_occurrences(template)

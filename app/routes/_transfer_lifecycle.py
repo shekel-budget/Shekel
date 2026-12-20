@@ -52,7 +52,7 @@ from app.routes._commit_helpers import (
     commit_or_handle_stale,
     flush_or_handle_stale,
 )
-from app.routes._recurrence_conflict_chooser import PreEditTemplateState
+from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._standing_payment import (
     regenerate_or_refuse,
     sync_loan_payment_start_or_refuse,

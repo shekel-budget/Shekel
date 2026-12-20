@@ -8,7 +8,6 @@ from shekel_checkers import (
     _CASH_LEDGER_MODULES,
     _FENCED_MODULE_RULINGS,
     _LEDGER_LINES_MODULES,
-    _LOAN_PAYMENT_SEAM_MODULES,
     _SEAM_PRIVATE_CONTEXT_MODULES,
     _KIND_CLASSIFIER_MODULES,
     _RECURRING_DEFINITION_MODULES,
@@ -319,9 +318,6 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         * ``_KIND_CLASSIFIER_MODULES`` (``account_projection``, D1b)
         * ``_LOAN_RESOLVER_ENGINE_MODULES`` (``loan_resolver``, D3 -- B-12's
           "wholly unfenced tier", closed)
-        * ``_LOAN_PAYMENT_SEAM_MODULES`` (``loan_payment_service``, D3's
-          review -- the one reader-allowlisted module outside the defining
-          package)
         * ``_RECURRING_DEFINITION_MODULES`` (``recurring_transfer_query``,
           R7d-a -- the loan-payment SETTINGS reads moved here off
           ``loan_payment_service``, and the scope moved with them so a fenced
@@ -354,7 +350,6 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             "app.services.row_valuation",
             "app.services.loan_ledger",
             "app.services.loan_walk_reads",
-            "app.services.loan_payment_service",
             "app.services.loan_resolver",
             "app.services.recurring_transfer_query",
             "app.services.balance_at._context",
@@ -447,7 +442,6 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         expected = (
             _LOAN_LEDGER_DEFINING_MODULES
             | _LOAN_RESOLVER_ENGINE_MODULES
-            | _LOAN_PAYMENT_SEAM_MODULES
             | _SEAM_PRIVATE_CONTEXT_MODULES
             | _CASH_LEDGER_MODULES
             | _KIND_CLASSIFIER_MODULES

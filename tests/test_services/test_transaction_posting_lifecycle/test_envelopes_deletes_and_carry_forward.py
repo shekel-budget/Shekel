@@ -16,7 +16,11 @@ from app.services.balance_at import BalanceContext
 from app.services import carry_forward_service, credit_workflow, entry_service
 from app.services.entry_service import EntryDetails
 from app.services.ledger_lines import category_key, linked_key
-from tests._ledger_reads import account_net
+from tests._ledger_reads import (
+    account_net,
+    budgeted_nets_by_day,
+    budgeted_nets_by_period,
+)
 from tests._cards import add_card
 from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import (
@@ -32,8 +36,6 @@ from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 from ._helpers import (
     _category_chart_key,
     _ledger_total,
-    _family_nets,
-    _purchase_lines,
     _add_purchase,
     _assert_reconciles,
 )
@@ -81,7 +83,9 @@ class TestEnvelopePostingLifecycle:
             assert resp.status_code == 200
 
             # The close booked nothing: the family's lines are the dated purchase's.
-            assert _family_nets(txn_id, seed_user["scenario"].id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(
+                db.session, seed_user["scenario"].id,
+            ) == {seed_periods[0].id: {
                 linked_key(checking): Decimal("-60.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,
@@ -317,11 +321,9 @@ class TestEnvelopePostingLifecycle:
             # The purchase carries the money on the day the bank was seen to
             # take it; the envelope posts nothing of its own (a plan row has
             # no leg, ruling **R-BAL80**).
-            assert [
-                (line.entry_date, line.amount)
-                for line in _purchase_lines(entry_id, seed_user["scenario"].id)
-                if line.key == linked_key(checking)
-            ] == [(purchased_on, Decimal("-40.00"))]
+            assert budgeted_nets_by_day(
+                db.session, linked_key(checking), seed_user["scenario"].id,
+            ) == {purchased_on: Decimal("-40.00")}
             # And the ledger now equals the balance the owner declared, rather
             # than that balance minus a purchase it already contained.
             assert account_net(
@@ -527,7 +529,6 @@ class TestCarryForwardPostsSettledSources:
             )
             TestEnvelopePostingLifecycle._posted_purchase(seed_user, source, "30.00")
             db.session.commit()
-            source_id = source.id
 
             carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, scenario_id,
@@ -535,7 +536,7 @@ class TestCarryForwardPostsSettledSources:
             )
             db.session.commit()
 
-            assert _family_nets(source_id, scenario_id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[0].id: {
                 linked_key(checking): Decimal("-30.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,

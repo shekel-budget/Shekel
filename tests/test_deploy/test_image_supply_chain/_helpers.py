@@ -10,12 +10,10 @@ import subprocess
 
 from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import committed_services
+from tests.test_deploy._dockerfile import DOCKERFILE, PYTHON_BASE_PATTERN
 
 
 # ── Files under assertion ──────────────────────────────────────────
-DOCKERFILE = REPO_ROOT / "Dockerfile"
-
-
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 
 
@@ -38,17 +36,6 @@ DOCKER_PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "docker-publish.
 
 
 RELEASE_SKILL = REPO_ROOT / ".claude" / "skills" / "release" / "SKILL.md"
-
-
-# The Python base image's FROM lines.  We do not pin to a specific
-# digest here because the digest is expected to rotate over time; the
-# assertion is that the digest pin EXISTS, not that it points at one
-# specific image.
-#: A FROM line on the Python base image: its ``X.Y`` tag and its digest.
-PYTHON_BASE_PATTERN = re.compile(
-    r"^FROM\s+python:(\d+\.\d+)-slim@sha256:([0-9a-f]{64})\b",
-    re.MULTILINE,
-)
 
 
 #: The one home of the Python version (ruling balance:R-BAL294).
@@ -246,15 +233,23 @@ def _runs_pip(instruction: str) -> bool:
     return False
 
 
+#: The one RUN mount that brings a step no file: a secret given as a variable alone, as a CI
+#: machine's proxy is (the Dockerfile's header).
+_VARIABLE_SECRET = re.compile(r"=type=secret,id=[\w.-]+,env=\w+")
+
+
 def _taken_from_elsewhere(stage: list[str]) -> list[str]:
     """What ``stage`` takes from another stage or image: its ``FROM`` unless the Python base
     (:data:`PYTHON_BASE_PATTERN`), each instruction naming one by ``from=`` (``COPY --from=``,
-    a RUN mount's ``from=``), each RUN with any mount (a cache mount shares its files across
-    stages by its id), and each ADD, which can also fetch a URL.  A file a RUN line fetches
-    itself (``curl``) is not read."""
+    a RUN mount's ``from=``), each RUN with any mount but a secret given as a variable alone
+    (a cache mount shares its files across stages by its id, and a bind or a secret's file is a
+    file the step can copy in), and each ADD, which can also fetch a URL.  A file a RUN line
+    fetches itself (``curl``) is not read."""
     return [one for at, one in enumerate(stage)
             if (at == 0 and not PYTHON_BASE_PATTERN.match(one))
-            or re.search(r"\bfrom=|--mount\b", one, re.IGNORECASE)
+            or re.search(r"\bfrom=", one, re.IGNORECASE)
+            or any(not _VARIABLE_SECRET.fullmatch(mount)
+                   for mount in re.findall(r"--mount\b(\S*)", one, re.IGNORECASE))
             or re.match(r"ADD\s", one, re.IGNORECASE)]
 
 

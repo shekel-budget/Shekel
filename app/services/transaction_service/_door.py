@@ -116,7 +116,7 @@ def apply_requested_status(
     So the routes stop choosing.  A door states the status the USER asked for
     and this decides what applying it means.  After plan step X-ap the only
     ``app/`` callers of the seam are this function, :func:`._settle.settle_transaction`,
-    :func:`._settle.settle_from_entries`, ``credit_workflow`` (an old Credit row's
+    :func:`._envelope_close.settle_from_entries`, ``credit_workflow`` (an old Credit row's
     revert, not a settled status) and ``transfer_service._status`` (a transfer,
     one row, which settles through ``transfer_service`` because every write of a
     transfer does: the transfer paragraph of ``CLAUDE.md``'s Architecture) -- so

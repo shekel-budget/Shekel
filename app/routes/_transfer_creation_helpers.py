@@ -53,7 +53,6 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
 from app.routes._redirect_target import RedirectTarget
 from app.services import transfer_recurrence
-from app.services.cash_ledger import resolve_transfer_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import RowsComeOn
@@ -243,20 +242,13 @@ def flush_template_or_namedup_redirect(
 #: kind sits here beside :func:`generate_transfers_for_all_periods` -- the
 #: leaf both readers reach without a cycle, and the module whose subject is
 #: how a transfer template's rows come to exist.
+#:
+#: What a conflicted transfer is worth is not the kind's to say: the chooser
+#: prices its rows as one set through the amount model, against the edit's
+#: read pass (plan step plan#4093), where a per-row resolver here built a
+#: basis per row and resolved a conflicted loan payment's loan once each.
 TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transfer,
-    # A transfer's amount rule, as a one-argument callable and the exact twin of
-    # the transaction kind's.  It passed the resolver BARE until plan step
-    # X-au-f-2, under a comment claiming a parent transfer needs no basis --
-    # made false by R-BAL10; a read pass per row (plan#2859), so N conflicted
-    # loan payments resolve their loan N times, bounded by the conflicted set,
-    # and every other kind pays the pass's baseline lookup alone (the basis is
-    # lazy).  No route brings a card's worked-out payment here today, the
-    # chooser drawing on a changed price series and that definition having none,
-    # and this basis would price one rather than refuse it if one did.
-    resolve_amount=lambda row: resolve_transfer_amount(
-        row, BalanceContext.build(row.user_id).amounts(),
-    ),
     regenerate_fn=transfer_recurrence.regenerate_for_template,
     preview_fn=transfer_recurrence.preview_regeneration_for_template,
     resolve_fn=transfer_recurrence.resolve_conflicts,

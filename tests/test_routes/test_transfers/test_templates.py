@@ -650,6 +650,10 @@ class TestTemplateUpdate:
             assert resp.status_code == 200
             assert b"hand-edited" in resp.data
             assert b"Keep" in resp.data and b"Use" in resp.data
+            # The "Keep" side names what the hand-edited transfer IS: its own
+            # $350.00, priced as its from-side leg by the amount model's set
+            # door (``transfer_legs.item_of``, plan step plan#4093).
+            assert b'Keep <span class="font-mono">$350.00</span>' in resp.data
             # Rolled back: the template keeps its pre-edit amount.
             db.session.expire_all()
             assert newest_price(db.session.get(

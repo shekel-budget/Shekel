@@ -15,8 +15,7 @@ from tests._ledger_reads import (
     account_net,
     linked_key_of,
     linked_net_by_date,
-    net_posted_by_day,
-    transfer_family_movement_ids,
+    net_booked_by_day,
 )
 from tests._test_helpers import (
     an_entered_day,
@@ -317,11 +316,11 @@ class TestTransferActualBox:
                 assert record.settled_on == day, (
                     "a figure correction moved the settle day"
                 )
-            assert net_posted_by_day(
-                transfer_family_movement_ids(xfer.id),
+            assert net_booked_by_day(
+                db.session, held.scenario_id,
             ) == {day: Decimal("214.37")}
             # Each LEG on its own account's ledger, signed as the ledger signs
-            # it (out of Checking negative, into Savings positive).  The family
+            # it (out of Checking negative, into Savings positive).  The per-day
             # read above keeps the LARGEST per-account residue, so a correction
             # booked on the from-side alone still reads $214.37 there.  Hand
             # arithmetic on the transfer's day: Checking -200.00 - 14.37 =
@@ -540,13 +539,13 @@ class TestTransferActualBox:
                 assert transfer_side_figure(
                     db.session, xfer.id, account_id,
                 ) == Decimal("187.65")
-            assert net_posted_by_day(
-                transfer_family_movement_ids(xfer.id),
+            assert net_booked_by_day(
+                db.session, held.scenario_id,
             ) == {day: Decimal("187.65")}
             # Each LEG on its own account's ledger, signed as the ledger signs
             # it (out of Checking negative, into Savings positive).  The
             # figure read above asks the transfer's one figure once per side,
-            # and the family read keeps the LARGEST per-account residue, so it
+            # and the per-day read keeps the LARGEST per-account residue, so it
             # catches a to-side still booking the $200.00 plan only because
             # 200.00 > 187.65: a correction UP would hide the same defect
             # behind the from-side's larger figure.  Hand arithmetic on the

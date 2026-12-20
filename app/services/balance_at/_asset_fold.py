@@ -93,14 +93,23 @@ deduction never has one, so it is a modelled CONTRIBUTION event.  That tier is
 X-g2a on plan step D1c's cohesion line; this module asks it for dated events and
 states no contribution rule of its own.
 
-**Assembly and resolution are separate entries** (plan step X-g2a).
+**Assembly and resolution are separate steps** (plan step X-g2a).
 :func:`resolve` takes an ALREADY-assembled
 :class:`~app.services.balance_at._cash_fold.AssembledCashFold`, so a reader that
 needs the cash period columns AND the modelled tiers off one account -- the
 budget grid, from plan step X-g2b -- pays for ONE walk, ONE plan load and ONE
-valuation.  :func:`fold_asset_balances` and :func:`asset_period_view` are the
-convenience entries that assemble first, for the readers that want only the
+valuation: :func:`modelled_fold` resolves onto the very record the pass holds.
+:func:`fold_asset_balances` and :func:`asset_period_view` are the
+convenience entries over it, for the readers that want only the
 modelled answer.
+
+**A read pass resolves an account once per lever set, however many readers
+ask** (plan task plan#4878).  :func:`modelled_fold` is the pass's one door to a
+resolved fold: it keeps each one on the pass and samples it again, because a
+sample does not move when the read runs further (:func:`resolve`).  Each reader
+folded the account from its first payday for itself until then, and
+/retirement's retire-later search folded every account at each of the ten or so
+dates it tried.
 
 **TOTAL over every date and every account, like the folds it extends.**  An
 account that models no return (an INTEREST account whose params row is absent,
@@ -116,9 +125,11 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
@@ -127,9 +138,13 @@ from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from . import _asset_contributions, _cash_fold
-from ._asset_contributions import ContributionInputs
+from ._asset_contributions import (
+    ContributionInputs,
+    ContributionTier,
+)
 from ._asset_return import AccrualWindow, modelled_return
 from ._fold import sample_cumulative
+from ._levers import LeversInForce
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
@@ -167,7 +182,7 @@ class AssetPeriodFigures:
         contribution: The modelled contribution credited inside it.
 
     A fourth field carried the same balance with the ACCRUAL events filtered
-    out -- the pre-growth seed ruling R-U had a forward chart compound FROM.
+    out -- a pre-growth seed for a forward chart to compound FROM.
     **Ruling R-AE retired that idea** (plan step X-g2b): with the seed read at a
     DATE strictly before the projection window, the window and the seed's past
     are disjoint, so there is no overlap for a pre-growth basis to correct --
@@ -188,10 +203,10 @@ class ModelledFold:
     """One account's resolved modelled step list, plus what each tier contributed.
 
     The output of :func:`resolve`.  :attr:`steps` is what
-    :func:`~app.services.balance_at._fold.sample_cumulative` reads; the two maps
-    beside it are the same deltas kept apart so a reader can report WHY a
-    balance moved without re-deriving it -- which is what
-    :func:`asset_growth_at` totals.
+    :func:`~app.services.balance_at._fold.sample_cumulative` reads; the accruals
+    and the contribution tier beside it are what the modelled kinds put into
+    them, kept apart so a reader can report WHY a balance moved without
+    re-deriving it -- which is what :func:`asset_growth_at` totals.
 
     Attributes:
         seed: The balance before every step (the cash fold's stored seed).
@@ -199,13 +214,24 @@ class ModelledFold:
             the contributions and the accruals merged into one running total.
         accrual_by_day: day -> the cent-quantized accrual credited on it.  Days
             crediting nothing are absent.
-        contribution_by_day: day -> the modelled contribution landing on it.
+        tier: The account's
+            :class:`~._asset_contributions.ContributionTier`: what each payday
+            put in, the employee's amount and the employer's apart, and how
+            much of the year's limit it left used, every payday from the
+            owner's first through the read's end.  It was
+            ``contribution_by_day``, one sum a day, until plan task plan#4843;
+            that map is the tier's own reading now
+            (:attr:`~._asset_contributions.ContributionTier.credited_by_day`).
+        through: The last day these steps cover.  Sampling a later one would
+            read a balance that had stopped moving, which is what
+            :func:`modelled_fold` asks this before handing a held fold back.
     """
 
     seed: Decimal
     steps: "list[tuple[date, Decimal]]"
     accrual_by_day: "dict[date, Decimal]"
-    contribution_by_day: "dict[date, Decimal]"
+    tier: ContributionTier
+    through: date
 
 
 def _latest_assertion_boundary(
@@ -260,7 +286,7 @@ def _latest_assertion_boundary(
 
 def _resolve(
     cash: _cash_fold.AssembledCashFold,
-    contributions: "list[tuple[date, Decimal]]",
+    tier: ContributionTier,
     window: "AccrualWindow | None",
     horizon_end: date,
 ) -> ModelledFold:
@@ -296,7 +322,9 @@ def _resolve(
     Args:
         cash: The account's assembled cash fold -- its seed and its four
             tiers' dated deltas.
-        contributions: The dated CONTRIBUTION events.
+        tier: The account's
+            :class:`~._asset_contributions.ContributionTier`: what each payday
+            puts in, and the cash a typed contribution takes back out.
         window: The account's :class:`AccrualWindow`, or ``None`` when it
             models no return (the result is then the cash fold, unchanged).
         horizon_end: The furthest date this read will be sampled at -- how
@@ -308,8 +336,10 @@ def _resolve(
     Returns:
         The :class:`ModelledFold`.
     """
-    by_day, contribution_by_day = _merged_day_deltas(
-        cash.through(horizon_end).steps, contributions,
+    by_day = _merged_day_deltas(
+        cash.through(horizon_end).steps,
+        tier.replaced_cash,
+        tier.credited_by_day.items(),
     )
     days = set(by_day)
     if window is not None:
@@ -319,36 +349,29 @@ def _resolve(
         seed=cash.seed,
         steps=steps,
         accrual_by_day=accrual_by_day,
-        contribution_by_day=contribution_by_day,
+        tier=tier,
+        through=horizon_end,
     )
 
 
 def _merged_day_deltas(
-    cash_steps: "list[tuple[date, Decimal]]",
-    contributions: "list[tuple[date, Decimal]]",
-) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
-    """Collapse the additive tiers onto their days, keeping the contributions apart.
+    *tiers: "Iterable[tuple[date, Decimal]]",
+) -> "dict[date, Decimal]":
+    """Collapse the additive tiers onto their days.
 
     Args:
-        cash_steps: The account's cash fold steps through the read's end
-            (:meth:`~._cash_fold.AssembledCashFold.through`), every cash tier.
-        contributions: The dated CONTRIBUTION events.
+        *tiers: Each tier's dated deltas: the account's cash fold steps
+            through the read's end (:meth:`~._cash_fold.AssembledCashFold
+            .through`, every cash tier), the cash a typed contribution takes
+            back out, and what each payday credits.
 
     Returns:
-        ``(all_by_day, contribution_by_day)`` -- every additive delta summed per
-        day, and the CONTRIBUTION half of the same sum kept separately so a
-        reader can report what the modelled tier put in without re-deriving it.
+        Every additive delta summed per day.
     """
     by_day: dict[date, Decimal] = {}
-    for on_date, delta in cash_steps:
+    for on_date, delta in chain.from_iterable(tiers):
         by_day[on_date] = by_day.get(on_date, _ZERO_MONEY) + delta
-    contribution_by_day: dict[date, Decimal] = {}
-    for on_date, amount in contributions:
-        by_day[on_date] = by_day.get(on_date, _ZERO_MONEY) + amount
-        contribution_by_day[on_date] = (
-            contribution_by_day.get(on_date, _ZERO_MONEY) + amount
-        )
-    return by_day, contribution_by_day
+    return by_day
 
 
 def _resolve_days(
@@ -410,8 +433,8 @@ def resolve(
     Taking the assembled fold rather than assembling one is what lets a reader
     that ALSO needs the cash period columns share the walk (plan step X-g2a):
     :func:`~app.services.balance_at._cash_periods.period_view_of` regroups the very
-    same record.  The two convenience entries below assemble first, for the
-    readers that want only the modelled answer.
+    same record.  A reader goes through :func:`modelled_fold`, which keeps what
+    this returns on the pass.
 
     It takes NO context, and that is deliberate: everything it would have read
     off one -- the scenario the contribution feed is scoped by, the ``as_of``
@@ -460,7 +483,17 @@ def resolve(
         inputs: The account's
             :class:`~app.services.balance_at._asset_contributions.ContributionInputs`
             -- its ``absent()`` constructor for a reader that cannot have a
-            contribution feed.
+            contribution feed.  **It carries the projection's levers too**
+            (plan task plan#4843, :class:`~._levers.ProjectionLevers`): the
+            annual return, the payroll feed and the typed contribution a page
+            asked about, each in place of what the account stores for the days
+            after the read's now.
+
+    **A sample does not move when the read runs further**, which is what lets
+    :func:`modelled_fold` answer every later reader off ONE fold per lever
+    set: every tier lands a day's money by facts at or before that day (the paycheck it
+    falls in included), so *horizon_end* says how far the steps run and never
+    what one of them is worth.
 
     Returns:
         The resolved :class:`ModelledFold`.
@@ -469,9 +502,12 @@ def resolve(
         ValueError: When *cash* was assembled for a DIFFERENT account (X-i4).
     """
     cash.require_account(account)
-    accrual = modelled_return(account, inputs.investment_params)
+    accrual = modelled_return(
+        account, inputs.investment_params,
+        LeversInForce.over(inputs.levers, cash),
+    )
     if accrual is None:
-        return _resolve(cash, [], None, horizon_end)
+        return _resolve(cash, ContributionTier(), None, horizon_end)
 
     # ONE resolution of "the account's latest assertion", read two ways on
     # purpose: the contribution feed asks it the COVERAGE question (ruling
@@ -488,7 +524,7 @@ def resolve(
     )
     return _resolve(
         cash,
-        _asset_contributions.contribution_events(
+        _asset_contributions.contribution_tier(
             account, cash, inputs, reconciled_through, horizon_end,
         ),
         window,
@@ -496,17 +532,32 @@ def resolve(
     )
 
 
-def _assemble(
+def modelled_fold(
     account: Account,
     ctx: BalanceContext,
     horizon_end: date,
     inputs: ContributionInputs,
 ) -> ModelledFold:
-    """Assemble the cash fold and resolve the modelled tiers onto it -- ONCE.
+    """Return *account*'s modelled fold through *horizon_end*, resolving it once.
 
-    The single assembly the three convenience entries below share, so a scalar,
-    a period map and a growth decomposition of the same account are readings of
-    ONE resolved step list rather than three producers a test keeps in step.
+    The pass's ONE door to a resolved fold, as
+    :func:`~._cash_fold.assembled_fold` is to the cash fold underneath: a
+    scalar, a period map, a growth decomposition and the grid's columns of one
+    account are readings of ONE resolved step list rather than producers a test
+    keeps in step.
+
+    **Kept on the pass per account and per INPUTS** (plan task plan#4878).  The
+    levers are part of the inputs, so a page's what-if holds a fold of its own
+    and can never answer the stored plan's reader.  The key compares a typed
+    return or contribution by its amount and a payroll feed by its resolvers,
+    so a page asking about one raise set at many dates hands the same feed each
+    time (:func:`app.services.retirement_plan.picture_at` does), and the stored
+    raises are no payroll lever at all.
+
+    **A fold that stops short of *horizon_end* is resolved again, to it, and
+    replaces the shorter one**: every sample the shorter one answered reads the
+    same off the longer (:func:`resolve`).  So a search over many dates folds
+    an account again only for a date past every one it has asked about.
 
     **It unpacks NOTHING off the context any more**: the scenario that scopes
     the fold and the ``as_of`` ruling R-G clamps to are read inside
@@ -528,9 +579,12 @@ def _assemble(
             :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
 
     Returns:
-        The resolved :class:`ModelledFold`.
+        The :class:`ModelledFold`, covering every day through *horizon_end*
+        and possibly more, so a reader samples it at the days it wants and
+        never takes its last entry for the day it asked about.
 
     Raises:
+        ForeignAccountError: When *account* belongs to another owner.
         PayCalendarError: The owner's paydays cannot define a calendar -- see
             :meth:`~app.services.balance_at.BalanceContext.calendar`.  **The
             contribution tier could not raise this before plan step C2-f2a**,
@@ -545,12 +599,19 @@ def _assemble(
             outside 1..365 -- **UNSTORABLE since plan step C4-b-2**, which
             pointed the column at that table and deleted the inference (**P8** / **P35**).
     """
-    return resolve(
-        account,
-        _cash_fold.assembled_fold(account, ctx),
-        horizon_end,
-        inputs,
-    )
+    # First: the cash fold's memo is where the pass binds the account, so a
+    # foreign one is refused before anything is looked up or kept for it.
+    cash = _cash_fold.assembled_fold(account, ctx)
+    # Pylint: ``protected-access`` -- the crossing ``_cash_fold.assembled_fold``
+    # makes for the cash fold, made here for the same reason: this module owns
+    # the derivation, the context owns per-pass storage, and the cache is
+    # private because what it holds is a balance-at-T.
+    folds = ctx._modelled_folds  # pylint: disable=protected-access
+    key = (account.id, inputs)
+    held = folds.get(key)
+    if held is None or held.through < horizon_end:
+        held = folds[key] = resolve(account, cash, horizon_end, inputs)
+    return held
 
 
 def fold_asset_balances(
@@ -586,13 +647,45 @@ def fold_asset_balances(
 
     Raises:
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            this reaches through :func:`_assemble` since plan step C2-f2a --
+            this reaches through :func:`modelled_fold` since plan step C2-f2a --
             see that function's own ``Raises`` for the census.
     """
     if not dates:
         return {}
-    folded = _assemble(account, ctx, max(dates), inputs)
+    folded = modelled_fold(account, ctx, max(dates), inputs)
     return sample_cumulative(folded.seed, folded.steps, dates)
+
+
+def fold_with_accrual(
+    account: Account,
+    ctx: BalanceContext,
+    dates: list[date],
+    inputs: ContributionInputs,
+) -> "tuple[dict[date, Decimal], dict[date, Decimal]]":
+    """Return *account*'s balance at each of *dates*, and the return credited by then.
+
+    Both are samples of ONE resolution, so what is left of a balance once its
+    return is taken out is exactly the cash and the contributions in it.
+
+    Args:
+        account: The account to value.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        dates: The dates to value the account at, in any order; at least one.
+        inputs: The account's
+            :class:`~app.services.balance_at._asset_contributions.ContributionInputs`.
+
+    Returns:
+        ``({date: balance}, {date: accrued})``, the second counted from the
+        latest balance entry, where the modelled return begins (rulings R-L /
+        R-Y).
+    """
+    folded = modelled_fold(account, ctx, max(dates), inputs)
+    return (
+        sample_cumulative(folded.seed, folded.steps, dates),
+        sample_cumulative(
+            _ZERO_MONEY, sorted(folded.accrual_by_day.items()), dates,
+        ),
+    )
 
 
 def asset_period_view(
@@ -631,7 +724,7 @@ def asset_period_view(
     if not window:
         return OrderedDict()
     return period_columns(
-        _assemble(
+        modelled_fold(
             account, ctx, max(period.end_date for period in window), inputs,
         ),
         window,
@@ -672,7 +765,7 @@ def period_columns(
             _ZERO_MONEY, sorted(folded.accrual_by_day.items()), boundaries,
         ),
         sample_cumulative(
-            _ZERO_MONEY, sorted(folded.contribution_by_day.items()), boundaries,
+            _ZERO_MONEY, sorted(folded.tier.credited_by_day.items()), boundaries,
         ),
     )
 
@@ -718,13 +811,13 @@ def asset_growth_at(
 
     Raises:
         PayCalendarError: The owner's paydays cannot define a calendar, which
-            this reaches through :func:`_assemble` since plan step C2-f2a --
+            this reaches through :func:`modelled_fold` since plan step C2-f2a --
             see that function's own ``Raises`` for the census.
     """
-    folded = _assemble(account, ctx, as_of, inputs)
+    folded = modelled_fold(account, ctx, as_of, inputs)
     return (
         _cumulative(folded.accrual_by_day, as_of),
-        _cumulative(folded.contribution_by_day, as_of),
+        _cumulative(folded.tier.credited_by_day, as_of),
     )
 
 

@@ -129,12 +129,21 @@ payment the card works out is the exception to the monthly figure: it has
 none, because no one figure of it repeats, and its Amount and Next date are its
 next payment's (plan tasks plan#3700 and plan#3894, ``obligations_aggregator``).
 
+**Each entry prices its definitions as ONE set** (plan#4236, ruling
+plan#4162): :func:`build_view` hands every section's definitions to
+``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
+its kind's, so the amount model's doors load what they price for the page in
+a handful of statements however many definitions it lists.  Each priced its
+definitions one at a time until then.
+
 Boundary discipline (``CLAUDE.md`` Architecture): no Flask imports; inputs
-are already-loaded ORM template lists (or any duck-typed equivalent, as the
-tests build with ``types.SimpleNamespace``) plus the read pass; output is a
-frozen dataclass tree of ``Decimal`` / ``date``.  All money math is
-``Decimal``; the route/template only display.
+are ORM template lists plus the read pass, and what pricing reads off a
+template the amount model loads itself; output is a frozen dataclass tree of
+``Decimal`` / ``date``.  All money math is ``Decimal``; the route/template
+only display.
 """
+
+from collections.abc import Mapping
 
 from dataclasses import dataclass
 from datetime import date
@@ -406,7 +415,7 @@ def next_placement(
 
     **Public since plan step R7d-g-3**: the loan dashboard's payment card
     prices each definition's next payment through the amount model
-    (``cash_ledger.definition_cash``), which needs the paycheck the row would
+    (``cash_ledger.definition_cash_by_row``), which needs the paycheck the row would
     live in beside the date it would carry -- the same two facts this walk
     yields for the Recurring surface's "next" column, stated once.
 
@@ -612,9 +621,16 @@ def described(
 
 
 def _build_section(
-    templates: list[RecurringTemplate], ctx: BalanceContext,
+    templates: list[RecurringTemplate],
+    prices: Mapping[RecurringTemplate, TodaysPrice],
+    ctx: BalanceContext,
 ) -> RecurringSection:
     """Build one kind-grouped section: its rows and both-units subtotal.
+
+    **Its prices are handed in** (plan#4236): :func:`build_view` prices every
+    section's definitions in one ask, so the amount model loads what it
+    prices for the whole page at once, where each row priced itself until
+    then.  *prices* holds every one of *templates*.
 
     Every template becomes a row (management surface shows all active
     definitions); its monthly equivalent, when the aggregator returns one,
@@ -711,12 +727,12 @@ def _build_section(
         # monthly figure is then derived from THAT reading, never from a
         # second resolution of the rule (plan step R7d-e).
         reading = None if rule is None else read_definition(template, ctx)
-        # Priced ONCE (plan step X-bp): the Amount column and the monthly
-        # figure are two questions about one price, and for a salary
-        # definition it is the paycheck the monthly figure converts from
-        # (rulings R-SAL71, R-SAL73), so the row cannot show one figure and
-        # total another.
-        price = todays_price(template, ctx)
+        # Priced ONCE (plan step X-bp), in the page's one ask (plan#4236):
+        # the Amount column and the monthly figure are two questions about
+        # one price, and for a salary definition it is the paycheck the
+        # monthly figure converts from (rulings R-SAL71, R-SAL73), so the row
+        # cannot show one figure and total another.
+        price = prices[template]
         monthly_full = (
             None if reading is None
             else monthly_or_none(template, reading, price, ctx)
@@ -844,9 +860,15 @@ def build_view(
             payment is read for an owner with no baseline scenario; see
             :func:`_build_section`.
     """
-    income_section = _build_section(income_templates, ctx)
-    expense_section = _build_section(expense_templates, ctx)
-    transfer_section = _build_section(transfer_templates, ctx)
+    # Every section's definitions priced in ONE ask (plan#4236), so the
+    # amount model loads what the page prices once, before any section reads
+    # its rules.
+    prices = todays_price(
+        [*income_templates, *expense_templates, *transfer_templates], ctx,
+    )
+    income_section = _build_section(income_templates, prices, ctx)
+    expense_section = _build_section(expense_templates, prices, ctx)
+    transfer_section = _build_section(transfer_templates, prices, ctx)
     band = _build_band(
         income_section.subtotal,
         expense_section.subtotal,
@@ -915,6 +937,8 @@ def build_archived_rows(
             is read for an owner with no baseline scenario; see
             :func:`_build_section`.
     """
+    # The drawer's definitions priced in ONE ask (plan#4236).
+    prices = todays_price(templates, ctx)
     rows = []
     for template in templates:
         # The RULE stays the discriminator for "does not repeat"
@@ -924,6 +948,6 @@ def build_archived_rows(
         rows.append(ArchivedRow(
             template=template,
             recurrence=described(rule, resolved_definition(template, ctx)),
-            amount=todays_price(template, ctx).amount,
+            amount=prices[template].amount,
         ))
     return tuple(rows)

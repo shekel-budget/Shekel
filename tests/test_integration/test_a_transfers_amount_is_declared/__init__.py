@@ -28,7 +28,7 @@ on a seeded mortgage.
 
 **There are no shadows to ask since plan step balance:X-bi-6-4d-2.**  A
 transfer is one row, its two legs are read off it (**R-BAL13**: each worth
-``resolve_transfer_amount`` on the parent), and no row can name a transfer:
+``_resolve_transfer_amount`` on the parent), and no row can name a transfer:
 ``ck_transactions_names_no_transfer`` refused one (ruling **R-BAL258**) until
 plan step balance:X-bi-6-5 dropped the column itself.  So the step's end state
 is the one this module argued for, with the copy deleted rather than derived: a

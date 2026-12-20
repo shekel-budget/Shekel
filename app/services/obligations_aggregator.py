@@ -109,27 +109,40 @@ handed in disagreeing -- which is the same reason every producer beside this
 one takes it.  Only a route builds one (developer ruling 2026-08-16); this
 module TAKES it.
 
-Every function here is a read: ORM template instances (or any object exposing
-the attributes the pricing rules read -- ``recurrence_rule``, ``id``,
-``settings`` and ``amount_versions``; duck-typing supports the
-``types.SimpleNamespace`` mock templates used in tests) and the pass in,
-Decimal results out.  No Flask imports.
+**The pricing entries take a SET since plan#4236** (ruling plan#4162):
+:func:`todays_price`, :func:`template_monthly_or_none`, :func:`committed_monthly`
+and :func:`committed_monthly_by_key` each ask the amount model's definition
+doors ONCE for every definition they are handed, so the doors load what they
+price for the whole set in a handful of statements, 1 definition or 1,000.
+Until then each asked the doors for one definition at a time, and a page that
+totalled a floor per savings goal priced every goal's definitions in a loop.
+A caller holding one definition hands a set of one.
+
+Every function here is a read: ORM template instances and the pass in,
+Decimal results out.  No Flask imports.  **A template handed in must be an ORM
+instance** (ruling plan#4162), saved or not: the amount model's definition
+doors load what they price by reading SQLAlchemy's own state off it, and the
+set entries key their answers by it.  The ``types.SimpleNamespace`` stand-ins
+the tests built until plan#4093 and plan#4236 are real unsaved templates now.
 """
 
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, Iterable, Union
+from itertools import chain
+from typing import TYPE_CHECKING, Iterable, Mapping, TypeVar, Union
 
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, next_card_payment
 from app.services.cash_ledger import (
     AmountRule,
+    DefinitionDay,
     DefinitionRow,
-    definition_cash,
+    definition_cash_by_row,
     is_card_payment_definition,
-    stated_price,
+    load_definition_inputs,
+    stated_prices,
     transfer_definition_rule,
 )
 from app.services.recurrence import RuleReading, cadence_of, has_ended
@@ -141,40 +154,43 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.paycheck_calculator import PaycheckBreakdown
 
 # Either ORM template class exposes ``recurrence_rule`` and the attributes
-# its price is read through -- the aggregator reads them via attribute
-# access. Test fixtures that build ``types.SimpleNamespace`` mock
-# templates rely on the same duck-typed contract; the static type
-# hint names the two production classes for IDE / pylint
-# consumption.
+# its price is read through.  The two classes are the contract for any
+# template that is priced (the module docstring says why); the static type
+# hint names them for IDE / pylint consumption.
 RecurringTemplate = Union[TransactionTemplate, TransferTemplate]
 
 # What a card's worked-out payment asks with no row left to price.
 _NO_PAYMENT = Decimal("0.00")
+
+# What :func:`committed_monthly_by_key` groups a set by: any hashable value
+# the caller chooses (the savings page's goal floors use the account id).
+_GroupKey = TypeVar("_GroupKey")
 
 
 def template_rule(template: RecurringTemplate):
     """Return *template*'s recurrence rule, or ``None`` when it does not repeat.
 
     The one accessor for "does this definition repeat", beside the
-    ``RecurringTemplate`` type both readers duck-type over.  ``getattr`` rather
-    than attribute access because the test fixtures build templates as
-    ``types.SimpleNamespace``; "does not repeat" is the ABSENCE of a
-    ``budget.recurrence_rules`` row naming the definition, on both ORM kinds
-    since plan step R2e-3 (which read as ``recurrence_rule_id IS NULL`` until
-    plan step R-F6 moved the owning FK onto the rule).
+    ``RecurringTemplate`` type both readers take.  "Does not repeat" is the
+    ABSENCE of a ``budget.recurrence_rules`` row naming the definition, on
+    both ORM kinds since plan step R2e-3 (which read as
+    ``recurrence_rule_id IS NULL`` until plan step R-F6 moved the owning FK
+    onto the rule).  It read the attribute through ``getattr`` with a
+    default until plan#4236, for the ``types.SimpleNamespace`` stand-ins the
+    tests built; the last of them is a real unsaved template now, since the
+    set entries key their answers by the template (the module docstring).
 
     Lives here rather than in ``recurring_view`` because this module owns the
     shared filter's step 1 and was already performing the same read inline --
     two spellings of one question in modules that import each other.
 
     Args:
-        template: A ``TransactionTemplate`` or ``TransferTemplate`` (or any
-            object exposing ``recurrence_rule``).
+        template: A ``TransactionTemplate`` or ``TransferTemplate``.
 
     Returns:
         The ``RecurrenceRule``, or ``None``.
     """
-    return getattr(template, "recurrence_rule", None)
+    return template.recurrence_rule
 
 
 @dataclass(frozen=True)
@@ -237,21 +253,31 @@ class TodaysPrice:
 
 
 def todays_price(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> TodaysPrice:
-    """Return what one occurrence of *template* commits on the read pass's day.
+    templates: Iterable[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """Return what one occurrence of each of *templates* commits on the read pass's day.
 
     **The ONE producer of a definition's figure on the Recurring and savings
     pages** (ruling plan#2693, plan step **X-bp**): the Recurring page's
     Amount and monthly columns, the Archived drawer's Amount, the
     emergency-fund floor and each goal's monthly contribution all read it.
-    It prices the definition on ``ctx.as_of`` by THE RULE THAT PRICES ITS
+
+    **It prices a SET** (plan#4236, ruling plan#4162): the definitions no
+    paycheck prices are handed to the amount model's definition doors in one
+    ask per door (:func:`_definition_prices`), and each door loads what it
+    prices for the whole set before it prices, so a page's definitions cost
+    the same handful of statements whether it holds one or a thousand.  It
+    took one definition until then and asked each door for that one, so a
+    caller pricing its definitions in a loop paid the doors' loads once per
+    definition.  A caller with one definition hands a set of one.
+
+    It prices each definition on ``ctx.as_of`` by THE RULE THAT PRICES ITS
     ROWS, so a definition's figure and its rows cannot part:
 
     * a salary profile's definition: today's paycheck
       (:func:`_todays_paycheck`, rulings **R-SAL71** and **R-SAL79**);
     * a loan payment: amount rule 4 in either mode, through
-      :func:`~app.services.cash_ledger.definition_cash` -- the contract for a
+      :func:`~app.services.cash_ledger.definition_cash_by_row` -- the contract for a
       payment that tracks its loan, the stated series otherwise, and the
       standing extra in both, because that is what leaves checking;
     * a card's worked-out payment: what its next payment asks of checking, the
@@ -289,17 +315,28 @@ def todays_price(
     stands there too.  The loan page's payment strip prices the NEXT payment,
     a different question on a different date (``routes/loan/dashboard``).
 
+    **A refusal is the whole set's**: one definition no rule prices raises,
+    and nothing is answered for the rest, as a page that cannot price one of
+    its rows renders none of them.  Where several would refuse, which one is
+    raised follows the order the questions are asked in rather than the order
+    *templates* came in: the pricer of each definition in turn, then each
+    rule's arm for every definition left that it prices, in
+    :data:`_TODAYS_PRICE_BY_RULE`'s order (the card's payments, the loan
+    payments, then rule 3's door).
+
     Args:
-        template: The definition, of either kind.  **Must belong to
+        templates: The definitions, of either kind and in any mix, each an ORM
+            instance (saved or not).  **Every one must belong to
             ``ctx.user_id``**: the caller owns the ownership check.
         ctx: The read pass: its day; its pricer and calendar for a salary
             definition; its amount basis for a loan payment.
 
     Returns:
-        The :class:`TodaysPrice`.
+        ``{template: TodaysPrice}`` covering every one of *templates*, in the
+        order they came in.
 
     Raises:
-        AmountUnresolvable: The rule that prices the definition's rows has no
+        AmountUnresolvable: The rule that prices a definition's rows has no
             answer -- an empty series on a definition that owns its price, a
             derive-mode payment whose loan will not resolve, a salary
             definition no paycheck prices -- exactly where its rows would be
@@ -312,113 +349,183 @@ def todays_price(
         UnsupportedStateError: A salary profile in a state the tax law does
             not list, from the pricer (plan step salary:X-at-3).
     """
-    paycheck = _todays_paycheck(template, ctx)
-    if paycheck is not None:
-        return TodaysPrice(
-            amount=paycheck.earnings.net_pay,
-            paycheck_cadence=paycheck.period.cadence,
-        )
-    return _TODAYS_PRICE_BY_RULE[transfer_definition_rule(template)](
-        template, ctx,
+    templates = list(templates)
+    prices: dict[RecurringTemplate, TodaysPrice] = {}
+    by_their_rules: list[RecurringTemplate] = []
+    for template in templates:
+        paycheck = _todays_paycheck(template, ctx)
+        if paycheck is None:
+            by_their_rules.append(template)
+        else:
+            prices[template] = TodaysPrice(
+                amount=paycheck.earnings.net_pay,
+                paycheck_cadence=paycheck.period.cadence,
+            )
+    prices.update(_definition_prices(by_their_rules, ctx))
+    return {template: prices[template] for template in templates}
+
+
+def _definition_prices(
+    templates: list[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """The card's rule, rule 4 or rule 3 on the pass's day, for the definitions no paycheck prices.
+
+    Each definition is sorted by the one reading of which rule prices it
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
+    plan#4548), and each rule's arm (:data:`_TODAYS_PRICE_BY_RULE`) prices
+    every definition that rule takes at once.  The reading asks a transfer
+    definition's two settings rows, so the transfer definitions' pricing
+    inputs are loaded for the whole set first
+    (:func:`~app.services.cash_ledger.load_definition_inputs`, one batched
+    statement per input, the load the doors below would make), and neither
+    the reading nor a door finds anything missing.  A transaction definition
+    carries no settings row, so it reads rule 3 without a statement.
+
+    Only the loan and card arms ask the pass's amount basis: building one
+    refuses an owner with no baseline scenario, and ruling **R-R30** allows
+    the refusal only for a definition whose rule needs it.  Rule 3 needs no
+    basis (:func:`~app.services.cash_ledger.stated_prices`), so every other
+    definition is still priced for such an owner.
+
+    **Each door is asked ONCE, for every definition its rule prices**
+    (plan#4236), so each loads the inputs of the whole set in one batched
+    statement per input.  A door handed no definition issues no statement.
+    Each ask reads two columns of its definition beside the door's own load
+    (``id`` for the refusal's subject, and a transfer's ``to_account_id``),
+    which a definition the caller loaded has; one a commit expired would
+    refresh by a statement of its own.  A card's payment is its card's fold,
+    asked once per payment (:func:`_card_payments_today`).
+
+    Args:
+        templates: The definitions, of either kind.
+        ctx: The read pass.
+
+    Returns:
+        ``{template: TodaysPrice}`` covering every one of *templates*.
+
+    Raises:
+        AmountUnresolvable: See :func:`todays_price`.
+        BaselineMissingError: See :func:`todays_price`.
+    """
+    load_definition_inputs(
+        template for template in templates
+        if isinstance(template, TransferTemplate)
     )
+    by_rule: dict[AmountRule, list[RecurringTemplate]] = {
+        rule: [] for rule in _TODAYS_PRICE_BY_RULE
+    }
+    for template in templates:
+        by_rule[transfer_definition_rule(template)].append(template)
+    prices: dict[RecurringTemplate, TodaysPrice] = {}
+    for rule, arm in _TODAYS_PRICE_BY_RULE.items():
+        prices.update(arm(by_rule[rule], ctx))
+    return prices
 
 
-def _card_payment_today(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> TodaysPrice:
-    """The card's rule: what the card payment's next row asks of checking.
+def _card_payments_today(
+    templates: list[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """The card's rule: what each card payment's next row asks of checking.
 
     The first of its rows still planned on or after the pass's day, worked
     out or typed over, and that row's day for the Recurring page's Next
     column (:func:`~app.services.balance_at.next_card_payment`, plan tasks
     plan#3700 and plan#3894).  The card's balance prices it, folded over the
     pass's baseline scenario's rows, so this arm needs that scenario as rule
-    4's does.
+    4's does.  Each payment is its own card's fold, so they are asked one at
+    a time.
 
     Args:
-        template: A card's worked-out payment.
+        templates: Cards' worked-out payments.
         ctx: The read pass.
 
     Returns:
-        The next row's figure and day, or ``$0.00`` and no day when no row is
-        left.
+        ``{template: TodaysPrice}``: each next row's figure and day, or
+        ``$0.00`` and no day when no row is left.
 
     Raises:
         AmountUnresolvable: See :func:`todays_price`.
         BaselineMissingError: See :func:`todays_price`.
     """
-    payment = next_card_payment(template, ctx)
-    if payment is None:
-        return TodaysPrice(amount=_NO_PAYMENT, paycheck_cadence=None)
-    return TodaysPrice(
-        amount=payment.amount, paycheck_cadence=None,
-        next_row_on=payment.dated_on,
-    )
+    prices: dict[RecurringTemplate, TodaysPrice] = {}
+    for template in templates:
+        payment = next_card_payment(template, ctx)
+        prices[template] = (
+            TodaysPrice(amount=_NO_PAYMENT, paycheck_cadence=None)
+            if payment is None else
+            TodaysPrice(
+                amount=payment.amount, paycheck_cadence=None,
+                next_row_on=payment.dated_on,
+            )
+        )
+    return prices
 
 
-def _loan_payment_today(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> TodaysPrice:
-    """Rule 4: the loan payment's cash on the installment the pass's day pays.
+def _loan_payments_today(
+    templates: list[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """Rule 4: each loan payment's cash on the installment the pass's day pays.
 
-    Priced by :func:`~app.services.cash_ledger.definition_cash` over the
-    occurrence dated on the pass's day (``todays_price``'s docstring says
+    Priced by :func:`~app.services.cash_ledger.definition_cash_by_row` over
+    the occurrence dated on the pass's day (``todays_price``'s docstring says
     why that date).  It reads the loan through the pass's amount basis, and
     building that refuses an owner with no baseline scenario, as ruling
     **R-R30** has every producer that needs one refuse.  This arm and the
     card's are the only ones that need the scenario.
 
     Args:
-        template: A loan-payment definition.
+        templates: Loan-payment definitions.
         ctx: The read pass.
 
     Returns:
-        The price on ``ctx.as_of``.
+        ``{template: TodaysPrice}``, each at its price on ``ctx.as_of``.
 
     Raises:
         AmountUnresolvable: See :func:`todays_price`.
         BaselineMissingError: See :func:`todays_price`.
     """
-    return TodaysPrice(
-        amount=definition_cash(
-            DefinitionRow(
-                template=template,
-                due_date=ctx.as_of,
-                period_start=ctx.as_of,
-                to_account_id=template.to_account_id,
-            ),
-            ctx.amounts(),
-            subject=_price_subject(template, ctx),
-        ),
-        paycheck_cadence=None,
-    )
+    rows = {
+        DefinitionRow(
+            template=template,
+            due_date=ctx.as_of,
+            period_start=ctx.as_of,
+            to_account_id=template.to_account_id,
+        ): _price_subject(template, ctx)
+        for template in templates
+    }
+    return {
+        row.template: TodaysPrice(amount=cash, paycheck_cadence=None)
+        for row, cash in definition_cash_by_row(rows, ctx.amounts).items()
+    }
 
 
 def _stated_today(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> TodaysPrice:
-    """Rule 3: the definition's price series as of the pass's day.
+    templates: list[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """Rule 3: each definition's price series as of the pass's day.
 
-    It needs no basis (:func:`~app.services.cash_ledger.stated_price`), so a
+    It needs no basis (:func:`~app.services.cash_ledger.stated_prices`), so a
     definition rule 3 prices is priced for an owner with no baseline
     scenario too.
 
     Args:
-        template: A definition of either kind that rule 3 prices.
+        templates: Definitions of either kind that rule 3 prices.
         ctx: The read pass.
 
     Returns:
-        The price on ``ctx.as_of``.
+        ``{template: TodaysPrice}``, each at its price on ``ctx.as_of``.
 
     Raises:
         AmountUnresolvable: See :func:`todays_price`.
     """
-    return TodaysPrice(
-        amount=stated_price(
-            template, ctx.as_of, subject=_price_subject(template, ctx),
-        ),
-        paycheck_cadence=None,
-    )
+    asks = {
+        DefinitionDay(template, ctx.as_of): _price_subject(template, ctx)
+        for template in templates
+    }
+    return {
+        ask.template: TodaysPrice(amount=price, paycheck_cadence=None)
+        for ask, price in stated_prices(asks).items()
+    }
 
 
 def _price_subject(template: RecurringTemplate, ctx: BalanceContext) -> str:
@@ -432,14 +539,15 @@ def _price_subject(template: RecurringTemplate, ctx: BalanceContext) -> str:
 # ``todays_price``'s dispatch: one arm per rule a transfer DEFINITION can take,
 # keyed by the one reading's answer
 # (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
-# plan#4548), as ``cash_ledger.definition_cash`` dispatches on it.  A mapping
-# so a rule added without an arm here raises at the lookup rather than taking
-# rule 3's.
+# plan#4548), as ``cash_ledger.definition_cash_by_row`` dispatches on it.  A
+# mapping so a rule added without an arm here raises at the lookup rather than
+# taking rule 3's.  Each arm prices every definition its rule takes at once,
+# in this order (:func:`_definition_prices`).
 # ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the key set against the rules a transfer definition can take.
 _TODAYS_PRICE_BY_RULE = {
-    AmountRule.CARD_PAYMENT: _card_payment_today,
-    AmountRule.LOAN_PAYMENT: _loan_payment_today,
+    AmountRule.CARD_PAYMENT: _card_payments_today,
+    AmountRule.LOAN_PAYMENT: _loan_payments_today,
     AmountRule.TEMPLATE: _stated_today,
 }
 
@@ -481,15 +589,14 @@ def _todays_paycheck(
     ``None`` -- the definition is priced by its own rule instead
     (:data:`_TODAYS_PRICE_BY_RULE`) -- for every definition no active profile
     drives in the pass's scenario, which is every definition but a salary
-    one, and for a transfer or a duck-typed test template (the module
-    docstring's contract).  Two further branches answer ``None`` for a
+    one, and for a transfer.  Two further branches answer ``None`` for a
     salary definition, and neither is a state the application produces: a
     pass with NO baseline scenario (``BaselineMissingError``'s docstring:
     every owner is registered with one and nothing deletes it), where no
     profile is in scope; and a calendar holding NO saved payday.  **Both
     REFUSE one tier down since plan step X-bp**, where they showed the
     stored copy until then: rule 3 refuses a definition whose amount is
-    derived (``cash_ledger.stated_price``), which is the refusal its rows
+    derived (``cash_ledger.stated_prices``), which is the refusal its rows
     would raise, and there is no copy left to show.  For every OTHER
     transaction template the guards carry weight, because they are asked
     before the pricer says the template is no salary one: they are what lets
@@ -641,38 +748,44 @@ def monthly_or_none(
 
 
 def template_monthly_or_none(
-    template: RecurringTemplate, ctx: BalanceContext,
-) -> Decimal | None:
-    """Return the monthly equivalent of one recurring template, or ``None``.
+    templates: Iterable[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, Decimal | None]:
+    """Return the monthly equivalent of each of *templates*, or ``None`` for one.
 
-    :func:`monthly_or_none` for a caller that holds the template and the pass
-    but has neither read nor priced the definition: this prices it
-    (:func:`todays_price`), reads it through the composed door
+    :func:`monthly_or_none` for a caller that holds the templates and the
+    pass but has neither read nor priced the definitions: this prices them
+    (:func:`todays_price`, ONCE for the set, plan#4236), reads each one that
+    commits something through the composed door
     (:func:`app.services.recurring_definition.read_definition`) and hands
     both down.  The ``/savings`` emergency-fund floor and the per-goal
-    contribution floors take this entry; the Recurring surface, which has
+    contribution floors take this entry through :func:`committed_monthly`
+    and :func:`committed_monthly_by_key`; the Recurring surface, which has
     already read and priced every definition once, takes the one below it.
+    It took one template until plan#4236, so a total priced its definitions
+    one at a time.
 
     The skips that need no walk are asked FIRST, so a definition that cannot
-    contribute costs no door read: no rule (filter step 1), a card's
-    worked-out payment (step 3, asked before its price so its card's balance is
-    not folded for a figure nothing adds), then a zero price (step 3).  **The
-    zero skip comes after the PRICE since plan step X-bp**, where it read the
-    stored column before anything else: the price is a derivation on the
-    pass's day now, so it is read here once and the same value is handed down.
+    contribute costs no door read: no rule (filter step 1), which also leaves
+    it out of the pricing, a card's worked-out payment (step 3, asked before
+    its price so its card's balance is not folded for a figure nothing adds),
+    then a zero price (step 3).  **The zero skip comes after the PRICE since
+    plan step X-bp**, where it read the stored column before anything else:
+    the price is a derivation on the pass's day now, so it is read here once
+    and the same value is handed down.
 
     Args:
-        template: A ``TransactionTemplate`` or ``TransferTemplate`` ORM
-            instance, or any object exposing ``recurrence_rule``, ``id``,
-            ``settings``, ``amount_versions`` and ``to_account_id`` -- the
-            door's own duck-typed contract (:data:`~app.services.recurrence.
-            RecurrenceOwner`) and the pricing rules'.  **Must belong to
-            ``ctx.user_id``**: the caller owns the ownership check, as every
-            seam entry this reaches states.
+        templates: ``TransactionTemplate`` or ``TransferTemplate`` ORM
+            instances, saved or not: the composed door reads each through its
+            duck-typed contract (:data:`~app.services.recurrence.
+            RecurrenceOwner`), and the amount model's definition doors,
+            which price them, read SQLAlchemy's state off them.  **Every one
+            must belong to ``ctx.user_id``**: the caller owns the ownership
+            check, as every seam entry this reaches states.
         ctx: The read pass.  See :func:`monthly_or_none`.
 
     Returns:
-        See :func:`monthly_or_none`.
+        ``{template: monthly}`` covering every one of *templates*, in the
+        order they came in, each value as :func:`monthly_or_none` answers.
 
     Raises:
         AmountUnresolvable: See :func:`todays_price`.
@@ -688,14 +801,27 @@ def template_monthly_or_none(
             a bound nothing derived.  A definition with no loan behind it
             still resolves for such an owner.
     """
-    if template_rule(template) is None or not _repeats_one_figure(template):
-        return None
-    price = todays_price(template, ctx)
-    if price.commits_nothing:
-        return None
-    return monthly_or_none(
-        template, read_definition(template, ctx), price, ctx,
+    monthly: dict[RecurringTemplate, Decimal | None] = dict.fromkeys(templates)
+    ruled = [
+        template for template in monthly if template_rule(template) is not None
+    ]
+    # Whether a definition is a card's worked-out payment reads its settings
+    # rows, so the ruled transfer definitions take their pricing load first
+    # (``cash_ledger.load_definition_inputs``), in one batched statement per
+    # input; the pricing below finds it made.
+    load_definition_inputs(
+        template for template in ruled
+        if isinstance(template, TransferTemplate)
     )
+    repeating = [
+        template for template in ruled if _repeats_one_figure(template)
+    ]
+    for template, price in todays_price(repeating, ctx).items():
+        if not price.commits_nothing:
+            monthly[template] = monthly_or_none(
+                template, read_definition(template, ctx), price, ctx,
+            )
+    return monthly
 
 
 def committed_monthly(
@@ -703,21 +829,30 @@ def committed_monthly(
 ) -> Decimal:
     """Sum monthly equivalents across a set of recurring templates.
 
-    Routes every template through :func:`template_monthly_or_none`, which
-    applies the shared filter (no rule, expired, zero price on the pass's
-    day).
-    Templates returning ``None`` contribute zero to the total; only non-None
+    Routes the set through :func:`template_monthly_or_none`, which prices it
+    once and applies the shared filter (no rule, expired, zero price on the
+    pass's day).
+    Templates answered ``None`` contribute zero to the total; only non-None
     Decimals are summed.  The final result is rounded once at the boundary with
     ``round_money`` (ROUND_HALF_UP via ``app.utils.money``) -- intermediate
     sums stay at full Decimal precision so penny-level drift cannot accumulate.
 
+    **It sums over *templates* as handed, so a definition handed twice counts
+    twice**, as each group of :func:`committed_monthly_by_key` counts it and as
+    the Recurring surface's subtotal counts a row: the set is priced once, and
+    the total reads each occurrence's figure off it.  From task plan#4236
+    until task plan#4592 it summed the priced map's values, and that map
+    holds one entry per definition, so a repeat counted once here and twice
+    everywhere else.
+
     This is the single canonical aggregator behind the ``/savings``
-    emergency-fund baseline + per-goal contribution-floor figures, and the
-    Recurring surface's totals sum the same filter per row (the retired
-    ``/obligations`` page's kernel, ``recurring_view._build_section``, which
-    holds each row's figure for its share).  Per E-24 / HIGH-05, every
-    consumer must call this function or that per-row filter rather than
-    inline its own.  **Both count a bill on a card and not a payment into a
+    emergency-fund baseline; the per-goal contribution floors take its
+    grouped form, :func:`committed_monthly_by_key`, which sums the same way;
+    and the Recurring surface's totals sum the same filter per row (the
+    retired ``/obligations`` page's kernel, ``recurring_view._build_section``,
+    which holds each row's figure for its share).  Per E-24 / HIGH-05, every
+    consumer must call one of the two or that per-row filter rather than
+    inline its own.  **Each counts a bill on a card and not a payment into a
     card** (ruling plan#3527; plan tasks plan#3530 and plan#3700): the
     Recurring surface lists a payment into a card and leaves it out of its
     totals, and the emergency-fund floor hands this the bills on each card
@@ -726,8 +861,8 @@ def committed_monthly(
     passes it, and a card's worked-out payment never does (filter step 3).
 
     Args:
-        templates: Iterable of ORM template instances (``TransactionTemplate``,
-            ``TransferTemplate``, or any duck-typed equivalent).  Callers are
+        templates: Iterable of ORM template instances (``TransactionTemplate``
+            or ``TransferTemplate``).  Callers are
             responsible for scoping the query (user_id, is_active, account_id,
             etc.); this function applies only the cross-cutting recurrence
             filter, not the data-ownership filter.  **Every one must belong to
@@ -745,18 +880,82 @@ def committed_monthly(
         RecurrenceResolutionError: A template's rule names a cadence this
             application does not model, so the total cannot be completed.  The
             whole sum is refused rather than shrunk by one row -- see
-            :func:`monthly_or_none`, and note that this function's three
-            callers (the Recurring surface, the emergency-fund floor and the
-            per-goal contribution floors) each publish a figure a missing row
-            would silently understate.
+            :func:`monthly_or_none`, and note that each figure this total
+            stands for (the emergency-fund floor its caller publishes, the
+            per-goal contribution floors its grouped form publishes and the
+            Recurring surface's subtotals, which equal it by construction) is
+            one a missing row would silently understate.
         AmountUnresolvable: A template's rule has no price for the pass's
             day (:func:`todays_price`) -- refused whole for the same reason.
         RecurrenceGenerationError: See :func:`template_monthly_or_none`.
         BaselineMissingError: See :func:`template_monthly_or_none`.
     """
+    templates = list(templates)
+    monthly = template_monthly_or_none(templates, ctx)
+    return _committed_total(monthly[template] for template in templates)
+
+
+def committed_monthly_by_key(
+    groups: Mapping[_GroupKey, Iterable[RecurringTemplate]],
+    ctx: BalanceContext,
+) -> dict[_GroupKey, Decimal]:
+    """Return :func:`committed_monthly` of each group in *groups*, priced as one set.
+
+    **The grouped form** (plan#4236, ruling plan#4162), for a page that
+    publishes one total per group: the ``/savings`` goal cards each show the
+    committed monthly contribution into the goal's account.  Every group's
+    definitions are priced and filtered in ONE ask of
+    :func:`template_monthly_or_none`, so the amount model's doors load the
+    whole page's set once; the cards asked :func:`committed_monthly` once per
+    goal until then, and each ask loaded its own definitions.  A definition
+    in two groups is priced once and counted in both.  Each group's total is
+    rounded once, exactly as :func:`committed_monthly` rounds its one.
+
+    Args:
+        groups: Each group's key, chosen by the caller (any hashable value),
+            mapped to that group's ORM templates, which may be empty.  **Every
+            one must belong to ``ctx.user_id``.**
+        ctx: The read pass, one value for every group: see
+            :func:`committed_monthly`.
+
+    Returns:
+        ``{key: total}`` for every key of *groups*, each total as
+        :func:`committed_monthly` answers it for that group alone
+        (``Decimal("0.00")`` for an empty one).
+
+    Raises:
+        RecurrenceResolutionError: See :func:`committed_monthly`; one refusal
+            refuses every group, as one page publishes them all.
+        AmountUnresolvable: See :func:`committed_monthly`.
+        RecurrenceGenerationError: See :func:`template_monthly_or_none`.
+        BaselineMissingError: See :func:`template_monthly_or_none`.
+    """
+    members = {key: list(group) for key, group in groups.items()}
+    monthly = template_monthly_or_none(chain.from_iterable(members.values()), ctx)
+    return {
+        key: _committed_total(monthly[template] for template in group)
+        for key, group in members.items()
+    }
+
+
+def _committed_total(monthlies: Iterable[Decimal | None]) -> Decimal:
+    """Sum the figures that commit something, rounding once at the boundary.
+
+    The one summing rule both totals share (:func:`committed_monthly` and
+    :func:`committed_monthly_by_key`): a ``None`` (filtered out) contributes
+    nothing, the rest are summed at full precision, and the sum is rounded
+    once with ``round_money`` (ROUND_HALF_UP), so penny-level drift cannot
+    accumulate.
+
+    Args:
+        monthlies: Full-precision monthly equivalents, ``None`` for a
+            definition the filter left out.
+
+    Returns:
+        The total, rounded to cents; ``Decimal("0.00")`` for none.
+    """
     total = Decimal("0")
-    for template in templates:
-        monthly = template_monthly_or_none(template, ctx)
+    for monthly in monthlies:
         if monthly is not None:
             total += monthly
     return round_money(total)

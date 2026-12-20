@@ -114,7 +114,7 @@ def restored_by_use(
             ``template``.
         ctx: A read pass of the edit's own: the books, the rule and the calendar
             the save leaves.  Built after the edit is staged
-            (``routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser``
+            (``routes._recurrence_regenerate.regenerate_or_conflict_chooser``
             builds it on entry, which both edit routes reach only after writing the
             edit's fields), so nothing it memoises predates the edit.
         effective_from: The bound of the pass that follows

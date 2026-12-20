@@ -1,6 +1,5 @@
 """What the walk reads: contract time governs the split's rate and escrow, a raw transaction typed
-onto a loan moves no figure of the fold, and the resolved schedule's confirmed rows are this
-view's.
+onto a loan moves no figure of the fold, and the schedule's recorded half is these rows.
 """
 
 from datetime import date
@@ -8,13 +7,16 @@ from decimal import Decimal
 
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
+# Pylint: ``shekel-private-module-import`` -- the loan page's composer is a
+# route helper, and the route package exports its blueprint alone; these
+# cases grade the rows the page reads through its one composer call.
+# pylint: disable-next=shekel-private-module-import
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import create_settled_cash_transaction
 
-from ._helpers import _P1, _AS_OF, _make_loan, _settle, _view
+from ._helpers import _P1, _AS_OF, _balance, _make_loan, _settle, _rows
 
 
 class TestSplitInputsKeyOnTheDueDate:
@@ -76,7 +78,7 @@ class TestSplitInputsKeyOnTheDueDate:
             period = seed_periods[_P1]
             assert period.start_date < date(2026, 1, 25) < date(2026, 2, 1)
 
-            (row,) = _view(loan, seed_user).history_rows
+            (row,) = _rows(loan, seed_user)
             assert row.payment_date == date(2026, 2, 1)
             assert row.interest_rate == Decimal("0.12000")
             assert row.interest == Decimal("1000.00")
@@ -120,7 +122,7 @@ class TestSplitInputsKeyOnTheDueDate:
             period = seed_periods[_P1]
             assert period.start_date < date(2026, 1, 25) < date(2026, 2, 1)
 
-            (row,) = _view(loan, seed_user).history_rows
+            (row,) = _rows(loan, seed_user)
             assert row.payment_date == date(2026, 2, 1)
             assert row.interest == Decimal("500.00")
             assert row.principal == Decimal("0.00")
@@ -133,7 +135,7 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
     def test_a_forced_raw_loan_transaction_diverges_the_two_derivations(
         self, app, db, seed_user, seed_periods,
     ):
-        """The posted balance moves $300; the confirmed view does not.
+        """The posted balance moves $300; the confirmed rows and the fold do not.
 
         Bypassing ruling D4's create guard with a direct settled-cash insert (the
         shape a pre-guard legacy row would be), a $300 transaction posts onto the
@@ -151,8 +153,9 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
             db.session.commit()
             scenario_id = seed_user["scenario"].id
 
-            before = _view(loan, seed_user)
-            assert before.balance == posted_loan_balance_at(
+            before = _rows(loan, seed_user)
+            folded = _balance(loan, seed_user)
+            assert folded == posted_loan_balance_at(
                 loan.id, scenario_id, _AS_OF,
             )
 
@@ -163,27 +166,28 @@ class TestRawLoanTransactionIsInvisibleToTheWalk:
             )
             db.session.commit()
 
-            after = _view(loan, seed_user)
+            after = _rows(loan, seed_user)
             posted = posted_loan_balance_at(
                 loan.id, scenario_id, _AS_OF,
             )
             assert after == before
-            assert abs(posted - after.balance) == Decimal("300.00")
+            assert _balance(loan, seed_user) == folded
+            assert abs(posted - folded) == Decimal("300.00")
 
 
-def test_the_confirmed_view_is_the_resolvers_confirmed_slice(
+def test_the_confirmed_rows_are_the_schedules_recorded_half(
     app, db, seed_user, seed_periods,
 ):
-    """The cutover pin: the resolved schedule's confirmed rows ARE this view's.
+    """The schedule page's confirmed rows ARE these, ahead of its planned ones.
 
-    Plan step E1d-b threads :func:`app.services.balance_at.confirmed_view` into
-    the seam's whole-loan read, so the amortization table, the band chart's
-    history prefix, and the forward projection's seed all come from it.  A $2,000
-    payment makes the check non-vacuous: the view's row carries the REAL 1500.00
-    principal (hand-computed in ``test_the_row_economics.py``), which a
-    contractual replay could not produce
-    -- so equality here proves the production path reads this producer, not that
-    two producers happen to agree on an on-schedule loan.
+    The table lists :func:`app.services.balance_at.loan_schedule_rows`; the
+    band chart's axis reads :func:`~app.services.balance_at.loan_confirmed_rows`
+    alone.  A $2,000 payment makes the check non-vacuous: its row carries the
+    REAL 1500.00 principal (hand-computed in ``test_the_row_economics.py``),
+    which a contractual replay could not produce.
+    *It compared the loan page's composer call with the seam's confirmed view
+    until plan task plan#4006 deleted both, and the resolver's schedule's
+    confirmed rows until plan step recurrence:R16-f.*
     """
     with app.app_context():
         loan = _make_loan(seed_user)
@@ -195,9 +199,10 @@ def test_the_confirmed_view_is_the_resolvers_confirmed_slice(
             scenario=seed_user["scenario"],
             as_of=_AS_OF,
         )
-        view = balance_at.confirmed_view(loan, ctx)
-        resolved = resolved_loan(loan, ctx)
-        confirmed = [row for row in resolved.state.schedule if row.is_confirmed]
+        schedule = balance_at.loan_schedule_rows(loan, ctx)
+        confirmed = balance_at.loan_confirmed_rows(loan, ctx)
 
-        assert confirmed == view.history_rows
+        assert len(confirmed) == 1 < len(schedule)
+        assert schedule[:1] == confirmed
+        assert not any(row.is_confirmed for row in schedule[1:])
         assert confirmed[0].principal == Decimal("1500.00")

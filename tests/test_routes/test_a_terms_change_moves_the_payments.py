@@ -48,11 +48,11 @@ from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_statement import DueDateSchedule
 from app.services.card_terms import load_card_term_versions, set_terms
-from app.services.cash_ledger import resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
-from tests._test_helpers import state_template_price
+from tests._test_helpers import priced_alone, state_template_price
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -149,8 +149,8 @@ def _deleted(seed_user, template, day):
 def _figure(row_id, seed_user):
     """What the row with *row_id* is worth."""
     db.session.expire_all()
-    return resolve_transfer_amount(
-        db.session.get(Transfer, row_id),
+    return priced_alone(
+        amounts_by_key, db.session.get(Transfer, row_id),
         BalanceContext.build(seed_user["user"].id).amounts(),
     )
 

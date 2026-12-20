@@ -33,7 +33,7 @@ would inherit the write with none of the seam's refusals.
 nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
 its covering movement, priced when dated at what it moves
-(``statement_match._valuation.settlement_price``, rulings **R-BAL81** and
+(``statement_match._valuation.settlement_prices``, rulings **R-BAL81** and
 **R-CC43**), and values an accepted payment member at
 :func:`._covering_reads.covered_cash_leg`
 on the act's account (``statement_match._accepted_view._accepted_row``); the
@@ -156,13 +156,13 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 mutates in place and never commits; the withdraw arm's match step FLUSHES
 when a match named the movement, and the caller owns the session boundary.
 A revert un-dates the mirror here, and the worked-out ledger reads an
-un-dated movement as posting nothing (``ledger_lines.purchase_posts`` needs a
-day).  A transaction's verb reconciled the stored ledger after the seam
-returned, reversing the movement's legs, until plan task plan#3097 deleted
-that with the stored ledger's transaction doors, and a transfer's update
-reconciled it through the pair's own door
-(``posting_service.sync_transfer_postings``) until plan task plan#3075
-deleted the transfer doors'.  Money is
+un-dated movement as posting nothing (it loads the dated ones alone,
+``cash_ledger._movement_scope._dated_arms``).  A transaction's verb
+reconciled the stored ledger after the seam returned, reversing the
+movement's legs, until plan task plan#3097 deleted that with the stored
+ledger's transaction doors, and a transfer's update reconciled it through the
+pair's own door (``posting_service.sync_transfer_postings``) until plan task
+plan#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 
@@ -681,11 +681,12 @@ def _follow_assertion(row: Transaction) -> None:
       kept movement (re-submitted, cancelled, reactivated): nothing moves.
 
     No ledger is written here.  An un-dated movement posts nothing
-    (``ledger_lines.purchase_posts`` needs a day), so the worked-out ledger
-    drops it on the revert by itself; the family reconcile every revert door
-    ran after the seam reversed its stored legs until plan task plan#3097.  The revert
+    (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so
+    the worked-out ledger drops it on the revert by itself; the family
+    reconcile every revert door ran after the seam reversed its stored legs
+    until plan task plan#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
-    because ``journal_entries.transaction_entry_id`` is SET NULL on delete
+    because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
     has no such hazard.
     """

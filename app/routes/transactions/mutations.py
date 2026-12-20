@@ -58,7 +58,10 @@ from app.routes.transactions._press import _mark_paid_posted, _refused
 from app.routes._authored_figure import figure_was_authored
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
-from app.routes._render_helpers import render_transaction_cell
+from app.routes._render_helpers import (
+    render_carried_into_cells,
+    render_transaction_cell,
+)
 from app.routes._shown_lines import read_posted
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
@@ -235,6 +238,11 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # render as a designed 400 with the staged ``setattr`` mutations rolled back.
     new_status_id = data.get("status_id", txn.status_id)
 
+    # Where this envelope's unspent budget was carried, read BEFORE the status
+    # verb: setting the envelope back clears the link (ruling plan#3977), and
+    # that next paycheck's cell is the one the save has to redraw.
+    carried_into = txn.rolled_into
+
     # **UNLOCK, EDIT, LOCK** (plan step ``balance:X-bi-7c``, ruling **R-BAL58**,
     # developer 2026-09-16).  A finalised row's item fields are locked
     # (``state_machine.finalised_edit_rejection``; the popover disables them)
@@ -342,12 +350,19 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # (it moves to another grid row); an in-place edit only needs the
     # balance rows recomputed.  ``gridRefresh`` reloads the page (app.js);
     # the returned cell still swaps first, which is harmless before reload.
-    response = render_transaction_cell(txn)
-    return response, 200, {
-        "HX-Trigger": (
-            "gridRefresh" if period_changed or re_filed else "balanceChanged"
-        ),
-    }
+    # The Actual box restates what a carried envelope cost and the Status box
+    # undoes its carry, so the rows its budget had rolled into are redrawn with
+    # it (plan step balance:X-ax).
+    return (
+        render_transaction_cell(txn) + render_carried_into_cells(carried_into),
+        200,
+        {
+            "HX-Trigger": (
+                "gridRefresh" if period_changed or re_filed
+                else "balanceChanged"
+            ),
+        },
+    )
 
 
 def _apply_status(txn, data, new_status_id, press: Press):

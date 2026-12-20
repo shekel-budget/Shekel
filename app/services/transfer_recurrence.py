@@ -263,7 +263,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     row is protected by every door that regenerates a definition declining
     one that has no rule: the edit route's gate, which regenerates only when
     the definition has a rule or had one before the edit
-    (:func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`;
+    (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`;
     the edit that clears a cadence sweeps once, and no later edit does), and
     the unarchive door's and the loan-start sync's own ``template.recurs``
     checks (``routes/transfers/lifecycle.unarchive_transfer_template``,

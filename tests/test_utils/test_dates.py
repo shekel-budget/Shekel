@@ -190,19 +190,11 @@ class TestMonthsBetween:
         """An ``end`` earlier than ``start`` yields a negative count."""
         assert months_between(date(2026, 6, 1), date(2026, 1, 1)) == -5
 
-    def test_inclusive_plus_one_composes(self):
-        """The payoff site's inclusive ``+ 1`` rides on top of the helper."""
-        # amortization payoff uses months_between(...) + 1.
-        base = months_between(date(2026, 1, 1), date(2026, 4, 1))
-        assert base == 3
-        assert base + 1 == 4
-
-    def test_zero_floor_composes(self):
-        """The remaining-months floor (max(0, ...)) rides on the helper."""
-        # calculate_remaining_months clamps term - elapsed at 0.
-        elapsed = months_between(date(2020, 1, 1), date(2026, 1, 1))  # 72
-        assert elapsed == 72
-        assert max(0, 60 - elapsed) == 0  # past-term loan: no months left
+    # *Two tests pinned the helper's composition at two sites -- the payoff
+    # search's inclusive ``+ 1`` and the remaining-months floor -- until plan
+    # step recurrence:R16-f deleted both sites
+    # (``amortization_engine.required_extra_for_projection``,
+    # ``calculate_remaining_months``) with the raw target-date search.*
 
 
 class TestDisplayTimezone:

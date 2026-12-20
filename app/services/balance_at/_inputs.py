@@ -4,11 +4,11 @@ The seam's private foundation: the batch-loaded per-account modelled-contributio
 feed
 (:func:`_contribution_inputs_for_accounts` / :func:`_contribution_inputs_for_account`),
 the ONE per-kind dispatch site (:func:`_account_balance_map`), and the
-:func:`_require_scenario` guard every public entry (bar the liability view --
-see :mod:`._liability`) runs first.
+:func:`_require_scenario` guard every public entry runs first (the forward view
+joined them at plan task plan#4146, ruling plan#4136).
 
 Kept in one submodule so the view modules (:mod:`._kind_correct`,
-:mod:`._cash_flow`, :mod:`._grid`, :mod:`._liability`) depend only on these
+:mod:`._cash_flow`, :mod:`._grid`, :mod:`._forward`) depend only on these
 primitives and never on each other's internals.  The package's SOLID dependency
 direction is ``<view module> -> _inputs``.  ``_inputs`` in turn depends on the
 outer LOADER it issues its queries through
@@ -39,7 +39,7 @@ out of it.  Two defects rode on that shape, and both are gone with it:
   re-derived the identical resolution itself.
 * **That boolean was the seam's SECOND spelling of one predicate**, where
   :func:`._kind_correct.balance_at` wrote the rule out longhand and
-  :func:`._liability.liability_owed_at_dates` decomposed it into two guard
+  ``_liability.liability_owed_at_dates`` decomposed it into two guard
   clauses.  The docstring on the scalar RECORDED the equivalence
   ("``resolved_loan(...) is None`` iff ``generate_debt_schedules`` would skip
   it") rather than collapsing it, and nothing enforced it.  All three now ask
@@ -49,15 +49,18 @@ out of it.  Two defects rode on that shape, and both are gone with it:
 So a caller that wants a contribution feed asks for a contribution feed, and the
 loan gate asks one named predicate.  Nothing assembles a bundle to slice.
 
-The feed's readers are the three :mod:`._kind_correct` entries listed on
-:func:`_contribution_inputs_for_accounts` plus
+The feed's readers are the :mod:`._kind_correct` entries and the forward view
+listed on :func:`_contribution_inputs_for_accounts`, plus
 :func:`._grid.grid_balance_view`, which joined them at plan step X-g3b when its
 kind gate was deleted.  :mod:`._cash_flow` is not one and cannot become one: it
 answers a pure transaction running balance and models nothing by contract.
 """
 
 from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
+from functools import partial
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
@@ -69,7 +72,8 @@ from app.services.projection_inputs import (
 )
 
 from ._asset_contributions import ContributionInputs
-from ._memoize import require_scenario
+from ._levers import ProjectionLevers
+from ._memoize import _memoize_once, require_scenario
 from . import _kernel
 from ._positions import positions_period_map
 from ._resolution import configured_loan
@@ -81,21 +85,33 @@ if TYPE_CHECKING:
 
 ZERO = Decimal("0")
 
+# An account the caller set no lever on: its stored plan.
+_AS_STORED = ProjectionLevers()
+
 
 def _contribution_inputs_for_accounts(
-    accounts: list[Account], ctx: BalanceContext,
+    accounts: list[Account],
+    ctx: BalanceContext,
+    levers: Mapping[int, ProjectionLevers] | None = None,
 ) -> dict[int, ContributionInputs]:
     """Batch-load each account's modelled-contribution feed ONCE.
 
     The single loading point shared by the single-account entry
     (:func:`_contribution_inputs_for_account`, called by
     :func:`~app.services.balance_at.balance_map`,
-    :func:`~app.services.balance_at._kind_correct._modelled_balances`,
+    :func:`~app.services.balance_at._kind_correct.balance_at_dates`,
     :func:`~app.services.balance_at.investment_growth_since_anchor` and
-    :func:`~app.services.balance_at.grid_balance_view`) and the
-    batch one (:func:`~app.services.balance_at.build_maps`), so single- and
-    batch-loading run identical logic and preserve the N+1 avoidance: one
+    :func:`~app.services.balance_at.grid_balance_view`) and the two batch ones
+    (:func:`~app.services.balance_at.build_maps` and, since plan task
+    plan#4146, :func:`~app.services.balance_at.forward_balances`), so single-
+    and batch-loading run identical logic and preserve the N+1 avoidance: one
     investment-params query and one payroll-feed load for the whole set.
+
+    **Once per PASS, not per call** (plan task plan#4844): what an account
+    stores is kept on the pass (:attr:`~app.services.balance_at.BalanceContext
+    .contribution_inputs`) and the levers are laid over it per call.  A
+    /retirement render folds each account at every plan point its retire-later
+    search tries, and re-read the same payroll rows at each one until then.
 
     The two loaders are the shared building blocks the savings cockpit's
     ``_load_account_params`` and the year-end summary already use -- this seam
@@ -140,6 +156,11 @@ def _contribution_inputs_for_accounts(
             memoized calendar until salary:S3-d, and the loader read the
             saved window off it until salary:S3-e-2; it reads the owner off
             it now and nothing else.
+        levers: ``{account_id: ProjectionLevers}`` for the accounts a page
+            asks "what if" about (plan task plan#4843); an account absent from
+            it reads its stored plan, and ``None`` is every account.  They
+            ride beside what is stored, since what is stored still decides
+            every day up to the read's now.
 
     Returns:
         ``{account_id: ContributionInputs}``, TOTAL over *accounts* -- an
@@ -152,6 +173,37 @@ def _contribution_inputs_for_accounts(
         ACCOUNT with no set-wide figure to leak across one -- so batching is an
         optimisation and never a difference in the answer.
     """
+    stored = _load_stored_inputs(
+        [a for a in accounts if a.id not in ctx.contribution_inputs], ctx,
+    )
+    asked = {} if levers is None else levers
+    return {
+        account.id: replace(
+            _memoize_once(
+                ctx, ctx.contribution_inputs, account,
+                partial(stored.__getitem__, account.id),
+            ),
+            levers=asked.get(account.id, _AS_STORED),
+        )
+        for account in accounts
+    }
+
+
+def _load_stored_inputs(
+    accounts: list[Account], ctx: BalanceContext,
+) -> dict[int, ContributionInputs]:
+    """Load what each of *accounts* STORES, under no lever, in one batch.
+
+    The loading half of :func:`_contribution_inputs_for_accounts`, run for the
+    accounts the pass has not read yet.
+
+    Args:
+        accounts: The accounts to load.  An empty list issues no query.
+        ctx: The read pass, for its paycheck PRICER.
+
+    Returns:
+        ``{account_id: ContributionInputs}``, total over *accounts*.
+    """
     if not accounts:
         return {}
 
@@ -162,7 +214,7 @@ def _contribution_inputs_for_accounts(
 
     # Feed-scoping rule (mirrors savings ``_load_account_params``): price a
     # payroll feed ONLY for the investment accounts that HAVE an
-    # InvestmentParams row.  ``_asset_contributions.contribution_events`` models
+    # InvestmentParams row.  ``_asset_contributions.contribution_tier`` models
     # a feed ONLY for an INVESTMENT account whose ``investment_params`` is not
     # None, so a params-less account's feed is never consumed -- scoping to the
     # params map's keys is the canonical rule that keeps this seam, savings,
@@ -255,7 +307,7 @@ def _account_balance_map(
       disagree.  That map states what the loan OWES; this arm reports what it
       HOLDS, :func:`app.services.liability_sign.owed` of each period's figure
       (ruling **R-CC47**, plan step credit_card:CC-5-5c), as the date-keyed arm
-      in :func:`._kind_correct.balance_at_dates` does.  This one per-kind
+      in :func:`._kind_correct._account_balances_at_dates` does.  This one per-kind
       branch lives HERE in the seam, not in the kernel's dispatcher, because
       ``positions`` sits ABOVE :mod:`app.services.balance_at._kernel` (at its
       module-size cap, and it cannot import the seam back).
@@ -325,6 +377,7 @@ def _account_balance_map(
 # The seam's fail-loud no-baseline guard.  It lives on the context (the object
 # that OWNS the scenario) rather than here, and is re-exported so every seam
 # entry keeps calling ``_require_scenario(ctx)`` under one name; see
-# :func:`app.services.balance_at.require_scenario` for the contract and
-# the one entry (``liability_owed_at_dates``) that deliberately skips it.
+# :func:`app.services.balance_at.require_scenario` for the contract.  No entry
+# skips it since plan task plan#4146 (ruling plan#4136): the liability view
+# ``liability_owed_at_dates`` did, and held every debt flat instead.
 _require_scenario = require_scenario

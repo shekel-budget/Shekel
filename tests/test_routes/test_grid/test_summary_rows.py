@@ -400,8 +400,8 @@ class TestTheContributionsRow:
     **Graded on hand-built columns because no producer can reach the row at this
     step, and that is a property of the code rather than of a fixture.**  Plan
     step X-g3a keeps the grid's kind gate, so only an INTEREST account resolves
-    the modelled arm, and ``_asset_contributions.contribution_events`` returns
-    ``[]`` for every kind but INVESTMENT -- so ``contribution`` is ``0.00`` in
+    the modelled arm, and ``_asset_contributions.contribution_tier`` is
+    empty for every kind but INVESTMENT -- so ``contribution`` is ``0.00`` in
     every column of every account for EVERY POSSIBLE FIXTURE and
     ``row_flags.contribution`` is permanently ``False``.  X-g3b supplies the
     producer-side control on a 401(k) fixture with a real feed.  This is exactly

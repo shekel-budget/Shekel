@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import PostingKindEnum, PostingSourceEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
@@ -28,10 +27,9 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _TODAY,
-    _kind,
+    _budgeted,
     _loan_anchor_lines,
     _read,
-    _source,
     _trued_up_loan,
 )
 
@@ -57,17 +55,15 @@ def _writes_in(statements):
 class TestTheReadWritesNothing:
     """It reads the records alone, and issues no write of its own."""
 
-    def test_no_statement_writes_or_reads_the_stored_ledger(
+    def test_no_statement_writes(
         self, app, db, seed_user, seed_periods,
     ):
-        """A bill, a transfer and a loan payment read in SELECTs of the records alone.
+        """A bill, a transfer and a loan payment read in SELECTs alone.
 
-        Every statement is a SELECT, none names the stored journal
-        (``journal_entries``, ``account_postings``) or chart
-        (``ledger_accounts``), and the session holds nothing new, changed or
-        deleted afterwards: the read works the ledger out, it does not look
-        the stored one up.  The lines are non-empty, so the capture measured
-        a read that did something.
+        Every statement is a SELECT, and the session holds nothing new, changed
+        or deleted afterwards: the read works the ledger out and writes
+        nothing.  The lines are non-empty, so the capture measured a read that
+        did something.
         """
         with app.app_context():
             create_settled_cash_transaction(
@@ -93,12 +89,6 @@ class TestTheReadWritesNothing:
             assert lines
             assert statements
             assert _writes_in(statements) == []
-            store = [
-                text for text, _params in statements
-                if "journal_entries" in text or "account_postings" in text
-                or "ledger_accounts" in text
-            ]
-            assert store == []
             assert not _db.session.new
             assert not _db.session.dirty
             assert not _db.session.deleted
@@ -139,8 +129,6 @@ class TestTheReadWritesNothing:
             assert pending not in _db.session.new
             assert LedgerLine(
                 linked_key(checking), None, _TODAY, Decimal("100.00"),
-                _source(PostingSourceEnum.ACCOUNT_TRUEUP),
-                _kind(PostingKindEnum.TRUEUP), None,
             ) in lines
 
 
@@ -259,7 +247,7 @@ class TestWhoseRecordsItReads:
 
             def _moved(lines):
                 """Return the amounts of the lines booked from a movement."""
-                return sorted(line.amount for line in lines if line.movement_id)
+                return sorted(line.amount for line in _budgeted(lines))
 
             # The bill's -77.77 / +77.77; each transfer side's -250.00 and
             # +250.00 against the owner's Transfers in transit.

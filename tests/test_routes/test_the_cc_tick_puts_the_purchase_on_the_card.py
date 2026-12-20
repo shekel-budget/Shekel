@@ -269,7 +269,8 @@ class TestAPartCardEnvelope:
 
         The envelope's hold on checking is its budget less every purchase on
         any account (``cash_ledger._amounts._entry_aware_amount``, read through
-        the package's ``sum_projected``): 800.00 - 120.00 = 680.00.  The purchase is in flight on the CARD from
+        the package's ``planned_deltas``, which signs money out negative):
+        800.00 - 120.00 = 680.00.  The purchase is in flight on the CARD from
         the day it was bought, and checking carries no movement for it.
         """
         with app.app_context():
@@ -280,9 +281,9 @@ class TestAPartCardEnvelope:
             row = db.session.get(Transaction, row.id)
             [entry] = row.purchases
 
-            assert cash_ledger.sum_projected([row], planted_basis(row)) == (
-                Decimal("0.00"), Decimal("680.00"),
-            )
+            assert cash_ledger.planned_deltas([row], planted_basis(row)) == {
+                row: Decimal("-680.00"),
+            }
             scenario_id = seed_user["scenario"].id
             on_the_card = cash_ledger.in_flight_movements(visa.id, scenario_id)
             assert [
@@ -314,7 +315,7 @@ class TestAPartCardEnvelope:
                 db.session.expire_all()
                 fresh = db.session.get(Transaction, row.id)
                 return (
-                    cash_ledger.sum_projected([fresh], planted_basis(fresh)),
+                    cash_ledger.planned_deltas([fresh], planted_basis(fresh))[fresh],
                     [m.delta for m in cash_ledger.in_flight_movements(visa.id, scenario_id)],
                     cash_ledger.in_flight_movements(seed_user["account"].id, scenario_id),
                     _paybacks(row.id),
@@ -322,7 +323,7 @@ class TestAPartCardEnvelope:
 
             before = _state()
             assert before == (
-                (Decimal("0.00"), Decimal("0.00")), [Decimal("-800.00")], [], [],
+                Decimal("0.00"), [Decimal("-800.00")], [], [],
             )
             transaction_service.apply_requested_status(
                 db.session.get(Transaction, row.id),

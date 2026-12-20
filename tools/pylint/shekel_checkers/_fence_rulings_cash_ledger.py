@@ -92,8 +92,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ground, and it is the same question ``Transaction.effective_amount``
     # answered as a model property: ``contributed_amount`` composes a
     # resolved amount with the status, the soft delete and an entered
-    # actual; ``contribution_of`` and ``contributions_by_key`` are the
-    # one-parent and batch forms that resolve first.  Each answers what ONE
+    # actual; ``contributions_by_key`` is the batch form that resolves first.
+    # Its one-parent form ``contribution_of`` was ruled here until plan#4093
+    # made it private (ruling plan#4123: pricing one row is private, a
+    # caller prices a set).  Each answers what ONE
     # ROW or TRANSFER is worth -- none folds, dates, sums, or reads an
     # anchor, and the batch is a dict keyed by a row's id or a transfer
     # leg's ``(transfer id, account id)`` rather than anything per account.
@@ -107,9 +109,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``leg_contribution_of`` and ``leg_contributions_by_key`` (leaf
     # X-bi-6-1b) -- were ruled here until leaf ``balance:X-bi-6-5`` 4
     # deleted them (ruling plan#1983): a leg is valued as its parent
-    # transfer, through the two names above.
+    # transfer, through ``contributions_by_key``.
     "contributed_amount",
-    "contribution_of",
     "contributions_by_key",
     # What an item comes to in all, its purchases and its unspent budget
     # (ruling plan#4938): the figure the analytics calendar lists beside an
@@ -118,19 +119,21 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # account than the two it joins.
     "whole_amounts_by_key",
     # ``_amount_source`` / ``_amount_rule`` -- WHERE one row's amount comes
-    # from (plan step X-au-b, ruling R-FI).  FIVE names, one ruling, because
-    # they are one question at two tiers: ``amount_basis`` resolves the live
-    # producers ONCE for a row set, the two ``*amount_rule`` entries say
-    # which of the four sources prices a row of each TABLE (the transfer
-    # classifier arrived with rule 4 at plan step X-au-f-2, ruling R-BAL10),
-    # and the two ``resolve_*_amount`` entries answer what one
-    # row's AMOUNT COLUMN holds or would hold.  Non-producers on exactly the
-    # ground their ``_amounts`` siblings above stand on, and one tier
-    # further from a balance than those: an amount per ROW is not a balance
-    # per ACCOUNT, and this tier does not even value the row against
-    # checking -- it answers a figure the valuation rules then compose with
-    # a status, an entered actual and an envelope's purchases.  Nothing here
-    # folds, dates, sums, or reads an anchor.
+    # from (plan step X-au-b, ruling R-FI).  THREE names, one ruling,
+    # because they are one question at two tiers: ``amount_basis`` resolves
+    # the live producers ONCE for a row set, and the two ``*amount_rule``
+    # entries say which of the four sources prices a row of each TABLE (the
+    # transfer classifier arrived with rule 4 at plan step X-au-f-2, ruling
+    # R-BAL10).  Non-producers on exactly the ground their ``_amounts``
+    # siblings above stand on, and one tier further from a balance than
+    # those: a source per ROW is not a balance per ACCOUNT, and this tier
+    # does not even price the row -- it answers which rule prices it, and
+    # the price is ``amounts_by_key``'s below.  Nothing here folds, dates,
+    # sums, or reads an anchor.  The two ``resolve_*_amount`` entries, what
+    # one row's AMOUNT COLUMN holds or would hold, and ``resolve_amount``,
+    # the one branch over them on a plan item's PARENT table (ruling
+    # plan#1983), were ruled here until plan#4093 made all three private
+    # (ruling plan#4123).
     "amount_basis",
     # Its BASELINE-pinned form (plan step X-au-j): the same constructor
     # with the Phase-1 scenario pin resolved, for the one surface left that
@@ -145,20 +148,40 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "derived_amount_basis",
     "amount_rule",
     "transfer_amount_rule",
-    "resolve_transaction_amount",
-    "resolve_transfer_amount",
-    # The ONE branch on a plan item's PARENT table (ruling plan#1983): a
-    # row's amount or a transfer's, by the two resolvers above.  A
-    # non-producer on their ground: one parent's amount, nothing folded,
-    # dated, summed or anchored.
-    "resolve_amount",
-    # The estimate's price and the classifier it dispatches on (plan step
-    # R16-b-2, ruling R-R67): what a row a definition has NOT written yet
-    # would resolve to, through the identical arms a written one takes.
-    # A PAYMENT amount, non-producer on the same ground as the two
-    # resolvers above; the template-level settings-row test beside it
-    # reads one relationship and answers a bool.
-    "definition_cash",
+    # ``_own_amounts`` (plan step balance:X-ax, ruling plan#3973): a row's
+    # amount BEFORE any carry rolled into it, and its per-item form, for a
+    # reader that offers or writes the row's own figure.  Non-producers on the
+    # ground ``amounts_by_key`` below stands on: one figure per item, nothing
+    # folded, dated, summed across items or anchored.
+    "own_amounts_by_key",
+    "own_amounts_by_key_or_none",
+    # The other part of the same row's amount (plan task plan#3992, ruling
+    # plan#3978): what each envelope carries into it, for the edit forms that
+    # name it beside the row's own figure.  Non-producer on the same ground:
+    # the carries of one item, never added across items.
+    "carries_by_key",
+    # The same links read the other way (plan task plan#3993, ruling
+    # plan#3979): what one settled envelope still adds to a later paycheck's
+    # row, for the delete dialog that names it.  Non-producer on the same
+    # ground: one row's part of one other row's amount, never a balance.
+    "carried_on",
+    # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
+    # what it spent floored at zero, one row's figure from its own two inputs.
+    # Which entries are spend is the caller's: a projected envelope's
+    # purchases, everything a settled one recorded.  It reads no anchor, date
+    # or account: what a row's plan holds, never what a balance is.
+    "unspent_budget",
+    # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
+    # a set since plan#4093, ruling plan#4162), and the classifier it
+    # dispatches on: what each row a definition has NOT written yet would
+    # resolve to, through the identical arms a written one takes, keyed by
+    # the occurrence.  PAYMENT amounts, non-producer on the ground
+    # ``amounts_by_key`` below stands on, after a load like
+    # ``load_settlement_inputs``; the template-level settings-row test
+    # beside it reads one relationship and answers a bool.  Its
+    # one-occurrence form ``definition_cash`` was ruled here until that step
+    # made it private.
+    "definition_cash_by_row",
     "is_loan_payment_definition",
     # Its twin for the card's rule (plan step credit_card:CC-6): whether a
     # settings row hangs off one definition.  A predicate over a row's link,
@@ -170,30 +193,55 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # pricer.  It answers a rule, never a figure: nothing priced, folded,
     # dated, summed or anchored.
     "transfer_definition_rule",
-    # Their TRANSACTION twins (plan step pay_calendar:C9, task plan#3940):
-    # what an occurrence of a transaction template no row answers yet would
-    # resolve to, rule 2 or rule 3 by the arms a written row takes, and the
-    # salary refinement the row classifier and that estimate both ask.  A
-    # ROW amount and a bool, non-producers on the ground of the two above.
-    "transaction_definition_cash",
+    # Their TRANSACTION twins (plan step pay_calendar:C9, task plan#3940; a
+    # set since plan#4093, ruling plan#4162): what each occurrence of a
+    # transaction template no row answers yet would resolve to, rule 2 or
+    # rule 3 by the arms a written row takes, keyed by the occurrence, and
+    # the salary refinement the row classifier and that estimate both ask.
+    # ROW amounts and a bool, non-producers on the ground of the two above.
+    # Its one-occurrence form ``transaction_definition_cash`` was ruled here
+    # until plan#4093 made it private.
+    "transaction_definition_cash_by_row",
     "is_paycheck_definition",
-    # Rule 3's series arm, public for a reader pricing a DEFINITION on a day
-    # rather than a row (plan step X-bp, ruling plan#2693: the Recurring and
-    # savings pages price a definition as of the read pass's day).  One
-    # definition's stated price, a non-producer on ``definition_cash``'s
-    # ground: nothing folded, dated beyond the series lookup, summed or
-    # anchored.
-    "stated_price",
+    # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
+    # a day rather than rows (plan step X-bp, ruling plan#2693: the Recurring
+    # and savings pages price a definition as of the read pass's day; a set
+    # since plan#4093).  Each definition's stated price, a non-producer on
+    # ``definition_cash_by_row``'s ground: nothing folded, dated beyond the
+    # series lookup, summed or anchored.  Its one-definition form
+    # ``stated_price`` was ruled here until that step.
+    "stated_prices",
     # The BATCH form of the same answer (plan step X-au-c2b), on the same
     # ground as ``contributions_by_key`` above: a dict keyed by a row's id or
     # a transfer leg's ``(transfer id, account id)``, one entry per item the
-    # caller loaded, each ``resolve_amount`` over its parent, and nothing per
+    # caller loaded, each its parent's amount, and nothing per
     # account.  It differs from that sibling in the question rather than the
     # tier -- what an item's amount IS (ruling E-21's budget base) rather
     # than what it is worth -- so a reader that needs a budget stops reaching
     # for a contribution.  Its leg twin ``leg_amounts_by_key`` (leaf
     # X-bi-6-1) was ruled here until ruling plan#1983 folded the two.
     "amounts_by_key",
+    # The PER-ITEM forms of the two batches (ruling plan#4557): the same
+    # body, one load for the set, and a refused item answers ``None`` alone
+    # where its batch refuses the set.  Non-producers on their batches'
+    # ground -- a dict keyed by a row's id or a leg's pair, each entry one
+    # parent's amount or worth, nothing folded, dated, summed or anchored.
+    "amounts_by_key_or_none",
+    "contributions_by_key_or_none",
+    # The settle composition's door onto the amount model's LOADER (plan
+    # step plan#4093, ruling plan#4121): it re-selects by primary key what
+    # a settle's figure would fetch an input for, and returns nothing.
+    # It prices nothing, folds nothing, dates nothing and reads no anchor --
+    # a load, on the ground ``planned_cash_rows`` stands on as a loader that
+    # SELECTS rows and returns them unchanged, and further from a balance
+    # still, since it returns none at all.
+    "load_settlement_inputs",
+    # Its twin for a read pass's owner-wide load of the recurring
+    # definitions (ruling plan#4826): the same loader over the definition
+    # doors' graph, asked once for every definition the owner has so each
+    # account's pricing finds nothing missing.  A load returning nothing, on
+    # the ground of ``load_settlement_inputs`` just above.
+    "load_definition_inputs",
     # The ONE statement of "is this movement already inside the balance the
     # user declared" (ruling R-DH (a)), and since the one-partition step it
     # is a METHOD on ``ReconciledThrough`` rather than a free function, so
@@ -272,17 +320,20 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # doors.  A component of one movement's figure is even further from a
     # balance per account than the leg it inverts.
     "movement_figure_for",
-    # ``_flows`` -- what a SET of rows sums to: what MOVED, not what is HELD
-    # at a date.  A peer reduction over the same rows a balance folds, not a
-    # step toward one.  ``sum_projected`` is the shared engine BOTH cash
-    # bases reduce through -- the seam's fold and the retiring anchor-forward
-    # walk -- which is what keeps one entries-aware expense rule and one
-    # live-override basis across them.  Its per-period ``period_subtotal`` /
-    # ``period_subtotals`` siblings carried this same ruling until plan step
-    # X-c2b3 deleted them: ruling R-K changed what a subtotal COUNTS, so
-    # ``_cash_periods.period_view_of`` is their successor and two rulings
-    # went with the names (else the reverse-staleness meta-test flags them).
-    "sum_projected",
+    # ``_flows`` -- what each still-planned item MOVES its account by: a
+    # flow per item, not what is HELD at a date.  ``planned_deltas`` (plan
+    # step plan#4541, ruling plan#4568) is the amount model's door onto a
+    # whole plan: it loads what it prices and answers one signed figure per
+    # row, leg or movement in flight, keyed by the item -- none dated, none
+    # summed, no anchor read.  The seam's cash fold adds the figures up by
+    # landing day and by pay period, and that sum is the producer, inside
+    # ``balance_at``.  It replaced ``sum_projected``, the Projected-only
+    # ``(income, expense)`` reduction ruled here until then on the same
+    # ground, which the fold asked once per landing day and once per pay
+    # period; its per-period ``period_subtotal`` / ``period_subtotals``
+    # siblings carried that ruling until plan step X-c2b3 deleted them
+    # (ruling R-K made ``_cash_periods.period_view_of`` their successor).
+    "planned_deltas",
     # ``_events`` (plan step X-a) -- the cash EVENT STREAM, the exact
     # counterpart of the ``loan_ledger`` non-producer rulings below and
     # non-producers for the same reason: each answers "what happened, and
@@ -362,11 +413,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # plan#3964, ruling plan#3954) -- the DAY an account's books start and
     # the figure a refusal names beside it: a configured loan's origination
     # and original principal off its terms, else the governing opening
-    # record above, under that pair's two empty-state policies.  A loader of
+    # record above, under that pair's two empty-state policies.
+    # ``books_starts`` (card plan#4524, ruling plan#4626) is the first of
+    # them over many accounts.  A loader of
     # stored facts, read by the boundary's refusals and floors; the fold
     # seeds from ``account_opening_fact`` and never from this, and nothing
     # here sums a movement.
     "books_start",
+    "books_starts",
     "required_books_start",
     # ``_books`` (X-f3c-2b, N-378; X-f3c-2b-2a; X-f3c-2b-2b, N-383; card
     # plan#2436) -- SIX REFUSALS stating the books boundary, each returning

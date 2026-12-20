@@ -10,10 +10,6 @@ The route-level behaviour of the regeneration these helpers sit under lives in
 ``test_recurrence_clear.py`` (a cleared recurrence) and in the template /
 transfer CRUD suites (an amount change).
 """
-from decimal import Decimal
-
-import pytest
-
 from werkzeug.datastructures import MultiDict
 
 from app.routes._recurrence_conflict_chooser import (
@@ -86,11 +82,9 @@ class TestApplyConflictDecisions:
             })
 
         return RecurrenceConflictKind(
-            # The kind's amount RULE, where this was the amount column's NAME
-            # until plan step X-au-c2b: the chooser renders the figure as money
-            # and a derived row carries no column to read.  Unused by the
-            # dispatch under test, so it is the identity here.
-            model=None, resolve_amount=lambda row: row, regenerate_fn=None,
+            # No amount rule rides on a kind since plan step plan#4093: the
+            # chooser prices its rows as one set through the amount model.
+            model=None, regenerate_fn=None,
             preview_fn=None, resolve_fn=fake_resolve, update_endpoint="x",
         )
 

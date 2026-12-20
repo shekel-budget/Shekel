@@ -90,6 +90,7 @@ an ORM profile, a calendar or a callable that answers one).
 
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 from functools import partial
 
 from app.models.salary_profile import SalaryProfile
@@ -395,6 +396,24 @@ class ProfilePaychecks:
             .PaycheckBreakdown`.
         """
         return self.over([period])[0]
+
+    def line_per_paycheck(self, line, period) -> Decimal:
+        """Return what *line* is set to come to per paycheck, at *period*'s pay.
+
+        :func:`~app.services.paycheck_calculator.line_per_paycheck` over the
+        basis this pricer prices its paychecks through.
+
+        Args:
+            line: One of this profile's payroll lines.
+            period: The :class:`~app.services.pay_calendar.DerivedPeriod`
+                whose pay it is read at.
+
+        Returns:
+            The figure before the line's own yearly cap, unrounded.
+        """
+        return paycheck_calculator.line_per_paycheck(
+            self._basis, line, period.start_date,
+        )
 
 
 class PaycheckPricing:

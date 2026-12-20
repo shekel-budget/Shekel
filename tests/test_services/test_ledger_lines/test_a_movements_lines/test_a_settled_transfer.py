@@ -4,20 +4,21 @@ dated, a revert and re-settle, and the per-account oracle.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import PostingKindEnum, PostingSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db as _db
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
 from tests._ledger_reads import (
     account_net,
+    budgeted_lines,
+    budgeted_nets_by_period,
     ledger_net,
-    net_posted_by_day,
-    scenario_lines,
-    transfer_family_movement_ids,
+    net_booked_by_day,
 )
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
@@ -27,7 +28,7 @@ from tests._test_helpers import (
 )
 from app.models.amount_ownership import AmountOwnership
 
-from ._helpers import _period_nets_for_transfer, _scenario_id
+from ._helpers import _scenario_id
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +50,8 @@ class TestASettledTransferBooksEachSideAgainstTransit:
         +100.00 on Savings (a debit: money entering) against -100.00 on
         transit.  Transit nets 0.00 across the pair.  Both accounts are Asset
         class, but the rule never branches on class -- the sign follows
-        direction.  Also pins each line's filing: the ``transfer_movement``
-        source kind, the ``transfer`` posting kind, and the side's own record
-        and its recorded day.
+        direction.  Also pins each line's filing: the transfer's paycheck, on the
+        side's own record's recorded day.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -62,35 +62,30 @@ class TestASettledTransferBooksEachSideAgainstTransit:
             )
             _db.session.commit()
 
-            assert _period_nets_for_transfer(transfer.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
                     linked_key(checking): Decimal("-100.00"),
                     linked_key(savings): Decimal("100.00"),
                     transit_key(): Decimal("0.00"),
                 },
             }
-            records = transfer_family_movement_ids(transfer.id)
-            lines = [
-                line
-                for line in scenario_lines(_db.session, _scenario_id(seed_user))
-                if line.movement_id in records
-            ]
-            # Two lines per side: its account and transit.
-            assert len(lines) == 4
-            assert {line.source_kind_id for line in lines} == {
-                ref_cache.posting_source_id(PostingSourceEnum.TRANSFER_MOVEMENT),
-            }
-            assert {line.posting_kind_id for line in lines} == {
-                ref_cache.posting_kind_id(PostingKindEnum.TRANSFER),
-            }
-            assert {line.budgeted_period_id for line in lines} == {period.id}
-            # Each side's two lines on its own record's recorded day.
-            for account in (checking, savings):
-                record = transfer_side_record(_db.session, transfer.id, account.id)
-                assert {
-                    line.entry_date for line in lines
-                    if line.movement_id == record.id
-                } == {record.settled_on}
+            # Two lines per side, its account and transit, on its own record's
+            # recorded day.
+            lines = budgeted_lines(_db.session, _scenario_id(seed_user))
+            assert Counter(
+                (line.key, line.entry_date, line.amount) for line in lines
+            ) == Counter(
+                (key, record.settled_on, amount)
+                for account, amount_in in (
+                    (checking, Decimal("-100.00")), (savings, Decimal("100.00")),
+                )
+                for record in (
+                    transfer_side_record(_db.session, transfer.id, account.id),
+                )
+                for key, amount in (
+                    (linked_key(account), amount_in), (transit_key(), -amount_in),
+                )
+            )
 
     def test_asset_to_liability_signs(self, app, db, seed_user):
         """Checking -> Mortgage $250 books -250 / +250 (pay-down), via transit.
@@ -106,13 +101,13 @@ class TestASettledTransferBooksEachSideAgainstTransit:
                 seed_user, _db.session, "Mortgage", "Posting Mortgage",
             )
             _db.session.commit()
-            transfer = create_settled_transfer(
+            create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], mortgage,
                 seed_user["bootstrap_period"], amount=Decimal("250.00"),
             )
             _db.session.commit()
 
-            assert _period_nets_for_transfer(transfer.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 seed_user["bootstrap_period"].id: {
                     linked_key(seed_user["account"]): Decimal("-250.00"),
                     linked_key(mortgage): Decimal("250.00"),
@@ -132,14 +127,14 @@ class TestASettledTransferBooksEachSideAgainstTransit:
         +100.
         """
         with app.app_context():
-            transfer = create_settled_transfer(
+            create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
             _db.session.commit()
 
-            assert _period_nets_for_transfer(transfer.id, _scenario_id(seed_user)) == {
+            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 seed_user["bootstrap_period"].id: {
                     linked_key(seed_user["account"]): Decimal("-97.50"),
                     linked_key(savings): Decimal("97.50"),
@@ -190,7 +185,7 @@ class TestASettledTransfersDay:
         clock.
         """
         with app.app_context():
-            transfer = create_settled_transfer(
+            create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=_A_RECORDED_SETTLE_DAY,
@@ -199,7 +194,7 @@ class TestASettledTransfersDay:
             # Each side's lines are dated by ITS record's recorded day; the
             # helper presses Paid on the one day, which both sides then borrow.
             # The recorded day, verbatim -- no conversion, no fallback.
-            assert net_posted_by_day(transfer_family_movement_ids(transfer.id)) == {
+            assert net_booked_by_day(_db.session, _scenario_id(seed_user)) == {
                 _A_RECORDED_SETTLE_DAY: Decimal("100.00"),
             }
 

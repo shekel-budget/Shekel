@@ -35,11 +35,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from app.services.cash_ledger import (
-    CashSourceFact,
-    InFlightMovement,
-    sum_projected,
-)
+from app.services.cash_ledger import CashSourceFact, InFlightMovement
 from app.services.transfer_legs import PlanItem, cell_key
 
 from . import _cash_fold
@@ -119,9 +115,10 @@ def item_cash(
 
     Every item is valued by what the fold itself replays: a movement, dated or
     in flight, at its own leg (:func:`_recorded`), and a still-projected row or
-    leg at the shared :func:`~app.services.cash_ledger.sum_projected` reduction,
-    through the same :class:`~app.services.cash_ledger.AmountBasis`, which is
-    why these figures and the balance reconcile to the cent.
+    leg at the plan's one figure for it
+    (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the amount model's answer
+    the fold's day nets add up too, ruling plan#4568), which is why these
+    figures and the balance reconcile to the cent.
 
     **A partially-spent envelope is all three at once, and their sum is what
     it costs this account** (rulings **R-FM**, **R-BAL77**): its dated
@@ -146,13 +143,16 @@ def item_cash(
 
     for key, movement, figure in _recorded(folded, period_ids):
         add(key, movement, figure)
+    deltas = folded.plan.assembled_deltas
     for item in folded.plan.rows:
         if (
             item.pay_period_id in period_ids
             and not isinstance(item, InFlightMovement)
         ):
-            income, expense = sum_projected([item], folded.plan.basis)
-            add(cell_key(item), item, income if item.is_income else expense)
+            # Signed as the walk signs a movement, so an expense is negated to
+            # read the right way up, as :func:`_recorded` reads a fact.
+            delta = deltas[item]
+            add(cell_key(item), item, delta if item.is_income else -delta)
     return found
 
 

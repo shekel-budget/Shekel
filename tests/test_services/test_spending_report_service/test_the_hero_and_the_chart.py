@@ -467,11 +467,11 @@ class TestTheChartReadsTheDerivedOrdinal:
         """A report reads one ``budget.pay_periods`` row set and hydrates none.
 
         **Over ROWS.**  Since leaf ``balance:X-bi-6-1b`` a window's transfers
-        load beside its rows, and a transfer's pricing chain carries its
-        period (``transfer_pricing_load_options``: rule 4's derive arm reads
-        it), so a fixture seeding a settled transfer would read one more
-        statement and hydrate its period; this fixture seeds none and the
-        claim is the row path's.
+        load beside its rows, and until task plan#4569 a transfer carried its
+        pricing chain, its period among it (``transfer_pricing_load_options``:
+        rule 4's derive arm reads it), so a fixture seeding a settled transfer
+        read one more statement and hydrated its period; this fixture seeds
+        none and the claim is the row path's.
 
         **Measured on the merge base at TWELVE statements for this fixture and
         TWENTY-THREE on a clone of production**, and the difference is the

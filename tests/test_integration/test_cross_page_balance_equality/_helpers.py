@@ -16,7 +16,6 @@ from app.services import (
     savings_dashboard_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from app.services.liability_sign import owed
 from app.services.savings_dashboard_service._display import LIABILITY_KEY
 from app.services.savings_dashboard_service._net_worth import _ASSET_BANDS
@@ -486,7 +485,9 @@ def _investment_dashboard_value(ctx):
 def _loan_schedule_table_value(ctx):
     """Read the amortization table's LAST CONFIRMED row balance (C11 surface).
 
-    The loan-detail schedule tab renders ``LoanState.schedule``; its last
+    The loan-detail schedule tab renders the loan page's confirmed rows
+    (``balance_at.loan_confirmed_rows``; ``LoanState.schedule``'s
+    confirmed slice until plan step recurrence:R16-f deleted it); its last
     confirmed row's ``remaining_balance`` is the balance the table shows the
     user beside their most recent real payment.  Since the C11 history read
     switch those confirmed rows are ledger-derived, so this must equal the
@@ -497,14 +498,7 @@ def _loan_schedule_table_value(ctx):
     keeping the reader total, and in one sign, for the on-schedule kind test
     too.
     """
-    resolved = resolved_loan(ctx["account"], _bctx(ctx))
-    assert resolved is not None, (
-        f"resolved_loan returned None for loan "
-        f"account_id={ctx['account_id']}"
-    )
-    confirmed_rows = [
-        row for row in resolved.state.schedule if row.is_confirmed
-    ]
+    confirmed_rows = balance_at.loan_confirmed_rows(ctx["account"], _bctx(ctx))
     if not confirmed_rows:
         return owed(
             balance_at.balance_at(ctx["account"], _bctx(ctx), date.today()),

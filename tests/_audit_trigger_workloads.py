@@ -766,6 +766,23 @@ def audit_triggers_off():
 #   update    131.9 - 146.1 %      base  5.2-5.8 ms   (260 rows)
 #   delete     25.2 -  34.3 %      base  5.1-5.4 ms   (52 rows)
 #
+# 2026-11-13, FIVE runs on a settling machine (load average 3.80 falling to
+# 2.78 over the minute before each run, the tail of this session's own full
+# suite, which had ended about two minutes before the first; no other pytest
+# live), PostgreSQL 18.6 (the test image), after plan#3985 added
+# ``budget.transactions.rolled_into_id``, a nullable integer (migration
+# ``0ec92ce1634b``), the one change to the surface pinned above.  Each range
+# overlaps the 2026-10-27 one: generate and delete start 0.1 and 0.3 points
+# below it and end inside it, insert ends 1.4 above, update starts 13.2 below
+# and ends 0.1 above, and regenerate starts 3.6 below and ends 4.8 above, on a
+# base about 7 ms lower:
+#
+#   generate    4.6 -   7.8 %      base 20.1-21.0 ms  (25 rows)
+#   regenerate  4.9 -  16.4 %      base 28.5-31.0 ms  (25 rows)
+#   insert      8.3 -  14.5 %      base 24.4-26.2 ms  (52 rows)
+#   update    118.7 - 146.2 %      base  5.3-6.9 ms   (260 rows)
+#   delete     24.9 -  32.0 %      base  5.4-6.4 ms   (52 rows)
+#
 # 2026-12-19, FIVE runs (load average 3.5-7.9 over the minute before each run,
 # falling from peers' suites that had ended; another session's short pytest was
 # live as runs 2 and 3 began, and runs 1 to 3 hold the slower bases),
@@ -780,11 +797,28 @@ def audit_triggers_off():
 #   insert      6.1 -  10.1 %      base 24.1-44.0 ms  (52 rows)
 #   update    120.2 - 141.4 %      base  5.7-7.9 ms   (260 rows)
 #   delete     27.2 -  36.9 %      base  4.8-6.8 ms   (52 rows)
+#
+# 2026-12-20, FIVE runs (load average 0.91-1.32 over the minute before each
+# run, no other pytest live as the first began), PostgreSQL 18.6 (the test
+# image, the same digest as the two blocks above), on the merge of ``dev`` into
+# ``card/1033`` (task plan#5011), the first tree holding both of the columns
+# the two blocks above were each measured after: ``rolled_into_id`` and
+# ``on_card_from``, both NULL on every row these workloads write.  Each pin
+# above was measured with one of them, so neither was the merged surface's.
+# Against the 2026-10-27 block, generate starts 1.1 points below it and ends
+# inside it, insert and delete stay inside it, regenerate tops out 4.1 points
+# above and update 14.5, both starting inside it:
+#
+#   generate    3.6 -   8.9 %      base 20.0-20.9 ms  (25 rows)
+#   regenerate 11.0 -  15.7 %      base 20.9-21.8 ms  (25 rows)
+#   insert      6.6 -  10.7 %      base 24.4-28.3 ms  (52 rows)
+#   update    132.9 - 160.6 %      base  5.4-6.3 ms   (260 rows)
+#   delete     28.0 -  31.0 %      base  5.2-5.3 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-12-19 block above was measured on, the test image (PostgreSQL 18.6).
-#: Of what the surface reads, that block's migration changes only the audited
-#: table's column list, by one line.  A
+#: 2026-12-20 block above was measured on, the test image (PostgreSQL 18.6).
+#: Of what the surface reads, the two columns that block's merge brought
+#: together change only the audited table's column list, by one line each.  A
 #: PostgreSQL upgrade that re-renders the catalogue's text moves the
 #: fingerprint too, and a re-measure is the right answer then as well.
-PINNED_COST_FINGERPRINT = "f2c6a47d151ba89a04cbb4092c6b2514b5e20583246569016c4e254b3074c653"
+PINNED_COST_FINGERPRINT = "3ee7510f7508d0e1fbf546ded880ab4772744f0d883f1961d1697885db65440c"

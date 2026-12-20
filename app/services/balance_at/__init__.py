@@ -41,7 +41,7 @@ Centralising a dispatch that two consumers had each grown their own copy of is
 the whole point: a third copy is exactly the duplication this work exists to
 kill.
 
-**Five shapes, one seam.**
+**Several shapes, one seam.**
 
 * The KIND-CORRECT entries (:func:`balance_map`, :func:`build_maps`,
   :func:`balance_at`, plus the growth decomposition
@@ -127,21 +127,34 @@ kill.
   the plan items a card counts from their own dates, each with its parent, its
   day and its one price, and the corrections that fold booked with them in
   (task plan#4582, ruling plan#4578).  See :mod:`._card_books`.
-* The LIABILITY entry (:func:`liability_owed_at_dates`) answers what every
-  debt OWES at a list of FORWARD calendar dates in one resolution pass --
-  the shape a long-horizon liability band needs, which neither the period-keyed
-  maps nor the scalar can serve without re-resolving each loan per date.  Since
-  plan step credit_card:CC-1 it is kind-blind: every liability's future is the
-  kind-correct multi-date read (``_kind_correct.balance_at_dates``, which the
-  scalar is a one-date reading of), so a Credit Card's projected balance reaches
-  the horizon instead of holding flat.  See :mod:`._liability`.  The ONE sign
-  flip (what an account owes is minus the balance it holds; ruling R-CC29's
-  flip) is NOT a seam export: it was one from plan step credit_card:CC-5-5a
-  (ruling R-CC47) until CC-5-5b moved it to
+* The FORWARD entry (:func:`forward_balances`) answers what every account
+  HOLDS at a list of FORWARD calendar dates in one pass, its feeds loaded once
+  for the set -- the shape a long-horizon chart needs, which neither the
+  period-keyed maps nor the scalar can serve without re-resolving each loan per
+  date.  It is kind-blind: every account's future is the kind-correct
+  date-keyed dispatch (``_kind_correct._account_balances_at_dates``, which the
+  scalar reads for one date).  It is sign-blind too since plan task plan#4146
+  (ruling plan#4141): it was ``liability_owed_at_dates`` until then, handed
+  debts alone and answering what each OWES.  See :mod:`._forward`.  The ONE
+  sign flip (what an account owes is minus the balance it holds; ruling
+  R-CC29's flip) is NOT a seam export: it was one from plan step
+  credit_card:CC-5-5a (ruling R-CC47) until CC-5-5b moved it to
   :func:`app.services.liability_sign.owed`, beside the crossing the balance
   doors read, and outside the seam so the seam's own configured-loan arms can
   read it without a circular import.  They do since CC-5-5c: every balance
   this seam reports is HELD, a configured loan's included (ruling R-CC47).
+* The GROWTH-LINE entry (:func:`growth_line`) is the forward read of ONE
+  investment account with the return inside each balance beside it
+  (:class:`GrowthPoint`), which the investment page draws its two lines from
+  (plan task plan#4846).  See :mod:`._forward`.
+* The PAYCHECK entries are not balances.  :func:`current_paycheck_contributions`
+  is the contribution walk's own record of the paycheck the pass falls in
+  (:class:`PaydayContribution`) beside what the deductions are set to
+  (:class:`CurrentPaycheck`), for a page that states what a paycheck puts in
+  beside the balance it built (plan tasks plan#4844 and plan#4916);
+  :func:`contribution_schedules` is every such record through a date, for a page
+  asking what the plan leaves of a year's limit (plan#4918).  See
+  :mod:`._paycheck`.
 * The LOAN-FIGURES entry (:func:`loan_figures`) answers everything a loan tile
   wants BESIDE its balance -- the payment, the rate, the payoff date, whether it
   is retired -- and deliberately carries NO balance, so a consumer holding it
@@ -175,7 +188,7 @@ the ``pay_calendar`` leaf every "which paycheck" answer comes off -- **this
 SEAM read ``pay_period_service`` until plan step C2-f2a, whose end state is
 that no module here imports it** -- and the ``cash_ledger`` leaf the cash producers fold
 over, the LOAN leaves it composes the loan shapes from (``loan_resolver`` /
-``loan_ledger`` / ``loan_loaders`` / ``loan_payment_service`` /
+``loan_ledger`` / ``loan_loaders`` /
 ``amortization_engine``), and the models -- never a consumer package.  **Plan
 step D1d moved ALL of the balance PRODUCERS INSIDE this package as private
 submodules**, so the fence is one package boundary.  **Plan steps X-c2b2 and
@@ -204,8 +217,9 @@ five sibling modules that fill a per-account cache): it sits one rung above
 the internal DAG's FLOOR, importing ``_memoize`` and the outer loan leaves it
 memoizes, and depended on by every producer that folds a loan.  **Plan step E1d-a
 then moved the db-facing WHOLE-LOAN read in** (``_resolution`` =
-``resolved_loan`` / ``ResolvedLoan`` / ``contractual_schedule_from_origination``,
-formerly the public module ``app.services.loan_resolution``): its only production
+``resolved_loan`` / ``ResolvedLoan``, and ``contractual_schedule_from_origination``
+until plan step recurrence:R16-f deleted it, formerly the public module
+``app.services.loan_resolution``): its only production
 caller was this seam, and step E1d makes its confirmed seed a FOLD, so the
 composer that consumes a balance-at-T now sits on the same side of the boundary
 as the producer of one.  It is re-exported NOWHERE -- W9910 alone protects it,
@@ -219,11 +233,14 @@ recurrence:R16-c-2 (ruling R-R112).  ``property_equity_chart`` and
 ``home_equity_service`` import
 FROM here, not the other way round.  Inside the package the direction is
 ``_grid -> {_asset_fold, _cash_fold, _cash_periods, _inputs}``,
-``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> _fold``,
+``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> {_fold,
+_recorded_transfers}``,
 ``{_inputs, _positions, _loan_interest} -> _kernel -> _asset_fold ->
-{_asset_contributions, _cash_fold}``, ``_kind_correct -> {_asset_fold,
-_inputs}``,
-``_liability -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
+{_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
+_inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"
+about, plan task plan#4843), ``_kind_correct -> {_asset_fold, _inputs}``,
+``_forward -> {_kind_correct, _asset_fold, _inputs}``, ``_paycheck -> {_asset_fold,
+_inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
 _loan_interest} -> _loan_stream -> _plan`` -- the ONE timeline, the recorded
@@ -237,40 +254,51 @@ _definition_walk}``, the second split of ``_plan`` at plan step R16-b-2 (the
 pricing that sums every recurring transfer into a loan, and the two RECORD types both
 halves share), and ``_definition_walk``, the seam's ONE definition walk
 (plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
-placed and dated, for the loan and the cash tier alike), which imports no sibling,
-and ``{_cash_fold,
-_cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
-plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
-producer floor, so no module imports a
-sibling that imports it back.  Every loan producer also
+placed and dated, for the loan and the cash tier alike), which imports no
+sibling, and ``_cash_estimate -> _owner_definitions -> _definition_walk``, the
+owner's recurring definitions loaded and walked once per read pass (card
+plan#4524) -- a DAG with ``_fold`` at the producer floor, so no module imports
+a sibling that imports it back.  ``_cash_plan``, ``_cash_estimate``,
+``_card_payment``, ``_card_payment_rule``, ``_card_estimate``, ``_plan`` and
+``_plan_definitions`` read the one landing day of a plan (rulings R-G and D1)
+from below the seam, :func:`app.utils.plan_landing.landing_day`, since ruling
+plan#4805 moved it there for the contract line the loan ledger builds; it was
+the seam's ``_landing`` from task plan#4154 until then.  Every loan producer also
 imports ``_resolution`` for the read
-pass's ONE whole-loan read; ``_resolution`` imports only ``_memoize`` and
-``_confirmed_view`` among its siblings, the second for the confirmed seed it
-threads into every resolution (plan step E1d-b); ``_confirmed_view`` imports
-only ``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
+pass's ONE whole-loan read; ``_resolution`` imports only ``_memoize`` among its
+siblings (it imported the confirmed view too, for the confirmed seed it
+threaded into every resolution, from plan step E1d-b until plan step
+recurrence:R16-f), so that sub-chain is a DAG too; ``_schedule_rows``, which
+that view became, reads ``_positions`` and names ``_context`` as a type only,
+and nothing in the seam imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
-``_definition_card_days`` (since task plan#4849),
-``_definition_due_dates``, ``_definition_walk``, ``_fold``, ``_landing``,
-``_least_payment`` and ``_statements_due`` -- the eleven modules that import no
-sibling at runtime (an AST census of 2026-12-15 counted ten, on the merge of plan step
-credit_card:CC-6's branch with ``dev``, after plan task plan#4520 made every
-import of ``_context`` type-only, which brought ``_definition_walk`` down).
-The census of 2026-09-12 named five, and both sides
-then moved it without the other: pay_calendar:C9 made two of its names false
-(``_asset_contributions`` imports ``_cash_fold`` since task plan#3943 and
-``_plan_records`` imports ``_definition_walk`` since task plan#3939) while
-``_asset_return``, ``_definition_books`` and ``_landing`` joined, and
+``_card_payment_rule``, ``_cash_plan``, ``_definition_card_days`` (since task
+plan#4849), ``_definition_due_dates``, ``_definition_walk``, ``_fold``,
+``_least_payment``, ``_recorded_transfers`` and ``_statements_due`` -- the
+thirteen modules that import no sibling at runtime (an AST census of
+2026-12-20, on the merge of the card plan#1033's branch with ``dev`` at the
+plan#2915 cut: ruling plan#4805 had moved ``_landing`` out of the package, which
+brought ``_card_payment_rule`` and ``_cash_plan`` down to the floor, and
+plan#4143 had added ``_recorded_transfers``; the census of 2026-12-15 counted
+ten, after plan task plan#4520 made every import of ``_context`` type-only,
+which brought ``_definition_walk`` down).  The census of 2026-09-12 named five,
+and both sides then moved it without the other: pay_calendar:C9 made two of its
+names false (``_asset_contributions`` imports ``_cash_fold`` since task
+plan#3943 and ``_plan_records`` imports ``_definition_walk`` since task
+plan#3939) while ``_asset_return`` and ``_definition_books`` joined, and
 credit_card:CC-6 added ``_definition_due_dates``, ``_least_payment`` and
 ``_statements_due``.  (It read "three" and named ``_context`` among them until
 recurrence:R7d-f-2.)  ``_context`` sits at the TOP since plan task plan#4520
 (its class docstring says why): it imports ``_card_payment_doors`` (the card
-rule's door its amount basis binds), ``_cash_estimate``, ``_cash_fold``,
-``_plan`` and ``_resolution`` (the records its caches hold), ``_memoize``,
-``_definition_books`` and ``_recurrence_memos`` (its mixin, ruling R-BAL146,
+rule's door its amount basis binds), ``_asset_contributions``, ``_asset_fold``,
+``_cash_estimate``, ``_cash_fold``, ``_owner_definitions``, ``_plan`` and
+``_resolution`` (the records its caches hold), ``_memoize``,
+``_definition_books``, ``_recurrence_memos`` (its mixin, ruling R-BAL146,
 which imports ``_definition_books``, ``_definition_card_days`` and
-``_definition_due_dates``), and no
+``_definition_due_dates``) and ``_loan_memos`` (its second mixin, in that
+ruling's shape since task plan#5011, which imports ``_memoize``), and no
 module of the package imports it at runtime: each names ``BalanceContext`` as
 a type only, and only this package's face, above, imports it to export it.
 ``_memoize_once`` lives in ``_memoize`` (in ``_context`` until
@@ -289,16 +317,20 @@ net-worth reduction lives with its consumers in ``savings_dashboard_service``.
 Net worth is the plain sum of those balances -- no sign branch -- and what a
 liability OWES is :func:`app.services.liability_sign.owed` of its balance,
 which ``_net_worth.compute_net_worth_today`` (the hero's liability total) and
-``_net_worth._sum_composition_at_period`` (the per-period liability band) read,
-and which :func:`liability_owed_at_dates` below applies for
-``_horizon._liability_band``.  Until plan step credit_card:CC-5-5c all three
-took ``abs`` instead, because a configured loan reported owed and every other
-account held, and a card holding a credit read as debt (ledger row CC-354).
-All three classify asset-vs-liability through the one
+``_net_worth._sum_composition_at`` (the liability band of both chart ranges:
+the ``2 years`` range's period maps, and the Horizon's figures from
+:func:`forward_balances` below) read.  The view applied it itself until plan
+task plan#4146 (ruling plan#4141), and the Horizon's own ``_liability_band``
+until plan task plan#4147 (ruling plan#4135).  Until plan step
+credit_card:CC-5-5c each took ``abs`` instead, because a configured loan
+reported owed and every other account held, and a card holding a credit read
+as debt (ledger row CC-354).
+Both classify asset-vs-liability through the one
 ``account_category.is_liability_account`` home.
 """
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._asset_contributions import PaydayContribution
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -320,7 +352,6 @@ from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_
 from ._card_books import CardBooks, card_books
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
-from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._definition_books import (
     definition_books,
@@ -343,10 +374,12 @@ from ._inputs import (
     ZERO,
     _contribution_inputs_for_account,
 )
+from ._levers import ProjectionLevers
 from ._kernel import (
     interest_by_period_for_account,
     interest_projection_for_account,
 )
+from ._forward import GrowthPoint, forward_balances, growth_line
 from ._kind_correct import (
     balance_at,
     balance_map,
@@ -365,7 +398,6 @@ from ._card_payment_doors import (
     statement_choices,
     statements_to_fall_due,
 )
-from ._liability import liability_owed_at_dates
 from ._resolution import is_standing_loan_payment
 from ._loan_figures import (
     LoanFigures,
@@ -384,14 +416,28 @@ from ._outstanding import (
     CashOutstandingDifference,
     cash_outstanding_difference,
 )
-from ._plan_fold import first_installment_at_most, installments_payoff
+from ._paycheck import (
+    CurrentPaycheck,
+    contribution_schedules,
+    current_paycheck_contributions,
+)
 from ._positions import (
+    loan_contract_installments,
+    loan_contract_line,
+    loan_contract_required_extra,
     loan_installments,
     loan_payoff_date,
+    loan_refinance_installments,
     loan_required_extra,
     loan_what_if_owed_at_dates,
     positions,
     positions_period_map,
+)
+from ._schedule_rows import (
+    LoanPaymentPeriod,
+    loan_confirmed_rows,
+    loan_planned_periods,
+    loan_schedule_rows,
 )
 from ._secured_debt import (
     TIER_CONFIRMED,
@@ -450,16 +496,19 @@ __all__ = [
     "CashOutstandingDifference",
     "CashDayFacts",
     "CashDaySeries",
+    "CurrentPaycheck",
     "EstimatedFlow",
     "GridBalanceView",
     "GridColumn",
     "GridRowFlags",
+    "GrowthPoint",
     "LoanFigures",
+    "LoanPaymentPeriod",
     "LoanTerms",
     "OwnDatedItem",
     "OwnDay",
-    "first_installment_at_most",
-    "installments_payoff",
+    "PaydayContribution",
+    "ProjectionLevers",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
     "TIER_ESTIMATED",
@@ -481,27 +530,36 @@ __all__ = [
     "cash_last_record_on",
     "cash_moved_by_item",
     "cash_outstanding_difference",
-    "confirmed_view",
+    "contribution_schedules",
+    "current_paycheck_contributions",
     "definition_books",
     "definition_card_days",
     "definition_due_dates",
     "definition_money_accounts",
     "empty_grid_view",
     "expenses_paid_from",
+    "forward_balances",
     "grid_balance_view",
+    "growth_line",
     "interest_by_period_for_account",
     "interest_projection_for_account",
     "investment_growth_since_anchor",
-    "liability_owed_at_dates",
     "is_standing_loan_payment",
     "loan_closing_date",
+    "loan_confirmed_rows",
+    "loan_contract_installments",
+    "loan_contract_line",
+    "loan_contract_required_extra",
     "loan_figures",
     "loan_terms",
     "loan_interest_in_year",
     "loan_interest_paid_in_year",
     "loan_installments",
     "loan_payoff_date",
+    "loan_planned_periods",
+    "loan_refinance_installments",
     "loan_required_extra",
+    "loan_schedule_rows",
     "loan_what_if_owed_at_dates",
     "loan_principal_paid_in_year",
     "money_account_columns",

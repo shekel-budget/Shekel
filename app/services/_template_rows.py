@@ -19,8 +19,9 @@ transaction template too, and it cannot import either engine, because both
 import ``app.services.balance_at`` (the transfer engine at module level, the
 transaction engine through ``_conflicts``).  ``_recurrence_common`` is the
 module both engines and the seam already share, and it stood at pylint's
-1,000-line ceiling when the table was written, so the table is a module of its own
-beside it rather than a classmethod on the selector that would have pushed it over.
+1,000-line ceiling when this table was written, so the table is a module of its
+own beside it rather than a classmethod on the selector that would have pushed
+it over.
 
 Pure lookup: no query, no write, no Flask.
 """

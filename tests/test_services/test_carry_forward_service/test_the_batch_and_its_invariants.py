@@ -15,10 +15,9 @@ from app.services import carry_forward_service, recurrence_engine
 from app.services import balance_at, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.cash_ledger import contribution_of
+from app.services.cash_ledger import contributions_by_key, derived_amount_basis
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
-    amount_basis_for,
     generate_row_of,
     make_income_template,
     moved_by_the_owner,
@@ -30,6 +29,7 @@ from ._helpers import (
     _create_template,
     _create_envelope_template,
     _add_entry,
+    _assert_rolled_into,
 )
 
 
@@ -98,7 +98,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             # 1 per ad-hoc + 1 per transfer.
             assert count == 4
 
-            # Envelope source settled, target bumped.
+            # Envelope source settled and linked to the target.
             db.session.refresh(envelope_source)
             db.session.refresh(envelope_target)
             done_id = ref_cache.status_id(StatusEnum.DONE)
@@ -106,8 +106,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             assert settled_figure(envelope_source) == Decimal("40.00")
             assert envelope_source.pay_period_id == seed_periods[0].id
             # 100 + (100 - 40) = 160.
-            assert envelope_target.estimated_amount == Decimal("160.00")
-            assert envelope_target.is_override is True
+            _assert_rolled_into(envelope_target, "160.00", envelope_source)
 
             # Discrete source moved with is_override=True.
             db.session.refresh(discrete_source)
@@ -288,17 +287,22 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             # sum is Projected by the filter one line down, and
             # ``row_valuation.settled_contribution`` refuses a row that has not
             # settled rather than reading its plan column (finding BAL-465).
-            # ``contribution_of`` is the producer for a row that may not have
-            # settled, and it always was.
+            # ``_contribution_of`` is the producer for a row that may not have
+            # settled, and it always was.  The rows are asked of its set door,
+            # ``contributions_by_key``, as one set against one basis since plan
+            # step plan#4093 (ruling plan#4123: callers price a set), where
+            # each was valued alone against a basis of its own.
             period_1_txns = [
                 t for t in txns
                 if t.pay_period_id == seed_periods[1].id
             ]
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
+            projected = [t for t in period_1_txns if t.status_id == projected_id]
+            basis = derived_amount_basis(
+                seed_user["user"].id, seed_user["scenario"].id,
+            )
             subtotal = sum(
-                (contribution_of(t, amount_basis_for(t)) for t in period_1_txns
-                 if t.status_id == projected_id),
-                Decimal("0"),
+                contributions_by_key(projected, basis).values(), Decimal("0"),
             )
             assert subtotal == Decimal("135.00")
 
@@ -368,7 +372,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
 
 
 class TestCarryForwardEnvelopeRecurrenceSkip:
-    """Bumped canonical (is_override=True) blocks future recurrence runs."""
+    """A canonical a carry landed in blocks future recurrence runs."""
 
     def test_recurrence_engine_does_not_double_generate_after_bump(
         self, app, db, seed_user, seed_periods,
@@ -376,9 +380,10 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
         """Re-running the engine on a bumped envelope target does not add a sibling.
 
         Mirrors the existing TestCarryForwardOverrideSibling test for
-        the envelope path: after carry-forward bumps target's
-        is_override=True, the engine's skip-on-override clause keeps
-        the row count at 1.
+        the envelope path: the target is still the definition's row and
+        still answers its occurrence, so the engine creates nothing
+        beside it.  (The carry set ``is_override`` on it until plan step
+        balance:X-ax.)
         """
         with app.app_context():
             template = _create_envelope_template(seed_user)
@@ -393,7 +398,7 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
             )
             db.session.commit()
 
-            # Pre-engine: source DONE in period 0 + bumped canonical
+            # Pre-engine: source DONE in period 0 + the linked canonical
             # in period 1 = 2 rows total for the template/scenario.
             pre_count = (
                 db.session.query(Transaction)
@@ -406,9 +411,8 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
             assert pre_count == 2
 
             # Run recurrence engine for periods 0 + 1 again -- it must
-            # not add a third row.  The DONE source in period 0 has
-            # is_immutable status; the bumped canonical in period 1
-            # has is_override=True.  Both trigger skip clauses.
+            # not add a third row: each of the two answers its own
+            # paycheck's occurrence.
             recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(
                     BalanceContext.build(template.user_id), {p.id for p in seed_periods[:2]},

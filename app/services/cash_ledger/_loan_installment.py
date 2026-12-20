@@ -3,7 +3,9 @@ Shekel Budget App -- Cash ledger: what one loan INSTALLMENT costs.
 
 Amount rule 4's per-INSTALLMENT tier: the rule that prices one installment
 against the loan's contract terms -- the DERIVE arm's installment P&I plus
-that installment's own escrow plus any standing extra.  The MANUAL arm lived
+that installment's own escrow plus any standing extra, save the term's LAST
+installment, which bills what closes the loan on its record (ruling
+plan#3980, finding **REC-517**).  The MANUAL arm lived
 here too until plan step X-au-g-2c-2; see the note at the foot of this file for
 where it went and why.
 
@@ -37,7 +39,8 @@ model's own question rather than the loan reader's -- so hosting it a tier UP
 forced the amount model to reach into ``loan_payment_service`` for it, and
 :mod:`app.services.row_valuation` exists as a separate leaf only because of
 that reach.  Moving the producer DOWN deletes it rather than routing around
-it: this module names only loan TERM primitives (``loan_ledger``'s calendar,
+it: this module names only loan TERM primitives (``loan_ledger``'s calendar
+and, since plan step recurrence:R16-f, its record stream and closing payment,
 ``loan_loaders``, ``installment_calendar``, ``rate_period_engine``,
 ``escrow_calculator``), none of which names the cash ledger, so the arrow runs
 one way and the loan READING tier is free to import this
@@ -81,18 +84,26 @@ own resolver, ``app/`` carries 49 excluded edges over 22 modules and **11 of
 them are MASKS, over 9 modules** -- a target imported under
 ``if TYPE_CHECKING:`` and again at runtime.
 
-**It reads the loan's TERMS and never its payment rows**, which is what makes
-this leaf independent of the payment-history tier rather than merely ordered
-after it.  The terms used to be resolved through
-:func:`app.services.loan_payment_service.load_loan_context` -- and therefore
+**It reads the loan's TERMS, and its SETTLED payments for the term's last
+installment alone -- never an unsettled one** (plan step recurrence:R16-f,
+ruling plan#3980).  The last installment bills what closes the loan on its
+record (:func:`app.services.loan_ledger.closing_cash`), so it reads the
+loan's record: its assertions and its settled payments, each at the figure
+its transfer stores as having moved, never at a price.  So no price reads a
+price, and none reads itself, since the record it is read on holds nothing
+dated on or after the installment priced.  Every other installment reads the
+terms alone, as it always has, and its record is never loaded.  The terms
+used to be resolved through
+``loan_payment_service.load_loan_context`` -- and therefore
 the loan's own payment history -- only to read
 ``resolve_loan(...).monthly_payment`` back out, a cycle plan step X-au-g-1
 deleted; the terms' one loader since plan step recurrence:R25 is the pass's
-memo, :meth:`app.services.loan_ledger.LoanCalendars.loan_calendar_of`, which
+memo, :attr:`app.services.loan_ledger.LoanContract.calendar`, which
 loads the rate history and escrow lines and builds the calendar from them
 (``loan_ledger._calendars.build_loan_calendar``, pure since plan task
 plan#2649), and ``test_a_loans_price_reads_its_terms
-.TestALoansPriceDoesNotReadItsOwnPayments`` grades that it issues no statement
+.TestALoansPriceDoesNotReadItsOwnPayments`` grades that no unsettled payment
+moves a price and that an installment before the last issues no statement
 against the payment rows.
 
 Imports no sibling, so it is the bottom of this package's pricing line:
@@ -100,14 +111,18 @@ Imports no sibling, so it is the bottom of this package's pricing line:
 :mod:`._amount_source`.
 """
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
 from app.services import escrow_calculator
-from app.services.installment_calendar import installment_paid_by
-from app.services.loan_ledger import LoanCalendar
+from app.services.installment_calendar import (
+    final_installment_date,
+    installment_paid_by,
+)
+from app.services.loan_ledger import LoanCalendar, LoanEventStream, closing_cash
 from app.services.loan_loaders import installment_for
-from app.services.rate_period_engine import period_for_date
+from app.services.rate_period_engine import period_billing
 from app.utils.money import round_money
 
 
@@ -116,6 +131,7 @@ def _installment_cash(
     due_date: "date | None",
     period_start: date,
     extra_principal: Decimal,
+    record: Callable[[], LoanEventStream],
 ) -> Decimal:
     """Derive-mode live cash for one loan payment: its INSTALLMENT's P&I + escrow + extra.
 
@@ -124,7 +140,7 @@ def _installment_cash(
     a settle-time capture as one method until plan step X-au-g-2c-2 deleted
     both: a derive-mode payment stores no figure for an override to supersede,
     and a settle books what the amount model resolves
-    (:func:`._amount_source.resolve_transfer_amount`), so the display figure and
+    (:func:`._amount_source._resolve_transfer_amount`), so the display figure and
     the booked one are one expression rather than two kept in step.
 
     **It takes the two DATING COLUMNS rather than the row that carries them,
@@ -153,8 +169,9 @@ def _installment_cash(
     installment the loan page names the payment by (rulings **R-R108**,
     **R-R109**) -- and that installment
     drives the P&I --
-    the level payment of the rate period containing it
-    (:func:`~app.services.rate_period_engine.period_for_date`) -- and the
+    the level payment of the rate period it bills
+    (:func:`~app.services.rate_period_engine.period_billing`: on the day a
+    rate changes, the old one, ruling plan#4832) -- and the
     escrow -- :func:`~app.services.escrow_calculator.escrow_monthly_as_of` on
     the same day.  One date for both is what makes them one installment's
     price rather than two answers about two moments; deriving it once rather
@@ -218,8 +235,25 @@ def _installment_cash(
     on the same ground it rejects the period start: one figure for every
     installment is still the wrong figure for all but one of them.
 
+    **The term's LAST installment bills what closes the loan on its record**
+    (ruling **plan#3980**, finding **REC-517**; plan step recurrence:R16-f).
+    The lender's last bill is not the level payment: $200,000.00 at 6% over
+    360 months levels at $1,199.10 and closes at $1,200.14, so a level last
+    installment left $1.04 owing and a 361st payment that refunded nearly all
+    of itself.  A payment whose installment is the term's last
+    (:func:`~app.services.installment_calendar.final_installment_date`) is
+    priced :func:`~app.services.loan_ledger.closing_cash` over the loan's
+    *record*: the contract line over its facts dated before that installment,
+    each later installment as THIS payment bills it, its standing extra
+    included, then whatever closes the loan.  A loan behind gets its balloon
+    at maturity, as a real note does; one the record has paid off bills
+    ``0.00``.  No standing extra joins the last bill itself: the bill is the
+    balance it closes and every charge standing, so an extra on top would be
+    cash the loan refunds.
+
     ``extra_principal`` (the standing overpayment, spec Sec. 6) is added on top
-    in BOTH the display and the settle freeze, and the split's residual
+    of every other installment in BOTH the display and the settle freeze, and
+    the split's residual
     ``cash - interest - escrow`` lands it in principal automatically.
     **``round_money`` is ONE call over THREE terms and must not become two**
     (ruling E-26): summing then rounding once is the boundary, where
@@ -243,20 +277,29 @@ def _installment_cash(
             :func:`~app.services.loan_loaders.installment_for` takes it eagerly.
         extra_principal: The recurring payment's standing extra principal
             (``0.00`` when none), from :func:`loan_payment_config`.
+        record: Loads the loan's recorded stream
+            (:meth:`app.services.loan_ledger.LoanCalendars.recorded_stream_of`,
+            under the pricing scenario), called only for the term's last
+            installment, so no other installment's price loads it.
 
     Returns:
-        ``round_money(period_for_date(calendar.periods, installment).period_pi
-        + escrow_monthly_as_of(calendar.escrow_lines, installment)
-        + extra_principal)``, where
-        ``installment`` is the one whose interval this payment's due date falls
-        in -- the due date itself for a payment due on the contractual day or
-        before the loan's first installment.
+        For the term's last installment, ``closing_cash(record(),
+        extra_principal)``; for every other,
+        ``round_money(period_billing(calendar.periods, installment)
+        .period_pi + escrow_monthly_as_of(calendar.escrow_lines, installment)
+        + extra_principal)``, where ``installment`` is the one whose interval
+        this payment's due date falls in -- the due date itself for a payment
+        due on the contractual day or before the loan's first installment.
     """
     installment = installment_paid_by(
         calendar.origination_date, calendar.payment_day,
         installment_for(due_date, period_start, calendar.payment_day),
     )
-    monthly_pi = period_for_date(calendar.periods, installment).period_pi
+    if installment == final_installment_date(
+        calendar.origination_date, calendar.payment_day, calendar.term_months,
+    ):
+        return closing_cash(record(), extra_principal)
+    monthly_pi = period_billing(calendar.periods, installment).period_pi
     escrow = escrow_calculator.escrow_monthly_as_of(
         calendar.escrow_lines, installment,
     )
@@ -272,7 +315,7 @@ def _installment_cash(
 # from then: it declared ``PARENT_TRANSFER`` and read its parent through the
 # amount model (plan step ``balance:X-bi-6-4d-2`` deleted the shadows, and
 # ``balance:X-bi-6-5`` the relation), so the manual arm is the parent's own
-# series price plus the extra (:func:`._amount_source._loan_payment_cash`) --
+# series price plus the extra (:func:`._rule_answers._loan_payment_cash`) --
 # the DEFINITION's price rather than a copy of it, which is the same arm ruling
 # **R-FI** gives every other manually-priced row.  Plan step X-au-f-2 moved
 # that arm off the SHADOW dispatch onto the TRANSFER's (**R-BAL10**), which is

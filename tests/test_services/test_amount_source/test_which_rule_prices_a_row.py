@@ -18,13 +18,11 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     amount_rule,
     amounts_by_key,
-    contribution_of,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
+    contributions_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule, transfer_definition_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
-from app.services.cash_ledger._amount_source import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
+from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
 from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
@@ -32,11 +30,11 @@ from tests._test_helpers import (
     add_txn,
     one_off_row_of,
     payback_row_of,
+    priced_alone,
     settlement_if_settling,
 )
 from tests.test_services.test_card_payment_price import _card, _works_out
 from tests._legacy_credit import plant_old_credit
-from app.services.transfer_legs import parent_of
 
 from ._helpers import (
     _OLD_PRICE,
@@ -440,34 +438,35 @@ class TestThePinsAreTheContractNow:
     def test_a_row_from_another_scenario_is_REFUSED(
         self, app, db, seed_user, seed_periods,
     ):
-        """The pins are checked, and the refusal names both scenarios."""
+        """The pins are checked, and the refusal names both scenarios.
+
+        Asked of ``amounts_by_key`` with the row a set of one since plan step
+        plan#4093 (ruling plan#4123: pricing one row is the amount model's
+        own; a caller prices a set).  It asked the one-row resolver until
+        then, and ``test_the_batch_refuses_the_same_way`` asked the batch
+        that inherits the check; asked through the door the two were the
+        same ask, so they are this one case.  The batch has no status gate
+        above the resolve, so it is the surface a cross-scenario row reaches
+        first on a page that loads every status.
+
+        **The match names both ids** (task plan#4592): the row's scenario and
+        the basis's, each where the sentence puts it.  It matched
+        ``"prices scenario"`` until then, which held whichever ids the
+        refusal printed or dropped.
+        """
         txn = add_txn(
             db.session, seed_user, seed_periods[0], "Haircut", "35.00",
         )
         db.session.flush()
-        foreign = derived_amount_basis(
-            seed_user["user"].id, seed_user["scenario"].id + 1,
-        )
+        own = seed_user["scenario"].id
+        other = own + 1
+        foreign = derived_amount_basis(seed_user["user"].id, other)
 
-        with pytest.raises(AmountUnresolvable, match="prices scenario"):
-            resolve_transaction_amount(txn, foreign)
-
-    def test_the_batch_refuses_the_same_way(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """``amounts_by_key`` inherits it: no row is priced past the pins.
-
-        The batch has no status gate above the resolve, so it is the surface a
-        cross-scenario row reaches first on a page that loads every status.
-        """
-        txn = add_txn(db.session, seed_user, seed_periods[0], "Fuel", "60.00")
-        db.session.flush()
-        foreign = derived_amount_basis(
-            seed_user["user"].id, seed_user["scenario"].id + 1,
-        )
-
-        with pytest.raises(AmountUnresolvable, match="prices scenario"):
-            amounts_by_key([txn], foreign)
+        with pytest.raises(
+            AmountUnresolvable,
+            match=rf"is in scenario {own} and this AmountBasis prices scenario {other}\.",
+        ):
+            priced_alone(amounts_by_key, txn, foreign)
 
 
 class TestPricingReadsNoSTATUS:
@@ -512,10 +511,10 @@ class TestPricingReadsNoSTATUS:
 
         # Same template, two periods, so the figures are each period's own --
         # what is asserted is that BOTH answer rather than that they are equal.
-        assert resolve_transaction_amount(projected, basis) != Decimal(
+        assert priced_alone(amounts_by_key, projected, basis) != Decimal(
             _NOT_AN_ANSWER,
         )
-        assert resolve_transaction_amount(moved, basis) != Decimal(
+        assert priced_alone(amounts_by_key, moved, basis) != Decimal(
             _NOT_AN_ANSWER,
         )
 
@@ -539,12 +538,17 @@ class TestPricingReadsNoSTATUS:
 
         **Asked of the TRANSFER and its checking-side LEG since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
-        transfer's, its price is ``resolve_transfer_amount``'s and the leg's
-        contribution is ``contribution_of``'s, where all three were the
+        transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
+        contribution is ``_contribution_of``'s, where all three were the
         checking-side shadow's.  No door moves a transfer to Credit -- the
         state machine's transfer workflow has no Credit edge -- so, as on the
         shadow, the status is written directly; the database holds it, since
         no CHECK constrains a transfer's status.
+
+        **Both are asked of a set door since plan step plan#4093** (ruling
+        plan#4123: pricing one row is the amount model's own; a caller prices
+        a set): the price of ``amounts_by_key`` with the transfer a set of
+        one, the contribution of ``contributions_by_key`` with the leg one.
         """
         xfer = _loan_payment(seed_user, derive=True)
         xfer.status_id = ref_cache.status_id(status_enum)
@@ -557,8 +561,9 @@ class TestPricingReadsNoSTATUS:
         basis = _basis_for(seed_user)
         expense_leg, _income_leg = _legs_of(xfer)
 
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
-        assert contribution_of(parent_of(expense_leg), basis) == Decimal("0")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
+        contributions = contributions_by_key([expense_leg], basis)
+        assert contributions[expense_leg.cell_key] == Decimal("0")
 
 
 #: Every producer that answers "what day is it" without being told.  Matched by
@@ -673,27 +678,28 @@ class TestTheAmountModelReadsNoClock:
 
         Without this the assertion below is satisfied by a walker that parses
         nothing: an empty list is what "no clock" and "measured nothing" both
-        look like.  ``loan_payment_service.load_loan_context`` resolves the
-        loan CARD's escrow at ``date.today()`` -- legitimately: the card answers
-        what the owner pays THIS month -- a stable positive, read as the module
-        file alone, since its parent ``app/services`` holds other clock calls.
+        look like.  ``BalanceContext.build`` defaults a read pass's day to
+        ``date.today()`` -- legitimately: it is the one place a pass takes its
+        clock -- a stable positive, read as the module file alone.  *It was
+        ``loan_payment_service``, which resolved the loan card's escrow at
+        today, until plan step recurrence:R16-f deleted that module.*
         """
         # Pylint: import-outside-toplevel -- the file-wide test convention.
         import pathlib  # pylint: disable=import-outside-toplevel
 
         # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import app.services.loan_payment_service as module  # pylint: disable=import-outside-toplevel
+        import app.services.balance_at._context as module  # pylint: disable=import-outside-toplevel
 
         found = _clock_calls_in(pathlib.Path(module.__file__))
         assert found, (
-            "no clock call found in loan_payment_service.py, where the card's "
-            "escrow is resolved at date.today(): the walker measures nothing"
+            "no clock call found in balance_at/_context.py, where a read "
+            "pass's day defaults to date.today(): the walker measures nothing"
         )
 
     def test_the_scan_reaches_this_package(self):
         """The cash_ledger scan reads real files, and enough of them.
 
-        The positive control above reads ``loan_payment_service.py`` -- one
+        The positive control above reads ``balance_at/_context.py`` -- one
         module OUTSIDE this package -- so it cannot tell whether the scan of
         THIS one read anything.  Without this, "no clock in the amount model" and
         "resolved a path with no ``.py`` in it" are the same empty list.

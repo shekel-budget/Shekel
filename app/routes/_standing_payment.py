@@ -41,7 +41,7 @@ from app.exceptions import (
 )
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from app.routes._recurrence_conflict_chooser import (
+from app.routes._recurrence_regenerate import (
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
 )
@@ -171,7 +171,7 @@ def regenerate_or_refuse(
 ) -> Response | None:
     """Run the transfer maintain pass for *template*, translating a service refusal.
 
-    :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`
+    :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`
     over the transfer kind, with the one arm that function leaves to its
     callers: the transfer service refuses a row it will not write and raises
     out of the pass.  The create path catches that at materialisation and
@@ -204,7 +204,7 @@ def regenerate_or_refuse(
         effective_from: The date the pass maintains from.
         redirect: Where a refusal sends the user.
         refuse: The update door's stranded-row refusal, or ``None``
-            (:func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`).
+            (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`).
 
     Returns:
         The chooser response, a refusal redirect (rolled back, flashed), or

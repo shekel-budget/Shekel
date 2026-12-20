@@ -52,6 +52,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    priced_alone,
 )
 from tests._cards import add_card, add_card_by_its_door
 
@@ -633,8 +634,9 @@ class TestPaydayWorkflowRegression:
                 )
                 .one()
             )
-            assert cash_ledger.resolve_transfer_amount(
-                payoff, BalanceContext.build(seed_user["user"].id).amounts(),
+            assert priced_alone(
+                cash_ledger.amounts_by_key, payoff,
+                BalanceContext.build(seed_user["user"].id).amounts(),
             ) == Decimal("300.00")
 
             # -- Verify balance via balance-row endpoint --

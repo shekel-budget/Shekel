@@ -24,6 +24,8 @@ from ._helpers import (
     _create_template,
     _create_envelope_template,
     _add_entry,
+    _assert_rolled_into,
+    _plan_of,
 )
 
 
@@ -153,8 +155,7 @@ class TestPreviewCarryForwardParityWithMutating:
         """Preview not-blocked -> mutating call succeeds + numbers match.
 
         Strong parity check: preview's predicted ``target_estimated_after``
-        equals the actual target row's ``estimated_amount`` after the
-        mutating call.
+        equals what the target row resolves to after the mutating call.
         """
         with app.app_context():
             template = _create_envelope_template(seed_user)
@@ -178,9 +179,11 @@ class TestPreviewCarryForwardParityWithMutating:
 
             assert count == 1
             db.session.refresh(target)
-            assert target.estimated_amount == predicted_after, (
-                "Preview's predicted target estimate must match what "
-                "carry_forward_unpaid actually wrote."
+            # 100 + (100 - 65) = 135, both ways.
+            assert predicted_after == Decimal("135.00")
+            assert _plan_of(target) == predicted_after, (
+                "Preview's predicted target amount must match what the "
+                "target is worth once carry_forward_unpaid has linked it."
             )
 
     def test_blocked_preview_matches_validation_error_on_execution(
@@ -260,18 +263,21 @@ class TestPreviewCarryForwardParityWithMutating:
                     is_deleted=False,
                 ).one()
             )
-            assert target.estimated_amount == predicted_after
+            # 100 + (100 - 20) = 180, both ways.
+            assert predicted_after == Decimal("180.00")
+            _assert_rolled_into(target, "180.00", source)
 
 
 class TestTheGeneratedTargetIsPricedAsItsRow:
     """The GENERATE arm's "before" is the generated row's own price (plan step X-bp).
 
     The preview read the template's ``default_amount`` there, the NEWEST
-    stated price, while the mutating path bumps the row the engine generates,
-    which is priced by its definition's series on its OWN due date (amount
-    rule 3).  A price stated to start after that day parted the two: the
-    preview promised the newest price plus the leftover and the bump wrote the
-    in-effect one plus the leftover.  Each case below fails on that code.
+    stated price, while the mutating path rolls into the row the engine
+    generates, which is priced by its definition's series on its OWN due date
+    (amount rule 3).  A price stated to start after that day parted the two:
+    the preview promised the newest price plus the leftover and the row was
+    worth the in-effect one plus the leftover.  Each case below fails on that
+    code.
     """
 
     def test_a_price_scheduled_after_the_target_paycheck(
@@ -326,7 +332,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                     is_deleted=False,
                 ).one()
             )
-            assert target.estimated_amount == Decimal("180.00")
+            _assert_rolled_into(target, "180.00", source)
 
     def test_a_price_change_between_the_targets_two_occurrences(
         self, app, db, seed_user,
@@ -339,7 +345,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
         calendar cadence funded by the paycheck containing it is due on the
         occurrence itself (``compute_due_date``, ruling R-R94), so a rise on
         2026-05-15 prices the two generated rows apart.  The mutating path
-        bumps the first row the engine creates, the 2026-05-01 one, and the
+        rolls into the first row the engine creates, the 2026-05-01 one, and the
         preview must name that row's price, not the second's and not the
         newest.
         """
@@ -401,7 +407,6 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 .all()
             )
             assert first.occurs_on == date(2026, 5, 1)
-            assert first.estimated_amount == Decimal("170.00")
-            # The later row is still its definition's, priced on its own day.
-            assert second.is_override is False
-            assert second.estimated_amount is None
+            _assert_rolled_into(first, "170.00", source)
+            # The later row is its definition's, priced on its own day.
+            _assert_rolled_into(second, "150.00")

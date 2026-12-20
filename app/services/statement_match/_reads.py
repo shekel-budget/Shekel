@@ -47,13 +47,16 @@ from ._offers import (
 )
 from ._already_held import (
     ArrivalsAlreadyHeld,
+    SpendingAlreadyHeld,
     arrivals_already_held,
+    spending_already_held,
 )
 from ._bars import BarredLine, MerchantAnswers
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
 from ._scope import ReviewScope
+from ._rules import is_inflow
 from ._section import MerchantSection
 from ._undisposed import inbox_partition
 from ._verdict import ruled
@@ -127,8 +130,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         proposals: What the app believes goes with what, best first.
         unmatched: Bank lines inside the pay calendar that no proposal
             explains, ascending by day.
-        unmatched_rows: The app's OWN rows that no proposal explains, over the
-            span the recorded statements cover -- ruling **R-FP**'s other side,
+        unmatched_rows: The app's OWN rows that no proposal explains: every
+            one that RECORDS money moving, whatever its day (ruling
+            **plan#4889**), and each PLAN inside the span the recorded
+            statements cover -- ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
             claim happened and the bank did not make.  **That qualifier is
@@ -521,13 +526,28 @@ def _rows_the_bank_never_showed(
     the bank never showed, and would have shown as a line of its own, is a
     payment the records claim happened and the bank did not make.
 
+    **A row that RECORDS money moving is in on any day; a PLAN only where the
+    statement could have shown it** (ruling **plan#4889**, Josh 2026-12-19).
+    The MATCH pane offers this list and both double-count safeguards search
+    it, and an owner may have written a charge down on a later day than the
+    bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
+    after the newest line was in neither, so the merchant's rule filed the
+    bank's ``$54.12`` beside it and the envelope held ``$104.12`` for one
+    purchase.  A plan keeps the bound: a bill budgeted in the next paycheck is
+    expected rather than written down as paid, and one repeated every paycheck
+    would hold back each of its merchant's charges for the
+    :data:`~._pairing.DAY_WINDOW` days before that paycheck opens.  How near a
+    row must be to one LINE is each reader's own test.
+
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
     ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
-    payback's money leaves inside one payment to the card and an envelope's
-    inside its own purchases, so neither is ever a line of its own -- and both
-    stay in this list, because it is the hand-build form's row-picker and those
-    paybacks are what a parked Capital One line is grouped against.  The screen
+    payback's money leaves inside one payment to the card, so it is never a
+    line of its own -- and it stays in this list, because the list is the
+    hand-build form's row-picker and those paybacks are what a parked Capital
+    One line is grouped against.  (An envelope's money leaves inside its
+    purchases, and one holding any is not a candidate at all, ruling
+    **R-BAL81**.)  The screen
     withdraws the inference per row through
     :attr:`~._subjects.CandidateRow.not_shown_alone`; withdrawing MEMBERSHIP
     would have closed ruling **R-GJ**'s only remaining arm.
@@ -561,7 +581,9 @@ def _rows_the_bank_never_showed(
     return tuple(
         row for row in offerable
         if (row.kind, row.row_id) not in spoken_for
-        and _could_have_been_shown(row, covered)
+        and (
+            row.records_money_moved or _could_have_been_shown(row, covered)
+        )
     )
 
 
@@ -589,29 +611,34 @@ def _unexplained(
 
 def _already_held_by_line(
     creatable, never_shown,
-) -> "dict[int, ArrivalsAlreadyHeld]":
-    """Return the double-count answer for every creatable INFLOW.
+) -> "dict[int, ArrivalsAlreadyHeld | SpendingAlreadyHeld]":
+    """Return the double-count answer for every creatable line, by direction.
 
-    Plan step ``bank_import:X-gj-2b``.  **Asked of EVERY creatable line, with
-    no direction guard, because the predicate is already total.**  A first
-    version skipped outflows; adversarial review measured that skip an
-    EQUIVALENT MUTANT and it is -- an outflow's amount is negative, every row
-    :func:`~._already_held.arrivals_already_held` selects has positive cash,
-    so ``line.amount < min(...)`` holds and the answer is ``None`` for every
-    outflow the schema allows.  No mutation could reach the branch.  This
-    package has deleted exactly that shape three times by name
-    (:meth:`~._bars.CreationBars.bar_for`'s ``merchant is None`` arm,
-    the retired queue's ``_sweeps_for`` ``or row.notes``, and
-    :mod:`._income`'s zero arm),
-    and the cost of not having it is one pass over ``never_shown`` per outflow
-    -- 91 lines against 49 rows on the developer's own statement, arithmetic
-    with no query in it.
+    Plan step ``bank_import:X-gj-2b`` for the ARRIVING half; plan step
+    ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI19**, finding
+    **N-381**) for the LEAVING half.  **One map, two producers, chosen by the
+    line's own direction** (:func:`~._rules.is_inflow`, the ONE statement of
+    the bank's sign convention this package has): a refund that a container
+    answer routes into this list is money ARRIVING and is asked the period
+    question; every outflow is asked whether its merchant's rows or its
+    rule's destination already hold it.  *It asked every line the arriving
+    question with no direction guard until this step*, which was correct only
+    while the other direction had no question: an outflow's amount is
+    negative and every arriving row positive, so that predicate answered
+    ``None`` for every outflow the schema allows -- an EQUIVALENT MUTANT this
+    docstring recorded rather than guarded against.  The guard is real now
+    because the two producers answer different questions of the same rows.
 
-    It reads the SAME rows :attr:`ReviewSet.unmatched_rows` publishes and the
-    same predicate the income pipeline asks
-    (:func:`~._already_held.arrivals_already_held`), so a refund and a
-    deposit in one period cannot come to different answers about what the books
-    already hold.
+    Both read the SAME rows :attr:`ReviewSet.unmatched_rows` publishes, so a
+    refund and a deposit in one period cannot come to different answers about
+    what the books already hold.  **That set is NARROWER than the one the
+    near tier searches**, and the ruling names it anyway: the tier reads the
+    offerable rows less the exact tiers' claims (:func:`~._propose.propose`'s
+    residue); ``unmatched_rows`` also drops the rows the near tier itself
+    proposes and every PLAN whose window lies outside the RECORDED span
+    (:func:`_rows_the_bank_never_showed`).  *It dropped a RECORD out there too
+    until ruling* **plan#4889**, *so a purchase logged on a day after the
+    newest recorded line was not withheld on.*
 
     Args:
         creatable: This pass's creatable lines.
@@ -619,13 +646,21 @@ def _already_held_by_line(
             the caller.
 
     Returns:
-        ``{line_id: ArrivalsAlreadyHeld}``, holding only the lines that have
-        an answer -- absent means nothing to check, which is what
-        :func:`~._verdict.ruled` reads a missing key as.
+        ``{line_id: ArrivalsAlreadyHeld | SpendingAlreadyHeld}``, holding only
+        the lines that have an answer -- absent means nothing to check, which
+        is what :func:`~._verdict.ruled` reads a missing key as.
     """
     held_by_line = {}
     for item in creatable:
-        held = arrivals_already_held(never_shown, item.line)
+        placement = item.placement
+        if is_inflow(item.line.amount):
+            held = arrivals_already_held(never_shown, item.line)
+        else:
+            held = spending_already_held(
+                never_shown, item.line,
+                None if placement is None else placement.definition_id,
+                None if placement is None else placement.home_name,
+            )
         if held is not None:
             held_by_line[item.line.line_id] = held
     return held_by_line

@@ -478,8 +478,8 @@ def update_account(account_id):
         or of the amortizing one (which ``_validate_update_account`` allows only
         on an account holding no line), leaves nothing to bring in step.
         *Until plan task plan#3076 this also re-classed the account's stored
-        linked ledger row and re-synced its stored anchor corrections; no door
-        writes the stored ledger now.*
+        linked ledger row and re-synced its stored anchor corrections; plan step
+        plan#2915 dropped the stored ledger.*
 
         **It reconciles nothing for an ANCHOR, because this route no longer
         asserts one** (plan step X-f1e, finding N-195).  It ran the same

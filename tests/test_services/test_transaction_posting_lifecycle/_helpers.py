@@ -12,10 +12,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services.ledger_lines import category_key
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
     ledger_net,
-    period_nets_of_movements,
-    scenario_lines,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import figure_source_columns
@@ -35,19 +32,6 @@ def _category_chart_key(seed_user, category_name, ledger_class):
 def _ledger_total(seed_user, key):
     """Return the worked-out net of chart account *key* in the owner's baseline."""
     return ledger_net(db.session, key, seed_user["scenario"].id)
-
-
-def _family_nets(transaction_id, scenario_id):
-    """Return ``{period id: {chart key: net}}`` over the lines of the row's movements."""
-    return period_nets_of_movements(family_movement_ids(transaction_id), scenario_id)
-
-
-def _purchase_lines(entry_id, scenario_id):
-    """Return the worked-out lines of one purchase."""
-    return [
-        line for line in scenario_lines(db.session, scenario_id)
-        if line.movement_id == entry_id
-    ]
 
 
 def _add_purchase(seed_user, txn, amount, *, is_credit=False):

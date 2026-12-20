@@ -364,7 +364,7 @@ class GenerationSchedule:
 
         What the create, unarchive, salary and template-edit paths mean: they
         re-drive a template across the whole schedule and let the per-period
-        claim predicate (``_recurrence_common.OccurrenceClaims``) decide what
+        claim predicate (``_occurrence_claims.OccurrenceClaims``) decide what
         is already there.
 
         Builds on :meth:`for_period_ids` rather than the window itself, so "the

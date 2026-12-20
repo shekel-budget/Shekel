@@ -8,7 +8,7 @@ unarchive and hard-delete, no edit), but it is reachable, and until this step
 nothing on the regeneration path read ``is_active``.  **The branch, traced
 here rather than assumed** (the coordinator's review corrected an earlier
 diagnosis): a soft-deleted row still CLAIMS its occurrence
-(``_recurrence_common.OccurrenceClaims.over`` reads immutable, overridden and
+(``_occurrence_claims.OccurrenceClaims.over`` reads immutable, overridden and
 soft-deleted rows alike), so an archived definition whose every occurrence has
 a soft-deleted row regenerates nothing even without this step -- measured
 below as the amount-edit case.  What revived rows is an occurrence NO row

@@ -55,7 +55,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
     def test_a_bill_paid_elsewhere_leaves_the_checking_offer(
         self, app, seed_user, seed_periods,
     ):
-        """Checking's feed never shows the money, so checking's screen does not offer it.
+        """Checking's statement never shows the money, so checking's screen does not offer it.
 
         Before ``CC-5-3`` the row was offered there at `-120.00` and a stray
         `$120` line could be paired with it in one click.  **The paying
@@ -131,7 +131,9 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
-            assert _valuation.settlement_price(movement, basis) == -_HOTEL
+            assert _valuation.settlement_prices([movement], basis) == {
+                movement.id: -_HOTEL,
+            }
             on_savings = _valuation.settlement_candidate(
                 movement, calendar, -_HOTEL, savings.id,
             )

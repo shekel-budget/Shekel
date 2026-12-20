@@ -201,8 +201,8 @@ def period_view_of(
     binds the account it values.
 
     **Why the subtotals had to change basis, measured.**  Today's subtotal counts
-    only rows that are still UNPAID (``cash_ledger.sum_projected`` filters through
-    ``is_projected``), while a balance folded from the facts counts money that
+    only rows that are still UNPAID (it reduced through ``sum_projected``, which
+    filtered through ``is_projected``), while a balance folded from the facts counts money that
     MOVED.  On the real Checking account that identity breaks on 8 of 59 period
     pairs -- worst ``$2,505.17`` -- and every past column reads ``$0.00`` income
     and ``$0.00`` expenses while thousands of dollars moved through it
@@ -296,8 +296,8 @@ def _column_for(window: PeriodWindow, day: date) -> "int | None":
     (:meth:`app.services.pay_calendar.PayCalendar.filing_period`) does clamp,
     to the latest period that OPENED on or before the target, which is right
     for the question it answers (every per-period reader must be able to place
-    every ledger entry, which ``journal_entries.pay_period_id``'s ``NOT NULL``
-    EXPRESSES rather than causes -- ruling **pay_calendar:R-PC53**) and wrong
+    every ledger entry, a requirement of the readers rather than of any column
+    -- ruling **pay_calendar:R-PC53**) and wrong
     for this one: the
     identity these columns satisfy reads a period's balance change as the steps
     inside its OWN span, so a step outside every reported span belongs to no
@@ -344,10 +344,11 @@ def _budget_legs(
     Every item ATTRIBUTED to a reported period, whatever day its money moved:
     the sum by paycheck of what each item moves on this account
     (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
-    the walk already valued it at and still-projected money at the shared
-    ``sum_projected`` reduction.  :func:`~._cash_plan._planned_day_nets`
-    reduces the same plan through the same engine on the other clock, which is
-    why the two groupings reconcile to the cent.  The analytics calendar sums
+    the walk already valued it at and still-projected money at the figure the
+    plan carries for each (:attr:`~._cash_plan._CashPlan.deltas`, the amount
+    model's one answer for the whole plan, ruling plan#4568).
+    :func:`~._cash_plan._planned_day_nets` adds up the very same figures on the
+    other clock, which is why the two groupings reconcile to the cent.  The analytics calendar sums
     the same figures by the day each item is drawn on (ruling plan#4938).
 
     **Every leg the account holds is its own** (plan task plan#2932).  From
@@ -361,7 +362,7 @@ def _budget_legs(
     **A partially-spent envelope counts at its whole cost here** (ruling
     **R-FM**, plan step X-f3b).  Its posted purchases are settled facts, at
     the parent's own budget column; the reservation
-    (:func:`~app.services.cash_ledger._amounts._entry_checking_impact`) holds
+    (:func:`~app.services.cash_ledger.unspent_budget`) holds
     the rest.  Before X-f3b a purchase was no fact at all, so an envelope
     budgeted ``$100.00`` with ``$45.85`` already taken by the bank contributed
     only its ``$54.15`` reservation to this column -- the spend was inside the
@@ -398,6 +399,38 @@ def _budget_legs(
         period_id: (income[period_id], expense[period_id])
         for period_id in income
     }
+
+
+def _file_on_its_type(
+    legs: "tuple[dict[int, Decimal], dict[int, Decimal]]",
+    period_id: int,
+    is_income: bool,
+    delta: Decimal,
+) -> None:
+    """Add one signed *delta* to its period's income or expense leg, by TYPE.
+
+    The ONE statement of :func:`_budget_legs`' split, for a settled fact and
+    a planned item alike (ruling plan#4568 made the planned half a figure
+    per item, signed as the walk signs a movement, so the two halves file
+    the same way).  The split asks the TYPE, never the sign: an expense's
+    delta is NEGATIVE (money leaves), so negating it puts the row on screen
+    the right way up, and a delta that inverted -- a correction below the
+    card entries, or an envelope its refunds carried below zero (ruling
+    **bank_import:R-II**) -- comes out as a NEGATIVE expense rather than as
+    income.
+
+    Args:
+        legs: The ``(income, expense)`` accumulators, each ``{period_id:
+            Decimal}``, mutated in place.
+        period_id: The budget column the item is attributed to.
+        is_income: The item's type.
+        delta: Its signed figure: positive in, negative out.
+    """
+    income, expense = legs
+    if is_income:
+        income[period_id] += delta
+    else:
+        expense[period_id] -= delta
 
 
 def _cash_sums(

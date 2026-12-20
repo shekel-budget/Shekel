@@ -90,12 +90,15 @@ from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 # memoized walk rated 10.00/10 with the ruling deleted.  W9910 sees imports,
 # never attribute access on an object a consumer legitimately holds, so W9909
 # is the only gate on this module's surface; a producer belongs in a private
-# seam MODULE, never on the context.  Since ruling **R-BAL146** three of the
-# context's methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
+# seam MODULE, never on the context.  Since ruling **R-BAL146** the context's
+# recurrence methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
 # inherits: the same reach, from a SIBLING module that matches neither
-# ``_context``'s name nor its prefix, so it is scoped here beside it.
+# ``_context``'s name nor its prefix, so it is scoped here beside it.  Its loan
+# methods joined them in ``_loan_memos`` on the same ruling's shape, when the
+# merge of ``dev`` at task plan#5011 took ``_context`` past the line ceiling.
 _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
     "app.services.balance_at._context",
+    "app.services.balance_at._loan_memos",
     "app.services.balance_at._recurrence_memos",
 })
 _LOAN_LEDGER_DEFINING_MODULES = frozenset({
@@ -108,26 +111,10 @@ _LOAN_LEDGER_DEFINING_MODULES = frozenset({
     # was scoped here until that task deleted it.
     "app.services.loan_walk_reads",
 })
-# The loan-payment LOADER module (plan step D3, from its adversarial review).
-# Its PRIVILEGE is gone -- plan step E1d-b took it off the reader allowlist above
-# with ``confirmed_loan_view`` -- but the scope STAYS, because privilege was never
-# the only reason: this is a public module holding ingredients of a loan
-# balance (the loaded ``LoanContext``: the rate-change feed and the escrow
-# lines) OUTSIDE W9910's protection, exactly like ``loan_ledger`` and the
-# ``loan_resolver`` tier beside it.  It held the payment feed, the
-# escrow-netted amounts and the contractual P&I too until plan task plan#3388
-# deleted them (ruling R-R93), and it is one module rather than a package since
-# that task; the key is exact either way.  The measured shape
-# that put it here: a documented public wrapper ``loan_balance_for_tile()``
-# returning ``confirmed_loan_balance_at(...)`` rated 10.00/10 under the full
-# fail-on set (the N-28 shape).  Dropping the scope now would be a LOOSENING
-# bundled with E1d-b's tightening, which is the D1b lesson.
-_LOAN_PAYMENT_SEAM_MODULES = frozenset({
-    "app.services.loan_payment_service",
-})
 # The PURE loan-resolver package (plan step D3, closing finding B-12): the
-# schedule composer, the rate-period machinery, and the anchor replay -- the
-# "wholly unfenced producer tier below the fence" the findings ledger named.
+# schedule composer (gone at plan task plan#4006), the rate-period machinery,
+# and the anchor replay -- the "wholly unfenced producer tier below the fence"
+# the findings ledger named.
 # Until D2a its ``resolve_loan`` returned a bundle carrying a balance-at-T with
 # NO fence entry anywhere; the field is deleted, and this scope makes the
 # package fail CLOSED the same way ``cash_ledger`` does: a new public
@@ -145,8 +132,9 @@ _LOAN_RESOLVER_ENGINE_MODULES = frozenset({
 # close.  Measured: a new
 # public ``running_balance_map`` folded from ``resolve_anchor`` +
 # ``period_subtotals`` + ``round_money`` (that reduction has since been deleted
-# at plan step X-c2b3; ``sum_projected`` is the surviving one, and the probe
-# reassembles from it unchanged) -- not one fenced name among them --
+# at plan step X-c2b3, and its successor ``sum_projected`` at plan step
+# plan#4541, whose per-item rule ``planned_deltas`` keeps) -- not one
+# fenced name among them --
 # rated 10.00/10, AND so did a route consuming it.  A real balance-at-T on a
 # screen outside the seam with every gate silent, which is the third instance of
 # the miss this checker's header calls "a design defect in the FENCE, not a
@@ -277,8 +265,9 @@ _FENCED_MODULE_RULINGS = {
         # transaction's own column, and the BUDGET twin of the accessor above
         # from plan step X-au-c2b: a public accessor answering "what is this
         # row's plan" from the column is a second spelling of what
-        # ``cash_ledger.resolve_transaction_amount`` answers, and the two
-        # parted on a row a cutover had declared DERIVED (finding **BAL-462**).
+        # ``cash_ledger._amount_source._resolve_transaction_amount`` answers,
+        # and the two parted on a row a cutover had declared DERIVED (finding
+        # **BAL-462**).
         # Plan step **X-bx** then took ``own_figure`` itself, which that
         # deletion had left with callers only inside
         # ``cash_ledger._amount_source``: it MOVED there as the private
@@ -357,23 +346,21 @@ _FENCED_MODULE_RULINGS = {
         "loan_key",
         "owner_bucket_key",
         "transit_key",
-        # The movement rule: a shape test, the leg and source kinds, the
-        # gate, and ONE movement's two legs (its own figure on its account
-        # and its counter line) -- a figure of one record, not a balance.
+        # The movement rule: a shape test, and ONE movement's two legs (its
+        # own figure on its account and its counter line) -- a figure of one
+        # record, not a balance.
         "is_transfer_leg",
-        "posting_kind_of",
-        "purchase_posts",
-        "purchase_source",
         "purchase_target",
-        # The correction rules: what each opening, true-up or payment split
-        # BOOKS, leg by leg, keyed (kind, budgeted period, date) -- the jump a
-        # correction makes, never the balance it lands on -- and the
-        # same-key merge, which returns nothing.
-        "account_correction_targets",
-        "anchor_correction_targets",
-        "loan_correction_targets",
-        "merge_target_legs",
-        "payment_split_targets",
+        # One booking's legs as lines, in one paycheck on one day (plan task
+        # plan#4780): what each rule below hands back, and no sum.
+        "booking_lines",
+        # The correction rules: the lines each opening, true-up or payment
+        # split BOOKS, leg by leg -- the jump a correction makes, never the
+        # balance it lands on.
+        "account_correction_lines",
+        "anchor_correction_lines",
+        "loan_correction_lines",
+        "payment_split_lines",
         # The account walk's framing, over a walk the caller holds (plan task
         # plan#2648, ruling plan#2623), so the worked-out read frames each
         # account's walk from the owner's one load.  It FRAMES the seam's own
@@ -462,16 +449,37 @@ _FENCED_MODULE_RULINGS = {
             "walk_loan_ledgers",
             # A loan's CONTRACT TERMS (plan step recurrence:R25, ruling
             # R-R105): ``build_loan_calendar`` returns the loan's
-            # ``LoanCalendar`` -- its origination, due day, rate periods and
-            # escrow lines, built from the rows its caller loaded since plan
-            # task plan#2649 -- and ``LoanCalendars`` is the read pass's memo of
-            # it, whose ``loan_params_of`` / ``loan_calendar_of`` methods hand
-            # back the loan's ``LoanParams`` row and that same calendar.  Terms, not a
-            # balance: nothing in them is a figure owed on any date, and the
-            # charges built from them are ``contract_charges``' ruling below.
+            # ``LoanCalendar`` -- its origination, due day, term, amount lent,
+            # rate periods and escrow lines, built from the rows its caller
+            # loaded since plan task plan#2649.  ``LoanContract`` (plan step
+            # recurrence:R16-f, finding REC-559) is what a read pass holds of
+            # one loan: its ``params`` row, its ``rate_history`` rows, its
+            # ``escrow_lines``, its ``anchor_facts`` (the stated balances the
+            # public loader ``loan_loaders.load_loan_anchor_facts`` answers)
+            # and that ``calendar``, each loaded once; ``contract_of`` is the
+            # pass's memo handing it out.  Terms and statements, not a
+            # balance: the amount lent is the note's face figure off the
+            # ``LoanParams`` column, a stated balance is what the owner typed
+            # for ITS day, and what stands on any date is the walk's; the
+            # charges built from the terms are ``contract_charges``' ruling
+            # below.  ``loan_params_of`` and ``loan_calendar_of`` were ruled
+            # here until that step, and ``loan_payment_service``, the second
+            # holder it deleted, was a scope of its own.
             "build_loan_calendar",
-            "loan_calendar_of",
-            "loan_params_of",
+            "contract_of",
+            "params",
+            "rate_history",
+            "escrow_lines",
+            "anchor_facts",
+            "calendar",
+            # ``LoanCalendars.recorded_stream_of`` (plan step recurrence:R16-f,
+            # ruling plan#3980) is the pass's one load of a loan's RECORD --
+            # its opening, later assertions and settled payments mapped onto
+            # the stream before any replay -- which the pass's walk bounds
+            # (``load_loan_record_as_of``) and a derive-mode payment's last
+            # installment is priced on.  ``loan_event_stream``'s ruling below
+            # with the loads attached: facts, never a balance at T.
+            "recorded_stream_of",
             # The CHARGE calendar (plan step X-au-g-2c-3b-1; the contract's
             # since recurrence:R16-c-2, ruling R-R100) -- the TIME half of a
             # walk, and it does not answer balance-at-T.  Its DATES
@@ -496,6 +504,18 @@ _FENCED_MODULE_RULINGS = {
             #     derived snapshot already public from ``rate_period_engine``,
             #     and no amount owed can be read off it.
             "contract_charges",
+            # One installment's charge, the value ``contract_charges`` lists
+            # (plan step recurrence:R16-f): its ruling, for one date.
+            "installment_charge",
+            # A loan's RATE PERIODS (plan step recurrence:R16-f, ruling
+            # plan#3984): its rates and the level payment each bills --
+            # contract terms, not a balance.  A recast the lender did not
+            # state amortizes a balance the replay reaches INSIDE the builder
+            # (``_owed_after``, module-private); what comes back is the
+            # payment.  ``resolve_periods`` was ruled under
+            # ``app.services.loan_resolver`` until that step moved it here.
+            "build_rate_periods",
+            "resolve_periods",
             # The real principal/interest/escrow split of a payment -- a
             # decomposition of CASH, not an account balance.  The whole-loan list
             # and its per-payment construction carry one ruling: cash in, four
@@ -560,14 +580,17 @@ _FENCED_MODULE_RULINGS = {
             #     exposure rather than resisting one.
             "loan_event_stream",
             "replay_loan_events",
-            #   * ``load_loan_stream`` (plan step recurrence:R16-c-1) is the
+            #   * ``load_loan_record_as_of`` (plan step recurrence:R16-c-1,
+            #     ``load_loan_stream`` until plan task plan#4005) is the
             #     seam's per-pass load: a loan's rows mapped onto its stream,
             #     before any replay -- ``loan_event_stream``'s ruling with the
-            #     loads attached; its ``visible_by`` bound is
-            #     ``confirmed_shadows_through``'s, below, applied at the load.
+            #     loads attached; its ``visible_by`` bound parts the record
+            #     (``recorded_stream_of``'s, above, since plan task plan#4002)
+            #     into the facts that enter and the settled payments still
+            #     ahead of the day, each a dated cash EVENT.
             #     It was ``walk_loan_ledger``'s load half too, unbounded, until
             #     plan task plan#2649.
-            "load_loan_stream",
+            "load_loan_record_as_of",
             #   * ``replay_loan_stream`` (plan step recurrence:R16-c-1) is that
             #     same replay handed a stream and returning the walk --
             #     ``walk_loan_ledger`` without the loads -- so it carries BOTH
@@ -583,10 +606,37 @@ _FENCED_MODULE_RULINGS = {
             #   * ``with_contract_charges`` (recurrence:R16-c-2, ruling R-R100)
             #     returns a stream with its charges attached -- the stream
             #     ruling above plus ``contract_charges``' -- before any replay.
+            #   * ``contract_projections`` (recurrence:R16-f) returns cash
+            #     EVENTS -- each installment the contract still bills, at its
+            #     level P&I and escrow, the last closing -- before any replay:
+            #     what the loan WILL be paid, never what it owes on a date.
+            #   * ``contract_line`` (recurrence:R16-f; the seam's until plan
+            #     task plan#4002 moved it here for the pricer) is those
+            #     projections behind a stream's facts, charged and replayed:
+            #     ``contract_projections``, ``with_contract_charges`` and
+            #     ``replay_loan_stream`` composed, all public, so it carries
+            #     ``replay_loan_stream``'s ruling and adds nothing to it --
+            #     its outcomes are keyed by contract time, and the fold that
+            #     turns them into what is owed on a date stays seam-private.
+            #   * ``closing_cash`` (the same task, ruling plan#3980) returns
+            #     ONE payment's cash: what the term's last installment bills,
+            #     the closing payment of that line over a record.  A price,
+            #     the cash one installment moves, never a balance on a date.
+            #   * ``_dated_money``'s four (plan task plan#4955) run before any
+            #     replay and read no balance: a bill's due date, an amount a
+            #     month as dated cash, what of it each bill takes, and the
+            #     stream whose bills pay that much more.
+            "closing_cash",
+            "contract_line",
+            "contract_projections",
+            "first_bill_ahead",
             "latest_recorded_on",
+            "money_per_bill",
+            "monthly_money",
             "projection_boundary",
             "replay_loan_stream",
             "with_contract_charges",
+            "with_money_joined",
             # ``LoanLedgerWalk``'s two views (recurrence:R16-c-1) and
             # ``PaymentOutcome``'s ten read-through properties.  Not one of
             # them derives anything: ``settled_splits`` / ``projected_splits``
@@ -599,14 +649,30 @@ _FENCED_MODULE_RULINGS = {
             # contract-time running balance, the exposure ``replay_loan_events``'s
             # ruling above already owns; ``charge_date`` / ``due_date`` /
             # ``visible_on`` are dates; ``source`` is the caller's own record
-            # handed back; the other five are the cash decomposition.
+            # handed back; the other five are the cash decomposition, ``cash``
+            # summing its split's four parts for a payment that closes the
+            # loan (plan step recurrence:R16-f), whose figure the replay
+            # resolved: the cash one payment moved, never a balance.
+            # ``LoanCashEvent.closes`` (the same step) is a ``bool``, whether
+            # an event's cash is that closing figure, and cannot yield one.
+            # ``PaymentOutcome.is_projected_payoff`` (the same step, plan task
+            # plan#4004) is another, whether a projection left the loan owing
+            # nothing, and ``LoanLedgerWalk.payoff`` hands back that one
+            # outcome of the walk's own list: no figure either did not hold.
+            # ``LoanLedgerWalk.last_settled_charge_date`` (the same step, plan
+            # task plan#4007) is the latest ``charge_date`` of that list's
+            # recorded half: a date.
             "balance_after",
             "cash",
             "charge_date",
+            "closes",
             "due_date",
             "escrow",
             "excess",
             "interest",
+            "is_projected_payoff",
+            "last_settled_charge_date",
+            "payoff",
             "principal",
             "projected_splits",
             "settled_splits",
@@ -623,6 +689,10 @@ _FENCED_MODULE_RULINGS = {
             #     to carry a caveat ("a ``PayPeriod`` is an ORM row, so money is
             #     reachable by relationship; a period is not an account's
             #     balance") that the two survivors do not need.
+            # ``projection_visible_on`` (plan step recurrence:R16-f) was a
+            # third, ruling D1's clamp for a payment that has not happened,
+            # until ruling plan#4805 moved the one clamp for cash and loans
+            # below both packages (``app.utils.plan_landing.landing_day``).
             "anchor_visible_on",
             "payment_visible_on",
             # The walk's events re-keyed by their visible dates (plan step
@@ -634,10 +704,12 @@ _FENCED_MODULE_RULINGS = {
             # that turns the list into a balance-at-T stays seam-private
             # (``balance_at._fold``).
             "dated_deltas",
-            # A date-bounded loader of settled payments -- their transfers' legs
-            # since plan step balance:X-bi-6-4b.  It selects records, and
-            # carries no balance of any kind.
-            "confirmed_shadows_through",
+            # ``confirmed_shadows_through``, a date-bounded loader of settled
+            # payments' legs, was ruled here until plan task plan#4002 deleted
+            # it: the pass's bound is applied to the loan's mapped record
+            # (``load_loan_record_as_of`` over ``recorded_stream_of``).  Its entry
+            # goes in the same edit, for the reason the ``row_valuation``
+            # entry gives.
             # ``payment_installments``, the payment feed's DATE half (plan step
             # balance:X-bl-2a), was ruled here on that loader's ground until
             # plan task plan#3389 deleted it (plan step recurrence:R16-e).  Its
@@ -687,15 +759,6 @@ _FENCED_MODULE_RULINGS = {
         # the confirmed view).  Its docstring names both.  Same classification
         # and the same reason as ``scenario_id``: an id, not a balance.
         "scenario_id_or_none",
-        # The read pass's ONE remaining memo handle, un-FENCED at D3 and ruled
-        # a NON-producer: ``loan_walk`` hands the leaf's public FACTS
-        # (``walk_loan_ledger``'s own ruling), and the fold that would turn
-        # them into money is seam-private (plan step D-fold).  The RESOLUTION,
-        # PLAN, and PAYOFF are pass-through data caches, not methods: their
-        # derivations live in the seam modules above this one (plan steps
-        # D-ctx-b / E1d-a), which is where a public balance producer would have
-        # to be born to be reachable, and W9910 owns that.
-        "loan_walk",
         # The read pass's PAY CALENDAR memo, and the reporting window read off
         # it (plan step C2-c).  Both NON-producers, on the same ground
         # ``loan_walk`` stands on: a calendar is the owner's paydays with the
@@ -737,11 +800,35 @@ _FENCED_MODULE_RULINGS = {
         # render's paychecks twice.
         "paychecks",
     })),
+    # The context's LOAN memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`), split
+    # out of ``_context`` as a mixin ``BalanceContext`` inherits, in ruling
+    # R-BAL146's shape (task plan#5011).  A public method here is a public
+    # method OF THE CONTEXT, so it is classified by the entry above's rule;
+    # each ruling moved here verbatim with its method.
+    "app.services.balance_at._loan_memos": (frozenset(), frozenset({
+        # The read pass's ONE remaining memo handle, un-FENCED at D3 and ruled
+        # a NON-producer: ``loan_walk`` hands the leaf's public FACTS
+        # (``walk_loan_ledger``'s own ruling), and the fold that would turn
+        # them into money is seam-private (plan step D-fold).  The RESOLUTION,
+        # PLAN, and PAYOFF are pass-through data caches, not methods: their
+        # derivations live in the seam modules above this one (plan steps
+        # D-ctx-b / E1d-a), which is where a public balance producer would have
+        # to be born to be reachable, and W9910 owns that.
+        "loan_walk",
+        # One loan's stored contract off the pass's memo, the account bound to
+        # the pass's owner first (plan step recurrence:R16-f, finding REC-559):
+        # ``contract_of``'s ruling above.  Rows and terms, no balance.
+        "loan_contract",
+        # The record that walk replays, parted by the pass's day (plan step
+        # recurrence:R16-f): the leaf's public ``load_loan_record_as_of``,
+        # memoized, on ``loan_walk``'s ground.  Events before any replay.
+        "loan_record",
+    })),
     # The context's RECURRENCE memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`),
     # split out of ``_context`` as a mixin ``BalanceContext`` inherits (ruling
     # R-BAL146).  A public method here is a public method OF THE CONTEXT, so it
-    # is classified by the entry above's rule; these three rulings moved here
-    # verbatim with their methods.
+    # is classified by the entry above's rule; every ruling but
+    # ``read_books_of``'s moved here verbatim with its method.
     "app.services.balance_at._recurrence_memos": (frozenset(), frozenset({
         # The read pass's RECURRENCE memo (plan step R16-b-2, ruling R-R67's
         # one-walk consequence): what one rule MEANS against the owner's
@@ -762,6 +849,11 @@ _FENCED_MODULE_RULINGS = {
         # the same ground: a cadence, a first occurrence, a bound, one more
         # DATE, a flag and a card's due DATES, no money anywhere in the value.
         "resolved_for",
+        # ``resolved_for``'s books read, over many definitions before any is
+        # resolved (card plan#4524, ruling plan#4626).  It returns NOTHING:
+        # it fills the pass's memo of the DAY each account's books start, the
+        # one ``resolved_for`` reads, through ``cash_ledger.books_starts``.
+        "read_books_of",
         # The read pass's OCCURRENCE-WALK memo (plan step recurrence:R7d-f-2,
         # ledger row N-513's remedy): every occurrence a resolved recurrence
         # names on the owner's calendar, walked once per pass and split by its
@@ -771,38 +863,6 @@ _FENCED_MODULE_RULINGS = {
         # a public leaf below this seam that answers the identical value for
         # the same inputs.
         "placements_of",
-    })),
-    # The loan-payment LOADER module (:data:`_LOAN_PAYMENT_SEAM_MODULES`).  It
-    # was "the one reader-allowlisted module outside the defining package" until
-    # plan step E1d-b took it off that allowlist with ``confirmed_loan_view``; the
-    # scope stays on the surviving ground (see the constant's comment): a PUBLIC
-    # module holding ingredients of a loan balance -- the whole loaded
-    # ``LoanContext`` -- outside W9910's protection, so a public balance wrapper
-    # born here would still be the N-28 shape.
-    "app.services.loan_payment_service": (frozenset(), frozenset({
-        # The loan-context loader: rate changes and escrow lines -- inputs a
-        # resolution is built FROM, no balance.
-        "load_loan_context",
-        # ``get_payment_history`` (the payment ROWS, priced), ``compute_contractual_pi``
-        # (the contractual P&I sizing rule) and ``prepare_payments_for_engine``
-        # (the escrow-subtraction floor and the slot assignment) were ruled here
-        # as non-producers until plan task plan#3388 DELETED all three with the
-        # payment list (ruling R-R93).  Their entries go in the same edit: a
-        # ruling for a name its module no longer defines would silently un-fence
-        # whatever name later takes it (findings N-28 / N-31), which is what
-        # ``test_classification_sets_match_the_real_fenced_modules`` catches.
-        # ``live_cash`` / ``derive_cash`` / ``config_by_transfer`` /
-        # ``loan_pricing`` were ruled HERE until plan step X-au-g-2a moved
-        # amount rule 4's producer down into ``cash_ledger`` -- and X-au-g-2c-2
-        # then DELETED two of the four, so only ``derive_cash`` and
-        # ``loan_pricing`` still have entries anywhere.  Their rulings
-        # moved with them to the ``app.services.cash_ledger`` entry above --
-        # the names did not change STANDING, only address, and the one wording
-        # change is named there rather than passed off as a copy.  Said out
-        # loud because a name silently leaving a fenced module's ruled set is
-        # the failure mode this registry exists to prevent (findings N-28 /
-        # N-31), and a reader who remembers them here needs to be told where
-        # they went rather than concluding they were dropped.
     })),
     # The recurring DEFINITION reader (:data:`_RECURRING_DEFINITION_MODULES`).
     # An EMPTY producer set, and it is a strong claim rather than a weak one:
@@ -818,11 +878,11 @@ _FENCED_MODULE_RULINGS = {
         # credit_card:CC-6): the account-type door's refusal and the terms
         # doors' re-placing of their rows.  Rows, not figures.
         "due_date_repeats_into",
-        # The same rows from EITHER side of the account (plan step
-        # pay_calendar:C9): the definitions the cash fold's estimated tier
-        # walks past the last saved paycheck.  Rows, not figures; the seam
-        # prices them.
-        "active_recurring_transfer_templates_on",
+        # The same rows for the OWNER, every account's at once (plan step
+        # pay_calendar:C9, card plan#4524): the definitions the cash fold's
+        # estimated tier walks past the last saved paycheck.  Rows, not
+        # figures; the seam prices them.
+        "owners_active_recurring_transfer_templates",
         # The other direction: which ACCOUNT a definition pays into.  A row off
         # the template's own FK column, moved here from ``loan_recurrence_sync``
         # at plan step R16-b-2 (ruling R-R70) so the balance seam's identity
@@ -855,28 +915,32 @@ _FENCED_MODULE_RULINGS = {
     # day it is written; every public name is a ruled non-producer, and a new
     # balance-at-T born here errors at its definition.
     "app.services.loan_resolver": (frozenset(), frozenset({
-        # The state producer: payment, rate, committed schedule, life-of-loan
-        # interest.  Its balance field was DELETED at plan step D2a; the
-        # schedule rows it carries are the sanctioned display class.
+        # The state producer: payment and rate.  Its balance field was DELETED
+        # at plan step D2a, and its schedule and life-of-loan interest at plan
+        # step recurrence:R16-f.
         "resolve_loan",
-        # The scenario composer: the confirmed view's history rows + projected
-        # forward slices (schedule ROWS and aggregate interest, no balance-at-T).
-        "compute_payoff_scenarios",
-        # Rate-period machinery: the period set and the projection's terms
-        # off it -- contract terms, not balances.  The level P&I and the
-        # annual rate of the period containing a date
-        # (``compute_monthly_payment_baseline``, ``current_rate_baseline``)
-        # were ruled here too until plan task plan#3498 deleted them
-        # (ruling plan#3496); their entries go in the same edit, for the
-        # reason the ``row_valuation`` entry gives.
-        "resolve_periods",
-        "engine_terms",
+        # ``compute_payoff_scenarios``, the loan page's composer, was ruled here
+        # until plan task plan#4006 deleted it; its entry went in the same edit,
+        # for the reason the ``row_valuation`` entry gives.
+        # Rate-period machinery was ruled here: the period set
+        # (``resolve_periods``), until plan step recurrence:R16-f moved its
+        # builder to ``app.services.loan_ledger``, whose entry rules it now;
+        # the level P&I and the annual rate of the period
+        # containing a date (``compute_monthly_payment_baseline``,
+        # ``current_rate_baseline``), until plan task
+        # plan#3498 deleted them (ruling plan#3496); and the amortization
+        # engine's projection terms off the period set (``engine_terms``)
+        # until plan step recurrence:R16-f deleted them with the projection;
+        # each entry went in the same edit, for the reason the
+        # ``row_valuation`` entry gives.
         # How the note accrues interest: the stored convention id read back as
         # its enum member (plan step recurrence:R16-d) -- a contract term, the
         # furthest thing from a balance.
         "accrual_convention",
-        # The latest anchor FACT (a user-asserted row plus its date) -- the
-        # same ruling ``resolve_anchor`` carries on the cash side.
-        "select_latest_anchor",
+        # ``select_latest_anchor`` -- the latest anchor FACT, ``resolve_anchor``'s
+        # ruling on the cash side -- was ruled here until plan task plan#4165
+        # deleted it (the contract's old forward, its last reader, went at plan
+        # step recurrence:R16-f); dropped rather than left, for the reason the
+        # ``row_valuation`` entry gives.
     })),
 }

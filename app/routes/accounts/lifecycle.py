@@ -55,6 +55,7 @@ from app.routes._transfer_lifecycle import (
 from app.routes.accounts._bp import accounts_bp
 from app.services import (
     card_payoff,
+    carry_link,
     definition_delete,
     transfer_service,
 )
@@ -589,7 +590,10 @@ def hard_delete_account(account_id):
         transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
 
     # Step 2: delete remaining Transaction rows (soft-deleted ghosts
-    # whose RESTRICT FK would block the account deletion).
+    # whose RESTRICT FK would block the account deletion).  An envelope on
+    # another account may have been carried into one before the definition's
+    # account moved back, so each lets go first (plan step balance:X-ax).
+    carry_link.release_carries_into(Transaction.account_id == account_id)
     db.session.query(Transaction).filter(
         Transaction.account_id == account_id,
     ).delete(synchronize_session="fetch")
@@ -637,8 +641,7 @@ def hard_delete_account(account_id):
     db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
     # A loan's stored per-loan chart rows were cleared here, ahead of the
     # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until plan task
-    # plan#3133: migration ``d913d743c78c`` emptied the stored ledger's tables
-    # and no door writes them, so no row can hold the delete (ruling plan#3068).
+    # plan#3133, and plan step plan#2915 dropped that table with its key.
 
     # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
     # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must

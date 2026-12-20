@@ -66,8 +66,9 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
     """Return a $120.00 bill settled from *tender* on *day*, committed.
 
     The bill's own account is *account*, the seed's Checking when ``None``.
-    A payment may be paid from its row's own account, the owner's checking
-    account or a credit card.
+    A payment may be paid from its row's own account or any account of the
+    owner's that holds cash, never a card but the row's own (ruling
+    plan#3227).
     """
     template = make_expense_template(
         _db.session, seed_user, amount="120.00", name="Hotel",
@@ -101,15 +102,24 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     ):
         """A $120.00 card payment moved to Checking: the card still reads -$500.00.
 
-        The card opens at -$500.00, asserted on its opening day, and the bill
-        is settled from it that day, so the assertion absorbs it: the card's
-        lines are the -500.00 opening, the -120.00 payment and a +120.00
-        true-up.  Moved to Checking, the card's records hold no payment, so
-        its true-up returns to 0.00 and Checking carries the payment on top
-        of its 2024 opening:
+        The card opens at -$500.00, asserted on its opening day, and a bill on
+        Checking is put on the card that day, so the assertion absorbs it: the
+        card's lines are the -500.00 opening, the -120.00 payment and a
+        +120.00 true-up.  Moved to Checking, the card's records hold no
+        payment, so its true-up returns to 0.00 and Checking carries the
+        payment on top of its 2024 opening:
 
             card     -500.00 opening + 0.00 true-up = -500.00
             Checking 1,000.00 opening - 120.00 payment = 880.00
+
+        The bill reaches the card by a Credit press with the opening day
+        typed, which stores what a settle naming the card under "Paid from"
+        stored until plan task plan#3232 (ruling plan#3227 refuses a card
+        there): Paid, its payment on the card, the row on Checking.  Rows
+        paid from a card before then hold that shape too.  The row stays on
+        Checking so the account the payment leaves is one the row does not
+        name (the card's 593ce70db re-expressed this case so in the file it
+        was moved from).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -119,9 +129,16 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             )
             _db.session.commit()
             # On the card's opening day, so the opening ABSORBS the payment.
-            row = _settled_bill_paid_from(
-                seed_user, seed_periods[0], card, _opening_day(card),
+            row = generate_row_of(make_expense_template(
+                _db.session, seed_user, amount="120.00", name="Hotel",
+                category_key="Rent",
+            ), seed_periods[0])
+            _db.session.commit()
+            transaction_service.mark_as_credit(
+                row, card_account_id=card.id, day=_opening_day(card),
             )
+            _db.session.commit()
+            assert row.covering_movements[0].account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(
                 _db.session, card.id, scenario_id,

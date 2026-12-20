@@ -28,10 +28,9 @@ above this module.  An AMORTIZING account with no ``LoanParams`` does reach
 here, and models no return, so it is its cash fold -- the same degrade the
 seam's scalar makes.
 
-The cockpit's forward net-worth trend PROJECTS investment and retirement
-growth forward, and that forward WHAT-IF keeps ``growth_engine`` (ruling R-U);
-what moved here is the balance-at-T half.  The loan SCHEDULE bundle
-(``DebtSchedule``, with ``generate_debt_schedules`` and the rows accessor
+The cockpit's forward net-worth trend reads investment and retirement accounts
+off this same replay, run forward (plan task plan#4845, ruling plan#4198).
+The loan SCHEDULE bundle (``DebtSchedule``, with ``generate_debt_schedules`` and the rows accessor
 ``debt_schedule_rows``) lived here for that trend's history gate until plan
 step recurrence:R16-c-2, where ruling R-R112 gates every loan from its
 recorded start instead; no schedule is read there now, so the three went
@@ -234,8 +233,8 @@ def build_account_balance_map(
     question asked once (ruling R-AD).
 
     **What that replaced, and why the branches were the defect rather than the
-    structure.**  The ladder here routed INVESTMENT to
-    ``growth_engine.project_balance`` spliced over a cash base by a preference
+    structure.**  The ladder here routed INVESTMENT to a per-period growth
+    projection spliced over a cash base by a preference
     order, APPRECIATING to an appreciation curve over a flat anchor carry, and
     INTEREST to a second pass over a finished base map.  The splice overrode 12
     of the 15 balance assertions the three modelled accounts actually carry

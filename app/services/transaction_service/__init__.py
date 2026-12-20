@@ -10,8 +10,8 @@ pattern in ``app/services/entry_service.py``.
 :func:`settle_transaction` is ruling **R-FA**'s verb -- what settling a row
 MEANS, amount and status and ledger together.  :func:`settle_from_entries` is
 the envelope PRIMITIVE underneath it, and it stays public for
-``carry_forward_service``, which settles a BATCH and must reconcile the ledger
-after its ``no_autoflush`` block, so it owns that act itself.
+``carry_forward_service``, which settles a BATCH and names the row each
+envelope's unspent budget rolls into (plan step ``balance:X-ax``).
 
 **Beside them sits :func:`apply_requested_status`, which is not a settle entry
 point but the route layer's ONE status entry point.**  A door states the status
@@ -41,12 +41,12 @@ the split that made `pay_period_locks` (**N-156**), `anchor_service`
 (**N-201**) and `pay_period_write` (pay-calendar **P31**).  Every one of those
 rows says the same thing: three lines of headroom is not a design, and the
 structural answer is a package with one private leaf per verb.  Plan step
-X-f2-c3 is the change that had to buy the room -- it publishes
-:func:`settle_amount`, the figure a tick will book, so the panel and the verb
-cannot show and book two different numbers (**N-231**) -- so it
-makes the shape rather than shaving prose a fifth time.
+X-f2-c3 is the change that had to buy the room -- it publishes the figure a
+tick will book (:func:`settle_amounts_by_key` since plan step plan#4093), so
+the panel and the verb cannot show and book two different numbers
+(**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
-SEVEN leaves, cut by what each DECIDES rather than by size:
+EIGHT leaves, cut by what each DECIDES rather than by size:
 
 * :mod:`._status_rules` -- which settled status a row's TYPE takes, what a
   dropdown may therefore offer, and what a status it posts back means;
@@ -55,10 +55,13 @@ SEVEN leaves, cut by what each DECIDES rather than by size:
   every settle door shares.  Split off at plan step X-au-j, when the CC-payback
   refusal pushed ``_settle`` past the cap and this docstring's own sentence
   about headroom decided how;
-* :mod:`._settle` -- what settling a row means: the amount, the verb, and the
-  envelope primitive.  The amount and the echo rule are asked of a PARENT,
-  a row or a transfer (ruling **plan#1983**), so the transfer service's
-  settle books and offers through them;
+* :mod:`._settle` -- what settling a row means: the amount and the verb.  The
+  amount and the echo rule are asked of a PARENT, a row or a transfer (ruling
+  **plan#1983**), so the transfer service's settle books and offers through
+  them;
+* :mod:`._envelope_close` -- the envelope primitive the verb calls when a row
+  holds purchases and carry-forward calls directly, split off when plan step
+  ``balance:X-ax`` took ``_settle`` past the cap;
 * :mod:`._door` -- what a DOOR's requested status means, which is a settle for
   one direction and the mechanics alone for every other;
 * :mod:`._credit` -- what pressing CREDIT means: a settle with the card as its
@@ -98,6 +101,7 @@ from app.services.transaction_service._door import (
     StatedRecord,
     apply_requested_status,
 )
+from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
@@ -110,8 +114,8 @@ from app.services.transaction_service._settle import (
     is_correction,
     retained_amount,
     retained_amounts_by_key,
-    settle_amount,
-    settle_from_entries,
+    settle_amounts_by_key,
+    settle_amounts_by_key_or_none,
     settle_transaction,
 )
 from app.services.transaction_service._status_rules import (
@@ -145,7 +149,8 @@ __all__ = [
     "requested_status_id",
     "retained_amount",
     "retained_amounts_by_key",
-    "settle_amount",
+    "settle_amounts_by_key",
+    "settle_amounts_by_key_or_none",
     "settle_from_entries",
     "settle_transaction",
     "settled_status_id",

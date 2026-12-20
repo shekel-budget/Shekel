@@ -40,10 +40,10 @@ leakage**: 26 enum classes and 6 stdlib bindings that were public names only
 because they were imported at the top of one file.  Measured across the whole
 repository before the split: 0 references to any of them through this
 namespace.  ``__all__`` is therefore the surface, and
-``tests/test_ref_cache.py`` pins it -- without that, a name dropped from the
-re-export block would surface only as an ``AttributeError`` in whatever test
-happened to call it, and two of these accessors have no caller at all to raise
-one.
+``tests/test_ref_cache/test_the_cache_and_the_statuses.py`` pins it -- without
+that, a name dropped from the re-export block would surface only as an
+``AttributeError`` in whatever test happened to call it, and two of these
+accessors have no caller at all to raise one.
 
 **The cap is a forcing function, not a ceiling to raise** (the planning
 conventions' rule 4's own argument, applied to code): the real pressure is that these
@@ -73,12 +73,7 @@ from ._accessors import (
     employer_contribution_type_id,
     goal_mode_id,
     income_unit_id,
-    ledger_account_class_id,
-    ledger_account_kind_id,
-    ledger_class_is_debit_normal,
     loan_anchor_source_id,
-    posting_kind_id,
-    posting_source_id,
     raise_type_id,
     raise_type_member,
     role_id,
@@ -127,13 +122,8 @@ __all__ = [
     "goal_mode_id",
     "income_unit_id",
     "init",
-    "ledger_account_class_id",
-    "ledger_account_kind_id",
-    "ledger_class_is_debit_normal",
     "loan_anchor_source_id",
     "period_placement_id",
-    "posting_kind_id",
-    "posting_source_id",
     "raise_type_id",
     "raise_type_member",
     "recurrence_unit_has_day_of_month",

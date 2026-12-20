@@ -45,6 +45,7 @@ join in ``transfer_legs``.
 
 from dataclasses import dataclass
 
+from sqlalchemy import false, or_
 from sqlalchemy.orm import InstrumentedAttribute, Query
 from sqlalchemy.sql.expression import ColumnElement
 
@@ -91,17 +92,34 @@ def holds_a_movement():
     return Transaction.entries.any()
 
 
+def holds_a_carry():
+    """Return the clause selecting a row an envelope's unspent budget rolled into.
+
+    Carry Forward Unpaid links the envelope to the row
+    (``Transaction.carried_from``, plan step ``balance:X-ax``), whose plan is
+    then more than its definition's price.  A row's question alone: no
+    transfer is carried into.
+
+    Returns:
+        An ``EXISTS`` clause correlated to ``Transaction``.
+    """
+    return Transaction.carried_from.any()
+
+
 def holds_nothing():
-    """Return the clause that keeps every row holding a movement OUT of a scope.
+    """Return the clause that keeps every row holding something OUT of a scope.
 
     The archives' (ruling **R-CC63**: "Archive hides only rows that hold
     nothing"), added to the ``Transaction`` query a bulk soft-delete runs
-    over: :func:`holds_a_movement`, negated.
+    over: neither :func:`holds_a_movement` nor, since plan step
+    ``balance:X-ax``, :func:`holds_a_carry` -- archiving an item would
+    otherwise take money rolled over from another paycheck out of the plan
+    without naming it.
 
     Returns:
-        A ``NOT EXISTS`` clause correlated to ``Transaction``.
+        A clause over ``Transaction``, correlated to it.
     """
-    return ~holds_a_movement()
+    return ~or_(holds_a_movement(), holds_a_carry())
 
 
 def transfer_holds_nothing():
@@ -120,7 +138,7 @@ def transfer_holds_nothing():
 
 @dataclass(frozen=True)
 class HeldMovements:
-    """What a set of rows holds that makes it history: payments, purchases, or both.
+    """What a set of rows holds that keeps it: payments, purchases, carried money.
 
     The answer of the ``*_holding_movements`` family, carrying the one thing
     each door's sentence needs beyond yes / no -- WHICH kind of movement, so
@@ -128,7 +146,9 @@ class HeldMovements:
     holds") rather than calling an unpaid envelope's purchase payment history.
     A PAYMENT is a settle's covering movement (``covers_settlement``), kept
     un-dated across a revert (ruling **R-BAL61**); a PURCHASE is everything
-    else a person or the bank recorded.
+    else a person or the bank recorded.  A CARRY is no movement: it is an
+    earlier envelope's unspent budget, rolled into the row
+    (:func:`holds_a_carry`).
 
     Attributes:
         payment: Any held movement is a payment.
@@ -138,22 +158,46 @@ class HeldMovements:
             as the owner sees them: a TRANSFER once for its two legs, live
             by its own ``is_deleted``, so a transfer whose two legs each
             hold its payment is one.
+        carry: Any row holds money carried from another paycheck.  Never, for
+            a transfer.
     """
 
     payment: bool
     purchase: bool
     live_rows: int
+    carry: bool = False
 
     def __bool__(self) -> bool:
         """Whether anything is held at all."""
-        return self.payment or self.purchase
+        return self.payment or self.purchase or self.carry
 
     @property
     def noun(self) -> str:
-        """The sentence's object: 'a recorded purchase', payment, or both."""
+        """The sentence's object: 'a recorded purchase', and each other kind held."""
+        return self._kinds(
+            "a recorded payment and purchase", "a recorded payment",
+            "a recorded purchase",
+        )
+
+    def _kinds(self, both: str, payment: str, purchase: str) -> str:
+        """Return what is held, in the caller's words for the two movements.
+
+        Args:
+            both: The words for a payment and a purchase together.
+            payment: The words for payments alone.
+            purchase: The words for purchases alone.
+
+        Returns:
+            Those words, with the carried money said after them.
+        """
+        said = []
         if self.payment and self.purchase:
-            return "a recorded payment and purchase"
-        return "a recorded payment" if self.payment else "a recorded purchase"
+            said.append(both)
+        elif self.payment or self.purchase:
+            said.append(payment if self.payment else purchase)
+        if self.carry:
+            said.append("money carried from another paycheck")
+        return " and ".join(said)
 
     def stays(self, thing: str, *, named: bool) -> str:
         """The clause saying which kept rows stay: '' when none is live.
@@ -177,10 +221,10 @@ class HeldMovements:
         if self.live_rows == 1:
             what = self.noun if named else "it"
             return f"the {thing} holding {what} stays on your budget"
-        if self.payment and self.purchase:
-            what = "recorded payments and purchases"
-        else:
-            what = "recorded payments" if self.payment else "recorded purchases"
+        what = self._kinds(
+            "recorded payments and purchases", "recorded payments",
+            "recorded purchases",
+        )
         return (
             f"the {self.live_rows} {thing}s holding {what} stay on your budget"
         )
@@ -191,7 +235,8 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
 
     The row body of the ``*_holding_movements`` family, and the archives'
     own receipt (what :func:`holds_nothing` kept): :func:`_held` over every
-    movement under a matching row.
+    matching row that holds something, each with its movements.  An OUTER
+    join, since a row may hold carried money and no movement.
 
     Args:
         *row_scope: Clauses over ``Transaction`` selecting the rows the door
@@ -202,39 +247,44 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
         The rows' :class:`HeldMovements`.
     """
     return _held(
-        db.session.query(TransactionEntry)
-        .join(TransactionEntry.transaction)
-        .filter(*row_scope),
+        db.session.query(Transaction)
+        .outerjoin(Transaction.entries)
+        .filter(*row_scope, ~holds_nothing()),
         unit=Transaction.id,
         live=Transaction.is_deleted.is_(False),
+        carry=holds_a_carry(),
     )
 
 
 def _held(
-    entries: Query, *, unit: InstrumentedAttribute, live: ColumnElement,
+    holding: Query, *, unit: InstrumentedAttribute, live: ColumnElement,
+    carry: ColumnElement,
 ) -> HeldMovements:
-    """Return the :class:`HeldMovements` of *entries*, in ONE statement.
+    """Return the :class:`HeldMovements` of *holding*, in ONE statement.
 
-    One aggregate, so the three facts come back together.  ``bool_or`` over
-    no movements is NULL, read as ``False``.
+    One aggregate, so the four facts come back together.  ``bool_or`` over
+    nothing is NULL, read as ``False``.
 
     Args:
-        entries: An unexecuted query of ``TransactionEntry`` joined to the
-            unit that holds them.
+        holding: An unexecuted query of the units that hold something, joined
+            to the ``TransactionEntry`` movements they hold.
         unit: The column whose distinct values ``live_rows`` counts -- a
             row's id, or a transfer's.
         live: The clause saying a unit is not soft-deleted.
+        carry: The clause saying a unit holds carried money.
 
     Returns:
-        The entries' :class:`HeldMovements`.
+        The units' :class:`HeldMovements`.
     """
-    payment, purchase, live_rows = entries.with_entities(
+    payment, purchase, carried, live_rows = holding.with_entities(
         db.func.bool_or(TransactionEntry.covers_settlement),
         db.func.bool_or(TransactionEntry.covers_settlement.is_(False)),
+        db.func.bool_or(carry),
         db.func.count(db.distinct(unit)).filter(live),
     ).one()
     return HeldMovements(
         payment=bool(payment), purchase=bool(purchase), live_rows=live_rows,
+        carry=bool(carried),
     )
 
 
@@ -297,6 +347,7 @@ def transfers_holding_movements(*transfer_scope: ColumnElement) -> HeldMovements
         transfer_legs.held_transfer_entries(*transfer_scope),
         unit=Transfer.id,
         live=Transfer.is_deleted.is_(False),
+        carry=false(),
     )
 
 

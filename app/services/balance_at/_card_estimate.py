@@ -5,7 +5,7 @@ occurrence is priced the way its row would be) and plan#4547 (a card's
 payments are one walk on its own balance).  A card's worked-out payment is
 priced off what the card owes, and each priced payment joins what the next
 one reads (:mod:`._card_payment`), so no leaf can price one occurrence of it
-alone: ``cash_ledger.definition_cash`` refuses it by name.  Past the last
+alone: ``cash_ledger.definition_cash_by_row`` refuses it by name.  Past the last
 saved paycheck no row exists for the plan to price, so the card's fold goes on
 pricing here, by the same rule and the same loop
 (:meth:`~._card_payment.CardPayments.priced_after_the_plan`).
@@ -13,8 +13,9 @@ pricing here, by the same rule and the same loop
 **One walk on the card's own balance.**  Saved rows first, as the plan
 prices them, then each occurrence the payment's definition owes on a
 projected paycheck that no row answers, in date order, each joining what the
-next one reads.  An occurrence is placed and dated by the seam's one
-definition walk (:func:`~._definition_walk.unwritten_occurrences`), a repeat
+next one reads.  An occurrence is placed and dated by the pass's one walk of
+every definition the owner has
+(:func:`~._owner_definitions.owed_past_the_schedule`), a repeat
 on each statement's due date through the card's due dates the pass attaches
 (plan#2787), and it is the payment one builder makes of a row too
 (:func:`~._card_payment_rule._payment_of`).  It reads the card's running
@@ -70,6 +71,7 @@ from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrences
 from app.utils.dates import CALENDAR_DATE_MAX
 from app.utils.money import ZERO
+from app.utils.plan_landing import landing_day
 
 from ._card_credits import _Credit
 from ._card_payment import CardPayments
@@ -80,12 +82,8 @@ from ._cash_estimate import (
     PricedOccurrence,
     past_the_last_saved_paycheck,
 )
-from ._definition_walk import (
-    UnwrittenOccurrence,
-    WalkedPaychecks,
-    unwritten_occurrences,
-)
-from ._landing import landing_day
+from ._definition_walk import UnwrittenOccurrence
+from ._owner_definitions import owed_past_the_schedule
 
 _ONE_DAY = timedelta(days=1)
 
@@ -386,10 +384,7 @@ class CardEstimate:
             (
                 (template, unwritten)
                 for template in definitions
-                for unwritten in unwritten_occurrences(
-                    template, ctx, through=reach,
-                    paychecks=WalkedPaychecks.PROJECTED,
-                )
+                for unwritten in owed_past_the_schedule(template, ctx, through=reach)
             ),
             key=lambda pair: (_dated_on(pair[1]), pair[0].id),
         )

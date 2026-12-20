@@ -32,7 +32,7 @@ from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.money import ZERO
 
-from ._cash_plan import _CashPlan, _item_net, dated_on_a_card
+from ._cash_plan import _CashPlan, dated_on_a_card
 from ._statements_due import NextCardPayment
 
 
@@ -279,9 +279,10 @@ def _recorded_credits(
 def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     """Return the money the card's plan brings in, its worked-out rows aside.
 
-    Valued one item at a time, because the rule reads each credit's own two
-    days: an item landing by ruling R-G here (:func:`~._cash_plan._item_net`),
-    and one counted from its own date at the plan's one price for it
+    Listed one item at a time, because the rule reads each credit's own two
+    days, each at the plan's one price for it
+    (:attr:`~._cash_plan._CashPlan.deltas`): an item landing by ruling R-G
+    here, and one counted from its own date
     (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`).
 
     Args:
@@ -292,7 +293,7 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
         One :class:`_Credit` per planned item worth more than zero.
     """
     dated = [
-        (item, dated_on_a_card(item, calendar), lands_on, _item_net(item, plan.basis))
+        (item, dated_on_a_card(item, calendar), lands_on, plan.deltas[item])
         for lands_on, items in plan.by_day.items()
         for item in items
     ]

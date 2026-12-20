@@ -2,7 +2,7 @@
 
 Plan step **X-au-b**'s oracle, rebuilt at **X-bl-1** under ruling **R-JF**: for
 EVERY row in a database -- not a sample, not the contributing ones, not the
-projected ones -- :func:`app.services.cash_ledger.resolve_transaction_amount`
+projected ones -- :func:`app.services.cash_ledger._amount_source._resolve_transaction_amount`
 answers from exactly the SOURCE the row's declaration names, or the run fails
 naming the rows where it does not.
 
@@ -11,7 +11,7 @@ it by deleting the resolver.**  With the whole body replaced by
 ``return txn.estimated_amount`` the agreement pass reported *997 rows, 0
 mismatches, OK* (2026-08-12, pre-cutover).  It has to: the app's published
 answer IS this resolver (``cash_ledger.amounts_by_key`` is
-``{row.id: resolve_transaction_amount(row, basis)}``), so comparing the two
+``{row.id: _resolve_transaction_amount(row, basis)}``), so comparing the two
 compares a value with itself.  That is the harness question
 ``docs/plans/verification.md`` standard 3 asks -- *can it SEE the code under
 test?* -- answered no, and a free pass that reads as proof is what standard 4's
@@ -319,9 +319,9 @@ from app.models.transaction import Transaction
 from app.services import template_amount_service
 from app.services.cash_ledger import (
     AmountRule,
+    amounts_by_key,
     derived_amount_basis,
     amount_rule,
-    resolve_transaction_amount,
 )
 from tests.manual._amount_resolver_perturbations import (
     _OWN_COLUMN,
@@ -339,6 +339,11 @@ def _money(value):
 def _resolved_or_refusal(txn, basis):
     """Return ``(amount, refusal)`` for one row -- exactly one of them is None.
 
+    The row is asked of the set door, ``cash_ledger.amounts_by_key``, alone,
+    since plan step plan#4093 (ruling plan#4123: callers price a set), so a
+    refusal is still one row's and never its group's; it asked
+    ``resolve_transaction_amount`` until then, which the door answers with.
+
     Args:
         txn: The Transaction to price.
         basis: Its account's AmountBasis.
@@ -347,7 +352,7 @@ def _resolved_or_refusal(txn, basis):
         The resolved Decimal and ``None``, or ``None`` and the refusal message.
     """
     try:
-        return resolve_transaction_amount(txn, basis), None
+        return amounts_by_key([txn], basis)[txn.id], None
     except AmountUnresolvable as exc:
         return None, str(exc)
 

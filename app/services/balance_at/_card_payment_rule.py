@@ -39,8 +39,7 @@ from app.services.card_statement import (
 from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
-
-from ._landing import landing_day
+from app.utils.plan_landing import landing_day
 
 _ONE_DAY = timedelta(days=1)
 

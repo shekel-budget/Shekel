@@ -16,8 +16,7 @@ from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._ledger_reads import (
     account_net,
-    family_movement_ids,
-    net_posted_by_day,
+    net_booked_by_day,
     owner_worked_out_lines,
 )
 from tests._records_oracle import posted_purchase_effect
@@ -70,7 +69,7 @@ class TestApplyRequestedStatusTheDoorVerb:
             assert txn.settled_on == display_today()
             # The row's FAMILY (plan step X-bi-3a): the $100.00 is booked under
             # the covering movement the seam wrote, on today, its settle day.
-            assert net_posted_by_day(family_movement_ids(txn)) == {
+            assert net_booked_by_day(db.session, txn.scenario_id) == {
                 display_today(): Decimal("100.00"),
             }
             # effective_amount == estimated_amount == 100.00, nothing credited,
@@ -247,8 +246,8 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
                 "a figure correction moved the settle day"
             )
             # The worked-out ledger: what the row's records book, per day.
-            assert net_posted_by_day(
-                family_movement_ids(txn),
+            assert net_booked_by_day(
+                db.session, txn.scenario_id,
             ) == {day: Decimal("87.10")}
 
     def test_a_REVERT_carrying_a_figure_is_refused_and_changes_nothing(
@@ -271,10 +270,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             txn = self._settled_row(seed_user, seed_periods[0])
             # The LEDGER before, from the worked-out lines rather than the row --
             # see the archive test for why the row-tier reader is not an oracle.
-            # The row's FAMILY, its movements' entries: it read the row's own
-            # ``transaction_id`` link until card plan#1845 deleted it, which
-            # had found nothing since plan step ``balance:X-bi-4a``.
-            ledger_before = net_posted_by_day(family_movement_ids(txn))
+            ledger_before = net_booked_by_day(db.session, txn.scenario_id)
             assert ledger_before == {txn.settled_on: Decimal("100.00")}
 
             with pytest.raises(ValidationError) as exc:
@@ -286,7 +282,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             assert "has nothing to record" in str(exc.value)
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert settled_figure(txn) == Decimal("100.00")
-            assert net_posted_by_day(family_movement_ids(txn)) == ledger_before, (
+            assert net_booked_by_day(db.session, txn.scenario_id) == ledger_before, (
                 "a refused request posted to the ledger anyway"
             )
 

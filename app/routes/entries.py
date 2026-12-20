@@ -19,11 +19,13 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
 from app.routes._render_helpers import (
     fragment_amounts,
     fragment_cash_flow,
+    render_carried_into_cells,
     render_transaction_cell,
 )
 from app.schemas.validation import (
@@ -35,10 +37,6 @@ from app.services import entry_credit_workflow, entry_service
 from app.services.movement_account import purchase_choices
 from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
 from app.services.pay_calendar import FiledRow, calendar_for
-from app.services.settle_day import (
-    recorded_settle_day,
-    submitted_settle_day,
-)
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -407,14 +405,13 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     """Build the shared success response for an entries mutation.
 
     The refreshed entry list for the requesting surface plus, on the
-    OWNER's desktop popover surface only, an out-of-band re-render of
-    the parent transaction's grid cell.  An entry mutation changes the
-    cell's "spent / budget" progress display, but the request's primary
-    swap only replaces the entry list inside the popover -- without the
-    OOB fragment the on-grid amount stays stale until an unrelated
-    action re-renders the cell.
+    OWNER's desktop popover surface only, the grid cells the mutation moved,
+    out of band: the parent's ("spent / budget") and those of the rows its
+    budget was carried into (:func:`render_carried_into_cells`).  The primary
+    swap replaces only the list inside the popover, so without them the grid
+    shows old figures until it reloads.
 
-    Two gates on the fragment, both required:
+    Two gates on the fragments, both required:
 
     * ``host == ""`` -- the inline card surfaces (``"tp"``: mobile grid
       and companion page) have no ``#txn-cell-<id>`` element on the
@@ -443,6 +440,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     is_owner = txn.user_id == current_user.id
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
+        response += render_carried_into_cells(txn.rolled_into)
     return response, 200, {"HX-Trigger": "balanceChanged"}
 
 
@@ -593,8 +591,7 @@ def create_entry(txn_id):
 
     Validates input via EntryCreateSchema, delegates to
     entry_service.create_entry (a ticked purchase goes on the owner's card,
-    with no CC payback; a settled parent's purchases are closed, so no
-    figure is re-derived), then commits atomically.
+    with no CC payback), then commits atomically.
     Returns the refreshed entry list with a balanceChanged trigger
     (plus, on the desktop popover surface, the OOB grid-cell
     re-render -- see :func:`_entry_mutation_response`).
@@ -648,7 +645,7 @@ def create_entry(txn_id):
     # X-bi-3e-1, ruling R-BAL61): this is the add-purchase form, so a PERSON
     # wrote it, and the route says so with the figure rather than leaving the
     # door to read it off a day.  The key is REPLACED, not overwritten, for
-    # the reason ``_pair_the_posting_day`` gives for the day: the service
+    # the reason ``pair_the_posting_day`` gives for the day: the service
     # takes ``figure`` and would silently ignore an ``amount`` kwarg.
     data["figure"] = typed_figure(
         entry_service.purchase_amount(
@@ -783,121 +780,12 @@ def update_entry(txn_id, entry_id):
         )
         return _stale_entry_response(txn, host)
 
-    refusal = _compose_the_amount(data)
+    refusal = compose_the_amount(data, entry)
     if refusal is not None:
         return _error_entry_response(txn, refusal, host, status=422)
 
-    _pair_the_posting_day(data, entry)
+    pair_the_posting_day(data, entry)
     return _execute_entry_update(entry_id, txn, data, host, shown)
-
-
-def _compose_the_amount(data: dict[str, Any]) -> "str | None":
-    """Turn a submitted magnitude and direction into the stored figure.
-
-    :func:`_pair_the_posting_day`'s sibling, and it exists for the same reason:
-    the service takes ONE value where the form posts TWO controls, and the
-    route is where a submission becomes what the door accepts.
-
-    **The pair travels together -- both, or neither** (developer ruling
-    2026-09-01, plan step ``bank_import:X-gj-2b-3``).  The edit form renders
-    the amount box and the Charge/Refund control side by side and submits every
-    control it holds, so a browser sends both or (on a settled parent, where
-    neither is rendered) sends neither.  A submission carrying one without the
-    other is hand-made or stale, and it cannot be composed: an amount with no
-    direction has no sign, and guessing one either way writes money the owner
-    did not state.  It is REFUSED rather than defaulted, which is the same
-    choice ``_reject_incomplete_new_envelope`` makes about a new envelope
-    stated by halves.
-
-    ``direction`` is removed either way -- the service's ``_UPDATABLE_FIELDS``
-    names the columns an entry has, and direction is not one of them: it is
-    how a human says what the sign should be.
-
-    Args:
-        data: The loaded update payload, MUTATED in place.
-
-    Returns:
-        ``None`` when the payload is coherent, else the sentence to refuse it
-        with.
-    """
-    has_amount = "amount" in data
-    has_direction = "direction" in data
-    if has_amount != has_direction:
-        data.pop("direction", None)
-        return (
-            "An amount and whether it is a charge or a refund are one answer, "
-            "and this submission carried only one of them. Reopen the purchase "
-            "and save it again."
-        )
-    if has_amount:
-        # A PERSON typed it -- this is the entry PATCH -- and the figure says
-        # so (plan step X-bi-3e-1, ruling R-BAL61); ``figure`` is the key the
-        # door reads, as ``settle_day`` is for the day.
-        data["figure"] = typed_figure(
-            entry_service.purchase_amount(
-                data.pop("amount"),
-                records_a_refund=data.pop("direction") == entry_service.REFUND,
-            ),
-        )
-    return None
-
-
-def _pair_the_posting_day(
-    data: dict[str, Any], entry: TransactionEntry,
-) -> None:
-    """Replace a submitted ``settled_on`` with the PAIR the service takes.
-
-    Plan step **X-az**.  ``entry_service.update_entry`` writes the posting day
-    and the basis that says how that day is known as one
-    :class:`app.services.settle_day.SettleDay`, so a bare date is not something
-    it can accept: the two columns are welded by
-    ``ck_transaction_entries_settle_day_basis_pairing`` and there is one writer
-    for the pair.
-
-    **It is ECHO-AWARE, and that is not a nicety -- it is what stops this door
-    re-opening the defect the step closes.**  The purchase popover renders the
-    Posted date input on EVERY entry, prefilled with the stored day and OUTSIDE
-    the settled-parent guard (``_transaction_entries.html``), so on a closed
-    envelope it is the only editable control there is: an owner who opens the
-    row and saves re-submits the day it already carried.  Wrapping that
-    unconditionally as ``entered`` rewrote the reconcile panel's ``asserted``
-    upper BOUND as the owner's own typing -- with the day unchanged, so the
-    clearing link survived and nothing signalled it -- and
-    ``CandidateRow.expected_window`` then collapsed the purchase to a point at
-    the assertion day, out of reach of its own bank line.  Measured on
-    production 2026-08-22: **59 of 66 linked purchases, ``$4,173.07``**, one
-    innocuous save each.  The rule itself is
-    :func:`app.services.settle_day.submitted_settle_day`, shared with the two
-    status doors so all three read a re-submitted day the same way.
-
-    **A day that MOVED is ``entered``, and this is the only door that can say
-    so.**  It is the owner's own record -- no bank statement showed it and no
-    balance assertion bounds it.  The other two kinds are written elsewhere and
-    neither can reach this handler: the statement matcher passes ``observed``
-    through the same service door, and the reconcile panel's ``asserted`` days
-    go through its own bulk ``UPDATE``.
-
-    An explicit ``None`` is a real user act -- *"I ticked this as posted and the
-    statement does not actually show it"* -- and stays a ``None``, which clears
-    both columns.  **An EMPTY date input IS that ``None``**: the schema declares
-    ``settled_on`` ``allow_none``, and ``_normalize_empty_inputs`` maps ``""`` to
-    ``None`` for exactly such a field rather than dropping the key, which is what
-    ``EntryUpdateSchema``'s own comment says the flag is for.  It reaches here as
-    a present key carrying ``None``, and the echo rule is skipped for it because
-    an emptied box asserts a CHANGE rather than re-stating a day.
-
-    Args:
-        data: The schema-loaded PATCH payload, mutated in place.
-        entry: The purchase being PATCHed, for the pair it ALREADY records --
-            which is what the echo rule compares against.
-    """
-    if "settled_on" not in data:
-        return
-    submitted = data.pop("settled_on")
-    data["settle_day"] = (
-        None if submitted is None
-        else submitted_settle_day(submitted, recorded_settle_day(entry))
-    )
 
 
 @entries_bp.route(
@@ -921,7 +809,7 @@ def delete_entry(txn_id, entry_id):
     envelope holding one purchase).  The arm answers every refusal the door
     raises, as the purchase list's other refusals are answered, where the
     delete button stood: a purchase under a settled row whose close records a
-    fixed figure (``entry_service._refusals.removal_refusal``); a card
+    fixed figure (``entry_service.closed_purchases_refusal``); a card
     purchase whose payback has already settled, or whose removal would leave
     the row's card refunds larger than its card purchases
     (``entry_credit_workflow.sync_entry_payback``) -- the first reached in an

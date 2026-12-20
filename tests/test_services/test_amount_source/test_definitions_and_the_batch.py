@@ -14,18 +14,17 @@ from app.exceptions import AmountUnresolvable
 from app.models.transfer_template import TransferTemplate
 from app.services import salary_row_pricing
 from app.services.cash_ledger import (
+    AmountBasis,
     AmountRule,
     DefinitionRow,
     amount_rule,
     amounts_by_key,
     contributions_by_key,
-    definition_cash,
+    definition_cash_by_row,
     is_loan_payment_definition,
-    resolve_transaction_amount,
-    resolve_transfer_amount,
 )
 from app.services.cash_ledger import transfer_amount_rule
-from tests._test_helpers import add_txn, create_savings_account
+from tests._test_helpers import add_txn, create_savings_account, priced_alone
 from tests.test_services.test_card_payment_price import _card, _works_out
 from app.routes.grid._items import build_amount_maps
 from app.services.row_valuation import settled_contribution
@@ -42,6 +41,7 @@ from ._helpers import (
     _priced_transfer_template,
     _template_transfer,
     _loan_payment,
+    _derive_mode_payment_to_a_non_loan,
 )
 
 
@@ -55,14 +55,26 @@ def _row_of(xfer) -> DefinitionRow:
     )
 
 
+def _estimate(
+    row: DefinitionRow, basis: AmountBasis, subject: str = "the estimate",
+) -> Decimal:
+    """Price *row* as the estimate does: the definition set door, a set of one.
+
+    ``definition_cash_by_row`` takes the basis as its source (it asks for one
+    only when a loan payment is priced), so the case's basis is handed as a
+    source answering it.
+    """
+    return definition_cash_by_row({row: subject}, lambda: basis)[row]
+
+
 class TestTheDefinitionPriceIsTheRowsOwnRule:
-    """:func:`~app.services.cash_ledger.definition_cash`, plan step **R16-b-2** (R-R67).
+    """:func:`~app.services.cash_ledger.definition_cash_by_row`, plan step **R16-b-2** (R-R67).
 
     The balance seam's ESTIMATED loan tier prices an occurrence no row answers
     yet, and the estimate must be what the row would resolve to -- or the
     loan's payoff moves the moment generation writes the row.  Each test
     prices a WRITTEN transfer twice: through the row's own rule and through
-    :func:`definition_cash` over the same four columns, and asserts the two
+    the definition door over the same four columns, and asserts the two
     equal.  The equality is the property; the arithmetic each case pins is
     the sibling class's, restated so a wrong shared arm cannot pass by
     agreeing with itself.
@@ -77,9 +89,9 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == _OLD_PRICE
         assert not is_loan_payment_definition(xfer.template)
 
@@ -91,9 +103,9 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1499.10")
         assert is_loan_payment_definition(xfer.template)
 
@@ -107,9 +119,9 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         basis = _basis_for(seed_user)
         row = _row_of(xfer)
 
-        estimate = definition_cash(row, basis, subject="the estimate")
+        estimate = _estimate(row, basis)
 
-        assert estimate == resolve_transfer_amount(xfer, basis)
+        assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1450.00")
 
     def test_an_empty_series_refuses_and_names_the_subject(
@@ -141,23 +153,18 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         )
 
         with pytest.raises(AmountUnresolvable, match="price series is EMPTY") as caught:
-            definition_cash(row, basis, subject="template 7's occurrence 2026-02-01")
+            _estimate(row, basis, "template 7's occurrence 2026-02-01")
         assert "template 7's occurrence 2026-02-01" in str(caught.value)
 
     def test_a_derive_mode_definition_with_no_loan_behind_it_refuses(
         self, app, db, seed_user, seed_periods,
     ):
         """The derive arm's refusal fires for an occurrence exactly as for a row."""
-        savings = create_savings_account(
-            seed_user, db.session, "Not A Loan", Decimal("5000.00"),
-        )
-        xfer = _loan_payment(
-            seed_user, derive=True, to_account=savings,
-        )
+        xfer = _derive_mode_payment_to_a_non_loan(seed_user)
         basis = _basis_for(seed_user)
 
         with pytest.raises(AmountUnresolvable, match="would not resolve"):
-            definition_cash(_row_of(xfer), basis, subject="the estimate")
+            _estimate(_row_of(xfer), basis)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_cards_worked_out_payment_is_refused_by_name(self, seed_user):
@@ -181,7 +188,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         )
 
         with pytest.raises(AmountUnresolvable) as caught:
-            definition_cash(
+            _estimate(
                 row, _basis_for(seed_user),
                 subject="template 7's occurrence 2026-01-16",
             )
@@ -236,7 +243,7 @@ class TestTheBatchTier:
         assert salary_row_pricing.salary_net_for(
             paycheck, basis.salary,
         ) != Decimal(_NOT_AN_ANSWER)
-        assert resolve_transfer_amount(xfer, basis) == Decimal("1499.10")
+        assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
     def test_a_basis_answers_for_a_row_it_was_not_built_over(
         self, app, db, seed_user, seed_periods,
@@ -264,11 +271,11 @@ class TestTheBatchTier:
         # it is named so the assertion cannot pass on a dropped term.  Asked
         # of the TRANSFER, whose rule the shadow answered, since plan step
         # balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
-        assert resolve_transfer_amount(xfer, stale) == Decimal("1450.00")
+        assert priced_alone(amounts_by_key, xfer, stale) == Decimal("1450.00")
         other = add_txn(
             db.session, seed_user, seed_periods[0], "Fuel", "60.00",
         )
-        assert resolve_transaction_amount(other, stale) == Decimal("60.00")
+        assert priced_alone(amounts_by_key, other, stale) == Decimal("60.00")
 
     def test_ONE_map_prices_a_paycheck_a_loan_payment_and_an_owner_together(
         self, app, db, seed_user, seed_periods,
@@ -373,10 +380,14 @@ class TestABudgetIsNotAContribution:
 
         **The plan half names the RESOLVER since plan step X-bu.**  It read
         ``owned_amount``, the accessor that answered the plan from the row's own
-        column -- a second spelling of the question ``resolve_transaction_amount``
+        column -- a second spelling of the question ``_resolve_transaction_amount``
         answers, and the pairing this docstring named until that step deleted it
         (finding **BAL-462**).  The contribution half is unchanged, and so are
         both figures: what the pair separates was never the accessor's doing.
+        *The plan half is asked of the set door alone since plan step
+        plan#4093* (ruling plan#4123: pricing one row is the amount model's
+        own), and the resolver's separate assertion beside it went, being the
+        same ask of the same door.
 
         **The row is SETTLED since plan step X-au-c3.**  A figure records a
         settle, so the projected row this used to build -- ``$60.00`` budgeted,
@@ -390,7 +401,6 @@ class TestABudgetIsNotAContribution:
         db.session.flush()
         basis = _basis_for(seed_user)
 
-        assert resolve_transaction_amount(txn, basis) == Decimal("60.00")
         assert settled_contribution(txn) == Decimal("81.40")
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("60.00")}
 
@@ -406,13 +416,14 @@ class TestABudgetIsNotAContribution:
         subtract a ``None``.  The refusal was real and it FIRED -- on
         ``/analytics/spending``, for every window, on production-shaped data
         (finding **BAL-462**) -- because the accessor was a SECOND answer to a
-        question ``resolve_transaction_amount`` already answers, and the two
+        question ``_resolve_transaction_amount`` already answers, and the two
         part exactly here: on a row an amount-source cutover has declared
         DERIVED.  What the deletion removed is the ACCESSOR -- a public,
         one-token answer to the plan question a reader could take instead of
         asking the amount model -- and NOT the refusal, which survives inside
         the amount model's own arms.  *Plan step X-bx moved that refusal into
-        ``cash_ledger._amount_source`` as the private ``_own_figure``, so it is
+        ``cash_ledger._amount_source`` as the private ``_own_figure`` (in
+        ``cash_ledger._rule_answers`` since task plan#5011), so it is
         no longer reachable by a caller that spells the column read itself:
         ``shekel-private-module-import`` blocks the spelling and the module
         defines no public one.  This paragraph said it WAS reachable, which was

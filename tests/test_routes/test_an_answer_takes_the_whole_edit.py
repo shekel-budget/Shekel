@@ -218,7 +218,7 @@ class TestTheDatesMoved:
         assert _live_dates(template) == sorted([_MAR_3, *_ON_THE_10TH])
         assert _checking(seed_user, _MAR_31) == Decimal("250.00")
         assert (
-            f"1 upcoming instance was {LEFT_IN_PLACE} it. Its amount still follows the item "
+            f"1 upcoming instance was {LEFT_IN_PLACE}. Its amount still follows the item "
             "you changed, so a new price in effect on the due date applies."
         ) in page
         assert "Nothing was changed" not in page

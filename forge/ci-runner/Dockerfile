@@ -115,6 +115,16 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # apt is told no one answers.  The base image has no /etc/hosts, so hosts gives localhost
 # its addresses.  The runner's account is GitHub's: runner, uid 1001, in docker;
 # init.sh mounts its home from the scratch disk.
+#
+# Every download goes through the server of CI's inputs (forge/ci-inputs/),
+# which ends TLS with an authority made on this host for it alone.  build.sh
+# hands the build that authority, the context inputs-certificate, and it joins
+# the system's trust bundle, which git, curl, Docker and the runner read; uv
+# reads it when uv.toml says so.  A new authority takes a new root disk.  The
+# context replaces this empty stage, so a build not given it fails at the COPY
+# rather than looking for an image of that name (measured 2026-12-17).
+FROM scratch AS inputs-certificate
+
 FROM ubuntu AS guest-root
 RUN --mount=type=bind,from=guest-downloads,target=/downloads \
     apt-get update \
@@ -127,11 +137,14 @@ RUN --mount=type=bind,from=guest-downloads,target=/downloads \
         --wildcards '*/bin/node' \
     && useradd --uid 1001 --user-group --groups docker --home-dir /home/runner --no-create-home \
         --shell /bin/bash runner \
-    && mkdir -p /scratch /var/lib/docker /home/runner /etc/gitea-runner
-COPY --from=gitea-runner /gitea-runner /usr/local/bin/gitea-runner
+    && mkdir -p /scratch /var/lib/docker /home/runner /etc/gitea-runner /etc/uv
+COPY --from=inputs-certificate --chmod=0644 ca.crt /usr/local/share/ca-certificates/shekel-ci-inputs.crt
+RUN update-ca-certificates
 # COPY --chmod gives a directory it makes the file's mode, so the RUN above
-# makes /etc/gitea-runner (measured 2026-12-15: 0644, which the runner could
-# not enter).
+# makes /etc/uv and /etc/gitea-runner (measured 2026-12-15 and 2026-12-17:
+# 0644, which the runner could not enter).
+COPY --chmod=0644 uv.toml /etc/uv/uv.toml
+COPY --from=gitea-runner /gitea-runner /usr/local/bin/gitea-runner
 COPY --chmod=0644 runner.yaml /etc/gitea-runner/config.yaml
 COPY --chmod=0644 daemon.json /etc/docker/daemon.json
 COPY --chmod=0644 hosts /etc/hosts

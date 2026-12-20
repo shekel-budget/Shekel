@@ -12,12 +12,13 @@ from decimal import Decimal
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.ref import AccountType
 from app.services.balance_at import BalanceContext
-from app.services import account_service, growth_engine, savings_dashboard_service
+from app.services import account_service, savings_dashboard_service
 from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.balance_at._asset_contributions import (
     ContributionInputs,
 )
 from tests._test_helpers import (
+    balances_grown_by_period,
     current_pay_period,
     derived_span,
     period_window,
@@ -137,20 +138,19 @@ class TestAppreciationBalanceMap:
                 prev = balances[period.id]
 
             # The growth itself is the SHARED curve, not a second model: seeded
-            # at the anchor period's own end balance, the growth engine's
-            # per-period projection tracks the daily replay to within a cent at
+            # at the anchor period's own end balance, a walk that compounds
+            # once a period tracks the daily replay to within a cent at
             # every post-anchor period.  (Not equality -- the grain differs by
             # ruling R-T, and X-g1 measured that difference at at most $0.05
             # across the three real investment accounts.  Equality here would
             # be asserting the replay IS the producer it replaced.)
-            expected = {
-                pb.period.period_id: pb.end_balance
-                for pb in growth_engine.project_balance(
-                    current_balance=balances[anchor.id],
-                    assumed_annual_return=Decimal("0.03000"),
-                    periods=period_window(post),
-                )
-            }
+            window = period_window(post)
+            expected = dict(zip(
+                (period.period_id for period in window),
+                balances_grown_by_period(
+                    balances[anchor.id], Decimal("0.03000"), window,
+                ),
+            ))
             for period in post:
                 assert abs(
                     balances[period.id] - expected[period.id],

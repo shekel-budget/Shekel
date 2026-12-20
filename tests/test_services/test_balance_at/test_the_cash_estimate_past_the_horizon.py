@@ -28,7 +28,7 @@ from app.services.balance_at import (
     cash_daily_facts_series,
     loan_closing_date,
 )
-from app.services.balance_at import _cash_estimate
+from app.services.balance_at import _owner_definitions
 from tests._test_helpers import (
     bare_expense_template,
     create_loan_account,
@@ -326,15 +326,15 @@ class TestBothLegsOfATransferAgree:
         checking = seed_user["account"]
         ctx = BalanceContext.build(checking.user_id, _AS_OF)
         walks = []
-        real_walk = _cash_estimate.unwritten_occurrences
+        real_walk = _owner_definitions.unwritten_occurrences_each
 
-        def counting_walk(definition, *args, **kwargs):
-            """Record which definition is walked, then walk it."""
-            walks.append(definition.id)
-            return real_walk(definition, *args, **kwargs)
+        def counting_walk(definitions, *args, **kwargs):
+            """Record which definitions are walked, then walk them."""
+            walks.extend(definition.id for definition in definitions)
+            return real_walk(definitions, *args, **kwargs)
 
         monkeypatch.setattr(
-            _cash_estimate, "unwritten_occurrences", counting_walk,
+            _owner_definitions, "unwritten_occurrences_each", counting_walk,
         )
         sent = cash_daily_balance_series(
             checking, ctx, _AS_OF + timedelta(days=1), _LAST_DAY,
@@ -364,9 +364,9 @@ class TestThePayerStopsAtTheLoansPayoff:
         manual $1,000.00 on the 1st from 05-01.  The 05-01 payment's row is
         written (it sits in the saved paycheck 04-24 .. 05-07), so the
         projected ones are 06-01 and 07-01, which retire $3,000.00 - $1,000.00
-        - $1,000.00 - $1,000.00 = $0.00 on 07-01.  The loan's plan holds
-        occurrences after that (its walk runs past the payoff and routes them
-        to excess); generation writes none of them, and checking pays none of
+        - $1,000.00 - $1,000.00 = $0.00 on 07-01.  The loan's plan names
+        occurrences after that and its walk stops at the payoff (finding
+        REC-539); generation writes none of them, and checking pays none of
         them.  So checking moves -$1,000.00 on 06-01 and on 07-01 and never
         again through 2026-12-31.
         """

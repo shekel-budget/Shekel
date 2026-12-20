@@ -40,7 +40,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.settle_day import record_settle_day
-from app.services.cash_ledger import derived_amount_basis, resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.entry_credit_workflow import sync_entry_payback
 from app.services.credit_workflow import (
     create_cc_payback_transaction,
@@ -49,6 +49,7 @@ from app.services.credit_workflow import (
 )
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.utils.balance_predicates import is_credit, is_projected
+from tests._test_helpers import priced_alone
 
 
 def plant_old_credit(txn: Transaction) -> Transaction:
@@ -89,8 +90,9 @@ def plant_old_credit(txn: Transaction) -> Transaction:
         calendar.require_period(FiledRow.for_row(txn)).start_date,
     )
     assert next_period is not None, "the old Credit needed a next paycheck"
-    amount = resolve_transaction_amount(
-        txn, derived_amount_basis(txn.account.user_id, txn.scenario_id),
+    amount = priced_alone(
+        amounts_by_key, txn,
+        derived_amount_basis(txn.account.user_id, txn.scenario_id),
     )
     return create_cc_payback_transaction(txn, next_period, category, amount)
 

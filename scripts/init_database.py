@@ -28,9 +28,9 @@ The same sequence seeded every user's missing tax rows (its step 5;
 salary:X-at-1 gave the tax law one home in the code (:mod:`app.tax_law`),
 which no deploy copies.  On an existing database it also ran three hooks that
 re-synced the stored ledger (``budget.journal_entries``) to the records, until
-plan task plan#3077 deleted them with the store's doors (plan step plan#2914):
-no reader reads that ledger, so there is nothing left for a deploy to bring to
-target.
+plan task plan#3077 deleted them with the store's doors (plan step plan#2914),
+and plan step plan#2915 dropped its tables, so there is nothing left for a
+deploy to bring to target.
 
 **All of it is ONE transaction, committed once** (plan step
 balance:X-cv, ruling R-BAL105).  The deploy opens that transaction on a
@@ -103,10 +103,6 @@ from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
 from app.append_only_infrastructure import (
     apply_append_only_infrastructure,
 )
-from app.posting_infrastructure import (
-    apply_ledger_append_only_privileges,
-    apply_posting_infrastructure,
-)
 from app.ref_seeds import seed_reference_data
 # pylint: enable=wrong-import-position
 
@@ -134,7 +130,7 @@ def init_fresh_database(connection):
 
     The steps below run in order -- with the append-only, level-within-file,
     last-sighting, pay-stub, pay-entry, deleted-row and side-record band
-    blocks between 4 and 5, each
+    blocks between 3 and 4, each
     documented where it runs -- every one on the deploy's ONE connection
     and none of them committing (plan step balance:X-cv):
     :func:`initialise_database` commits them together.  A failure part-way
@@ -157,14 +153,7 @@ def init_fresh_database(connection):
        distinguishes fresh-DB initialisation post-C-13 from the
        previous bypass-of-audit-triggers behaviour that audit
        finding F-028 documents.
-    3. ``apply_posting_infrastructure`` -- materialise the
-       ``budget.assert_journal_entry_balanced`` function and the deferred
-       ``ck_account_postings_balanced`` constraint trigger that enforces
-       the per-journal-entry sum-to-zero / at-least-two-legs invariant.
-       Like the audit trigger, these are raw SQL outside the model
-       registry, so ``db.create_all`` (which made the
-       ``budget.account_postings`` table) does not create them.
-    4. ``apply_opening_infrastructure`` -- materialise
+    3. ``apply_opening_infrastructure`` -- materialise
        ``budget.account_books_opened_on`` and the eight deferred
        constraint triggers of every arm in ``ALL_ARMS`` that make a
        settled movement (plan step X-f3c-2b) or a matched bank line dated
@@ -172,16 +161,10 @@ def init_fresh_database(connection):
        row's side, from the opening's and from the writes that make an
        account a configured loan, whose books open on its origination
        (ruling plan#3954).  Raw SQL outside the model
-       registry, exactly like the two above, so ``db.create_all`` does not
+       registry, exactly like the one above, so ``db.create_all`` does not
        produce it.  There is nothing to legalise on this path: the
        database is empty.
-    5. ``apply_ledger_append_only_privileges`` -- revoke UPDATE/DELETE
-       on the two ledger tables from ``shekel_app`` (review M1/R4).
-       Required on this path specifically: ``init_db_role.sql`` ran
-       BEFORE the tables existed (its table-guarded REVOKE skipped),
-       and the stamp in step 6 marks the revoke migration
-       (``e3c23fadb21d``) as applied without running it.
-    6. ``alembic stamp head`` -- mark every migration as applied so
+    4. ``alembic stamp head`` -- mark every migration as applied so
        subsequent ``flask db upgrade`` calls only apply
        newly-authored migrations.  On the same connection
        (:func:`app.migration_runner.stamp_head`), so the stamp commits
@@ -199,12 +182,6 @@ def init_fresh_database(connection):
         lambda sql: db.session.execute(db.text(sql))
     )
     print("Audit infrastructure ready.")
-
-    print("Materialising posting infrastructure (balanced-journal trigger)...")
-    apply_posting_infrastructure(
-        lambda sql: db.session.execute(db.text(sql))
-    )
-    print("Posting infrastructure ready.")
 
     print("Materialising books-boundary constraint (opening equity)...")
     # ``ALL_ARMS``: the fresh-database path materialises HEAD and never runs
@@ -296,18 +273,6 @@ def init_fresh_database(connection):
         lambda sql: db.session.execute(db.text(sql))
     )
     print("Card-payment rule ready.")
-
-    # Ledger append-only posture (review M1/R4).  On the fresh-DB path the
-    # tables were just created AFTER init_db_role.sql ran (its table-guarded
-    # REVOKE skipped), and the Alembic stamp below marks the revoke migration
-    # (e3c23fadb21d) as applied without running it -- so this call is what
-    # closes UPDATE/DELETE for shekel_app on a fresh database.  A no-op when
-    # the role does not exist; idempotent when it does.
-    print("Applying ledger append-only privileges (shekel_app)...")
-    apply_ledger_append_only_privileges(
-        lambda sql: db.session.execute(db.text(sql))
-    )
-    print("Ledger append-only privileges ready.")
 
     # Stamp Alembic so it knows all migrations are "applied".
     stamp_head(connection)
@@ -501,9 +466,9 @@ def initialise_database():
     inside a transaction nobody commits.  ``ref_cache.init`` rolls back when a
     ref table is missing (``_load_rows``), but since ruling R-BAL122 the
     reference seed reads every table the cache reads before it does (measured
-    2026-09-23, again at salary:S11-a's merge, and 2026-09-24 at salary:X-at-1,
-    which added ``ref.filing_statuses`` to the cache: its 29 tables are the
-    seed's 29), so a missing table fails the seed first; the cache's
+    2026-09-23, and last 2026-12-16 at plan task plan#4783, which dropped four
+    of them: the cache's 25 tables are the seed's 25), so a missing table
+    fails the seed first; the cache's
     rollback is unreachable from the deploy while that holds.  Nothing else
     the deploy runs commits or rolls back (census re-run 2026-11-09 at plan
     task plan#3077, over ``app/ref_seeds.py``, ``app/ref_cache/``,

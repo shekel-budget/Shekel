@@ -261,6 +261,9 @@ class TestCreateEntry:
     ):
         """A Paid (DONE) transaction refuses a late-posting purchase.
 
+        The row closed holding no purchase, so it records its estimate as one
+        fixed figure, which a purchase would not move (ruling **plan#4901**).
+
         **This asserted the opposite until plan step X-au-c3**, on scope doc
         section 4.2: *"If entries are added to a transaction already in Paid
         status, the actual amount should update to reflect the new sum."*  That

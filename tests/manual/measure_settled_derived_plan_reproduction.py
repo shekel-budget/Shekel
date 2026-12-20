@@ -38,6 +38,11 @@ rate-limit store's password from plan#2634 on, and a tree before it reads none; 
 harness reaches no store, so any value serves both sides.
 
 Prints one line per (rule, type) cell plus every row that does not reproduce.
+
+Each row is asked of the set door, ``cash_ledger.amounts_by_key``, alone (a set
+of one, so one row's refusal is still that row's result) since plan step
+plan#4093 (ruling plan#4123: callers price a set); it asked
+``resolve_transaction_amount`` until then.
 """
 
 import os
@@ -58,9 +63,9 @@ from app.exceptions import AmountUnresolvable, UnsupportedStateError
 from app.models import Transaction
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
+    amounts_by_key,
     derived_amount_basis,
     amount_rule,
-    resolve_transaction_amount,
 )
 from app.utils.money import round_money
 
@@ -106,7 +111,7 @@ def main() -> int:
             # documents are recorded, and anything else is a defect that stops
             # the measurement.
             try:
-                resolved = resolve_transaction_amount(txn, basis)
+                resolved = amounts_by_key([txn], basis)[txn.id]
             except (AmountUnresolvable, UnsupportedStateError) as exc:
                 cells[key]["differ"].append(
                     (rec["row_id"], rec["name"], rec["old_plan"],

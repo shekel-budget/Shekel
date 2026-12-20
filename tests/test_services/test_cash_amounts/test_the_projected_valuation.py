@@ -5,10 +5,11 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import AmountUnresolvable
-from app.services.cash_ledger import _amounts
-from app.services.cash_ledger._amounts import _entry_aware_amount, contribution_of
+from app.services.cash_ledger import _amounts, contributions_by_key
+from app.services.cash_ledger._amounts import _entry_aware_amount
+from tests._test_helpers import priced_alone
 
-from ._helpers import _basis, _FakeRow
+from ._helpers import _basis, _unsaved_row
 
 
 class TestTheProjectedValuation:
@@ -34,6 +35,12 @@ class TestTheProjectedValuation:
     ``TestIncomeOverridesSeam`` test did NOT move: it pins that the override is
     honoured in the POST-ANCHOR period specifically, which is a ``_calculator``
     branch rather than a valuation rule.
+
+    The valuation is asked of its set door, ``contributions_by_key``, with the
+    row a set of one (:func:`~tests._test_helpers.priced_alone`) since plan step
+    plan#4093 (ruling plan#4123: callers price a set); it asked
+    :func:`contribution_of` until then.  An unsaved row has no identity, so the
+    door's loader leaves it alone and the valuation reads what the case set.
     """
 
     def test_a_declared_paycheck_contributes_its_PROFILES_net(self, app):
@@ -45,14 +52,14 @@ class TestTheProjectedValuation:
         a figure.
         """
         with app.app_context():
-            row = _FakeRow(
+            row = _unsaved_row(
                 txn_id=101, effective_amount="2000.00",
                 salary_shaped=True, pay_period_id=7,
             )
             basis = _basis(row, overrides={(101, 7): Decimal("2473.38")})
 
             assert row.estimated_amount is None
-            assert contribution_of(row, basis) == Decimal("2473.38")
+            assert priced_alone(contributions_by_key, row, basis) == Decimal("2473.38")
 
     def test_a_row_that_OWNS_its_figure_contributes_that_figure(self):
         """Rule 1, and the non-vacuity partner for the case above.
@@ -60,10 +67,10 @@ class TestTheProjectedValuation:
         Without it, a valuation that answered the salary derivation for EVERY
         row would pass -- and that valuation prices a haircut at a paycheck.
         """
-        row = _FakeRow(txn_id=101, effective_amount="2000.00")
+        row = _unsaved_row(txn_id=101, effective_amount="2000.00")
         basis = _basis(row)
 
-        assert contribution_of(row, basis) == Decimal("2000.00")
+        assert priced_alone(contributions_by_key, row, basis) == Decimal("2000.00")
 
     def test_a_paycheck_the_projection_does_not_cover_is_REFUSED(self, app):
         """There is no fallback left, and that is plan step X-au-d's point.
@@ -75,7 +82,7 @@ class TestTheProjectedValuation:
         a fallback, so the rule raises and names the row.
         """
         with app.app_context():
-            row = _FakeRow(
+            row = _unsaved_row(
                 txn_id=101, effective_amount="2000.00",
                 salary_shaped=True, pay_period_id=7,
             )
@@ -84,7 +91,7 @@ class TestTheProjectedValuation:
             with pytest.raises(
                 AmountUnresolvable, match="live recompute answered nothing",
             ):
-                contribution_of(row, basis)
+                priced_alone(contributions_by_key, row, basis)
 
     # ``test_an_override_wins_over_the_entry_formula`` lived here until plan
     # step X-au-g-2c-2, and the RULE it graded is deleted rather than the test
@@ -98,7 +105,8 @@ class TestTheProjectedValuation:
     # no stored figure for an override to supersede.  Plan step **X-au-d** then
     # took the salary half and the seam with it, and ``_expense_amount`` -- a
     # one-line forward that existed only for symmetry with ``income_amount`` --
-    # went too.  ``sum_projected``'s expense leg calls
+    # went too.  The plan door's expense branch (``planned_deltas``, the
+    # successor of ``sum_projected``'s expense leg) calls
     # ``_entry_aware_amount`` directly now, which is exactly what
     # ``test_the_reservation.py``'s ``TestTheEntryAwareReservation`` grades, so
     # the successor case this
@@ -117,14 +125,15 @@ class TestTheProjectedValuation:
         ``ref_cache`` id, which is work an entry-less row has no reason to pay.
 
         **It is graded by a SPY rather than by a missing attribute** (plan step
-        X-au-c3).  The proof used to be that ``_FakeRow`` omitted ``status_id``,
-        so a swapped order raised ``AttributeError``.  That stopped being a
-        legal input: every valuation now asks the status whether a row is worth
-        what it RECORDED or what it PLANS, so a row without the column is one no
-        valuation could ever see, and a control whose input is impossible grades
-        nothing.  Counting the call states the ordering claim directly and still
-        fails on a swap -- the entry-aware branch below calls ``is_projected``
-        exactly once, so a reordered guard makes this count 1.
+        X-au-c3).  The proof used to be that the stand-in (``_FakeRow``, a
+        real unsaved row since plan#4093) omitted ``status_id``, so a swapped
+        order raised ``AttributeError``.  That stopped being a legal input:
+        every valuation now asks the status whether a row is worth what it
+        RECORDED or what it PLANS, so a row without the column is one no
+        valuation could ever see, and a control whose input is impossible
+        grades nothing.  Counting the call states the ordering claim directly
+        and still fails on a swap -- the entry-aware branch below calls
+        ``is_projected`` exactly once, so a reordered guard makes this count 1.
         """
         calls = []
         real = _amounts.is_projected
@@ -133,6 +142,6 @@ class TestTheProjectedValuation:
             lambda row: (calls.append(row), real(row))[1],
         )
 
-        row = _FakeRow(txn_id=1, statusless=True)
+        row = _unsaved_row(txn_id=1)
         assert _entry_aware_amount(row, _basis(row)) == Decimal("77.00")
         assert calls == []

@@ -18,9 +18,10 @@ def flash_retained_notice(retained) -> None:
     """Tell the owner which rows the pass left in place, and why.
 
     *retained* names the rows a pass neither removed nor moved because the owner
-    has records against them -- purchases, a note, or a settled figure -- and
-    applying the definition change would have destroyed or re-attributed those
-    (plan steps R10-a and R10-b, finding **N-292**).
+    has records against them -- purchases, a note, or a settled figure -- or an
+    envelope's unspent budget was carried into them (plan step
+    ``balance:X-ax``), and applying the definition change would have destroyed
+    or re-attributed those (plan steps R10-a and R10-b, finding **N-292**).
 
     **Their AMOUNT still follows the definition, and the sentence says so**
     (ruling **plan#4961**).  It said such a row "kept the value it already had" and
@@ -55,15 +56,15 @@ def flash_retained_notice(retained) -> None:
     if not retained:
         return
     count = len(retained)
-    stayed, them, their = (
-        ("instance was", "it", "Its") if count == 1
-        else ("instances were", "them", "Their")
+    stayed, holds, them, their = (
+        ("instance was", "it holds", "it", "Its") if count == 1
+        else ("instances were", "they hold", "them", "Their")
     )
     flash(
-        f"{count} upcoming {stayed} left in place because you have purchases or "
-        f"notes recorded against {them}. {their} amount still follows the "
-        f"item you changed, so a new price in effect on the due date applies. "
-        f"Open {them} to change or delete {them}.",
+        f"{count} upcoming {stayed} left in place because {holds} purchases, "
+        f"notes or money carried from another paycheck. {their} amount still "
+        f"follows the item you changed, so a new price in effect on the due "
+        f"date applies. Open {them} to change or delete {them}.",
         "warning",
     )
 

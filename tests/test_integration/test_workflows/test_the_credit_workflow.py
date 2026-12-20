@@ -24,10 +24,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services import credit_workflow, status_seam, transaction_service
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import resolve_transfer_amount
+from app.services.cash_ledger import amounts_by_key
 from tests._cards import add_card_with_its_payoff
 from tests._legacy_credit import plant_old_credit
-from tests._test_helpers import one_off_row_of
+from tests._test_helpers import one_off_row_of, priced_alone
 
 
 class TestCreditPaybackBalance:
@@ -91,7 +91,7 @@ class TestCreditPaybackBalance:
                 to_account_id=card.id,
             ).one()
             payoff = {
-                row.pay_period_id: resolve_transfer_amount(row, ctx.amounts())
+                row.pay_period_id: priced_alone(amounts_by_key, row, ctx.amounts())
                 for row in db.session.query(Transfer).filter_by(
                     transfer_template_id=template.id,
                 )

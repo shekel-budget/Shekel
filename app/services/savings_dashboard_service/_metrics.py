@@ -12,6 +12,8 @@ imports.
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
+from sqlalchemy.orm import joinedload
+
 from app import ref_cache
 from app.enums import AcctTypeEnum, TxnTypeEnum
 from app.extensions import db
@@ -24,11 +26,7 @@ from app.services import (
 )
 from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext, expenses_paid_from
-from app.services.cash_ledger import (
-    is_card_payment_definition,
-    template_pricing_load_options,
-    transfer_template_pricing_load_options,
-)
+from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PayCalendar
 from app.services.savings_dashboard_service._types import (
     AccountProjection,
@@ -421,16 +419,20 @@ def _committed_expense_floor(
     if not checking_ids:
         return Decimal("0.00")
 
-    # The aggregator prices each definition on the pass's day
-    # (``obligations_aggregator.todays_price``, ruling plan#2693), so each
-    # query loads what pricing reads with the definitions: without it the
-    # page's statements grew with every definition (plan#2733).  The
-    # destination ``pays_a_card`` reads is a joined load on the definition, and
-    # the card-payment settings ``is_card_payment_definition`` reads are among
-    # the pricing loads.
+    # The aggregator prices both queries' definitions on the pass's day as
+    # one set (``obligations_aggregator.todays_price``, ruling plan#2693),
+    # which loads what pricing reads itself (plan#4236), so neither query
+    # applies the pricing options it took from plan#2733.  This floor reads
+    # two facts of a transfer definition itself, before any pricing: the
+    # destination ``pays_a_card`` reads, a joined load on the definition, and
+    # the card-payment settings ``is_card_payment_definition`` reads, which
+    # this query joins (one-to-one, so the join adds no row; a
+    # ``selectinload`` of it would re-select ``budget.transfer_templates``,
+    # since the relationship is keyed on the definition's
+    # ``(id, to_account_id)`` superkey).
     active_transfer_templates = (
         db.session.query(TransferTemplate)
-        .options(*transfer_template_pricing_load_options())
+        .options(joinedload(TransferTemplate.card_payment_settings))
         .filter(
             TransferTemplate.user_id == ctx.user_id,
             TransferTemplate.from_account_id.in_(checking_ids),
@@ -445,7 +447,6 @@ def _committed_expense_floor(
     expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
     active_expense_templates = (
         db.session.query(TransactionTemplate)
-        .options(*template_pricing_load_options())
         .filter(
             TransactionTemplate.user_id == ctx.user_id,
             TransactionTemplate.account_id.in_(

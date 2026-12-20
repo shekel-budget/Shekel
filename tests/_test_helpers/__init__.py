@@ -30,6 +30,7 @@ from ._clock import (
 from ._loans import (
     _SplitLoan,
     SPLIT_LOAN,
+    first_zero_balance_due,
     insert_origination_rate,
     insert_trueup_event,
     insert_tracking_start_event,
@@ -39,13 +40,13 @@ from ._loans import (
     create_loan_with_trueup,
     create_loan_with_a_late_opening_record,
 )
+from ._debts import billed_debt
 from ._accounts import (
     create_savings_account,
     create_hysa_account,
     _LEDGER_SUITE_ANCHOR_BALANCE,
     create_account_via_service,
     create_account_of_type,
-    make_balanced_entry,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -68,7 +69,6 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
-    step_down_through_the_journal_link_drop,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -89,7 +89,7 @@ from ._users_and_eras import (
     registration_spec,
 )
 from ._transfers import (
-    seam_confirmed_view,
+    seam_confirmed_rows,
     contract_forward_references,
     seam_cash_balance_at,
     create_transfer,
@@ -158,6 +158,7 @@ from ._anchors import (
     assert_pay_period_invariants,
 )
 from ._prices_and_rules import (
+    priced_alone,
     resolved_amount,
     state_template_price,
     bare_expense_template,
@@ -189,14 +190,6 @@ from ._loan_templates_and_assets import (
     make_investment_account,
 )
 from ._sql_and_locks import (
-    _FROZEN_COUNTER_COLUMNS,
-    _KIND_INJECTED_COUNTER_COLUMNS,
-    _FROZEN_FALLBACK_CONFLICT,
-    _HEAD_FALLBACK_CONFLICT,
-    _FROZEN_FALLBACK_JOIN,
-    _HEAD_FALLBACK_JOIN,
-    _inject_pass_a_kind,
-    inject_cash_backfill_kind_id,
     capture_sql_statements,
     took_advisory_lock,
     advisory_lock_keys,
@@ -228,8 +221,8 @@ from ._payloads_and_windows import (
     pricing_over,
     derived_calendar,
     derived_window,
+    balances_grown_by_period,
     biweekly_window,
-    window_head,
     period_window,
     dashboard_section,
 )
@@ -239,6 +232,7 @@ from ._read_passes import (
     read_pass,
     outstanding_set_of,
     counting_calls,
+    recording_folds,
     counting_read_passes,
     PlantedPricing,
     planted_basis,

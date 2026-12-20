@@ -43,7 +43,7 @@ class TemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     Includes a cross-field rule (``validate_envelope_only_on_expense``)
     that rejects ``is_envelope=True`` when ``transaction_type_id``
     refers to an income type.  Envelope rollover semantics (period-
-    bounded amounts, leftover folds into the next period via
+    bounded amounts, leftover rolls into the next period via
     ``Carry Fwd``) only apply to expense categories like groceries or
     spending money.  Income flows are settled via the
     ``Projected -> Received`` workflow and the discrete

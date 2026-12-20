@@ -130,7 +130,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     this too through plan step ``credit_card:CC-5-3``, when a settled row was
     its candidate; since ``credit_card:CC-5-4a-1`` (ruling **R-CC43**) the
     movement is the candidate and is priced as a movement
-    (``statement_match._valuation.settlement_price``), so the offer no
+    (``statement_match._valuation.settlement_prices``), so the offer no
     longer asks the row.
 
     **Worth it ON THE ACCOUNT ASKED ABOUT** (plan step ``credit_card:CC-5-3``,
@@ -159,8 +159,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     H1).  One producer is the remedy, not three patches; and the MOVEMENT
     is the matcher's subject since ruling **R-CC43** (plan step
     ``credit_card:CC-5-4a-1``).  An UN-DATED movement -- a reverted row's, kept since plan step
-    ``X-bi-3e-2`` -- is worth nothing here, as it posts nothing
-    (``purchase_posts``) and folds to nothing (``_events.settled_cash_facts``):
+    ``X-bi-3e-2`` -- is worth nothing here, as the ledger and the fold load
+    the dated movements alone (``cash_ledger._movement_scope._dated_arms``):
     the same three-way agreement, stated by the day rather than by the row's
     status, so a member reverted since its match was accepted reads ``0.00``
     and the match stops holding by arithmetic.
@@ -179,7 +179,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     **TOTAL over the parent's contributing gate, as every reader of a
     purchase is** (ruling **R-FM**): a soft-deleted or Credit / Cancelled
     parent's purchases post nothing and fold to nothing
-    (``_events.settled_cash_facts``, ``purchase_posts``), so its covering
+    (``cash_ledger._movement_scope._movements_of``), so its covering
     movement is worth nothing here too -- the producer's own gate, and this
     module's ``is_balance_contributing`` guard went with the spelling.  The
     first cut summed the movement regardless and the accepted register read a

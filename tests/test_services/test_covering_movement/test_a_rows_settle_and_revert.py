@@ -18,7 +18,7 @@ from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
-from app.services.transaction_service._settle import settle_from_entries
+from app.services.transaction_service import settle_from_entries
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
@@ -488,7 +488,7 @@ class TestTheBareSeamUnDatesAndKeeps:
     ``status_seam.apply_status_change`` un-dates the movement and keeps it,
     so this class asserts nothing about postings: the ledger every reader
     reads is worked out from the movements, where an un-dated one books
-    nothing (``ledger_lines.purchase_posts``).  Integrity check DC-10 graded
+    nothing (``cash_ledger.load_dated_movements``).  Integrity check DC-10 graded
     the stored legs a caller of the bare seam could leave until plan task
     plan#3077 deleted it with the deploy's ledger hooks.
     """

@@ -37,8 +37,6 @@ from ._budget import (
 from ._ledger import (
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    PostingKindEnum,
-    PostingSourceEnum,
 )
 from ._provenance import (
     AmountSourceEnum,
@@ -81,8 +79,6 @@ __all__ = [
     "MovementFigureSourceEnum",
     "PaycheckLineKindEnum",
     "PeriodPlacementEnum",
-    "PostingKindEnum",
-    "PostingSourceEnum",
     "RaiseTypeEnum",
     "RecurrenceUnitEnum",
     "RoleEnum",

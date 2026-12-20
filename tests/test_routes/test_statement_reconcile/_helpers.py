@@ -7,7 +7,7 @@ import re
 from werkzeug.datastructures import MultiDict
 
 from app.services.statement_match import skip_line
-from tests.test_routes._statement_forms import reconcile_offerable
+from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -274,6 +274,37 @@ def _a_swipe_a_rule_files(seed_user, db, merchant="Lowe's"):
     return envelope, line
 
 
+def _line_token(document, line_id):
+    """Return the ONE ``line-<line_id>`` token *document* rendered.
+
+    Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**: a
+    card and its MATCH pane each carry the bank line AS THE SCREEN SHOWED IT
+    as a hidden input, and a browser submits it with every press and every
+    re-price (``hx-include="closest .rec-card"``).  A case that posts a
+    fragment body by hand reads the token off the document it rendered
+    rather than spelling one, for :func:`_post`'s reason: a hand-picked
+    payload is the shape that hid a dead control once.
+
+    Args:
+        document: The rendered page or pane, as text.
+        line_id: The bank line.
+
+    Returns:
+        The token's value.
+
+    Raises:
+        AssertionError: Unless the document carries exactly one.
+    """
+    tokens = [
+        value for name, value in reconcile_form_fields(document)
+        if name == f"line-{line_id}"
+    ]
+    assert len(tokens) == 1, (
+        f"the document carries {len(tokens)} line-{line_id} tokens: {tokens}"
+    )
+    return tokens[0]
+
+
 def _row_tokens(pane, line_id):
     """Return every candidate-row token the pane rendered, ticked or not.
 
@@ -374,7 +405,14 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
         Returns:
             The rendered pane, as text.
         """
-        body = [("csrf_token", "x")]
+        # The line AS THE SCREEN SHOWED IT travels with every re-price
+        # (ruling R-BI14); it is read off the pane's own bare render rather
+        # than spelled here, as :func:`_line_token` says.
+        bare = auth_client.post(
+            _match_url(seed_user["account"].id, line.id),
+            data={"csrf_token": "x"},
+        ).get_data(as_text=True)
+        body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(bare, line.id))]
         body += [(f"rows-{line.id}", token) for token in rows]
         if chosen is not None:
             body.append((f"consent-{line.id}", chosen))

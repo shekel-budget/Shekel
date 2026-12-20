@@ -65,11 +65,17 @@ class PricedLine:
     from the taxed set with no error and the stub picker comparing the wrong
     lines.  Required, no constructor can forget it; keyword-only, none can
     slip an id into it by position (the :attr:`PeriodInfo.cadence` shape).
+
+    ``over_cap`` is what the line's own yearly cap kept off this paycheck, so
+    ``amount + over_cap`` is the line before that cap (task plan#4916, ruling
+    plan#4915).  ``$0.00`` for a line with no cap, or one its cap has not
+    reached.
     """
     name: str
     amount: Decimal
     target_account_id: int = None
     paycheck_line_id: int | None = None
+    over_cap: Decimal = field(default=ZERO, kw_only=True)
     paycheck_line_kind_id: int = field(kw_only=True)
 
 

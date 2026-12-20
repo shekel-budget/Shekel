@@ -192,7 +192,7 @@ def series_image(template) -> tuple[tuple[date, Decimal], ...]:
     ``((effective_date, amount), ...)`` off :func:`amount_versions`, for a
     caller that asks whether an act CHANGED the series: the update routes
     capture it before an edit and the conflict chooser compares it after
-    (``routes/_recurrence_conflict_chooser.PreEditTemplateState``, plan step
+    (``routes/_recurrence_regenerate.PreEditTemplateState``, plan step
     X-bp).  **Values, not the version rows**, because a same-day restatement
     corrects a version IN PLACE (:func:`set_amount`), so an image holding the
     rows would read the edit's own figure back and see no change.

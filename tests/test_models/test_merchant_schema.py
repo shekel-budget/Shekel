@@ -66,8 +66,8 @@ class TestTheIdentity:
         A statement is one bank's record of ONE account, and a rule is stated
         per account (**R-GA**) -- so ``Food Lion`` on Checking and ``Food Lion``
         on a card are two subjects with two answers.  Whether two SOURCES ever
-        name one merchant is ``bank_import:X-f6b``'s question and opens when a
-        second source exists.
+        name one merchant is a question that opens when a second source
+        exists.
         """
         mine = Merchant(account_id=seed_user["account"].id, name="Food Lion")
         theirs = Merchant(

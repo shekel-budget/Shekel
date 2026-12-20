@@ -102,8 +102,10 @@ class RequiredRecordMissing(ShekelError, ValueError):
 class AmountUnresolvable(ShekelError, ValueError):
     """A row was asked what its amount is and no rule could answer.
 
-    Raised by ``app.services.cash_ledger.resolve_transaction_amount`` and its
-    transfer twin (plan step X-au-b, ruling **R-FI**): a row's amount is either
+    Raised by the amount model's resolver
+    (``app.services.cash_ledger._amount_source._resolve_transaction_amount``,
+    reached through its set doors) and its transfer twin (plan step X-au-b,
+    ruling **R-FI**): a row's amount is either
     its OWN or DERIVED, and where the rule that owns it cannot produce a figure
     -- an EMPTY series, no live net for the row's pay period, a loan whose
     basis will not resolve, a shadow with no parent -- this refusal is the
@@ -395,10 +397,11 @@ class PayPeriodDiscardRequired(ShekelError):
 
     Raised by truncate / regenerate when the affected window holds rows
     regeneration cannot reproduce -- hand-entered (no template), manual
-    overrides, or deliberately Credit/Cancelled rows -- and the caller has
-    not passed ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`,
-    this gate is overridable: the user may confirm and proceed.  The
-    operation deletes nothing until confirmed.
+    overrides, rows holding money carried from another paycheck, or
+    deliberately Credit/Cancelled rows -- and the caller has not passed
+    ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is
+    overridable: the user may confirm and proceed.  The operation deletes
+    nothing until confirmed.
 
     Attributes:
         count: The number of rows that would be discarded.

@@ -61,7 +61,7 @@ for a fence, the kind is this record's reading.
 | T-22 | `scripts/hooks/guard-pr-actions.sh` | a pull request opened or merged outside the coordinator (it asks) | an advisory process control; deleted by plan#1819 on the developer's word (plan#1828, asked under `balance:R-BAL268`), each session queueing its own pull request into `dev` |
 | T-56 | `tools/ci/commit_trailers.py`, `tools/ci/trailers.py` | a malformed `Ships:` trailer, a revert git would answer wrongly | git is the truth of what shipped (`balance:R-BAL170`); deleted by the tracker switch (`balance:X-cx`, L8; `balance:R-BAL389`), the done file `plan/ships/N` replacing the trailer (`balance:R-BAL359`) |
 | T-97 | `tests/test_models/test_books_boundary_arms.py:387`, `:499` | a revision that rewrites frozen function bodies | an applied migration is immutable history |
-| T-213 | `tests/test_models/test_posting_ref_seed_parity.py:388` | an enum member no migration seeds | migrations are frozen history; `X-dl` may retire its migration leg |
+| T-213 | `tests/test_models/test_posting_ref_seed_parity.py:388` | an enum member no migration seeds | migrations are frozen history; `X-dl` may retire its migration leg. The stored ledger's four enums left it at plan#2915 with their `ref` tables; its other enums stay |
 | T-215 | five revision tests asserting `Review:`, e.g. `tests/test_models/test_pay_entries_migration.py:616` | a destructive migration with no recorded review | a developer-approval rule |
 | T-220 | `tools/quill/check.py` | a tracker card that breaks the planning rules | the planning process, `X-cx`'s home for the plan gate's owner and cap arms |
 
@@ -130,8 +130,8 @@ for a fence, the kind is this record's reading.
 | A-02 | `app/services/transfer_service/_validation.py:397` (`assert_restorable`, check 3) | restoring a transfer onto an archived account | a domain rule; its three shadow checks go at `X-bi-6-4d` |
 | A-05 | `app/services/transfer_service/_side_days.py:131` (`pair_fallback_day`) | a transfer side with no day of its own borrows one | a derivation, not a fence; renamed from `repair_fallback` at plan#1175 (`BAL-640`) |
 | A-64 | group: 164 of the 171 `ck_*` constraints in `app/models`, e.g. `ck_transfers_positive_amount`, `ck_transactions_cleared_needs_settle_day` | the domain rule itself | the constraint is the rule |
-| A-65 | group of 8 trigger families, e.g. `app/append_only_infrastructure.py:210`, `app/posting_infrastructure.py:97` | audit, append-only, deleted rows, levels, openings, pay stubs, sightings, a balanced journal | the trigger is the rule |
-| A-68 | group of 9: `app/models/mixins.py:532`, `app/models/_derived_flag.py:14` and seven append-only ORM guards (e.g. `app/models/journal_entry.py:413`) | a wrong type, a write to an immutable record | the ORM guard is the rule |
+| A-65 | group of 7 trigger families, e.g. `app/append_only_infrastructure.py:210` | audit, append-only, deleted rows, levels, openings, pay stubs, sightings | the trigger is the rule. The census counted 8: the eighth, a balanced journal (`app/posting_infrastructure.py:97`), went with the stored ledger's tables at plan#2915 (`R-BAL384`, ruling plan#2911) |
+| A-68 | group of 7: `app/models/mixins.py:532`, `app/models/_derived_flag.py:14` and five append-only ORM guards (e.g. `app/models/loan_anchor_event.py:197`) | a wrong type, a write to an immutable record | the ORM guard is the rule. The census counted 9: the journal's two guards (`app/models/journal_entry.py:413`, `:430`) went with the stored ledger's tables at plan#2915 (`R-BAL384`, ruling plan#2911) |
 | A-69 | `app/services/status_seam/_seam.py:327` (`apply_status_change`) | the one status writer | it is the structural target; the W9907 fence around it goes at `X-aj2` |
 
 ### Domain refusals with words, and stale-page refusals (2 groups)
@@ -145,7 +145,7 @@ for a fence, the kind is this record's reading.
 
 | id | where | what it guards | why it stays |
 |---|---|---|---|
-| A-56 | `app/audit_infrastructure.py:171` (`require_audit_triggers`) | a deploy where an audited table lacks its trigger | fail closed; it counts, and `X-ej` makes it compare the set (`BAL-635`) |
+| A-56 | `app/audit_infrastructure.py:171` (`require_audit_triggers`) | a deploy where an audited table lacks its trigger | fail closed; it counts, and `X-ej` makes it compare the set (`BAL-635`). It counts three tables fewer since plan#2915, the stored ledger's having left `AUDITED_TABLES` with them |
 | A-66 | group of 9 guards, e.g. `deploy/shekel-deploy.sh:336` (`preflight_migrations`), `:556` (`refuse_to_repin`) | an unsafe deploy | fail closed |
 
 ### Test-infrastructure contracts (4)
@@ -153,7 +153,7 @@ for a fence, the kind is this record's reading.
 | id | where | what it guards | why it stays |
 |---|---|---|---|
 | T-39 | `tests/test_arch/test_a_seeded_start_state_is_built_once.py:141` | a shared seed leaking writes between tests | a test-infrastructure contract; deleted by plan#2954 on the developer's word (ruling plan#3870), no seed taking connections and no test database outliving its test |
-| T-96 | `tests/test_integration/test_posting_ledger_loan_reconciliation.py:1957` | the parallel-run oracle reading the code it grades | oracle independence; `G1` rewrites it when the allowlist it parses goes |
+| T-96 | `tests/test_integration/test_posting_ledger_loan_reconciliation.py:1957` | the parallel-run oracle reading the code it grades | oracle independence; `G1` rewrites it when the allowlist it parses goes. Deleted instead at `2d9197da3` (plan#3384) with the replay it guarded, the oracle grading hand-worked figures since (ruling plan#3383; its test list approved by the developer 2026-11-10) |
 | T-209 | `scripts/build_test_db_image.py:248` (`cache_key`), `:130`; `tests/test_scripts/test_build_test_db_image.py:102` | a stale baked test template | the key is derived and the image verified |
 | T-226 | `scripts/_template_checks.py` (on the held branch `e5e46fd6e` only) | a template missing a trigger family or a count | each count is read from its producer's constant |
 
@@ -197,7 +197,8 @@ keys `salary.paycheck_lines`, the table DC-09 reads, or DC-09 stays.
   moves home.
 - T-53, the shipped-against-git arm, by the ship marker `plan/ships/N` (`balance:R-BAL359`) and
   `quill sync` (`balance:R-BAL184`), a stored card state kept by a reconciler.
-- T-06, W9908's list, possibly by W9910 package privacy, as `G1`'s trace decides.
+- T-06, W9908's list, possibly by W9910 package privacy, as `G1`'s trace decides. Deleted instead
+  with W9908 at plan#2915, the tables and models it guarded gone (ruling plan#2911).
 - T-01, T-02, T-03, T-13 and T-74, static checkers, by run-time refusals (`FloatOperation`, `Money`,
   a raising `DisplayLabel.__eq__`), so their coverage becomes the code that runs.
 - T-29, T-30 and T-80, three detectors, by `pay_calendar:C10`'s process-clock checker extended to

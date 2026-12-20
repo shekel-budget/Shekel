@@ -176,7 +176,7 @@ def last_closed_on(walk: LoanLedgerWalk, as_of: date) -> date | None:
     """Return the date *walk*'s loan LAST became closed at or before *as_of*.
 
     The BACKWARD zero-crossing, and the half
-    :func:`~app.services.balance_at._plan_fold.timeline_payoff_date` structurally
+    :func:`~app.services.balance_at.loan_payoff_date` structurally
     cannot answer: that one reads the PROJECTED outcomes forward of the read,
     so a loan already at zero has no crossing left ahead of it and returns
     ``None`` --

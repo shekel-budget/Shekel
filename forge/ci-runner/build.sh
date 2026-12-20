@@ -7,12 +7,16 @@
 #   build.sh kernel OUT_DIR        vmlinux-<sha256>
 #   build.sh rootfs OUT_DIR        rootfs-<sha256>.ext4
 #
+# The root disk trusts the authority of the server of CI's inputs, which
+# forge/ci-inputs/install.sh apply makes on this host, so that comes first.
 # It refuses any other daemon: the system daemon runs production.  Installing
-# what it writes takes root, and is the runbook's (README.md).  suite-inputs.sh
-# sources this file for rootless_docker, check_rootless_daemon and
-# name_by_sha256.
+# what it writes takes root, and is the runbook's (README.md).
 
 set -euo pipefail
+
+# The authority the server of CI's inputs ends TLS with, as install.sh puts it
+# in place (its CERTIFICATE), beside the server's own key, which no build reads.
+readonly INPUTS_AUTHORITY=/etc/shekel-ci-inputs/certificate/ca.crt
 
 # The rootless daemon, which every docker call here names.  Nothing exports
 # DOCKER_HOST: an exported value would reach whatever else the caller runs, and
@@ -59,7 +63,7 @@ build_usage() {
 staging=''
 
 build_main() {
-    local target out here file
+    local target out here file contexts=()
     [[ $# -eq 2 ]] || build_usage
     target=$1
     out=$2
@@ -73,13 +77,22 @@ build_main() {
     mkdir -p "${out}"
     staging="$(mktemp -d "${out}/.${target}.XXXXXX")"
     trap 'rm -rf "${staging}"' EXIT
-    rootless_docker buildx build --target "${target}" --output "type=local,dest=${staging}" "${here}"
+    # The authority alone is the build's context inputs-certificate.
+    if [[ ${target} == rootfs ]]; then
+        if [[ ! -f ${INPUTS_AUTHORITY} ]]; then
+            echo "$0: no ${INPUTS_AUTHORITY}: run forge/ci-inputs/install.sh apply first" >&2
+            exit 2
+        fi
+        mkdir "${staging}/.authority"
+        cp "${INPUTS_AUTHORITY}" "${staging}/.authority/ca.crt"
+        contexts=(--build-context "inputs-certificate=${staging}/.authority")
+    fi
+    rootless_docker buildx build --target "${target}" "${contexts[@]}" \
+        --output "type=local,dest=${staging}/out" "${here}"
 
-    for file in "${staging}"/*; do
+    for file in "${staging}"/out/*; do
         name_by_sha256 "${file}" "${out}"
     done
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-    build_main "$@"
-fi
+build_main "$@"

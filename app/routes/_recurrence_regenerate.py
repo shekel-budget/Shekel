@@ -1,0 +1,449 @@
+"""
+Shekel Budget App -- a Recurring definition's edit re-drives its rows, or asks
+
+The entry point of a template edit's second half, shared verbatim by the
+transaction-template and transfer-template update routes (each supplying its
+own :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`):
+
+* :func:`regenerate_or_conflict_chooser` -- applies the user's chooser
+  decisions when the submit carries them, then regenerates the future
+  instances the rule may rewrite, and on a collision nobody has answered
+  decides between rendering the chooser and committing silently.
+* :class:`PreEditTemplateState` -- what the template looked like before the
+  edit, which the update route captures so that decision can ask what this
+  edit CHANGED.
+
+The chooser itself -- the page, and reading and acting on its per-row price
+and account answers -- is :mod:`app.routes._recurrence_conflict_chooser`'s;
+this module asks it and acts on what it reads.  Split out of that module when
+the merge of ``dev`` at task plan#5011 took it past the 1,000-line ceiling.
+The seam is the one that module's docstring already drew between its entry
+point and the chooser's helpers, so the dependency runs one way: the chooser
+names nothing here.
+
+Route-layer module (leading underscore = route-internal) rather than a service
+because it consumes Flask ``flash`` / ``request`` / ``url_for`` and
+``current_user``; ``CLAUDE.md::Architecture`` keeps services isolated from
+Flask globals.
+"""
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from flask import Response, flash, request, url_for
+from flask_login import current_user
+
+from app.exceptions import RecurrenceConflict
+from app.extensions import db
+from app.routes._recurrence_account_question import account_question
+from app.routes._recurrence_conflict_chooser import (
+    ConflictChooserContext,
+    RecurrenceConflictKind,
+    apply_conflict_decisions,
+    choices_asked,
+    move_the_rows_asked,
+    parse_account_decisions,
+    parse_conflict_decisions,
+    render_recurrence_conflict_chooser,
+)
+from app.routes._retained_notice import flash_retained_notice
+from app.services import template_amount_service
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import DefinitionDay, stated_prices
+from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence import RowsComeOn, definition_recurs
+
+
+# The Recurring surface is the single list both kinds cancel back to.
+_RECURRING_LIST_ENDPOINT = "templates.list_templates"
+
+
+@dataclass(frozen=True)
+class PreEditTemplateState:
+    """What a template looked like BEFORE the edit now being applied.
+
+    One cohesive concept -- the before-image an update route captures so the
+    regeneration decision can ask what this edit CHANGED -- rather than a bag
+    of flags.  Its fields are read by
+    :func:`regenerate_or_conflict_chooser`, and each answers a "did X move"
+    question that the template's post-edit state alone cannot: by the time
+    that function runs, the amount's write door and
+    :func:`resolve_recurrence_rule_for_update` have already overwritten both.
+
+    Bundled rather than passed as two arguments because the second one takes
+    the function past pylint's five-argument threshold, and because the next
+    such gate belongs here rather than as a seventh parameter.
+
+    **The amount half is the price HISTORY, not the newest price** (plan
+    step X-bp, an edge case decided under ruling **R-BAL207**).  It was
+    ``default_amount``, the newest stated price, and the newest price is not
+    what an edit changes when a later one is already scheduled: a price
+    stated under it reprices every row between the two dates and leaves the
+    newest where it was, so the chooser stayed shut over hand-edited rows
+    the edit had just repriced.  The doors that capture an image AFTER their
+    write (the standing payment's sync, the unarchive) state no price, so
+    their image is the series as it stands and the chooser never asks there.
+
+    Attributes:
+        series: The template's price history before the edit, as values
+            (:func:`~app.services.template_amount_service.series_image`).
+            The conflict chooser is offered only when the edit changed it:
+            it asks whether hand-edited rows follow the definition's price,
+            so an edit that stated no new price has nothing to ask about.
+        had_recurrence_rule: Whether the template named a recurrence rule
+            before the edit.  Distinguishes "the user just cleared the
+            recurrence" -- which MUST re-drive the generated instances -- from
+            "this template never recurred", which must not: a RULE-LESS
+            transfer template's single generated Transfer is an ordinary
+            auto-generated row, so sweeping on a rename would silently delete
+            it.
+        account_id: The account a TRANSACTION definition was paid from or
+            into before the edit, which the account question compares with
+            the one the edit leaves (ruling **plan#3230**,
+            :func:`account_question`).  ``None`` at the transfer doors: a
+            transfer definition names two accounts, and task plan#3237 asks
+            no account question of one.
+        comes_on: What the save says of the rows it adds to a card
+            (:func:`~app.services.recurring_definition.rows_an_edit_adds`), or
+            ``None`` from a door that edits no definition, an unarchive or a
+            loan's sync.  Taken here because the save overwrites the stored start
+            and the occurrences it is read against.
+    """
+
+    series: tuple[tuple[date, Decimal], ...]
+    had_recurrence_rule: bool
+    account_id: int | None
+    comes_on: RowsComeOn | None
+
+
+def _schedule_to_regenerate(
+    template: Any, before: PreEditTemplateState,
+) -> GenerationSchedule | None:
+    """Open the read pass an edit's regeneration runs in, or ``None`` where it runs none.
+
+    ONE read pass: it pins the owner, the day and the baseline scenario, and its
+    calendar is the one derivation the regeneration resolves against (plan step
+    R7d-c-1).  **Built afresh at each call**, so what an Apply writes between the
+    answers and the pass is in the pass that reads it.
+
+    Args:
+        template: See :func:`regenerate_or_conflict_chooser`.
+        before: The template's pre-edit state.
+
+    Returns:
+        The schedule, or ``None`` for an owner with no baseline scenario, and for
+        a template that neither has nor had a recurrence rule.
+    """
+    ctx = BalanceContext.build(current_user.id)
+    if ctx.scenario is None:
+        return None
+    if not template.recurs and not before.had_recurrence_rule:
+        return None
+    return GenerationSchedule.for_pass(ctx, comes_on=before.comes_on)
+
+
+def _apply_the_answers(
+    template: Any, before: PreEditTemplateState, effective_from: date,
+    kind: RecurrenceConflictKind, decisions: dict[int, str],
+) -> str | None:
+    """Apply a chooser's answers to the rows the edit's regeneration would hold back.
+
+    Which rows those are is the regeneration's own decision, read and not
+    written (``kind.preview_fn``), so an answer reaches exactly the rows the page
+    could ask about.  Each row answered "Move to" moves first
+    (:func:`move_the_rows_asked`), then each is kept or handed back
+    (:func:`apply_conflict_decisions`).
+
+    Args:
+        template: See :func:`regenerate_or_conflict_chooser`.
+        before: The template's pre-edit state.
+        effective_from: The edit's effective date.
+        kind: The per-kind config.
+        decisions: :func:`parse_conflict_decisions`' map.
+
+    Returns:
+        :func:`apply_conflict_decisions`' sentence, or ``None``.
+    """
+    schedule = _schedule_to_regenerate(template, before)
+    if schedule is None:
+        return None
+    ctx = schedule.ctx
+    held = kind.preview_fn(
+        template, schedule, ctx.scenario_id, effective_from=effective_from,
+    )
+    move_the_rows_asked(
+        kind,
+        account_question(
+            template, before.account_id, held.overridden_ids, kind.model, ctx,
+        ),
+        parse_account_decisions(request.form), ctx,
+    )
+    return apply_conflict_decisions(
+        kind=kind, allowed={*held.overridden_ids, *held.deleted_ids},
+        decisions=decisions, ctx=ctx, effective_from=effective_from,
+    )
+
+
+def _stated_from(template, effective_from: date) -> Decimal:
+    """Return the price an edit STATED, as of the day it stated it from.
+
+    The chooser's new price (plan step X-bp): not the newest, which a later
+    scheduled price holds.  The series changed, which only the write door
+    does and only for a definition owning its amount, so rule 3 answers
+    rather than refusing.  Asked of the amount model's set door for a stated
+    price (``cash_ledger.stated_prices``, ruling plan#4162), a set of the one
+    definition the edit changed: it is the series the edit wrote, not the
+    cash a row of a manual loan payment would cost with its standing extra.
+
+    Args:
+        template: The edited definition, its new series staged.
+        effective_from: The day the edit's price takes effect.
+
+    Returns:
+        The definition's stated price on *effective_from*.
+
+    Raises:
+        AmountUnresolvable: The definition does not own its price, or its
+            series is empty -- neither reachable once the series changed.
+    """
+    ask = DefinitionDay(template, effective_from)
+    return stated_prices({
+        ask: (
+            f"{type(template).__name__} {template.id}'s price "
+            f"from {effective_from.isoformat()}"
+        ),
+    })[ask]
+
+
+def regenerate_or_conflict_chooser(
+    template: Any,
+    before: PreEditTemplateState,
+    effective_from: date,
+    kind: RecurrenceConflictKind,
+    *,
+    refuse: Callable[[], Response | None] | None,
+) -> Response | None:
+    """Regenerate a template's future rows, diverting to the conflict chooser.
+
+    Shared by the transaction-template and transfer-template update routes
+    (each passes its own :class:`RecurrenceConflictKind`).  Three acts, in this
+    order and nowhere else: the chooser's answers, on its Apply
+    (:func:`_apply_the_answers`); the door's refusal of what the save would leave
+    (*refuse*); and one regeneration of the future instances the rule may rewrite
+    (``kind.regenerate_fn``), over the baseline scenario and the owner's whole
+    pay-period schedule.
+
+    **The answers go FIRST** (task plan#4809, finding plan#2849).  They ran after
+    the pass, which had skipped each row while its owner held it, and nothing
+    asked again what the definition gives a row handed back.  Measured: a $200.00
+    transfer on the 3rd, Mar 3 typed over, re-dated to the 10th at $250.00 and
+    answered "Follow the template" left Mar 3 and Mar 10 both live, so checking
+    ended March at $250.00 where one payment leaves $500.00; and a name, category
+    or destination changed with the price never reached the row.  They go before
+    the refusal too, which grades the rows as the save leaves them, and which
+    rolls the answers back with the rest of the edit.
+
+    When the edit collides with
+    hand-edited (override / soft-deleted) upcoming instances the regeneration
+    raises; the branch then depends on the submit and on whether this edit
+    changed the definition's PRICE HISTORY, or moved a bill's ACCOUNT (ruling
+    **plan#3230**, :func:`~app.routes._recurrence_account_question.account_question`):
+    the chooser asks a keep-vs-use AMOUNT question of every conflicted row
+    when the price changed, and a move-vs-keep ACCOUNT question of each live
+    row changed by hand that the move would leave behind, one page for both:
+
+      * Apply (chooser decisions present): the rows still held are the ones
+        answered "Keep", so nothing is asked, and ``None`` is returned so the
+        caller commits the edit together with the answers.  What "use" DOES is the same for both
+        kinds since plan step X-au-f: the row is handed back to its definition
+        and priced from the series on its own due date (ruling **R-JD**), and
+        the pass then keeps, moves or removes it as any other of its rows; a
+        bill's row kept on another account keeps its hold while its date stands
+        (ruling **plan#3230**, ``use_the_template.UseRestore``).
+      * First submit of an edit that changed the price history (the template
+        STILL recurs, and its series differs from ``before.series``) or moved
+        a bill with rows changed by hand to ask about: render the chooser,
+        naming the price the edit stated as of *effective_from* and the
+        account it moved to, ROLL BACK the pending edit (nothing is
+        persisted), and return the chooser :class:`~flask.Response` for the
+        caller to return.
+      * Any other conflicting edit -- a rename / rule / flag change, or an
+        edit to a definition whose amount is WORKED OUT (a salary profile's
+        paycheck, a derive-mode loan payment), whose series the amount's
+        write door never writes -- leaves the overrides as the regeneration
+        preserved them and returns ``None`` so the caller commits.  This
+        keep-silently branch is deliberate: nothing the user can see changed
+        for those instances, so no prompt and no flash (the service still
+        logs the override / delete counts for forensics).
+
+    **No flag says whether the amount drives the rows, since plan step X-bp**
+    (an edge case decided under ruling **R-BAL207**).  The transaction route
+    passed ``amount_drives_instances=False`` for a salary-linked template and
+    the transfer doors passed ``True`` always, so a derive-mode loan
+    payment's edit asked "You changed it to $X" over a hand-edited payment
+    while every row of it reads the loan's own figure.  The series answers
+    both kinds: an edit of a definition that does not own its amount states
+    no price, because both update doors refuse a typed amount for one
+    (``_amount_version_actions.refuse_a_typed_worked_out_amount``) before
+    the write door, which raises for one
+    (``template_amount_service.set_amount``).  So its edit never changes the
+    series and the question is never asked.
+
+    **A CLEARED recurrence regenerates too**, and the guard that skipped it
+    was the second half of a live defect (see
+    :func:`resolve_recurrence_rule_for_update` for the first).  The gate used
+    to be "the template has a rule NOW"; a user who set the pattern to
+    "Does not repeat" therefore left every future instance the deleted rule
+    had already generated sitting on the grid.  The gate is now "the template
+    IS or WAS recurring", and on a cleared recurrence the regeneration deletes
+    the untouched projected DATED rows from ``effective_from`` forward and
+    generates nothing, because there is no rule left to generate from.  **An
+    untouched projected UNDATED row survives that sweep** since finding
+    **REC-516**: it answers no occurrence, so no rule ever named it and none
+    dropped it, and it is retained as a conflict rather than deleted.  Settled rows are
+    immutable and overridden ones raise as conflicts exactly as they do for
+    any other edit (``_recurrence_maintain.classify_maintain_work``), and since
+    plan steps R10-a and R10-b a row carrying the owner's own records is
+    RETAINED rather than removed -- so clearing a recurrence destroys neither
+    history, nor a deliberate per-instance change, nor anything the owner
+    recorded against a row.
+
+    A template that neither has nor had a rule is still skipped, and the
+    distinction is load-bearing: a RULE-LESS transfer template's single
+    Transfer is an ordinary auto-generated row, so a rename would otherwise
+    sweep it away.  **That gate is what closes defect D16.**  A transfer that
+    does not repeat used to carry a ``Once`` RULE, so it reached the
+    regeneration below: the sweep hard-deleted the row and the pattern's own
+    suppression guard generated nothing back.  Measured on a rename, with the
+    transfer in a future period: 1 transfer + 2 shadows -> 0 + 0.  Plan step
+    R2e-3 retired the pattern, so such a template is rule-less and this gate
+    covers it.
+
+    **The chooser additionally requires that the template STILL recurs**
+    (:func:`~app.services.recurrence.definition_recurs`, the predicate the
+    engine resolves a plan by, so an ARCHIVED template reads as not recurring
+    here exactly as its plan resolves to nothing -- plan step R7d-g-3).  It asks one
+    question -- "should your hand-edited instances move to the new amount?"
+    -- and that question presumes future instances will be regenerated AT
+    that amount.  On a cleared recurrence none will be, so the prompt would
+    offer an amount decision about rows that are being deleted:
+    measured before this guard, a clear-plus-amount edit rendered "Your other
+    upcoming instances move to $99.99" over five rows the same request then
+    removed.  Without the prompt the edit takes the keep-silently branch, so
+    the hand-edited rows survive untouched -- the conservative answer, and the
+    one the user can still revise on the grid.
+
+    **The sweep is BASELINE-SCOPED.**  Only the baseline scenario is
+    regenerated (as for every other edit), so rows this template generated
+    into a non-baseline scenario are left in place -- and once the rule is
+    deleted no later edit can reach them, because there is no recurrence left
+    to clear a second time.
+
+    Args:
+        template: The edited template (its field updates already applied).
+        before: The template's pre-edit state
+            (:class:`PreEditTemplateState`) -- its price history and whether
+            it named a recurrence rule.  Both are already overwritten on
+            *template* by the time this runs.
+        effective_from: The edit's effective date.
+        kind: The per-kind config (:class:`RecurrenceConflictKind`).
+        refuse: The door's refusal of the state the save would leave
+            (``_recurrence_form_refusals.refuse_stranding_save``), asked once the
+            answers are in and before the regeneration.  It answers ``None`` to
+            let the save through, or the response to short-circuit to, the
+            session rolled back.  ``None`` from a door that edits no definition,
+            an unarchive or a loan's sync.
+
+    Returns:
+        The chooser response or the refusal to short-circuit to, or ``None`` to
+        proceed to commit (no scenario, a template that neither has nor had a
+        recurrence rule, no conflict, an edit that stated no new price and moved
+        no bill's account over a row changed by hand, an edit that cleared the
+        recurrence, or an Apply).
+    """
+    decisions = parse_conflict_decisions(request.form)
+    stays_deleted = None
+    if decisions is not None:
+        stays_deleted = _apply_the_answers(
+            template, before, effective_from, kind, decisions,
+        )
+    refused = None if refuse is None else refuse()
+    if refused is not None:
+        return refused
+    schedule = _schedule_to_regenerate(template, before)
+    if schedule is None:
+        return None
+    ctx = schedule.ctx
+    try:
+        kind.regenerate_fn(
+            template, schedule, ctx.scenario_id, effective_from=effective_from,
+        )
+    except RecurrenceConflict as conflict:
+        # The account half (ruling plan#3230), asked of the rows the pass
+        # held back.  An Apply has its answers, so it asks nothing.
+        question = None if decisions is not None else account_question(
+            template, before.account_id, conflict.overridden, kind.model, ctx,
+        )
+        # **A conflict is not automatically a QUESTION** (plan step R10-a,
+        # adversarial review).  The price question asks one thing -- keep
+        # this instance's amount or hand it back to the template -- and
+        # ``build_conflict_choices`` builds its rows from ``overridden`` and
+        # ``deleted`` alone.  A RETAINED row has no such question: the pass
+        # already left it untouched.  Without the first operand a
+        # retained-only conflict rendered the chooser over an EMPTY list and
+        # then rolled the edit back below, so an ordinary amount change
+        # silently did nothing and said "some upcoming instances were
+        # hand-edited" over no instances.  The account question asks only
+        # when it has a row to ask about; an empty one still names the move
+        # on a page the price opens.
+        asks_price = (
+            decisions is None and bool(conflict.overridden or conflict.deleted)
+            and template_amount_service.series_image(template) != before.series
+        )
+        asks_account = question is not None and bool(question.asked)
+        if definition_recurs(template) and (asks_price or asks_account):
+            chooser = render_recurrence_conflict_chooser(
+                ConflictChooserContext(
+                    # Built HERE, before the rollback below, because this is
+                    # where the read pass is: the rows are dated off
+                    # ``ctx.calendar()`` -- the SAME calendar
+                    # ``kind.regenerate_fn`` just resolved against, never a
+                    # second derivation of it (the shape of ledger row
+                    # **P68**, closed by C2-f3c; **P69** is its open sibling)
+                    # -- and priced against ``ctx.amounts()``.
+                    choices=choices_asked(
+                        conflict, kind, ctx, question, asks_price=asks_price,
+                    ),
+                    template_name=template.name,
+                    new_amount=(
+                        _stated_from(template, effective_from) if asks_price else None
+                    ),
+                    moved_to=None if question is None else question.moved_to.name,
+                    effective_from=effective_from,
+                    action_url=url_for(
+                        kind.update_endpoint, template_id=template.id,
+                    ),
+                    cancel_url=url_for(_RECURRING_LIST_ENDPOINT),
+                ),
+                request.form,
+            )
+            db.session.rollback()
+            # No retained notice on this path: the rollback above discards the
+            # whole pending edit, so telling the owner what a pass "kept" would
+            # describe a pass that no longer happened.  The notice fires on the
+            # two paths that reach the caller's commit, below.
+            return chooser
+        flash_retained_notice(conflict.retained)
+    # Said only here, past the refusal and the pass: either would have rolled the
+    # answer it reports back.
+    if stays_deleted is not None:
+        flash(stays_deleted, "warning")
+    return None
+
+
+__all__ = [
+    "PreEditTemplateState",
+    "regenerate_or_conflict_chooser",
+]

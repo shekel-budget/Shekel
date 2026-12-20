@@ -39,16 +39,14 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
-from app.services.cash_ledger import (
-    resolve_transaction_amount,
-    resolve_transfer_amount,
-)
+from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     make_cadence_rule,
+    priced_alone,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -213,8 +211,8 @@ def _reads(row, as_of):
     """What a fresh pass held at *as_of* prices *row* at."""
     basis = BalanceContext.build(row.user_id, as_of=as_of).amounts()
     if _is_transfer(row):
-        return resolve_transfer_amount(row, basis)
-    return resolve_transaction_amount(row, basis)
+        return priced_alone(amounts_by_key, row, basis)
+    return priced_alone(amounts_by_key, row, basis)
 
 
 def _regenerate(template, scenario_id):

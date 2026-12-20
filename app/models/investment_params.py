@@ -18,12 +18,12 @@ class InvestmentParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
     24): the column is nullable.  A ``NULL`` value means "no annual
     contribution cap configured" (e.g. a brokerage account); the
     investment dashboard's contribution-limit card is hidden, the
-    growth engine projects without capping, and the suggested
+    balance seam's contribution walk caps nothing, and the suggested
     transfer amount falls to the ``Decimal("500.00")`` UX default.
     A stored ``Decimal("0")`` is a distinct, meaningful state: "the
     user explicitly capped contributions at zero this year" -- the
     dashboard's limit card renders ``$0`` (100% used at any positive
-    YTD), the growth engine caps every period's contribution to
+    YTD), that walk caps every payroll contribution to
     ``min(x, 0) = 0``, and the suggested transfer amount is ``$0``
     (no contribution within the cap).  Reads use ``is not None``
     everywhere so the zero state behaves consistently across the
@@ -40,8 +40,8 @@ class InvestmentParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
         # ``employer_contribution_type_id`` (validity enforced by the
         # FK + RESTRICT, not a CHECK).
         # Exclusive lower bound: a -100% annual return (fraction -1) is a
-        # degenerate, non-invertible assumption -- the reverse growth
-        # projection (growth_engine.reverse_project_balance) divides by
+        # degenerate, non-invertible assumption -- /retirement's needed line
+        # (retirement_readiness._build_needed_path) divides by
         # (1 + per-period rate), which is 0 when the rate resolves to -1
         # (DH-#28 follow-up).  Mirrors the schema's
         # ``Range(min=-1, max=1, min_inclusive=False)``.

@@ -51,6 +51,7 @@ from app.services.status_seam._refusals import (
     StatusBearingRow,
     reject_figure_without_settled_status,
     reject_future_settle_day,
+    reject_revert_of_a_spent_carry,
     reject_settle_day_without_settled_status,
     reject_settlement_on_a_deleted_row,
     reject_settlement_without_settled_status,
@@ -370,7 +371,10 @@ def apply_status_change(
          rulings **R-PC97** and **R-PC99**): a revert to Projected that the
          books hold -- the books of the account the row sits on holding its
          own day, or its definition's dropping its occurrence -- raises
-         ``ValidationError`` before anything is written.
+         ``ValidationError`` before anything is written.  So does a revert of
+         an envelope that carried money into a row already settled
+         (:func:`~._refusals.reject_revert_of_a_spent_carry`, ruling
+         **plan#3977**).
       2. assign ``status_id``.
       3. maintain the SETTLEMENT RECORD -- ``settled_on``,
          ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
@@ -421,7 +425,9 @@ def apply_status_change(
             Received) that has none yet, **preserve an existing one on an
             idempotent re-settle**, and clear it on entering a non-settled
             status (so a reverted / cancelled / credited row drops its stale
-            settle day and the basis that described it).  A non-``None``
+            settle day and the basis that described it, and a carried
+            envelope its link, which undoes the carry: ruling
+            **plan#3977**).  A non-``None``
             :class:`~app.services.settle_day.SettleDay` is written verbatim,
             and it states BOTH the day and HOW that day is known.
 
@@ -479,7 +485,9 @@ def apply_status_change(
         settlement: WHAT moved, when this change RECORDS a settle
             (:class:`Settlement`).  Written as the row's COVERING MOVEMENT
             (``status_seam._covering.sync_covering_movement``) in the same act
-            as the day above, so one call states everything a settle knows;
+            as the day above, so one call states everything a settle knows,
+            the row a carried envelope rolled into among it
+            (:attr:`Settlement.rolled_into`, written as the row's link);
             the movement carries the figure and who wrote it, and it is the
             record's ONE home since plan step ``balance:X-bi-4b-2`` deleted
             the row's own ``settled_amount`` / ``settled_basis_id`` (ruling
@@ -527,7 +535,9 @@ def apply_status_change(
             **R-CC89**), or if a ``Transaction``'s revert to Projected lands
             inside its books (propagated from
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
-            ruling **R-PC97**), or if the payment this act takes out of its
+            ruling **R-PC97**) or undoes a carry already spent
+            (:func:`~._refusals.reject_revert_of_a_spent_carry`, ruling
+            **plan#3977**), or if the payment this act takes out of its
             matches would free other bank lines than *press*'s page named (ruling
             **R-CC127**).
         ValueError: If a ``Transaction`` ENTERS the settled band with no
@@ -628,6 +638,9 @@ def apply_status_change(
         # record is written; asked here as well, one revert would walk its
         # definition twice.
         reject_revert_below_the_books(row, new_status_id)
+        # Asked AFTER the books: that refusal has no remedy on another row, and
+        # this one sends the owner to set the next envelope back first.
+        reject_revert_of_a_spent_carry(row, new_status_id)
     # Read BEFORE the assignment, for the covering movement below: whether
     # this act moves the row's record at all is a question about the status
     # the row is LEAVING as well as the one it enters.  A move with neither
@@ -699,6 +712,14 @@ def apply_status_change(
         elif new_status_id not in settled_status_ids():
             record_settle_day(row, None)
             released = True
+            # **And the CARRY is undone** (plan step ``balance:X-ax``, ruling
+            # **plan#3977**): it was the settle's own act, so its link has the
+            # settle day's lifetime (``ck_transactions_carry_needs_settle_day``).
+            # The next paycheck's row drops to its own amount and this one holds
+            # its whole budget again; carrying it again or marking it paid then
+            # decides afresh, where a link left standing would count the budget
+            # in both.  Through the RELATIONSHIP, as it is written below.
+            row.rolled_into = None
         elif row.settled_on is None:
             # The band's first entry with no day stated.  ``entered`` is the
             # basis because nothing outside the app said anything: the owner
@@ -715,12 +736,25 @@ def apply_status_change(
             )
         if released:
             row.reconciled_by_id = None
+        # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here,
+        # beside the day it depends on** (plan step ``balance:X-ax``, ruling
+        # **plan#3973**): ``ck_transactions_carry_needs_settle_day`` refuses a
+        # linked row with no day, and the covering writer below may flush.
+        # Through the RELATIONSHIP, never ``rolled_into_id``: the target may
+        # not have been flushed yet, and a target already priced holds its
+        # ``carried_from``, which only the relationship updates.  A record
+        # naming no row leaves the link alone: the corrections a settled row
+        # admits say nothing about where its budget went.
+        if settlement is not None and settlement.rolled_into is not None:
+            row.rolled_into = settlement.rolled_into
         # **WHAT MOVED IS RETAINED WHEN THE ASSERTION IS RELEASED**, and that
         # asymmetry with the two lines above is the whole point (plan step
         # X-au-c3).  ``settled_on``, ``settled_day_basis_id`` and
         # ``reconciled_by_id`` are the ASSERTION -- "this money moved, on this
         # day, that is what kind of day it is, and that statement showed it" --
-        # so a revert withdraws all three.  What moved is a fact about the row
+        # so a revert withdraws all three, and the carry with them (above:
+        # where the rest of the budget went was the settle's decision, not
+        # something the bank took).  What moved is a fact about the row
         # and not about the assertion, and its home is the COVERING MOVEMENT
         # written below: a revert un-dates that movement and keeps it (plan
         # step X-bi-3e-2, ruling **R-BAL61**), so nothing here destroys it.

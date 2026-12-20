@@ -331,7 +331,7 @@ def _maintain_every_repeat(
                     choice
                     for conflict in asked
                     for choice in build_conflict_choices(
-                        conflict, TRANSFER_TEMPLATE_KIND, ctx.calendar(),
+                        conflict, TRANSFER_TEMPLATE_KIND, ctx,
                     )
                 ),
                 key=lambda choice: choice.due_date,

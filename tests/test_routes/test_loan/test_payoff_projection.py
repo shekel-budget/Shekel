@@ -13,8 +13,8 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.models.account import Account
 from app.routes import loan as loan_routes
 from app.services.balance_at import BalanceContext
-from app.services.loan_loaders import load_loan_params, load_rate_changes
-from app.services.balance_at._resolution import contractual_schedule_from_origination
+from app.services.installment_calendar import final_installment_date
+from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
 from app.services import balance_at
 
@@ -27,6 +27,7 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import MONTHLY
 
 from ._helpers import (
+    _behind_by_unplanned_installments,
     _parse_band_chart,
     _create_transfer_to_loan,
     _create_fresh_mortgage,
@@ -51,9 +52,16 @@ class TestTargetDatePanelAgreesWithTheChip:
         """A target between the CONTRACTUAL and the FOLD payoff needs a top-up.
 
         That window is exactly where the two models disagreed.  The loan is trued
-        up $5,000 above its contractual schedule, so the fold retires it well
-        after the contract does; a target inside the gap is one the schedule walk
-        called "already met" and the fold does not.
+        up $5,000 above its contractual schedule and paid by a recurring payment
+        STATING its level P&I (240,000 x (0.05 / 12) / (1 - (1 + 0.05 / 12)^-360)
+        = $1,288.37), so the fold retires it well after the contract does; a
+        target inside the gap is one the schedule walk called "already met" and
+        the fold does not.  The stated payment is what keeps the gap: a loan
+        with none is planned as its contract line and closes on the contract's
+        date with the balloon (ruling plan#3982), and so does one a DERIVE-mode
+        payment pays as billed, whose last installment bills that balloon
+        (ruling plan#3980).  This fixture had no payment until plan step
+        recurrence:R16-f, and a derive-mode one within it.
         """
         acct = create_loan_account(
             seed_user, db.session, name="Behind Schedule",
@@ -62,6 +70,10 @@ class TestTargetDatePanelAgreesWithTheChip:
         )
         insert_trueup_event(
             loan_params_for(db.session, acct.id), Decimal("245000.00"),
+        )
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1288.37",
+            derive_from_loan=False,
         )
         _create_transfer_to_loan(
             seed_user, acct, seed_periods[2], Decimal("1500.00"),
@@ -73,9 +85,11 @@ class TestTargetDatePanelAgreesWithTheChip:
             ctx = BalanceContext.build(seed_user["user"].id)
             account = db.session.get(Account, acct.id)
             fold_payoff = balance_at.loan_payoff_date(account, ctx)
-            contractual = contractual_schedule_from_origination(
-                load_loan_params(acct.id), load_rate_changes(acct.id),
-            )[-1].payment_date
+            params = load_loan_params(acct.id)
+            contractual = final_installment_date(
+                params.origination_date, params.payment_day,
+                params.term_months,
+            )
         assert fold_payoff is not None
         assert contractual < fold_payoff, (
             "precondition: the fold must retire this loan AFTER the contractual "
@@ -159,13 +173,23 @@ class TestPayoffChipDisplayStates:
         """The third state: legible text, not a hidden chip.
 
         Trued up so high the level payment cannot cover the monthly interest
-        ($900,000 at 6.5% accrues ~$4,875/mo against a ~$1,580 payment), the
-        balance grows and the fold never reaches zero.  The user is told, which
-        reinforces C7's drift warning rather than leaving a gap where a payoff
-        date used to be.
+        (900,000 x 0.065 / 12 = $4,875.00 a month against the $1,580.17 level
+        P&I of $250,000 at 6.5% over 360 months), the balance grows and the
+        fold never reaches zero.  The user is told, which reinforces C7's
+        drift warning rather than leaving a gap where a payoff date used to
+        be.  The payment is a recurring one STATING the level P&I: a loan with
+        none is planned as its contract line, whose last installment closes it
+        with the balloon (ruling plan#3982), and a DERIVE-mode one bills that
+        balloon on the term's last installment (ruling plan#3980).  This
+        fixture had no payment until plan step recurrence:R16-f, and a
+        derive-mode one within it.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
+        )
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1580.17",
+            derive_from_loan=False,
         )
         db.session.commit()
         insert_trueup_event(
@@ -229,11 +253,13 @@ class TestOneWalkEdges:
             html,
         )
         # The catch-up is the first planned row, before the loan's first
-        # installment (#0), paid the day after today; the sweep's April
-        # occurrence is installment #1's period (the loan has no other
-        # definition, so the plan is the sweep's occurrences alone).
-        assert rows[0] == ("0", "Mar 21, 2026"), rows[:2]
-        assert rows[1] == ("1", "Apr 15, 2026"), rows[:2]
+        # installment (#0), so it keeps its own due date; the sweep's April
+        # occurrence pays installment #1, Apr 1 (the loan has no other
+        # definition, so the plan is the sweep's occurrences alone).  The rows
+        # read Mar 21, the day the catch-up is paid, and Apr 15 until plan step
+        # recurrence:R16-f named a planned row by its installment (R-R109).
+        assert rows[0] == ("0", "Mar 15, 2026"), rows[:2]
+        assert rows[1] == ("1", "Apr 1, 2026"), rows[:2]
         rates = re.findall(r'>\s*([0-9]+\.[0-9]{3})%\s*</td>', html)
         assert rates and set(rates) == {"5.000"}, rates[:3]
 
@@ -316,14 +342,25 @@ class TestOneWalkEdges:
     ):
         """"Never, at this extra" carries no months and no dollars saved.
 
-        Trued up to $900,000 against a ~$1,580 payment the balance grows and
-        neither trajectory reaches zero: the lever says "Never, at this
-        extra", and both savings chips read "--" -- a difference between two
-        sums cut at the plan's horizon is not a saving.  The plan-vs-contract
-        line says the plan never pays off.
+        Trued up to $900,000 against a $1,580.17 payment (the level P&I of
+        $250,000 at 6.5% over 360 months; the interest is 900,000 x 0.065 /
+        12 = $4,875.00 a month) the balance grows and neither trajectory
+        reaches zero: the lever says "Never, at this extra", and both savings
+        chips read "--" -- a difference between two sums cut at the plan's
+        horizon is not a saving.  The plan-vs-contract line says the plan
+        never pays off.  The loan's recurring payment STATING the level P&I
+        is what keeps it from clearing: with none, its plan is the contract
+        line and the term's last installment closes it (ruling plan#3982),
+        and a DERIVE-mode one bills that installment what closes the loan
+        (ruling plan#3980).  This fixture had no payment until plan step
+        recurrence:R16-f, and a derive-mode one within it.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
+        )
+        make_loan_payment_template(
+            db.session, seed_user, acct, amount="1580.17",
+            derive_from_loan=False,
         )
         _create_transfer_to_loan(
             seed_user, acct, seed_periods[2], Decimal("1580.17"),
@@ -352,19 +389,29 @@ class TestOneWalkEdges:
     ):
         """Two installments behind, the bar floors principal and says the shortfall.
 
-        Nothing paid on a $250k / 6.5% mortgage originated 2026-01-01: the
-        fold charges February, March and April against the Apr 1 payment
+        Nothing paid on a $250k / 6.5% mortgage originated 2026-01-01, whose
+        owner deleted its recurring payment's February and March rows (an
+        un-planned occurrence pays nothing and its month is charged anyway,
+        rulings R-R37 and R-R71): the fold charges February, March and April
+        against the Apr 1 payment
         (``$1,354.17 + $1,354.17 + $1,354.17 = $4,062.51`` of interest on the
         untouched balance, less what the ledger's own accrual model lays off
         -- the review's fold simulation puts the first planned payment's
         interest at ``$2,705.88``), so the payment's principal is negative.
         The bar shows the whole ``$1,580.17`` to interest, no principal
-        segment, and says how far short it fell.
+        segment, and says how far short it fell.  Until plan step
+        recurrence:R16-f the loan had no recurring payment and nothing
+        deleted: its plan billed no missed installment.  It bills them the day
+        after the read now, split as if paid on time (rulings plan#3982,
+        plan#3983, plan#4029), so that loan is not behind.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
         )
-        db.session.commit()
+        _behind_by_unplanned_installments(
+            seed_user, db.session, acct, seed_periods,
+            (date(2026, 2, 1), date(2026, 3, 1)),
+        )
 
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
@@ -384,7 +431,10 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
     The migration is behavior-preserving (per D-F of the
     implementation plan).  These tests pin the rendered HTML values
     that the legacy ``generate_schedule`` path produced; any drift
-    proves a real regression.
+    proves a real regression.  Plan step recurrence:R16-f moved both
+    calculators off ``project_forward`` onto the seam's one replay (the
+    target date at plan task plan#4228, the refinance at plan#4231), and
+    the same values hold.
     """
 
     def test_refinance_unchanged_vs_pre_commit(
@@ -426,15 +476,20 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
         assert "$68,572.58" in html, "interest savings drifted"
 
     def test_no_generate_schedule_in_refinance(self):
-        """C7-7: the refinance schedule projection makes no generate_schedule call.
+        """C7-7: the refinance projects through the seam, with no walk of its own.
 
         Structural guarantee mirroring C7-6 at the route layer.  The
-        refinance schedule is built by ``_project_refinance`` (Phase 3
+        refinance schedule was built by ``_project_refinance`` (Phase 3
         pylint cleanup decomposed ``refinance_calculate``; the route
-        delegates through ``_build_refinance_comparison``).  The
-        builder's function-body slice -- between its ``def`` and the
-        next top-level ``def`` in ``app/routes/loan/calculators.py`` --
-        must project via ``project_forward``, never reference or call
+        delegates through ``_build_refinance_comparison``), over
+        ``project_forward``, until plan step recurrence:R16-f deleted it: the
+        new loan is the seam's one replay over its opening
+        (``balance_at.loan_refinance_installments``), read where its
+        principal is decided.  The builder's function-body slice -- between
+        its ``def`` and the next top-level ``def`` in
+        ``app/routes/loan/calculators.py`` -- must read that reader and name
+        nothing of the amortization engine's (its walk, or a level payment
+        derived beside the one the new loan's rate period states), and never
         ``generate_schedule``.
         """
         from pathlib import Path  # pylint: disable=import-outside-toplevel
@@ -444,17 +499,21 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
         # empty read.
         calculators = Path(inspect.getfile(loan_routes)).parent / "calculators.py"
         source = calculators.read_text(encoding="utf-8")
-        marker = "def _project_refinance("
+        marker = "def _build_refinance_comparison("
         start = source.index(marker)
         next_def = source.find("\ndef ", start + len(marker))
         end = next_def if next_def != -1 else len(source)
         body = source[start:end]
-        assert "amortization_engine.generate_schedule" not in body, (
-            "_project_refinance must not reference "
-            "amortization_engine.generate_schedule after Commit 7."
+        assert "balance_at.loan_refinance_installments(" in body, (
+            "_build_refinance_comparison must read the new loan's contract "
+            "off the seam's one replay."
+        )
+        assert "amortization_engine" not in body, (
+            "_build_refinance_comparison must not reach the amortization "
+            "engine: no walk and no level payment of its own."
         )
         assert "generate_schedule(" not in body, (
-            "_project_refinance must not call generate_schedule."
+            "_build_refinance_comparison must not call generate_schedule."
         )
 
     def test_target_date_route_branch_unchanged(

@@ -20,7 +20,15 @@ from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from app.routes.loan._helpers import band_chart_dates
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# tests of an extra over a hand-stated stream reach the seam module that joins
+# it, as the contract line's own tests do (``test_the_contract_line``).
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.cash_ledger._loan_installment import _installment_cash
 from app.services.loan_ledger import (
     LoanCalendar,
@@ -32,6 +40,7 @@ from app.services.loan_ledger import (
 )
 from app.services.loan_ledger._charges import contract_charges
 from app.services.installment_calendar import (
+    final_installment_date,
     first_installment_date,
     installment_after,
     installment_dates,
@@ -42,6 +51,11 @@ from tests.oracles.loan_monthly_composition import accrual_charge, rate_period
 
 _ZERO = Decimal("0.00")
 _RATE = Decimal("0.06")          # $50.00 a month on $10,000.00
+_PRINCIPAL = Decimal("10000.00")
+#: The 360 months the hand-stated rate period amortizes over
+#: (``tests.oracles.loan_monthly_composition.rate_period``), so a calendar
+#: and its periods describe one loan.
+_TERM_MONTHS = 360
 
 
 def _calendar(
@@ -49,10 +63,11 @@ def _calendar(
     payment_day: int = 1,
     periods=None,
 ) -> LoanCalendar:
-    """A loan's contract terms: one 6% rate period and no escrow unless stated."""
+    """A loan's terms: $10,000.00 over 360 months, one 6% period, no escrow unless stated."""
     return LoanCalendar(
         origination_date=origination,
         payment_day=payment_day,
+        term_months=_TERM_MONTHS,
         periods=periods if periods is not None else [
             rate_period(_RATE, start_date=origination),
         ],
@@ -108,11 +123,59 @@ class TestInstallmentDates:
         ]
 
 
+class TestFinalInstallmentDate:
+    """The term's last installment is the term-th date the one calendar rule lists."""
+
+    def test_a_due_day_of_31_ends_on_the_31st_after_a_february(self):
+        """Originated Dec 31, 2026, due the 31st, 3 months: Jan 31, Feb 28, Mar 31.
+
+        The last is the 31st, not the 28th a month step from the clamped
+        February would keep.
+        """
+        assert final_installment_date(date(2026, 12, 31), 31, 3) == date(2027, 3, 31)
+
+    def test_a_term_ending_in_february_ends_on_its_last_day(self):
+        """Two months from Dec 31, 2026: Feb 28, 2027; from Dec 31, 2027: leap Feb 29."""
+        assert final_installment_date(date(2026, 12, 31), 31, 2) == date(2027, 2, 28)
+        assert final_installment_date(date(2027, 12, 31), 31, 2) == date(2028, 2, 29)
+
+    def test_a_one_month_term_ends_on_the_first_installment(self):
+        """Term 1: the last installment is the first, the month after origination."""
+        assert final_installment_date(date(2026, 1, 15), 1, 1) == first_installment_date(
+            date(2026, 1, 15), 1,
+        ) == date(2026, 2, 1)
+
+    @pytest.mark.parametrize("origination", [date(2026, 12, 31), date(2027, 1, 31)])
+    @pytest.mark.parametrize("payment_day", [1, 15, 28, 29, 30, 31])
+    @pytest.mark.parametrize("term_months", [1, 2, 13, 14, 360])
+    def test_it_is_the_term_th_date_installment_dates_lists(
+        self, origination, payment_day, term_months,
+    ):
+        """Listed through the last installment, the calendar holds exactly the term.
+
+        Every due day crosses the Februaries a term reaches: from Dec 31,
+        2026 the leap Feb 29, 2028 is the 14th installment; from Jan 31, 2027
+        the FIRST installment is a February (the 28th for a day past it), so
+        a month step from it, which keeps its clamp, ends a day 29-31 loan off
+        its due day.  A date an installment early or late lists one date too
+        few or too many; one in the right month but off the due day ends on
+        another date.
+        """
+        final = final_installment_date(origination, payment_day, term_months)
+        listed = installment_dates(origination, payment_day, final)
+        assert len(listed) == term_months
+        assert listed[-1] == final
+
+
 class TestContractCharges:
     """Each installment is priced on its OWN date (ruling D5)."""
 
-    def test_each_charge_takes_the_rate_in_force_on_its_installment(self):
-        """A step to 12% on 03-01 reprices March onward, never February."""
+    def test_each_charge_bills_the_rate_in_force_the_day_before_it(self):
+        """A step to 12% on 03-01 reprices April onward, never March's own installment.
+
+        March 1's installment covers February, so it bills the old rate
+        (ruling plan#4832; it took the 12% until then).
+        """
         periods = [
             rate_period(_RATE, start_date=date(2026, 1, 1)),
             replace(
@@ -125,7 +188,7 @@ class TestContractCharges:
         )
         assert [(c.on_date, c.period.annual_rate, c.escrow) for c in charges] == [
             (date(2026, 2, 1), _RATE, _ZERO),
-            (date(2026, 3, 1), Decimal("0.12"), _ZERO),
+            (date(2026, 3, 1), _RATE, _ZERO),
             (date(2026, 4, 1), Decimal("0.12"), _ZERO),
         ]
 
@@ -264,14 +327,15 @@ class TestTheReplayOverTheContractsCalendar:
         )
 
     def test_the_what_if_extra_rides_no_month_skipped_behind_a_fact(self):
-        """An extra $100 a month joins the charges after the facts only.
+        """An extra $100 a month joins the bills after the facts only.
 
         Facts: opening $10,000.00 on Jan 1, a $500.00 payment on June 1.
         Projected: April's overdue catch-up (pushed behind June) and July's
-        installment.  February through June are the facts' months, cleared
-        by June's payment; the extra accrues at July's charge alone, so the
-        catch-up is $500.00 of principal with or without it and July carries
-        exactly one $100.00 helping.
+        installment, read June 1.  February through June are the facts'
+        months, cleared by June's payment; the extra starts with July's bill,
+        the first not due yet (ruling plan#4952), so the catch-up is $500.00
+        of principal with or without it and July carries exactly one $100.00
+        helping.
         """
         stream = with_contract_charges(
             LoanEventStream(
@@ -286,7 +350,7 @@ class TestTheReplayOverTheContractsCalendar:
             _calendar(),
         )
         plain = replay_loan_stream(stream)
-        topped = replay_loan_stream(stream, extra_per_period=Decimal("100.00"))
+        topped = replayed_with(plain, Decimal("100.00"), date(2026, 6, 1))
         assert topped.settled_splits == plain.settled_splits
         catch_up, july = topped.projected_splits
         plain_catch_up, plain_july = plain.projected_splits
@@ -331,7 +395,7 @@ class TestTheReplayOverTheContractsCalendar:
         )
 
     def test_the_what_if_extra_joins_an_installment_on_the_boundary_day(self):
-        """A charge falling ON the projection boundary carries the extra.
+        """A bill due ON the projection boundary, the day after the read, carries the extra.
 
         $10,000.00 at 6% due the 1st: July's $500.00 clears Feb - Jul (300.00
         interest) -> 9,800.00; August's 49.00 then stands until a true-up to
@@ -353,7 +417,7 @@ class TestTheReplayOverTheContractsCalendar:
             _calendar(),
         )
         plain = replay_loan_stream(stream)
-        topped = replay_loan_stream(stream, extra_per_period=Decimal("100.00"))
+        topped = replayed_with(plain, Decimal("100.00"), date(2026, 8, 31))
         assert topped.settled_splits == plain.settled_splits
         [plain_september] = plain.projected_splits
         [september] = topped.projected_splits
@@ -470,7 +534,7 @@ class TestInstallmentPaidBy:
 class TestInstallmentAfter:
     """The first installment STRICTLY after a day: where the contract line starts (plan#3382).
 
-    The payoff composer hands it the date of the loan record's last event,
+    The contract line hands it the date of the loan record's last event,
     a payment's own due date or an assertion's date, and starts the
     contract's remaining installments there.
     """
@@ -536,6 +600,18 @@ class TestInstallmentAfter:
                 day += timedelta(days=1)
 
 
+def _no_record():
+    """The record thunk for an installment before the term's last, which never reads it.
+
+    ``_installment_cash`` loads a loan's record only to price the term's last
+    installment (ruling plan#3980), and every case in
+    :class:`TestAPaymentIsPricedOnItsInterval` prices one in 2026 of a
+    360-month term; reaching this would mean an earlier installment read
+    the record, so it refuses rather than answering.
+    """
+    raise AssertionError("an installment before the term's last loaded its record")
+
+
 def _escrow_line(*versions: tuple[date, str]) -> SimpleNamespace:
     """One escrow line with its versions, as ``(effective_date, annual)`` pairs."""
     return SimpleNamespace(
@@ -573,6 +649,7 @@ class TestAPaymentIsPricedOnItsInterval:
         return LoanCalendar(
             origination_date=self._ORIGINATION,
             payment_day=22,
+            term_months=_TERM_MONTHS,
             periods=periods if periods is not None else [
                 rate_period(_RATE, start_date=self._ORIGINATION,
                             period_pi=Decimal("200.00")),
@@ -584,7 +661,7 @@ class TestAPaymentIsPricedOnItsInterval:
         """The derive-mode cash of a payment due *due*, no standing extra."""
         return _installment_cash(
             basis if basis is not None else self._basis(),
-            due, date(2026, 1, 1), _ZERO,
+            due, date(2026, 1, 1), _ZERO, _no_record,
         )
 
     def test_an_off_day_payment_carries_its_intervals_escrow(self):
@@ -611,6 +688,7 @@ class TestAPaymentIsPricedOnItsInterval:
         )]
         assert _installment_cash(
             self._basis(lines=lines), date(2026, 2, 10), date(2026, 1, 1), _ZERO,
+            _no_record,
         ) == Decimal("500.00")
 
     def test_an_off_day_payment_carries_its_intervals_rate_period(self):
@@ -660,17 +738,26 @@ class TestAPaymentIsPricedOnItsInterval:
         )
 
 
+def _due(on: date) -> SimpleNamespace:
+    """A trajectory's installment due *on*.
+
+    The one field :func:`band_chart_dates` reads off an installment, the
+    contract line's (``balance_at.loan_contract_installments``) and the plan's
+    (``balance_at.loan_installments``) alike: a trajectory ends with the one
+    that pays the loan off (finding REC-539), so the grid ends with it.
+    """
+    return SimpleNamespace(due_date=on)
+
+
 class TestTheBandChartsExtension:
     """The loan page's grid past the contract steps the loan's own calendar."""
 
     _PARAMS = SimpleNamespace(origination_date=date(2026, 12, 31), payment_day=31)
     #: The loan is tracked from its origination (ruling R-R111's recorded start).
     _START = date(2026, 12, 31)
+    _HISTORY = [SimpleNamespace(payment_date=date(2027, 1, 31))]
     # A contract whose last installment is a CLAMPED February 28th.
-    _SCENARIOS = SimpleNamespace(
-        history_rows=[SimpleNamespace(payment_date=date(2027, 1, 31))],
-        original_forward=[SimpleNamespace(payment_date=date(2027, 2, 28))],
-    )
+    _CONTRACT = [_due(date(2027, 2, 28))]
 
     def test_a_contract_ending_on_a_clamped_february_returns_to_the_31st(self):
         """Due the 31st, the contract ends 2027-02-28, the payoff is 2027-06-30.
@@ -680,7 +767,8 @@ class TestTheBandChartsExtension:
         would keep the clamp: Mar 28, Apr 28, and so on.
         """
         assert band_chart_dates(
-            self._SCENARIOS, date(2027, 6, 30), [], self._PARAMS, self._START,
+            self._HISTORY, self._CONTRACT, [_due(date(2027, 6, 30))],
+            self._PARAMS, self._START,
         ) == [
             date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31),
             date(2027, 4, 30), date(2027, 5, 31), date(2027, 6, 30),
@@ -689,15 +777,17 @@ class TestTheBandChartsExtension:
     def test_a_payoff_between_installments_runs_to_the_next_one(self):
         """A payoff on 2027-04-15 (a definition's own cadence) ends on Apr 30."""
         assert band_chart_dates(
-            self._SCENARIOS, date(2027, 4, 15), [], self._PARAMS, self._START,
+            self._HISTORY, self._CONTRACT, [_due(date(2027, 4, 15))],
+            self._PARAMS, self._START,
         )[-2:] == [date(2027, 3, 31), date(2027, 4, 30)]
 
 
 class TestTheBandChartsMonthsAreTheLoansInstallments:
     """Ruling R-R110: every installment from the loan's recorded start, whatever the rows say.
 
-    The rows only say where the contract ends and whether there is anything
-    to chart; the months are the loan's own installment dates.
+    The confirmed rows and the contract line only say where the contract
+    ends and whether there is anything to chart; the months are the loan's
+    own installment dates.
     """
 
     _PARAMS = SimpleNamespace(origination_date=date(2026, 1, 22), payment_day=22)
@@ -710,18 +800,14 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
         payment's own due date (Mar 10 -> Apr 22), skipping Mar 22.  The grid
         is every installment, one point each.
         """
-        scenarios = SimpleNamespace(
-            history_rows=[
-                SimpleNamespace(payment_date=date(2026, 2, 22)),
-                SimpleNamespace(payment_date=date(2026, 2, 22)),
-            ],
-            original_forward=[
-                SimpleNamespace(payment_date=date(2026, 4, 22)),
-                SimpleNamespace(payment_date=date(2026, 5, 22)),
-            ],
-        )
+        history = [
+            SimpleNamespace(payment_date=date(2026, 2, 22)),
+            SimpleNamespace(payment_date=date(2026, 2, 22)),
+        ]
+        contract = [_due(date(2026, 4, 22)), _due(date(2026, 5, 22))]
         assert band_chart_dates(
-            scenarios, date(2026, 5, 22), [], self._PARAMS, date(2026, 1, 22),
+            history, contract, [_due(date(2026, 5, 22))], self._PARAMS,
+            date(2026, 1, 22),
         ) == [
             date(2026, 2, 22), date(2026, 3, 22), date(2026, 4, 22),
             date(2026, 5, 22),
@@ -729,12 +815,9 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
 
     def test_a_loan_tracked_mid_life_starts_at_its_first_tracked_installment(self):
         """Tracked from Mar 1: the first installment after it is Mar 22."""
-        scenarios = SimpleNamespace(
-            history_rows=[],
-            original_forward=[SimpleNamespace(payment_date=date(2026, 5, 22))],
-        )
         assert band_chart_dates(
-            scenarios, None, [], self._PARAMS, date(2026, 3, 1),
+            [], [_due(date(2026, 5, 22))], [], self._PARAMS,
+            date(2026, 3, 1),
         ) == [date(2026, 3, 22), date(2026, 4, 22), date(2026, 5, 22)]
 
     def test_a_tracking_start_on_an_installment_starts_at_the_next(self):
@@ -744,12 +827,9 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
         payments, so the balance it states is the one after Feb 22's
         installment, and the first installment the record owes is Mar 22.
         """
-        scenarios = SimpleNamespace(
-            history_rows=[],
-            original_forward=[SimpleNamespace(payment_date=date(2026, 4, 22))],
-        )
         assert band_chart_dates(
-            scenarios, None, [], self._PARAMS, date(2026, 2, 22),
+            [], [_due(date(2026, 4, 22))], [], self._PARAMS,
+            date(2026, 2, 22),
         ) == [date(2026, 3, 22), date(2026, 4, 22)]
 
     def test_a_record_starting_at_the_loans_end_charts_nothing_past_it(self):
@@ -764,16 +844,13 @@ class TestTheBandChartsMonthsAreTheLoansInstallments:
         R16-c-2's checkpoint 10), while a start of Apr 22 already read
         ``[]``.  A start the day before the last installment still charts it.
         """
-        scenarios = SimpleNamespace(
-            history_rows=[
-                SimpleNamespace(payment_date=date(2026, 1, 22)),
-                SimpleNamespace(payment_date=date(2026, 2, 22)),
-                SimpleNamespace(payment_date=date(2026, 3, 22)),
-            ],
-            original_forward=[],
-        )
+        history = [
+            SimpleNamespace(payment_date=date(2026, 1, 22)),
+            SimpleNamespace(payment_date=date(2026, 2, 22)),
+            SimpleNamespace(payment_date=date(2026, 3, 22)),
+        ]
         assert [
-            band_chart_dates(scenarios, None, [], self._PARAMS, start)
+            band_chart_dates(history, [], [], self._PARAMS, start)
             for start in (
                 date(2026, 3, 21), date(2026, 3, 22), date(2026, 4, 21),
                 date(2026, 4, 22),

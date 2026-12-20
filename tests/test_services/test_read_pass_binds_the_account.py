@@ -92,12 +92,15 @@ def foreign_loan(db, seed_second_user, seed_second_periods):
 
 
 class TestEveryPassFunnelRefusesAForeignAccount:
-    """All five per-account derivations a pass holds refuse, from one rule.
+    """Every per-account derivation a pass holds refuses, from one rule.
 
-    The five are the complete set of things a ``BalanceContext`` memoizes under
-    an ``account.id``: the cash fold, the loan walk, the loan resolution, the
-    forward plan and the derived payoff.  Each is asserted separately rather
-    than in a loop, so a failure names WHICH funnel stopped binding.
+    Five are what a ``BalanceContext`` memoizes under an ``account.id``: the
+    cash fold, the loan walk, the loan resolution, the forward plan and the
+    derived payoff.  The sixth is the loan's contract, which the pass holds in
+    the memo its loan pricer shares, keyed by a bare loan id, so its accessor
+    binds the account itself (plan step recurrence:R16-f).  Each is asserted
+    separately rather than in a loop, so a failure names WHICH funnel stopped
+    binding.
     """
 
     def test_the_cash_fold_refuses(
@@ -117,6 +120,27 @@ class TestEveryPassFunnelRefusesAForeignAccount:
         """
         with pytest.raises(ForeignAccountError):
             _pass_for(seed_user).loan_walk(foreign_loan)
+
+    def test_the_loan_contract_refuses(
+        self, db, seed_user, seed_periods, foreign_loan,
+    ):  # pylint: disable=unused-argument
+        """``BalanceContext.loan_contract``: on a cold memo and a warm one.
+
+        The memo behind it answers any loan id, so nothing but the accessor
+        stands between a pass and another owner's terms.  The warm ask is the
+        one a check placed inside the load would miss.
+        """
+        ctx = _pass_for(seed_user)
+        with pytest.raises(ForeignAccountError):
+            ctx.loan_contract(foreign_loan)
+        # Pylint: ``protected-access`` -- warming the shared memo by a bare
+        # loan id, as the pricer does, IS the case.
+        warm = ctx._loan_calendars.contract_of(  # pylint: disable=protected-access
+            foreign_loan.id,
+        )
+        assert warm.params is not None, "precondition: a configured loan"
+        with pytest.raises(ForeignAccountError):
+            ctx.loan_contract(foreign_loan)
 
     def test_the_loan_resolution_refuses(
         self, db, seed_user, seed_periods, foreign_loan,

@@ -22,10 +22,11 @@ import pytest
 from app.enums import InterestAccrualConventionEnum
 from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import monthly_due_date
+from app.services.loan_ledger import build_rate_periods
 from app.services.rate_period_engine import (
     LoanTerms,
-    build_rate_periods,
     payment_number,
+    period_billing,
     period_for_date,
 )
 
@@ -45,7 +46,8 @@ def _fixed_loan_periods():
         convention=InterestAccrualConventionEnum.MONTHLY_1_12,
     )
     return build_rate_periods(
-        terms=terms, rate_changes=None, recorded_period_pi=None,
+        terms=terms, payment_day=1, rate_changes=None,
+        recorded_period_pi=None,
     )
 
 
@@ -63,6 +65,7 @@ def _arm_periods(rate_changes=None, recorded_period_pi=None):
     )
     return build_rate_periods(
         terms=terms,
+        payment_day=1,
         rate_changes=rate_changes,
         recorded_period_pi=recorded_period_pi,
     )
@@ -177,7 +180,8 @@ class TestBuildRatePeriods:
             ),
         ]
         periods = build_rate_periods(
-            terms=terms, rate_changes=rate_changes, recorded_period_pi=None,
+            terms=terms, payment_day=1, rate_changes=rate_changes,
+            recorded_period_pi=None,
         )
         assert [p.start_date for p in periods] == [
             date(2018, 12, 1), date(2023, 12, 1),
@@ -231,6 +235,34 @@ class TestPeriodForDate:
         """An empty period list is a caller bug, surfaced loudly."""
         with pytest.raises(ValueError):
             period_for_date([], date(2026, 1, 1))
+
+
+class TestPeriodBilling:
+    """period_billing names the period an installment bills (ruling plan#4832)."""
+
+    def test_an_installment_due_on_the_change_day_bills_the_old_period(self):
+        """Boundary 2025-01-01: due that day bills month 0's period, the next the new one.
+
+        The same day is IN the new period for a reader of the rate in effect
+        (``period_for_date``), which is what makes the two questions two.
+        """
+        periods = _arm_periods()
+        assert periods[1].start_date == date(2025, 1, 1)
+        assert period_billing(periods, date(2025, 1, 1)).start_month_index == 0
+        assert period_for_date(periods, date(2025, 1, 1)).start_month_index == 60
+        assert period_billing(periods, date(2025, 1, 2)).start_month_index == 60
+        assert period_billing(periods, date(2025, 2, 1)).start_month_index == 60
+
+    def test_an_installment_on_or_before_origination_bills_the_first(self):
+        """Nothing precedes the first period, so it bills its own start day and earlier."""
+        periods = _arm_periods()
+        assert period_billing(periods, ORIGINATION).start_month_index == 0
+        assert period_billing(periods, date(2019, 1, 1)).start_month_index == 0
+
+    def test_empty_periods_raises(self):
+        """An empty period list is a programming error."""
+        with pytest.raises(ValueError):
+            period_billing([], date(2026, 1, 1))
 
 
 class TestPaymentNumber:

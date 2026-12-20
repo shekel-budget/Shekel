@@ -193,14 +193,16 @@ def settled_income_legs(
     deleted it, where the grid's loader that builds the legs reads none), and
     NOTHING ELSE.  Every settled-payment consumer reads this ONE set, so no two
     can disagree on which payments are settled: the fold's event stream
-    (:func:`app.services.loan_ledger.walk_loan_ledger`), the fold's display bound
-    (:func:`app.services.loan_ledger.confirmed_shadows_through`), the asset
-    contribution pass, :func:`_settled_payment_due_dates` (the escrow
-    forward-only guard's boundary :func:`latest_settled_payment_due_date`, since
-    finding N-34), and the tracking-start refusal (``loan_anchor_service``,
-    rulings **R-R114**, **R-R115**, **R-BAL155**), which asks each leg the day
-    its money moved.  The stored ledger's per-payment principal reader read it
-    too, until plan step balance:X-bi-6-3's second leaf deleted it.
+    (:func:`app.services.loan_ledger.walk_loan_ledger`), the read pass's record
+    and the display bound applied to it
+    (:meth:`app.services.loan_ledger.LoanCalendars.recorded_stream_of`,
+    :func:`app.services.loan_ledger.load_loan_record_as_of`, which is where the
+    escrow edit guard's boundary comes from since plan step recurrence:R16-f),
+    the asset contribution pass, and
+    the tracking-start refusal (``loan_anchor_service``, rulings **R-R114**,
+    **R-R115**, **R-BAL155**), which asks each leg the day its money moved.
+    The stored ledger's per-payment principal reader read it too, until plan
+    step balance:X-bi-6-3's second leaf deleted it.
     *A tracking-start guard that read this set's DUE dates was deleted at plan
     step ``recurrence:R20``; the refusal that returned at R16-c-2 reads the
     movement's day instead.*

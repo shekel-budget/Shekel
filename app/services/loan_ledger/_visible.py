@@ -49,6 +49,13 @@ the day the event HAPPENED, and it is the day each line carries in its
 * an **ANCHOR** is visible from its **own civil date** (``anchor_date``) -- the one
   date it ever asserts, and the ``entry_date`` the anchor correction's lines
   carry (:func:`app.services.ledger_lines.anchor_correction_lines`).
+* a **PROJECTED** payment -- one that has not happened: a planned row, an
+  estimated occurrence, or a contract installment -- is visible from its due
+  date or the day after the read, whichever is later (ruling **D1**, "a plan
+  cannot have already happened"; :func:`app.utils.plan_landing.landing_day`,
+  the one statement of that rule for cash and loans alike, ruling
+  **plan#4805**).  No posting carries it, so it is a reader's day rather than
+  the ledger's.
 
 **This is step C2 -- the one clock that replaced the two boundary predicates the
 old rule used.**  Before it, a payment counted from its pay period's ``start_date``

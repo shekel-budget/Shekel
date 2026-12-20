@@ -60,8 +60,9 @@ def _retired_loan_payment(seed_user):
     The loan originates 2026-05-01 with a ``payment_day`` of 1, so its first
     contractual installment is 2026-06-01; a true-up to ``$0.00`` on 2026-06-15
     retires it.  Its closing date is therefore 2026-06-15 -- the same fixture
-    ``test_loan_recurrence_sync`` pins ``ClosesOn(2026-06-15)`` on -- and the
-    definition HAS fired once, so the stop is a date and not "never runs".
+    ``test_loan_recurrence_sync/test_the_payment_window.py`` pins
+    ``ClosesOn(2026-06-15)`` on -- and the definition HAS fired once, so the
+    stop is a date and not "never runs".
 
     Args:
         seed_user: The owner.

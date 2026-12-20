@@ -263,7 +263,7 @@ def debt_without_payoff_model(
     :func:`~app.services.liability_sign.owed` states.  ``loan`` is set exactly
     when the seam's configured-loan test holds: the params map it is built
     from carries amortizing types only
-    (``_data._load_loan_params_and_escrow``), and the projection fills it only
+    (``_data._loan_params_and_escrow``), and the projection fills it only
     when :func:`~app.services.balance_at.loan_figures` resolves -- the two
     halves ``balance_at._resolution.configured_loan`` tests.
 

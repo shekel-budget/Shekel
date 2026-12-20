@@ -245,9 +245,10 @@ def _project_one_account(acct, ctx, batches):
     N-105).  This function used to branch on ``loan_result is not None`` and
     then re-test the same fact as ``if acct_loan_params:`` before dereferencing
     ``loan_result.figures`` -- two predicates for one condition, agreeing only
-    because ``_data._load_loan_params_and_escrow`` filters a SUBSET of what
-    ``loan_loaders.load_loan_params`` returns, an invariant held in two other
-    modules neither of which knows this dereference depends on it.  The result
+    because the params map and the seam each queried the loan's params under a
+    filter of its own, an invariant held in two other modules neither of which
+    knew this dereference depended on it.  Both read the pass's one contract
+    since plan step recurrence:R16-f.  The result
     now carries the params, so both loan facts are written from one value under
     one condition -- and since plan step X-t1 they are ONE FIELD, so a consumer
     cannot re-open the question either.

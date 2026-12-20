@@ -342,11 +342,12 @@ def installment_interest(
 ) -> Decimal:
     """Return one installment's interest charge: :func:`accrued_interest` rounded ONCE to cents.
 
-    A loan charges interest per installment in whole cents, so each walk that
-    charges one -- the posted ledger's replay, the contractual schedule, the
-    forward projection and the payoff strategy -- asks this rather than
-    spelling ``round_money(accrued_interest(...))`` itself: one rounding of one
-    producer, in one place.  :func:`round_money`'s ``ROUND_HALF_UP`` is the
+    A loan charges interest per installment in whole cents, and the one walk
+    that charges it (:func:`app.services.loan_ledger.replay_loan_events`) asks
+    this rather than spelling ``round_money(accrued_interest(...))`` itself:
+    one rounding of one producer, in one place.  *The contract's projection
+    and the payoff strategy each had a walk of their own asking it until plan
+    step recurrence:R16-f put both on that replay.*  :func:`round_money`'s ``ROUND_HALF_UP`` is the
     project's only rounding boundary, and the window rounds once, never per
     month inside it.
 

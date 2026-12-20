@@ -39,7 +39,7 @@ every recorded fact and each surface then filtered it by ``as_of``.  For a
 pass on or after every fact's VISIBLE day they are one walk, and the page's
 pass is not always one.  It is built at today, on or after every settle day
 and assertion date the write doors admit (the census
-:func:`app.services.loan_ledger.load_loan_stream` states, which rests on what
+:func:`app.services.loan_ledger.load_loan_record_as_of` states, which rests on what
 no code enforces), but a ``$0.00`` close is dated by the installment it skips
 (``loan_ledger._visible.payment_visible_on``, rulings **R-BAL139** /
 **R-R107**), which can fall after today.  So the page's own pass can part
@@ -185,8 +185,8 @@ def confirmed_loan_payment_history(
     its own.  That walk holds a payment iff its visible day has arrived by the
     pass's ``as_of`` (plan step C2's one clock: its SETTLED day, or for a
     ``$0.00`` close the installment it skips;
-    :func:`~app.services.loan_ledger.load_loan_stream`'s ``visible_by``,
-    through :func:`~app.services.loan_ledger.confirmed_shadows_through`), the
+    :func:`~app.services.loan_ledger.load_loan_record_as_of`'s ``visible_by``,
+    applied to the stream's own events since plan step recurrence:R16-f), the
     cut the balance and the confirmed schedule read off the same walk.  Until
     plan task plan#3081 this read the ledger's walk of every settled payment
     and kept each outcome whose ``visible_on`` had arrived by ``as_of``: the
@@ -305,7 +305,7 @@ def loan_balance_anchor_history(
     true-up or a tracking start) only from its own date, but the OPENING
     always -- a loan configured to close next
     month projects its debt from it
-    (:func:`~app.services.loan_ledger.load_loan_stream`) -- so on that walk the
+    (:func:`~app.services.loan_ledger.load_loan_record_as_of`) -- so on that walk the
     bound drops exactly an opening whose date has not arrived, and a loan that
     has not originated by ``as_of`` correctly shows NO rows: nothing has
     happened to it yet.  It is stated over every anchor because it is this

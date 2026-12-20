@@ -15,8 +15,10 @@ stored** (plan step recurrence:R16-c-2; the developer, ruling on the design:
 *"I don't want any second copy or anything stored that can go stale especially
 if it can be derived"*).  The list of a loan's installments enumerates it; the
 installment a date falls in inverts it with month arithmetic rather than a
-search over a list; the first installment is its first term; and the due date
-on or after a pay period's start reads the same clamp from that month.  Until
+search over a list; the first installment is its first term, and the last
+its term-th (:func:`final_installment_date`, plan step recurrence:R16-f); and
+the due date on or after a pay period's start reads the same clamp from that
+month.  Until
 that step the rule was written out by hand in the loan rate engine (the month
 step and the due-date fallback) beside the one clamp; the payoff and refinance
 calculators' own month step and clamp went at plan step recurrence:R25, which
@@ -132,17 +134,20 @@ def first_installment_date(origination_date: date, payment_day: int) -> date:
     Exposed because the recurrence bound needs it
     (:func:`app.services.loan_recurrence_sync.loan_cadence_start` makes it the
     rule's ``starts_on`` -- its FIRST OCCURRENCE since ruling R-R16 -- so no
-    payment generates before the loan exists, plan step C9a), and since plan
-    step recurrence:R25 the payoff-by-date and refinance calculators start
-    their projections on it
-    (:func:`app.services.amortization_engine.calculate_payoff_by_date`,
-    ``routes.loan.calculators._project_refinance``) rather than on a month
-    step of their own.  The
-    alternative -- reading
-    ``contractual_schedule_from_origination(...)[0].payment_date`` -- yields
-    the identical date (pinned by test) but builds the loan's entire 360-row
-    schedule and needs its rate feed to answer a question no rate can
-    influence.
+    payment generates before the loan exists, plan step C9a).  The refinance
+    calculator started its projection on it from plan step recurrence:R25,
+    and the payoff-by-date calculator did too, until plan step
+    recurrence:R16-f moved both onto the one replay: the raw answer onto the
+    contract line, and the refinance's new loan onto its own contract from
+    origination (``balance_at.loan_refinance_installments``), each charged on
+    this rule's own dates (:func:`installment_dates`).  The
+    from-origination contractual schedule
+    (``balance_at._resolution.contractual_schedule_from_origination``) built
+    the loan's whole schedule and read its rate feed to answer the same date,
+    and a test pinned the two equal, until plan step recurrence:R16-f deleted
+    that schedule: the contract from origination is charged on this rule's own
+    dates (:func:`installment_dates`), so there is no second spelling left to
+    pin.
 
     It lived in :mod:`app.services.rate_period_engine` until plan step
     recurrence:R16-c-2 moved the rule here (the developer's ruling assigns
@@ -205,9 +210,9 @@ def installment_dates(
     -- every one of them from its first installment onward, whether or not a
     payment lands on it (:func:`app.services.loan_ledger.contract_charges`,
     rulings **R-R72**, **R-R89** and **R-R100**) -- and the grid the loan
-    page's band chart and the plan's post-contractual extension step along.
-    A caller that needs ONE installment asks :func:`installment_of` rather
-    than searching this list.  The enumeration is the grid's own
+    page's band chart steps along.  A caller that needs ONE installment asks
+    :func:`installment_of` rather than searching this list, or, by its
+    number, :func:`final_installment_date`.  The enumeration is the grid's own
     (:func:`app.utils.dates.grid_months_within`, plan step recurrence:R25):
     the months from the first installment's through the last on or before
     *through*, each re-clamped from the meant day.
@@ -232,6 +237,36 @@ def installment_dates(
     ]
 
 
+def final_installment_date(
+    origination_date: date, payment_day: int, term_months: int,
+) -> date:
+    """Return the date of a loan's LAST contractual installment, number *term_months*.
+
+    The term-th date :func:`installment_dates` lists: the grid it enumerates,
+    from :func:`first_installment_date`'s month, stepped to the term-th
+    month and landed with the one clamp, so a loan due the 31st whose term
+    ends in March ends on the 31st whatever Februaries it crossed.  It is the
+    installment the contract's last payment closes the loan on (plan step
+    recurrence:R16-f), counted from ORIGINATION: a loan tracked from a
+    mid-life balance keeps the note's last installment, because the term is
+    the note's, not the tracking's.  Made-up figures, a loan from 2026-12-31
+    due the 31st over 3 months: Jan 31, Feb 28, and the last, Mar 31.
+
+    Args:
+        origination_date: The loan's immutable
+            :attr:`~app.models.loan_params.LoanParams.origination_date`.
+        payment_day: The loan's contractual day-of-month due day, 1-31.
+        term_months: The loan's
+            :attr:`~app.models.loan_params.LoanParams.term_months`, at least 1
+            (``ck_loan_params_term_months``).
+
+    Returns:
+        The last installment's due date.
+    """
+    first = first_installment_date(origination_date, payment_day)
+    return clamped_day(month_ordinal(first) + term_months - 1, payment_day)
+
+
 def installment_of(
     origination_date: date, payment_day: int, day: date,
 ) -> date | None:
@@ -246,7 +281,8 @@ def installment_of(
     and escrow
     (:func:`app.services.cash_ledger._loan_installment._installment_cash`),
     and the forward plan's contract-only estimate counts an installment
-    covered when a record falls in its interval
+    covered when a record falls in its interval, all but the term's last,
+    which closes the loan on whatever is left
     (``app.services.balance_at._plan._estimated_from_contract``).
 
     **The rule inverted, not searched.**  The installment in *day*'s own
@@ -295,7 +331,8 @@ def installment_after(
     plan#3382, plan step recurrence:R16-e): handed the date of the record's
     last event -- a payment's own due date or an assertion's date, in
     contract time -- it names where the contract's remaining installments
-    begin (:func:`app.services.loan_resolver.compute_payoff_scenarios`).  An
+    begin (:func:`app.services.loan_ledger.contract_projections`; the payoff
+    composer's contractual forward until plan step recurrence:R16-f).  An
     installment due ON *day* is not after it, for the same reason an
     installment due on an assertion's date is inside the asserted balance
     (:func:`app.services.rate_period_engine.due_after_anchor`).
@@ -345,8 +382,8 @@ def installment_paid_by(
     :func:`app.services.loan_ledger.payment_visible_on`), the loan page's
     payment-history card (ruling **R-R108**,
     :func:`app.services.loan_walk_reads.confirmed_loan_payment_history`)
-    and the confirmed schedule row's date, number and escrow (ruling
-    **R-R109**, :func:`app.services.balance_at.confirmed_view`).  The first
+    and every schedule row's date, recorded or planned (ruling
+    **R-R109**, :func:`app.services.balance_at.loan_schedule_rows`).  The first
     two each spelled the early-extra fallback out beside
     :func:`installment_of` until plan step recurrence:R16-c-2 gave it this
     one home.  The forward plan's coverage test asks :func:`installment_of`

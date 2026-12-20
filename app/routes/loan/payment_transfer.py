@@ -20,7 +20,6 @@ to derive (plan ledger row **D49**).
 """
 
 import logging
-from datetime import date
 from decimal import Decimal
 
 from flask import Response, abort, flash, redirect, request, url_for
@@ -47,12 +46,8 @@ from app.routes.loan._helpers import (
     _total_payment_from_seam,
     _transfer_schema,
 )
-from app.services import (
-    escrow_calculator,
-    loan_loaders,
-    loan_recurrence_sync,
-    template_amount_service,
-)
+from app.services import loan_recurrence_sync, template_amount_service
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.services.recurring_transfer_query import (
@@ -70,16 +65,13 @@ def _contractual_monthly_payment(account) -> Decimal:
 
     The "what the loan needs this month" figure for the create default
     (:func:`_resolve_transfer_amount`) and the auto-track switch
-    (:func:`track_payment`): today's active escrow
-    (:func:`~app.services.escrow_calculator.resolve_active_lines`) plus the seam
-    P&I, summed by the shared
-    :func:`app.routes.loan._helpers._total_payment_from_seam`.  It equals the loan
-    card's displayed "Total Monthly" and the dashboard's drift comparison by
+    (:func:`track_payment`): the shared
+    :func:`app.routes.loan._helpers._total_payment_from_seam` on a read pass of
+    its own, built on what the request has committed.  It equals the loan card's
+    displayed "Total Monthly" and the dashboard's drift comparison by
     construction -- they read the same seam ``monthly_payment`` and the same
-    ``resolve_active_lines(load_escrow_lines(id), today)`` set
-    (:func:`app.services.loan_payment_service.load_loan_context`) through the same
-    leaf -- so the drift the dashboard shows and the amount this writes cannot
-    disagree.
+    escrow lines off a pass's one load of the loan's contract -- so the drift
+    the dashboard shows and the amount this writes cannot disagree.
 
     Args:
         account: ORM :class:`Account` instance for the loan account (ownership
@@ -88,10 +80,9 @@ def _contractual_monthly_payment(account) -> Decimal:
     Returns:
         The contractual monthly payment (P&I + escrow) as a ``Decimal``.
     """
-    escrow_components = escrow_calculator.resolve_active_lines(
-        loan_loaders.load_escrow_lines(account.id), date.today(),
+    return _total_payment_from_seam(
+        account, BalanceContext.build(current_user.id),
     )
-    return _total_payment_from_seam(account, escrow_components)
 
 
 def _resolve_transfer_amount(account, data):

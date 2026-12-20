@@ -173,7 +173,7 @@ the ``pay_calendar`` leaf every "which paycheck" answer comes off -- **this
 SEAM read ``pay_period_service`` until plan step C2-f2a, whose end state is
 that no module here imports it** -- and the ``cash_ledger`` leaf the cash producers fold
 over, the LOAN leaves it composes the loan shapes from (``loan_resolver`` /
-``loan_ledger`` / ``loan_loaders`` / ``loan_payment_service`` /
+``loan_ledger`` / ``loan_loaders`` /
 ``amortization_engine``), and the models -- never a consumer package.  **Plan
 step D1d moved ALL of the balance PRODUCERS INSIDE this package as private
 submodules**, so the fence is one package boundary.  **Plan steps X-c2b2 and
@@ -202,8 +202,9 @@ five sibling modules that fill a per-account cache): it sits one rung above
 the internal DAG's FLOOR, importing ``_memoize`` and the outer loan leaves it
 memoizes, and depended on by every producer that folds a loan.  **Plan step E1d-a
 then moved the db-facing WHOLE-LOAN read in** (``_resolution`` =
-``resolved_loan`` / ``ResolvedLoan`` / ``contractual_schedule_from_origination``,
-formerly the public module ``app.services.loan_resolution``): its only production
+``resolved_loan`` / ``ResolvedLoan``, and ``contractual_schedule_from_origination``
+until plan step recurrence:R16-f deleted it, formerly the public module
+``app.services.loan_resolution``): its only production
 caller was this seam, and step E1d makes its confirmed seed a FOLD, so the
 composer that consumes a balance-at-T now sits on the same side of the boundary
 as the producer of one.  It is re-exported NOWHERE -- W9910 alone protects it,
@@ -240,21 +241,28 @@ halves share), and ``_definition_walk -> _context``, the seam's ONE definition w
 (plan step pay_calendar:C9: which occurrences a definition's rows have not answered,
 placed and dated, for the loan and the cash tier alike), and ``_cash_estimate ->
 _owner_definitions -> {_definition_walk, _context}``, the owner's recurring
-definitions loaded and walked once per read pass (card plan#4524), and ``{_cash_fold,
-_cash_estimate, _plan, _plan_definitions} -> _landing``, the one landing day of a
-plan (rulings R-G and D1, task plan#4154) -- a DAG with ``_fold`` at the
-producer floor, so no module imports a
-sibling that imports it back.  Every loan producer also
+definitions loaded and walked once per read pass (card plan#4524) -- a DAG with
+``_fold`` at the producer floor, so no module imports a sibling that imports
+it back.  ``_cash_fold``, ``_cash_estimate``, ``_plan`` and
+``_plan_definitions`` read the one landing day of a plan (rulings R-G and
+D1) from below the seam, :func:`app.utils.plan_landing.landing_day`, since
+ruling plan#4805 moved it there for the contract line the loan ledger builds;
+it was the seam's ``_landing`` from task plan#4154 until then.  Every loan producer also
 imports ``_resolution`` for the read
 pass's ONE whole-loan read; ``_resolution`` imports only ``_context`` among its
-siblings, plus ``_confirmed_view`` for the confirmed seed it threads into every
-resolution (plan step E1d-b); ``_confirmed_view`` imports ``_context`` and
-``_fold``, so that sub-chain is a DAG too.  ``_resolution`` also holds the
+siblings (it imported the confirmed view too, for the confirmed seed it
+threaded into every resolution, from plan step E1d-b until plan step
+recurrence:R16-f), so that sub-chain is a DAG too; ``_schedule_rows``, which
+that view became, reads ``_context`` and ``_positions`` and nothing in the seam
+imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
-``_fold`` and ``_landing`` -- the six modules that import no sibling at runtime
-(an AST census of 2026-11-14, task plan#4154).  The census of 2026-09-12 named
+``_fold`` and ``_recorded_transfers`` -- the six modules that import no sibling
+at runtime (an AST census of 2026-12-20, once plan#4143 had added
+``_recorded_transfers``; ruling plan#4805 had moved ``_landing``, the sixth in
+the census of 2026-11-14, task plan#4154, out of the package).  The census of
+2026-09-12 named
 five, and plan step pay_calendar:C9 made two of them false without saying so:
 ``_asset_contributions`` imports ``_cash_fold`` since task plan#3943 and
 ``_plan_records`` imports ``_definition_walk`` since task plan#3939, while
@@ -312,7 +320,6 @@ from ._cash_flow import (
     cash_last_record_on,
     records_balance_at,
 )
-from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._definition_books import (
     definition_books,
@@ -368,14 +375,23 @@ from ._paycheck import (
     contribution_schedules,
     current_paycheck_contributions,
 )
-from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
+    loan_contract_installments,
+    loan_contract_line,
+    loan_contract_required_extra,
     loan_installments,
     loan_payoff_date,
+    loan_refinance_installments,
     loan_required_extra,
     loan_what_if_owed_at_dates,
     positions,
     positions_period_map,
+)
+from ._schedule_rows import (
+    LoanPaymentPeriod,
+    loan_confirmed_rows,
+    loan_planned_periods,
+    loan_schedule_rows,
 )
 from ._secured_debt import (
     TIER_CONFIRMED,
@@ -434,11 +450,10 @@ __all__ = [
     "GridRowFlags",
     "GrowthPoint",
     "LoanFigures",
+    "LoanPaymentPeriod",
     "LoanTerms",
     "PaydayContribution",
     "ProjectionLevers",
-    "first_installment_at_most",
-    "installments_payoff",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
     "TIER_ESTIMATED",
@@ -456,7 +471,6 @@ __all__ = [
     "cash_estimated_flows",
     "cash_last_record_on",
     "cash_outstanding_difference",
-    "confirmed_view",
     "contribution_schedules",
     "current_paycheck_contributions",
     "definition_books",
@@ -470,13 +484,20 @@ __all__ = [
     "investment_growth_since_anchor",
     "is_standing_loan_payment",
     "loan_closing_date",
+    "loan_confirmed_rows",
+    "loan_contract_installments",
+    "loan_contract_line",
+    "loan_contract_required_extra",
     "loan_figures",
     "loan_terms",
     "loan_interest_in_year",
     "loan_interest_paid_in_year",
     "loan_installments",
     "loan_payoff_date",
+    "loan_planned_periods",
+    "loan_refinance_installments",
     "loan_required_extra",
+    "loan_schedule_rows",
     "loan_what_if_owed_at_dates",
     "loan_principal_paid_in_year",
     "money_account_columns",

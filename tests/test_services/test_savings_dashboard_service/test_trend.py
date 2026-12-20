@@ -371,12 +371,14 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
         its recorded start, the history begins in the period ending Apr 9 (the
         first whose end reaches Apr 1) and every point reads $1,000.00.
 
-        The loan's schedule is EMPTY (the precondition below), which is the
-        case the gate used to skip: restore that exception in
-        ``_build_trend_window`` and this test fails with the -$19,000.00 run.
+        The loan's contract bills nothing (the precondition below), which is
+        the case the gate used to skip, when it read the resolver's schedule
+        (empty for a paid-off loan; ``LoanState.schedule`` went at plan step
+        recurrence:R16-f): restore that exception in ``_build_trend_window``
+        and this test fails with the -$19,000.00 run.
         """
         # pylint: disable=import-outside-toplevel
-        from app.services.balance_at._resolution import resolve_loan_bundle
+        from app.services import balance_at
         from tests._test_helpers import create_loan_account, freeze_today
 
         freeze_today(monkeypatch, date(2026, 4, 20))
@@ -387,12 +389,11 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
                 origination_date=date(2024, 1, 22), payment_day=22,
                 tracked_balance=Decimal("0.00"), tracked_from=date(2026, 4, 1),
             )
-            resolved = resolve_loan_bundle(
+            assert balance_at.loan_contract_installments(
                 loan, BalanceContext.build(seed_user["user"].id),
-            )
-            assert resolved.state.schedule == [], (
-                "precondition: a paid-off loan's schedule is empty -- the case "
-                "the gate skipped until ruling R-R112"
+            ) == [], (
+                "precondition: a paid-off loan's contract bills nothing -- the "
+                "case the gate skipped until ruling R-R112"
             )
 
             series = self._series(seed_user)

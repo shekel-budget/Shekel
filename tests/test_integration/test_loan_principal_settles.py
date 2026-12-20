@@ -93,10 +93,9 @@ from app.models.amount_ownership import AmountOwnership
 #
 # All test scenarios use a single fixed-rate mortgage to keep the
 # arithmetic transparent.  The contractual P&I value matches the
-# C13-5 resolver unit test in
-# ``tests/test_services/test_loan_resolver.py`` so the integration
-# layer's hand-computed cumulative reduction ties out byte-for-byte
-# with the resolver-level lock.
+# resolver's unit tests in ``tests/test_services/test_loan_resolver/``
+# so the integration layer's hand-computed cumulative reduction ties out
+# byte-for-byte with the resolver-level lock.
 #
 # Loan: $300,000 fixed-rate, 6% annual, 360 months, origination
 # 2026-01-01, payment_day=1.

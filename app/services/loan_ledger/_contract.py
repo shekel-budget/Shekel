@@ -130,7 +130,9 @@ def contract_projections(
     ]
 
 
-def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
+def contract_line(
+    facts: LoanEventStream, as_of: date, extra_per_period: Decimal = _ZERO_MONEY,
+) -> LoanLedgerWalk:
     """Return the loan's CONTRACT line: its facts, then each installment it still owes as billed.
 
     What the loan is charged and pays if every installment the contract
@@ -157,6 +159,10 @@ def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
         facts: The loan's recorded stream (a pass's: the
             :attr:`.._walk.LoanLedgerWalk.stream` of its memoized walk).
         as_of: The read's as-of, the day before which no projection counts.
+        extra_per_period: An extra that joins each installment still to come
+            but the closing one (:func:`.._walk.replay_loan_stream`).  ``0.00``,
+            the default, is the contract itself; :func:`closing_cash` passes
+            the standing extra its payment is billed with.
 
     Returns:
         The contract line's :class:`.._walk.LoanLedgerWalk` -- the facts'
@@ -172,10 +178,10 @@ def contract_line(facts: LoanEventStream, as_of: date) -> LoanLedgerWalk:
             facts, projections=contract_projections(facts, calendar, as_of),
         ),
         calendar,
-    ))
+    ), extra_per_period)
 
 
-def closing_cash(record: LoanEventStream) -> Decimal:
+def closing_cash(record: LoanEventStream, standing_extra: Decimal) -> Decimal:
     """Return what the term's last installment bills: what closes the loan on its *record*.
 
     Ruling **plan#3980** (finding **REC-517**): the last installment of a loan
@@ -185,12 +191,14 @@ def closing_cash(record: LoanEventStream) -> Decimal:
     (:func:`contract_line`) over the record's facts dated BEFORE that
     installment: its settled payments at the cash each moved and its balance
     assertions, then each installment the record has not reached at its level
-    P&I and escrow, then the closing payment, which pays the running balance
-    and every charge standing (:attr:`.._stream.ClosingCash
-    .WHAT_CLOSES_THE_LOAN`).  The line is read on the day of the record's
-    last fact before the installment, so every installment after it counts
-    on its own due date; the read day moves no figure, since the replay reads
-    no visibility.
+    P&I and escrow and the payment's *standing_extra*, which every one of
+    those bills carries (``cash_ledger._loan_installment``), then the closing
+    payment, which pays the running balance and every charge standing
+    (:attr:`.._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`) and carries no extra,
+    nothing being left for one to pay.  The line is read on the day of the
+    record's last fact before the installment, so every installment after it
+    counts on its own due date; the read day moves no figure, since the replay
+    reads no visibility.
 
     **No price reads a price, its own or another's.**  Only an unsettled
     payment is priced, and nothing unsettled is in a record at all: a settled
@@ -206,11 +214,15 @@ def closing_cash(record: LoanEventStream) -> Decimal:
     payment of $1,199.10; $3,000.00 at 5% over three months bills $1,008.35
     against $1,008.34.  A loan the record has already paid off bills
     ``0.00``, and so does one an earlier installment clears: the line ends
-    where the loan is paid off and never reaches the closing payment.
+    where the loan is paid off and never reaches the closing payment.  With a
+    $100.00 standing extra the second loan's two earlier installments bill
+    $1,108.34 and its last $807.10.
 
     Args:
         record: The loan's recorded stream, carrying the calendar it was
             charged on (:meth:`.._calendars.LoanCalendars.recorded_stream_of`).
+        standing_extra: The standing extra the payment being priced bills on
+            every installment before the last (``0.00`` when it has none).
 
     Returns:
         The last installment's cash: the balance it closes plus the interest
@@ -229,7 +241,7 @@ def closing_cash(record: LoanEventStream) -> Decimal:
         (
             outcome.cash
             for outcome in contract_line(
-                before, latest_recorded_on(before),
+                before, latest_recorded_on(before), standing_extra,
             ).projected_splits
             if outcome.event.closes
         ),

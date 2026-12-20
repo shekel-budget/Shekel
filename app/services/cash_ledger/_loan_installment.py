@@ -244,9 +244,10 @@ def _installment_cash(
     (:func:`~app.services.installment_calendar.final_installment_date`) is
     priced :func:`~app.services.loan_ledger.closing_cash` over the loan's
     *record*: the contract line over its facts dated before that installment,
-    each later installment as billed, then whatever closes the loan.  A loan
-    behind gets its balloon at maturity, as a real note does; one the record
-    has paid off bills ``0.00``.  No standing extra joins it: the bill is the
+    each later installment as THIS payment bills it, its standing extra
+    included, then whatever closes the loan.  A loan behind gets its balloon
+    at maturity, as a real note does; one the record has paid off bills
+    ``0.00``.  No standing extra joins the last bill itself: the bill is the
     balance it closes and every charge standing, so an extra on top would be
     cash the loan refunds.
 
@@ -282,8 +283,9 @@ def _installment_cash(
             installment, so no other installment's price loads it.
 
     Returns:
-        For the term's last installment, ``closing_cash(record())``; for every
-        other, ``round_money(period_billing(calendar.periods, installment)
+        For the term's last installment, ``closing_cash(record(),
+        extra_principal)``; for every other,
+        ``round_money(period_billing(calendar.periods, installment)
         .period_pi + escrow_monthly_as_of(calendar.escrow_lines, installment)
         + extra_principal)``, where ``installment`` is the one whose interval
         this payment's due date falls in -- the due date itself for a payment
@@ -296,7 +298,7 @@ def _installment_cash(
     if installment == final_installment_date(
         calendar.origination_date, calendar.payment_day, calendar.term_months,
     ):
-        return closing_cash(record())
+        return closing_cash(record(), extra_principal)
     monthly_pi = period_billing(calendar.periods, installment).period_pi
     escrow = escrow_calculator.escrow_monthly_as_of(
         calendar.escrow_lines, installment,

@@ -408,8 +408,8 @@ class TestMiscSchemaBounds:
 
         The schema's percent @pre_load turns "-100" into the fraction
         "-1"; the exclusive lower bound (min_inclusive=False) rejects it
-        because -1 is the degenerate, non-invertible reverse-projection
-        rate (1 + rate == 0).
+        because -1 is the degenerate rate nothing can be discounted at
+        (1 + rate == 0).
         """
         schema = InvestmentParamsCreateSchema()
         with pytest.raises(ValidationError) as info:

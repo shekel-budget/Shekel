@@ -20,16 +20,13 @@ from app.services import balance_at, retirement_levers
 from app.services.balance_at import BalanceContext, ProjectionLevers
 from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.retirement_plan import load_retirement_inputs, picture_at
-from app.services.retirement_readiness import _build_needed_path
 from tests._test_helpers import (
     append_balance_assertion,
     capture_sql_statements,
     create_settled_transfer,
     create_transfer,
-    generate_transfer_of,
     make_investment_account,
     make_salary_profile,
-    make_transfer_template,
     settle_instant_on,
 )
 
@@ -269,7 +266,7 @@ class TestAPlanPointReadsNothingAgain:
 
 
 class TestOneContributionDay:
-    """The solver and the needed line pay in on the day the fold does."""
+    """The solver pays in on the day the fold does."""
 
     def test_paying_in_the_solved_amount_reaches_the_target(
         self, db, seed_user, seed_periods,
@@ -309,37 +306,3 @@ class TestOneContributionDay:
         )[account.id]
         missed = funded - picture.net.required_retirement_savings
         assert abs(missed) <= Decimal("2.57")
-
-    def test_the_needed_line_retraces_a_projection_that_hits_its_target(
-        self, db, seed_user, seed_periods,
-    ):
-        """Asked what reaching the projection's own end needs, it redraws it.
-
-        $300.00 every paycheck at 7%.  Worked back from where the projection
-        ends, at the same return and the same $300.00, the needed line is the
-        projection at every paycheck.  Each step back rounds to the cent, and
-        the 28 steps shrink what they carry, so the two stay within 28 half
-        cents.  With the money at each paycheck's end instead they part by
-        $0.78 a paycheck.
-        """
-        account = _plan(
-            seed_user, seed_periods,
-            retires_on=_RETIRES_ON, annual_return="0.07000",
-        )
-        template = make_transfer_template(
-            db.session, seed_user, account, amount="300.00",
-        )
-        for period in seed_periods:
-            generate_transfer_of(template, period)
-        db.session.commit()
-
-        picture = _picture(seed_user["user"].id, as_of=_NOW)
-        [projection] = picture.projections
-        assert projection["contribution"].amount_set == Decimal("300.00")
-        needed = _build_needed_path(
-            projection["projected_balance"], picture.projections,
-            picture.axis, picture.blended_return,
-        )
-        assert len(needed) == len(projection["path"]) == 28
-        for need, held in zip(needed, projection["path"]):
-            assert abs(need - held) <= Decimal("0.14")

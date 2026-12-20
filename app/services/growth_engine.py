@@ -2,50 +2,25 @@
 Shekel Budget App -- Compound Growth Engine Service
 
 The pure arithmetic behind every modelled return and contribution: the one
-compound-growth formula, the cap at a calendar year's contribution limit, the
-employer's share of a paycheck, and the path that would reach a target.
+compound-growth formula, the cap at a calendar year's contribution limit and
+the employer's share of a paycheck.
 
-**It projects no real account forward** (rulings plan#4198 and plan#4842): what
-an account will hold is the balance seam's fold (``balance_at._asset_fold``),
-which reads the formulas here.  The one path drawn here is imagined, what an
-owner would need to hold to reach a target (:func:`reverse_project_balance`).
+**It projects nothing** (rulings plan#4198, plan#4842 and plan#4915): what an
+account will hold is the balance seam's fold (``balance_at._asset_fold``),
+which reads the formulas here, and the line of what an owner would need to hold
+is drawn from that (``retirement_readiness._build_needed_path``).
 
 All functions are pure (no DB access) -- data is passed in as arguments.
 """
 
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
-from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 from app.utils.money import round_money
 
 ZERO = Decimal("0")
-
-
-@dataclass(frozen=True)
-class ProjectedBalance:
-    """One pay period of the path :func:`reverse_project_balance` walks.
-
-    **The row carries its PERIOD, not a copy of part of its key** (plan step
-    C2-e, ledger row **P21**): every period past the owner's saved schedule has
-    ``period_id = None`` by design, so a map keyed on an id collapses the whole
-    projected tail onto one entry.
-
-    Attributes:
-        period: The :class:`~app.services.pay_calendar.DerivedPeriod` this row
-            is for.  Every other field is a figure AT that period.
-        start_balance: What is held before the period's payday.
-        growth: What the period earns on that and on its contribution.
-        end_balance: What is held at the period's end.
-    """
-
-    period: DerivedPeriod
-    start_balance: Decimal
-    growth: Decimal
-    end_balance: Decimal
 
 
 def cap_contribution_at_limit(
@@ -163,8 +138,8 @@ def growth_rate_for_days(
     ``(1 + annual) ** (days / 365) - 1`` is written.  Everything that grows
     money over time reaches it: the balance seam's per-day compound accrual
     (``balance_at._asset_return``), which every real account's projection reads,
-    the path back from a target (:func:`reverse_project_balance`), the
-    retirement contribution solver's annuity factor
+    the needed line on /retirement (:mod:`app.services.retirement_readiness`),
+    the retirement contribution solver's annuity factor
     (:mod:`app.services.retirement_levers`) and the property equity chart.
 
     It takes a DAY COUNT rather than a period, and plan step **C2-e** is why.
@@ -255,77 +230,3 @@ def span_return_rate(
     return growth_rate_for_days(
         assumed_annual_return, (last_day - first_day).days + 1,
     )
-
-
-def reverse_project_balance(
-    anchor_balance: Decimal,
-    assumed_annual_return: Decimal,
-    periods: PeriodWindow,
-    periodic_contribution: Decimal = ZERO,
-) -> list[ProjectedBalance]:
-    """Walk a target balance back through pay periods to what reaches it.
-
-    Given the balance at the END of the last period, derives what must be held
-    at the START of each, one flat contribution landing on every PAYDAY and so
-    earning that whole period:
-
-        Forward:  end = (start + contribution) * (1 + rate)
-        Reverse:  start = end / (1 + rate) - contribution
-
-    **That is the day the balance seam credits a contribution** (plan task
-    plan#4844).  Its one page draws the result beside a projection read off the
-    seam (``retirement_readiness._build_needed_path``), and two lines that put
-    one paycheck's money on two days part by a paycheck's growth on it every
-    period.
-
-    **The contribution is one figure for every period, and no limit is applied
-    to it.**  The caller passes the sum over its accounts of what a paycheck
-    puts in, employer money included, and a sum over several accounts has no
-    one limit to hold it to.  This took an employer configuration, a limit and
-    a year-to-date until plan task plan#4847, and replayed the forward
-    projection to apply them; its one caller left passed none of the three.
-
-    A start the target needs nothing for is held at zero: a contribution
-    stream that overshoots the anchor by itself needs no opening balance, not
-    a negative one.
-
-    Args:
-        anchor_balance:       Decimal balance at the end of the last period.
-        assumed_annual_return: Decimal annual return rate (e.g. 0.105 for 10.5%).
-        periods:              The :class:`~app.services.pay_calendar.PeriodWindow`
-                              to walk back through, forward-ordered by
-                              construction.  The anchor_balance corresponds to
-                              the end of its final period.
-        periodic_contribution: Decimal amount put in on each payday.
-
-    Returns:
-        List of ProjectedBalance in forward chronological order, one per
-        period.  The start_balance of the first entry is the inferred
-        balance before the first payday.  The walk inverts the formula above
-        within $0.01 a period of rounding.
-    """
-    reversed_results = []
-    end_balance = anchor_balance
-    for period in reversed(periods):
-        # Inverse of: end = (start + contribution) * (1 + rate)
-        start_balance = max(
-            round_money(
-                end_balance / (1 + span_return_rate(
-                    assumed_annual_return, period.start_date, period.end_date,
-                ))
-            ) - periodic_contribution,
-            ZERO,
-        )
-        reversed_results.append(ProjectedBalance(
-            period=period,
-            start_balance=start_balance,
-            # Derive growth from: end = start + growth + contribution
-            growth=end_balance - start_balance - periodic_contribution,
-            end_balance=end_balance,
-        ))
-        # The start of this period is the end of the previous period.
-        end_balance = start_balance
-
-    # Return in forward chronological order.
-    reversed_results.reverse()
-    return reversed_results

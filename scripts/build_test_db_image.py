@@ -108,13 +108,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# The exact postgres build the suite's template is made against, which every
-# run's cluster then boots as the baked image: a template built on one
-# PostgreSQL build and cloned on another is not a supported combination.
-_BASE_IMAGE = (
-    "postgres:18-alpine@sha256:"
-    "6c538e7206ea40ff740ef27883529390a690b6ead6ba96b44c67a9f7c638e8fd"
-)
+# Where the postgres build the suite runs on is pinned: production's own line
+# (:func:`base_image`).
+_COMPOSE = "docker-compose.yml"
+_COMPOSE_POSTGRES = re.compile(r"^ *image: *(postgres:\S+@sha256:[0-9a-f]{64}) *$", re.M)
 
 _IMAGE_REPO = "shekel-test-db"
 # The baked template's name.  ONE spelling in this file: ``_verify_image``
@@ -293,6 +290,21 @@ def _run(
     return result
 
 
+def base_image() -> str:
+    """The postgres build the template is baked on, and every run's cluster boots: the one
+    production runs, read from ``docker-compose.yml``, where alone it is pinned.  A copy of
+    the pin here was one nothing moved, and the suite tested a build production did not run.
+
+    Raises:
+        BuildError: When that file pins no postgres image by digest, or more than one.
+    """
+    pinned = _COMPOSE_POSTGRES.findall((_REPO_ROOT / _COMPOSE).read_text(encoding="utf-8"))
+    if len(pinned) != 1:
+        raise BuildError(f"{_COMPOSE} pins {len(pinned)} postgres images by digest, not one, "
+                         "so which build the suite runs on is not known")
+    return pinned[0]
+
+
 def cache_key() -> str:
     """Return a short hex digest of every input that determines the template.
 
@@ -305,7 +317,6 @@ def cache_key() -> str:
             input from the key is exactly the staleness this guards against.
     """
     digest = hashlib.sha256()
-    digest.update(_BASE_IMAGE.encode())
     for relative in key_inputs():
         target = _REPO_ROOT / relative
         if not target.exists():
@@ -324,6 +335,7 @@ def cache_key() -> str:
         for path in files:
             digest.update(str(path.relative_to(_REPO_ROOT)).encode())
             digest.update(path.read_bytes())
+    digest.update(base_image().encode())
     return digest.hexdigest()[:12]
 
 
@@ -745,7 +757,8 @@ def build(tag: str) -> None:
     # lock.
     container = f"shekel-bake-{tag.rsplit(':', 1)[1]}-{os.getpid()}"
     _run(["docker", "rm", "-fv", container], check=False)
-    print(f"  starting build container from {_BASE_IMAGE.split('@', maxsplit=1)[0]}")
+    postgres = base_image()
+    print(f"  starting build container from {postgres.split('@', maxsplit=1)[0]}")
     # Pylint: ``import-outside-toplevel`` -- deferred as :func:`_private_cluster`'s is.
     import scripts._bake_container as bake  # pylint: disable=import-outside-toplevel
     host_port = bake.host_port()
@@ -755,7 +768,7 @@ def build(tag: str) -> None:
             _run(
                 [
                     "docker", "run", "-d", "--name", container,
-                    *bake.run_arguments(_BASE_IMAGE, host_port),
+                    *bake.run_arguments(postgres, host_port),
                 ]
             )
         except DockerError as exc:

@@ -247,12 +247,32 @@ class TestWhatIsRefused:
         assert left_out == [filling.site.pin_at("https://github.com/acme/first")]
         assert not any(ELSEWHERE in address for address, _ in filling.site.asked)
 
-    def test_a_commit_that_cannot_be_read_is_said_once_and_stops_nothing(
+    def test_an_image_whose_list_is_malformed_stops_no_other_input(
         self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Its registry serves it whole, and it is not in the form an image's list takes."""
+        listed = {"mediaType": f"{OCI}.index.v1+json", "manifests": [
+            {"digest": "sha256:", "annotations": None,
+             "platform": {"os": "linux", "architecture": "amd64"}}]}
+        digest = filling.site.signed_in("https://ghcr.io/v2/acme/tools", "manifests",
+                                        json.dumps(listed).encode())
+        filling.push({"docker-compose.yml": filling.site.real(SMALL["docker-compose.yml"])
+                      + f"  tools:\n    image: ghcr.io/acme/tools@{digest}\n"})
+        left_out, said = self._left_out(filling, capsys)
+        assert left_out == []
+        assert "acme/tools" in said and "not in the form its publisher gives it" in said
+
+    @pytest.mark.parametrize("name, text", [
+        ("forge/ci-inputs/tools.txt", "tool https://github.com/acme/tool\n"),
+        ("uv.lock", "<<<<<<< HEAD\nversion = 1\n"),
+        ("Dockerfile", "FROM\n"),
+    ])
+    def test_a_commit_that_cannot_be_read_is_said_once_and_stops_nothing(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str], name: str, text: str,
     ) -> None:
         """An old branch beside a sound one: the sound one's inputs are fetched all the same."""
         filling.git("switch", "--quiet", "--create", "old")
-        filling.push({"forge/ci-inputs/tools.txt": "tool https://github.com/acme/tool\n"})
+        filling.push({name: text})
         filling.filler.run_pass()
         filling.filler.run_pass()
         assert capsys.readouterr().out.count("nothing is fetched for old (") == 1

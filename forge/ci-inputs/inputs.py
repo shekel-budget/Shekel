@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from pins import UV_IMAGE, Pin
+from pins import MALFORMED, UV_IMAGE, Pin
 from sandbox import SANDBOX
 from stock import BYTES, Stock
 from store import StoredFile
@@ -60,9 +60,9 @@ def fetch_input(stock: Stock, pin: Pin) -> None:
     makers = {"file": _file, "image": _image, "index": _index, "python": _python}
     try:
         answers = makers[pin.kind](stock, pin)
-    except (KeyError, TypeError, ValueError, StopIteration) as error:
+    except (*MALFORMED, StopIteration) as error:
         raise FetchError(f"{pin.address}: not in the form its publisher gives it: "
-                         f"{error!r}") from error
+                         f"{type(error).__name__}: {error}") from error
     stock.add(pin, answers)
 
 

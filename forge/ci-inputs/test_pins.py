@@ -199,7 +199,21 @@ class TestWhatIsRefused:
         ("uv.lock", f"{PYPI}/source_only", "http://pypi.org/source_only", "at no publisher"),
         ("uv.lock", f'sdist = {{ url = "{PYPI}/source_only.tar.gz", hash = "{_sha256("4")}" }}',
          "", "source-only has no file for 64-bit Linux"),
+        ("uv.lock", "version = 1\n", "<<<<<<< HEAD\n", "cannot be read: TOMLDecodeError: "),
+        ("uv.lock", "[manifest]", "[other]", "cannot be read: KeyError: 'manifest'"),
+        ("uv.lock", f', hashes = ["{_sha256("1")}"]', "", "cannot be read: KeyError: 'hashes'"),
+        ("uv.lock", "version = 1\n", f"deep = {'[' * 100_000}", "cannot be read: RecursionError"),
         ("Dockerfile", f"slim@{_sha256('b')}", "slim", "image python:3.14-slim is not pinned"),
+        ("Dockerfile", "FROM builder", "FROM", "cannot be read: IndexError: "),
+        ("Dockerfile", "--from=uv", "--from=nginx:latest", "image nginx:latest is not pinned"),
+        ("Dockerfile", "COPY --from=uv", "RUN --mount=type=bind,from=nginx,target=/n cp",
+         "image nginx is not pinned"),
+        ("Dockerfile", "COPY --from=uv /uv", "ADD --chmod=755 https://example.com/uv",
+         "downloads a file"),
+        ("Dockerfile", "# FROM a comment", "# syntax=docker/dockerfile:1",
+         "image docker/dockerfile:1 is not pinned"),
+        ("Dockerfile", "# FROM a comment", "# escape=\\\n# Syntax = docker/dockerfile:1",
+         "image docker/dockerfile:1 is not pinned"),
         ("Dockerfile", "FROM python", "FROM --platform=linux/amd64 python",
          "image --platform=linux/amd64 is not pinned"),
         ("Dockerfile", "python:3.14-slim", "quay.io/acme/python:3", "quay.io/v2/acme/python"),
@@ -222,6 +236,8 @@ class TestWhatIsRefused:
         ("scripts/build_test_db_image.py", "e" * 64, "e" * 63, "is not pinned by digest"),
         ("scripts/build_test_db_image.py", "_BASE_IMAGE", "_OTHER_IMAGE", "assigns no constant"),
         ("scripts/build_test_db_image.py", "raise ", "raise raise ", "not Python"),
+        ("scripts/build_test_db_image.py", "raise ", f"{'-' * 100_000}1\nraise ",
+         "cannot be read: MemoryError"),
         (".github/workflows/ci.yml", "1" * 40, "v1", "action acme/first@v1 is not pinned"),
         (".github/actions/ours/action.yml", "acme/second/part", "docker://acme/second",
          "is not pinned by commit"),
@@ -240,6 +256,30 @@ class TestWhatIsRefused:
         with pytest.raises(PinError, match=re.escape(why)) as refused:
             read_pins(small, "HEAD")
         assert str(refused.value).startswith((f"{path}: ", "Dockerfile: "))
+
+
+    def test_a_file_that_is_no_text_is_refused_and_named(self, small: Path) -> None:
+        """git holds any bytes, and no more of them than needed are said."""
+        (small / "Dockerfile").write_bytes(b"FROM \xff" + b"x" * 1000)
+        commit_all(small)
+        with pytest.raises(PinError, match="^Dockerfile: cannot be read: Unicode") as refused:
+            read_pins(small, "HEAD")
+        assert len(str(refused.value)) < 200
+
+    def test_an_image_that_files_are_taken_from_is_read(self, small: Path) -> None:
+        """By its digest, as one a stage is built from; a stage, by its name or its number, and a
+        command's own words are none.
+        """
+        text = (small / "Dockerfile").read_text(encoding="utf-8")
+        (small / "Dockerfile").write_text(
+            f"{text}COPY --from=acme/files@{_sha256('6')} /a /a\n"
+            f"RUN --mount=type=bind,from=acme/more@{_sha256('7')},target=/m cp /m/a /b\n"
+            "COPY --chown=1:1 --from=0 /a /c\nRUN tool --from=elsewhere ,from=elsewhere\n",
+            encoding="utf-8")
+        commit_all(small)
+        assert set(read_pins(small, "HEAD")) - set(SMALL_PINS) == {
+            Pin("image", f"{HUB}/acme/files/manifests/{_sha256('6')}", _sha256("6")),
+            Pin("image", f"{HUB}/acme/more/manifests/{_sha256('7')}", _sha256("7"))}
 
 
 class TestThisTree:

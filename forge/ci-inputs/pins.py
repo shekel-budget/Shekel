@@ -16,7 +16,8 @@ as data: none is checked out and none of its code runs.
   ``debian.py`` works out which they are.
 
 An input with no fingerprint, or from a site that is none of ``publishers.py``'s, is refused, and
-so is a line that cannot be read: one passed over would surface as a job refused its input.
+so is a file or a line that cannot be read: one passed over would surface as a job refused its
+input.  What a command downloads itself, in a RUN, a workflow's step or a test, is not looked for.
 
 Usage: pins.py REPOSITORY COMMIT, which prints each input's kind, address and fingerprint.
 """
@@ -26,8 +27,9 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -57,15 +59,24 @@ _IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-
 _ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>[0-9a-f]{40})")
 _SERVICE = re.compile(r"  (?P<name>[\w-]+):")
 _ANCHOR = re.compile(r"&(?P<name>[\w-]+) ")
+# The image that reads a Dockerfile in BuildKit's place, which its first lines may name.
+_SYNTAX = re.compile(r"(?:#\s*\w+\s*=.*\n)*?#\s*syntax\s*=\s*(?P<image>\S+)", re.IGNORECASE)
+# An instruction's own flags, BuildKit's, which come before the rest: for a RUN a secret mounted
+# for a step's downloads (the Dockerfile's), say, or the step's network.
+_FLAGS = re.compile(r"(?:--\S+\s+)*")
+# The stage or the image that a COPY's flag, or a RUN's mount, takes files from.
+_TAKEN_FROM = re.compile(r"(?:^--|[=,])from=(?P<source>[^\s,]+)", re.IGNORECASE)
+_WEB_ADDRESS = re.compile(r"\w+://")
 # Where one command of a RUN ends and the next begins.
 _NEXT_COMMAND = re.compile(r"[;&|]+")
-# A RUN's own flags, BuildKit's and never apt's, which come before its commands: a secret mounted
-# for a step's downloads (the Dockerfile's), or the step's network.
-_RUN_FLAGS = re.compile(r"(?:--\S+\s+)*")
 _RUNS_APT = re.compile(r"apt-get|(?<![\w./-])apt(?![\w./-])")
 # The forms of it that are read.  Any other option could have the filler's own apt run a program.
 _APT_STEP = re.compile(r"apt-get (?:update|(?P<step>(?:upgrade|install)"
                        r"(?: -y| --no-install-recommends| [a-z0-9][a-z0-9.+-]*)+))")
+
+
+# What a reader raises over a file that is not in the form it takes, whatever that file holds.
+MALFORMED = (ValueError, LookupError, TypeError, AttributeError, RecursionError, MemoryError)
 
 
 class PinError(ValueError):
@@ -125,18 +136,30 @@ def read_pins(repository: Path, commit: str) -> list[Pin]:
     inputs, or cannot be read.
     """
     tree = Commit(repository, commit)
-    built = list(_dockerfile(tree.text(_DOCKERFILE)))
+    built = _read(tree, _DOCKERFILE, _dockerfile)
     pins = [
-        *_locked(tree.text(_LOCK)),
+        *_read(tree, _LOCK, _locked),
         *built,
-        _python(tree.text(_PYTHON_VERSION), built),
-        *_compose_images(tree.text(_COMPOSE)),
-        _test_database_image(tree.text(_TEST_DATABASE)),
-        *_tools(tree.text(_TOOLS)),
+        *_read(tree, _PYTHON_VERSION, partial(_python, built)),
+        *_read(tree, _COMPOSE, _compose_images),
+        *_read(tree, _TEST_DATABASE, _test_database_image),
+        *_read(tree, _TOOLS, _tools),
     ]
     for path in tree.yaml_files(_WORKFLOWS):
-        pins += _actions(path, tree.text(path))
+        pins += _read(tree, path, partial(_actions, path))
     return sorted(set(pins))
+
+
+def _read(tree: Commit, path: str, reader: Callable[[str], Iterable[Pin]]) -> list[Pin]:
+    """What ``reader`` finds in the file at ``path``; PinError, naming it, when it holds anything
+    the reader does not take.
+    """
+    try:
+        return list(reader(tree.text(path)))
+    except PinError:
+        raise
+    except MALFORMED as error:
+        raise PinError(f"{path}: cannot be read: {type(error).__name__}: {error}") from error
 
 
 def _pin(where: str, kind: str, address: str, fingerprint: str) -> Pin:
@@ -204,15 +227,26 @@ def _image(where: str, reference: str) -> Pin:
 
 
 def _dockerfile(text: str) -> Iterator[Pin]:
-    """The images the Dockerfile's stages are built from, its own earlier stages left out, and the
-    steps in each stage that download Debian's packages.
+    """The images the Dockerfile's stages are built from or take files from, its own earlier stages
+    left out, the one that reads it when it names one, and the steps in each stage that download
+    Debian's packages.
     """
+    if reads := _SYNTAX.match(text):
+        yield _image(_DOCKERFILE, reads["image"])
     # What each stage stands on: an image, or nothing.
     stages: dict[str, Pin | None] = {"scratch": None}
     base = None
     for instruction in _instructions(text):
         words = instruction.split()
         if words[0].upper() != "FROM":
+            flags = _FLAGS.match(instruction.partition(" ")[2])[0].split()
+            taken = [found["source"] for flag in flags for found in _TAKEN_FROM.finditer(flag)]
+            for source in taken:
+                if source not in stages and not source.isdigit():
+                    yield _image(_DOCKERFILE, source)
+            if words[0].upper() == "ADD" and _WEB_ADDRESS.search(instruction):
+                raise PinError(f"{_DOCKERFILE}: {instruction!r} downloads a file, which no reader "
+                               "here takes")
             yield from _apt_steps(instruction, base)
             continue
         if words[1] in stages:
@@ -239,7 +273,7 @@ def _apt_steps(instruction: str, base: Pin | None) -> Iterator[Pin]:
     keyword, _, commands = instruction.partition(" ")
     runs = keyword.upper() == "RUN"
     if runs:
-        commands = commands[_RUN_FLAGS.match(commands).end():]
+        commands = commands[_FLAGS.match(commands).end():]
     for command in _NEXT_COMMAND.split(commands if runs else instruction):
         if _RUNS_APT.search(command) is None:
             continue
@@ -255,7 +289,7 @@ def _apt_steps(instruction: str, base: Pin | None) -> Iterator[Pin]:
             yield Pin("debian", read["step"], base.fingerprint)
 
 
-def _python(version: str, built: list[Pin]) -> Pin:
+def _python(built: list[Pin], version: str) -> Iterator[Pin]:
     """The Python that the uv among the images ``built`` from installs for ``version``."""
     uvs = [pin.fingerprint for pin in built if pin.address.startswith(UV_IMAGE)]
     if len(uvs) != 1:
@@ -263,7 +297,7 @@ def _python(version: str, built: list[Pin]) -> Pin:
                        "once, so which Python a job installs is not known")
     if re.fullmatch(r"\d+\.\d+(\.\d+)?", version) is None:
         raise PinError(f"{_PYTHON_VERSION}: {version!r} is no version of Python")
-    return Pin("python", version, uvs[0])
+    yield Pin("python", version, uvs[0])
 
 
 def _compose_images(text: str) -> Iterator[Pin]:
@@ -281,7 +315,7 @@ def _compose_images(text: str) -> Iterator[Pin]:
                 yield _image(_COMPOSE, image)
 
 
-def _test_database_image(text: str) -> Pin:
+def _test_database_image(text: str) -> Iterator[Pin]:
     """The image the tests' database is baked from: the script's one constant of that name."""
     try:
         statements = ast.parse(text).body
@@ -290,7 +324,8 @@ def _test_database_image(text: str) -> Pin:
     for statement in statements:
         if (isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant)
                 and ast.unparse(statement.targets[0]) == _TEST_DATABASE_BASE):
-            return _image(_TEST_DATABASE, str(statement.value.value))
+            yield _image(_TEST_DATABASE, str(statement.value.value))
+            return
     raise PinError(f"{_TEST_DATABASE}: assigns no constant to {_TEST_DATABASE_BASE}")
 
 

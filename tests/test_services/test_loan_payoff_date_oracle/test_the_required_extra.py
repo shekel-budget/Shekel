@@ -3,7 +3,7 @@ loans.
 """
 
 import random
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.services import balance_at
@@ -16,12 +16,14 @@ from tests.oracles.loan_monthly_composition import charge_then_allocate
 from ._helpers import _payment, _plan, _create_loan, _attach_derive_extra, _current_period
 
 
-def _clears_within(seed, plan, extra, target):
-    """Whether *extra* a month puts the balance at zero BY *target*.
+def _clears_within(seed, plan, extra, target, as_of):
+    """Whether *extra* a month, tried out on *as_of*, puts the balance at zero BY *target*.
 
     The sweep's independent oracle: it re-folds the plan here rather than asking
     the producer, and keys on the payment's EFFECTIVE date -- when its cash
     actually moves -- which is the property "clear by the target" actually means.
+    The extra joins each payment due after *as_of* and no overdue one (ruling
+    plan#4952).
 
     **It folds through the RETIRED ONE-PAYMENT-PER-MONTH composition
     deliberately** (plan step R16-a; ``tests.oracles.loan_monthly_composition``
@@ -43,7 +45,10 @@ def _clears_within(seed, plan, extra, target):
     ):
         charge = charged[(payment.due_date.year, payment.due_date.month)]
         parts = charge_then_allocate(
-            payment.cash + extra, balance,
+            payment.cash + (
+                extra if payment.due_date > as_of else Decimal("0.00")
+            ),
+            balance,
             charge.period.annual_rate, charge.escrow,
         )
         balance = parts.balance_after
@@ -172,7 +177,7 @@ class TestPlanRequiredExtraEdges:
         # A target BEFORE the overdue payment's effective date but AFTER its due
         # date -- the exact window the due-date test got wrong.
         assert plan_required_extra(
-            Decimal("100000.00"), plan, date(2026, 6, 19),
+            Decimal("100000.00"), plan, date(2026, 6, 19), date(2026, 7, 19),
         ) is None
 
     def test_the_upper_bound_is_found_not_assumed(self):
@@ -230,6 +235,12 @@ class TestPlanRequiredExtraEdges:
             # blind to every date question that turns on which of the two is
             # read -- which is how finding H1 reached a review.
             clamp_to = add_months(date(2026, 1, 1), 6) if trial % 3 == 0 else None
+            # The read is the day before the clamp, so an extra joins none of
+            # the overdue records (ruling plan#4952).
+            as_of = (
+                date(2025, 12, 31) if clamp_to is None
+                else clamp_to - timedelta(days=1)
+            )
             payments = []
             for offset in range(count):
                 due = add_months(date(2026, 1, 1), offset)
@@ -252,23 +263,23 @@ class TestPlanRequiredExtraEdges:
                 rng.randrange(-18, 6),
             )
 
-            found = plan_required_extra(seed, plan, target)
+            found = plan_required_extra(seed, plan, target, as_of)
             if found is None:
                 # A ``None`` is only honest if NO extra reaches the target.  The
                 # oracle is the fold itself at an absurd extra, not a restatement
                 # of the producer's own guard.
                 huge = seed * 1000 + Decimal("1000000.00")
-                if _clears_within(seed, plan, huge, target):
+                if _clears_within(seed, plan, huge, target, as_of):
                     violations.append(
                         f"None though {huge} clears by {target} (seed {seed})"
                     )
                 continue
-            if not _clears_within(seed, plan, found, target):
+            if not _clears_within(seed, plan, found, target, as_of):
                 violations.append(
                     f"extra {found} does not clear by {target} (seed {seed})"
                 )
             if found > Decimal("0.00") and _clears_within(
-                seed, plan, found - Decimal("0.02"), target,
+                seed, plan, found - Decimal("0.02"), target, as_of,
             ):
                 violations.append(
                     f"extra {found} is not minimal (seed {seed})"

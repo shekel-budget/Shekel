@@ -22,12 +22,19 @@ Pure: no database, no app context.
 from datetime import date
 from decimal import Decimal
 
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# test of an extra over a hand-stated stream reaches the seam module that joins
+# it, as the contract line's own tests do (``test_the_contract_line``).
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.loan_ledger import (
     ClosingCash,
     LoanCashEvent,
     LoanEventStream,
     LoanResetEvent,
     replay_loan_events,
+    replay_loan_stream,
 )
 from tests.oracles.loan_monthly_composition import accrual_charge
 
@@ -150,14 +157,13 @@ class TestTheLastInstallmentClosesTheLoan:
         close, the cash would be $907.10 with $100.00 of excess the owner
         never pays.
         """
-        payments = replay_loan_events(
-            _ZERO,
-            _stream([
+        payments = replayed_with(
+            replay_loan_stream(_stream([
                 _payment(_FEB, _LEVEL), _payment(_MAR, _LEVEL),
                 _payment(_APR, _CLOSES),
-            ]),
-            Decimal("100.00"),
-        ).payments
+            ])),
+            Decimal("100.00"), _OPENED,
+        ).projected_splits
 
         assert [outcome.balance_after for outcome in payments] == [
             Decimal("1904.16"), Decimal("803.75"), _ZERO,

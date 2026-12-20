@@ -54,8 +54,8 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     (:func:`app.services.balance_at.loan_contract_installments`): the record's
     facts, then every installment from the first after its last event (ruling
     plan#3382) at its level P&I, the term's last closing the loan.
-    ``with_extra`` is the same line with *extra* a month joined, its own stream
-    replayed with it (``balance_at._loan_stream.replayed_with``, the replay
+    ``with_extra`` is the same line with *extra* a month joined from its next
+    bill not due yet (``balance_at._loan_stream.replayed_with``, the replay
     the raw target-date search probes).  So it is the one replay with a cash
     source the fold it grades does not read: the contract's level P&I and
     escrow, where the fold's plan prices the loan's recurring payment (ruling
@@ -120,7 +120,7 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     )
     contract = balance_at.loan_contract_installments(loan, pass_ctx)
     with_extra = replayed_with(
-        contract_line(pass_ctx.loan_walk(loan).stream, as_of), extra,
+        contract_line(pass_ctx.loan_walk(loan).stream, as_of), extra, as_of,
     ).projected_splits
     return contract, with_extra
 

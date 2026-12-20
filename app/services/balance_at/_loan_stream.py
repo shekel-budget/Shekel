@@ -62,6 +62,7 @@ outside :mod:`app.services.balance_at`.
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
@@ -73,8 +74,11 @@ from app.services.loan_ledger import (
     LoanResetEvent,
     build_rate_periods,
     contract_line,
+    money_per_bill,
+    monthly_money,
     replay_loan_stream,
     with_contract_charges,
+    with_money_joined,
 )
 from app.services.rate_period_engine import LoanTerms
 
@@ -320,46 +324,60 @@ def loan_timeline(account: Account, ctx: BalanceContext) -> LoanLedgerWalk:
 
 
 def what_if_timeline(
-    account: Account, ctx: BalanceContext, extra_per_period: Decimal,
+    account: Account, ctx: BalanceContext, extra_monthly: Decimal,
 ) -> LoanLedgerWalk:
-    """Return *account*'s timeline replayed with a hypothetical per-period extra.
+    """Return *account*'s timeline replayed with a hypothetical extra a month.
 
     The pay-off-sooner lever's preview and the target-date search: the SAME
-    stream :func:`loan_timeline` replayed, with *extra_per_period* joining the
-    cash at every charge on or after the projection boundary (the replay's own
-    rule: money not yet paid never reprices a recorded month).  ``0.00`` is the memo
-    itself, so a caller that passes the default replays nothing.
+    stream :func:`loan_timeline` replayed, with *extra_monthly* joining its
+    planned payments from the next one not due yet (:func:`replayed_with`).
+    ``0.00`` is the memo itself, so a caller that passes the default replays
+    nothing.
 
     Args:
         account: The loan account (as for :func:`loan_timeline`).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-        extra_per_period: The hypothetical extra per accrual period.
+        extra_monthly: The hypothetical extra a month.
 
     Returns:
         A :class:`~app.services.loan_ledger.LoanLedgerWalk` -- the pass's memo
         for ``0.00``, a fresh replay of the same stream otherwise.
     """
-    return replayed_with(loan_timeline(account, ctx), extra_per_period)
+    return replayed_with(loan_timeline(account, ctx), extra_monthly, ctx.as_of)
 
 
-def replayed_with(walk: LoanLedgerWalk, extra_per_period: Decimal) -> LoanLedgerWalk:
-    """Return *walk*'s stream replayed with a hypothetical per-period extra.
+def replayed_with(
+    walk: LoanLedgerWalk, extra_monthly: Decimal, as_of: date,
+) -> LoanLedgerWalk:
+    """Return *walk*'s stream replayed with a hypothetical extra a month.
 
     The one what-if over a walk the seam already holds: the plan's timeline
     (:func:`what_if_timeline`) and the contract line
     (:func:`~app.services.balance_at.loan_contract_required_extra`) are each
-    searched by replaying their own stream with a candidate extra
-    (:func:`~app.services.loan_ledger.replay_loan_stream`, whose rule joins it
-    at the charges on or after the projection boundary only).  ``0.00`` is
-    *walk* itself, so a search's first probe replays nothing.
+    searched by replaying their own stream with a candidate extra.  The extra
+    starts with the next bill not due yet and is there once a month from then
+    on (:func:`~app.services.loan_ledger.monthly_money`, ruling **plan#4952**),
+    and each amount joins the first bill due on or after its day
+    (:func:`~app.services.loan_ledger.money_per_bill`), as the debt strategy
+    page's does.  The stream's own charges are the loan's installment days,
+    and they run through its last bill.  ``0.00`` is *walk* itself, so a
+    search's first probe replays nothing.
 
     Args:
         walk: A replayed walk: the pass's timeline, or a contract line.
-        extra_per_period: The hypothetical extra per accrual period.
+        extra_monthly: The hypothetical extra a month.
+        as_of: The read's as-of, the day a bill must be due after to take it.
 
     Returns:
         *walk* for ``0.00``, a fresh replay of its stream otherwise.
     """
-    if extra_per_period == _ZERO_MONEY:
+    if extra_monthly == _ZERO_MONEY:
         return walk
-    return replay_loan_stream(walk.stream, extra_per_period=extra_per_period)
+    stream = walk.stream
+    return replay_loan_stream(with_money_joined(stream, money_per_bill(
+        stream.projections,
+        monthly_money(
+            stream, extra_monthly, as_of,
+            [charge.on_date for charge in stream.charges],
+        ),
+    )))

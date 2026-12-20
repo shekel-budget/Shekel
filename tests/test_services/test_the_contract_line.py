@@ -153,6 +153,29 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
             (outcome.interest for outcome in walk.projected_splits), _ZERO,
         ) == Decimal("25.03")
 
+    def test_a_standing_extra_is_billed_on_a_missed_installment_too(self):
+        """The same loan billed with a $100.00 standing extra: both missed bills carry it.
+
+        It is part of what the recurring payment bills, where an extra only
+        tried out joins no overdue bill (ruling plan#4952).  Feb 15: $12.50
+        of interest and $1,095.84 of principal, $1,904.16 left.  Mar 15:
+        $7.93 (1,904.16 x 0.05 / 12 = 7.934), $1,100.41, $803.75 left.  Apr
+        15 closes it, with no extra: $803.75 and $3.35 (3.349), $807.10.
+        """
+        walk = contract_line(
+            _facts(_THREE_MONTHS, _THREE_MONTHS_LENT), date(2026, 3, 20),
+            Decimal("100.00"),
+        )
+
+        assert [_split(outcome) for outcome in walk.projected_splits] == [
+            (date(2026, 2, 15), Decimal("1108.34"), Decimal("12.50"),
+             Decimal("1095.84"), Decimal("1904.16")),
+            (date(2026, 3, 15), Decimal("1108.34"), Decimal("7.93"),
+             Decimal("1100.41"), Decimal("803.75")),
+            (date(2026, 4, 15), Decimal("807.10"), Decimal("3.35"),
+             Decimal("803.75"), _ZERO),
+        ]
+
     def test_a_loan_500_dollars_short_closes_on_its_balloon(self):
         """$12,000.00 at 6% over 12 months, Feb 1 paid $532.80: Jan 1, 2027 closes for $1,560.98.
 

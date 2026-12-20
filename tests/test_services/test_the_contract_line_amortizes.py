@@ -6,7 +6,8 @@ its own, ``amortization_engine.project_forward``, graded in
 ``TestProjectForward``).  The step deleted it: the contract is the one replay
 with the contract's cash (:func:`~app.services.loan_ledger.contract_projections`),
 composed by ``loan_ledger.contract_line``, and a what-if extra is
-that line's own stream replayed with it (``balance_at._loan_stream.replayed_with``).
+that line's own stream replayed with it joined to its bills
+(``balance_at._loan_stream.replayed_with``).
 Its tests are re-cut here onto the contract line, each over the loan it
 described: a loan opening at the projection's starting balance a month before
 its first installment, due on its payment day, its term the projection's
@@ -18,12 +19,11 @@ balance through the payoff, measured on both on 2026-11-14 for every case here
 -- the figures are the engine's, unchanged.  They part in two ways, each a
 rule of the replay's rather than a new figure:
 
-* **An extra is principal.**  The replay's split has no extra column: a
-  payment's ``principal`` is its cash and the extra less what stands
-  (:func:`~app.utils.money.apply_payment_cash`), so the engine's ``principal``
-  plus ``extra_payment`` is the replay's ``principal``, and the outcome's
-  ``cash`` is the installment's own, the extra joining in the replay
-  (``extra_per_period``).
+* **An extra is principal.**  The replay's split has no extra column: an
+  extra joins the installment's ``cash`` before the line is replayed
+  (:mod:`app.services.loan_ledger._dated_money`), and ``principal`` is that
+  cash less what stands (:func:`~app.utils.money.apply_payment_cash`), so the
+  engine's ``principal`` plus ``extra_payment`` is the replay's ``principal``.
 * **The payoff installment pays its stated cash.**  What the balance and the
   charges standing leave of it is ``excess``, a refund (plan D4), where the
   engine shrank that row's payment to what closed the loan.
@@ -64,12 +64,17 @@ from app.services.loan_ledger import (
     LoanLedgerWalk,
     LoanResetEvent,
     contract_line,
-    replay_loan_stream,
+    latest_recorded_on,
     with_contract_charges,
 )
 from tests.oracles.loan_monthly_composition import rate_period
 
 _ZERO = Decimal("0.00")
+
+
+def _with_extra(line: LoanLedgerWalk, extra: str) -> LoanLedgerWalk:
+    """*line* with *extra* a month tried out, read on its record's last day."""
+    return replayed_with(line, Decimal(extra), latest_recorded_on(line.stream))
 
 
 class _Note(NamedTuple):
@@ -313,17 +318,17 @@ class TestAWhatIfExtraIsPrincipal:
         (REC-539).  *The engine's ``test_extra_monthly_only_no_override``,
         whose last row was the 212th; the dates and balances are unchanged.*
         """
-        extra = Decimal("500.00")
-        walk = replayed_with(_line(_THREE_HUNDRED_K), extra)
+        walk = _with_extra(_line(_THREE_HUNDRED_K), "500.00")
         line = walk.projected_splits
 
         assert _split(line[0]) == (
-            date(2026, 2, 1), _LEVEL_300K, Decimal("1500.00"),
-            Decimal("798.65"), Decimal("299201.35"),
+            date(2026, 2, 1), _LEVEL_300K + Decimal("500.00"),
+            Decimal("1500.00"), Decimal("798.65"), Decimal("299201.35"),
         )
         assert (len(line), line[-1].due_date) == (212, date(2043, 9, 1))
         assert all(
-            outcome.principal == outcome.cash - outcome.interest + extra
+            outcome.principal
+            == _LEVEL_300K + Decimal("500.00") - outcome.interest
             for outcome in line[:-1]
         )
         assert (
@@ -345,30 +350,31 @@ class TestAWhatIfExtraIsPrincipal:
         """
         level = calculate_monthly_payment(Decimal("279985.00"), Decimal("0.06"), 336)
         assert level == Decimal("1722.25")
-        line = replayed_with(_line(_note(
+        line = _with_extra(_line(_note(
             "279985.00", "0.06", 336, date(2026, 4, 30), level, payment_day=30,
-        )), Decimal("200.00")).projected_splits
+        )), "200.00").projected_splits
 
         assert line[0].due_date == date(2026, 5, 30)
         assert (len(line), line[-1].due_date) == (262, date(2048, 2, 29))
         assert line[-1].balance_after == _ZERO
 
     def test_each_installment_divides_its_cash_and_extra_into_its_parts(self):
-        """With $100.00 a month, each payment's parts sum to its cash and the extra.
+        """With $100.00 a month, each payment's parts sum to the level payment and the extra.
 
-        ``interest + principal + excess`` is the installment's cash plus the
-        $100.00, the payoff's included (the allocation keeps every cent).
+        ``interest + principal + excess`` is the installment's $1,580.17 plus
+        the $100.00, the payoff's included (the allocation keeps every cent),
+        and that sum is the cash it moved.
         *The engine's
         ``test_schedule_payment_equals_principal_plus_interest``, whose
         invariant was the payment less its extra column.*
         """
-        extra = Decimal("100.00")
-        line = replayed_with(_line(_TWO_FIFTY_K), extra).projected_splits
+        line = _with_extra(_line(_TWO_FIFTY_K), "100.00").projected_splits
 
         assert line[-1].balance_after == _ZERO
         for outcome in line:
-            assert outcome.interest + outcome.principal + outcome.excess == (
-                outcome.cash + extra
+            parts = outcome.interest + outcome.principal + outcome.excess
+            assert (parts, outcome.cash) == (
+                Decimal("1680.17"), Decimal("1680.17"),
             ), f"{outcome.due_date}: the parts do not sum to the cash and extra"
 
     def test_the_balance_never_rises(self):
@@ -378,7 +384,7 @@ class TestAWhatIfExtraIsPrincipal:
         fall, to the zero the line ends on.  *The engine's
         ``test_balance_monotonically_decreasing``.*
         """
-        line = replayed_with(_line(_TWO_FIFTY_K), Decimal("50.00")).projected_splits
+        line = _with_extra(_line(_TWO_FIFTY_K), "50.00").projected_splits
 
         for before, after in zip(line, line[1:]):
             assert after.balance_after <= before.balance_after, (
@@ -387,16 +393,13 @@ class TestAWhatIfExtraIsPrincipal:
             )
 
     def test_no_extra_is_the_line_itself(self):
-        """An extra of $0.00 replays nothing: the line, and its stream's replay, unchanged.
+        """An extra of $0.00 replays nothing: it answers the line itself.
 
         *The engine's ``test_zero_extra_payment_equals_default_schedule``.*
         """
         line = _line(_TWO_FIFTY_K)
 
-        assert replayed_with(line, _ZERO) is line
-        assert replay_loan_stream(
-            line.stream, extra_per_period=_ZERO,
-        ).projected_splits == line.projected_splits
+        assert _with_extra(line, "0.00") is line
 
     def test_an_extra_past_the_balance_closes_the_first_installment(self):
         """$999,999.00 a month on $250,000.00: the first installment clears it.
@@ -407,9 +410,7 @@ class TestAWhatIfExtraIsPrincipal:
         ``test_huge_extra_payment_one_month_payoff``, whose one row capped the
         extra at the balance instead.*
         """
-        line = replayed_with(
-            _line(_TWO_FIFTY_K), Decimal("999999.00"),
-        ).projected_splits
+        line = _with_extra(_line(_TWO_FIFTY_K), "999999.00").projected_splits
 
         assert len(line) == 1
         assert (
@@ -430,9 +431,9 @@ class TestAWhatIfExtraIsPrincipal:
         ``test_overpayment_cap_final_row``, whose one row paid the $1,005.00
         alone.*
         """
-        line = replayed_with(
+        line = _with_extra(
             _line(_THREE_HUNDRED_K, true_up=(date(2026, 1, 15), "1000.00")),
-            Decimal("500.00"),
+            "500.00",
         ).projected_splits
 
         assert len(line) == 1

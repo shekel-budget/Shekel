@@ -137,10 +137,9 @@ class LoanLedgerWalk:
             chronological.  A reader that shows them applies its own display
             bound.
         stream: The :class:`~._stream.LoanEventStream` this walk replayed.
-            Carried so a caller holding the walk can replay the SAME events
-            again under a what-if (:func:`replay_loan_stream` with an extra) or
-            append projections to a copy of it, without loading the loan's rows
-            a second time.
+            Carried so a caller holding the walk can replay a copy of it whose
+            bills pay more (:mod:`._dated_money`) or append projections to
+            one, without loading the loan's rows a second time.
     """
 
     payment_splits: list[PaymentOutcome]
@@ -212,9 +211,7 @@ class LoanLedgerWalk:
         )
 
 
-def replay_loan_stream(
-    stream: LoanEventStream, extra_per_period: Decimal = _ZERO_MONEY,
-) -> LoanLedgerWalk:
+def replay_loan_stream(stream: LoanEventStream) -> LoanLedgerWalk:
     """Replay a loan's event stream into its walk: every split, every correction.
 
     The ONE walk, pure: it hands *stream* to
@@ -234,21 +231,17 @@ def replay_loan_stream(
 
     Public since plan step recurrence:R16-c-1, when the seam's forward readers
     stopped running a replay of their own: they take a walk holding the loan's
-    facts AND its projections, and a what-if re-runs this over the same
-    ``walk.stream`` with the extra.
+    facts AND its projections, and a what-if re-runs this over a copy of
+    ``walk.stream`` whose bills pay more (:mod:`._dated_money`).
 
     Args:
         stream: The loan's :class:`._stream.LoanEventStream`
             (:func:`._events.loan_event_stream`, with or without projections).
-        extra_per_period: The hypothetical per-period extra the replay takes;
-            ``0.00`` -- the default -- walks the stream as it stands.
 
     Returns:
         The :class:`LoanLedgerWalk`.
     """
-    replay = replay_loan_events(
-        _ZERO_MONEY, stream, extra_per_period=extra_per_period,
-    )
+    replay = replay_loan_events(_ZERO_MONEY, stream)
     return LoanLedgerWalk(
         payment_splits=replay.payments,
         anchor_corrections=[

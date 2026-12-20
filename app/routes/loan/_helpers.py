@@ -675,7 +675,7 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
 
     The green dashed "pay off sooner" preview (docs/design/loan_audit.md, locked
     anatomy) the band chart overlays when the extra-payment lever runs: the
-    seam's forward fold with *extra_monthly* added once per accrual period
+    seam's forward fold with *extra_monthly* added once a month
     (:func:`~app.services.balance_at.loan_what_if_owed_at_dates`), on the
     band's own grid (:func:`band_chart_dates`), with the confirmed-history
     positions left ``None`` so the green line begins at Today and diverges
@@ -687,7 +687,7 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
         account: The loan account (the caller owns the ownership check).
         balance_ctx: The read pass.
         dates: The band's grid (:func:`band_chart_dates`).
-        extra_monthly: The lever's hypothetical extra per accrual period.
+        extra_monthly: The lever's hypothetical extra a month.
 
     Returns:
         list of ``float | None`` whose length equals the band chart's balance

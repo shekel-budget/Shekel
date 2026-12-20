@@ -23,6 +23,12 @@ Pure: no database, no app context.
 from datetime import date
 from decimal import Decimal
 
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# tests of an extra over a hand-stated stream reach the seam module that joins
+# it, as the contract line's own tests do (``test_the_contract_line``).
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.loan_ledger import (
     LoanCashEvent,
     LoanEventStream,
@@ -60,9 +66,12 @@ def _walk(
     planned: tuple[LoanCashEvent, ...] = (),
     extra: str = "0.00",
 ) -> LoanLedgerWalk:
-    """The $3,000.00 loan replayed over *paid* and *true_ups*, then *planned*."""
-    return replay_loan_stream(
-        LoanEventStream(
+    """The $3,000.00 loan replayed over *paid* and *true_ups*, then *planned*.
+
+    *extra* a month is tried out on the plan as read the day the loan opened.
+    """
+    return replayed_with(
+        replay_loan_stream(LoanEventStream(
             charges=[
                 accrual_charge(on_date, Decimal("0.05"), _ZERO)
                 for on_date in (_FEB, _MAR, _APR, _MAY)
@@ -70,8 +79,8 @@ def _walk(
             payments=list(paid),
             resets=[_reset(_OPENED, "3000.00", is_opening=True), *true_ups],
             projections=list(planned),
-        ),
-        extra_per_period=Decimal(extra),
+        )),
+        Decimal(extra), _OPENED,
     )
 
 

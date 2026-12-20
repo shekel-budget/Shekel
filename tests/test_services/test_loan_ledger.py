@@ -647,8 +647,8 @@ class TestFoldNegativeControls:
 
             real_replay = loan_ledger._walk.replay_loan_events
 
-            def fake(seed, stream, extra_per_period=Decimal("0.00")):
-                replay = real_replay(seed, stream, extra_per_period)
+            def fake(seed, stream):
+                replay = real_replay(seed, stream)
                 return replace(replay, payments=[
                     replace(
                         outcome,

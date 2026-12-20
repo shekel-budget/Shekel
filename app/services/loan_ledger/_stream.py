@@ -237,10 +237,12 @@ def latest_recorded_on(stream: LoanEventStream) -> date | None:
     assertion, in contract time -- a payment's own due date
     (:attr:`LoanCashEvent.on_date`), an assertion's own date.  Charges and
     projections are not records of anything having happened, so neither moves
-    it.  Two readers ask it, and this is its one statement: the day after it
-    is where projections may walk (:func:`projection_boundary`), and the
+    it.  Three readers ask it, and this is its one statement: the day after it
+    is where projections may walk (:func:`projection_boundary`), the
     installment after it is where the contract's remaining installments begin
-    (:func:`.._contract.contract_projections`; ruling plan#3382).  *The
+    (:func:`.._contract.contract_projections`; ruling plan#3382), and no bill
+    due by it takes money an owner tries out
+    (:func:`.._dated_money.first_bill_ahead`).  *The
     confirmed view carried it as ``last_recorded_on`` for the composer's
     contractual forward to start from, until plan task plan#4165 deleted the
     field that forward's deletion, at plan step recurrence:R16-f, left unread.*
@@ -265,9 +267,8 @@ def projection_boundary(stream: LoanEventStream) -> date | None:
     (:func:`latest_recorded_on`), or ``None`` when the stream records
     nothing.  A projection whose own date is earlier is keyed here
     instead (:func:`._replay._ordered`), so no projection is ever replayed ahead of a
-    fact, and the ``extra_per_period`` what-if accrues only at charges on or
-    after it (:func:`._replay.replay_loan_events`).  Charges do not move it: a charge is
-    the calendar, not a record of anything having happened.
+    fact.  Charges do not move it: a charge is the calendar, not a record of
+    anything having happened.
 
     Public so a test can state the day it expects a projection to land on;
     the seam composes a stream and never re-dates an event against it.

@@ -39,22 +39,27 @@ at most once, over its own bills plus the money the others free
 
 **Money waits for the next bill** (ruling plan#4931).  What a paid-off loan's
 last payment did not need, and each later payment it would have taken, is
-there on that payment's own day and joins the first bill due on or after it.
-It is never counted toward a bill already past, and never sent as a payment
-of its own between two bills.
+there on that payment's own day and joins the first bill due on or after it
+(:func:`app.services.loan_ledger.money_per_bill`).  It is never counted toward
+a bill already past, and never sent as a payment of its own between two bills.
+The owner's extra starts with the next bill not due yet (ruling plan#4952), by
+the loan page's own rule (:func:`app.services.loan_ledger.monthly_money`).
 """
 
-from bisect import bisect_left
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app.services.installment_calendar import installment_dates
 from app.services.loan_ledger import (
+    DatedMoney,
     LoanLedgerWalk,
     PaymentOutcome,
+    money_per_bill,
+    monthly_money,
     replay_loan_stream,
+    with_money_joined,
 )
 from app.services.rate_period_engine import period_billing
 from app.utils.dates import month_ordinal
@@ -407,19 +412,6 @@ def _sort_debts(
 
 
 @dataclass(frozen=True)
-class _Money:
-    """Cash for whichever debt is being paid off, and the first day it is there.
-
-    Attributes:
-        available_on: The day from which a bill can take it.
-        amount: How much, ``>= 0``.
-    """
-
-    available_on: date
-    amount: Decimal
-
-
-@dataclass(frozen=True)
 class _PaidDebt:
     """One debt walked to its payoff.
 
@@ -440,7 +432,7 @@ class _PaidDebt:
 
 
 def _walked(
-    debt: DebtAccount, walk: LoanLedgerWalk, joined: Mapping[date, Decimal],
+    debt: DebtAccount, walk: LoanLedgerWalk, ready_to_close: Decimal,
 ) -> _PaidDebt:
     """Return *debt* as *walk* pays it off, with what its last payment did not need.
 
@@ -454,8 +446,9 @@ def _walked(
 
     Args:
         debt: An active debt.
-        walk: Its contract line, with *joined* in its bills.
-        joined: The money that joined each bill, by due date.
+        walk: Its contract line, with whatever money joined its bills.
+        ready_to_close: The money that joined the closing payment, the last
+            bill.  Read only where that payment pays the debt off.
 
     Returns:
         The debt walked to its payoff.
@@ -463,7 +456,7 @@ def _walked(
     payoff = walk.payoff
     if not payoff.event.closes:
         return _PaidDebt(debt, walk, payoff.excess)
-    ready = payoff.period.period_pi + joined.get(payoff.due_date, ZERO)
+    ready = payoff.period.period_pi + ready_to_close
     return _PaidDebt(
         debt, walk, max(ready - payoff.interest - payoff.principal, ZERO),
     )
@@ -471,16 +464,16 @@ def _walked(
 
 def _as_billed(debt: DebtAccount) -> _PaidDebt:
     """Return *debt* paid only as its lender bills it: its contract line as it stands."""
-    return _walked(debt, debt.contract, {})
+    return _walked(debt, debt.contract, ZERO)
 
 
-def _pay(debt: DebtAccount, money: Iterable[_Money]) -> _PaidDebt:
+def _pay(debt: DebtAccount, money: Iterable[DatedMoney]) -> _PaidDebt:
     """Replay *debt*'s contract line with *money* joined to its bills.
 
     Each amount joins the first bill due on or after the day it is there
-    (ruling plan#4931), and the whole line is replayed once.  Money no bill is
-    left to take joins nothing, and the closing bill, which pays what is owed
-    whatever is ready, takes its money through what it leaves over
+    (:func:`app.services.loan_ledger.money_per_bill`, ruling plan#4931), and
+    the whole line is replayed once.  The closing bill, which pays what is
+    owed whatever is ready, takes its money through what it leaves over
     (:func:`_walked`).
 
     Args:
@@ -490,23 +483,14 @@ def _pay(debt: DebtAccount, money: Iterable[_Money]) -> _PaidDebt:
     Returns:
         The debt walked to its payoff.
     """
-    bills = debt.contract.stream.projections
-    due_dates = [bill.on_date for bill in bills]
-    joined: dict[date, Decimal] = {}
-    for cash in money:
-        position = bisect_left(due_dates, cash.available_on)
-        if position < len(due_dates):
-            due = due_dates[position]
-            joined[due] = joined.get(due, ZERO) + cash.amount
-    walk = replay_loan_stream(replace(debt.contract.stream, projections=[
-        bill if bill.closes
-        else replace(bill, cash=bill.cash + joined.get(bill.on_date, ZERO))
-        for bill in bills
-    ]))
-    return _walked(debt, walk, joined)
+    line = debt.contract.stream
+    joined = money_per_bill(line.projections, money)
+    return _walked(
+        debt, replay_loan_stream(with_money_joined(line, joined)), joined[-1],
+    )
 
 
-def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[_Money]:
+def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[DatedMoney]:
     """Return the money *paid* leaves for the next debt once it is paid off.
 
     What its last payment did not need, then its level payment (principal and
@@ -514,7 +498,7 @@ def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[_Money]:
     goes on paying the same amount, to another loan.  Only dates after the
     read: a debt one missed payment clears never billed the missed ones behind
     it, and money of a month already gone is not there to pass on, as no extra
-    is (:func:`_extra_money`).
+    is (:func:`app.services.loan_ledger.monthly_money`).
 
     Args:
         paid: The paid-off debt.
@@ -525,8 +509,8 @@ def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[_Money]:
         One amount per payment, ascending by day.
     """
     calendar = paid.walk.stream.calendar
-    return [_Money(paid.payoff.visible_on, paid.left_over)] + [
-        _Money(due, period_billing(calendar.periods, due).period_pi)
+    return [DatedMoney(paid.payoff.visible_on, paid.left_over)] + [
+        DatedMoney(due, period_billing(calendar.periods, due).period_pi)
         for due in installment_dates(
             calendar.origination_date, calendar.payment_day, through,
         )
@@ -536,16 +520,14 @@ def _freed_by(paid: _PaidDebt, as_of: date, through: date) -> list[_Money]:
 
 def _extra_money(
     first: DebtAccount, extra_monthly: Decimal, as_of: date, through: date,
-) -> list[_Money]:
+) -> list[DatedMoney]:
     """Return the owner's monthly extra, one amount per month, as dated money.
 
-    It goes with the FIRST debt's payment, from that debt's first bill still
-    ahead of the read, and keeps that day once the debt is paid off, as the
-    debt's own payment does.  So each month from that bill on has one,
-    whichever debt it reaches.  The months before it have none: a debt whose
-    record is paid ahead has no bill in them for an extra to go with, and a
-    bill already due is not joined, its month's extra never having been
-    planned.
+    It goes with the FIRST debt's payment, from that debt's next bill not due
+    yet (:func:`app.services.loan_ledger.monthly_money`, ruling plan#4952),
+    and keeps that debt's due day once it is paid off, as the debt's own
+    payment does.  So each month from that bill on has one, whichever debt it
+    reaches.
 
     Args:
         first: The debt the strategy pays off first.
@@ -556,15 +538,13 @@ def _extra_money(
     Returns:
         One amount per month from that bill on, ascending by day.
     """
-    calendar = first.contract.stream.calendar
-    first_bill = first.contract.stream.projections[0].on_date
-    return [
-        _Money(due, extra_monthly)
-        for due in installment_dates(
-            calendar.origination_date, calendar.payment_day, through,
-        )
-        if due > as_of and due >= first_bill
-    ]
+    line = first.contract.stream
+    return monthly_money(
+        line, extra_monthly, as_of,
+        installment_dates(
+            line.calendar.origination_date, line.calendar.payment_day, through,
+        ),
+    )
 
 
 def _cascade(

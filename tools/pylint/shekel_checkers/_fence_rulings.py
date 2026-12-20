@@ -611,13 +611,21 @@ _FENCED_MODULE_RULINGS = {
             #     ONE payment's cash: what the term's last installment bills,
             #     the closing payment of that line over a record.  A price,
             #     the cash one installment moves, never a balance on a date.
+            #   * ``_dated_money``'s four (plan task plan#4955) run before any
+            #     replay and read no balance: a bill's due date, an amount a
+            #     month as dated cash, what of it each bill takes, and the
+            #     stream whose bills pay that much more.
             "closing_cash",
             "contract_line",
             "contract_projections",
+            "first_bill_ahead",
             "latest_recorded_on",
+            "money_per_bill",
+            "monthly_money",
             "projection_boundary",
             "replay_loan_stream",
             "with_contract_charges",
+            "with_money_joined",
             # ``LoanLedgerWalk``'s two views (recurrence:R16-c-1) and
             # ``PaymentOutcome``'s ten read-through properties.  Not one of
             # them derives anything: ``settled_splits`` / ``projected_splits``

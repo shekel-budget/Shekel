@@ -41,7 +41,7 @@ from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_CEILING, Decimal
 
-from app.services.loan_ledger import LoanLedgerWalk
+from app.services.loan_ledger import LoanLedgerWalk, first_bill_ahead
 
 from ._fold import fold_from_walk
 
@@ -142,10 +142,13 @@ def required_extra(
     The target-date calculator's answer, searched over the SAME timeline
     :func:`~app.services.balance_at.loan_payoff_date` and
     :func:`~app.services.balance_at.positions` read (plan step C8f).  It answers
-    "what must I add each month to be done by then" -- per ACCRUAL PERIOD since
-    plan step R16-a, which is what the panel has always printed
-    (``loan/_payoff_results.html`` renders it ``/mo``) and what a fortnightly
-    payer was never given: added per RECORD it was 26 helpings of "a month".
+    "what must I add each month to be done by then" -- once a MONTH however
+    the loan is paid since plan step R16-a, which is what the panel has always
+    printed (``loan/_payoff_results.html`` renders it ``/mo``) and what a
+    fortnightly payer was never given: added per RECORD it was 26 helpings of
+    "a month".  It starts with the next bill not due yet, never joining an
+    overdue one (:func:`~app.services.loan_ledger.monthly_money`, ruling
+    **plan#4952**).
     Where "done" is the date the BALANCE reaches zero -- so the figure and the
     payoff chip beside it rest on one forward model.
 
@@ -186,15 +189,15 @@ def required_extra(
         target_date: The date the user wants to be done by.
         replay_with: The what-if replay of the SAME stream under a candidate
             extra (:func:`._loan_stream.what_if_timeline` bound to the loan,
-            or the leaf's :func:`~app.services.loan_ledger.replay_loan_stream`
-            over ``walk.stream``); each probe of the search calls it once.
+            or :func:`._loan_stream.replayed_with` over *walk* at *as_of*);
+            each probe of the search calls it once.
 
     Returns:
         ``Decimal("0.00")`` when the plan ALREADY clears the loan by
         *target_date* (including a retired loan), the searched
         per-month extra when one exists, or ``None`` for a target no extra
-        reaches.  That last has two causes: no planned payment has even HAPPENED
-        by then (a target in the past, or before the next installment lands), or
+        reaches.  That last has two causes: no bill an extra can join is due
+        by then (a target in the past, or before the next bill not due yet), or
         -- the termination backstop below -- the search exhausted its doublings,
         which past the first guard means the split arithmetic stopped responding
         to more principal rather than that the date is genuinely out of reach.
@@ -214,11 +217,11 @@ def required_extra(
 
     if _clears_by(_ZERO_MONEY):
         return _ZERO_MONEY
-    if not any(
-        payment.visible_on <= target_date for payment in walk.projected_splits
-    ):
-        # No planned payment has even happened by then, so no extra lands in
-        # time: the target is in the past, or before the next installment.
+    starts_with = first_bill_ahead(walk.stream, as_of)
+    if starts_with is None or starts_with > target_date:
+        # No bill an extra can join is due by then, so none lands in time:
+        # the target is in the past, or before the next bill not due yet.  An
+        # overdue bill may still be paid by it, at its usual amount.
         return None
 
     # An UPPER BOUND has to be found, not assumed.  The balance owed at the
@@ -234,8 +237,8 @@ def required_extra(
     # reset in its stream (the same fork the retired seed made).
     #
     # The cap is a termination backstop, not an expected outcome: past the
-    # no-payment guard above, some extra always clears the loan at the first
-    # payment that lands by the target (the extra is unbounded principal), so the
+    # guard above, some extra always clears the loan at the bill it starts
+    # with, due by the target (the extra is unbounded principal), so the
     # ``else`` is not the "unreachable target" case -- that one already returned.
     # The cap exists so a future change to the split can never turn this into a
     # hang.

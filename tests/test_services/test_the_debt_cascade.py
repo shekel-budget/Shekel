@@ -21,6 +21,12 @@ from types import SimpleNamespace
 
 import pytest
 
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# one test that holds a strategy against it, over a hand-stated loan, reaches
+# the seam module that runs it.
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.debt_strategy_service import (
     AS_BILLED,
     STRATEGY_AVALANCHE,
@@ -30,7 +36,6 @@ from app.services.debt_strategy_service import (
     as_billed_result,
     calculate_strategy,
 )
-from app.services.loan_ledger import replay_loan_stream
 from app.utils.dates import add_months
 from app.utils.money import round_money
 from tests._test_helpers import billed_debt
@@ -62,7 +67,10 @@ def _in_order(debts, extra, as_of=_JAN_1):
 
 
 def _van_and_mortgage():
-    """A van owing $300 at 0%, $200 due the 22nd; a mortgage owing $10,000 at 12%, $500 due the 1st."""
+    """A van owing $300 at 0%, $200 due the 22nd, and a mortgage.
+
+    The mortgage owes $10,000 at 12%, $500 due the 1st.
+    """
     return (
         _debt(1, "300", "0", "200", payment_day=22),
         _debt(2, "10000", "0.12", "500", payment_day=1),
@@ -306,7 +314,7 @@ class TestEachLoanIsItsOwnRecord:
         debt = _debt(1, "10000", "0.12", "500")
 
         paid = _in_order([debt], "125").per_account[0]
-        what_if = replay_loan_stream(debt.contract.stream, Decimal("125"))
+        what_if = replayed_with(debt.contract, Decimal("125"), _JAN_1)
 
         assert paid.payoff_date == what_if.payoff.due_date
         assert paid.total_interest == sum(

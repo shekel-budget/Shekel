@@ -27,18 +27,17 @@ one each time: put the rule at the tier every walk can reach.
 
 ```text
 balance := seed
-standing := (interest 0.00, escrow 0.00, extra 0.00)
+standing := (interest 0.00, escrow 0.00)
 
 CHARGE   (a period began)  on or before the loan's first tracking start,
                                             clear standing first (R-R117)
                            balance <= 0  -> nothing accrues, nothing impounds
                            otherwise     -> standing += (accrue(balance, rate),
-                                                         escrow, extra_per_period)
-PAYMENT  (cash arrived)    allocate cash + standing.extra against standing,
-                           advance the balance, and clear standing; a
-                           CLOSING payment's cash is balance +
-                           standing.interest + standing.escrow, no extra,
-                           so the loan closes at 0.00
+                                                         escrow)
+PAYMENT  (cash arrived)    allocate cash against standing, advance the
+                           balance, and clear standing; a CLOSING payment's
+                           cash is balance + standing.interest +
+                           standing.escrow, so the loan closes at 0.00
 PROJECTION (cash planned)  balance <= 0  -> the walk ends (REC-539)
                            otherwise     -> a PAYMENT
 RESET    (an assertion)    record the balance just before, overwrite it, and
@@ -60,7 +59,7 @@ accrual period arrives with nothing standing and pays pure principal.
 **A RESET clears whatever charges stand before it** (ruling **R-R72** part (2),
 applied at plan step **recurrence:R16-c-1**): "the balance on this date is X"
 supersedes every earlier month, interest owed included, so the standing
-interest, escrow and hypothetical extra are zeroed with the balance overwritten.
+interest and escrow are zeroed with the balance overwritten.
 The arm was UNREACHABLE until plan step **recurrence:R16-c-2**, when every
 contractual installment from origination began to be charged
 (:func:`.._charges.contract_charges`): a month nobody paid now leaves its
@@ -134,9 +133,14 @@ the facts ALONE, whether or not a projection follows them.  That is what lets
 the posted ledger (which replays the facts and nothing else) and a screen
 (which replays the facts and then the plan) agree to the cent on every
 recorded payment: the fact prefix of both replays is the same list in the same
-order.  The hypothetical ``extra_per_period`` joins the cash at the charges on
-or after the boundary only -- "an extra $100 a month" is money the owner has
-not paid yet, so it never reprices a recorded month.
+order.
+
+**A what-if is a stream whose projections pay more, not a rule of the walk.**
+"An extra $100 a month" joins the bills it reaches before the stream is
+replayed (:mod:`._dated_money`), so it never reprices a recorded month.  *The
+replay took it as ``extra_per_period``, added at each charge on or after the
+boundary, until plan task plan#4955: a charge cannot say whether the bill that
+pays it is due yet (ruling plan#4952).*
 
 **A CLOSING payment pays what closes the loan, resolved as it walks** (plan
 step recurrence:R16-f).  The contract's last installment is not its level
@@ -147,8 +151,7 @@ closes the loan depends on everything walked before it (an extra, a missed
 month, a true-up), so its cash is not a figure the caller can state: the
 event says it closes (:attr:`._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`), and the
 replay pays the running balance and every charge standing, arrears included.
-The hypothetical ``extra_per_period`` does not join it, since nothing is left
-for it to pay.  The contractual projection's own walk stated this rule for
+The contractual projection's own walk stated this rule for
 itself (``amortization_engine._projection._apply_contractual_payment``'s
 ``is_last_month``) until a later task of that step deleted the walk.
 
@@ -198,31 +201,27 @@ _ZERO_MONEY = Decimal("0.00")
 class _Due:
     """What stands against the loan until cash clears it.
 
-    The rule's ``standing`` triple (see the module docstring); in
+    The rule's ``standing`` pair (see the module docstring); in
     :func:`replay_loan_events` the name ``standing`` is the CHARGE the
-    triple stands under, and this value is ``due``.
+    pair stands under, and this value is ``due``.
 
     Attributes:
         interest: The interest charged and not yet cleared.
         escrow: The escrow impounded and not yet cleared.
-        extra: The hypothetical ``extra_per_period`` joined so far, which the
-            next payment's cash carries (never a real charge).
     """
 
     interest: Decimal
     escrow: Decimal
-    extra: Decimal
 
     def plus(self, other: "_Due") -> "_Due":
         """Return this standing with *other* added to it, part by part."""
         return _Due(
             self.interest + other.interest,
             self.escrow + other.escrow,
-            self.extra + other.extra,
         )
 
 
-_NOTHING_DUE = _Due(_ZERO_MONEY, _ZERO_MONEY, _ZERO_MONEY)
+_NOTHING_DUE = _Due(_ZERO_MONEY, _ZERO_MONEY)
 
 
 def _is_closed(balance: Decimal) -> bool:
@@ -439,15 +438,14 @@ class LoanReplay:
     resets: list[ResetOutcome]
 
 
-def _ordered(
-    stream: LoanEventStream, boundary: date | None,
-) -> list[tuple[int, object]]:
+def _ordered(stream: LoanEventStream) -> list[tuple[int, object]]:
     """Return *stream*'s lists merged into ONE walk order.
 
     Every event is keyed ``(walk_date, on_date, kind rank)``: a charge's or a
     recorded event's walk date is its own date; a projection's is
-    ``max(on_date, boundary)``, so no projected payment precedes a recorded
-    fact.  The second key keeps the projections pushed to the boundary in
+    ``max(on_date, boundary)``, the boundary being the stream's
+    :func:`._stream.projection_boundary`, so no projected payment precedes a
+    recorded fact.  The second key keeps the projections pushed to the boundary in
     CONTRACT order among themselves -- April's catch-up before May's --
     exactly as they would have walked had nothing pushed them, and ahead of an
     installment falling on the boundary day itself; for every other event it
@@ -462,8 +460,6 @@ def _ordered(
 
     Args:
         stream: The caller's pre-ordered event lists.
-        boundary: The stream's :func:`._stream.projection_boundary`, computed once by
-            the replay.
 
     Returns:
         ``[(kind, event), ...]`` in walk order, the kind travelling as the
@@ -471,6 +467,7 @@ def _ordered(
         fold, so an event class that gained a sibling field could not silently
         change arms.
     """
+    boundary = projection_boundary(stream)
 
     def _pushed(on_date: date) -> date:
         """The walk date of a projection dated *on_date*."""
@@ -624,12 +621,7 @@ def _cash_before_the_next_charge(
     return False
 
 
-def _accrued(
-    charge: AccrualCharge,
-    balance: Decimal,
-    extra_per_period: Decimal,
-    boundary: date | None,
-) -> _Due:
+def _accrued(charge: AccrualCharge, balance: Decimal) -> _Due:
     """Return what *charge* adds to what stands, accrued on *balance*.
 
     **The ONE accrual of an installment in the replay**: the CHARGE arm adds
@@ -637,15 +629,11 @@ def _accrued(
     standing installment with it on the balance it states (ruling
     **R-R118**), so one installment cannot be accrued two ways.  A CLOSED
     loan (``balance <= 0``) accrues nothing and impounds nothing (see
-    :func:`replay_loan_events` for why that skip is kept); the hypothetical
-    *extra_per_period* joins at a charge on or after the projection
-    *boundary* only.
+    :func:`replay_loan_events` for why that skip is kept).
 
     Args:
         charge: The installment.
         balance: The balance its interest accrues on.
-        extra_per_period: The what-if extra (``0.00`` for every real read).
-        boundary: The stream's :func:`._stream.projection_boundary`.
 
     Returns:
         The :class:`_Due` the installment adds.
@@ -658,19 +646,10 @@ def _accrued(
             charge.on_date, charge.period.convention,
         ),
         escrow=charge.escrow,
-        extra=(
-            extra_per_period
-            if boundary is None or charge.on_date >= boundary
-            else _ZERO_MONEY
-        ),
     )
 
 
-def replay_loan_events(
-    seed: Decimal,
-    stream: LoanEventStream,
-    extra_per_period: Decimal = _ZERO_MONEY,
-) -> LoanReplay:
+def replay_loan_events(seed: Decimal, stream: LoanEventStream) -> LoanReplay:
     """Replay *stream* from *seed* into every payment's split and every reset's jump.
 
     **The ONE loan replay in the application** (see the module docstring for the
@@ -702,10 +681,7 @@ def replay_loan_events(
     accumulate is discarded by the allocator's own closed-loan arm at the next
     payment, or cleared by the next balance statement first.  It is kept as
     the rule's own statement, that a closed loan is charged nothing, rather
-    than left to follow from three other facts.  *Until plan step
-    recurrence:R16-f ended the walk at the payoff it also kept
-    ``extra_per_period`` out of a closed loan's projected refunds; no
-    projection is walked there now.*
+    than left to follow from three other facts.
 
     Args:
         seed: The balance the replay starts from.  ``0.00`` for every
@@ -714,18 +690,6 @@ def replay_loan_events(
             the forward fold stopped starting from a balance a separate fold
             had resolved and joined this replay behind the recorded facts.
         stream: The loan's :class:`._stream.LoanEventStream`.
-        extra_per_period: A HYPOTHETICAL extra added to the cash once per ACCRUAL
-            PERIOD, for the target-date search (``_plan_fold.required_extra``).
-            ``0.00`` -- the default, and what every real read passes -- replays
-            the stream as it stands.  Per PERIOD rather than per PAYMENT since
-            plan step R16-a: added per record, "an extra $100 a month" was $2,600
-            a year for a definition paying every fortnight.  Accrues at the
-            charges on or after the :func:`._stream.projection_boundary` only: it is
-            money not yet paid, so it never reprices a recorded month -- and a
-            month skipped behind a later settled payment is a RECORDED month
-            since plan step recurrence:R16-c-2 (its charge walks with the
-            facts), so an overdue catch-up carries no hypothetical extra.  A
-            closing payment carries none either: it pays off the loan.
 
     Returns:
         The :class:`LoanReplay`.
@@ -735,10 +699,9 @@ def replay_loan_events(
     standing: AccrualCharge | None = None
     payments: list[PaymentOutcome] = []
     resets: list[ResetOutcome] = []
-    boundary = projection_boundary(stream)
     first_start = _first_tracking_start(stream.resets)
     for kind, event, recharges in _flag_recharging_starts(
-        _ordered(stream, boundary), first_start,
+        _ordered(stream), first_start,
     ):
         if kind == _PROJECTION and _is_closed(balance):
             # Every recorded fact has walked (``projection_boundary``), so
@@ -760,14 +723,13 @@ def replay_loan_events(
                 # day walks between that day's charge and the start, and it
                 # pays that month alone.
                 due = _NOTHING_DUE
-            due = due.plus(_accrued(event, balance, extra_per_period, boundary))
+            due = due.plus(_accrued(event, balance))
         elif kind in (_PAYMENT, _PROJECTION):
             split = apply_payment_cash(
                 # A closing payment pays the balance and every charge
-                # standing, arrears included, and no hypothetical extra:
-                # nothing is left for it to pay (see the module docstring).
+                # standing, arrears included (see the module docstring).
                 balance + due.interest + due.escrow
-                if event.closes else event.cash + due.extra,
+                if event.closes else event.cash,
                 balance, due.interest, due.escrow,
             )
             balance = split.balance_after
@@ -797,8 +759,5 @@ def replay_loan_events(
             # loan's first tracking start when the standing installment's
             # own payment walks after it: that installment is charged again
             # on the balance the start states (ruling R-R118).
-            due = (
-                _accrued(standing, balance, extra_per_period, boundary)
-                if recharges else _NOTHING_DUE
-            )
+            due = _accrued(standing, balance) if recharges else _NOTHING_DUE
     return LoanReplay(payments=payments, resets=resets)

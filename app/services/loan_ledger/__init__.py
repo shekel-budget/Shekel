@@ -71,6 +71,9 @@ walk needs no fence (plan step D-fold).
 * :mod:`._stream` -- the stream that replay folds: cash arriving, asserted
   balances, the charges composed onto them and the day the recorded facts end.
   Pure; split out of :mod:`._replay` at plan step recurrence:R16-f.
+* :mod:`._dated_money` -- money a loan's bills do not state, tried out on them
+  before a replay: when an extra a month starts, and which bill each amount
+  joins.  Pure (plan step recurrence:R16-f, rulings plan#4931 and plan#4952).
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -145,6 +148,13 @@ from ._walk import (
 from ._charges import AccrualCharge, LoanCalendar
 from ._calendars import LoanCalendars, LoanContract
 from ._contract import closing_cash, contract_line, contract_projections
+from ._dated_money import (
+    DatedMoney,
+    first_bill_ahead,
+    money_per_bill,
+    monthly_money,
+    with_money_joined,
+)
 from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
     LoanReplay,
@@ -169,6 +179,7 @@ from ._visible import (
 __all__ = [
     "AccrualCharge",
     "ClosingCash",
+    "DatedMoney",
     "LoanAnchorCorrection",
     "LoanCalendar",
     "LoanCalendars",
@@ -188,9 +199,12 @@ __all__ = [
     "contract_line",
     "contract_projections",
     "dated_deltas",
+    "first_bill_ahead",
     "latest_recorded_on",
     "load_loan_record_as_of",
     "loan_event_stream",
+    "money_per_bill",
+    "monthly_money",
     "payment_visible_on",
     "projection_boundary",
     "replay_loan_events",
@@ -199,4 +213,5 @@ __all__ = [
     "walk_loan_ledger",
     "walk_loan_ledgers",
     "with_contract_charges",
+    "with_money_joined",
 ]

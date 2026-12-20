@@ -23,6 +23,12 @@ from types import SimpleNamespace
 import pytest
 
 from app.routes.loan._helpers import band_chart_dates
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# tests of an extra over a hand-stated stream reach the seam module that joins
+# it, as the contract line's own tests do (``test_the_contract_line``).
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.cash_ledger._loan_installment import _installment_cash
 from app.services.loan_ledger import (
     LoanCalendar,
@@ -321,14 +327,15 @@ class TestTheReplayOverTheContractsCalendar:
         )
 
     def test_the_what_if_extra_rides_no_month_skipped_behind_a_fact(self):
-        """An extra $100 a month joins the charges after the facts only.
+        """An extra $100 a month joins the bills after the facts only.
 
         Facts: opening $10,000.00 on Jan 1, a $500.00 payment on June 1.
         Projected: April's overdue catch-up (pushed behind June) and July's
-        installment.  February through June are the facts' months, cleared
-        by June's payment; the extra accrues at July's charge alone, so the
-        catch-up is $500.00 of principal with or without it and July carries
-        exactly one $100.00 helping.
+        installment, read June 1.  February through June are the facts'
+        months, cleared by June's payment; the extra starts with July's bill,
+        the first not due yet (ruling plan#4952), so the catch-up is $500.00
+        of principal with or without it and July carries exactly one $100.00
+        helping.
         """
         stream = with_contract_charges(
             LoanEventStream(
@@ -343,7 +350,7 @@ class TestTheReplayOverTheContractsCalendar:
             _calendar(),
         )
         plain = replay_loan_stream(stream)
-        topped = replay_loan_stream(stream, extra_per_period=Decimal("100.00"))
+        topped = replayed_with(plain, Decimal("100.00"), date(2026, 6, 1))
         assert topped.settled_splits == plain.settled_splits
         catch_up, july = topped.projected_splits
         plain_catch_up, plain_july = plain.projected_splits
@@ -388,7 +395,7 @@ class TestTheReplayOverTheContractsCalendar:
         )
 
     def test_the_what_if_extra_joins_an_installment_on_the_boundary_day(self):
-        """A charge falling ON the projection boundary carries the extra.
+        """A bill due ON the projection boundary, the day after the read, carries the extra.
 
         $10,000.00 at 6% due the 1st: July's $500.00 clears Feb - Jul (300.00
         interest) -> 9,800.00; August's 49.00 then stands until a true-up to
@@ -410,7 +417,7 @@ class TestTheReplayOverTheContractsCalendar:
             _calendar(),
         )
         plain = replay_loan_stream(stream)
-        topped = replay_loan_stream(stream, extra_per_period=Decimal("100.00"))
+        topped = replayed_with(plain, Decimal("100.00"), date(2026, 8, 31))
         assert topped.settled_splits == plain.settled_splits
         [plain_september] = plain.projected_splits
         [september] = topped.projected_splits

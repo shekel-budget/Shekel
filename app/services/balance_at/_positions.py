@@ -436,8 +436,10 @@ def loan_payoff_date(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
             -- its scenario scopes the resolution and plan, and its ``as_of`` is
             the projection's now (the ``max(due, as_of + 1d)`` clamp floor).
-        extra_monthly: A HYPOTHETICAL extra per accrual period on top of the
-            plan, the pay-off-sooner lever's what-if (plan step R7d-g-3).
+        extra_monthly: A HYPOTHETICAL extra a month on top of the plan, from
+            the next bill not due yet
+            (:func:`~._loan_stream.what_if_timeline`): the pay-off-sooner
+            lever's what-if (plan step R7d-g-3).
             ``0.00`` -- the default, and what every real read passes -- dates
             the plan as it stands; :func:`memoized_payoff` caches only that.
 
@@ -522,10 +524,9 @@ def loan_installments(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
             -- its scenario scopes the resolution and plan, and its ``as_of``
             is the projection's now.
-        extra_monthly: A HYPOTHETICAL extra per accrual period on top of the
-            plan, for the lever's what-if
-            (:func:`~._loan_stream.what_if_timeline`).  ``0.00`` -- the
-            default -- is the plan as it stands.
+        extra_monthly: A HYPOTHETICAL extra a month on top of the plan, for
+            the lever's what-if (:func:`~._loan_stream.what_if_timeline`).
+            ``0.00`` -- the default -- is the plan as it stands.
 
     Returns:
         The timeline's projected :class:`~app.services.loan_ledger.PaymentOutcome`
@@ -723,12 +724,11 @@ def loan_what_if_owed_at_dates(
 
     The pay-off-sooner lever's preview line (plan step R7d-g-3): the same
     fold :func:`positions` runs (:func:`~._fold.fold_from_walk` over the
-    pass's timeline), replayed with *extra_monthly* added once per accrual
-    period behind the projection boundary
-    (:func:`~._loan_stream.what_if_timeline`).  With ``0.00`` it is
-    :func:`positions`' own answer on those dates, which is what makes the
-    preview and the projected line one walk apart by exactly the extra and
-    nothing else.
+    pass's timeline), replayed with *extra_monthly* added once a month from
+    the next bill not due yet (:func:`~._loan_stream.what_if_timeline`).
+    With ``0.00`` it is :func:`positions`' own answer on those dates, which is
+    what makes the preview and the projected line one walk apart by exactly
+    the extra and nothing else.
 
     Args:
         account: The amortizing loan account (the caller owns the ownership
@@ -736,7 +736,7 @@ def loan_what_if_owed_at_dates(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
         dates: FORWARD dates -- every one after ``ctx.as_of``, since a past
             balance is the ledger's and no what-if changes it.
-        extra_monthly: The hypothetical extra per accrual period.
+        extra_monthly: The hypothetical extra a month.
 
     Returns:
         ``{date: balance owed}`` -- one cent-quantized ``Decimal`` per date.
@@ -783,12 +783,12 @@ def loan_required_extra(
 
     Returns:
         ``Decimal("0.00")`` when the current plan already clears the loan by
-        *target_date*, the searched per-MONTH extra when one exists (per ACCRUAL
-        PERIOD since plan step R16-a, which is the ``/mo`` the panel renders), or
-        ``None``
-        when the target is unreachable -- no planned payment lands by then (a past
-        target, or one before the next installment), or the search exhausted its
-        bound (see :func:`~app.services.balance_at._plan_fold.required_extra`).
+        *target_date*, the searched per-MONTH extra when one exists (the
+        ``/mo`` the panel renders), or ``None`` when the target is
+        unreachable -- no bill an extra can join is due by then (a past
+        target, or one before the next bill not due yet), or the search
+        exhausted its bound (see
+        :func:`~app.services.balance_at._plan_fold.required_extra`).
 
     Raises:
         ValueError: When ``scenario`` is None, or when *account* is not a
@@ -828,15 +828,15 @@ def loan_contract_required_extra(
     that day's month whatever the record held.*
 
     Made-up figures (ruling plan#4029's loan): $3,000.00 at 5% over three
-    months from Jan 15, nothing paid, read Mar 20, target Mar 21.  The
-    contract bills Feb 15's and Mar 15's $1,008.34 the day after the read and
-    closes the loan Apr 15, so the target is met only if Mar 15's installment
-    clears it.  The extra joins both missed installments, and $501.04 is the
-    least that does: Feb 15 pays $12.50 of interest and $1,496.88 of
-    principal, leaving $1,503.12, and Mar 15's $1,509.38 is that and its
-    $6.26 of interest.  A cent less leaves $0.02.  A target of Mar 20 is
-    ``None`` (nothing counts before the day after the read), and one on or
-    after Apr 15 is ``0.00``.
+    months from Jan 15, nothing paid, read Feb 20, target Mar 15.  The
+    contract bills Feb 15's $1,008.34 the day after the read and closes the
+    loan Apr 15, so the target is met only if Mar 15's installment clears it.
+    The extra starts there, Feb 15 being overdue (ruling plan#4952), and
+    $1,004.17 is the least that does: Feb 15 pays $12.50 of interest and
+    $995.84 of principal, leaving $2,004.16, and Mar 15's $2,012.51 is that
+    and its $8.35 of interest.  A target before Mar 15 is ``None`` (no bill
+    an extra can join is due by then), and one on or after Apr 15 is
+    ``0.00``.
 
     Args:
         account: The amortizing loan account (the caller owns the ownership
@@ -850,10 +850,10 @@ def loan_contract_required_extra(
         over the contract line: ``Decimal("0.00")`` when the contract already
         clears the loan by *target_date* (its last installment closes it, so
         any target on or after that one) and for a retired loan, the searched
-        per-month extra when one exists, or ``None`` when no installment the
-        contract bills counts by *target_date* (a past target, one before the
-        next installment, or a record already past the term, which leaves the
-        contract nothing to bill).
+        per-month extra when one exists, or ``None`` when no installment an
+        extra can join is due by *target_date* (a past target, one before the
+        next installment not due yet, or a record already past the term, which
+        leaves the contract nothing to bill).
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
@@ -866,5 +866,5 @@ def loan_contract_required_extra(
         contract,
         _owed_from(account, ctx, "loan_contract_required_extra"),
         ctx.as_of, target_date,
-        lambda extra: replayed_with(contract, extra),
+        lambda extra: replayed_with(contract, extra, ctx.as_of),
     )

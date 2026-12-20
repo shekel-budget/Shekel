@@ -66,7 +66,10 @@ _ZERO_MONEY = Decimal("0.00")
 
 
 def contract_projections(
-    facts: LoanEventStream, calendar: LoanCalendar, as_of: date,
+    facts: LoanEventStream,
+    calendar: LoanCalendar,
+    as_of: date,
+    standing_extra: Decimal = _ZERO_MONEY,
 ) -> list[LoanCashEvent]:
     """Return one projection per installment the contract still bills after *facts*.
 
@@ -79,9 +82,11 @@ def contract_projections(
     fact (:func:`.._stream.projection_boundary`).  A record already past the
     term leaves none.
 
-    Each one's cash is ``round_money(period_pi + escrow)`` of its own
-    installment, as its charge states them, save the term's last, which
-    closes the loan (:attr:`.._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`).
+    Each one's cash is ``round_money(period_pi + escrow + standing_extra)`` of
+    its own installment, as its charge states the first two, save the term's
+    last, which closes the loan
+    (:attr:`.._stream.ClosingCash.WHAT_CLOSES_THE_LOAN`) and so carries no
+    extra, nothing being left for one to pay.
     Each is visible from ``max(due, as_of + 1d)``
     (:func:`app.utils.plan_landing.landing_day`), so a missed installment --
     one due before the read, which no record reaches because every
@@ -103,6 +108,9 @@ def contract_projections(
         calendar: The loan's contract terms (:class:`.._charges.LoanCalendar`),
             the ones *facts* was charged on.
         as_of: The read's as-of, the day before which no projection counts.
+        standing_extra: The extra principal a recurring payment is billed
+            with on every installment before the last, a missed one too.
+            ``0.00``, the default, is what the lender bills.
 
     Returns:
         The projections in installment order, each carrying the installment's
@@ -120,7 +128,9 @@ def contract_projections(
             on_date=charge.on_date,
             cash=(
                 ClosingCash.WHAT_CLOSES_THE_LOAN if charge.on_date == last
-                else round_money(charge.period.period_pi + charge.escrow)
+                else round_money(
+                    charge.period.period_pi + charge.escrow + standing_extra,
+                )
             ),
             source=charge,
             visible_on=landing_day(charge.on_date, as_of),
@@ -131,7 +141,7 @@ def contract_projections(
 
 
 def contract_line(
-    facts: LoanEventStream, as_of: date, extra_per_period: Decimal = _ZERO_MONEY,
+    facts: LoanEventStream, as_of: date, standing_extra: Decimal = _ZERO_MONEY,
 ) -> LoanLedgerWalk:
     """Return the loan's CONTRACT line: its facts, then each installment it still owes as billed.
 
@@ -159,10 +169,12 @@ def contract_line(
         facts: The loan's recorded stream (a pass's: the
             :attr:`.._walk.LoanLedgerWalk.stream` of its memoized walk).
         as_of: The read's as-of, the day before which no projection counts.
-        extra_per_period: An extra that joins each installment still to come
-            but the closing one (:func:`.._walk.replay_loan_stream`).  ``0.00``,
-            the default, is the contract itself; :func:`closing_cash` passes
-            the standing extra its payment is billed with.
+        standing_extra: The extra each installment still to come but the
+            closing one is billed with (:func:`contract_projections`).
+            ``0.00``, the default, is the contract itself; :func:`closing_cash`
+            passes its payment's.  An extra an owner only TRIES OUT is never
+            this: it starts with the next bill not due yet
+            (:mod:`._dated_money`).
 
     Returns:
         The contract line's :class:`.._walk.LoanLedgerWalk` -- the facts'
@@ -174,11 +186,11 @@ def contract_line(
     if calendar is None:
         return replay_loan_stream(facts)
     return replay_loan_stream(with_contract_charges(
-        replace(
-            facts, projections=contract_projections(facts, calendar, as_of),
-        ),
+        replace(facts, projections=contract_projections(
+            facts, calendar, as_of, standing_extra,
+        )),
         calendar,
-    ), extra_per_period)
+    ))
 
 
 def closing_cash(record: LoanEventStream, standing_extra: Decimal) -> Decimal:

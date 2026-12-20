@@ -111,13 +111,17 @@ def _search(
     """The seam's search over *line*, as ``loan_contract_required_extra`` runs it."""
     return required_extra(
         line, calendar.origination_date, as_of, target,
-        lambda extra: replayed_with(line, extra),
+        lambda extra: replayed_with(line, extra, as_of),
     )
 
 
-def _payoff_with(line: LoanLedgerWalk, extra: Decimal) -> date | None:
-    """The due date *line* clears on with *extra* a month joined."""
-    return first_zero_balance_due(replayed_with(line, extra).projected_splits)
+def _payoff_with(
+    line: LoanLedgerWalk, extra: Decimal, as_of: date,
+) -> date | None:
+    """The due date *line* clears on with *extra* a month joined, read *as_of*."""
+    return first_zero_balance_due(
+        replayed_with(line, extra, as_of).projected_splits,
+    )
 
 
 #: The $200,000 / 6.5% / 360 loan the engine's locks shared, from Jan 1, 2026,
@@ -204,17 +208,14 @@ class TestTheSearchOverTheContract:
         on the contract line: the answer reaches the target, and one cent less
         lands on the next installment, Feb 1, 2041.
         """
-        line = _line(
-            _THIRTY_YEARS, _THIRTY_YEARS_LENT, _THIRTY_YEARS.origination_date,
-        )
+        read = _THIRTY_YEARS.origination_date
+        line = _line(_THIRTY_YEARS, _THIRTY_YEARS_LENT, read)
 
-        extra = _search(
-            line, _THIRTY_YEARS, _THIRTY_YEARS.origination_date, date(2041, 1, 1),
-        )
+        extra = _search(line, _THIRTY_YEARS, read, date(2041, 1, 1))
 
         assert extra == Decimal("478.08")
-        assert _payoff_with(line, extra) == date(2041, 1, 1)
-        assert _payoff_with(line, extra - _CENT) == date(2041, 2, 1)
+        assert _payoff_with(line, extra, read) == date(2041, 1, 1)
+        assert _payoff_with(line, extra - _CENT, read) == date(2041, 2, 1)
 
     def test_a_twenty_year_target_round_trips(self):
         """$250,000 at 6.5% from Jan 1, 2024, due the 1st, clear by Jan 1, 2044: $283.77.
@@ -229,19 +230,16 @@ class TestTheSearchOverTheContract:
             _Terms(Decimal("250000.00"), Decimal("0.065"), 360, 1, Decimal("1580.17")),
             date(2024, 1, 1),
         )
-        line = _line(
-            calendar, Decimal("250000.00"), calendar.origination_date,
-        )
+        read = calendar.origination_date
+        line = _line(calendar, Decimal("250000.00"), read)
 
-        extra = _search(
-            line, calendar, calendar.origination_date, date(2044, 1, 1),
-        )
+        extra = _search(line, calendar, read, date(2044, 1, 1))
 
         assert extra == Decimal("283.77")
-        cleared = replayed_with(line, extra).projected_splits
+        cleared = replayed_with(line, extra, read).projected_splits
         assert first_zero_balance_due(cleared) == date(2044, 1, 1)
         assert min(outcome.balance_after for outcome in cleared) == _ZERO
-        assert _payoff_with(line, extra - _CENT) == date(2044, 2, 1)
+        assert _payoff_with(line, extra - _CENT, read) == date(2044, 2, 1)
 
     @pytest.mark.parametrize("target", [date(2025, 12, 1), date(2025, 1, 1)])
     def test_a_target_before_the_first_installment_is_none(self, target):
@@ -381,17 +379,22 @@ class TestTheSearchStartsWhereTheRecordStands:
 
         assert line.projected_splits[0].due_date == date(2026, 3, 22)
         assert extra == Decimal("1004.17")
-        cleared = replayed_with(line, extra).projected_splits[0]
+        cleared = replayed_with(line, extra, as_of).projected_splits[0]
         assert (cleared.interest, cleared.principal, cleared.balance_after) == (
             Decimal("8.35"), Decimal("2004.16"), _ZERO,
         )
         assert replayed_with(
-            line, extra - _CENT,
+            line, extra - _CENT, as_of,
         ).projected_splits[0].balance_after == _CENT
 
 
-class TestTheSearchCountsAMissedInstallment:
-    """The contract bills an installment nothing paid the day after the read (ruling plan#4029)."""
+class TestTheSearchStartsAfterAMissedInstallment:
+    """A missed installment is billed as it stands; the extra starts with the next bill.
+
+    The contract bills an installment nothing paid the day after the read
+    (ruling plan#4029), and an extra tried out never joins it (ruling
+    plan#4952, where Josh chose that over joining every unpaid bill).
+    """
 
     #: Ruling plan#4029's loan: $3,000.00 at 5% over three months from
     #: Jan 15, 2026, level payment $1,008.34, nothing paid.
@@ -402,34 +405,74 @@ class TestTheSearchCountsAMissedInstallment:
     LENT = Decimal("3000.00")
     AS_OF = date(2026, 3, 20)
 
-    def test_the_extra_joins_both_missed_installments(self):
-        """Read Mar 20, clear by Mar 21: $501.04 a month, and a cent less leaves $0.02.
+    def test_the_extra_starts_with_the_bill_after_the_missed_one(self):
+        """Read Feb 20, clear by Mar 15: $1,004.17 a month, and a cent less leaves $0.01.
 
-        Feb 15 and Mar 15 both count from Mar 21 and split as their
-        installments would.  Feb 15: $12.50 of interest (3,000.00 x 0.05 /
-        12) and $1,008.34 + $501.04 - $12.50 = $1,496.88 of principal,
-        leaving $1,503.12.  Mar 15: $6.26 of interest (1,503.12 x 0.05 / 12
-        = 6.263), so its $1,509.38 is exactly the $1,503.12 and its interest.
+        Feb 15 is overdue and pays its $1,008.34 alone: $12.50 of interest
+        (3,000.00 x 0.05 / 12) and $995.84 of principal, leaving $2,004.16.
+        Mar 15 owes that and $8.35 (2,004.16 x 0.05 / 12 = 8.351), $2,012.51,
+        so the extra is what its $1,008.34 is short of it.  Joined to Feb 15
+        too, as until ruling plan#4952, $501.04 would have done.
         """
-        line = _line(self.THREE_MONTHS, self.LENT, self.AS_OF)
+        read = date(2026, 2, 20)
+        line = _line(self.THREE_MONTHS, self.LENT, read)
 
-        extra = _search(line, self.THREE_MONTHS, self.AS_OF, date(2026, 3, 21))
+        extra = _search(line, self.THREE_MONTHS, read, date(2026, 3, 15))
 
-        assert extra == Decimal("501.04")
-        cleared = replayed_with(line, extra).projected_splits
+        assert extra == Decimal("1004.17")
+        cleared = replayed_with(line, extra, read).projected_splits
         assert [
             (outcome.due_date, outcome.visible_on, outcome.interest,
              outcome.principal, outcome.balance_after)
-            for outcome in cleared[:2]
+            for outcome in cleared
         ] == [
-            (date(2026, 2, 15), date(2026, 3, 21), Decimal("12.50"),
-             Decimal("1496.88"), Decimal("1503.12")),
-            (date(2026, 3, 15), date(2026, 3, 21), Decimal("6.26"),
-             Decimal("1503.12"), _ZERO),
+            (date(2026, 2, 15), date(2026, 2, 21), Decimal("12.50"),
+             Decimal("995.84"), Decimal("2004.16")),
+            (date(2026, 3, 15), date(2026, 3, 15), Decimal("8.35"),
+             Decimal("2004.16"), _ZERO),
         ]
         assert replayed_with(
-            line, extra - _CENT,
-        ).projected_splits[1].balance_after == Decimal("0.02")
+            line, extra - _CENT, read,
+        ).projected_splits[1].balance_after == _CENT
+
+    @pytest.mark.parametrize("target", [date(2026, 3, 21), date(2026, 4, 14)])
+    def test_a_target_only_overdue_bills_reach_is_none(self, target):
+        """Read Mar 20, no extra clears the loan before Apr 15's bill.
+
+        Feb 15 and Mar 15 are both paid by Mar 21, at $1,008.34 each, and
+        leave $1,004.17 owing.  Neither takes an extra, so however large it
+        is nothing more is paid until Apr 15.
+        """
+        line = _line(self.THREE_MONTHS, self.LENT, self.AS_OF)
+
+        assert _search(line, self.THREE_MONTHS, self.AS_OF, target) is None
+        assert [
+            outcome.balance_after for outcome in replayed_with(
+                line, Decimal("99999.00"), self.AS_OF,
+            ).projected_splits
+        ] == [Decimal("2004.16"), Decimal("1004.17"), _ZERO]
+
+    def test_the_rulings_loan_is_paid_off_by_its_target(self):
+        """Ruling plan#4952's example: clear by Jun 15, 2027 takes $708.14 a month.
+
+        $20,000.00 at 6% over 36 months from Jan 1, 2026, level payment
+        $608.44, read Mar 20 with Feb 1's and Mar 1's bills unpaid.  Paid bill
+        by bill outside the app, the extra joining each bill due after the
+        read, $708.14 is the least cent that clears it on Jun 1, 2027.
+        Joined to the two overdue bills as well it would be $621.68.
+        """
+        lent = Decimal("20000.00")
+        calendar = _calendar(
+            _Terms(lent, Decimal("0.06"), 36, 1, Decimal("608.44")),
+            date(2026, 1, 1),
+        )
+        line = _line(calendar, lent, self.AS_OF)
+
+        extra = _search(line, calendar, self.AS_OF, date(2027, 6, 15))
+
+        assert extra == Decimal("708.14")
+        assert _payoff_with(line, extra, self.AS_OF) == date(2027, 6, 1)
+        assert _payoff_with(line, extra - _CENT, self.AS_OF) == date(2027, 7, 1)
 
     def test_nothing_counts_on_the_read_day(self):
         """A target of Mar 20, the read day itself, is ``None``: the first count is Mar 21."""

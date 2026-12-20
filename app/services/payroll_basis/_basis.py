@@ -21,6 +21,9 @@ from app.services.pay_calendar import (
 )
 from app.services.recurrence import (
     ResolvedRecurrence,
+    cadence_of,
+    has_ended,
+    read_rule,
     recurrence_spec,
     resolve,
 )
@@ -235,6 +238,36 @@ class PayrollBasis:
         """
         cadence = self._line_cadences[line]
         return cadence is None or cadence.admits(self.calendar, payday)
+
+    def line_per_paycheck(self, line, amount: Decimal, payday: date) -> Decimal:
+        """Return *amount* spread over the paychecks *line*'s rule skips.
+
+        What a year of the line comes to, divided by the year's paychecks, at
+        the rhythm in force on *payday*: ``$100.00`` on at most two paychecks
+        a month is ``100.00 * 2 * 12 / 26 = $92.31`` a paycheck.  The same
+        spread a recurring transfer's monthly total takes
+        (:func:`app.services.paycheck_contributions.contributions_per_paycheck`),
+        so a line and a transfer on one cadence come to one figure.
+
+        Args:
+            line: One of this profile's payroll lines.
+            amount: What one occurrence of it takes.
+            payday: The payday asked about.
+
+        Returns:
+            *amount* itself for a line with no rule (every paycheck), ``0``
+            for one whose rule has ended by *payday*, else the spread figure
+            at full precision.
+        """
+        rule = getattr(line, "recurrence_rule", None)
+        if rule is None:
+            return amount
+        if has_ended(rule, read_rule(rule, self.calendar), on=payday):
+            return ZERO
+        cadence = cadence_on(self.calendar, payday)
+        return cadence.monthly_to_per_paycheck(
+            cadence_of(rule).monthly_equivalent(amount, cadence)
+        )
 
     @cached_property
     def _paid_days(self) -> "dict[date, PaidDays]":

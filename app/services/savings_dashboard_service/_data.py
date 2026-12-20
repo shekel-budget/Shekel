@@ -44,8 +44,7 @@ def _load_dashboard_core_data(balance_ctx):
     and period queries to one owner while every seam read and the memoized pay
     calendar answered for another, with nothing comparing them.  Unreachable in
     tree (both external callers build the pass from the same id they pass), and
-    widened out of existence rather than documented, for the reason
-    ``retirement_projection._resolve_seed_balances`` widens its memo key.
+    widened out of existence rather than documented.
     **Building the pass moved OUT** with the id: a loader that manufactures a
     read pass is the shape ledger row **P43** records, one layer down.
 
@@ -154,8 +153,8 @@ def _load_account_params(accounts: list[Account]) -> _AccountParams:
         ).all():
             interest_params_map[hp.account_id] = hp
 
-    # Investment/retirement accounts use the growth engine.  The shared
-    # loader owns the canonical-classifier filter + InvestmentParams query
+    # Investment/retirement accounts model a return and contributions.  The
+    # shared loader owns the canonical-classifier filter + InvestmentParams query
     # (its single home, shared with the balance_at seam), so a parameterised
     # physical asset (Property -> APPRECIATING) is correctly excluded there
     # rather than re-derived "by elimination".

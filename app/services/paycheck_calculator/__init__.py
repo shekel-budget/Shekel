@@ -218,6 +218,7 @@ from ._breakdown import (
     waterfall_net,
     waterfall_taxable,
 )
+from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
 from ._stubs import StubTotals, one_offs_change_taxes, stub_totals, tax_years_for
 
@@ -230,6 +231,7 @@ __all__ = [
     "StubTotals",
     "TaxLines",
     "calculate_paycheck",
+    "line_per_paycheck",
     "project_salary",
     "one_offs_change_taxes",
     "stub_totals",

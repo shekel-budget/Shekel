@@ -366,9 +366,8 @@ def make_investment_account(
         match_cap_pct: Employer match cap percentage (Decimal) or ``None``.
         type_name: The seeded ``AccountType`` name (default ``"401(k)"``, of
             the Retirement category).  ``"Brokerage"`` builds an account of
-            the Investment category, which the savings Horizon routes to the
-            /retirement engine as it routes a 401(k) (plan#1112's review,
-            finding M1).
+            the Investment category, the other one /retirement projects
+            (plan#1112's review, finding M1).
 
     Returns:
         The created :class:`~app.models.account.Account`, a 401(k) unless

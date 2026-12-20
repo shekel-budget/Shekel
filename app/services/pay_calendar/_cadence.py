@@ -391,8 +391,7 @@ class PayCadence:
     def annual_to_per_paycheck(self, annual: Decimal) -> Decimal:
         """Spread an ANNUAL figure evenly across the year's paychecks.
 
-        What a contribution limit becomes as a per-paycheck transfer, and what
-        an account's remaining limit headroom is worth per paycheck.
+        What a contribution limit becomes as a per-paycheck transfer.
 
         Args:
             annual: A yearly total, at full precision.

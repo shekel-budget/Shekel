@@ -232,9 +232,9 @@ class TestC24_4ContributionLimitZeroOneMeaning:
     used ``is not None`` (the correct semantics).
 
     The chosen meaning is documented in the
-    :class:`InvestmentParams` docstring; these tests pin the
-    behaviour for one representative consumer per surface so a
-    future regression to truthiness lights up a named test.
+    :class:`InvestmentParams` docstring.  This pins what the schema
+    stores; the balance seam's walk, which applies it, is pinned by
+    ``test_asset_fold/test_the_contribution_tier.py``.
     """
 
     def test_schema_accepts_zero_limit(self):
@@ -245,38 +245,6 @@ class TestC24_4ContributionLimitZeroOneMeaning:
             "annual_contribution_limit": "0",
         })
         assert loaded["annual_contribution_limit"] == Decimal("0.00")
-
-    def test_growth_engine_caps_at_zero(self):
-        """``growth_engine.project_balance`` reads ``is not None``,
-        so a zero cap produces a zero contribution every period.
-
-        Hand-check: ``min(period_contribution, max(0 - ytd, 0))``
-        with ``ytd=0`` evaluates to ``min(x, 0) = 0``, so every
-        period's contribution is zero regardless of the configured
-        ``periodic_contribution``.
-        """
-        from app.services import growth_engine  # pylint: disable=import-outside-toplevel
-        from datetime import date  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import biweekly_window  # pylint: disable=import-outside-toplevel
-
-        periods = biweekly_window(date(2026, 1, 1), 7)
-        # A non-empty axis, so the assertion below exercises the cap branch.
-        assert periods
-
-        result = growth_engine.project_balance(
-            current_balance=Decimal("10000.00"),
-            assumed_annual_return=Decimal("0.07"),
-            periods=periods,
-            periodic_contribution=Decimal("500.00"),
-            employer_params={"type": "none"},
-            annual_contribution_limit=Decimal("0"),
-            ytd_contributions_start=Decimal("0"),
-        )
-        for pb in result:
-            assert pb.contribution == Decimal("0"), (
-                "Zero limit must cap every period's contribution at $0; "
-                f"got {pb.contribution} for period {pb.period_id}"
-            )
 
 
 # ── C24-5 assumed_return default is Decimal string, not float ───

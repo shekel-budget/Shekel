@@ -209,9 +209,8 @@ class TestLoanNotYetOriginated:
             current = balance_at.balance_at(acct, bctx, bctx.as_of)
 
             held = balance_at.forward_balances(
-                [acct], bctx,
+                {acct: current}, bctx,
                 [date(2026, 4, 14), date(2026, 4, 20), date(2026, 5, 7)],
-                {acct.id: current},
             )
             assert held[acct.id] == [
                 self.ZERO, -self.OPENING, -self.AFTER_FIRST_PAYMENT,

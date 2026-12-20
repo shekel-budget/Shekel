@@ -471,7 +471,7 @@ class PayCalendar:
         consumer improvised and the improvisations disagreed: the modelled
         replay's accrual tier keeps running while its contribution tier stops
         (``+$2,501.92`` and ``+$5,427.07`` at six months out, ledger rows
-        **N-82** / **P7**), and ``growth_engine`` invents its own axis at a
+        **N-82** / **P7**), and the growth engine invented its own axis at a
         hardcoded 14-day cadence (row **P20**).
 
         A projected period carries ``period_id = None`` -- the marker C1 built

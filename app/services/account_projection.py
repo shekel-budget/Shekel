@@ -60,16 +60,16 @@ class AccountProjectionKind(Enum):
     2. :data:`INTEREST` -- a modelled accrual over the account's folded
        cash balance, resolved by the seam's ONE event replay
        (:mod:`app.services.balance_at._asset_fold`).
-    3. :data:`APPRECIATING` -- the growth engine run as pure compound
-       appreciation with no contributions
-       (:func:`app.services.growth_engine.project_balance`, fed by
-       :class:`~app.models.asset_appreciation_params.AssetAppreciationParams`).
+    3. :data:`APPRECIATING` -- the same replay, its return the rate on
+       :class:`~app.models.asset_appreciation_params.AssetAppreciationParams`
+       and no contributions.
        A physical asset (Property) whose user-set market value compounds
        forward; pre-anchor periods hold the value flat (a manually-set
        valuation is not back-cast).  Checked BEFORE :data:`INVESTMENT`
        because a Property carries ``has_parameters=True`` too.
-    4. :data:`INVESTMENT` -- growth engine
-       (:func:`app.services.growth_engine.project_balance`).
+    4. :data:`INVESTMENT` -- the same replay, with what payroll and the
+       employer put in
+       (:mod:`app.services.balance_at._asset_contributions`).
     5. :data:`PLAIN` -- the generic entries-aware producer
        (:func:`app.services.balance_at._cash_fold.period_balances`).
     """

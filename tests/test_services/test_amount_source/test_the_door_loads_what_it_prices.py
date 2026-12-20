@@ -37,12 +37,15 @@ from app.services.cash_ledger import (
     contributions_by_key,
     contributions_by_key_or_none,
     load_settlement_inputs,
+    own_amounts_by_key,
+    own_amounts_by_key_or_none,
     planned_deltas,
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.transfer_legs import parent_of
 from app.services.cash_ledger._input_graph import (
     DEFINITION,
+    OWN_PRICING,
     PRICING,
     PROJECTION,
     VALUATION,
@@ -77,6 +80,11 @@ def _load_for_the_amounts(items):
     _load_inputs([parent_of(item) for item in items], PRICING)
 
 
+def _load_for_the_own_amounts(items):
+    """The own-amount door's own load, alone (:data:`OWN_PRICING`)."""
+    _load_inputs([parent_of(item) for item in items], OWN_PRICING)
+
+
 def _load_for_the_contributions(items):
     """The contributions door's own load, alone (:data:`VALUATION`)."""
     _load_inputs([parent_of(item) for item in items], VALUATION)
@@ -102,6 +110,8 @@ def _load_for_the_settle(items):
 _DOORS = {
     "amounts": (amounts_by_key, _load_for_the_amounts),
     "amounts_or_none": (amounts_by_key_or_none, _load_for_the_amounts),
+    "own": (own_amounts_by_key, _load_for_the_own_amounts),
+    "own_or_none": (own_amounts_by_key_or_none, _load_for_the_own_amounts),
     "contributions": (contributions_by_key, _load_for_the_contributions),
     "contributions_or_none": (
         contributions_by_key_or_none, _load_for_the_contributions,
@@ -481,11 +491,14 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     def test_a_definition_the_session_holds_is_not_fetched_again(
         self, app, db, seed_user, seed_periods,
     ):
-        """Rows loaded bare beside their loaded definitions cost no statement.
+        """Rows loaded but for their definitions, beside them, cost no statement.
 
         Each row's ``template`` attribute is unloaded, but the definition is
         in the identity map with its collections loaded, so reading it is a
         lookup, not a query -- and the door must not re-select the rows.
+        The envelopes carried into each row (none here) are loaded: they are
+        an input of every row's price (plan step balance:X-ax, ruling
+        plan#4052), and a collection, which the identity map cannot answer.
 
         The definitions are HELD, as a caller that loaded them for its own
         reads holds them: the identity map keeps weak references, so a
@@ -497,6 +510,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         db.session.expunge_all()
         rows = (
             db.session.query(Transaction)
+            .options(selectinload(Transaction.carried_from))
             .filter(Transaction.id.in_(ids))
             .all()
         )
@@ -524,14 +538,21 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         Rule 1 answers it off its own columns (plan#4125's census), so its
         unloaded definition is no input, and re-selecting it would be a
-        statement -- and a flush -- pricing never needed.
+        statement -- and a flush -- pricing never needed.  The envelopes
+        carried into it (none) are loaded, since they are an input of its
+        amount whoever set its price (plan step balance:X-ax, ruling
+        plan#4052); its OWN amount needs no input at all, which
+        ``test_the_doors_load_what_was_carried_in`` pins on a bare row.
         """
         template = _priced_template(seed_user)
         row_id = _template_row(seed_periods[0], template, owns=True).id
         db.session.commit()
         basis = _basis_for(seed_user)
         db.session.expunge_all()
-        row = db.session.get(Transaction, row_id)
+        row = db.session.get(
+            Transaction, row_id,
+            options=[selectinload(Transaction.carried_from)],
+        )
 
         priced, statements = capture_sql_statements(
             lambda: amounts_by_key([row], basis),
@@ -632,6 +653,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             db.session.query(Transaction)
             .options(
                 selectinload(Transaction.entries),
+                selectinload(Transaction.carried_from),
                 selectinload(Transaction.template).selectinload(
                     TransactionTemplate.salary_profiles,
                 ),
@@ -890,6 +912,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
             db.session.query(Transaction)
             .options(
                 selectinload(Transaction.entries),
+                selectinload(Transaction.carried_from),
                 selectinload(Transaction.template).selectinload(
                     TransactionTemplate.salary_profiles,
                 ),

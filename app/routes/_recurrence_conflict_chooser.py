@@ -41,7 +41,7 @@ from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import DefinitionDay, amounts_by_key, stated_prices
+from app.services.cash_ledger import DefinitionDay, own_amounts_by_key, stated_prices
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import FiledRow
 from app.services.recurrence import definition_recurs
@@ -130,9 +130,10 @@ def flash_retained_notice(retained) -> None:
     """Tell the owner which rows the pass left alone, and why.
 
     *retained* names the rows a pass declined to touch because the owner has
-    records against them -- purchases, a note, or a settled figure -- and
-    applying the definition change would have destroyed or re-attributed those
-    (plan steps R10-a and R10-b, finding **N-292**).
+    records against them -- purchases, a note, or a settled figure -- or an
+    envelope's unspent budget was carried into them (plan step
+    ``balance:X-ax``), and applying the definition change would have destroyed
+    or re-attributed those (plan steps R10-a and R10-b, finding **N-292**).
 
     **It takes the IDS, not the exception.**  It read ``conflict.retained`` off
     a :class:`~app.exceptions.RecurrenceConflict` until plan step R10-b, whose
@@ -159,10 +160,10 @@ def flash_retained_notice(retained) -> None:
     count = len(retained)
     noun = "instance" if count == 1 else "instances"
     flash(
-        f"{count} upcoming {noun} kept the value it already had, because you "
-        f"have purchases or notes recorded against it. Nothing was changed or "
-        f"removed there. Open the instance to move or clear those records if "
-        f"you want the new setting applied to it.",
+        f"{count} upcoming {noun} kept the value it already had, because it "
+        f"holds purchases, notes or money carried from another paycheck. "
+        f"Nothing was changed or removed there. Open the instance to move or "
+        f"clear what it holds if you want the new setting applied to it.",
         "warning",
     )
 
@@ -188,10 +189,14 @@ def _build_conflict_choices(
     **The rows are priced as ONE set, against the edit's read pass** (plan
     step plan#4093, ruling plan#4123): pricing one row is private to the
     amount model, so the conflicted rows go to
-    :func:`~app.services.cash_ledger.amounts_by_key` together, each as its
+    :func:`~app.services.cash_ledger.own_amounts_by_key` together, each as its
     own plan item (:func:`~app.services.transfer_legs.item_of`: a
     transaction itself, a transfer its from-side leg, valued as the
     transfer), and the door loads what pricing them reads before it prices.
+    **It is the row's OWN amount** (plan step balance:X-ax, ruling
+    plan#3978): "Keep $X" is the figure the choice keeps or replaces, and
+    money a carry-forward rolled into the row stays on top whichever is
+    chosen, so offering the total would offer to drop it.
     The basis is the pass's (``ctx.amounts()``), the one the regeneration
     that raised ran under: every conflicted row is the pass's owner's and in
     the scenario the regeneration selected it from
@@ -254,7 +259,7 @@ def _build_conflict_choices(
             row = db.session.get(kind.model, row_id)
             if row is not None:
                 rows.append((row, is_deleted_conflict))
-    budgets = amounts_by_key((item_of(row) for row, _ in rows), ctx.amounts())
+    budgets = own_amounts_by_key((item_of(row) for row, _ in rows), ctx.amounts())
     calendar = ctx.calendar()
     choices = [
         ConflictChoice(

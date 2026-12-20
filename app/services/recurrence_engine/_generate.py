@@ -134,8 +134,8 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     generation without mutating.  Carry-forward's classifier routes a
     leftover on it (``carry_forward_service._context._classify_leftover_target``:
     a target paycheck the engine would fill takes ``GENERATE``), and its
-    preview names the figure the row it bumps will start at, which is its
-    definition's price on the row's OWN due date (amount rule 3) and which
+    preview names what the row the leftover rolls into is worth on its own, its
+    definition's price on the row's OWN due date (amount rule 3), which
     only the row's derivation states (plan step X-bp, plan#2700).  So the
     answer is the engine's own :class:`~._amounts.DerivedRowFields`, built by
     the producer the write path builds them with, for the occurrences the
@@ -188,7 +188,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
 
     **The schedule is threaded in rather than built here**, and that is a
     cost decision the carry-forward path forces.  The mirror runs ONCE PER
-    ENVELOPE ROW being rolled forward (``_classify_leftover_target``), and
+    ENVELOPE DEFINITION being rolled forward (``_classify_leftover_target``), and
     building a schedule per call would derive the owner's pay calendar --
     two queries -- plus one full forward occurrence walk, per row.  That is
     the redundant-producer shape ``period_population`` documents avoiding

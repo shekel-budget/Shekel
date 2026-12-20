@@ -16,7 +16,7 @@ import pytest
 
 from app.extensions import db
 from app.models.category import Category
-from app.models.ref import Status, TransactionType
+from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app import ref_cache
@@ -1577,7 +1577,7 @@ class TestASettledPaybackCannotBeReDerived:
         no refusal and an INFO log line as the only trace.
 
         The source row stays PROJECTED throughout, which is what makes this
-        reachable: ``_reject_settled_parent`` guards the SOURCE's entries and
+        reachable: ``closed_purchases_refusal`` guards the SOURCE's entries and
         has nothing to say about the payback's own status.
 
         Shown to FIRE: replacing the refusal with ``pass`` deletes the payback

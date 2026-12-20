@@ -24,8 +24,10 @@ from werkzeug.datastructures import MultiDict
 from app.enums import SettledDayBasisEnum
 from app.exceptions import NotFoundError
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
+    AmountBasis,
     derived_amount_basis,
     amounts_by_key,
     settled_amounts_by_key,
@@ -163,6 +165,23 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
         by the item's ``cell_key`` for the templates and the entry builders,
         which all index a map.
     """
+    return amounts_against(item, fragment_basis(item))
+
+
+def fragment_basis(item: PlanItem) -> AmountBasis:
+    """Return the basis ONE fragment's item is priced against.
+
+    Pinned off the item's parent (:func:`fragment_amounts` says why).  Asked on
+    its own by a fragment that prices its item under more than one question
+    (the edit card: what the row is worth, and what its own figure is), so one
+    request derives one basis.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+
+    Returns:
+        The parent's owner's and scenario's :class:`AmountBasis`.
+    """
     # **A SETTLED salary row now costs a projection here, and it did not
     # before** (plan step balance:X-au-d, named by that step's adversarial
     # review rather than found later).  Such a row used to resolve through
@@ -179,7 +198,23 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     # N-268 / N-309 are about; this is the shape those findings do not cover
     # and the cost is one derivation rather than one per row.
     parent = parent_of(item)
-    basis = derived_amount_basis(parent.user_id, parent.scenario_id)
+    return derived_amount_basis(parent.user_id, parent.scenario_id)
+
+
+def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
+    """Return :func:`fragment_amounts`' three maps, priced against *basis*.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+        basis: The item's own (:func:`fragment_basis`).
+
+    Returns:
+        A :class:`RenderAmounts`, one entry per map.
+
+    Raises:
+        AmountUnresolvable: From the resolver, for a parent whose rule cannot
+            answer.
+    """
     return RenderAmounts(
         budgets=amounts_by_key([item], basis),
         settled=settled_amounts_by_key([item]),
@@ -838,3 +873,64 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         ),
         **extra,
     )
+
+
+def render_carried_into_cells(target: Transaction | None) -> str:
+    """Render *target*'s cell and every cell its own budget was carried on to, out of band.
+
+    An envelope Carry Forward Unpaid settled is linked to the next paycheck's
+    row, *target*, whose figure is worked out from what the envelope recorded
+    (plan step ``balance:X-ax``, ruling **plan#3973**).  So a door that changes
+    that record moves a figure in ANOTHER paycheck's column, which neither its
+    own cell nor the ``balanceChanged`` refreshes (the balance row, the
+    subtotals) redraw.
+    After a ``$30.00`` purchase the projected balance was ``$30.00`` lower over
+    a cell still showing the old total, until the page reloaded.
+
+    The whole chain is drawn: a row carried into and then carried on passes the
+    change along, and a settled one shows its plan beside what it recorded.
+
+    **The doors that owe it are the grid's doors onto a settled row's record**:
+    the purchase list's add, edit and delete
+    (``entries._entry_mutation_response``) and the edit card's Save
+    (``transactions.mutations._apply_regular_update``), whose Actual box states
+    what an envelope with no purchases cost and whose Status sets one back,
+    undoing its carry (ruling **plan#3977**).  Mark Paid on a row
+    already paid changes nothing, a delete or a cancel reloads the page, and
+    the bank-statement screens draw no grid cell.
+
+    **It does not ask whether the page shows those paychecks.**  htmx drops a
+    fragment whose element is not on the page and logs
+    ``htmx:oobErrorNoTarget``; nothing else happens.  Working the window out
+    again here could answer for other columns than the ones drawn (a page left
+    open across a payday), and a cell withheld on that answer is the stale
+    figure this exists to prevent.
+
+    Owner's desktop surface only, as the row's own out-of-band cell is: the
+    markup carries the row's notes, so the caller holds the gate.
+
+    **It takes the row the carry landed in, not the envelope it came from**,
+    because undoing a carry clears the link: asked of the envelope afterwards,
+    the one save that moves the next paycheck by the whole carried amount would
+    find nothing to draw.  A door that can clear it reads the link before it
+    writes.
+
+    Args:
+        target: The row the changed envelope's budget was carried into
+            (``Transaction.rolled_into``), read before the write where the
+            write may clear it and rendered after the commit; ``None`` for an
+            envelope that carried nothing forward.
+
+    Returns:
+        The rendered cells, nearest paycheck first; ``""`` for ``None``.
+
+    Raises:
+        AmountUnresolvable: From :func:`render_transaction_cell`.
+    """
+    cells = []
+    while target is not None:
+        cells.append(
+            render_transaction_cell(target, wrap_div=True, wrap_oob=True),
+        )
+        target = target.rolled_into
+    return "".join(cells)

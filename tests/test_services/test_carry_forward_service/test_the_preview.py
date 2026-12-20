@@ -25,6 +25,7 @@ from ._helpers import (
     _create_envelope_template,
     _fires_in_no_seed_paycheck,
     _add_entry,
+    _assert_rolled_into,
 )
 
 
@@ -209,14 +210,16 @@ class TestPreviewCarryForwardEnvelopePlans:
             assert plan.target_estimated_after == Decimal("400.00")
             assert plan.blocked is False
 
-    def test_overspend_plan_zero_leftover_no_target_amounts(
+    def test_overspend_plan_names_a_target_it_rolls_nothing_into(
         self, app, db, seed_user, seed_periods,
     ):
-        """Overspend: leftover == 0, target_estimated_* are None.
+        """Overspend: leftover == 0, and the target stands at $100 either side.
 
-        With no rollover the target row is irrelevant -- the modal
-        does not render before/after numbers, so the service
-        deliberately leaves them None.
+        A fully spent envelope is linked like any other (ruling
+        plan#3976), so its plan names the row it is linked to: `$100.00`
+        before, and `100 + 0 = $100.00` after.  It read ``None`` for both
+        until plan step balance:X-ax, when the carry never looked at the
+        target.
         """
         with app.app_context():
             template = _create_envelope_template(
@@ -236,8 +239,8 @@ class TestPreviewCarryForwardEnvelopePlans:
             plan = preview.plans[0]
             assert plan.entries_sum == Decimal("120.00")
             assert plan.leftover == Decimal("0.00")
-            assert plan.target_estimated_before is None
-            assert plan.target_estimated_after is None
+            assert plan.target_estimated_before == Decimal("100.00")
+            assert plan.target_estimated_after == Decimal("100.00")
             assert plan.target_will_be_generated is False
             assert plan.blocked is False
 
@@ -349,7 +352,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         """Target Paid -> actionable plan predicting a separate new row.
 
         Mirrors TestCarryForwardEnvelopeSettledTarget but read-only.
-        The Paid row cannot be bumped, so the preview predicts a fresh
+        Nothing rolls into the Paid row, so the preview predicts a fresh
         row carrying the $60 leftover (from $0).
         """
         with app.app_context():
@@ -514,14 +517,9 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             db.session.refresh(first)
             db.session.refresh(second)
             # 100 of its own plan + (100 - 30) leftover = 170, on the EARLIEST
-            # occurrence; the later one is still the rule's, untouched.
-            assert first.is_override is True
-            assert first.estimated_amount == Decimal("170.00"), (
-                "the leftover must top up the EARLIEST occurrence in the "
-                "target paycheck"
-            )
-            assert second.is_override is False
-            assert second.estimated_amount is None
+            # occurrence; the later one is worth its own 100, untouched.
+            _assert_rolled_into(first, "170.00", source)
+            _assert_rolled_into(second, "100.00")
 
     def test_an_override_sibling_in_the_target_still_blocks(
         self, app, db, seed_user, seed_periods,
@@ -531,9 +529,10 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         An adversarial review of plan step R17 found this: a row moved into the
         target paycheck through the PATCH door carries ``is_override = True``
         and its own EARLIER ``occurs_on``, so ranking candidates by occurrence
-        would select it over the paycheck's own canonical -- and the caller
-        then writes ``estimated_amount = resolve + leftover`` and clears
-        ``amount_source_id``, overwriting a figure the owner typed by hand.
+        would select it over the paycheck's own canonical, and which of the
+        two the owner means the unspent money for is a guess.  (The caller
+        then wrote over the figure the owner typed, until plan step
+        balance:X-ax made a carry write nothing on its target.)
 
         The 2026-08-28 ruling was about two rows a CADENCE names.  It was never
         about a row the owner owns, and the guard this leaf relaxed used to
@@ -571,7 +570,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
 
             plan = preview.plans[0]
             assert plan.blocked is True, (
-                "the leftover was about to be folded into a row the owner "
+                "the leftover was about to roll into a row the owner "
                 "priced by hand"
             )
             assert plan.block_reason_code == (
@@ -631,7 +630,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         """Only soft-deleted rows in target -> actionable, predicts a fresh row.
 
         The engine refuses to regenerate over a soft-deleted row, so
-        there is no canonical to bump.  The preview predicts a freshly
+        there is no canonical to roll into.  The preview predicts a freshly
         created override row carrying the leftover (the created row is
         is_override=True, so it never collides with the soft-deleted one).
         """

@@ -490,7 +490,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         A $163.95 Groceries envelope closed with nothing spent settles at its
         stated figure, so its close is ONE covering movement of $163.95.  The
         purchase door refuses a $367.62 purchase on it (the control,
-        ``entry_service._reject_settled_addition``: the pair records the
+        ``entry_service.closed_purchases_refusal``: the pair records the
         close twice, ruling R-BAL80), so the case writes it past the door,
         posted today.  Through ``X-bi-3e`` a settled row's own leg netted
         its posted purchases against its recorded figure and negated the

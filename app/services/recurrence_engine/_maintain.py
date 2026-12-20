@@ -30,6 +30,8 @@ means on it, and the write.
 """
 import logging
 
+from sqlalchemy import select, union
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -177,14 +179,21 @@ def _rows_holding_owner_records(existing) -> set[int]:
     delete-and-recreate sweep destroyed them, measured at 3 records worth
     ``$499.82`` on one live row.
 
-    **The ENTRIES are asked in ONE query, not one per row.**  A regeneration
-    considers every future row of a template -- 505 of them across the live
-    templates on a production clone -- so reading ``row.entries`` in the
-    classifier would issue a query per row on the hot path of every template
-    edit.
+    **An envelope carried INTO a row is the owner's too** (plan step
+    ``balance:X-ax``, ruling **plan#3979**): Carry Forward Unpaid rolled
+    another paycheck's unspent budget onto it, which no definition derives, and
+    retiring the row would take that money out of the plan without a word.
+    The link is on the ENVELOPE (``Transaction.rolled_into_id``), so it is read
+    off the rows that name these ones.
 
-    **The entries are the whole answer for money, and that is structural
-    rather than upheld** (plan step ``balance:X-bi-4b-2``, rulings
+    **The ENTRIES and the carries are asked in ONE query, not one per row.**
+    A regeneration considers every future row of a template -- 505 of them
+    across the live templates on a production clone -- so reading
+    ``row.entries`` in the classifier would issue a query per row on the hot
+    path of every template edit.
+
+    **The entries are the whole answer for money that MOVED, and that is
+    structural rather than upheld** (plan step ``balance:X-bi-4b-2``, rulings
     **R-BAL80**, **R-BAL82**).  A row's family of movements is every record
     of what its money did: a person's purchases, and the settle's own
     covering movement, which a revert un-dates and KEEPS (plan step
@@ -224,17 +233,20 @@ def _rows_holding_owner_records(existing) -> set[int]:
 
     Returns:
         The subset of their ids that hold an entry -- a purchase or a retained
-        covering movement -- or a note of their own.
+        covering movement --, an envelope carried into them, or a note of
+        their own.
     """
     ids = [row.id for row in existing]
     if not ids:
         return set()
-    holding = {
-        transaction_id
-        for (transaction_id,) in db.session.query(
-            TransactionEntry.transaction_id,
-        ).filter(TransactionEntry.transaction_id.in_(ids)).distinct()
-    }
+    holding = set(db.session.scalars(union(
+        select(TransactionEntry.transaction_id).where(
+            TransactionEntry.transaction_id.in_(ids),
+        ),
+        select(Transaction.rolled_into_id).where(
+            Transaction.rolled_into_id.in_(ids),
+        ),
+    )))
     for row in existing:
         # ``notes`` is free text the owner typed and no writer derives; a
         # whitespace-only note is not a record worth blocking an edit over.
@@ -394,8 +406,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # **This is now the ONLY path here that deletes**, and it is reached only
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
     # the row's PERIOD) AND the row carries nothing of the owner's -- no entry
-    # at all (:func:`_rows_holding_owner_records`), so it has no posted leg to
-    # reverse: a row's legs are its movements' since plan step
+    # at all and no envelope's carry (:func:`_rows_holding_owner_records`), so
+    # no link strands (``fk_transactions_rolled_into``) and it has no posted
+    # leg to reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted
     # here, its key being NO ACTION (ruling **R-CC64**).  It reversed the
     # row's family first, a no-op for a row holding nothing, until plan task

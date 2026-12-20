@@ -228,9 +228,8 @@ class TestTheOutstandingSet:
         Measured on the 2026-08-17 production dump: 28 closed envelopes hold 61
         debit purchases carrying no posting day, ``$4,360.07`` between them,
         none of which this panel would ever have offered.
-        ``entry_service._doors._reject_settled_parent`` is the write side of the
-        same ruling -- it admits ``settled_on`` on a settled parent and refuses
-        every cost-bearing field.
+        ``entry_service.closed_purchases_refusal`` is the write side: an
+        envelope closed from its purchases takes the day, and any other change.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]

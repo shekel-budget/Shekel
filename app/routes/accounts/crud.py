@@ -51,6 +51,7 @@ from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
     account_service,
+    carry_link,
     definition_delete,
     liability_sign,
     pay_period_service,
@@ -760,7 +761,10 @@ def hard_delete_account(account_id):
         transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
 
     # Step 2: delete remaining Transaction rows (soft-deleted ghosts
-    # whose RESTRICT FK would block the account deletion).
+    # whose RESTRICT FK would block the account deletion).  An envelope on
+    # another account may have been carried into one before the definition's
+    # account moved back, so each lets go first (plan step balance:X-ax).
+    carry_link.release_carries_into(Transaction.account_id == account_id)
     db.session.query(Transaction).filter(
         Transaction.account_id == account_id,
     ).delete(synchronize_session="fetch")

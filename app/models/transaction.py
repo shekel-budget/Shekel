@@ -431,7 +431,8 @@ class Transaction(
     # rather than a gap -- so this is nullable where plan step R5's
     # specification said ``NOT NULL``.  One live writer creates a
     # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope forward as an ``is_override`` row.  The
+    # rolls an unspent envelope into a fresh ``is_override`` row where the
+    # next paycheck holds none to take it.  The
     # one-time branch of ``routes/transfers/_instances.py``, named here as a
     # second, writes a TRANSFER and no row of this table, and that transfer
     # records its due date as the occurrence it answers (ruling **R-BAL94**,
@@ -491,6 +492,30 @@ class Transaction(
     # cannot express the rule.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
+    # WHERE THIS ROW'S UNSPENT BUDGET WENT (plan#3985 under plan step
+    # ``balance:X-ax``, ruling plan#3973): the row a carry-forward rolled it
+    # into, set on the SOURCE.  The link is the carry's only stored fact.  The
+    # amount it carries is derived from this row each time it is read, so a
+    # purchase added, removed or re-costed here later moves the target's figure
+    # with nothing to keep in step (rule 14).  One column, so a source rolls into
+    # at most one row; a row may receive several.
+    #
+    # Nullable, and the NULL is a fact rather than a gap: nothing of this row's
+    # was carried.  It has the settle assertion's lifetime, since a carry is the
+    # settle's own act (``ck_transactions_carry_needs_settle_day``), and it ends
+    # with the row (``ck_transactions_carry_not_from_a_deleted_row``).  Its target
+    # is a row of the same owner, definition and scenario, by
+    # ``fk_transactions_rolled_into``, a composite key in
+    # :mod:`app.models._transaction_table_args`.
+    #
+    # **No single-column key beside it**, unlike ``account_id`` and
+    # ``pay_period_id``.  The composite always binds whenever the link is set:
+    # ``user_id`` and ``scenario_id`` are NOT NULL, and
+    # ``ck_transactions_carry_names_a_definition`` refuses a link on a row with
+    # no ``template_id``.  So it alone proves the target exists, and a second
+    # key over the same column would be a second home for that fact.
+    rolled_into_id = db.Column(db.Integer)
+
     # Relationships
     # ``foreign_keys`` on both, because each parent is now reached by TWO
     # declared keys -- the single-column one and the composite that also holds
@@ -523,6 +548,38 @@ class Transaction(
     transaction_type = db.relationship("TransactionType", lazy="joined")
     credit_payback_for = db.relationship(
         "Transaction", remote_side="Transaction.id", foreign_keys=[credit_payback_for_id]
+    )
+    # The row this one's carry rolled into (:attr:`rolled_into_id`).  The join
+    # is the composite key's ``rolled_into_id = id`` element alone: ``user_id``,
+    # ``template_id`` and ``scenario_id`` are columns the row owns, so naming
+    # them as this relationship's foreign columns would have it write them on
+    # flush, and the key already refuses a disagreement.
+    # Being mapped is also what orders a flush that writes a new target and its
+    # source's link together: the target's INSERT goes first.
+    rolled_into = db.relationship(
+        "Transaction", remote_side="Transaction.id", foreign_keys=[rolled_into_id],
+        back_populates="carried_from",
+    )
+    # The rows whose carries rolled into THIS one: the reverse of
+    # :attr:`rolled_into`, and an input of this row's price like its
+    # definition and its price history (ruling plan#4052): the amount model
+    # adds each source's unspent budget to the row's own amount
+    # (``cash_ledger.amounts_by_key``), whose declared graph
+    # (``cash_ledger._input_graph``) loads it with the row's other pricing
+    # inputs.  Paired with :attr:`rolled_into`, so a link set in
+    # memory is on its target's collection at once, with no flush and no
+    # re-read.  No soft-deleted source is in it: the delete clears the link.
+    #
+    # ``passive_deletes="all"``: deleting a target through the ORM neither
+    # loads this collection nor nulls its sources' links, so a hard delete of a
+    # row a carry names reaches the database's RESTRICT
+    # (``fk_transactions_rolled_into``), behind the doors that release them
+    # first (``carry_link.release_carries_into``).  Without it the ORM would
+    # set each source's link to NULL and the carried money would vanish without
+    # a word, which is why this reverse side was left unmapped until the ruling.
+    carried_from = db.relationship(
+        "Transaction", foreign_keys=[rolled_into_id],
+        back_populates="rolled_into", passive_deletes="all",
     )
     # **A ROW'S DELETE NEVER TAKES ITS MOVEMENTS, at this layer or the
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
@@ -686,7 +743,7 @@ class Transaction(
         delegates to :attr:`TransactionTemplate.recurs` and is what every
         site that used to read ``template_id IS NULL`` as *one-off* reads
         instead -- soft-versus-hard delete, the due-date edit refusal,
-        carry-forward's rollover gate and override flip, the override-on-move
+        carry-forward's rollover gate, the override-on-move
         flip, the discardable count and the popover.  A row of a RULE-LESS
         definition (a one-off's, since the family's cutover at leaf 7d-2
         minted every bare row one; a cleared cadence's survivors) answers

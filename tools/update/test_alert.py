@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from tools.ci.arcs import REPO
-from tools.ci.plan_door import ALERT, DOOR, Answer
+from tools.ci.plan_door import ALERT, CLOUDFLARE, DOOR, Answer
 from tools.update import alert
 
 _RUN = "https://github.com/owner/shekel/actions/runs/7"
@@ -34,7 +34,7 @@ class _Door:
     def __call__(self, route, body):
         """Keep the request; answer it."""
         self.sent.append((route, body))
-        return Answer(route, self.status, json.dumps(self.payload).encode(), 1)
+        return Answer(route, self.status, json.dumps(self.payload).encode(), 1, CLOUDFLARE)
 
 
 @pytest.mark.parametrize(("teller", "place", "title"), [

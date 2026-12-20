@@ -194,9 +194,10 @@ reached, or its answer lacks a field; a merge that is not the pull request's; gi
 ignore file Docker refuses, where rule 9 reads it (:class:`_production.IgnoreFileError`); a marker
 or task's done file the change leaves that conflicts AFTER and not BEFORE (rule 8); when a
 card or task must be judged, a marker that conflicts AFTER; and the plan tracker's door, when
-a secret its request carries is not set or holds what no header can, it cannot be reached, or
-it answers anything but its refusals, still down for now after about a minute of asking again
-(:func:`_ci_door.refusals`).
+the address a job on CI's own machines is told of it is no address
+(:data:`tools.ci.plan_door.DOOR`), a secret its request carries is not set or holds what no
+header can, it cannot be reached, or it answers anything but its refusals, still down for now
+after about a minute of asking again (:func:`_ci_door.refusals`).
 
 Usage, at the repository root::
 

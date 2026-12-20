@@ -7,7 +7,9 @@ sends through it as the landing check does.
 - **The way** (:class:`Way`; ruling plan#4982): the machine says where the door is, and the
   client never guesses the forge.  A job on one of CI's own machines is told the door's address
   there in :data:`DOOR` (``forge/ci-runner/init.sh``), and the request goes to it over plain
-  HTTP, which never leaves that computer.  With :data:`DOOR` unset, as on GitHub's runners, it
+  HTTP.  It stays on that computer because the machine's sealed network reaches that address
+  alone (``forge/ci-runner/README.md``, "The sealed network"): the client itself takes any IPv4
+  address it is told.  With :data:`DOOR` unset, as on GitHub's runners, it
   goes to :data:`HOST` through Cloudflare (:data:`CLOUDFLARE`), over TLS
   (``http.client.HTTPSConnection``, which verifies the host's certificate).  Anything in
   :data:`DOOR` but an address is refused, an empty value too, and neither way stands in for the
@@ -45,8 +47,8 @@ sends through it as the landing check does.
   a start that must fill the server's mirror: that run still ends down, and the person
   reruns it.
 
-Its tests stand the network in for ``http.client``'s socket (:mod:`tools.ci.wire`): nothing
-is sent anywhere by a test.
+Its tests stand the network in for ``http.client``'s socket (:mod:`tools.ci.wire`), but for one
+test's own server on this machine's loopback: nothing reaches a network.
 """
 from __future__ import annotations
 
@@ -125,9 +127,10 @@ ALERT = Route("/ci/alert", "PLAN_ALERT_KEY")
 
 @dataclass(frozen=True)
 class Way:
-    """A way to the door: the ``origin`` it is asked at (``http://ADDRESS:PORT``), ``connect``,
-    which opens a connection to that origin's host, and ``access``, each header that what stands
-    in front of the door there asks for, with the secret holding its value."""
+    """A way to the door: the ``origin`` it is asked at, a scheme and a host with a port where it
+    names one (``https://HOST`` through Cloudflare, ``http://ADDRESS:PORT`` at an address told),
+    ``connect``, which opens a connection to that origin's host, and ``access``, each header that
+    what stands in front of the door there asks for, with the secret holding its value."""
 
     origin: str
     connect: Callable[..., http.client.HTTPConnection]
@@ -187,13 +190,13 @@ def _asked(times: int) -> str:
 @dataclass(frozen=True)
 class Answer:
     """The door's last answer at ``route``: its ``status``, its ``body`` as sent, how many
-    ``times`` the door was asked for it, and the ``way`` it was asked."""
+    ``times`` the door was asked for it, and the ``way`` it was asked, which an error names."""
 
     route: Route
     status: int
     body: bytes
     times: int
-    way: Way = CLOUDFLARE
+    way: Way
 
     def json(self) -> object:
         """The body as JSON; None for a body that is not JSON (in UTF-8, -16 or -32), or is

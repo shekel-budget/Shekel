@@ -13,9 +13,10 @@ import threading
 
 import pytest
 
+from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, DOOR, HOST, LANDING, USER_AGENT,
-                                WAITS, Answer, DoorError, posted)
+from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, LANDING,
+                                USER_AGENT, WAITS, Answer, DoorError, posted)
 from tools.ci.wire import Reply, Unanswered, Wire
 
 #: An alert's request, as the weekly update's teller sends one (the tracker's comment 1572).
@@ -51,7 +52,7 @@ def test_an_alert_carries_the_alerts_key_and_never_needs_the_landing_key():
     key, unset here, is never read."""
     wire = Wire(Reply(200, json.dumps({"answer": {"text": "filed plan#9"}}), "application/json"))
     answer = posted(ALERT, ALERT_BODY, wire, [].append)
-    assert answer == Answer(ALERT, 200, b'{"answer": {"text": "filed plan#9"}}', 1)
+    assert answer == Answer(ALERT, 200, b'{"answer": {"text": "filed plan#9"}}', 1, CLOUDFLARE)
     assert answer.json() == {"answer": {"text": "filed plan#9"}}
     assert len(wire.opened) == 1
     request = wire.opened[0]
@@ -91,7 +92,7 @@ def test_a_final_answer_is_returned_whatever_its_status_for_its_caller_to_read()
 def test_an_answer_that_is_no_json_reads_as_none():
     """A page, or a body in no encoding JSON allows, is no JSON."""
     for body in (b"<html><title>Sign in</title></html>", b"\xff\xfe\xfa"):
-        assert Answer(ALERT, 200, body, 1).json() is None
+        assert Answer(ALERT, 200, body, 1, CLOUDFLARE).json() is None
 
 
 @pytest.mark.usefixtures("secrets")
@@ -176,10 +177,36 @@ def test_the_address_told_is_asked_over_plain_http(monkeypatch):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         monkeypatch.setenv(DOOR, f"http://127.0.0.1:{server.server_port}")
         try:
-            answer = posted(ALERT, ALERT_BODY)
+            answer = posted(ALERT, ALERT_BODY, sleep=[].append)
         finally:
             server.shutdown()
     assert (answer.status, answer.json(), answer.times) == (200, {"asked": "/ci/alert"}, 1)
+
+
+@pytest.mark.usefixtures("secrets")
+def test_a_door_told_of_without_the_route_s_key_is_never_asked(monkeypatch):
+    """Told the door's address, the route's key unset refuses by its name, as it does through
+    Cloudflare: nothing is sent there."""
+    monkeypatch.setenv(DOOR, TOLD)
+    monkeypatch.delenv(ALERT.key)
+    wire = Wire()
+    with pytest.raises(NotSet, match="^PLAN_ALERT_KEY is not set, so the plan tracker's ci "
+                                     "door cannot be asked$"):
+        posted(ALERT, ALERT_BODY, wire, [].append)
+    assert not wire.opened
+
+
+@pytest.mark.usefixtures("secrets")
+def test_a_door_told_of_and_down_for_now_is_asked_again_there(monkeypatch):
+    """Told the door's address, a 502 is asked again there after the first wait, and the answer
+    that follows is returned, with the times it was asked."""
+    monkeypatch.setenv(DOOR, TOLD)
+    waited = []
+    wire = Wire(Reply(502, "down"), Reply(200, "{}", "application/json"))
+    answer = posted(ALERT, ALERT_BODY, wire, waited.append)
+    assert [each.host for each in wire.opened] == ["10.250.255.1:3129"] * 2
+    assert (answer.status, answer.times, answer.way.origin) == (200, 2, TOLD)
+    assert waited == [WAITS[0]]
 
 
 @pytest.mark.usefixtures("secrets")
@@ -225,3 +252,12 @@ def test_anything_but_an_address_is_refused_by_the_variable_s_name(monkeypatch, 
         f"SHEKEL_CI_PLAN_DOOR is {told!r}, not http://, an IPv4 address and a port, so the plan "
         "tracker's ci door cannot be asked")
     assert not wire.opened
+
+
+def test_the_machine_s_boot_tells_its_jobs_the_door_by_the_name_read_here():
+    """``forge/ci-runner/init.sh`` writes the door's address into each job's environment under
+    :data:`DOOR`, the name the client reads (CLAUDE.md, rule 14): were one side renamed alone, a
+    job on CI's own machines would find no address and go through Cloudflare, which it cannot
+    reach."""
+    boot = (REPO / "forge" / "ci-runner" / "init.sh").read_text(encoding="utf-8")
+    assert f'"{DOOR}=${{plan_door}}"' in boot

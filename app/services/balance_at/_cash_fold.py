@@ -182,7 +182,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     Collapsing the three into a nested value would hide exactly
     what each is here to make visible, and dropping one is what findings
     **N-354** and this step's own review re-opened.  Same disposition as
-    :class:`~._context.BalanceContext` (17/7) one module over, for the same
+    :class:`~._context.BalanceContext` (20/7) one module over, for the same
     reason.  *The count read (9/7) until plan step* ``pay_calendar:C9``
     *added the estimate, and the context's read (10/7) here from plan step
     X-i4 until then, six memos behind it.*

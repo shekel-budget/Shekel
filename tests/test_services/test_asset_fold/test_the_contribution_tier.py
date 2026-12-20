@@ -11,6 +11,7 @@ from app.services.cash_ledger import ReconciledThrough
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 from tests._test_helpers import (
     create_settled_transfer,
+    create_transfer,
     make_appreciating_account,
     make_salary_profile,
 )
@@ -219,6 +220,40 @@ class TestTheContributionTier:
             account, ctx, seed_periods[:2],
             params=params, feed=feed,
         )[seed_periods[1].id].contribution == Decimal("100.00")
+
+    def test_a_withdrawal_gives_none_of_the_years_limit_back(
+        self, db, seed_user, seed_periods,
+    ):
+        """Ruling plan#4200: what is taken out does not make room to put more in.
+
+        $500.00 off each paycheck against a $4,000.00 limit, at 0%, with
+        $1,000.00 planned out of the 03-27 paycheck.  The limit takes eight
+        deductions, 01-02 through 04-10.  The first is inside the $20,000.00
+        entered that day, so seven are credited: 20,000.00 + 7 * 500.00 -
+        1,000.00 = 22,500.00 on 05-21, the last saved day.
+
+        Handing the $1,000.00 back would let the 04-24 and 05-08 deductions in
+        and read $23,500.00.
+        """
+        account = _401k(
+            seed_user, seed_periods[0], Decimal("20000.00"),
+            opened_on=date(2026, 1, 2),
+        )
+        _salaried_deduction(seed_user, account, "500.00")
+        params = _params_for(account)
+        params.assumed_annual_return = Decimal("0")
+        params.annual_contribution_limit = Decimal("4000.00")
+        create_transfer(
+            seed_user, account, seed_user["account"], seed_periods[6],
+            amount=Decimal("1000.00"),
+        )
+        db.session.commit()
+
+        last_saved_day = date(2026, 5, 21)
+        assert _fold(
+            account, _ctx(seed_user, date(2026, 3, 1)), [last_saved_day],
+            params=params, feed=_feed_for(seed_user, account, params),
+        ) == {last_saved_day: Decimal("22500.00")}
 
     def test_the_employer_match_sizes_off_the_resolved_employee_total(
         self, db, seed_user, seed_periods,

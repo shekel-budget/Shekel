@@ -7,8 +7,8 @@ are fetched anew each day, and as soon as a branch brings a step they were not f
 
 What a step downloads is learned by running it, as the image build does: with the ``apt`` and the
 files of the image it runs on, but told to download and install nothing.  It runs in a sandbox
-with no network (``bwrap``).  Its one way out is a proxy here, which fetches what it asks for and
-keeps it.  So what is stored is what a job's ``apt`` asks for, at the addresses it asks by, and
+with no network (``sandbox.py``).  Its one way out is a proxy here, which fetches what it asks for
+and keeps it.  So what is stored is what a job's ``apt`` asks for, at the addresses it asks by, and
 ``apt`` has checked all of it: the lists by Debian's signature, and the packages by the lists.
 
 Every branch's steps run on the same lists, and what they downloaded replaces the last day's in
@@ -35,6 +35,7 @@ from operator import attrgetter
 from pathlib import Path
 
 from pins import PYTHON_IMAGE, Pin
+from sandbox import SANDBOX
 from stock import BYTES, Stock
 from store import Store, StoredFile
 from web import FetchError
@@ -64,8 +65,6 @@ with socket.socket(fileno=int(sys.argv[1])) as filler:
 os.environ["http_proxy"] = "http://127.0.0.1:%d" % listening.getsockname()[1]
 os.execvp(sys.argv[2], sys.argv[2:])
 """
-_SANDBOX = ("bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--uid", "0",
-            "--gid", "0", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/sbin:/usr/bin")
 # The sandbox holds one account, so apt cannot change to its own for a download.  An update that
 # fetches only some of the lists is an error: apt calls it a warning, and uses the lists the image
 # came with.  The proxy tries a download again itself, and answers once it has the whole file.
@@ -189,7 +188,7 @@ def _apt(root: Path, downloads: _Downloads, act: str, *words: str) -> str:
     Raises FetchError when a download failed, or the sandbox did.
     """
     ours, theirs = socket.socketpair()
-    command = [*_SANDBOX, "--bind", root, "/", "--dev", "/dev", "--",
+    command = [*SANDBOX, "--bind", root, "/", "--dev", "/dev", "--",
                "python3", "-Ic", _HAND_OUT, str(theirs.fileno()), *_APT, act, *words]
     with ours, theirs:
         try:

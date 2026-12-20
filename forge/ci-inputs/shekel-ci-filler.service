@@ -5,9 +5,10 @@
 # folder and nothing else.  It holds none of CI's secrets: only a token that reads the repository
 # in Gitea, which git gives Gitea's address alone.
 #
-# Debian's packages are worked out by the apt of the image they are for, in a sandbox with no network
-# (debian.py; task plan#4719).  bwrap (bubblewrap) makes it, and needs three things the server's unit
-# refuses: namespaces, the mount calls and a netlink socket (measured 2026-12-16, bwrap 0.13.1).
+# Two programs out of the images it fetches run in a sandbox with no network (sandbox.py): the uv that
+# knows which Python a job installs, and the apt that works out Debian's packages.  bwrap (bubblewrap)
+# makes it, and needs three things the server's unit refuses: namespaces, the mount calls and a
+# netlink socket (measured 2026-12-16, bwrap 0.13.1).
 #
 # /etc/shekel-ci-inputs/filler.env says which repository:
 #   REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git

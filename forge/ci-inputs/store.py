@@ -42,6 +42,16 @@ def pinned_ref(commit: str) -> str:
     return f"refs/pinned/{commit}"
 
 
+def file_path(root: Path, sha256: str) -> Path:
+    """Where the store at ``root`` keeps the file of that sha256.
+
+    Raises ValueError when it is no sha256, and so would name some other path.
+    """
+    if _SHA256.fullmatch(sha256) is None:
+        raise ValueError(f"{sha256!r} is no sha256")
+    return root / "files" / sha256[:2] / sha256
+
+
 @dataclass(frozen=True)
 class StoredFile:
     """A file that answers for an address: where it is, its sha256 and its Content-Type."""
@@ -64,8 +74,7 @@ class Store:
     def file_for(self, address: str) -> StoredFile | None:
         """The file that answers for ``address``, spelled as the client asks; None when none does.
 
-        Raises ValueError when a map names something that is not a sha256, which would otherwise
-        become a path.
+        Raises ValueError when a map names a file by something that is no sha256.
         """
         with self._lock:
             found = self._maps_on_disk()
@@ -137,9 +146,6 @@ class Store:
         for name in sorted(names, key=lambda name: names[name][1]):
             entries = json.loads((self._root / "maps" / name).read_text(encoding="utf-8"))
             for address, entry in entries.items():
-                sha256 = entry["sha256"]
-                if _SHA256.fullmatch(sha256) is None:
-                    raise ValueError(f"{name}: {address} names no sha256: {sha256!r}")
-                path = self._root / "files" / sha256[:2] / sha256
-                files[address] = StoredFile(path, sha256, entry["type"])
+                files[address] = StoredFile(file_path(self._root, entry["sha256"]),
+                                            entry["sha256"], entry["type"])
         return files

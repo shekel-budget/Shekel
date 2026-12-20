@@ -260,7 +260,7 @@ class TestMaps:
         (tmp_path / "maps").mkdir()
         entry = {"sha256": "../../etc/passwd", "type": "text/plain"}
         (tmp_path / "maps" / "bad.json").write_text(json.dumps({"https://pypi.org/a": entry}))
-        with pytest.raises(ValueError, match="names no sha256"):
+        with pytest.raises(ValueError, match="is no sha256"):
             Store(tmp_path).file_for("https://pypi.org/a")
 
 

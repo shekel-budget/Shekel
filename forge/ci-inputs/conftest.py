@@ -15,16 +15,21 @@ from stand_in import ELSEWHERE, Filling, Publishers, Site
 from store import Store
 
 # Runs the filler's command with no sandbox, since CI's machines may refuse one, its programs the
-# image's where it has them.  The image's own apt and the real sandbox were tried by hand.
+# image's where it has them, and tells it that it was asked for.  The image's own apt and the real
+# sandbox were tried by hand.
 STUB_BWRAP = """#!/bin/bash
 set -eu
 [[ " $* " == *" --unshare-all "*" --clearenv "* ]]
+settings=()
 while [[ $1 != -- ]]; do
-    [[ $1 == --bind ]] && root=$2
+    case $1 in
+        --bind) root=$2 ;;
+        --setenv) settings+=("$2=$3") ;;
+    esac
     shift
 done
 shift
-exec env -i PATH="${root}/usr/bin:${PATH}" "$@"
+exec env -i "${settings[@]}" PATH="${root}/usr/bin:${PATH}" SANDBOXED=1 "$@"
 """
 
 @pytest.fixture(name="site")

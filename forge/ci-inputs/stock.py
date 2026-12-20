@@ -22,6 +22,7 @@ from store import (
     GIT_ENVIRONMENT,
     Store,
     StoredFile,
+    file_path,
     pinned_ref,
 )
 from web import ANYTHING, FetchError, Web
@@ -77,15 +78,22 @@ class Stock:
     def fetch(self, address: str, sha256: str, content_type: str = BYTES,
               accept: str = ANYTHING) -> StoredFile:
         """The file at ``address``, downloaded unless it is here; FetchError if not ``sha256``."""
-        if not self._file(sha256).exists():
-            part = self.download(address, accept)
-            found = _sha256(part)
-            if found != sha256:
-                part.unlink()
-                raise FetchError(f"{address} is not the file pinned: its sha256 is {found}, "
-                                 f"not {sha256}")
-            self._place(part, found)
-        return StoredFile(self._file(sha256), sha256, content_type)
+        if self._file(sha256).exists():
+            return StoredFile(self._file(sha256), sha256, content_type)
+        return self.fetch_anew(address, sha256, content_type, accept)
+
+    def fetch_anew(self, address: str, sha256: str, content_type: str = BYTES,
+                   accept: str = ANYTHING) -> StoredFile:
+        """The same, downloaded even when the file is here: another address may have brought it,
+        and only an answer from this one says that this publisher holds it.
+        """
+        part = self.download(address, accept)
+        found = _sha256(part)
+        if found != sha256:
+            part.unlink()
+            raise FetchError(f"{address} is not the file pinned: its sha256 is {found}, "
+                             f"not {sha256}")
+        return self._stored(part, found, content_type)
 
     def download(self, address: str, accept: str = ANYTHING) -> Path:
         """Whatever is at ``address``, checked by nothing yet, as a file in ``parts``."""
@@ -95,15 +103,14 @@ class Stock:
 
     def take(self, part: Path, content_type: str) -> StoredFile:
         """Move ``part``, which its caller has checked, into the store."""
-        sha256 = _sha256(part)
-        self._place(part, sha256)
-        return StoredFile(self._file(sha256), sha256, content_type)
+        return self._stored(part, _sha256(part), content_type)
 
-    def _place(self, part: Path, sha256: str) -> None:
-        """Move ``part`` to where the file of that sha256 is."""
+    def _stored(self, part: Path, sha256: str, content_type: str) -> StoredFile:
+        """Move ``part`` to where the file of that sha256, its own, is kept."""
         file = self._file(sha256)
         file.parent.mkdir(exist_ok=True)
         _finish(part, file)
+        return StoredFile(file, sha256, content_type)
 
     def add(self, pin: Pin, answers: dict[str, StoredFile]) -> None:
         """Put the input ``pin`` names in the store, made of ``answers``, all of them in it."""
@@ -163,8 +170,8 @@ class Stock:
     # -- where things are ------------------------------------------------------
 
     def _file(self, sha256: str) -> Path:
-        """Where the file of that sha256 is."""
-        return self._root / "files" / sha256[:2] / sha256
+        """Where the file of that sha256 is; ValueError when it is no sha256."""
+        return file_path(self._root, sha256)
 
     def _map(self, pin: Pin) -> Path:
         """The map of the input ``pin`` names."""

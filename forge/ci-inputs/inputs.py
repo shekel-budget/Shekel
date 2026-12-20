@@ -8,14 +8,15 @@ file is, and uv checks that file against the lock.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from pins import UV_IMAGE, Pin
+from sandbox import SANDBOX
 from stock import BYTES, Stock
 from store import StoredFile
 from web import FetchError
@@ -44,6 +45,9 @@ _BUILT = "vnd.docker.reference.digest"
 _NOTHING_REFERS = json.dumps({"schemaVersion": 2, "mediaType": _LIST, "manifests": []})
 # What every release of uv's Pythons has in its address, between its site and the release's name.
 _RELEASES = "/releases/download/"
+# What of this host uv is shown, to read: by its programs and libraries uv tells that it runs on
+# glibc, and so which of the Pythons suits it.
+_SYSTEM = ("/usr", "/bin", "/lib", "/lib64")
 # How long uv may take over a Python of 31 MB that is already here, in seconds.
 _UV_SECONDS = 300
 
@@ -92,19 +96,23 @@ def _index(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
 def _image(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
     """An image as Docker asks for it: its list, then this platform's image on it and the records
     of how that was built, each a manifest, its settings and its layers.
+
+    The pinned manifest is always asked for.  A file is stored once, whoever named it, so without
+    that an image of one repository would pass for any other's of the digest (plan#4922).  What it
+    lists needs no asking: the pinned digest settles it.
     """
     repository = pin.address.removesuffix(f"/manifests/{pin.fingerprint}")
     answers: dict[str, StoredFile] = {}
 
-    def manifest(digest: str) -> dict:
+    def manifest(digest: str, fetch: Callable[..., StoredFile] = stock.fetch) -> dict:
         """The manifest of that digest, stored under the type it gives itself."""
         address = f"{repository}/manifests/{digest}"
-        file = stock.fetch(address, _sha256(digest), accept=_MANIFESTS)
+        file = fetch(address, _sha256(digest), accept=_MANIFESTS)
         read = json.loads(file.path.read_bytes())
         answers[address] = StoredFile(file.path, file.sha256, read["mediaType"])
         return read
 
-    images = [manifest(pin.fingerprint)]
+    images = [manifest(pin.fingerprint, stock.fetch_anew)]
     if listed := images[0].get("manifests"):
         ours = next(one["digest"] for one in listed
                     if (one["platform"]["os"], one["platform"]["architecture"]) == _PLATFORM)
@@ -125,9 +133,9 @@ def _image(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
 def _python(stock: Stock, pin: Pin) -> dict[str, StoredFile]:
     """The Python a job's uv installs for the version the pin names.
 
-    Only that uv knows the address and the sha256.  It is Astral's program and never the commit's
-    (``pins.py`` takes it from no other image), and it runs with no network of its own to use: it
-    says the address, and then installs from the file fetched here, which it checks.
+    Only that uv knows the address and the sha256.  It is Astral's program and never the commit's:
+    ``pins.py`` takes it from no other image, and ``_image`` from no other registry.  It says the
+    address, and then installs from the file fetched here, which it checks.
     """
     work = stock.parts / "python"
     shutil.rmtree(work, ignore_errors=True)
@@ -164,14 +172,20 @@ def _uv(image: dict[str, StoredFile], work: Path) -> Path:
 
 
 def _run_uv(uv: Path, *arguments: str) -> str:
-    """What ``uv`` prints for ``arguments``, refused the network; FetchError when it fails."""
-    home = str(uv.parent)
-    environment = {"PATH": os.defpath, "HOME": home, "UV_OFFLINE": "1", "UV_NO_CONFIG": "1",
-                   "UV_CACHE_DIR": f"{home}/cache", "UV_PYTHON_INSTALL_DIR": f"{home}/installed"}
+    """What ``uv`` prints for ``arguments``, run in the sandbox with its own folder alone to write;
+    FetchError when it fails.
+    """
+    home = uv.parent
+    settings = {"HOME": home, "UV_OFFLINE": "1", "UV_NO_CONFIG": "1",
+                "UV_CACHE_DIR": home / "cache", "UV_PYTHON_INSTALL_DIR": home / "installed"}
+    command = [*SANDBOX, "--dev", "/dev", "--bind", home, home, "--chdir", home]
+    for folder in _SYSTEM:
+        command += ["--ro-bind-try", folder, folder]
+    for name, value in settings.items():
+        command += ["--setenv", name, value]
     try:
-        ran = subprocess.run([uv, *arguments], cwd=home, env=environment, check=False,
-                             capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=_UV_SECONDS)
+        ran = subprocess.run([*command, "--", uv, *arguments], check=False, capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=_UV_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise FetchError(f"the Dockerfile's uv did not run: {error}") from error
     if ran.returncode != 0:

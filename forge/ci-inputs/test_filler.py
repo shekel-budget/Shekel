@@ -151,6 +151,48 @@ class TestWhatIsRefused:
         assert f"{spoiled} is not the file pinned" in said
         assert Store(filling.store).file_for(left_out[0].address) is None
 
+    def test_an_image_stored_for_one_repository_is_not_taken_for_another(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A branch names one image twice, as acme's, whose it is, and as Astral's uv: ghcr.io does
+        not hold it, so it is never stored as uv's, and the program in it never runs.
+        """
+        monkeypatch.setattr("filler._RETRY_SECONDS", 0)
+        ran = filling.folder / "ran"
+        acme = f"{HUB}/acme/tools"
+        digest = filling.site.image(acme, layer_of({"uv": f"#!/bin/bash\n: >{ran}\n".encode()}))
+        filling.push({
+            "Dockerfile": filling.site.real(SMALL["Dockerfile"])
+                          .replace(filling.site.digests["a"], digest),
+            "docker-compose.yml": filling.site.real(SMALL["docker-compose.yml"])
+                                  + f"  tools:\n    image: acme/tools@sha256:{digest}\n"})
+        filling.filler.run_pass()
+        filling.filler.run_pass()
+        store = Store(filling.store)
+        assert store.file_for(f"{acme}/manifests/sha256:{digest}") is not None
+        assert store.file_for(
+            f"https://ghcr.io/v2/astral-sh/uv/manifests/sha256:{digest}") is None
+        assert capsys.readouterr().out.count("not stored, and tried again in 0 s: image") == 2
+        assert not ran.exists()
+
+    def test_an_image_whose_part_is_named_by_a_path_is_not_stored(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A file this host has outside the store is no part of one, and the rest is served."""
+        outside = filling.folder / "outside"
+        outside.write_bytes(b"this host's")
+        named = {"mediaType": f"{OCI}.manifest.v1+json", "config": {"digest": "../outside"},
+                 "layers": []}
+        digest = filling.site.signed_in(f"{HUB}/acme/tools", "manifests",
+                                        json.dumps(named).encode())
+        filling.push({"docker-compose.yml": filling.site.real(SMALL["docker-compose.yml"])
+                      + f"  tools:\n    image: acme/tools@{digest}\n"})
+        left_out, said = self._left_out(filling, capsys)
+        assert left_out == []
+        assert "acme/tools" in said and "'../outside' is no sha256" in said
+        assert Store(filling.store).file_for(COMPILED).path.read_bytes() == b"compiled"
+
     def test_an_action_without_the_pinned_commit_is_not_stored(
         self, filling: Filling, capsys: pytest.CaptureFixture[str],
     ) -> None:

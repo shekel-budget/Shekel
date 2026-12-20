@@ -34,8 +34,8 @@ fi
 readonly INPUTS_INSTALLED=/usr/local/sbin/shekel-ci-inputs
 readonly LIB=/usr/local/lib/shekel-ci-inputs
 # Every module server.py, filler.py and debian.py are made of.
-readonly PROGRAMS=(debian.py filler.py inputs.py pins.py publishers.py server.py stock.py store.py
-    web.py)
+readonly PROGRAMS=(debian.py filler.py inputs.py pins.py publishers.py sandbox.py server.py stock.py
+    store.py web.py)
 readonly CONF=/etc/shekel-ci-inputs
 readonly CERTIFICATE=${CONF}/certificate
 readonly BY_HAND=("${CONF}/filler.env" "${CONF}/gitea")
@@ -97,7 +97,7 @@ cmd_inputs_apply() {
         [[ -f ${file} ]] || die "no ${file}: forge/gitea/README.md, \"The filler's account\", makes it"
     done
 
-    # The filler's sandbox (debian.py).  Kept as a package of its own right, or a cleanup of the
+    # The filler's sandbox (sandbox.py).  Kept as a package of its own right, or a cleanup of the
     # ones nothing needs could take it.
     if ! pacman -Qqe bubblewrap >/dev/null 2>&1; then
         pacman -D --asexplicit bubblewrap

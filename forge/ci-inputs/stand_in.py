@@ -60,7 +60,7 @@ def _stub_uv(python: bytes) -> bytes:
     file = PYTHON.rpartition("/releases/download/")[2].replace("%2B", "+")
     return f"""#!/bin/bash
 set -eu
-[[ $UV_OFFLINE == 1 && $3 == 3.14 ]]
+[[ $SANDBOXED == 1 && $UV_OFFLINE == 1 && $3 == 3.14 ]]
 [[ $2 == list ]] && {{ echo '{listed}'; exit; }}
 [[ $2 == install && $5 == --mirror ]]
 echo "{sha256_of(python)}  ${{6#file://}}/{file}" | sha256sum --check --quiet
@@ -126,6 +126,8 @@ class Publishers(InputsHandler):
             super().do_GET()
             return
         status, headers, body = answer(signed)
+        if "/manifests/" in address and f"{OCI}.index.v1+json" not in self.headers["Accept"]:
+            status, headers, body = 404, {}, b"a list of images, which was not asked for"
         self.send_response_only(status)
         for name, value in ({"Content-Length": str(len(body))} | headers).items():
             self.send_header(name, value)
@@ -210,17 +212,17 @@ class Site:
                 {"digest": record, "platform": {"os": "unknown", "architecture": "unknown"},
                  "annotations": {"vnd.docker.reference.digest": image}}]
         body = json.dumps({"mediaType": f"{OCI}.index.v1+json", "manifests": listed}).encode()
-        return self._signed_in(repository, "manifests", body).removeprefix("sha256:")
+        return self.signed_in(repository, "manifests", body).removeprefix("sha256:")
 
     def _manifest(self, repository: str, config: bytes, *layers: bytes) -> str:
         """Serve one image's manifest, settings and layers; the manifest's digest."""
-        blobs = [{"digest": self._signed_in(repository, "blobs", blob)}
+        blobs = [{"digest": self.signed_in(repository, "blobs", blob)}
                  for blob in (config, *layers)]
-        return self._signed_in(repository, "manifests", json.dumps(
+        return self.signed_in(repository, "manifests", json.dumps(
             {"mediaType": f"{OCI}.manifest.v1+json", "config": blobs[0], "layers": blobs[1:]},
         ).encode())
 
-    def _signed_in(self, repository: str, kind: str, body: bytes) -> str:
+    def signed_in(self, repository: str, kind: str, body: bytes) -> str:
         """Serve ``body`` by its digest to whoever has signed in, a layer from another site."""
         host, _, name = repository.removeprefix("https://").partition("/v2/")
         realm = "https://ghcr.io/token" if host == "ghcr.io" else "https://auth.docker.io/token"

@@ -226,7 +226,7 @@ class TestWhenItCannotBeFetched:
         bwrap = filling.folder / "bin" / "bwrap"
         if program is None:
             bwrap.unlink()
-            monkeypatch.setattr("debian._SANDBOX", (str(bwrap),))
+            monkeypatch.setattr("debian.SANDBOX", (str(bwrap),))
         else:
             bwrap.write_text(program, encoding="utf-8")
         filling.filler.run_pass()

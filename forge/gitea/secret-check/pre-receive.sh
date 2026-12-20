@@ -1,12 +1,19 @@
 #!/bin/bash
-# Shekel's forge: the secret check (plan#4444, plan#4463, plan#4628; rulings plan#4437, plan#4461,
-# plan#4621; runbook: forge/gitea/README.md).
+# Shekel's forge: the secret check (plan#4444, plan#4463, plan#4628, plan#4772; rulings plan#4437,
+# plan#4461, plan#4621, plan#4773; runbook: forge/gitea/README.md).
 #
 # Gitea runs this for each push into a repository holding the shim install-hook.sh writes, and
 # hands it the push's "<old> <new> <ref>" lines and, in its environment, its options. It refuses
 # the push when gitleaks finds a secret in a commit or tag the repository does not already hold, in
 # a ref's name or in a push option, and whenever it cannot show that the scan ran in full: a check
 # that cannot run refuses, never passes.
+#
+# Before it reads anything it refuses a push no account made, a CI job's above all (ruling
+# plan#4773): what a branch here names, this computer fetches from the internet (forge/ci-inputs/),
+# so a job that could push could make it fetch. Gitea names the pusher in GITEA_PUSHER_ID, by git
+# and through its API alike: an account's id is above 0, and each of Gitea's own users' is below it
+# (a CI job's -2, a deploy key's -3; models/user/user_system.go at v28.4.0). So anything but a
+# number above 0 is refused, no name at all included.
 #
 # What it reads, in three scans: the objects the pushed refs bring that no ref already in the
 # repository reaches (`<new> --not --all`: git moves no ref before a pre-receive hook passes), and
@@ -59,14 +66,19 @@ self=$(readlink -f "$0")
 here=${self%/*}
 rules=$here/gitleaks.toml
 known=$here/known-findings
-# Gitea's container mounts the pinned build here (docker-compose.yml), which install-gitleaks.sh
-# installed on the host.
+# Gitea's container mounts the pinned build here (docker-compose.yml), which
+# forge/ci-inputs/install-tools.sh installed on the host.
 PATH=/srv/gitleaks:$PATH
 
 refuse() {
     printf 'secret check: %s\n' "$@" >&2
     exit 1
 }
+
+pusher=${GITEA_PUSHER_ID:-}
+if [[ ! $pusher =~ ^[1-9][0-9]*$ ]]; then
+    refuse "only an account may push, never a CI job, and Gitea names this push's pusher \"$pusher\", no account's id, so the push is refused."
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

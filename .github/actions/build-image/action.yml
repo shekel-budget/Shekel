@@ -44,6 +44,14 @@
 # provenance in it, as an artifact of the run (the release of 2026-10-29
 # uploaded one, on its container builder; on the engine's builder,
 # unmeasured until this action first runs).
+#
+# A CI JOB MACHINE'S SETTINGS, AS SECRETS (plan#4458).  CI's own job machines
+# reach no internet, so the Dockerfile's steps that download mount the
+# machine's settings as optional secrets (the Dockerfile's header says which).
+# A machine names the folder holding them in SHEKEL_CI_BUILD_SECRETS
+# (forge/ci-runner/init.sh), each file the secret of its name, and the first
+# step passes each.  GitHub's runners name none, so none is passed and the
+# build is as it was.
 
 name: Build the app image
 description: The app image from the checkout's Dockerfile, pushed or loaded as its caller says.
@@ -71,6 +79,22 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: The machine's settings for the build's downloads
+      id: settings
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        {
+            echo 'files<<SETTINGS_END'
+            if [[ -n ${SHEKEL_CI_BUILD_SECRETS:-} ]]; then
+                for file in "${SHEKEL_CI_BUILD_SECRETS}"/*; do
+                    echo "${file##*/}=${file}"
+                done
+            fi
+            echo 'SETTINGS_END'
+        } >> "${GITHUB_OUTPUT}"
+
     - name: Build the image
       id: build
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -81,3 +105,4 @@ runs:
         tags: ${{ inputs.tags }}
         labels: ${{ inputs.labels }}
         provenance: mode=max
+        secret-files: ${{ steps.settings.outputs.files }}

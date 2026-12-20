@@ -637,7 +637,8 @@ class TestTheCurrentPayIsThePassPricersStubPricedAndSummed:
     the equality is the producer under test.
 
     The owner is ``TestTheCurrentPaycheckIsThePassPricers``'s
-    (``test_retirement_dashboard_service``): a raise-free ``$52,000.00``
+    (``test_retirement_dashboard_service/test_the_income_target.py``): a
+    raise-free ``$52,000.00``
     profile on a 14-day cadence, no deductions, and a made-up law with FICA
     for 2026 and no federal or state rules (``fica_only_law``), so every line
     is arithmetic::

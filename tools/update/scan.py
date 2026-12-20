@@ -192,6 +192,9 @@ LOCK_FILES = ("pyproject.toml", "uv.lock")
 #: The file of that commit that built the image: its one ``uv sync`` chooses the groups the
 #: image installs (ruling plan#3884).
 DOCKERFILE = "Dockerfile"
+#: A RUN instruction's own flags, which stand before its command and are Docker's, not the
+#: shell's: the secrets the Dockerfile mounts for a CI machine's downloads (plan#4458), say.
+_RUN_FLAGS = re.compile(r"(?:--\S+\s+)*")
 #: The flags of that ``uv sync`` that change nothing the lock's set holds: two change how it
 #: installs, and ``--no-install-project`` leaves out the project, which the lock holds as a
 #: virtual package (``package = false``), a source uv never installs and :func:`locked` leaves
@@ -523,7 +526,8 @@ def chosen(dockerfile: str) -> tuple[str, ...]:
     """The flags choosing the groups the image installs, in their order, as ``dockerfile``, the
     Dockerfile of the commit the image was built from, runs ``uv sync`` (ruling plan#3884):
     read by Docker's rules for its default ``\\`` escape, a comment line and a blank one dropped
-    wherever they stand, and each RUN instruction's commands parted where the shell parts them.
+    wherever they stand, and each RUN instruction's commands, past its own flags
+    (:data:`_RUN_FLAGS`), parted where the shell parts them.
 
     Raises:
         NotAScan: the Dockerfile runs ``uv sync`` other than once, or with a flag whose effect on
@@ -538,7 +542,8 @@ def chosen(dockerfile: str) -> tuple[str, ...]:
         keyword, *shell = instruction.split(None, 1)
         if keyword.upper() != "RUN" or not shell:
             continue
-        lexer = shlex.shlex(shell[0], posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(_RUN_FLAGS.sub("", shell[0], count=1), posix=True,
+                            punctuation_chars=True)
         lexer.whitespace_split = True
         try:
             words = [*lexer, ";"]

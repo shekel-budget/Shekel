@@ -3,7 +3,7 @@
  *
  * Renders the readiness card's savings flight path: "your path" (the
  * after-tax projected portfolio, accent line with a ~10% area wash)
- * versus "needed to retire <date>" (the reverse-projected requirement,
+ * versus "needed to retire <date>" (the same path plus the shortfall,
  * muted gray).  Series arrive as JSON in the canvas's ``data-chart``
  * attribute (string Decimals from the readiness producer -- floats
  * exist only at this serialization boundary; this script never

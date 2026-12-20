@@ -41,7 +41,7 @@ Centralising a dispatch that two consumers had each grown their own copy of is
 the whole point: a third copy is exactly the duplication this work exists to
 kill.
 
-**Five shapes, one seam.**
+**Several shapes, one seam.**
 
 * The KIND-CORRECT entries (:func:`balance_map`, :func:`build_maps`,
   :func:`balance_at`, plus the growth decomposition
@@ -128,6 +128,18 @@ kill.
   doors read, and outside the seam so the seam's own configured-loan arms can
   read it without a circular import.  They do since CC-5-5c: every balance
   this seam reports is HELD, a configured loan's included (ruling R-CC47).
+* The GROWTH-LINE entry (:func:`growth_line`) is the forward read of ONE
+  investment account with the return inside each balance beside it
+  (:class:`GrowthPoint`), which the investment page draws its two lines from
+  (plan task plan#4846).  See :mod:`._forward`.
+* The PAYCHECK entries are not balances.  :func:`current_paycheck_contributions`
+  is the contribution walk's own record of the paycheck the pass falls in
+  (:class:`PaydayContribution`) beside what the deductions are set to
+  (:class:`CurrentPaycheck`), for a page that states what a paycheck puts in
+  beside the balance it built (plan tasks plan#4844 and plan#4916);
+  :func:`contribution_schedules` is every such record through a date, for a page
+  asking what the plan leaves of a year's limit (plan#4918).  See
+  :mod:`._paycheck`.
 * The LOAN-FIGURES entry (:func:`loan_figures`) answers everything a loan tile
   wants BESIDE its balance -- the payment, the rate, the payoff date, whether it
   is retired -- and deliberately carries NO balance, so a consumer holding it
@@ -205,11 +217,14 @@ recurrence:R16-c-2 (ruling R-R112).  ``property_equity_chart`` and
 ``home_equity_service`` import
 FROM here, not the other way round.  Inside the package the direction is
 ``_grid -> {_asset_fold, _cash_fold, _cash_periods, _inputs}``,
-``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> _fold``,
+``{_cash_flow, _kind_correct, _cash_periods} -> _cash_fold -> {_fold,
+_recorded_transfers}``,
 ``{_inputs, _positions, _loan_interest} -> _kernel -> _asset_fold ->
-{_asset_contributions, _cash_fold}``, ``_kind_correct -> {_asset_fold,
-_inputs}``,
-``_forward -> {_kind_correct, _inputs}``, ``_secured_debt -> {_loan_figures, _positions,
+{_asset_contributions, _cash_fold}``, ``{_asset_fold, _asset_contributions,
+_inputs, _forward} -> _levers -> _cash_fold`` (what a page may ask "what if"
+about, plan task plan#4843), ``_kind_correct -> {_asset_fold, _inputs}``,
+``_forward -> {_kind_correct, _asset_fold, _inputs}``, ``_paycheck -> {_asset_fold,
+_inputs}``, ``_secured_debt -> {_loan_figures, _positions,
 _inputs}``, ``_loan_figures -> _positions -> {_loan_stream, _plan_fold}`` (the
 figures' payoff is the fold to zero, plan step C8d), ``{_positions,
 _loan_interest} -> _loan_stream -> _plan`` -- the ONE timeline, the recorded
@@ -281,6 +296,7 @@ Both classify asset-vs-liability through the one
 """
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._asset_contributions import PaydayContribution
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -317,11 +333,12 @@ from ._inputs import (
     ZERO,
     _contribution_inputs_for_account,
 )
+from ._levers import ProjectionLevers
 from ._kernel import (
     interest_by_period_for_account,
     interest_projection_for_account,
 )
-from ._forward import forward_balances
+from ._forward import GrowthPoint, forward_balances, growth_line
 from ._kind_correct import (
     balance_at,
     balance_map,
@@ -345,6 +362,11 @@ from ._outstanding import (
     BooksSpan,
     CashOutstandingDifference,
     cash_outstanding_difference,
+)
+from ._paycheck import (
+    CurrentPaycheck,
+    contribution_schedules,
+    current_paycheck_contributions,
 )
 from ._plan_fold import first_installment_at_most, installments_payoff
 from ._positions import (
@@ -405,12 +427,16 @@ __all__ = [
     "CashOutstandingDifference",
     "CashDayFacts",
     "CashDaySeries",
+    "CurrentPaycheck",
     "EstimatedFlow",
     "GridBalanceView",
     "GridColumn",
     "GridRowFlags",
+    "GrowthPoint",
     "LoanFigures",
     "LoanTerms",
+    "PaydayContribution",
+    "ProjectionLevers",
     "first_installment_at_most",
     "installments_payoff",
     "SecuredLoanSeries",
@@ -431,11 +457,14 @@ __all__ = [
     "cash_last_record_on",
     "cash_outstanding_difference",
     "confirmed_view",
+    "contribution_schedules",
+    "current_paycheck_contributions",
     "definition_books",
     "definition_money_accounts",
     "empty_grid_view",
     "forward_balances",
     "grid_balance_view",
+    "growth_line",
     "interest_by_period_for_account",
     "interest_projection_for_account",
     "investment_growth_since_anchor",

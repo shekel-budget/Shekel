@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_deploy._compose import REPO_ROOT, hardening_args, service
+from tests.test_deploy._dockerfile import python_base_image
 from tests.test_deploy.test_proxy_trust_and_headers import _echo_upstream
 
 pytestmark = pytest.mark.docker
@@ -37,9 +38,14 @@ _NGINX = service("nginx")
 _HEALTHCHECK_FORM, _HEALTHCHECK = _NGINX["healthcheck"]["test"]
 #: The container port its one published port leads to.
 _PORT = _NGINX["ports"][0].rpartition(":")[2]
-#: The image of the stub upstream and of the client, which any test host that runs this
-#: package's shared Nginx tests already holds.
-_PYTHON = "python:3.14-alpine"
+#: The client, run by the stub upstream's own Python: asks the address it is given for a page, and
+#: prints the answer's status line and its headers.
+_ASK = """
+import sys, urllib.request
+with urllib.request.urlopen(sys.argv[1]) as answer:
+    print(f"HTTP/{answer.version / 10}", answer.status, answer.reason)
+    print(answer.headers)
+"""
 #: How long one docker command may take, a cold pull of the pinned image included.
 _DOCKER_TIMEOUT_S = 60
 #: How long a started Nginx has to be reported healthy.
@@ -93,7 +99,7 @@ def _stack() -> Iterator[tuple[str, str]]:
         _made("network", "create", network)
         _made("run", "--detach", "--name", app, "--network", network, "--network-alias", "app",
               "--volume", f"{Path(_echo_upstream.__file__)}:/upstream.py:ro",
-              _PYTHON, "python", "/upstream.py")
+              python_base_image(), "python", "/upstream.py")
         # Every second, for the declared 30: the first check runs one interval after the start.
         _made("run", "--detach", "--name", nginx, "--network", network,
               "--user", _NGINX["user"], *hardening_args(_NGINX),
@@ -111,8 +117,7 @@ def test_the_service_as_declared_is_healthy_and_serves_the_app(stack):
     reached it, and it proxied the request."""
     app, nginx = stack
     _await_healthy(nginx)
-    answer = _docker("exec", app, "wget", "-S", "-O", "/dev/null",
-                     f"http://{nginx}:{_PORT}/login")
+    answer = _docker("exec", app, "python", "-c", _ASK, f"http://{nginx}:{_PORT}/login")
     assert answer.returncode == 0, answer.stderr
-    assert "HTTP/1.1 200 OK" in answer.stderr
-    assert f"{_echo_upstream.SAW_FORWARDED_FOR}: " in answer.stderr
+    assert "HTTP/1.1 200 OK" in answer.stdout
+    assert f"{_echo_upstream.SAW_FORWARDED_FOR}: " in answer.stdout

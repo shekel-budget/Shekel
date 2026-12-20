@@ -570,7 +570,7 @@ class TestGridRowFlags:
     def test_an_accruing_window_that_contributes_nothing_hides_only_that_row(self):
         """An HYSA accrues and never contributes -- one row, not two.
 
-        ``_asset_contributions.contribution_events`` returns ``[]`` for every
+        ``_asset_contributions.contribution_tier`` is empty for every
         kind but INVESTMENT, so an interest-bearing account's Contributions row
         can never render.  Pinned as a flag property rather than left to the
         producer, because it is the rule that keeps a permanently-zero row off

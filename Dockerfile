@@ -23,6 +23,24 @@
 # the apt upgrade gives currency.  The upgrade, not the digest, is what
 # holds the image past a Debian OpenSSL fix (audit F-025): every build
 # takes Debian's newest.
+#
+# THE STEPS THAT DOWNLOAD TAKE A CI MACHINE'S SETTINGS AS SECRETS
+# ---------------------------------------------------------------
+# CI's own job machines reach no internet: every download goes through the
+# server of CI's inputs, which ends TLS with an authority of its own
+# (forge/ci-inputs/; ruling plan#4457).  So each step that downloads mounts
+# the machine's settings as optional BuildKit secrets, which
+# .github/actions/build-image passes where the machine holds them
+# (forge/ci-runner/init.sh): ``inputs-proxy``, the server's address, as apt's
+# or uv's proxy; ``uv-settings``, the machine's uv.toml, which has uv take the
+# system's authorities; and ``certificates``, the machine's trust bundle,
+# holding the server's.  Where a secret is not given, as on GitHub's runners,
+# its mount sets no variable and leaves no file, and the step runs as it
+# always has.  A secret given is in no layer and no record of the build but
+# by its name: neither the server's address, nor its authority, nor the
+# machine's uv.toml was found in the image, its provenance at ``mode=max``,
+# the builder stage or the build's exported history (both measured
+# 2026-12-17 on Docker 29.10.2, the second in a job machine).
 
 # -- Stage 0: uv ------------------------------------------------------
 # uv installs ``uv.lock`` (ruling balance:R-BAL294): every package, indirect
@@ -41,7 +59,8 @@ FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b70
 # pyproject.toml (ruling balance:R-BAL209) -- needs to compile from
 # source against Debian's libpq.  Combined into a single RUN so the apt
 # cache is removed in the same layer.
-RUN apt-get update \
+RUN --mount=type=secret,id=inputs-proxy,env=http_proxy \
+    apt-get update \
     && apt-get upgrade -y --no-install-recommends \
         openssl libssl3t64 openssl-provider-legacy \
     && apt-get install -y --no-install-recommends \
@@ -76,7 +95,10 @@ COPY pyproject.toml uv.lock .python-version ./
 # ``build-constraint-dependencies`` trust by hash (ruling plan#2494); its
 # ``require-build-hashes`` refuses a tool no hash there covers.  The venv
 # so holds what runs and nothing that only built it.
-RUN uv sync --locked --compile-bytecode --no-install-project \
+RUN --mount=type=secret,id=inputs-proxy,env=https_proxy \
+    --mount=type=secret,id=uv-settings,target=/etc/uv/uv.toml \
+    --mount=type=secret,id=certificates,target=/etc/ssl/certs/ca-certificates.crt \
+    uv sync --locked --compile-bytecode --no-install-project \
         --no-default-groups --group server
 
 # -- Stage 2: Runtime -------------------------------------------------
@@ -88,7 +110,8 @@ FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b70
 # package would live only in the builder stage.  Runtime-only deps:
 # libpq5 (the libpq psycopg-c links) and postgresql-client (pg_isready
 # in both entrypoints' wait, psql in scripts/deploy.sh).
-RUN apt-get update \
+RUN --mount=type=secret,id=inputs-proxy,env=http_proxy \
+    apt-get update \
     && apt-get upgrade -y --no-install-recommends \
         openssl libssl3t64 openssl-provider-legacy \
     && apt-get install -y --no-install-recommends \

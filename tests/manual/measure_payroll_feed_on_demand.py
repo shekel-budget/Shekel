@@ -158,10 +158,10 @@ def _measure_retirement(user_id, figures, notes):
                 projection["projected_balance"],
             )
             figures[f"{key}/{account.id}/employer_per_period"] = _money(
-                projection["employer_per_period"],
+                projection["contribution"].employer,
             )
             figures[f"{key}/{account.id}/employee_per_period"] = _money(
-                projection["employee_per_period"],
+                projection["contribution"].amount_set,
             )
         figures[f"{key}/net/projected_total_savings"] = _money(
             picture.net.projected_total_savings,

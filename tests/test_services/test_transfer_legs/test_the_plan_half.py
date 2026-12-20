@@ -10,14 +10,19 @@ neither, until plan step ``balance:X-bi-6-4d-2`` deleted drift A's four cases (r
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
+from app.services.balance_at import ProjectionLevers
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
+from app.services.balance_at._levers import LeversInForce
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
-from app.services.recorded_contributions import load_transfer_contributions_for_account
+from app.services.recorded_contributions import transfer_linked_account_ids
 from app.services.transfer_legs import (
     TransferLeg,
     leg_of,
@@ -314,8 +319,29 @@ class TestThePlanDoorOverLegs:
             ) == {leg: Decimal("0.00")}
 
 
+def _recorded(basis, account):
+    """Return the balance seam's recorded contributions, per payday, as stored.
+
+    With no lever set nothing is replaced and nothing settled early, so the
+    second half of the producer's answer is empty whatever day it reads from.
+    """
+    totals, settled_early = _recorded_contributions(
+        recorded_transfers_in(account.id, basis),
+        LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
+    )
+    assert settled_early == {}
+    return totals
+
+
+def _linked(basis, account, period):
+    """Return which of *account* a transfer filed under *period* pays into."""
+    return transfer_linked_account_ids(
+        basis.scenario_id, [account.id], [period.id],
+    )
+
+
 class TestTheContributionFeedsReadTheParent:
-    """Sites 3 and 4: the investment feeds' projected half is the parent's."""
+    """Sites 3 and 4: what a transfer puts into an investment account is the parent's."""
 
     def test_a_projected_contribution_is_the_parents_amount_unconfirmed(
         self, app, db, seed_user, seed_periods,
@@ -332,17 +358,12 @@ class TestTheContributionFeedsReadTheParent:
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
-            recorded = _recorded_contributions(basis, account.id)
-
             assert [
-                (r.account_id, r.payday, r.amount, r.is_confirmed)
-                for r in feed.records
+                (r.transfer.to_account_id, r.payday, r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, basis)
             ] == [(account.id, period.start_date, _AMOUNT, False)]
-            assert feed.linked_account_ids == frozenset({account.id})
-            assert recorded == {period.start_date: _AMOUNT}
+            assert _linked(basis, account, period) == frozenset({account.id})
+            assert _recorded(basis, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(
         self, app, db, seed_user, seed_periods,
@@ -357,21 +378,19 @@ class TestTheContributionFeedsReadTheParent:
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
+            assert recorded_transfers_in(account.id, basis) == ()
+            assert _linked(basis, account, period) == frozenset({account.id})
+            assert _recorded(basis, account) == {}
 
-            assert feed.records == []
-            assert feed.linked_account_ids == frozenset({account.id})
-            assert _recorded_contributions(basis, account.id) == {}
-
+    @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, moved,
     ):  # pylint: disable=unused-argument
         """The RECORD half is the to-side's record, confirmed, at what it recorded.
 
-        $240.00 where the plan says $250.00.  The record half was the
-        to-side's shadow row when this case was written.
+        $240.00 where the plan says $250.00, and $260.00, the direction that
+        uses MORE of the year's limit than was planned.  The record half was
+        the to-side's shadow row when this case was written.
         """
         with app.app_context():
             period = seed_periods[2]
@@ -380,21 +399,16 @@ class TestTheContributionFeedsReadTheParent:
             )
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], account, period,
-                amount=_AMOUNT, settled_amount=Decimal("240.00"),
+                amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()
             basis = basis_for(account, seed_user["scenario"])
 
-            feed = load_transfer_contributions_for_account(
-                basis, account.id, [period.id],
-            )
-
-            assert [(r.amount, r.is_confirmed) for r in feed.records] == [
-                (Decimal("240.00"), True),
-            ]
-            assert _recorded_contributions(basis, account.id) == {
-                period.start_date: Decimal("240.00"),
-            }
+            assert [
+                (r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, basis)
+            ] == [(moved, True)]
+            assert _recorded(basis, account) == {period.start_date: moved}
 
 
 class TestATransferClosedAtZeroIsCountedByNeitherHalf:

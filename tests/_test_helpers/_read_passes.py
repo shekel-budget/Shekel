@@ -251,6 +251,38 @@ def counting_calls(*targets):
 
 
 @contextmanager
+def recording_folds():
+    """Record every modelled fold the balance seam resolves while the block runs.
+
+    The instrument for "did this pass fold the account again" (task plan#4878),
+    which a bare count cannot answer: a fold resolved again to a LATER day is
+    the memo growing, and one resolved again to a day already covered is the
+    memo missing.  Patched on ``_asset_fold``, whose ``modelled_fold`` is the
+    one ``app/`` caller of ``resolve``.
+
+    Yields:
+        A list of ``(account id, levers, last day)``, one entry per fold, in
+        the order they were resolved.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as the counters around this one:
+    # the helpers package is imported before the app is configured.
+    # pylint: disable=import-outside-toplevel
+    import importlib
+    from unittest.mock import patch
+
+    door = importlib.import_module("app.services.balance_at._asset_fold")
+    folds = []
+    real = door.resolve
+
+    def recording(account, cash, horizon_end, inputs):
+        folds.append((account.id, inputs.levers, horizon_end))
+        return real(account, cash, horizon_end, inputs)
+
+    with patch.object(door, "resolve", recording):
+        yield folds
+
+
+@contextmanager
 def counting_read_passes():
     """Count every ``BalanceContext.build`` while the block runs.
 

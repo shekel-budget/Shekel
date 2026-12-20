@@ -138,7 +138,7 @@
   {% endif %}
   {# Read-only Contributions row -- what the account's payroll puts into it,
      employee plus employer.  Only an INVESTMENT account has such a feed
-     (``_asset_contributions.contribution_events`` returns [] for every other
+     (``_asset_contributions.contribution_tier`` is empty for every other
      kind), so this row can never appear on an HYSA or a Property. #}
   {% if row_flags.contribution %}
   <tr class="accrual-row modelled-contribution-row">

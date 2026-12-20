@@ -214,25 +214,20 @@ def _gap(user_id):
                     "current_balance": _money(proj["current_balance"]),
                     "projected_balance": _money(proj["projected_balance"]),
                     "employee_per_period": _money(
-                        proj["employee_per_period"],
+                        proj["contribution"].amount_set,
                     ),
                     "employer_per_period": _money(
-                        proj["employer_per_period"],
+                        proj["contribution"].employer,
                     ),
-                    "rows": len(proj["projection_rows"]),
-                    # Every tenth row, so a diff localises WHERE the two
-                    # curves part rather than only that they did.
+                    "rows": len(proj["path"]),
+                    # Every tenth period's balance, so a diff localises WHERE
+                    # the two curves part rather than only that they did.
                     "row_sample": [
                         {
                             "step": step * 10,
-                            "end_balance": _money(row.end_balance),
-                            "contribution": _money(row.contribution),
-                            "employer": _money(row.employer_contribution),
-                            "ytd": _money(row.ytd_contributions),
+                            "end_balance": _money(balance),
                         }
-                        for step, row in enumerate(
-                            proj["projection_rows"][::10],
-                        )
+                        for step, balance in enumerate(proj["path"][::10])
                     ],
                 }
                 for proj in picture.projections

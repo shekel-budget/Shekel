@@ -14,11 +14,10 @@ no balance of its own: the seam's period map runs every non-loan kind through
 :mod:`app.services.balance_at._kernel`'s one event replay (an investment's
 growth is its accrual tier) and answers an AMORTIZING loan from its own
 ``positions()`` fold (plan step C3b3).  The Horizon hands the same reduction
-(:func:`_composition_series`, ruling plan#4135) its annual samples, and not
-every one is the seam's: an account the /retirement engine projects arrives as
-that engine's own forward projection (``_horizon._engine_held``), and every
-other through the seam's forward view.  What this module owns is the
-REDUCTION over those balances -- asset-plus / liability-minus -- not the
+(:func:`_composition_series`, ruling plan#4135) its annual samples, every one
+of them the seam's own forward view since plan task plan#4845 (a retirement or
+investment account was the /retirement engine's until then).  What this module
+owns is the REDUCTION over those balances -- asset-plus / liability-minus -- not the
 balances themselves.  (:func:`compute_property_equity` is the exception that
 proves the boundary: it is an EQUITY figure, not a net-worth balance, and it
 delegates to :mod:`app.services.home_equity_service`.)
@@ -405,7 +404,7 @@ def _composition_series(
     plan#4135): the ``2 years`` range (:func:`compute_net_worth_series`) hands
     it each trend period's balances out of the dense maps, and the Horizon
     (``_horizon._assemble_composition``) each annual sample's balances out of
-    the /retirement engine and the balance seam's forward view.  Each point is
+    the balance seam's forward view.  Each point is
     reduced by :func:`_sum_composition_at`, and ``net`` at the point is the
     asset-side bands minus the liability band, which is the plain sum of what
     every account holds there.

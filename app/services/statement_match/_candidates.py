@@ -40,8 +40,8 @@ WHICHEVER account the movement is on, which since ``credit_card:CC-5-3`` may
 be another account than the row's (a bill on checking paid FROM the card
 holds its movement on the card).  Offering the ROW for it, as this module did
 through ``CC-5-3``, left such a bill with no subject anywhere: the member key
-held a row member to the row's account, and checking's feed never shows the
-money.  So :func:`_settlement_candidates` offers every covering movement on
+held a row member to the row's account, and checking's statement never
+shows the money.  So :func:`_settlement_candidates` offers every covering movement on
 the screen's account, :func:`_transaction_candidates` offers only the
 Projected rows, and the two arms PARTITION on one predicate
 (:func:`~._valuation.row_is_offered_here`): a Projected row is offered as itself on its

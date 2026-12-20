@@ -249,7 +249,8 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
     ...`` -- the wrong SIGN and the wrong VERB in one sentence, and it
     contradicted ``AppliedItem.amount`` on the same item, which negates onto
     the bank's convention. Nothing caught it because ``_story()`` in
-    ``test_filing.py`` captures counts and reasons and never the summary.
+    ``test_filing/_helpers.py`` captures counts and reasons and never the
+    summary.
 
     **Both directions, because the verb is derived from the sign** -- a fix
     that hard-coded *gave back* would pass a refund-only case.

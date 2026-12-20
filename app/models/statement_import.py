@@ -130,7 +130,6 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         source_id    -- the adapter that parsed the file.
         file_name    -- the uploaded file's own name, for the user to recognise
                         the import by.  Provenance only; nothing keys on it.
-                        A feed sync's name is a label naming its window.
         file_digest  -- SHA-256 of the uploaded BYTES.  Also provenance: it
                         answers "is this the same file I imported before"
                         exactly, where the name cannot.  Deliberately NOT
@@ -140,9 +139,9 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         declared_start / declared_end -- the window the SOURCE declares this
                         import answers for (ruling **R-BAL71**): a CSV export
                         declares its first..last line day, because the file
-                        states no range; a feed sync declares the window it
-                        requested, so a quiet day inside it is covered and a
-                        zero-line sync still covers what it asked for.  This
+                        states no range; a source that states its own range
+                        declares that, so a quiet day inside it is covered and
+                        a file showing no line still covers its range.  This
                         is what coverage reads
                         (``statement_import._balance.covered_runs``) and what
                         bounds a placed level (``budget.level_lies_within_file``).
@@ -164,8 +163,8 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     receipt still says both, computed by the door that knows them.  A stored
     count beside the rows it counts was a cache with no reconciler, and
     ``ck_statement_imports_line_count_positive`` went with it because a
-    zero-line sync that states a balance is an observation, not a parse that
-    found nothing.
+    file showing no line that states a balance is an observation, not a parse
+    that found nothing.
 
     **The stated day is NOT the day the figure is for, and that is measured
     rather than defensive.**  SECU writes the balance as of the EXPORT INSTANT
@@ -244,12 +243,14 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     #: one transaction carry the identical instant and the id is the only
     #: thing that orders them.
     #:
-    #: **ONE spelling, because four readers sort by it** (plan step
+    #: **ONE spelling, because five readers sort by it** (plan step
     #: ``bank_import:X-f6b-1``): the imports table and the hero's *last
-    #: import* line read it newest-first, and the sighting relation reads it
+    #: import* line read it newest-first, the sighting relation reads it
     #: to say which import FIRST sighted a line
     #: (:meth:`StatementLineSighting.first_import_of_each_line`) and which
-    #: sighted it LATEST (:attr:`BankStatementLine.current`).  A fifth
+    #: sighted it LATEST (:attr:`BankStatementLine.current`), and a placed
+    #: balance reads it to say which imports stood when it was worked out
+    #: (``statement_import._balance.placements_of``).  A second
     #: spelling of one order is how two surfaces come to call different
     #: imports the newest.  Stated as names so :meth:`act_order` (a query)
     #: and :attr:`act_key` (a loaded row) read the one list.
@@ -617,8 +618,8 @@ class StatementLineSighting(db.Model):
         description  -- what this source called the line, verbatim.
         merchant_id  -- the :class:`~app.models.merchant.Merchant` this
                         source's merchant word names, or ``None`` where it
-                        names none: the CSV's parenthesised token, the feed's
-                        ``payee``, resolved to the account's row for that
+                        names none: the CSV's parenthesised token,
+                        resolved to the account's row for that
                         word by ``statement_import._merchants
                         .resolve_merchants`` in the same pass that writes
                         this row (plan step ``bank_import:X-f6b-1b``, ruling

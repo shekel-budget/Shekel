@@ -36,7 +36,7 @@ arrives through are graded where their rule lives: a PATH id by the
 or schema id by :func:`~app.utils.digit_strings.parse_row_id` and
 :class:`~app.schemas.validation._helpers.RowId`
 (``tests/test_utils/test_digit_strings.py``,
-``tests/test_schemas/test_row_id_field.py``).
+``tests/test_schemas/test_row_id_field/test_what_the_field_reads.py``).
 
 **Every case asserts the URL still ROUTES before it reads the response**,
 because a 404 from the URL map and a 404 from the code look identical and are

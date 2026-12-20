@@ -167,10 +167,13 @@ class TestAPass:
 
 
 def _relisted(offset: int, value: bytes) -> bytes:
-    """A wheel whose list of its files says ``value``, that far in, of the first: its metadata."""
+    """A wheel that says ``value`` of its first file, its metadata: that far into its list's entry
+    for the file, and in the file's own header, where how it is locked and packed stand two bytes
+    nearer.  Python 3.14.11 unpacks no file that the two say is packed differently.
+    """
     wheel = bytearray(wheel_of("wheel", "1", {}))
-    place = wheel.index(b"PK\x01\x02") + offset
-    wheel[place:place + len(value)] = value
+    for place in (wheel.index(b"PK\x01\x02") + offset, offset - 2):
+        wheel[place:place + len(value)] = value
     return bytes(wheel)
 
 

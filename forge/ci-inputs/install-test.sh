@@ -23,8 +23,11 @@ inputs_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly inputs_dir
 # shellcheck source=../ci-runner/proof.sh
 source "${inputs_dir}/../ci-runner/proof.sh"
-cmp -s /usr/local/sbin/shekel-ci-inputs "${inputs_dir}/install.sh" \
-    || die "/usr/local/sbin/shekel-ci-inputs is not this checkout's install.sh; run install.sh apply first"
+if ! cmp -s /usr/local/sbin/shekel-ci-inputs "${inputs_dir}/install.sh"; then
+    echo "${proof}: /usr/local/sbin/shekel-ci-inputs is not this checkout's install.sh;" \
+        "run install.sh apply first" >&2
+    exit 1
+fi
 # shellcheck source=install.sh
 source /usr/local/sbin/shekel-ci-inputs
 die() {
@@ -94,9 +97,10 @@ unfilled="$(grep -c -E "^(not stored|Debian's packages (not fetched|left out))" 
 check "inputs it could not store" "${unfilled}" 0
 echo "  branches it fetches nothing for, since it cannot read what they pin:"
 grep '^nothing is fetched' <<<"${log}" | sed 's/^/    /' || echo "    none"
-systemctl start "${AGE_UNIT}" || true
-age="$(property "${AGE_UNIT}" Result)"
-check "the look at how old Debian's packages are" "${age}" success
+# Its own exit: systemd says "success" of a unit that is not there.
+age=failed
+systemctl start "${AGE_UNIT}" && age=passed
+check "the look at how old Debian's packages are" "${age}" passed
 
 echo "the server:"
 proxy="$(property shekel-ci-inputs.socket Listen)"

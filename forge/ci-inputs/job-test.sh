@@ -113,8 +113,10 @@ EOF
 
 echo "pushing ${tried} to ${REPOSITORY}, as the sessions' account ..."
 workflow="$(render_workflow)"
-pushed_at=${EPOCHSECONDS}
+pushing_at=${EPOCHSECONDS}
 push_job <<<"${workflow}"
+# A pass that began sooner may have looked before the commit was there.
+pushed_at=${EPOCHSECONDS}
 
 echo "waiting for the filler ..."
 deadline=$((SECONDS + FILL_SECONDS))
@@ -124,7 +126,7 @@ while ((passed <= pushed_at)); do
     sleep 2
     passed="$(stat -c %Y "${STORE}/passed")"
 done
-filled="$(journalctl -q -u shekel-ci-filler.service --since "@${pushed_at}" -o cat)"
+filled="$(journalctl -q -u shekel-ci-filler.service --since "@${pushing_at}" -o cat)"
 unfilled="$(grep -E "^(not stored|nothing is fetched for ${branch} |Debian's packages (not fetched|left out))" \
     <<<"${filled}" || true)"
 [[ -z ${unfilled} ]] || die "the filler could not store all the commit names: ${unfilled}"

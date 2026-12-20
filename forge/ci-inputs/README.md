@@ -96,6 +96,10 @@ must trust the authority made here.
    sudo forge/ci-inputs/job-test.sh
    ```
 
+**The repository must always hold a branch with Shekel's Dockerfile.** Debian's packages are fetched
+for the steps the branches name, so with no such branch they are not fetched anew, and after two
+days the daily look fails each morning.
+
 **To follow another repository,** add `shekel-ci-filler` to it in Gitea with Read, write its address
 in `/etc/shekel-ci-inputs/filler.env`, and run `apply` again.
 

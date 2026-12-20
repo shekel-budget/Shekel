@@ -53,6 +53,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import priced_alone, state_template_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -235,8 +236,9 @@ class TestTheUnpaidPaymentsMove:
             assert moved.pay_period_id == seed_periods[3].id
             assert moved.is_override is False
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_version_this_session_still_holds_does_not_hide_the_correction(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A held version is refreshed: the door's write goes around the ORM.
 
@@ -256,8 +258,9 @@ class TestTheUnpaidPaymentsMove:
             assert held[0].payment_due_day == 20
             assert _live_dates(template) == _DUE_ON_20
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_version_dated_before_a_close_moves_that_statements_payment(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """From Mar 1: the Mar 5 close falls due Mar 20, and the two before stand."""
         with app.app_context():
@@ -273,8 +276,9 @@ class TestTheUnpaidPaymentsMove:
                 date(2026, 4, 20), date(2026, 5, 20),
             ]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_version_dated_after_a_close_leaves_that_statements_payment(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """From Mar 10: the Mar 5 close stands, due Mar 27; April's is the first to move."""
         with app.app_context():
@@ -290,8 +294,9 @@ class TestTheUnpaidPaymentsMove:
                 date(2026, 4, 20), date(2026, 5, 20),
             ]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_paid_payment_never_moves(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Jan 27 paid, then the correction: it stays paid on Jan 27, the rest move."""
         with app.app_context():
@@ -317,8 +322,9 @@ class TestTheUnpaidPaymentsMove:
                 [*_DUE_ON_20, date(2026, 1, 27)],
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_removing_a_version_moves_the_payments_back(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The Mar 1 version removed: its statements fall due on the 27th again."""
         with app.app_context():
@@ -341,8 +347,9 @@ class TestTheUnpaidPaymentsMove:
 class TestOnlyThePaymentsFollowingTheseDatesMove:
     """Which definitions the doors reach, and when they reach none."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_monthly_transfer_into_the_card_stays_on_its_own_day(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A repeat stating its own day does not follow the card's dates."""
         with app.app_context():
@@ -376,8 +383,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
 
             assert _live_dates(monthly) == before
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_cards_payment_stays_on_its_cards_dates(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The Visa's change of terms reaches no payment into the Amex."""
         with app.app_context():
@@ -392,8 +400,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
 
             assert _live_dates(into_amex) == _DUE_ON_27
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_archived_payment_is_not_regenerated(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """An archived definition recurs nowhere, and a pass would retire its rows.
 
@@ -426,8 +435,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
                 )
             ) == as_found
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_save_that_moves_no_date_runs_no_pass(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """A new credit limit: nothing regenerated, nothing asked, the terms saved."""
         with app.app_context():
@@ -456,8 +466,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             assert version.credit_limit == Decimal("9000.00")
             assert _live_dates(template) == _DUE_ON_27
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_owner_with_no_baseline_scenario_still_saves(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """No baseline: no pass can run, and the terms are saved as ever."""
         with app.app_context():
@@ -474,8 +485,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             assert _due_days(card) == [(_TERMS_FROM, 20)]
             assert _live_dates(template) == _DUE_ON_27
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_first_terms_of_a_dormant_card_ask_nothing(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """No terms, so no repeat could follow them: the save only saves."""
         with app.app_context():
@@ -493,8 +505,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
 class TestATypedOverPaymentIsAskedAboutFirst:
     """The ruling's second sentence."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_asking_saves_nothing(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The first post asks: the terms and every row stand as they were."""
         with app.app_context():
@@ -520,8 +533,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert _live_dates(template) == _DUE_ON_27
             assert _figure(typed, seed_user) == Decimal("300.00")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_move_drops_the_figure_and_leaves_one_payment_on_the_new_date(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The row leaves Feb 27; Feb 20 is the one February payment, at $200.00.
 
@@ -576,8 +590,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert _live_dates(template) == _DUE_ON_20
             assert db.session.get(Transfer, typed) is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_keep_leaves_the_row_and_the_new_date_gets_its_own(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Keep is the page's default: $300.00 stays on Feb 27, beside Feb 20's $200.00."""
         with app.app_context():
@@ -597,8 +612,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert kept.is_override is True
             assert _figure(typed, seed_user) == Decimal("300.00")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_typed_over_payment_on_a_date_that_did_not_move_is_not_asked_about(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """From Mar 1: Feb 27 is still a due date, so nothing asks, and it stands."""
         with app.app_context():
@@ -615,8 +631,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert date(2026, 3, 20) in _live_dates(template)
             assert _figure(typed, seed_user) == Decimal("300.00")
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_row_kept_on_an_old_date_is_not_asked_about_again(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The second change: Feb 27 was no due date before it, so nothing it moved.
 
@@ -642,8 +659,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert date(2026, 2, 22) in _live_dates(template)
             assert date(2026, 2, 20) not in _live_dates(template)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_remove_door_asks_too_and_its_apply_removes(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A version removed moves Apr 20 back to Apr 27: asked, then applied."""
         with app.app_context():
@@ -673,8 +691,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert _live_dates(template) == _DUE_ON_27
             assert db.session.get(Transfer, typed) is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_one_page_asks_about_every_payment_into_the_card(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Two payments into one card: each named, each answered on its own."""
         with app.app_context():
@@ -708,8 +727,9 @@ class TestATypedOverPaymentIsAskedAboutFirst:
 class TestADeletedPaymentIsNamedAndOfferedNoDecision:
     """Its date moved, so the new date gets a payment whichever way it is answered."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_it_is_named_first_with_no_buttons(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A page of only deleted rows: no radio, no bulk buttons, and nothing saved."""
         with app.app_context():
@@ -729,8 +749,9 @@ class TestADeletedPaymentIsNamedAndOfferedNoDecision:
             assert "for the amount you typed" not in text
             assert _due_days(card) == [(_TERMS_FROM, 27)]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_apply_leaves_it_deleted_and_the_new_date_gets_a_payment(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """It stays deleted on Feb 27; Feb 20 gets the payment the page said it would."""
         with app.app_context():
@@ -745,8 +766,9 @@ class TestADeletedPaymentIsNamedAndOfferedNoDecision:
             assert _live_dates(template) == _DUE_ON_20
             assert db.session.get(Transfer, gone).is_deleted is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_crafted_decision_cannot_restore_it(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The page offers no decision on it, and a post naming one is ignored."""
         with app.app_context():
@@ -760,8 +782,9 @@ class TestADeletedPaymentIsNamedAndOfferedNoDecision:
 
             assert db.session.get(Transfer, gone).is_deleted is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_payment_typed_over_and_then_deleted_reads_as_deleted(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The pass holds it as typed over; to the owner it is a deleted payment."""
         with app.app_context():
@@ -779,8 +802,9 @@ class TestADeletedPaymentIsNamedAndOfferedNoDecision:
             _apply(auth_client, page)
             assert db.session.get(Transfer, typed).is_deleted is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_deleted_payment_on_a_date_that_did_not_move_is_not_named(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """From Mar 1: Feb 27 is still a due date, its deletion holds, nothing asks."""
         with app.app_context():
@@ -800,8 +824,9 @@ class TestADeletedPaymentIsNamedAndOfferedNoDecision:
 class TestWhatTheDoorsDoNotMove:
     """The owner's records, and a refusal from the transfer service."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_payment_holding_a_note_stays_and_is_reported(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A note is retained on its date, and the new date still gets a row."""
         with app.app_context():
@@ -819,13 +844,14 @@ class TestWhatTheDoorsDoNotMove:
 
             assert response.status_code == 302
             flashes = _flashes(auth_client)
-            assert any("purchases or notes recorded" in f for f in flashes)
+            assert any(LEFT_IN_PLACE in f for f in flashes)
             assert "Card terms saved." in flashes
             assert db.session.get(Transfer, noted).occurs_on == date(2026, 2, 27)
             assert date(2026, 2, 20) in _live_dates(template)
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_refused_row_rolls_the_change_back_whole(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The paying account became a card: the new rows are refused, in words.
 
@@ -876,4 +902,3 @@ class TestTheScheduleSaysWhenAStatementFallsDue:
             assert schedule.falls_due_on(date(2026, 3, 6)) is True
             assert schedule.falls_due_on(date(2026, 3, 19)) is True
             assert schedule.falls_due_on(date(2026, 3, 7)) is False
-

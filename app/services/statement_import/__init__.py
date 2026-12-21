@@ -81,6 +81,7 @@ from ._balance import (
     bank_balance_on,
     bank_daily_movements,
     bank_levels,
+    bank_record,
     covered_runs,
     fold_bank_balances,
 )
@@ -155,6 +156,7 @@ __all__ = [
     "bank_balance_on",
     "bank_daily_movements",
     "bank_levels",
+    "bank_record",
     "carries_running_balance",
     "covered_runs",
     "delete_import",

@@ -589,10 +589,9 @@ class TestWhetherAStatementReconcilesTheSPAN:
         between this span and "reconciled".*
 
         **Each import's stored period is its own LINE EXTREMES**, which is what
-        ``statement_import._record`` writes; an adversarial review caught a
-        first version seeding a period wider than its lines, a shape no
-        production writer can produce, so the control was graded on a state
-        that cannot occur.
+        the checking file declares; an adversarial review caught a first
+        version seeding a period wider than its lines, which no reader could
+        write until the card's (``test_bank_agreement/test_the_declared_days``).
         """
         with app.app_context():
             account = _opened_on(seed_user, date(2026, 2, 28))
@@ -710,13 +709,10 @@ class TestWhetherAStatementReconcilesTheSPAN:
         Since plan step balance:X-f3c-2b-2c every drawn day after the books
         open that an import covers is compared (rulings **R-BAL285**,
         **R-BAL291**), so a books day goes imported and uncompared only where
-        the comparison does not DRAW it; and the
-        checking adapter (``statement_import._secu_csv``) declares each
-        window as its own first and last line days, so a window reaching past
-        its lines is not a state the import door writes -- the GAP case above
-        records a review rejecting exactly that fixture.  One mis-dated line
-        is enough to stretch a statement past the bound, which is why the
-        page draws one.
+        the comparison does not DRAW it; and it draws every day a file
+        declares, line or none (finding **plan#1516**), so the bound is all
+        that leaves one out.  One mis-dated line is enough to stretch a
+        statement past the bound, which is why the page draws one.
         """
         with app.app_context():
             _assert_balance(seed_user, db, "925.00", date(2026, 3, 3))

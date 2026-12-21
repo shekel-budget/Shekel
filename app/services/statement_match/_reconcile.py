@@ -636,7 +636,7 @@ def reconcile_page(
             is the rule every read pass in this project is held to; a producer
             below the route takes one and never derives its own.
         agreement: The account's :class:`~app.services.bank_agreement
-            .BankAgreement`, or ``None`` when it holds no recorded line.
+            .BankAgreement`, or ``None`` when no statement is imported.
             Passed in for the same reason: it needs a
             :class:`~app.services.balance_at.BalanceContext`, and only a route
             builds one of those either.

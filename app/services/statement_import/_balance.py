@@ -210,7 +210,7 @@ class RecordedRun:
 class BankBalances:
     """A fold of the bank's own record, already sampled.
 
-    **TOTAL** (ruling **R-BAL65**): an account with no recorded line has no
+    **TOTAL** (ruling **R-BAL65**): an account no import covers has no
     run, one whose runs reach no standing bank level has runs that anchor on
     nothing, and neither is a ``None`` a reader must branch on -- "the bank's
     record prices no day" is ``balances`` being empty.
@@ -815,6 +815,64 @@ def _run_pricing(
     return next((run for run in runs if run.prices(day)), None)
 
 
+@dataclass(frozen=True)
+class BankRecord:
+    """Everything the bank's own record says of one account, read ONCE.
+
+    **Held apart from its samples** (finding **plan#1516**), because one
+    reader has to see which days the files declare before it can say which
+    days to price: :func:`~app.services.bank_agreement.bank_agreement` draws
+    its days from :attr:`runs`.  Asking the windows first and folding after
+    would read them twice, and an import committed between the two reads would
+    price days the first read never drew.
+
+    Attributes:
+        runs: Every recorded run, as :class:`BankBalances` carries them.
+        days: The ascending distinct days carrying a recorded line.
+        cumulative: The running total through each of them.
+    """
+
+    runs: "list[RecordedRun]"
+    days: "list[date]"
+    cumulative: "list[Decimal]"
+
+    def sampled_at(self, days: "Iterable[date]") -> BankBalances:
+        """Return what the record says the account held on each of *days*.
+
+        Args:
+            days: The days to sample, in any order; duplicates are harmless.
+
+        Returns:
+            The :class:`BankBalances`; see :func:`fold_bank_balances`.
+        """
+        balances: "dict[date, Decimal]" = {}
+        for day in days:
+            run = _run_pricing(self.runs, day)
+            if run is not None:
+                balances[day] = _walked(
+                    run.anchor, self.days, self.cumulative, day,
+                )
+        return BankBalances(runs=self.runs, balances=balances)
+
+
+def bank_record(account_id: int) -> BankRecord:
+    """Return the bank's own record of *account_id*, before any day is sampled.
+
+    Args:
+        account_id: The account to read.
+
+    Returns:
+        The :class:`BankRecord`.  An account no import covers has no run and
+        no day.
+    """
+    days, cumulative = _recorded_day_totals(account_id)
+    return BankRecord(
+        runs=_recorded_runs(account_id, days, cumulative),
+        days=days,
+        cumulative=cumulative,
+    )
+
+
 def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
     """Return what the bank's own record says the account held on each day.
 
@@ -826,8 +884,8 @@ def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
         The :class:`BankBalances` -- every recorded run, and a figure for each
         requested day some run's anchor REACHES.  A day no run prices is
         absent from :attr:`BankBalances.balances`; an account whose runs hold
-        no standing bank level prices none, and one with no recorded line has
-        no run.  Never ``None`` (ruling **R-BAL65**).
+        no standing bank level prices none, and one no import covers has no
+        run.  Never ``None`` (ruling **R-BAL65**).
 
     **An anchor's own day is always answered**, which is the fold's fixed
     point and worth stating because it is what makes the walk checkable: at
@@ -836,14 +894,7 @@ def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
     way -- and there the answer is the walk's, which is exactly what the
     checkpoint compares the statement's figure to.
     """
-    recorded, cumulative = _recorded_day_totals(account_id)
-    runs = _recorded_runs(account_id, recorded, cumulative)
-    balances: "dict[date, Decimal]" = {}
-    for day in days:
-        run = _run_pricing(runs, day)
-        if run is not None:
-            balances[day] = _walked(run.anchor, recorded, cumulative, day)
-    return BankBalances(runs=runs, balances=balances)
+    return bank_record(account_id).sampled_at(days)
 
 
 def bank_balance_on(account_id: int, day: date) -> "Decimal | None":

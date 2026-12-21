@@ -412,8 +412,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 6 days run from Mar 1, 2026 to Mar 6, 2026." in said
             assert (
-                "2 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "2 of them fall outside every statement you have imported"
+                in said
             )
             assert "fall inside an imported statement" not in said
 
@@ -466,8 +466,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 789 days run from Jan 5, 2024 to Mar 3, 2026." in said
             assert (
-                "781 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "781 of them fall outside every statement you have imported"
+                in said
             )
             assert (
                 "6 of them fall inside an imported statement but could not be"

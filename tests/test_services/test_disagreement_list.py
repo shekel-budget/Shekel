@@ -128,11 +128,10 @@ class TestTheRulingsWorkedExample:
         own first..last line day, so ``-10.00`` on Jan 1 (before the books)
         and ``-5.00`` on Mar 31 (with its ``5.00`` row) are what make that
         window.  Without them Feb 2-9 and Mar 8-31 would lie in no window and
-        read as no statement yet; and a source DECLARING Jan 1 - Mar 31
-        without them would leave those days covered and never compared,
-        because the comparison draws only from the first recorded line to
-        the last -- finding **bank_import:BI-513**'s shape.  Either way, a
-        different list.
+        read as no statement yet, a different list.  A source DECLARING
+        Jan 1 - Mar 31 needs neither (finding **plan#1516**), which
+        :meth:`test_a_statement_that_DECLARES_its_days_needs_no_edge_lines`
+        builds.
 
         Between them: the bank's ``-400.00`` card payment on Feb 10 and its
         ``-120.00`` electric bill on Mar 7.  As BUILT, the app holds three
@@ -194,6 +193,52 @@ class TestTheRulingsWorkedExample:
             assert listing.books.imported == 58
             assert listing.books.disagreeing == 4
             assert listing.books.reconciles is False
+            _assert_partition(listing)
+
+    def test_a_statement_that_DECLARES_its_days_needs_no_edge_lines(
+        self, app, seed_user, seed_periods, db,
+    ):
+        """The ruling's example from a card's file: the same stretches, quiet edges.
+
+        The statement declares Jan 1 - Mar 31 and holds only its two lines,
+        Feb 10 and Mar 7, so the books days before the first and after the
+        last (Feb 2-9, Mar 8-31) carry no line.  Every one was imported, so
+        every one is compared and agrees.  *They read "not compared" until
+        finding* **plan#1516** *was fixed, and the span could never
+        reconcile.*  Books: ``1000.00 - 395.00 - 120.00 = 485.00``.
+        """
+        with app.app_context():
+            account = _opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
+            _seed_import(
+                db, account, period=(date(2026, 1, 1), date(2026, 3, 31)),
+                lines=[(date(2026, 2, 10), "-400.00"),
+                       (date(2026, 3, 7), "-120.00")],
+            )
+            for period, amount, day in (
+                (seed_periods[2], "110.00", date(2026, 2, 11)),
+                (seed_periods[2], "135.00", date(2026, 2, 11)),
+                (seed_periods[2], "150.00", date(2026, 2, 11)),
+                (seed_periods[4], "120.00", date(2026, 3, 5)),
+            ):
+                _settle(seed_user, period, amount, day, account=account)
+            _assert_balance(
+                seed_user, db, "485.00", date(2026, 3, 31), account=account,
+            )
+            db.session.commit()
+
+            listing = _listed(seed_user, account)
+
+            assert _shape(listing) == [
+                (_AGREES, date(2026, 2, 2), date(2026, 2, 9)),
+                (_DISAGREES, date(2026, 2, 10), date(2026, 2, 11)),
+                (_AGREES, date(2026, 2, 12), date(2026, 3, 4)),
+                (_DISAGREES, date(2026, 3, 5), date(2026, 3, 5)),
+                (_AGREES, date(2026, 3, 6), date(2026, 3, 6)),
+                (_DISAGREES, date(2026, 3, 7), date(2026, 3, 7)),
+                (_AGREES, date(2026, 3, 8), date(2026, 3, 31)),
+            ]
+            # Feb 2 through Mar 31: 27 days of February and 31 of March.
+            assert (listing.books.day_count, listing.books.compared) == (58, 58)
             _assert_partition(listing)
 
     def test_each_disagreeing_day_names_what_differs(

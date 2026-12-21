@@ -502,7 +502,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
 
         response = auth_client.get(_url(seed_user["account"].id))
 
-        assert b"lines run to" in response.data
+        assert b"statements run to" in response.data
         assert str(beyond).encode() in response.data
 
     def test_the_TRUE_UP_is_its_own_column(

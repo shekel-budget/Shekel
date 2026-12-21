@@ -121,10 +121,13 @@ class CardDate:
             where it has none.
         after: The day of the last balance typed for the card that the payment is
             known not to be in, or ``None`` (:mod:`._card_dates`).
+        held_on: The day of the first balance typed since that one that holds the
+            payment by its own date, or ``None`` where none does.
     """
 
     own: date | None
     after: date | None
+    held_on: date | None = None
 
     def keeps(self, left_on: date) -> date:
         """Return the day the card counts the payment from.
@@ -134,6 +137,13 @@ class CardDate:
         closed that date: it is then the day the money left.  Never before that
         balance's day, whichever day the other account shows.
 
+        **Nor after a balance typed since that already holds it** (task plan#5129).
+        The plan has it inside that one from its own date or the day of the balance
+        it came after, the later (``balance_at._cash_plan._day_it_counts_from``), and
+        marking it moves nothing: $300.00 not in the $800.00 typed Jan 17, $500.00
+        typed Jan 19, marked paid Jan 20, and the card still owes $500.00.  Counted
+        from Jan 20 it came off the $500.00 a second time.
+
         Args:
             left_on: The day the money had left the other account by.
 
@@ -141,7 +151,11 @@ class CardDate:
             The day.
         """
         day = left_on
-        if self.own is not None and (self.after is None or self.own > self.after):
+        if self.own is not None and (
+            self.after is None
+            or self.own > self.after
+            or (self.held_on is not None and left_on > self.held_on)
+        ):
             day = min(self.own, left_on)
         return day if self.after is None else max(day, self.after)
 

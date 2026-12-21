@@ -295,6 +295,49 @@ class TestALaterChangeKeepsIt:
             ]
         assert days == [Decimal("800.00"), Decimal("300.00"), Decimal("300.00")]
 
+    def test_marked_after_that_later_balance_it_stays_in_it(
+        self, client, seed_user, card, payoff,
+    ):
+        """$500.00 over the unpaid row, $300.00 typed Jan 24, Paid Jan 27: still $300.00 owed.
+
+        Marking it moves nothing on the card (task plan#5129), so it counts from Jan 17, the
+        day it did unmarked.  Checking: 1,000 - 500 - 300 = $200.00 on Jan 30.  The control,
+        measured at 1acc8d187, dated it Jan 27: 300 - 500 = -$200.00 owed, and Jan 30 asked
+        $0.00, so checking read $500.00.
+        """
+        row, _ = _marked(client, card, payoff)
+        _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
+        _saved(client, row, amount="500.00")
+        with _held_at(_JAN_24):
+            _true_up(card, "300.00", _JAN_24)
+        _paid_on(_JAN_27, row)
+
+        with _held_at(_JAN_27):
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
+                Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
+            )
+        assert _sides(row)[card.id][0] == _JAN_17
+
+    def test_set_back_and_paid_again_after_a_later_balance(
+        self, client, seed_user, card, payoff,
+    ):
+        """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27: $500.00 owed.
+
+        The $500.00 already held the $300.00.  Checking: 1,000 - 300 - 500 = $200.00 on Jan
+        30.  The control, measured at 1acc8d187: $200.00 owed, and checking $500.00.
+        """
+        row, _ = _marked(client, card, payoff)
+        _saved(client, row, settled_amount="300.00")
+        with _held_at(_JAN_24):
+            _true_up(card, "500.00", _JAN_24)
+        _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
+        _paid_on(_JAN_27, row)
+
+        with _held_at(_JAN_27):
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
+                Decimal("200.00"), Decimal("500.00"), Decimal("500.00"),
+            )
+
     @pytest.mark.parametrize("days", [(_JAN_16, _JAN_17), (_JAN_19, _JAN_19)])
     def test_a_bank_line_on_checking(self, client, seed_user, card, payoff, days):
         """Checking's bank shows Jan 16 or Jan 19: still $0.00, never before the balance's day."""

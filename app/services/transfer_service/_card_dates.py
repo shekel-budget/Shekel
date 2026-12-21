@@ -46,6 +46,7 @@ from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
     cash_anchor_facts,
+    statement_coverage,
     transfer_amount_rule,
 )
 from app.services.payoff_row import is_payoff_row
@@ -98,10 +99,36 @@ def _card_date(
     opened_on = card_books_open_on(account)
     if opened_on is None:
         return None
+    own = tick_day_on_a_card(leg, opened_on=opened_on)
+    if after is None:
+        return CardDate(own=own, after=None)
     return CardDate(
-        own=tick_day_on_a_card(leg, opened_on=opened_on),
-        after=None if after is None else after.observed_on,
+        own=own, after=after.observed_on, held_on=_held_since(account, after, own),
     )
+
+
+def _held_since(
+    card: Account, after: CashAnchorFact, own: date | None,
+) -> date | None:
+    """Return the day of the first balance typed since *after* that holds a payment.
+
+    Asked of the card's one clearing rule
+    (:meth:`~app.services.cash_ledger.StatementCoverage.first_after`), the one the plan
+    reads for the same payment before it is marked.
+
+    Args:
+        card: The card.
+        after: The last balance the payment is not in.
+        own: The payment's own date, or ``None``, which no balance holds it by.
+
+    Returns:
+        That balance's day, or ``None`` where none holds it.
+    """
+    if own is None:
+        return None
+    balances = statement_coverage(cash_anchor_facts(card.id))
+    holder = balances.first_after(after.anchor_id, own)
+    return None if holder is None else balances.day_of(holder)
 
 
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:

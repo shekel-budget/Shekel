@@ -304,6 +304,21 @@ class TestACardKeepsThePaymentsOwnDate:
             _day(EARLY, OBSERVED), TODAY, CardDate(own=EARLY, after=LATE),
         ) == _day(LATE, BORROWED)
 
+    @pytest.mark.parametrize("held_on, expected", [
+        (TODAY, TODAY),
+        (LATE, EARLY),
+        (None, TODAY),
+    ])
+    def test_a_balance_typed_since_that_holds_it_keeps_it(self, held_on, expected):
+        """Its own date is its balance's day, EARLY, and it is pressed TODAY.
+
+        Held by a balance typed LATE, before the press, it stays inside that one, on EARLY.
+        One typed TODAY closes over the press day itself, and with none it is the press day.
+        """
+        assert borrowed_day(
+            None, TODAY, CardDate(own=EARLY, after=EARLY, held_on=held_on),
+        ) == _day(expected, BORROWED)
+
     def test_with_no_date_of_its_own_it_takes_the_other_sides(self):
         """No date of its own and no balance named: the other side's day, as off a card."""
         assert borrowed_day(

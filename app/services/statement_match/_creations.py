@@ -152,6 +152,28 @@ class PurchaseDestination:
         """
         return self.is_placed
 
+    def is_the_envelope(self, wanted: "NewEnvelope") -> bool:
+        """Return whether this is already the envelope *wanted* would create.
+
+        **The whole answer, never just its name**: two answers spelling one
+        word under two categories are two budget lines, and filing into the
+        other would put spending under a category the owner did not pick.  A
+        recurring definition's row is never it (:attr:`names_no_cadence`).
+        The label is not compared: it appends the pay-period span for a reader.
+
+        Args:
+            wanted: The envelope asked for.
+
+        Returns:
+            Whether filing into this row is what creating *wanted* here would
+            have been a second copy of.
+        """
+        return (
+            self.name == wanted.name
+            and self.category_id == wanted.category_id
+            and self.names_no_cadence
+        )
+
     @property
     def label(self) -> str:
         """Return what to call this destination on screen.
@@ -337,10 +359,13 @@ class NewEnvelope:
 class PurchaseCreation:
     """What the owner submitted to turn one bank line into a purchase.
 
-    Ids and a name, and deliberately no figure and no day: :mod:`._create`
-    takes both days and the amount from the recorded LINE, inside the same
-    transaction, so a stale page cannot commit a number the bank did not state.
-    The same reason :class:`MatchSubmission` carries ids only.
+    **What to write is ids and a name, with no figure and no day**:
+    :mod:`._create` takes both days and the amount from the recorded LINE,
+    inside the same transaction, so a stale page cannot commit a number the
+    bank did not state.  **What the page showed travels beside it**
+    (:attr:`reviewed_line`, :attr:`separate_from`) and is only ever compared
+    (:meth:`~._adding.AddPass.reject_unreviewed`), as the reviewed rows of a
+    :class:`~._submission.MatchSubmission` are.
 
     **Exactly one destination arm is set**, and :mod:`._create` refuses every
     other shape rather than preferring one -- a door that silently picked an
@@ -368,7 +393,7 @@ class PurchaseCreation:
             where the paycheck holds none of its rows (leaf 7b-3).
         reviewed_line: The bank line as the card showed it, its made day
             included, or ``None`` where no card did: a standing rule filed it,
-            or the page did not say.
+            or the page did not say, which the door refuses.
         separate_from: The rows the owner was shown and answered are not this
             line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
             where they answered nothing.
@@ -380,6 +405,23 @@ class PurchaseCreation:
     template_id: "int | None" = None
     reviewed_line: "ReviewedLine | None" = None
     separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+    @property
+    def select_value(self) -> str:
+        """Return which option of the destination control says this.
+
+        :attr:`~._placement.Placement.select_value`'s answer for an ADD that
+        was submitted rather than suggested, so a card drawn again opens on
+        what its owner picked.
+
+        Returns:
+            The option's value.
+        """
+        if self.new_envelope is not None:
+            return NEW_ENVELOPE
+        if self.template_id is not None:
+            return place_token(self.template_id)
+        return str(self.transaction_id)
 
 
 @dataclass(frozen=True)

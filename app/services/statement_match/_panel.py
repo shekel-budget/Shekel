@@ -68,17 +68,24 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ._creations import NEW_ENVELOPE
 from ._rules import is_inflow
 from ._verbs import Verb, VerbOffer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from ._creations import PurchaseDestination
+    from ._creations import (
+        IncomeCreation,
+        NewEnvelope,
+        PurchaseCreation,
+        PurchaseDestination,
+    )
     from ._leftovers import CreatableLine
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
     from ._subjects import CandidateRow
+    from ._submission import ReviewedRow
 
 
 class AddAct(enum.Enum):
@@ -171,9 +178,16 @@ class AddTab:
     #: envelope's.  Required, because the pane says *no category* for ``None``:
     #: it said so over a rule that named one until task#5115.
     income_category: "str | None"
+    #: The ADD this card was pressed on and refused, which the pane is drawn
+    #: from in place of the rule's suggestion (**R-BI3**,
+    #: :mod:`._came_back`), or ``None`` on a card nobody has pressed.
+    refused: "PurchaseCreation | IncomeCreation | None" = None
 
     @classmethod
-    def for_purchase(cls, item: "CreatableLine") -> "AddTab":
+    def for_purchase(
+        cls, item: "CreatableLine",
+        refused: "PurchaseCreation | None" = None,
+    ) -> "AddTab":
         """Return what ADD offers for one line it would file as a purchase.
 
         The one builder of it, for the card and for the list its pane asks for
@@ -181,6 +195,7 @@ class AddTab:
 
         Args:
             item: The line, its destinations and what a rule comes to for it.
+            refused: See :attr:`refused`.
 
         Returns:
             The :class:`AddTab`.
@@ -196,7 +211,47 @@ class AddTab:
             # bank's sign convention this package has.
             records_a_refund=is_inflow(item.line.amount),
             income_category=None,
+            refused=refused,
         )
+
+    @property
+    def chosen(self) -> "str | None":
+        """Return which option the purchase pane's destination control opens on.
+
+        Returns:
+            What the owner had picked, on a card that came back; else what the
+            merchant's rule suggests; else ``None``, for none.
+        """
+        if self.refused is not None:
+            return self.refused.select_value
+        return None if self.placement is None else self.placement.select_value
+
+    @property
+    def opens_on_a_new_envelope(self) -> bool:
+        """Return whether :attr:`chosen` is the new-envelope option."""
+        return self.chosen == NEW_ENVELOPE
+
+    @property
+    def new_envelope(self) -> "NewEnvelope | None":
+        """Return what the new envelope's own two fields open filled with.
+
+        Returns:
+            What the owner had typed, on a card that came back asking for one;
+            else the envelope the merchant's rule would make; else ``None``.
+        """
+        if self.refused is not None and self.refused.new_envelope is not None:
+            return self.refused.new_envelope
+        return None if self.placement is None else self.placement.new_envelope
+
+    @property
+    def separate_from(self) -> "frozenset[ReviewedRow]":
+        """Return the rows the owner has already said this line is not.
+
+        Returns:
+            Them, on a card that came back; else none.  The box is drawn ticked
+            only where they still answer for every row listed.
+        """
+        return frozenset() if self.refused is None else self.refused.separate_from
 
     @property
     def separate_words(self) -> str:

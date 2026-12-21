@@ -19,18 +19,17 @@ from app.services.statement_match import (
     MatchSubmission,
     ReviewedBatch,
     ReviewedLine,
-    record_income_from_line,
     review_set,
 )
 
 from tests.test_services.test_statement_match._builders import (
+    add_income,
     a_bank_line,
     a_later_period,
     a_purchase,
     a_rule,
     a_scope,
     a_transaction,
-    an_answers,
     an_import,
 )
 from tests._test_helpers import last_covered_day
@@ -111,10 +110,7 @@ class TestWhatItRefuses:
         )
 
         with pytest.raises(ValidationError):
-            record_income_from_line(
-                IncomeCreation(line_id=theirs.id), a_scope(seed_user),
-                an_answers(seed_user),
-            )
+            add_income(seed_user, IncomeCreation(line_id=theirs.id))
 
         assert _rows(seed_user) == []
 

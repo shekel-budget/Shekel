@@ -1,0 +1,164 @@
+"""An ADD that was refused, drawn again as the owner left it.
+
+Card step#4856, under ruling **bank_import:R-BI3**: a form that answers a press
+gives back what was submitted wherever it is still on offer.  An ADD is refused
+where the books may already hold the line, and the owner then has rows to look
+at and the same envelope to file it in, so the card comes back open on ADD with
+that envelope picked and those rows listed (:func:`~._cards.creatable_card`).
+
+**What was submitted can have become something else by the time it is drawn.**
+Two lines filed under one new envelope reach one envelope: the first makes it
+and the second joins it.  Where the first lands and the second is refused, the
+second still says *a new envelope*, and pressed again as it stands it would make
+another beside the one its press just made.  So a refused ADD is aimed again at
+what its destination is now (:func:`aimed_again`), once, and everything the card
+draws for it reads the answer: the option its control opens on and the rows its
+list searches.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
+data out, no Flask import, no query.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from ._batch import ReviewedBatch
+    from ._creations import IncomeCreation, PurchaseCreation
+    from ._leftovers import CreatableLine, RecordableInflow
+    from ._opened import OpenedAsk
+    from ._outcome import BatchOutcome
+    from ._placement import Placement
+
+
+@dataclass(frozen=True)
+class FormEcho:
+    """What a request's form holds for the cards the page is about to draw.
+
+    Attributes:
+        opened: The one card whose MATCH pane is drawn in the document, and
+            what was submitted for it (:class:`~._opened.OpenedAsk`), or
+            ``None``.
+        refused_adds: Every ADD this request submitted that was refused
+            (:func:`refused_adds`).  Empty for a request that pressed nothing.
+    """
+
+    opened: "OpenedAsk | None" = None
+    refused_adds: "tuple[PurchaseCreation | IncomeCreation, ...]" = ()
+
+    def refused_for(
+        self, kind: type, item: "CreatableLine | RecordableInflow",
+    ) -> "PurchaseCreation | IncomeCreation | None":
+        """Return the refused ADD one line's card is drawn again from.
+
+        Only where the line still has that ADD to go back to.  A press can be
+        refused because the line has since become something else: its paycheck
+        is gone and nothing may add it, or its merchant was answered for and a
+        deposit is a refund now.  Its card is then drawn as a fresh page draws
+        it, and the receipt says why the press did nothing.
+
+        Args:
+            kind: What the card's own ADD submits, :class:`~._creations
+                .PurchaseCreation` or :class:`~._creations.IncomeCreation`.
+            item: The line as this pass offers it.
+
+        Returns:
+            The ADD as submitted, or ``None``.
+        """
+        if item.withheld is not None:
+            return None
+        return next(
+            (
+                add for add in self.refused_adds
+                if add.line_id == item.line.line_id and isinstance(add, kind)
+            ),
+            None,
+        )
+
+
+def refused_adds(
+    batch: "ReviewedBatch", outcome: "BatchOutcome",
+) -> "tuple[PurchaseCreation | IncomeCreation, ...]":
+    """Return the ADDs one pass submitted and refused, as they were submitted.
+
+    Args:
+        batch: The pass.
+        outcome: What it did.
+
+    Returns:
+        Them, in the order the doors ran.
+    """
+    refused = {
+        line_id for item in outcome.refused for line_id in item.line_ids
+    }
+    return tuple(
+        add for add in batch.creations + batch.incomes
+        if add.line_id in refused
+    )
+
+
+def aimed_again(
+    refused: "PurchaseCreation", item: "CreatableLine",
+) -> "PurchaseCreation":
+    """Return a refused ADD naming what its destination has since become.
+
+    Args:
+        refused: The ADD, as submitted.
+        item: The same line as this pass offers it, with the envelopes it could
+            go in and what the merchant's rule comes to for it.
+
+    Returns:
+        The same ADD with one of these for a destination:
+
+        * the envelope of that name and category this paycheck now holds, where
+          a new one was asked for (:meth:`~._creations.PurchaseDestination
+          .is_the_envelope`, the test a rule's own new envelope is put to);
+        * what the merchant's rule comes to now, where it names the definition
+          that was asked for, or, where the paycheck holds no row of it yet, the
+          definition a new envelope of that name has become;
+        * otherwise what was submitted.  Where that is no longer on offer the
+          control has no such option and opens on none.
+    """
+    if refused.new_envelope is not None:
+        made = [
+            destination for destination in item.destinations
+            if destination.is_the_envelope(refused.new_envelope)
+        ]
+        if len(made) == 1:
+            return replace(
+                refused, new_envelope=None,
+                transaction_id=made[0].transaction_id,
+            )
+    placement = item.placement
+    if placement is None or not _is_what_was_asked_for(refused, placement):
+        return refused
+    now = placement.creation_for(refused.line_id)
+    return refused if now is None else replace(
+        now, reviewed_line=refused.reviewed_line,
+        separate_from=refused.separate_from,
+    )
+
+
+def _is_what_was_asked_for(
+    refused: "PurchaseCreation", placement: "Placement",
+) -> bool:
+    """Return whether a rule now files where a refused ADD was aimed.
+
+    Args:
+        refused: The ADD, as submitted.
+        placement: What the merchant's rule comes to for its line.
+
+    Returns:
+        Whether both name one definition, or the rule places the definition
+        that the ADD asked for by name as a new envelope.  The name is all a
+        placed definition states, and the control names it on the card.
+    """
+    if refused.template_id is not None:
+        return refused.template_id == placement.definition_id
+    return (
+        refused.new_envelope is not None
+        and placement.places
+        and placement.home_name == refused.new_envelope.name
+    )

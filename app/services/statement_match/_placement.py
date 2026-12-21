@@ -492,17 +492,12 @@ def _new_envelope_placement(
                 f"it until you answer for {merchant} again."
             ),
         )
-    # **The whole answer, never just its name.**  A rule's answer is a name
-    # AND a category, and the within-press registry keys on both -- so matching
-    # the name alone here made the two halves of one rule disagree, and would
-    # have filed spending into a same-named envelope under a category the owner
-    # did not pick.  The label is not compared either: it appends the
-    # pay-period span for a reader.
+    wanted = NewEnvelope(
+        name=rule.envelope_name, category_id=rule.category_id,
+    )
     named = [
         destination for destination in offered
-        if destination.name == rule.envelope_name
-        and destination.category_id == rule.category_id
-        and destination.names_no_cadence
+        if destination.is_the_envelope(wanted)
     ]
     if len(named) == 1:
         return Placement(
@@ -520,9 +515,7 @@ def _new_envelope_placement(
         )
     return Placement(
         merchant=merchant, kind=PlacementKind.CREATE_NEW,
-        new_envelope=NewEnvelope(
-            name=rule.envelope_name, category_id=rule.category_id,
-        ),
+        new_envelope=wanted,
     )
 
 

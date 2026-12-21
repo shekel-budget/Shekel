@@ -53,8 +53,8 @@ from ._already_held import (
     IncomeHome,
     already_held,
 )
-from ._bars import BarredLine, CreationBars, MerchantAnswers
-from ._creations import PurchaseCreation
+from ._bars import BarredLine, MerchantAnswers
+from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
@@ -94,7 +94,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     screen renders eleven distinct things**, not because the value wants
     splitting.  Nine are cards the owner reads and acts in;
     :attr:`declined_lines` annotates two of them; and
-    :attr:`bars` is neither -- it is a pass-level fact about MERCHANTS,
+    :attr:`answers` is neither -- it is a pass-level fact about MERCHANTS,
     carried here because the question it answers is asked of every CARD and
     cannot be answered from any of the lists (its own entry below argues the
     placement).  *This said NINE over eight cards, and was already wrong by
@@ -246,12 +246,12 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             returned, which no answer files.  An ANSWERED merchant is on the merchants
             list instead (rulings **bank_import:R-GX** and **R-IC**).
         bounds: What this pass did NOT look at (:class:`ReviewBounds`).
-        bars: Which merchants may not become purchases and what this
-            account's sources say of them, carried up from
-            :attr:`~._leftovers.Leftovers.bars` verbatim (plan step
-            ``bank_import:X-gj-4b``; it was one set of merchants,
-            ``account_payments``, until task#5052 gave the card's
-            own statement words to read).  **It is the only fact here that is
+        answers: What the owner has said about this account's merchants, and
+            which of them may not become purchases
+            (:class:`~._bars.MerchantAnswers`), as this pass read them.  The
+            two ADD doors file by it, so what a card said a line would be
+            filed under and what the door files it under are one read
+            (:class:`~._adding.AddPass`).  **It is the only fact here that is
             about every card rather than about one of the lists**, and that is
             why it is on the pass instead of a field on a line value: ruling
             **bank_import:R-JI** shuts SKIP for the merchants a source files as
@@ -329,7 +329,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     recordable_inflows: "tuple[RecordableInflow, ...]"
     merchants: MerchantSection
     bounds: ReviewBounds
-    bars: CreationBars
+    answers: MerchantAnswers
     declined_lines: "dict[int, str]" = field(default_factory=dict)
 
     def offers_a_transfer_in(self, line: BankLine) -> bool:
@@ -409,22 +409,33 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             None,
         )
 
-    def held_if_added(self, creation: PurchaseCreation) -> "AlreadyHeld | None":
+    def held_if_added(
+        self, creation: "PurchaseCreation | IncomeCreation",
+    ) -> "AlreadyHeld | None":
         """Return what the books may already hold a line as, filed where it says.
 
         :attr:`~._leftovers.CreatableLine.already_held` searches the envelope
         the merchant's rule names.  The owner may file the line in another, and
         a purchase already in THAT one could be this line just as well
-        (ruling#5151), so it is searched beside the rule's.
+        (ruling#5151), so it is searched beside the rule's.  A deposit is filed
+        in no envelope, so what its card was drawn with is the whole answer.
 
         Args:
-            creation: The line, and where the owner would put it.
+            creation: The line, and what the owner would add it as.
 
         Returns:
             The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
-            could be this line, or where :meth:`creatable_line` has none for
-            it.
+            could be this line, or where this pass would not let ADD record the
+            line that way at all.
         """
+        if isinstance(creation, IncomeCreation):
+            return next(
+                (
+                    inflow.already_held for inflow in self.recordable_inflows
+                    if inflow.line.line_id == creation.line_id
+                ),
+                None,
+            )
         item = self.creatable_line(creation.line_id)
         if item is None:
             return None
@@ -854,9 +865,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),
-        # **Carried rather than re-read** (plan step ``bank_import:X-gj-4b``):
-        # the answers this pass was given hold them already.
-        bars=parts.bars,
+        answers=answers,
         held_rows=held_rows,
         # **What the owner's own rules came to for this pass** (finding
         # **N-359**), attached to the LINES rather than derived inside ruling

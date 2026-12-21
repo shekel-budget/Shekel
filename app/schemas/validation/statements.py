@@ -584,8 +584,7 @@ class StatementPurchaseSchema(BaseSchema):
     **One line and one destination, and no figure at all.**  The amount and
     both days come from the recorded LINE inside the same transaction
     (:mod:`app.services.statement_match._create`), so a stale page cannot
-    commit a number the bank did not state -- the same reason
-    :class:`StatementMatchSchema` beside it carries ids only.
+    commit a number the bank did not state.
 
     **The destination is ONE field naming one of two arms**
     (:class:`PurchaseDestination`), which is plan step X-f6a-3c-2's correction.

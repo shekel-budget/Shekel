@@ -190,6 +190,7 @@ owner has not accepted, and :mod:`._propose` cannot write at all.
 """
 
 from ._accept import AcceptedMatch, accept_match
+from ._adding import AddPass
 from ._bars import (
     BarredLine,
     CreationBar,
@@ -204,6 +205,7 @@ from ._release import (
     removals_by_match,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
+from ._came_back import FormEcho, refused_adds
 from ._container import MintedEnvelopes
 from ._candidates import (
     candidates_for,
@@ -334,6 +336,7 @@ __all__ = [
     "AcceptedGroup",
     "AcceptedRegister",
     "AcceptedMatch",
+    "AddPass",
     "AcceptedRow",
     "BankLine",
     "BatchOutcome",
@@ -412,6 +415,8 @@ __all__ = [
     "account_merchants",
     "accepted_register",
     "apply_reviewed",
+    "FormEcho",
+    "refused_adds",
     "as_reviewed",
     "as_reviewed_line",
     "awaiting_review_count",

@@ -10,18 +10,16 @@ from app.services.statement_match._accepted_view import (
     accepted_register,
 )
 from app.services.statement_match._verbs import Verb
-from app.services.statement_match._create import MintedEnvelopes
-from app.services.statement_match._creations import PurchaseCreation
 from app.services.statement_match._release import acts_of
 from app.services.statement_match._scope import no_period_refusal
 
 from tests.test_services.test_statement_match._builders import (
+    filed_by,
     a_bank_line,
     a_rule,
     a_scope,
     a_submission,
     a_transaction,
-    an_answers,
     an_envelope,
     an_import,
     an_unexplained_outflow,
@@ -153,15 +151,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
             sequence=0 if by_rule else 1,
         )
         db.session.commit()
-        return statement_match.create_purchase_from_line(
-            PurchaseCreation(
-                line_id=line.id, transaction_id=envelope.id,
-            ),
-            a_scope(seed_user),
-            MintedEnvelopes.none_yet(),
-            an_answers(seed_user),
-            applied_by_rule=by_rule,
-        )
+        return filed_by(seed_user, line, envelope, by_rule=by_rule)
 
     def test_each_settled_tab_renders_its_OWN_half_and_counts_it(
         self, app, db, seed_user,
@@ -243,13 +233,7 @@ class TestASettledActSaysWhichVerbItWas:
             seed_user, merchant="Walmart", amount="-12.34",
         )
         db.session.commit()
-        statement_match.create_purchase_from_line(
-            PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
-            a_scope(seed_user),
-            MintedEnvelopes.none_yet(),
-            an_answers(seed_user),
-            applied_by_rule=False,
-        )
+        filed_by(seed_user, line, envelope, by_rule=False)
         db.session.commit()
 
         card = _cards(_page(seed_user, Tab.EXPLAINED))[0]

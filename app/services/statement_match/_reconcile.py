@@ -90,6 +90,7 @@ from ._card_sections import (
     skip_sections,
     to_explain_sections,
 )
+from ._came_back import FormEcho
 from ._cards import CardKind, CardSection, LineCard, parked_card
 from ._hero import hero
 from ._last_import import last_import
@@ -620,7 +621,7 @@ def reconcile_page(
     agreement: "BankAgreement | None",
     tab: Tab,
     limit: "int | None" = REGISTER_LIMIT,
-    opened: "OpenedAsk | None" = None,
+    echo: FormEcho = FormEcho(),
 ) -> ReconcilePage:
     """Return everything the Reconcile page renders, for ONE of its tabs.
 
@@ -669,7 +670,10 @@ def reconcile_page(
             the developer's own account it reaches 171 of his 221 acts, so
             dropping it would put them out of reach rather than merely
             unlisted.
-        opened: The bank line whose MATCH pane renders IN the document
+        echo: What the request's form holds for the cards this draws
+            (:class:`~._came_back.FormEcho`).  Its refused ADDs are drawn again
+            as they were left.  Its ``opened`` is the bank line whose MATCH
+            pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
             **bank_import:R-KA**, plan step ``bank_import:X-gi-1``: the pane is
@@ -788,7 +792,7 @@ def reconcile_page(
     # that was a REPORT rather than a caption over cards; it went with the
     # queue at ``bank_import:X-gi-3``, and the premise is recorded here
     # because THIS figure still turns on it.
-    inbox = to_explain_sections(review)
+    inbox = to_explain_sections(review, echo)
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)
@@ -812,7 +816,7 @@ def reconcile_page(
         # deleted (**R-HU**), whose count is the union of two tabs.
         chips=_chips(review, transfers),
         books_bound=review.bounds.books,
-        opened=_opened_pane(scope, review, sections, opened),
+        opened=_opened_pane(scope, review, sections, echo.opened),
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),

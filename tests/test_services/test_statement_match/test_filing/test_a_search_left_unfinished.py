@@ -22,7 +22,7 @@ from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_rule,
     an_import,
-    no_bars,
+    nothing_said,
 )
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
@@ -163,7 +163,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # (plan step ``bank_import:X-gj-4b``): empty bars mean *nothing is
             # barred*, and that is the value that reads as safe.  This helper
             # exercises no SKIP and no card-payment merchant, so empty is honest.
-            bars=no_bars(),
+            answers=nothing_said(),
             proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),

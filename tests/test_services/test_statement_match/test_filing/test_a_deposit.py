@@ -430,11 +430,11 @@ class TestARuleWithholdsADepositThePassDidNotFinishLookingAt:
     hazard.
 
     **The two guards have DISJOINT fail sets, which is why one cannot stand in
-    for the other.**  ``arrivals_already_held_in`` tests the ROW's own span
-    (``expected_on .. expected_through``), so it sees only rows in the
-    deposit's pay period; the near tier reaches ACROSS periods by
-    ``DAY_WINDOW``.  A candidate row one period over is invisible to the first
-    and visible to the second -- which is the state this case stages.
+    for the other.**  ``already_held`` reads only the plans a recorded
+    statement could have shown (``_reads._could_have_been_shown``), and the one
+    line here is later than both rows; the near tier reaches back past it by
+    ``DAY_WINDOW``.  A row invisible to the first and visible to the second is
+    the state this case stages.
     """
 
     def test_a_deposit_a_tier_DECLINED_to_conclude_about_is_not_filed(

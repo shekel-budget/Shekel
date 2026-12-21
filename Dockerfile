@@ -94,12 +94,17 @@ COPY pyproject.toml uv.lock .python-version ./
 # its own source declares, with only the build tools pyproject.toml's
 # ``build-constraint-dependencies`` trust by hash (ruling#2494); its
 # ``require-build-hashes`` refuses a tool no hash there covers.  The venv
-# so holds what runs and nothing that only built it.
+# so holds what runs and nothing that only built it.  Nor the lock file uv
+# keeps in it while it works, empty and writable by every account (0666):
+# the venv is code, which no account but root writes (ruling#5386), and no
+# uv runs in the runtime image.  ``rm`` without ``-f``: a uv that stops making
+# the file fails the build, and this line is looked at again.
 RUN --mount=type=secret,id=inputs-proxy,env=https_proxy \
     --mount=type=secret,id=uv-settings,target=/etc/uv/uv.toml \
     --mount=type=secret,id=certificates,target=/etc/ssl/certs/ca-certificates.crt \
     uv sync --locked --compile-bytecode --no-install-project \
-        --no-default-groups --group server
+        --no-default-groups --group server \
+    && rm /opt/venv/.lock
 
 # -- Stage 2: Runtime -------------------------------------------------
 FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
@@ -133,12 +138,26 @@ RUN purelib="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))
     && rm -r "${purelib}"/pip "${purelib}"/pip-*.dist-info \
         "${scripts}"/pip "${scripts}"/pip3* "${bundled}"/pip-*.whl
 
-# Create the non-root user at a FIXED uid/gid.  1000 is what Debian's
-# useradd handed out anyway (production has run as uid 1000 since the
-# first deploy), and pinning it lets the USER line below be numeric,
-# which a host or orchestrator enforcing run-as-non-root can verify
-# without reading this image's /etc/passwd (hadolint DL3066).
-RUN groupadd --gid 1000 shekel && useradd --create-home --uid 1000 --gid 1000 shekel
+# Create the non-root user at a FIXED uid and gid, 65520, a number no
+# common Linux hands out (ruling#5382), so the app's processes are never a
+# login account's on the host.  It was 1000, what Debian's useradd hands out
+# first, and so the first person's account on most hosts: on production's
+# host, the developer's.  systemd leaves 65520-65533 unused and Debian
+# reserves 65000-65533; it is below 65536, so a rootless daemon's 65536-wide
+# range maps it; it is clear of 65532 (distroless's ``nonroot``) and 65533
+# (Alpine's ``nogroup``).  The number lets the USER line below be numeric,
+# which a host or orchestrator enforcing run-as-non-root can verify without
+# reading this image's /etc/passwd (hadolint DL3066).  ``--no-log-init``
+# keeps a high uid from writing a lastlog record sized by it (DL3046).
+#
+# The home folder and the app's code are root's, readable by every account
+# and writable by none but root (ruling#5386): a compromised app cannot change
+# its own code even where a host forgets the compose files' read-only root,
+# and the image runs under any uid a host picks.  WORKDIR makes both folders,
+# root's, 0755.
+RUN groupadd --system --gid 65520 shekel \
+    && useradd --system --no-log-init --uid 65520 --gid 65520 \
+        --home-dir /home/shekel --no-create-home shekel
 WORKDIR /home/shekel/app
 
 # Copy virtualenv from builder.  The venv carries the lock's runtime
@@ -190,11 +209,13 @@ ENV LC_ALL=C.UTF-8
 # answers every civil-day read (ruling#3857).
 ENV TZ=America/New_York
 
-# Copy application code.  entrypoint.sh ships in the build context (see
-# .dockerignore -- it is a must-ship file), so this single COPY already
-# places it at /home/shekel/app/entrypoint.sh with shekel ownership; no
-# separate COPY for it is needed.
-COPY --chown=shekel:shekel . .
+# Copy application code, root's (ruling#5386): each file keeps the build
+# context's mode, which every reader of the image needs to be world-readable,
+# and CI's ``image`` job reads the built image as its own user to check it.
+# entrypoint.sh ships in the build context (see .dockerignore -- it is a
+# must-ship file), so this single COPY already places it at
+# /home/shekel/app/entrypoint.sh; no separate COPY for it is needed.
+COPY . .
 
 # Ensure the static-files mount point exists.  /var/www/static is a
 # shared volume Nginx reads from.  Logs go to stdout (captured by
@@ -210,12 +231,17 @@ COPY --chown=shekel:shekel . .
 # image path on first creation) so scripts/deploy.sh's sentinel write runs as
 # the unprivileged shekel user without an in-line chown step.  See
 # audit finding F-022 and remediation Commit C-34.
+#
+# These two are the only paths the shekel user owns.  A volume made by an
+# image from before ruling#5382 is uid 1000's and stays so, since Docker
+# copies a path's owner only into an empty new volume: so the compose files
+# name both volumes anew (ruling#5383), and an update never meets one.
 RUN mkdir -p /var/www/static /home/shekel/app/state \
     && chown shekel:shekel /home/shekel/app/state /var/www/static
 
 # Numeric on purpose (DL3066); the passwd entry above still resolves it,
-# so HOME and ownership are those of the shekel user.
-USER 1000:1000
+# so HOME is the shekel user's.
+USER 65520:65520
 EXPOSE 8000
 
 # Health check: verify the app is responding and database is reachable.

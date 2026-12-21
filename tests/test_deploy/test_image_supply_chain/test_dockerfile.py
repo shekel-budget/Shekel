@@ -441,24 +441,35 @@ class TestDockerfilePreservesC34Invariants:
             "the volume inherits shekel ownership on first mount."
         )
 
+    #: The app's uid and gid, ruling#5382's: a number no common Linux hands out, so the app's
+    #: processes are never a login account's on the host (it was 1000, the developer's).
+    APP_ID = 65520
+
     def test_runs_as_unprivileged_shekel_user(self, text: str) -> None:
-        """``USER 1000:1000`` appears so Gunicorn runs as the
-        unprivileged shekel user, created at that fixed uid/gid.
-        Required for the C-35 cap_drop ALL + no-new-privileges
-        hardening to remain effective.  Numeric rather than by name
-        since the 2026-09-19 dependency refresh (hadolint DL3066): a
-        runtime enforcing run-as-non-root can verify a number without
-        the image's passwd file, and the developer confirmed the
-        expected text changed.
+        """The image runs as the shekel user, created at ruling#5382's fixed uid and gid, and
+        the ``USER`` line, the ``groupadd`` and the ``useradd`` all name that one number.
+
+        Non-root is required for the C-35 cap_drop ALL + no-new-privileges hardening to remain
+        effective.  Numeric rather than by name since the 2026-09-19 dependency refresh
+        (hadolint DL3066): a runtime enforcing run-as-non-root can verify a number without the
+        image's passwd file.  The number was 1000 until ruling#5382, the developer's change of
+        what this test expects.
         """
-        assert "USER 1000:1000" in text, (
-            "Dockerfile no longer drops to the shekel user (uid 1000); "
-            "the C-35 cap_drop ALL hardening assumes the process is "
-            "already non-root.  Restore ``USER 1000:1000`` before EXPOSE."
+        assert re.findall(r"^USER (\S+)$", text, re.MULTILINE) == [
+            f"{self.APP_ID}:{self.APP_ID}"], (
+            f"Dockerfile's one USER line is not ``USER {self.APP_ID}:{self.APP_ID}`` "
+            "(ruling#5382); the C-35 cap_drop ALL hardening assumes the process is "
+            "already non-root."
         )
-        assert "useradd --create-home --uid 1000 --gid 1000 shekel" in text, (
-            "The shekel user is no longer created at the fixed uid 1000 "
-            "that ``USER 1000:1000`` names; the two lines must agree."
+        # A RUN's continued lines joined, so each command reads as one line.
+        commands = text.replace("\\\n", " ")
+        assert re.search(rf"\bgroupadd\b[^\n]*--gid {self.APP_ID} shekel\b", commands), (
+            f"The shekel group is not created at gid {self.APP_ID}, which USER names."
+        )
+        assert re.search(rf"\buseradd\b[^\n]*--uid {self.APP_ID} --gid {self.APP_ID}\b"
+                         r"[^\n]*\bshekel$", commands, re.MULTILINE), (
+            f"The shekel user is not created at uid and gid {self.APP_ID}, which USER "
+            "names; the lines must agree."
         )
 
     def test_healthcheck_present(self, text: str) -> None:

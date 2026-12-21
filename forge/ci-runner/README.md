@@ -216,6 +216,14 @@ address, accepts only CI's range, and hands each connection to the same port on 
 the service itself is published (ruling plan#4479). So no service is published for the machines
 through Docker, and nothing a machine sends is forwarded anywhere.
 
+The listed ports, each a constant of `network.sh`:
+
+| Constant | What answers there |
+| --- | --- |
+| `GITEA_PORT` | Gitea (`forge/gitea/`). |
+| `INPUTS_PORT` | The server of CI's inputs (`forge/ci-inputs/`). |
+| `PLAN_PORT` | The plan tracker's CI door, behind an nginx of the tracker's own, which passes the door's two paths, `/ci/landing` and `/ci/alert`, and answers 404 to the rest, so the board and quill's own door are not there (ruling plan#4981). The door admits each path by a key of its own. It is the tracker's repository's, deployed with the tracker. |
+
 Each machine has a tap of its own, `shekel-ci-N` for slot N, so machines cannot reach each other.
 Its address and its default route, through the tap's host end, come from the kernel command line
 (`network.sh machine-config`). It has no name server: a local name a machine needs goes in `hosts`,
@@ -317,9 +325,9 @@ Then apply the slots ("Applying them" below): the proofs share their names and i
 sudo forge/ci-runner/network-test.sh
 ```
 
-It needs the slots applied too, and `shekel-prod-db`, `socket-proxy` and `gitea` running, whose
-addresses it reads. It boots two machines from the installed images, on slots 62 and 63. The sibling
-listens on its own address. From the prober, every target is tried at once:
+It needs the slots applied too, the plan tracker running, and `shekel-prod-db`, `socket-proxy` and
+`gitea`, whose addresses it reads. It boots two machines from the installed images, on slots 62 and
+63. The sibling listens on its own address. From the prober, every target is tried at once:
 
 - each listed port on the CI address must answer, through its relay;
 - every other target must be refused, and its flow must gain packets in the table's record.
@@ -328,7 +336,9 @@ Then the prober borrows the sibling's address and tries each listed port from it
 refused and recorded under the sibling's address.
 
 Last, the prober takes all it can of each relay. It must hold its share of connections and no more,
-while the sibling is still answered, and open new ones no faster than its limit.
+while the sibling is still answered, and open new ones no faster than its limit. It also leaves its
+share of requests half sent at the plan tracker's CI door: each must stay open with no answer while
+the door answers the sibling, and be refused for want of a key (401) once made whole.
 
 The targets are this host's addresses on 22, 80, 443 and 8080, the router, every Docker bridge's
 gateway, `shekel-prod-db`, `socket-proxy` (the proxy in front of the system Docker daemon), Gitea's
@@ -341,10 +351,10 @@ reader can tell which targets were answering; no verdict rests on it. Two never 
 - this host's IPv6 address on the tap, which was still tentative when the run of 2026-12-15 read it
   (the test prints its state). An address is not assigned while it is tentative (RFC 4862).
 
-Where nothing listens on a listed port, a stand-in does. The test also checks the switches of every
-tap that exists, and that a relay refuses a connection from outside CI's range. It stops before its
-first probe if the table's record has no room left. It deletes its machines, taps and stand-ins when
-it ends.
+Where nothing listens on a listed port, a stand-in does, which the plan tracker's checks fail on.
+The test also checks the switches of every tap that exists, and that a relay refuses a connection
+from outside CI's range. It stops before its first probe if the table's record has no room left. It
+deletes its machines, taps and stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
 
@@ -521,6 +531,11 @@ What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and i
 - **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
   refuses the credential from then on (`unregistered runner`).
 
+The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_CI_PLAN_DOOR`
+(`http://ADDRESS:PORT`), so the door's client never guesses which forge runs it (ruling plan#4982).
+The address is `network.sh`'s: `machine-config` puts it on the kernel command line, and `init.sh` in
+the jobs' environment.
+
 A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
 nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
 
@@ -537,17 +552,19 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
 - it succeeds, as `runner`, on the runner that machine registered;
 - it builds a container image from nothing and runs it;
 - the Docker daemon it has is not this host's, and held no container and no image;
-- it reaches Gitea's port on the CI address and no other target of the network's proof, each refusal
-  in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
+- it is told the address of the plan tracker's CI door, where a request with no key is refused (401)
+  on the door's two paths, and the board's paths and quill's own are not there (404);
+- it reaches the listed ports on the CI address and no other target of the network's proof, each
+  refusal in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
 - Gitea takes the machine's credential before the job and refuses it after.
 
 No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
 register no runner, and this test runs one machine. plan#4378 proves it as it enables the slots.
 
-It needs the runner on the host, Gitea running, and the sessions' token in the git of the account
-that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch and its checkout
-when it ends; the run and its log stay in the scratch repository. Both name this host's addresses,
-so the test's record goes to `shekel-audits` (ruling plan#4448).
+It needs the runner on the host, Gitea and the plan tracker running, and the sessions' token in the
+git of the account that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch
+and its checkout when it ends; the run and its log stay in the scratch repository. Both name this
+host's addresses, so the test's record goes to `shekel-audits` (ruling plan#4448).
 
 ## Rebuilding a host
 
@@ -566,8 +583,9 @@ Then each part is made again from this folder, in this order. Each step is its o
 
 1. The prerequisites, 1 to 4.
 2. The network, then the slots: `network.sh apply`, then `slot.sh apply`.
-3. What the proofs and the filler of CI's inputs need running: production's stack and Gitea
-   (`forge/gitea/README.md`, "After losing the host").
+3. What the proofs and the filler of CI's inputs need running: production's stack, Gitea
+   (`forge/gitea/README.md`, "After losing the host") and the plan tracker
+   (`/opt/docker/RESTORE.md`, "Shekel plan tracker").
 4. CI's inputs, up to their install's proof (`forge/ci-inputs/README.md`, "Rebuilding it on a new
    host").
 5. The machine's images.

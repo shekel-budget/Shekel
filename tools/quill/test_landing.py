@@ -20,7 +20,7 @@ import pytest
 import requests
 
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, LANDING, DoorError
+from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, LANDING, DoorError
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
 from tools.quill._git import marker
@@ -42,8 +42,9 @@ from tools.quill._recorded import recording
 from tools.quill.landing import CannotJudge, PullRequest, main, named, pull_from_environment
 from tools.quill.landing import pull_request
 
-#: The landing route's place and the secret holding its key, as the client's words name them.
-URL, KEY = LANDING.url, LANDING.key
+#: The landing route's place through Cloudflare and the secret holding its key, as the client's
+#: words name them.
+URL, KEY = CLOUDFLARE.url(LANDING), LANDING.key
 
 
 @pytest.fixture(name="code")
@@ -509,6 +510,7 @@ def test_without_the_doors_secrets_a_change_recording_a_card_is_not_judged(capsy
     as it is about to send, so nothing is sent: with any one unset or empty, a change
     recording a card exits 2 saying which, and one recording none is judged without them."""
     root, base = code
+    monkeypatch.delenv(DOOR, raising=False)
     for name in (ACCESS_ID, ACCESS_SECRET, KEY):
         monkeypatch.setenv(name, f"the-{name}")
     tip = _claim(root, base, 7)[1]

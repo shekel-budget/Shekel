@@ -22,7 +22,7 @@ import pytest
 import time_machine
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -328,19 +328,24 @@ class TestABankLinesRow:
 
     @pytest.mark.usefixtures("on_jan_25")
     def test_undone_it_stays_on_that_day(self, auth_client, seed_user, seed_periods):
-        """A $100.00 refund posted Jan 22, the card stated at $500.00 on Jan 20.
+        """$100.00 of cash back posted Jan 22, the card stated at $500.00 on Jan 20.
 
-        Recorded, the card owes 500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to
-        Projected the row still counts from Jan 22 (ruling#2926), so nothing moves
-        and checking ends 1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16,
-        the true-up would hold the undone row: Jan 30 $500.00, checking $500.00.
+        Cash back is the one money in on a card that is a row on it (ruling#5048: a
+        refund goes back into its envelope, as a purchase), so the line is Capital
+        One's own "CASH BACK" on the card's statement file.  Recorded, the card owes
+        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected the row
+        still counts from Jan 22 (ruling#2926), so nothing moves and checking ends
+        1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
+        would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
         card = _card(seed_user)
         template = _payoff(seed_user, card)
         _true_up(card, "500.00", _JAN_20)
         line = a_bank_line(
-            seed_user, an_import(seed_user, card), amount="100.00", posted_on=_JAN_22,
-            description="MERCHANT REFUND", merchant="Merchant",
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="100.00", posted_on=_JAN_22,
+            description="CASH BACK", merchant="CASH BACK",
         )
         recorded = _record(seed_user, line, account=card)
         row = db.session.get(Transaction, recorded.transaction_id)

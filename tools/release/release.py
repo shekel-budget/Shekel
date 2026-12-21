@@ -34,10 +34,12 @@ Usage, from the repository root, after ``git fetch origin``::
     python -m tools.release.release census [--main origin/main] [--release-branch release/DATE]
         [--kit DIR ...]
 
-``--unrehearsed`` names a money-moving card (``plan#N``) for which the skill found no
-rehearsal kit; the release is refused for it.  A migration needs none, since the skill's
-row comparison rehearses every one (ruling plan#2873), so a revision names nothing and
-judges nothing.  Each card's money flag is its label, and nothing is declared (R-BAL287).
+``--unrehearsed`` names a money-moving card (``step#N`` or ``finding#N``) for which the skill
+found no rehearsal kit; the release is refused for it.  The report names each card by its kind,
+as the plan's answer says it, and a name stating another kind judges nothing (ruling#5033).  A
+migration needs none, since the skill's row comparison rehearses every one (ruling plan#2873),
+so a revision names nothing and judges nothing.  Each card's money flag is its label, and nothing
+is declared (R-BAL287).
 ``--kit`` names a rehearsal kit's directory, which holds the kit's ``release-manifest.txt``:
 one line per thing the kit made, written before it made it.
 
@@ -110,7 +112,7 @@ def parser() -> argparse.ArgumentParser:
     judged.add_argument("--cut", required=True, help="the commit the release is cut at")
     judged.add_argument("--base", default="origin/main", help="what production runs")
     judged.add_argument("--unrehearsed", action="append", default=[], metavar="KEY",
-                        help="a money mover (plan#N) with no rehearsal kit")
+                        help="a money mover (step#N or finding#N) with no rehearsal kit")
     shipped = commands.add_parser("production", help="list what each pull request in "
                                   "<base>..<cut> changes of what production runs")
     shipped.add_argument("--cut", required=True, help="the commit the release is cut at")
@@ -128,7 +130,7 @@ def parser() -> argparse.ArgumentParser:
 def _verdict_lines(verdict: Verdict) -> list[str]:
     """What one cut carries and changes."""
     lines = [f"cut {verdict.cut} {verdict.subject!r}",
-             f"steps carried ({len(verdict.carried.steps)}):"]
+             f"cards carried ({len(verdict.carried.steps)}):"]
     for step in verdict.carried.steps:
         money = "yes" if step.money else "no"
         groups = f"  deploy-together: {', '.join(step.groups)}" if step.groups else ""
@@ -158,7 +160,7 @@ def _offer(label: str, offered: Verdict | None) -> list[str]:
         return [f"{label}: none (no earlier cut on dev's first-parent line qualifies)"]
     keys = ", ".join(step.key + (" [moves money]" if step.money else "")
                      + (" [undone]" if step.undone else "")
-                     for step in offered.carried.steps) or "no step"
+                     for step in offered.carried.steps) or "no card"
     added = "".join(f"; adds migration {m.revision}" for m in offered.added)
     return [f"{label}: {offered.cut} {offered.subject!r} (carries {keys}{added}; "
             f"exit {offered.status})",

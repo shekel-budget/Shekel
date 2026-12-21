@@ -19,6 +19,9 @@ Each name, and who reads it:
   whole release judged on nothing: M3's review, its 1), the cards a tree's markers name,
   the entries under :data:`MARKERS` that differ between two trees, and the commits of a
   range that changed each marker, by quill's one reading of each.
+- ``Named``, ``STEP`` and ``FINDING``, and ``card_named``: ``tools/release._cards``, for each
+  card's id, its kind and its number, as the report and its refusals name it, and for the reading
+  of a card named on the command line (``_names``; ruling#5033).
 - ``changed``: ``tools/release._changes``, for what a release, and each pull request's own
   change, changes of what production runs, by CI's write rule's one reading of it
   (``_production``; rulings ``balance:R-BAL362`` and ``R-BAL400``).  ``IgnoreFileError``:
@@ -85,6 +88,7 @@ from tools.quill._git import (
     merged_tree,
 )
 from tools.quill._github import GitHub, GitHubError, paged, reading
+from tools.quill._names import FINDING, STEP, Named, card_named
 from tools.quill._production import IgnoreFileError, changed, changed_outside
 from tools.quill._versions import (
     LOCK,
@@ -105,8 +109,10 @@ from tools.quill._versions import (
 )
 
 __all__ = [
+    "FINDING",
     "LOCK",
     "MARKERS",
+    "STEP",
     "GitHub",
     "GitHubError",
     "IgnoreFileError",
@@ -114,9 +120,11 @@ __all__ = [
     "MarkerConflict",
     "Move",
     "Moved",
+    "Named",
     "NotVersions",
     "Reason",
     "canonical",
+    "card_named",
     "card_of",
     "ceiling",
     "changed",

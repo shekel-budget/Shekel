@@ -62,10 +62,11 @@ _CUT = re.compile(r"^\S+ -{24} >8 -{24}$", re.MULTILINE)
 
 
 def _listed(tasks: Iterable[int]) -> str:
-    """``tasks`` named in a sentence, in order: ``plan#2``, ``plan#2 and plan#3``, ``plan#2,
-    plan#3 and plan#4``."""
-    names = [f"plan#{number}" for number in sorted(tasks)]
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    """The trailer naming each of ``tasks``, two or more, listed in a sentence in order, the last
+    two joined by "and".  Each is quoted as a message spells it (:func:`_git.task_trailer`), since
+    git cannot say that the card one names is a task."""
+    *names, last = [f"`{_git.task_trailer(number)}`" for number in sorted(tasks)]
+    return f"{', '.join(names)} and {last}"
 
 
 def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> int | None:
@@ -79,23 +80,22 @@ def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> 
         Refused: When no task is in progress; and when a value names no task, two tasks are
             named, or the one named is not in progress.
     """
-    card = _git.claimed_card(branch)
     if begun is None:
-        raise Refused(f"no task of plan#{card} is in progress on {branch}, so this commit is no "
-                      f"piece's: begin the next with `quill start plan#T` (`quill show "
-                      f"plan#{card}` lists its tasks in order), then commit.  To amend the commit "
-                      "that finished a piece, whose file is at the tip: `git reset --soft "
-                      "HEAD~1`, then commit again")
+        raise Refused(f"no task is in progress on {branch}, so this commit is no piece's: begin "
+                      "the next with `quill start task#T` (`quill show "
+                      f"{_git.claimed_card(branch)}` lists its card's tasks in order), then "
+                      "commit.  To amend the commit that finished a piece, whose file is at the "
+                      "tip: `git reset --soft HEAD~1`, then commit again")
     if bad := [value for value in values if _git.task_named(value) is None]:
         raise Refused(f"its trailer `{_git.TASK_TRAILER}: {bad[0]}` names no task: a task is "
                       f"named `{_git.TASK_TRAILER}: plan#<number>`")
     named = {_git.task_named(value) for value in values}
     if len(named) > 1:
-        raise Refused(f"its message names {_listed(named)}: a commit is one piece's")
+        raise Refused(f"its message holds {_listed(named)}: a commit is one piece's")
     if named and (task := named.pop()) != begun:
-        raise Refused(f"its message names plan#{task}, which is not in progress on {branch}, "
-                      f"and plan#{begun} is: a commit is the piece's it builds, begun by `quill "
-                      "start` and not finished")
+        raise Refused(f"its trailer `{_git.task_trailer(task)}` names no task in progress on "
+                      f"{branch}, where task#{begun} is: a commit is the piece's it builds, begun "
+                      "by `quill start` and not finished")
     if values or not has_text:
         return None
     return begun

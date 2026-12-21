@@ -34,10 +34,10 @@ def test_two_money_movers_are_refused_and_the_newest_earlier_cut_that_passes_is_
     judged = judge(repo, base, third, _planned(40, 41, plain=(42,)))
     assert judged.verdict.status == REFUSED
     assert judged.verdict.refusals == (
-        "it carries 2 steps that move money (plan#40, plan#41); a release carries "
+        "it carries 2 cards that move money (step#40, step#41); a release carries "
         "one at most",)
     assert judged.passing is not None and judged.passing.cut == first
-    assert [s.key for s in judged.passing.carried.steps] == ["plan#40"]
+    assert [s.key for s in judged.passing.carried.steps] == ["step#40"]
     assert judged.one_migration is None
 
 
@@ -155,9 +155,37 @@ def test_an_unrehearsed_money_mover_is_refused_and_the_cut_before_it_offered(rep
     base = repo.commit("base")
     first = pull_request(repo, base, ship(41))
     second = pull_request(repo, first, ship(40))
-    judged = judge(repo, base, second, _planned(40, plain=(41,)), ["plan#40"])
-    assert judged.verdict.refusals == ("plan#40 moves money and has no rehearsal kit",)
+    judged = judge(repo, base, second, _planned(40, plain=(41,)), ["step#40"])
+    assert judged.verdict.refusals == ("step#40 moves money and has no rehearsal kit",)
     assert judged.passing is not None and judged.passing.cut == first
+
+
+@pytest.mark.parametrize("name", ["finding#55", "Finding#55", "plan#55", "#55", "55"])
+def test_an_unrehearsed_mover_is_named_in_any_form_a_card_is_and_refused_by_its_id(repo, name):
+    """A finding moves money too.  Each form of its name is the one card, and the refusal names
+    it by its kind, which the plan's answer says (ruling#5033, ruling#5035)."""
+    base = repo.commit("base")
+    cut = pull_request(repo, base, ship(55))
+    planned = FakePlan()
+    planned.add(55, "finding", money=True)
+    judged = judge(repo, base, cut, planned, [name])
+    assert [step.key for step in judged.verdict.carried.steps] == ["finding#55"]
+    assert judged.verdict.refusals == ("finding#55 moves money and has no rehearsal kit",)
+
+
+@pytest.mark.parametrize("name", ["step#55", "ruling#55"])
+def test_an_unrehearsed_name_stating_a_kind_not_its_cards_judges_nothing(repo, name):
+    """The kind or the number was mistyped, and only its writer knows which, so the release is
+    not judged by the number alone (ruling#5033): the refusal names the card the number finds."""
+    base = repo.commit("base")
+    cut = pull_request(repo, base, ship(55))
+    planned = FakePlan()
+    planned.add(55, "finding", money=True)
+    stated = name.partition("#")[0]
+    with pytest.raises(ReleaseError) as refused:
+        judge(repo, base, cut, planned, [name])
+    assert str(refused.value) == (f"{name} is no {stated}: finding#55 is a finding; check the "
+                                  "number, then name the card by its own kind")
 
 
 def test_an_added_migration_needs_no_kit_so_its_revision_judges_nothing(repo):
@@ -173,11 +201,12 @@ def test_an_added_migration_needs_no_kit_so_its_revision_judges_nothing(repo):
         judge(repo, base, first, FakePlan(), ["b2"])
 
 
-@pytest.mark.parametrize("name", ["plan#41", "a1", "zz"])
+@pytest.mark.parametrize("name", ["step#41", "step#999", "999", "a1", "zz"])
 def test_an_unrehearsed_name_naming_no_mover_and_no_added_migration_judges_nothing(repo, name):
-    """A card moving no money, an edited migration and a typo: each would refuse nothing,
-    so the command refuses to judge rather than read as rehearsed (an added migration's
-    revision too: :func:`test_an_added_migration_needs_no_kit_so_its_revision_judges_nothing`)."""
+    """A card moving no money, one the release does not carry, an edited migration and a typo:
+    each would refuse nothing, so the command refuses to judge rather than read as rehearsed (an
+    added migration's revision too:
+    :func:`test_an_added_migration_needs_no_kit_so_its_revision_judges_nothing`)."""
     base = repo.commit("base", {f"{VERSIONS}/a1_first.py": migration("a1", None)})
     cut = repo.commit("ship #41", {**ship(41),
                                    f"{VERSIONS}/a1_first.py": migration("a1", None) + "#\n"},
@@ -194,8 +223,8 @@ def test_an_unrehearsed_mover_refuses_every_earlier_cut_carrying_it(repo):
     base = repo.commit("base")
     first = pull_request(repo, base, ship(40))
     cut = pull_request(repo, first, ship(41))
-    judged = judge(repo, base, cut, _planned(40, plain=(41,)), ["plan#40"])
-    assert judged.verdict.refusals == ("plan#40 moves money and has no rehearsal kit",)
+    judged = judge(repo, base, cut, _planned(40, plain=(41,)), ["step#40"])
+    assert judged.verdict.refusals == ("step#40 moves money and has no rehearsal kit",)
     assert judged.passing is None
 
 
@@ -220,8 +249,8 @@ def test_an_earlier_cut_adding_a_migration_the_cut_does_not_is_refused(repo):
                                                        migration("bb", None), **ship(40)},
                                         parents=(first,)))
     planned = _planned(40)
-    judged = judge(repo, base, cut, planned, ["plan#40"])
-    assert judged.verdict.refusals == ("plan#40 moves money and has no rehearsal kit",)
+    judged = judge(repo, base, cut, planned, ["step#40"])
+    assert judged.verdict.refusals == ("step#40 moves money and has no rehearsal kit",)
     assert judged.passing is None
     readers = Readers(cards=planned)
     candidate = Judge(repo.root, base, cut, Inputs(readers=readers)).verdict(first, "add aa")

@@ -85,10 +85,10 @@ def test_judge_refuses_a_commit_while_no_task_is_in_progress():
         with pytest.raises(Refused) as refused:
             judge(BRANCH, None, values, has_text)
         assert str(refused.value) == (
-            "no task of plan#1 is in progress on card/1, so this commit is no piece's: begin "
-            "the next with `quill start plan#T` (`quill show plan#1` lists its tasks in "
-            "order), then commit.  To amend the commit that finished a piece, whose file is at "
-            "the tip: `git reset --soft HEAD~1`, then commit again")
+            "no task is in progress on card/1, so this commit is no piece's: begin the next "
+            "with `quill start task#T` (`quill show 1` lists its card's tasks in order), then "
+            "commit.  To amend the commit that finished a piece, whose file is at the tip: "
+            "`git reset --soft HEAD~1`, then commit again")
 
 
 def test_judge_refuses_a_value_that_names_no_task():
@@ -103,7 +103,8 @@ def test_judge_refuses_a_message_naming_two_tasks():
     """A commit is one piece's, so two tasks named are refused, one of them in progress."""
     with pytest.raises(Refused) as refused:
         judge(BRANCH, 2, ["plan#3", "plan#2"], True)
-    assert str(refused.value) == "its message names plan#2 and plan#3: a commit is one piece's"
+    assert str(refused.value) == ("its message holds `Task: plan#2` and `Task: plan#3`: a "
+                                  "commit is one piece's")
 
 
 def test_judge_refuses_a_message_naming_a_task_not_in_progress():
@@ -111,8 +112,8 @@ def test_judge_refuses_a_message_naming_a_task_not_in_progress():
     with pytest.raises(Refused) as refused:
         judge(BRANCH, 2, ["plan#3"], True)
     assert str(refused.value) == (
-        "its message names plan#3, which is not in progress on card/1, and plan#2 is: a commit "
-        "is the piece's it builds, begun by `quill start` and not finished")
+        "its trailer `Task: plan#3` names no task in progress on card/1, where task#2 is: a "
+        "commit is the piece's it builds, begun by `quill start` and not finished")
 
 
 # -- the hook over git ---------------------------------------------------------------
@@ -135,7 +136,7 @@ def test_the_hook_stamps_each_commit_of_a_piece_its_last_too_and_refuses_the_nex
     _commit(code, text)
     capsys.readouterr()
     assert _judged(code, tmp_path, "more\n") == (1, "more\n")
-    assert ("refused: no task of plan#1 is in progress on card/1, so this commit is no piece's"
+    assert ("refused: no task is in progress on card/1, so this commit is no piece's"
             in capsys.readouterr().err)
     assert run(tracker, code, "start", "plan#3") == 0
     assert _judged(code, tmp_path, "more\n") == (0, "more\n\nTask: plan#3\n")
@@ -147,8 +148,8 @@ def test_the_hook_refuses_a_message_naming_another_task(code, tmp_path, capsys):
     tracker = _claimed_with_tasks(code)
     assert run(tracker, code, "start", "plan#2") == 0
     assert _judged(code, tmp_path, "work\n\nTask: plan#3\n") == (1, "work\n\nTask: plan#3\n")
-    assert "refused: its message names plan#3, which is not in progress on card/1, and plan#2 " \
-           "is" in capsys.readouterr().err
+    assert ("refused: its trailer `Task: plan#3` names no task in progress on card/1, where "
+            "task#2 is" in capsys.readouterr().err)
 
 
 def test_the_hook_reads_a_message_as_git_keeps_it(code, tmp_path):
@@ -206,7 +207,7 @@ def test_another_cards_branch_merged_in_begins_nothing_here(code, tmp_path, caps
     assert _git.in_progress(code, "HEAD", 1) is None
     capsys.readouterr()
     assert _judged(code, tmp_path, "work\n") == (1, "work\n")
-    assert "refused: no task of plan#1 is in progress on card/1" in capsys.readouterr().err
+    assert "refused: no task is in progress on card/1" in capsys.readouterr().err
     assert run(tracker, code, "start", "plan#2") == 0
     assert _judged(code, tmp_path, "work\n") == (0, "work\n\nTask: plan#2\n")
 
@@ -334,7 +335,7 @@ def test_git_commit_through_pre_commit_stamps_refuses_and_keeps_an_empty_message
     ended = _run(code, "rev-parse", "HEAD")
     done = commit("--no-verify", "-m", "after")
     assert done.returncode == 1
-    assert "refused: no task of plan#1 is in progress on card/1" in done.stderr
+    assert "refused: no task is in progress on card/1" in done.stderr
     assert _run(code, "rev-parse", "HEAD") == ended
     assert commit("--amend", "-m", "piece a's end, amended").returncode == 1
     assert _run(code, "rev-parse", "HEAD") == ended

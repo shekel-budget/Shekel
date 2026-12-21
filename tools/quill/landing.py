@@ -289,8 +289,8 @@ _CARDS = _Kind(_git.MARKERS, _git.marker, _git.card_of, attrgetter("conflicts"),
 _TASKS = _Kind(_git.TASKS, _git.task_file, _names.task_of, attrgetter("task_conflicts"), False,
                _Said("task", "done file", "done", "mark{s} {it} done again",
                      "a task undone is done again from a fresh done file (quill task-file "
-                     "plan#{n}), which writes a new line",
-                     "write task {n}'s done file again (quill task-file plan#{n}), which writes "
+                     "task#{n}), which writes a new line",
+                     "write task {n}'s done file again (quill task-file task#{n}), which writes "
                      "a new line", "those tasks are done"))
 #: Each kind of record, cards first, the order the rule names them in.
 _KINDS = (_CARDS, _TASKS)
@@ -564,7 +564,7 @@ def _unfiled(landing: Landing, entry: _git.Entry, number: int) -> str:
     is refused."""
     return (f"{entry.path}: {landing.pull.head or 'a branch of another repository'} "
             f"{_VERBS.get(entry.status, 'writes')} it, but a task's done file is written only "
-            f"on the claim of the card the task is under (quill task-file plan#{number} writes "
+            f"on the claim of the card the task is under (quill task-file task#{number} writes "
             "it there)")
 
 

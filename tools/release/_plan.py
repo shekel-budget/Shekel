@@ -4,7 +4,7 @@ and, when it is refused or carries two migrations, the newest earlier cut to off
 The rules are card ``plan#9``'s and the developer's (rulings ``balance:R-BAL279`` -
 ``R-BAL281``, ``R-BAL287`` and ``R-BAL288``):
 
-- **Refused** (exit 1): two steps that move money, an undone one counting as one
+- **Refused** (exit 1): two cards that move money, an undone one counting as one
   (R-BAL288); a deploy-together group the release leaves production holding in part
   (each member it lacks named; R-BAL288: wholly in production or wholly out); each thing
   the card reader cannot read (nothing is declared, R-BAL287); and each money mover the
@@ -187,7 +187,7 @@ def _refusals(found: Carried, changed: tuple[Migration, ...], unrehearsed: Colle
     reasons = list(found.unreadable)
     movers = [step.key for step in found.steps if step.money]
     if len(movers) > 1:
-        reasons.append(f"it carries {len(movers)} steps that move money ({', '.join(movers)}); "
+        reasons.append(f"it carries {len(movers)} cards that move money ({', '.join(movers)}); "
                        "a release carries one at most")
     reasons += [why for why in map(_split, found.groups) if why]
     reasons += [f"{key} moves money and has no rehearsal kit" for key in movers
@@ -219,16 +219,18 @@ class Judge:
     cut carries nothing the cut was refused for that it reads differently."""
 
     def __init__(self, root: Path, base: str, cut: str, inputs: Inputs) -> None:
-        """Resolve ``base`` and ``cut`` and read what ``cut`` knows: what the plan says of
-        the cards its window names (:func:`tools.release._cards.read`)."""
+        """Resolve ``base`` and ``cut``, read what ``cut`` knows, what the plan says of the
+        cards its window names (:func:`tools.release._cards.read`), and by it each unrehearsed
+        name as the id of the card it names (:func:`tools.release._cards.key`)."""
         self.root = root
         self.base = git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
         self.cut = git(root, "rev-parse", "--verify", f"{cut}^{{commit}}").strip()
-        self.unrehearsed = frozenset(inputs.unrehearsed)
         if inputs.readers.cards is None:
             raise ReleaseError(f"{self.cut[:12]}'s work is the plan's cards, and no way to "
                                "read the plan was given")
         self._known = _cards.read(root, self.base, self.cut, inputs.readers.cards)
+        self.unrehearsed = frozenset(_cards.key(name, self._known)
+                                     for name in inputs.unrehearsed)
         self._cut_adds = frozenset(m.revision for m in _added(migrations(root, self.base,
                                                                          self.cut)))
 
@@ -260,8 +262,9 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
 
     Raises:
         ReleaseError: when the range holds no commit; when an unrehearsed name is not a
-            money mover the cut carries; when ``inputs`` gives no way to read the plan; when
-            the plan's read refuses, fails, or answers what is not of the read's shape
+            money mover the cut carries, or states a kind that is not its card's
+            (:func:`tools.release._cards.key`); when ``inputs`` gives no way to read the plan;
+            when the plan's read refuses, fails, or answers what is not of the read's shape
             (:func:`tools.release._cards.read`); when the update workflow's runs must
             be read and cannot be reached (:func:`tools.release._updates.read`); or when
             no way to read the image scan's journal was given, or a record of it is refused

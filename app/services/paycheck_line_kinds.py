@@ -33,10 +33,13 @@ have one home rather than a spelling per template.
 * :data:`TAXED_KINDS` -- the kinds a tax formula reads, which the stub picker
   compares; :data:`FICA_KINDS` -- the ones the Social Security and Medicare
   wages read, which the year-to-date total prices for each earlier payday.
+* :data:`GROSS_KINDS` -- the earnings the gross, the money paid, holds;
+  :data:`TAXED_GROSS_KINDS` -- those and the "Taxed, not paid to you" kind
+  (**ruling#5261**, **ruling#5264**): the earnings the taxes are charged on.
 * :func:`is_deduction` -- which side a kind is on.  A DEDUCTION may name the
   account it funds (``target_account_id``, the contribution feed's hook);
-  an earning is money IN and funds nothing, so the schema refuses a target
-  on an earning kind through this predicate.
+  an earning takes nothing out of the paycheck and funds nothing, so the
+  schema refuses a target on an earning kind through this predicate.
 * :func:`kind_options` -- the select's ``(id, label)`` pairs in waterfall
   order, the enum's own order.
 
@@ -71,6 +74,7 @@ class KindEffect:
 #: and every set of kinds below read this table.
 EFFECTS: dict[PaycheckLineKindEnum, KindEffect] = {
     PaycheckLineKindEnum.TAXABLE_EARNING: KindEffect(1, 1, 1),
+    PaycheckLineKindEnum.IMPUTED_INCOME: KindEffect(1, 1, 0),
     PaycheckLineKindEnum.PRE_FICA_DEDUCTION: KindEffect(-1, -1, -1),
     PaycheckLineKindEnum.PRE_TAX_DEDUCTION: KindEffect(0, -1, -1),
     PaycheckLineKindEnum.POST_TAX_DEDUCTION: KindEffect(0, 0, -1),
@@ -90,6 +94,7 @@ def _kinds(rule: Callable[[KindEffect], bool]) -> tuple[PaycheckLineKindEnum, ..
 #: waterfall order is the enum's.
 LABELS: dict[PaycheckLineKindEnum, str] = {
     PaycheckLineKindEnum.TAXABLE_EARNING: "Taxable earning",
+    PaycheckLineKindEnum.IMPUTED_INCOME: "Taxed, not paid to you",
     PaycheckLineKindEnum.PRE_FICA_DEDUCTION: "Pre-tax, all payroll taxes",
     PaycheckLineKindEnum.PRE_TAX_DEDUCTION: "Pre-tax, income tax only",
     PaycheckLineKindEnum.POST_TAX_DEDUCTION: "Post-tax deduction",
@@ -97,17 +102,29 @@ LABELS: dict[PaycheckLineKindEnum, str] = {
 }
 
 #: The heading over a group of one kind's lines, keyed by member.  The two
-#: pre-tax labels already name a group, so they stand as they are.
+#: pre-tax labels and the taxed-not-paid one already name a group, so they
+#: stand as they are.
 GROUP_LABELS: dict[PaycheckLineKindEnum, str] = {
     PaycheckLineKindEnum.TAXABLE_EARNING: "Taxable earnings",
+    PaycheckLineKindEnum.IMPUTED_INCOME: "Taxed, not paid to you",
     PaycheckLineKindEnum.PRE_FICA_DEDUCTION: "Pre-tax, all payroll taxes",
     PaycheckLineKindEnum.PRE_TAX_DEDUCTION: "Pre-tax, income tax only",
     PaycheckLineKindEnum.POST_TAX_DEDUCTION: "Post-tax deductions",
     PaycheckLineKindEnum.AFTER_TAX_EARNING: "After-tax earnings",
 }
 
-#: The earnings the gross holds beside base pay: taxed, and paid out.
+#: The earnings the gross holds beside base pay: taxed, and paid out.  The
+#: gross is the money paid (**ruling#5262**), so an amount taxed and never
+#: paid is not among them.
 GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0 and does.deposit > 0)
+
+#: The earnings the TAXED gross holds beside base pay: every kind that joins
+#: the wages the taxes are charged on, paid out or not (step#2638,
+#: **ruling#5261**).  :data:`GROSS_KINDS` is the part of it that is paid.
+#: The one start of both taxed wages, the Social Security and Medicare wages
+#: and the income-tax wage, so each kind in it joins both, as the table says
+#: of the two it holds.
+TAXED_GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0)
 
 #: The two pre-tax kinds, in waterfall order: the "Pre-tax, all payroll
 #: taxes" kind leaves the Social Security and Medicare wages and the taxable
@@ -145,10 +162,12 @@ DEDUCTION_KINDS: frozenset[PaycheckLineKindEnum] = frozenset(
 #: The one refusal an earning kind has: a target account.  Spelled once for
 #: the two doors that state it -- the schema over a POSTED pair, the update
 #: route over the EFFECTIVE pair (a posted kind beside a STORED target the
-#: payload left alone).
+#: payload left alone).  It said "an earning line is paid to you" until
+#: step#2638, which a taxed-not-paid line is not; what every earning kind
+#: shares is that it takes nothing out of the paycheck.
 EARNING_TARGET_REFUSAL = (
-    "Only a deduction can fund an account; an earning line is paid to you "
-    "and has no target account."
+    "Only a deduction can fund an account. An earning line takes no money "
+    "out of your paycheck, so it has no target account."
 )
 
 
@@ -160,8 +179,8 @@ def is_deduction(kind_id: int) -> bool:
 
     Returns:
         ``True`` for either pre-tax kind or a post-tax deduction; ``False``
-        for an earning kind, and for an id the cache does not hold (which the
-        FK refuses).
+        for an earning kind (the taxed-not-paid kind among them), and for an
+        id the cache does not hold (which the FK refuses).
     """
     return ref_cache.paycheck_line_kind_member(kind_id) in DEDUCTION_KINDS
 
@@ -183,7 +202,7 @@ def kind_options() -> list[tuple[int, str]]:
     """Return every kind as ``(id, label)``, in waterfall order, for a select.
 
     Returns:
-        The five pairs, taxable earning first and after-tax earning last.
+        One pair a kind, taxable earning first and after-tax earning last.
     """
     return [
         (ref_cache.paycheck_line_kind_id(member), LABELS[member])
@@ -194,6 +213,6 @@ def kind_options() -> list[tuple[int, str]]:
 __all__ = [
     "AFTER_TAX_KINDS", "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "EFFECTS", "FICA_KINDS",
     "GROSS_KINDS", "GROUP_LABELS", "LABELS", "POST_TAX_KINDS", "PRE_FICA_KINDS",
-    "PRE_TAX_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction", "kind_options",
-    "pre_tax_kind_ids",
+    "PRE_TAX_KINDS", "TAXED_GROSS_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction",
+    "kind_options", "pre_tax_kind_ids",
 ]

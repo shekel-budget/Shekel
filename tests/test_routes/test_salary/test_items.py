@@ -575,13 +575,14 @@ class TestEarningLinesThroughTheDoor:
     nothing is written.
     """
 
-    def test_the_section_offers_the_five_kinds_under_their_labels(
+    def test_the_section_offers_the_six_kinds_under_their_labels(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The kind select renders every kind in waterfall order, labelled by the vocabulary.
 
         Five since plan step salary:S11-e split the pre-tax kind in two, under
-        ruling#2639's own labels.
+        ruling#2639's own labels; six since step#2638 added "Taxed, not paid
+        to you" (ruling#5264's words).
         """
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -591,7 +592,7 @@ class TestEarningLinesThroughTheDoor:
             ).group(0)
             options = re.findall(r'<option value="(\d+)">([^<]+)</option>', select)
             assert [label for _id, label in options] == [
-                "Taxable earning", "Pre-tax, all payroll taxes",
+                "Taxable earning", "Taxed, not paid to you", "Pre-tax, all payroll taxes",
                 "Pre-tax, income tax only", "Post-tax deduction", "After-tax earning",
             ]
             assert [int(kind_id) for kind_id, _label in options] == [
@@ -602,7 +603,7 @@ class TestEarningLinesThroughTheDoor:
     def test_the_row_chip_marks_both_pre_tax_kinds_and_no_other(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A line of each kind: the two pre-tax chips wear the accent, the other three the neutral.
+        """A line of each kind: the two pre-tax chips wear the accent, the other four the neutral.
 
         The template reads which kinds are pre-tax from the kind vocabulary
         (``pre_tax_kind_ids``, from ``PRE_TAX_KINDS``) rather than listing
@@ -614,6 +615,7 @@ class TestEarningLinesThroughTheDoor:
             profile = _create_profile(seed_user)
             names = {
                 PaycheckLineKindEnum.TAXABLE_EARNING: "Phone",
+                PaycheckLineKindEnum.IMPUTED_INCOME: "Life",
                 PaycheckLineKindEnum.PRE_FICA_DEDUCTION: "Health",
                 PaycheckLineKindEnum.PRE_TAX_DEDUCTION: "Retirement",
                 PaycheckLineKindEnum.POST_TAX_DEDUCTION: "Union",
@@ -633,6 +635,7 @@ class TestEarningLinesThroughTheDoor:
             }
             assert chips == {
                 "Phone": ("flag-chip--neutral", "Taxable earning"),
+                "Life": ("flag-chip--neutral", "Taxed, not paid to you"),
                 "Health": ("", "Pre-tax, all payroll taxes"),
                 "Retirement": ("", "Pre-tax, income tax only"),
                 "Union": ("flag-chip--neutral", "Post-tax deduction"),

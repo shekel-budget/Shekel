@@ -176,9 +176,11 @@ def _get_cumulative_wages(basis, payday):
     **Each earlier payday adds its Social Security and Medicare wages, by the
     function that adds up the paycheck priced**
     (:attr:`~._breakdown.PayTotals.fica_wages`; **ruling#5263**, step#2638):
-    base pay plus its taxable earning lines, less its all-payroll-taxes lines.
-    So a taxable allowance paid on a March paycheck is in the year's wages from
-    then on (plan step salary:R18-b), and a Section 125 premium, which the wage
+    base pay plus its taxable earning and "Taxed, not paid to you" lines, less
+    its all-payroll-taxes lines.  So a taxable allowance paid on a March
+    paycheck is in the year's wages from then on (plan step salary:R18-b), as
+    is the imputed cost of group-term life insurance though it is never paid
+    (step#2638, **ruling#5261**), and a Section 125 premium, which the wage
     base and the surtax threshold do not count, leaves them (plan step
     **salary:S11-e**, **ruling#2639**, ledger row **SAL-566**; counting it
     was one cause of ledger row **SAL-595**, whose rest step#2637 owns).  The

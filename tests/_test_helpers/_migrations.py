@@ -49,6 +49,12 @@ _R18B_REVISION_FILE = "6c15d2a97b78_a_paycheck_has_earning_lines.py"
 _S11E_REVISION_FILE = "47beea2b628a_pre_tax_splits_in_two.py"
 
 
+#: Plan step ``step#2638``'s revision, which seeded the taxed-not-paid kind
+#: (``imputed_income``), another name too long for that column; it is the
+#: newest of the four, so a rewind takes it down first of all.
+_TAXED_NOT_PAID_REVISION_FILE = "0def88754ef5_taxed_not_paid_is_a_line_kind.py"
+
+
 def restore_pay_schedule_rhythm_columns(db_session):
     """Put the rhythm columns back on ``budget.pay_schedule``, for one older statement.
 
@@ -172,18 +178,22 @@ def rewind_paycheck_lines_rename(db_session):
     seed through the ORM first, rewind, drive the old statement in SQL, and
     replay before reading a line back through the model.
 
-    **It runs S11-e's downgrade, then R18-b's, before R18-a's**: head carries
-    the all-payroll-taxes kind S11-e seeded and the two earning-kind rows
-    R18-b seeded, and R18-a's downgrade REFUSES to narrow the name column
-    while a name longer than ten characters stands, which is the refusal
-    ``test_r18a_paycheck_lines_rename`` grades; S11-e's and R18-b's
-    downgrades in turn refuse while any row CARRIES their kinds, so a case
-    that seeded one must delete it before rewinding.
+    **It runs step#2638's downgrade, then S11-e's, then R18-b's, before
+    R18-a's**: head carries the taxed-not-paid kind step#2638 seeded, the
+    all-payroll-taxes kind S11-e seeded and the two earning-kind rows R18-b
+    seeded, and R18-a's downgrade REFUSES to narrow the name column while a
+    name longer than ten characters stands, which is the refusal
+    ``test_r18a_paycheck_lines_rename`` grades; the three later downgrades
+    in turn refuse while any row CARRIES their kinds, so a case that seeded
+    one must delete it before rewinding.
 
     Args:
         db_session: The test ``db.session``, in the scope that holds the
             tables' locks (see :func:`run_migration_callable`).
     """
+    run_migration_callable(
+        load_migration_module(_TAXED_NOT_PAID_REVISION_FILE).downgrade, db_session,
+    )
     run_migration_callable(
         load_migration_module(_S11E_REVISION_FILE).downgrade, db_session,
     )
@@ -196,7 +206,7 @@ def rewind_paycheck_lines_rename(db_session):
 
 
 def replay_paycheck_lines_rename(db_session):
-    """Run plan step ``salary:R18-a``'s own ``upgrade()`` after a rewind, then R18-b's and S11-e's.
+    """Run plan step ``salary:R18-a``'s own ``upgrade()`` after a rewind, then the three above it.
 
     :func:`rewind_paycheck_lines_rename`'s inverse: the head names back, so a
     test that drove an older revision's statement can read the result through
@@ -216,6 +226,9 @@ def replay_paycheck_lines_rename(db_session):
     )
     run_migration_callable(
         load_migration_module(_S11E_REVISION_FILE).upgrade, db_session,
+    )
+    run_migration_callable(
+        load_migration_module(_TAXED_NOT_PAID_REVISION_FILE).upgrade, db_session,
     )
 
 

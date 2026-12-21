@@ -629,9 +629,10 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
         A deduction may name the account it funds -- the contribution feed
         (``app.services.projection_inputs``) reads every active line's
         ``target_account_id`` as a payroll contribution INTO that account.  An
-        earning is money the paycheck pays OUT to the owner and funds nothing,
-        so a target on one would feed the investment projection a
-        contribution nobody makes; the door refuses it here, which is the
+        earning takes nothing out of the paycheck -- it is money paid to the
+        owner, or, since step#2638, an amount taxed and never paid -- and
+        funds nothing, so a target on one would feed the investment projection
+        a contribution nobody makes; the door refuses it here, which is the
         one place the pair is authored (plan step salary:R18-b, ruling
         **R-SAL38**).  The side is read through
         :func:`app.services.paycheck_line_kinds.is_deduction`, IDs for logic.

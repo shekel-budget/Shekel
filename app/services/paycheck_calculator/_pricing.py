@@ -54,7 +54,9 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     base plus the taxable earning lines admitted on the payday, since plan
     step salary:R18-b** (ruling **R-SAL38**), and the net adds the after-tax
     earning lines after the withholding; both come from the one pass that
-    prices the deductions, through :mod:`._lines`.
+    prices the deductions, through :mod:`._lines`.  **The taxes are charged
+    on the taxed gross**, the gross plus the "Taxed, not paid to you" lines,
+    which never reach the net (step#2638, rulings **#5261** and **#5262**).
 
     Args:
         basis:        The :class:`~app.services.payroll_basis.PayrollBasis` --
@@ -134,7 +136,8 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
 
     # Step 5: what the base pay and the lines add up to, by the one function a
     # pay stub and the year-to-date read too (ruling#5263, step#2638): the
-    # gross, the taxed wages, and the net once the taxes are known.
+    # gross, the taxed gross and the two taxed wages it starts, and the net
+    # once the taxes are known.
     totals = pay_totals(base_biweekly, lines)
 
     # Step 6: the four taxes, from the latest switched-on pay stub on or
@@ -142,7 +145,7 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     # reads, kept by ``_stubs``' one filter off every line this paycheck
     # priced -- else of any lines, else the formulas alone (plan step
     # salary:S11-c-2c; rulings R-SAL42, R-SAL54).  The year's Social Security
-    # and Medicare wages before each side's payday (the gross less the
+    # and Medicare wages before each side's payday (the taxed gross less the
     # all-payroll-taxes lines, since plan step salary:S11-e) feed the SS
     # wage-base cap and the Medicare surtax threshold (CRIT-03 / F-037).
     taxes = priced_taxes(

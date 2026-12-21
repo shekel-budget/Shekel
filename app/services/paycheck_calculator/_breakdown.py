@@ -11,8 +11,8 @@ and every other leaf may import it.
 
 **One function adds up a paycheck** (**ruling#5263**, step#2638):
 :func:`pay_totals` takes base pay and lines and returns the
-:class:`PayTotals` they make -- the gross, each group of deductions and
-earnings, the two taxed wages and the net.  The paycheck the engine prices,
+:class:`PayTotals` they make -- the gross, the taxed gross, each group of
+deductions and earnings, the two taxed wages and the net.  The paycheck the engine prices,
 a transcribed pay stub, and each earlier payday the year-to-date sums read
 it, so no two of them can add a kind up differently; what each kind does is
 :data:`~app.services.paycheck_line_kinds.EFFECTS`'.  Until then the gross,
@@ -42,6 +42,7 @@ from app.services.paycheck_line_kinds import (
     POST_TAX_KINDS,
     PRE_FICA_KINDS,
     PRE_TAX_KINDS,
+    TAXED_GROSS_KINDS,
 )
 from app.services.tax_config_service import TaxLawBasis
 from app.utils.money import ZERO, round_money
@@ -91,7 +92,7 @@ class PricedLine:
 
 
 def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
-    """Return the SOCIAL SECURITY AND MEDICARE wages: the gross less the all-payroll-taxes lines.
+    """Return the SOCIAL SECURITY AND MEDICARE wages: taxed gross less all-payroll-taxes lines.
 
     The base the two payroll taxes are charged on and the year-to-date wage
     total sums, since plan step **salary:S11-e** (**ruling#2639**;
@@ -105,7 +106,8 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     (:mod:`app.services.tax_report_service`).
 
     Args:
-        gross: Base pay plus the taxable earnings.
+        gross: The taxed gross (:attr:`PayTotals.taxed_gross`): base pay plus
+            every earning the taxes are charged on, paid out or not.
         pre_fica: The all-payroll-taxes deductions' total.
 
     Returns:
@@ -115,7 +117,7 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
 
 
 def waterfall_taxable(gross: Decimal, pre_tax: Decimal) -> Decimal:
-    """Return a paycheck's TAXABLE wage: the gross less the pre-tax deductions, floored at zero.
+    """Return a paycheck's TAXABLE wage: the taxed gross less the pre-tax deductions, floored at 0.
 
     The income-tax base.  Two readers: :attr:`PayTotals.taxable_wages`, a
     paycheck's and a pay stub's alike, and, since plan step **salary:S11-e**
@@ -125,7 +127,7 @@ def waterfall_taxable(gross: Decimal, pre_tax: Decimal) -> Decimal:
     without the floor.
 
     Args:
-        gross: Base pay plus the taxable earnings.
+        gross: The taxed gross (:attr:`PayTotals.taxed_gross`).
         pre_tax: The pre-tax deductions' total, both pre-tax kinds: each
             leaves the income-tax base.
 
@@ -192,8 +194,23 @@ class PayTotals:
 
     @property
     def gross(self) -> Decimal:
-        """Return the gross: base pay plus the taxable earnings."""
+        """Return the gross: base pay plus the taxable earnings, the money paid (ruling#5262)."""
         return self.base_pay + _summed(self.by_kind, GROSS_KINDS)
+
+    @property
+    def taxed_gross(self) -> Decimal:
+        """Return the TAXED gross: the gross plus what is taxed and never paid.
+
+        Base pay plus every earning of
+        :data:`~app.services.paycheck_line_kinds.TAXED_GROSS_KINDS`: the
+        taxable earnings and the "Taxed, not paid to you" lines (step#2638,
+        **ruling#5261**), such as the imputed cost of group-term life
+        insurance.  What the taxes are charged on, so both taxed wages start
+        from it and federal withholding annualises it; the deposit starts
+        from :attr:`gross`, which never holds such an amount
+        (**ruling#5262**).
+        """
+        return self.base_pay + _summed(self.by_kind, TAXED_GROSS_KINDS)
 
     @property
     def pre_tax(self) -> Decimal:
@@ -222,12 +239,12 @@ class PayTotals:
     @property
     def fica_wages(self) -> Decimal:
         """Return the Social Security and Medicare wages (:func:`waterfall_fica_wages`)."""
-        return waterfall_fica_wages(self.gross, self.pre_fica)
+        return waterfall_fica_wages(self.taxed_gross, self.pre_fica)
 
     @property
     def taxable_wages(self) -> Decimal:
         """Return the wage income tax is withheld on (:func:`waterfall_taxable`)."""
-        return waterfall_taxable(self.gross, self.pre_tax)
+        return waterfall_taxable(self.taxed_gross, self.pre_tax)
 
     def net(self, taxes: Decimal) -> Decimal:
         """Return the deposit once *taxes* are withheld, rounded to the cent.
@@ -235,7 +252,10 @@ class PayTotals:
         Gross, less the pre-tax deductions, the withholding and the post-tax
         deductions, plus the after-tax earnings: the rule both things that have
         a net read, the paycheck the engine prices and the real pay stub whose
-        printed net the entry door checks (plan step **salary:S11-b**).
+        printed net the entry door checks (plan step **salary:S11-b**).  From
+        the GROSS, the money paid, and not the taxed gross: an amount taxed
+        and never paid raises *taxes* and so lowers the deposit by its tax
+        alone (step#2638, **ruling#5262**).
 
         Args:
             taxes: The withholding's total.
@@ -395,11 +415,15 @@ class Earnings:
             percentage of
             (R-SAL38: never of gross, so a percentage earning is not circular
             and no existing line moves when an earning joins).
-        gross_biweekly: ``base_biweekly`` plus the TAXABLE earning lines --
-            the stub's gross, the FICA base, what withholding annualises and
-            what the year-to-date wage cumulative sums.
-        taxable_income: ``gross_biweekly`` less the pre-tax deductions,
-            floored at zero; the income-tax base.
+        gross_biweekly: ``base_biweekly`` plus the TAXABLE earning lines:
+            the money the paycheck pays before anything leaves it
+            (**ruling#5262**), which take-home, debt-to-income and the
+            retirement pay target read.  The taxes are charged on the TAXED
+            gross, this plus the "Taxed, not paid to you" lines
+            (:attr:`PayTotals.taxed_gross`, step#2638), which is the gross a
+            stub prints when it holds one.
+        taxable_income: The taxed gross less the pre-tax deductions, floored
+            at zero; the income-tax base.
         net_pay: The deposit: gross less both deduction passes and the
             withholding, plus the AFTER-TAX earning lines.
         lines: EVERY line priced for this paycheck, of any kind, in waterfall

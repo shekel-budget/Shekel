@@ -23,11 +23,12 @@ repository).  A stub of its own lines now prices it.
 
 **How each side is priced** (the formulas run twice, on two paychecks):
 
-* the PAYCHECK -- its gross, its pre-tax lines, the year-to-date before its
-  payday, the rhythm in force on it, and its own tax year's law;
+* the PAYCHECK -- its taxed gross, its pre-tax lines, the year-to-date before
+  its payday, the rhythm in force on it, and its own tax year's law;
 * the STUB's paycheck -- the stub's base pay plus the earnings it records as
-  taxable, less the lines it records as pre-tax, each by the kind THE STUB
-  prints it under and never the line's current kind (**R-SAL58**), with the
+  taxable or as taxed and not paid (step#2638), less the lines it records as
+  pre-tax, each by the kind THE STUB prints it under and never the line's
+  current kind (**R-SAL58**), with the
   year-to-date and the rhythm in force on the STUB's payday and the law of
   the stub's own tax year (**R-SAL77**: a December stub prices a January
   paycheck through both years' tables, so a new year's law reaches every
@@ -67,7 +68,8 @@ calibration priced ``$0.00``.  It moves ``$0.00`` for a worker the tax covers.
 **balance:R-BAL207**, the developer's standing rule that behaviour he cannot
 see is decided by the best from-scratch design): a stub has the paycheck's
 lines when the TAXED lines it records at a NON-ZERO amount -- its taxable
-earnings and pre-tax deductions, each by the kind the stub records it under
+earnings, its amounts taxed and not paid, and its pre-tax deductions, each by
+the kind the stub records it under
 (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`) -- are exactly the ones
 the engine prices at a non-zero amount that payday, and it records
 no one-off of those kinds carrying money (:func:`_has_the_lines`, through ONE
@@ -123,7 +125,8 @@ class StubTotals:
     """What a stub's figures ADD UP to -- derived, never stored.
 
     Attributes:
-        gross: Base pay plus the taxable earnings.
+        gross: Base pay plus the taxable earnings: the money paid
+            (**ruling#5262**), never the "Taxed, not paid to you" lines.
         pre_tax: The pre-tax deductions, both pre-tax kinds.
         pre_fica: The "Pre-tax, all payroll taxes" deductions alone: what
             leaves the Social Security and Medicare wages (plan step

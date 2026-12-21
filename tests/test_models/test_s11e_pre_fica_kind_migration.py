@@ -32,6 +32,11 @@ _M_S11E = load_migration_module("47beea2b628a_pre_tax_splits_in_two.py")
 
 _BELOW = {"taxable_earning", "pre_tax_deduction", "post_tax_deduction", "after_tax_earning"}
 
+#: The kinds a LATER revision adds, which this one neither seeds nor deletes:
+#: ``imputed_income`` (``0def88754ef5``, step#2638).  Head carries them, so
+#: every head-state assertion here names them too (the R18-b test's shape).
+_LATER_KINDS = {"imputed_income"}
+
 #: A stub's four printed taxes (made-up figures; none is read here).
 _TAXES = {
     WithholdingKindEnum.FEDERAL_INCOME: "0.00",
@@ -57,12 +62,12 @@ def _profile(seed_user):
 
 
 class TestTheKindAndItsRoundTrip:
-    """Head carries five kinds; down leaves four; up restores five; the enum matches."""
+    """Head carries this revision's kind; down removes it; up restores it; the enum matches."""
 
-    def test_head_carries_the_five_kinds_and_the_enum_names_them(self, app, db):
-        """The rows and the enum spell the same five names, the new one among them."""
+    def test_head_carries_the_kind_and_the_enum_names_them(self, app, db):
+        """The rows and the enum spell the same names: this revision's, those below and later."""
         with app.app_context():
-            assert _kind_names() == _BELOW | {_M_S11E.KIND}
+            assert _kind_names() == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
             assert {member.value for member in PaycheckLineKindEnum} == _kind_names()
             assert _M_S11E.KIND == PaycheckLineKindEnum.PRE_FICA_DEDUCTION.value
 
@@ -74,22 +79,22 @@ class TestTheKindAndItsRoundTrip:
             )).all())
 
             _run(_M_S11E.downgrade, db.session)
-            assert _kind_names() == _BELOW
+            assert _kind_names() == _BELOW | _LATER_KINDS
 
             _run(_M_S11E.upgrade, db.session)
-            assert _kind_names() == _BELOW | {_M_S11E.KIND}
+            assert _kind_names() == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
             after = dict(db.session.execute(text(
                 "SELECT name, id FROM ref.paycheck_line_kinds"
             )).all())
-            # The four rows below kept their ids (nothing touched them).
-            for name in _BELOW:
+            # The rows below and above kept their ids (nothing touched them).
+            for name in _BELOW | _LATER_KINDS:
                 assert after[name] == before[name]
 
             # A second upgrade seeds nothing twice.
             _run(_M_S11E.upgrade, db.session)
             assert db.session.execute(text(
                 "SELECT count(*) FROM ref.paycheck_line_kinds"
-            )).scalar() == 5
+            )).scalar() == len(_BELOW) + 1 + len(_LATER_KINDS)
 
 
 class TestTheDowngradeRefusesWhileTheKindIsHeld:
@@ -100,7 +105,7 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
         with pytest.raises(RuntimeError) as excinfo:
             _run(_M_S11E.downgrade, db.session)
         db.session.rollback()
-        assert _kind_names() == _BELOW | {_M_S11E.KIND}
+        assert _kind_names() == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
         return str(excinfo.value)
 
     def test_a_payroll_line_of_the_kind_is_named(self, app, db, seed_user):

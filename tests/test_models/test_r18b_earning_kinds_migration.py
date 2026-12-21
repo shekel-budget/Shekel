@@ -29,9 +29,10 @@ _M_R18B = load_migration_module("6c15d2a97b78_a_paycheck_has_earning_lines.py")
 _DEDUCTION_KINDS = {"pre_tax_deduction", "post_tax_deduction"}
 _EARNING_KINDS = {"taxable_earning", "after_tax_earning"}
 #: The kinds a LATER revision adds, which this one neither seeds nor deletes:
-#: ``pre_fica_deduction`` (``47beea2b628a``, plan step salary:S11-e).  Head
-#: carries them, so every head-state assertion here names them too.
-_LATER_KINDS = {"pre_fica_deduction"}
+#: ``pre_fica_deduction`` (``47beea2b628a``, plan step salary:S11-e) and
+#: ``imputed_income`` (``0def88754ef5``, step#2638).  Head carries them, so
+#: every head-state assertion here names them too.
+_LATER_KINDS = {"pre_fica_deduction", "imputed_income"}
 
 
 def _kind_names() -> set[str]:

@@ -47,15 +47,18 @@ _M_R18A = load_migration_module("0a4d2c3e89f8_a_paycheck_is_a_list_of_lines.py")
 #: one's downgrade can narrow the name column, and come back after.
 _M_R18B = load_migration_module("6c15d2a97b78_a_paycheck_has_earning_lines.py")
 #: The revision that split the pre-tax kind (plan step salary:S11-e), whose
-#: row must go first on the way down, its name being too long for the column
-#: this revision's downgrade narrows too.
+#: row must go before R18-b's on the way down, its name being too long for the
+#: column this revision's downgrade narrows too.
 _M_S11E = load_migration_module("47beea2b628a_pre_tax_splits_in_two.py")
+#: The revision that added the taxed-not-paid kind (step#2638), the newest of
+#: them, whose row, also too long for that column, goes first of all.
+_M_TAXED_NOT_PAID = load_migration_module("0def88754ef5_taxed_not_paid_is_a_line_kind.py")
 
-#: The kinds head carries (rulings R-SAL38 and ruling#2639), in the enum's
-#: waterfall order.
+#: The kinds head carries (rulings R-SAL38, ruling#2639 and ruling#5261), in
+#: the enum's waterfall order.
 _HEAD_KINDS = {
-    "taxable_earning", "pre_fica_deduction", "pre_tax_deduction", "post_tax_deduction",
-    "after_tax_earning",
+    "taxable_earning", "imputed_income", "pre_fica_deduction", "pre_tax_deduction",
+    "post_tax_deduction", "after_tax_earning",
 }
 
 _LINES = ("salary", "paycheck_lines")
@@ -284,6 +287,7 @@ class TestTheRoundTrip:
             line_id = _seed_line(seed_user, "Vision", "12.06")
             before = _snapshot(db.session)
 
+            _run(_M_TAXED_NOT_PAID.downgrade, db.session)
             _run(_M_S11E.downgrade, db.session)
             _run(_M_R18B.downgrade, db.session)
             assert _kind_names(db.session, *_KINDS) == {
@@ -322,6 +326,7 @@ class TestTheRoundTrip:
             _run(_M_R18A.upgrade, db.session)
             _run(_M_R18B.upgrade, db.session)
             _run(_M_S11E.upgrade, db.session)
+            _run(_M_TAXED_NOT_PAID.upgrade, db.session)
 
             assert _snapshot(db.session) == before
             db.session.expire_all()

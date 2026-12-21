@@ -226,9 +226,11 @@ class TestDeductionCreateSchema:
         else:
             with pytest.raises(ValidationError) as exc:
                 PaycheckLineCreateSchema().load(payload)
+            # The words changed at step#2638: "an earning line is paid to
+            # you" is false of the "Taxed, not paid to you" kind.
             assert exc.value.messages["target_account_id"] == [
-                "Only a deduction can fund an account; an earning line is "
-                "paid to you and has no target account.",
+                "Only a deduction can fund an account. An earning line takes no "
+                "money out of your paycheck, so it has no target account.",
             ]
         # Without a target every kind loads.
         del payload["target_account_id"]

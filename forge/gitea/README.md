@@ -296,11 +296,14 @@ docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \
     /var/lib/gitea/git/repositories/OWNER/NAME.git
 ```
 
-That writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone. Gitea runs
-every executable file in that folder and **skips one that is not executable without a word**, which
-would pass every push unchecked: the script reads its shim back, and the weekly restore test pushes
-a planted secret and requires the refusal (ruling#4436). `gitea admin regenerate hooks` rewrites
-`hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone (measured 2026-12-14).
+On disk Gitea writes `OWNER/NAME` in lower case: Shekel's is `shekel-budget/shekel.git`.
+
+The command writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone.
+Gitea runs every executable file in that folder and
+**skips one that is not executable without a word**, which would pass every push unchecked: the
+script reads its shim back, and the weekly restore test pushes a planted secret and requires the
+refusal (ruling#4436). `gitea admin regenerate hooks` rewrites `hooks/pre-receive` and
+`pre-receive.d/gitea` and leaves the shim alone (measured 2026-12-14).
 
 **The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
 under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
@@ -312,9 +315,15 @@ one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refu
 after an upgrade require, in each repository, the tag API and a tag push both refused by the rule
 (`backup/check-gitea.sh`).
 
-Shekel's own repository takes the rule only after the move's first push, which brings its seven
-existing tags: once the rule is on, only Josh's administrator makes a tag, and it pushes nothing.
-The secret check reads them, and they pass as they are (measured 2026-12-15 for task#4460).
+Shekel's own repository, `shekel-budget/Shekel`, took the rule only after its first push
+(2026-12-21), which brought `dev`, `main` and its seven existing tags: once the rule is on, only
+Josh's administrator makes a tag, and it pushes nothing. The secret check read them all and passed
+them.
+
+**A repository whose workflows must not all run** has Actions turned off before its first push
+(Settings, Actions, General), since a push starts what it names. Gitea refuses to disable a workflow
+while Actions is off (403, to the sessions' account, measured 2026-12-21). Turning Actions on
+started none of the workflows pushed before it, so the ones not wanted are disabled right after.
 
 **Check it by hand** on a scratch repository, as the sessions' account: a commit holding a made-up
 key (`AKIA` and sixteen letters from A-Z and 2-7) is refused with `secret check:` and its rule,

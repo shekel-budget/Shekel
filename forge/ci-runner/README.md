@@ -506,7 +506,7 @@ Gitea gives the same token each time it is asked, until someone resets it (measu
 sudo systemctl enable --now shekel-ci-slot@{0..5}.service
 ```
 
-step#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
+Both were done on 2026-12-21 for Shekel's repository, `shekel-budget/Shekel`. "A real job" below
 needs neither.
 
 ### Removing them
@@ -558,8 +558,10 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
   refusal in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
 - Gitea takes the machine's credential before the job and refuses it after.
 
-No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
-register no runner, and this test runs one machine. step#4378 proves it as it enables the slots.
+No proof here covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
+register no runner, and this test runs one machine. It was measured on 2026-12-21, on slot 0 alone:
+two jobs in turn each ran on a runner and a boot of their own, and the second did not find the file
+the first had left in its home.
 
 It needs the runner on the host, Gitea and the plan tracker running, and the sessions' token in the
 git of the account that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch

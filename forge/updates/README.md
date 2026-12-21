@@ -17,10 +17,10 @@ internet (ruling plan#4457).
 | `shekel-update-daily` | daily 08:45, once turned on | josh, the update token | each pull request ready to land queued, the rest told to the plan (`tools/update/gitea_queue.py`); a release due told (`tools/update/release_told.py`) |
 | `shekel-update-alert@` | when any of them fails | josh | the failure told to the plan (`tools/update/host_alert.py`) |
 
-Each runs `update.sh`, installed in `/usr/local/lib/shekel-update/`; its header says what each
-command does. On Mondays each step starts the next once it has succeeded, and none requires another,
-so a step that fails stops the update there and is the one step whose failure is told
-(`shekel-update-prepare.service` says why so).
+Each but the alert runs `update.sh`, installed in `/usr/local/lib/shekel-update/`; its header says
+what each command does. On Mondays each step starts the next once it has succeeded, and none
+requires another, so a step that fails stops the update there and is the one step whose failure is
+told (`shekel-update-prepare.service` says why so).
 
 **A release reads this.** Once `main` lacks `updates.yml`, the release check reads the newest run of
 each of the three from the journal, and refuses a release while one failed, ended more than 8 days
@@ -30,7 +30,9 @@ reading rests on.
 **Whose code** (ruling plan#5023). Each run reads `dev`'s tip once and runs that commit's code: on
 Mondays the commit the preparation copied, which the refresh runs and the publish runs and builds
 each pull request on; daily, and for Renovate, the tip each fetches as it starts. A change that
-lands in `dev` is what the next run runs, with no release between.
+lands in `dev` is what the next run runs, with no release between. The alert is the exception
+(ruling plan#5159): it runs from files `install.sh` puts beside `update.sh`, so that no run that
+fails, the first after an install included, can leave it with no program.
 
 **Who may land what.** Renovate's account opens pull requests and may merge nothing into `dev`. The
 update account publishes the Monday refresh and is on `dev`'s list of who may merge, so the daily
@@ -72,7 +74,8 @@ may fill is not.
 | `/etc/shekel-update/update.env` | root, 0600 | `REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git`, the repository it all runs on |
 | `/etc/shekel-update/gitea` | root, 0600 | the update account and its token, `username=` and `password=` lines |
 | `/etc/shekel-update/renovate` | root, 0600 | Renovate's account and its token, the same two lines |
-| `/usr/local/lib/shekel-update/update.sh` | root | what each unit runs |
+| `/usr/local/lib/shekel-update/update.sh` | root | what each unit but the alert runs |
+| `/usr/local/lib/shekel-update/tools` | root | the alert's program (`install.sh`, `ALERT`) |
 | `/var/lib/shekel-update/clone` | josh, 0700 | josh's clone, made by the first run |
 | `/var/lib/shekel-update/keyed` | josh, 0700 | uv's cache and Python for the clone's venv |
 | `/var/lib/shekel-update/share` | josh, 0755 | the copy of `dev` and its uv, which the refresh reads |
@@ -133,9 +136,9 @@ Josh, from a checkout of `dev`:
 sudo forge/updates/install.sh apply
 ```
 
-It installs `update.sh`, the refresh's account, the folders and the units, and starts Renovate's and
-the Monday update's timers. Run again after any change in this folder; it changes nothing that is
-already so.
+It installs `update.sh`, the alert's program, the refresh's account, the folders and the units, and
+starts Renovate's and the Monday update's timers. Run again after any change in this folder or in a
+file its `ALERT` lists; it changes nothing that is already so.
 
 **The daily run's timer stays off until Gitea runs a merge queue** (version 29; plan#4381). On
 28.4.0 the queue's call answers 404, so each pull request ready to land counts as a failure each

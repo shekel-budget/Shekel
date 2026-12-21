@@ -80,6 +80,17 @@ def test_each_failure_starts_an_alert_for_that_unit(name: str) -> None:
     assert unit(name)["Unit"]["OnFailure"] == [ALERT]
 
 
+def test_the_alert_needs_nothing_a_run_makes() -> None:
+    """It runs from what install.sh put on the host.  From the clone, which holds no file until a
+    publish has moved its checkout, it found no program (measured 2026-12-21; ruling plan#5159)."""
+    alert = unit(ALERT.replace("%n.service", ".service"))
+    assert alert["Service"]["WorkingDirectory"] == ["/usr/local/lib/shekel-update"]
+    assert alert["Service"]["ExecStart"] == [
+        "/usr/bin/python3", "-S", "-m", "tools.update.host_alert"]
+    assert not [word for section in alert.values() for words in section.values()
+                for word in words if "/var/lib/shekel-update" in word]
+
+
 def test_the_refresh_holds_no_credential() -> None:
     """None is handed to it, and it runs as an account of its own."""
     service = unit(REFRESH)["Service"]

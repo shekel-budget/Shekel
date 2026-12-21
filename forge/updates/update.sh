@@ -98,7 +98,6 @@ clone() {
     fi
     export GIT_CONFIG_GLOBAL=/dev/null
     # fd 9 is held by this shell and whatever it becomes (exec), so the lock lasts the run.
-    # flock(1) takes the lock of a folder as this does, so the alert's unit takes this one.
     exec 9<.
     flock 9
     if [[ ! -d .git ]]; then

@@ -14,7 +14,8 @@ of which this computer's Gitea asks too (plan#4379): its queue (``gitea_queue``,
 (``release_told``), the queue and the notice telling the plan through the installed ``quill``
 (``host_teller``), as does the alert of a failed run there (``host_alert``).  Each runs there
 from ``forge/updates/update.sh``, at the commit of ``dev`` its run read (ruling plan#5023), the
-refresh as an account of its own that holds no token.
+refresh as an account of its own that holds no token; the alert alone runs from a copy
+``forge/updates/install.sh`` installs (ruling plan#5159).
 Beside them, the daily scan of the image production is running and its judge (``scan``, rulings
 plan#3720, plan#3825), with what it saw (``scan_seen``) and the readers each part shares
 (``_scan_data``), which the scan's command runs on this host and tells the plan tracker through

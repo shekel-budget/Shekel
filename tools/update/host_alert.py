@@ -21,8 +21,11 @@ requires another (``forge/updates/shekel-update-prepare.service``).
 **It installs nothing** (plan#2481): the standard library alone, run by ``python3 -S``, so a
 failed install cannot stop the one command that reports it.
 
-Usage, in a unit ``OnFailure=<unit>@%n.service`` starts, at the root of a checkout, with the
-installed ``quill`` on the path::
+**It needs nothing a run makes** (ruling plan#5159): ``forge/updates/install.sh`` installs this
+module and each file it loads, its ``ALERT``, so a file it comes to load is added there.
+
+Usage, in a unit ``OnFailure=<unit>@%n.service`` starts, in the folder that holds ``tools/``, with
+the installed ``quill`` on the path::
 
     python3 -S -m tools.update.host_alert
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # The weekly update, installed on this host (plan#4379; rulings plan#4999, plan#5013, plan#5023).
 # README.md says what each part does and how to run it by hand. apply puts in place:
-#   - update.sh, in LIB, which every unit runs;
+#   - in LIB, update.sh, which every unit but the alert runs, and the alert's own program (ALERT);
 #   - the refresh's account (sysusers.conf), and the folders under STATE, each its owner's to write:
 #     clone and keyed josh's alone, share josh's for the refresh's account to read, refresh that
 #     account's for josh to read;
@@ -21,6 +21,13 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 readonly LIB=/usr/local/lib/shekel-update
+# The alert's program, from the checkout's root: tools/update/host_alert.py and each file it loads.
+# Installed, so it is there whatever a run did or never did (ruling plan#5159): the clone holds no
+# file until a publish has moved its checkout, and an alert run from it found no program (measured
+# 2026-12-21, the refresh made to fail on a fresh install).
+readonly ALERT=(tools/__init__.py tools/ci/__init__.py tools/ci/environment.py
+    tools/ci/plan_door.py tools/update/__init__.py tools/update/alert.py
+    tools/update/host_alert.py tools/update/host_teller.py tools/update/teller.py)
 readonly CONF=/etc/shekel-update
 readonly BY_HAND=("${CONF}/update.env" "${CONF}/gitea" "${CONF}/renovate")
 readonly REFRESHER=shekel-update-refresh
@@ -83,7 +90,7 @@ check_by_hand() {
 
 cmd_apply() {
     need_root
-    local here tool unit
+    local here tool file unit
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     [[ -f ${here}/update.sh ]] || die "run apply from the checkout: ${here} holds no update.sh"
     check_by_hand
@@ -93,6 +100,10 @@ cmd_apply() {
 
     install -d -m 0755 "${LIB}"
     put "${LIB}/update.sh" 0755 cat "${here}/update.sh"
+    for file in "${ALERT[@]}"; do
+        install -d -m 0755 "${LIB}/${file%/*}"
+        put "${LIB}/${file}" 0644 cat "${here}/../../${file}"
+    done
 
     # No package makes this folder, so a fresh host has none.
     install -d -m 0755 "${SYSUSERS%/*}"
@@ -126,6 +137,8 @@ cmd_remove() {
         rm -f "${STAMPS}/stamp-${unit}"
     done
     systemctl daemon-reload
+    # A unit that failed stays listed as failed, its file gone, until this (measured 2026-12-21).
+    systemctl reset-failed 'shekel-update-*'
     if id -u "${REFRESHER}" >/dev/null 2>&1; then
         userdel "${REFRESHER}"
     fi

@@ -2,28 +2,25 @@
 # plan#4319): each unit of it names this as `OnFailure=shekel-update-alert@%n.service`, so systemd
 # starts an instance for that one unit and hands it the MONITOR_ variables that say what failed
 # (tools/update/host_alert.py), which it sets for no handler units share. josh runs it, as the
-# plan's local door admits josh alone, by python3 -S from the clone, so a broken install of
-# packages cannot stop the one command that reports it.
+# plan's local door admits josh alone, by python3 -S from the copy install.sh puts beside
+# update.sh (ruling plan#5159), so neither a broken install of packages nor a run that failed
+# before the clone held anything can stop the one command that reports it.
 [Unit]
 Description=Shekel weekly update: the failure of %i told to the plan
 # When the plan takes nothing, the push reaches Josh instead (/opt/docker/scripts/notify-failure@).
 OnFailure=notify-failure@%n.service
 After=network-online.target
 Wants=network-online.target
-RequiresMountsFor=/var/lib/shekel-update
 
 [Service]
 Type=oneshot
 User=josh
 Group=josh
-WorkingDirectory=/var/lib/shekel-update/clone
+WorkingDirectory=/usr/local/lib/shekel-update
 # The installed quill (~/.local/bin/quill), which the alert runs.
 Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
-# The clone's lock, which update.sh takes on the same folder, so no run moves the checkout while
-# the alert's modules are read.
-ExecStart=/usr/bin/flock /var/lib/shekel-update/clone /usr/bin/python3 -S -m tools.update.host_alert
-# 10 minutes: one `quill alert`, at most 5 (tools/update/host_teller.py, ALERT_SECONDS), and the
-# lock's wait, as a run that holds it is cut off at 5.
-TimeoutStartSec=10min
+ExecStart=/usr/bin/python3 -S -m tools.update.host_alert
+# One `quill alert` takes at most 5 (tools/update/host_teller.py, ALERT_SECONDS).
+TimeoutStartSec=6min
 StandardOutput=journal
 StandardError=journal

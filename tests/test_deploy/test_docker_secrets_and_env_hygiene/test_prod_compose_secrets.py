@@ -14,7 +14,6 @@ from tests.test_deploy._compose import production_compose_environment, render_pr
 from ._helpers import (
     DOCKER_COMPOSE_PROD,
     RUNBOOK_SECRETS,
-    _docker_available,
     _service_secret_names,
 )
 
@@ -188,7 +187,7 @@ class TestProdComposeSecretsBlock:
 class TestProdComposeMergedConfig:
     """``docker compose config`` parses the secrets block successfully.
 
-    Skipped on hosts without docker.  Catches a structural break in
+    Never skipped once the package conftest admits it.  Catches a structural break in
     the secrets block that the source-text tests above might miss
     (e.g. a YAML indentation error that slips past the regex but
     fails the schema validator).
@@ -196,9 +195,6 @@ class TestProdComposeMergedConfig:
 
     def test_docker_compose_config_succeeds_with_secrets_block(self) -> None:
         """The merged config parses and includes every declared secret."""
-        if not _docker_available():
-            pytest.skip("docker not available; cannot run docker compose config")
-
         result = render_production_compose(production_compose_environment())
         assert result.returncode == 0, (
             "docker compose config failed for the merged base + "

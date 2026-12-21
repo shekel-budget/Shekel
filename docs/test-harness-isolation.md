@@ -1,9 +1,9 @@
 # Test-harness Docker isolation — findings & plan
 
 **Status:** marker + fail-closed guard IMPLEMENTED (`dev`, 2026-07-04); rootless daemon IMPLEMENTED
-(`balance:X-br-3`, 2026-09-05), with 3 of 28 docker-marked tests still skipping on the
-published-port defect that step did not close (`balance:N-459`) · **Written:** 2026-07-04 ·
-**Owner:** josh
+(`balance:X-br-3`, 2026-09-05); the guard asks the test cluster's rule, and is the one place a
+container test skips (finding#4423, finding#4712, 2026-12-21). The published-port defect
+(finding#1268, once `balance:N-459`) is still open · **Written:** 2026-07-04 · **Owner:** josh
 
 ## TL;DR
 
@@ -28,11 +28,14 @@ Items 1 and 2 shipped to `dev`; the churn problem is solved:
   `-m "not docker"`, so a routine local run spawns zero containers. CI still runs the full set: it
   called `pytest` directly then, and its shards pass `-m ""` to the wrapper since
   `bank_import:X-gy`. This alone removes the local churn this doc set out to fix.
-- **Fail-closed guard (commit `5df43d4f`).** `tests/test_deploy/conftest.py` skips the docker-marked
-  tests when `DOCKER_HOST` is the system socket, UNLESS the run is sanctioned: CI (GitHub sets
-  `CI=true`), a non-default `DOCKER_HOST`, or `SHEKEL_ALLOW_HOST_DOCKER=1`. The CI exemption
-  corrects the snippet under "Fail-closed guard" below, which as written would have skipped these
-  tests in CI too and stripped them from the merge gate.
+- **Fail-closed guard (commit `5df43d4f`; since 2026-12-21, finding#4423).**
+  `tests/test_deploy/conftest.py` skips the docker-marked tests, each with the refusal as its
+  reason, when `scripts/private_cluster.py`'s `daemon()` refuses the daemon they would use: one that
+  does not say it is rootless, outside CI (read as `CI=true`, never by presence) and without
+  `SHEKEL_ALLOW_HOST_DOCKER=1`. It exports the daemon `daemon()` asked as `DOCKER_HOST`, so a bare
+  `pytest` reaches the rootless daemon it found and not docker's default. A test it admits never
+  skips (finding#4712): a container, an image or `openssl` that fails fails it. Until 2026-12-21 it
+  kept a copy of that rule which judged the daemon by its address and took `CI=false` for CI.
 
 Deferred or corrected:
 
@@ -40,9 +43,10 @@ Deferred or corrected:
   block below has been rewritten against what this Arch host actually required; the previous version
   named a package command and a setup tool that do not work here. Measured effect: the 28
   docker-marked tests went from **28 skipped** on the system daemon to **25 passed, 3 skipped** on
-  the rootless one. The 3 that still skip are the published-port collision recorded under "Rootless
-  port allocation" below -- they skip rather than fail on it, so that defect was quietly thinning a
-  green suite.
+  the rootless one. The 3 were the published-port collision recorded under "Rootless port
+  allocation" below, which they skipped on rather than failing, quietly thinning a green suite.
+  Since 2026-12-21 they fail on it instead; that day 103 passed with none skipped, and 0 of 20
+  containers publishing `-p 0:443` failed to start.
 - **Leftover sweep (Item 3): dropped as a standalone.** The fixtures already use `--rm` plus a
   `finally: docker rm -f`; verified zero leftovers in practice, including after a hard mass-error
   run. Fold a sweep into the rootless work if it happens, where it targets the isolated daemon.
@@ -216,17 +220,15 @@ guess about one -- a `tcp://` endpoint aimed at the `socket-proxy` container wou
 while being the production daemon at another address. And it is fail-closed: an absent rootless
 daemon stops the run with instructions rather than falling back to the daemon the whole exercise
 exists to get off. `SHEKEL_ALLOW_HOST_DOCKER=1` remains the one spelling for accepting the churn
-deliberately, shared with `tests/test_deploy/conftest.py`.
+deliberately.
 
-**The POLICY, however, is not yet single-homed, and an earlier draft of this section wrongly said it
-was.** Two producers decide "is this daemon isolated" by contradictory methods that agree today:
-`scripts/private_cluster.py` asks the daemon (`docker info` -> `rootless`), while
-`tests/test_deploy/conftest.py` classifies by a path allowlist (`_SYSTEM_DOCKER_ENDPOINTS`) -- the
-exact heuristic the wrapper's own comment argues has a hole, since a `tcp://` endpoint aimed at the
-`socket-proxy` container reads as isolated while being the production daemon at another address.
-That is CLAUDE.md rule 14's shape and it wants one of the two deleted. Exporting `DOCKER_HOST` lets
-the docker-marked tests run, but only for a caller who also passes `PYTEST_MARKER_EXPR=docker`: this
-wrapper defaults to `-m "not docker"`, which deselects them before the conftest is ever consulted.
+**The POLICY is single-homed since 2026-12-21 (finding#4423).** `tests/test_deploy/conftest.py` kept
+a second producer of "is this daemon isolated" until then, a path allowlist that read a `tcp://`
+endpoint aimed at the `socket-proxy` container as isolated and took `CI=false` for CI. It now asks
+`daemon()` and exports its answer, and the copy is deleted. Exporting `DOCKER_HOST` lets the
+docker-marked tests run, but only for a caller who also passes `PYTEST_MARKER_EXPR=docker`: this
+wrapper defaults to `-m "not docker"`, which deselects them before the conftest is ever consulted
+(its hook runs last, so a run with no docker-marked test asks no daemon).
 
 CI is unaffected: its runners carry no rootless socket, so the wrapper leaves `DOCKER_HOST` unset
 and uses the runner's own throwaway daemon, which `CI=true` sanctions.
@@ -265,25 +267,11 @@ the single biggest churn reduction — routine local TDD then spins up **zero** 
 
 **2. Fail-closed guard (belt-and-suspenders).** A `conftest.py` hook so a bare `pytest` can never
 touch the production daemon even if someone bypasses the wrapper: skip `docker`-marked tests unless
-`DOCKER_HOST` is set to a non-default endpoint (or an explicit `SHEKEL_ALLOW_HOST_DOCKER=1` override
-is present).
-
-```python
-# IMPLEMENTED in tests/test_deploy/conftest.py (commit 5df43d4f).  The
-# condition MUST exempt CI, or the guard skips these tests on the merge
-# gate too (GitHub sets CI=true; its daemon is a throwaway no observer watches):
-import os
-def pytest_collection_modifyitems(items):
-    dh = os.environ.get("DOCKER_HOST", "")
-    system_sock = dh in ("", "unix:///var/run/docker.sock", "unix:///run/docker.sock")
-    sanctioned = os.environ.get("CI") or os.environ.get("SHEKEL_ALLOW_HOST_DOCKER") == "1"
-    if system_sock and not sanctioned:
-        skip = pytest.mark.skip(reason="docker tests need an isolated DOCKER_HOST; "
-                                       "see docs/test-harness-isolation.md")
-        for item in items:
-            if "docker" in item.keywords:
-                item.add_marker(skip)
-```
+the daemon is one a test cluster may use. IMPLEMENTED in `tests/test_deploy/conftest.py` (commit
+`5df43d4f`), and since 2026-12-21 by asking `scripts/private_cluster.py`'s `daemon()` rather than a
+copy of its rule (see "Wire the suite to it" above). The condition MUST exempt CI, or the guard
+skips these tests on the merge gate too; `daemon()` does, reading `CI` as a value, never by
+presence.
 
 **3. Leftover sweep.** Crashed runs leak containers today (seen in wud's event log). Add a
 `docker`-scoped `pytest_sessionfinish` (or extend the existing DB one at `tests/conftest.py:2711`)
@@ -311,7 +299,8 @@ Work happens in **this repo** (`/home/josh/projects/Shekel`), branch `dev`.
 - [x] **Fail-closed guard** -- commit `5df43d4f`:
   - [x] `tests/test_deploy/conftest.py` skips docker tests on the system socket, exempting CI and
         the `SHEKEL_ALLOW_HOST_DOCKER=1` override. Verified: system-daemon skips, `CI=1` runs,
-        override runs, default path unchanged.
+        override runs, default path unchanged. Since 2026-12-21 it asks `daemon()` instead
+        (finding#4423), and `tests/test_deploy/test_the_container_guard.py` grades it.
 - [x] Point `docs/testing-standards.md` at this doc.
 - [x] **Isolated rootless daemon (Item 4): DONE at `balance:X-br-3`, 2026-09-05.** The commands this
       checklist used to carry were refuted; see "One-time host setup" above, which is the one home
